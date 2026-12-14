@@ -805,3 +805,113 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     expect(saved).toBe(option)
   })
 })
+
+// Item 43（M2）：会社名の規則のエラー（未入力、長すぎる）は、会社名から離れた時（blur）に示す。別の操作を押した mousedown で
+// blur が起きるため、以前はエラーの文が会社名の下に入り、押している地域の Select が約 29px 下へ動いた。離した位置が trigger の
+// 外になり、開いた一覧が閉じて、何も選べなかった（16 回のうち 16 回）。エラーはラベルの行の終わりの短い文と入力欄の中のアイコンで示し、
+// 全文は入力欄の説明（aria-describedby）で伝える。エラーは Select の状態に関係なく、blur の時に示す。
+test.describe("a company-name rule error that appears on blur does not move the pressed control (item 43)", () => {
+  type Pointer = "mouse" | "touch"
+  const frames = (page: Page, count: number) =>
+    page.evaluate((n) => new Promise<void>((resolve) => {
+      let i = 0
+      const step = () => (++i >= n ? resolve() : requestAnimationFrame(step))
+      requestAnimationFrame(step)
+    }), count)
+  async function press(page: Page, pointer: Pointer, x: number, y: number) {
+    if (pointer === "mouse") {
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      return () => page.mouse.up()
+    }
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] })
+    return async () => void (await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }))
+  }
+  const listOption = (page: Page, name: string) => page.getByRole("listbox").getByRole("option", { name, exact: true })
+  const COPY = {
+    empty: { short: "入力してください", full: "会社名を入力してください" },
+    "too-long": { short: "80 文字以内にしてください", full: "会社名は 80 文字以内で入力してください" },
+  } as const
+
+  const CASES = [
+    ["create", "empty", "mouse"],
+    ["create", "empty", "touch"],
+    ["create", "too-long", "mouse"],
+    ["edit", "empty", "mouse"],
+  ] as const
+  for (const [surface, rule, pointer] of CASES) {
+    test(`Record ${surface === "create" ? "Create" : "Edit"}: a ${pointer} press on the region while the ${rule} name error appears keeps the trigger in place; the list opens and the chosen region is saved`, { tag: pointer === "mouse" ? "@webkit" : [] }, async ({ page, browserName, isMobile }) => {
+      test.skip(pointer === "touch" && (browserName !== "chromium" || !isMobile), "タッチで押し続ける操作は、Chromium の CDP（タッチを使う端末の設定）だけで行えるため")
+      const prefix = `record-${surface}`
+      if (surface === "create") {
+        await open(page, "#/pages-record-create")
+        await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+      } else {
+        await open(page, "#/pages-record-edit?route=data.edit&customerId=cus_0002")
+        await expect(page.locator(`#${prefix}-name`)).not.toHaveValue("")
+        await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+        const loaded = await page.locator(`#${prefix}-name`).inputValue()
+        await expect.poll(() => page.evaluate((n) => window.__fdReference!.control.requests("customers.check-name").some((r) => r.key === n && r.settled), loaded)).toBe(true)
+      }
+      const name = page.locator(`#${prefix}-name`)
+      const region = page.locator(`#${prefix}-region`)
+      const current = (await region.textContent())!.trim()
+      const choice = current.includes("中部") ? "近畿" : "中部"
+      // 利用者の操作：会社名を空にする（または長すぎる名前にする）。会社名にフォーカスがあるまま、地域を押す
+      await name.fill("仮")
+      await name.fill(rule === "empty" ? "" : "あ".repeat(81))
+      await expect(name).toBeFocused()
+      await expect(name).not.toHaveAttribute("aria-invalid", "true")
+      await region.scrollIntoViewIfNeeded()
+      await frames(page, 2)
+      const before = (await region.boundingBox())!
+      const release = await press(page, pointer, before.x + before.width / 2, before.y + before.height / 2)
+      await frames(page, 2)
+      // blur の時にエラーを示す（一覧が閉じるまで待たない）。配置は変えない
+      await expect(name).toHaveAttribute("aria-invalid", "true")
+      await expect(page.getByTestId(`${prefix}-name-result`)).toHaveText(COPY[rule].short)
+      const during = (await region.boundingBox())!
+      await release()
+      expect(during.y, "the region trigger moved while it was pressed").toBeCloseTo(before.y, 0)
+      expect(during.x).toBeCloseTo(before.x, 0)
+      await expect(region).toHaveAttribute("aria-expanded", "true")
+      await listOption(page, choice).click()
+      await expect(region).toHaveAttribute("aria-expanded", "false")
+      await expect(region).toContainText(choice)
+      // エラーの全文は入力欄の説明で伝え、入力欄の下に文を加えない
+      await expect(name).toHaveAccessibleDescription(new RegExp(COPY[rule].full))
+      await expect(page.getByTestId(`${prefix}-name-error`)).toHaveText(COPY[rule].full)
+      await expect(page.getByTestId(`${prefix}-name-error`)).toHaveClass(/sr-only/)
+      // 会社名を直すと保存でき、選んだ地域が保存される
+      const fixed = `株式会社規則のエラーの位置${surface}${rule}${pointer}`
+      await name.fill(fixed)
+      await expect(name).not.toHaveAttribute("aria-invalid", "true")
+      await expect(page.getByTestId(`${prefix}-name-result`)).toHaveCount(0)
+      await submit(page, prefix).click()
+      await expect(page.getByTestId("record-detail-title")).toHaveText(fixed)
+      const regionLabels: Record<string, string> = { 中部: "chubu", 近畿: "kinki" }
+      expect(await page.evaluate((n) => window.__fdReference!.control.data().customers.find((c) => c.name === n)?.region, fixed)).toBe(regionLabels[choice])
+    })
+  }
+
+  test("in English, the company-name rule errors are English; the short text and the full text name the rule", { tag: "@webkit" }, async ({ page }) => {
+    await page.goto("/?locale=en#/pages-record-create")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    const prefix = "record-create"
+    await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+    const name = page.locator(`#${prefix}-name`)
+    await name.fill("x")
+    await name.fill("")
+    await name.blur()
+    await expect(name).toHaveAttribute("aria-invalid", "true")
+    await expect(page.getByTestId(`${prefix}-name-result`)).toHaveText("Required")
+    await expect(page.getByTestId(`${prefix}-name-error`)).toHaveText("Enter a company name.")
+    await expect(name).toHaveAccessibleDescription(/Enter a company name\./)
+    await name.fill("a".repeat(81))
+    await expect(page.getByTestId(`${prefix}-name-result`)).toHaveText("80 characters or fewer")
+    await expect(page.getByTestId(`${prefix}-name-error`)).toHaveText("Company name must be 80 characters or fewer.")
+    // 英語の画面に日本語を混ぜない
+    for (const id of [`${prefix}-name-result`, `${prefix}-name-error`]) expect(await page.getByTestId(id).textContent()).not.toMatch(/[぀-ヿ一-鿿]/)
+  })
+})

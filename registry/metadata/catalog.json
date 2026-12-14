@@ -2900,7 +2900,8 @@
         "field",
         "foundation",
         "support-lib-utils",
-        "support-patterns-scope-guard"
+        "support-patterns-scope-guard",
+        "tooltip"
       ],
       "npmDependencies": [
         "lucide-react@1.80.0"

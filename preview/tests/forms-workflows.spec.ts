@@ -229,11 +229,11 @@ test.describe("Create & Edit: validation and the save button", { tag: "@webkit" 
     await code.fill("C-0001")
     // 入力が止まってから（400ms）確かめ始める。結果が届くまで保存できない（応答を保留している間に確かめる）
     await expect.poll(() => heldCount(page, { kind: "check", key: "C-0001" })).toBe(1)
-    // 確認中は入力欄の中に示し、項目の説明の文は変えない（下の要素を動かさない。#66）。文は読み上げの領域で伝える
+    // 確認中は入力欄の中に示し、項目の説明の文は変えない（下の要素を動かさない。#66、Item 43）。文は読み上げの領域で伝える
     await expect(page.getByTestId("ce-code-checking")).toBeVisible()
-    await expect(page.getByTestId("ce-code-check-status")).toHaveText("登録済みのコードと重ならないかを確かめています")
+    await expect(page.getByTestId("ce-code-status")).toHaveText("登録済みのコードと重ならないかを確かめています")
     await expect(page.locator("#ce-code")).toHaveAccessibleDescription(/登録済みのコードと重ならないかを確かめています/)
-    await expect(page.getByTestId("ce-code-status")).toHaveText("C-0123 の形。ほかの顧客と同じコードは使えません")
+    await expect(page.getByTestId("ce-code-hint")).toHaveText("C-0123 の形。ほかの顧客と同じコードは使えません")
     await disabled(submit)
     // 確認の途中で値を変える。古い値（C-0001）の結果を使わない
     await code.fill("C-0098")
@@ -246,10 +246,14 @@ test.describe("Create & Edit: validation and the save button", { tag: "@webkit" 
     await expect(page.getByTestId("ce-code-status")).toHaveText("このコードは使えます")
     await expect(page.getByTestId("ce-code-error")).toHaveCount(0)
     await enabled(submit)
-    // 登録済みのコードは、入力を終えるとエラーになる
+    // 登録済みのコードは、入力を終えるとエラーになる（ラベルの行の短い文と入力欄の中のアイコン。全文は読み上げの領域）
     await code.fill("C-0002")
     await code.blur()
-    await expect(page.getByTestId("ce-code-error")).toContainText("登録済み", { timeout: 5000 })
+    await expect(page.getByTestId("ce-code-result")).toHaveText("登録済みのコードです", { timeout: 5000 })
+    await expect(page.getByTestId("ce-code-result-icon")).toBeVisible()
+    await expect(page.getByTestId("ce-code-status")).toHaveText("顧客コード「C-0002」は登録済みです。別のコードを入力してください")
+    await expect(code).toHaveAttribute("aria-invalid", "true")
+    await expect(page.getByTestId("ce-code-error")).toHaveCount(0)
     await disabled(submit)
     expect((await requests(page, "check-code")).map((r) => (r.payload as { code: string }).code)).toContain("C-0001")
   })
@@ -442,9 +446,12 @@ test.describe("Create & Edit: asyncFailure allow", { tag: "@webkit" }, () => {
     const checkMode = page.getByRole("group", { name: "入力中の確認（模擬のサーバー）" })
     await checkMode.getByRole("radio", { name: "通信の失敗" }).check()
     await demo.locator("#invite-email").fill("yamada@example.com")
-    const unverified = demo.getByTestId("invite-email-unverified")
+    // 確かめられなかったことは、入力欄の中の短い文で示し、全文は読み上げの領域で伝える（下の招待のボタンを動かさない。Item 43）
+    await expect(demo.getByTestId("invite-email-result")).toHaveText("招待するときに確認")
+    const unverified = demo.getByTestId("invite-email-check-status")
     await expect(unverified).toHaveText("メールアドレスをいまは確かめられませんでした。保存するときに確かめます")
     await expect(unverified).not.toContainText("もう一度確かめてください")
+    await expect(demo.locator("#invite-email")).toHaveAccessibleDescription(/保存するときに確かめます/)
     const submit = demo.getByTestId("invite-submit")
     await enabled(submit)
     await submit.click()
@@ -457,6 +464,154 @@ test.describe("Create & Edit: asyncFailure allow", { tag: "@webkit" }, () => {
     await enabled(submit)
     await submit.click()
     await expect(page.locator("[data-slot=toast]", { hasText: "tanaka@example.com に招待を送りました" })).toBeVisible()
+  })
+})
+
+// Item 43：非同期の状態（顧客コードの確認の結果、郵便番号からの住所の補完、招待のメールアドレスの確認の結果）が届いても、
+// 開いている一覧と押している候補、押しているボタンが動かない。押した候補が選ばれて保存され、押したボタンの操作が行われる。
+// 以前は結果の文が入力欄の下に出入りし、下のプランの Select と一覧、「招待する」が動いた。
+// - 顧客コードの確認の応答は保留し（hold）、押している間に解放する。住所の補完と招待の確認は、応答の時間を長くして押している間に届ける。
+// - 一覧を開いてから 400ms（Base UI の SELECTED_DELAY）より後に離す。
+// - タッチで押し続ける操作は、Chromium の CDP（Input.dispatchTouchEvent）だけで行える。WebKit はマウスで確かめる。
+test.describe("Create & Edit: async states do not move a pressed control (item 43)", { tag: "@webkit" }, () => {
+  type Pointer = "mouse" | "touch"
+  const frames = (page: Page, count: number) =>
+    page.evaluate((n) => new Promise<void>((resolve) => {
+      let i = 0
+      const step = () => (++i >= n ? resolve() : requestAnimationFrame(step))
+      requestAnimationFrame(step)
+    }), count)
+  const pointersOf = (browserName: string, isMobile: boolean): Pointer[] => (browserName === "chromium" && isMobile ? ["mouse", "touch"] : ["mouse"])
+  async function press(page: Page, pointer: Pointer, x: number, y: number) {
+    if (pointer === "mouse") {
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      return () => page.mouse.up()
+    }
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] })
+    return async () => void (await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }))
+  }
+  const listOpened = async (page: Page) => {
+    const popup = page.locator("[data-slot=select-content]")
+    await expect(popup).toBeVisible()
+    await expect(popup).not.toHaveAttribute("data-starting-style")
+    await expect.poll(() => popup.evaluate((el) => el.getAnimations().length)).toBe(0)
+  }
+  const STANDARD = /^スタンダード/
+  const position = async (page: Page) => {
+    const list = (await page.getByRole("listbox").boundingBox())!
+    const item = (await page.getByRole("listbox").getByRole("option", { name: STANDARD }).boundingBox())!
+    return { listY: list.y, x: item.x + item.width / 2, y: item.y + item.height / 2 }
+  }
+  /** プランの一覧を開いてスタンダードを押し、押している間に arrive（結果を届ける）を行う。一覧と候補が動かないことを確かめて離す */
+  async function pressPlanWhile(page: Page, pointer: Pointer, arrive: () => Promise<void>, what: string) {
+    const trigger = page.getByTestId("ce-plan")
+    await trigger.click()
+    await listOpened(page)
+    const openedAt = Date.now()
+    const before = await position(page)
+    const release = await press(page, pointer, before.x, before.y)
+    await arrive()
+    await frames(page, 2)
+    const after = await position(page)
+    const remaining = 450 - (Date.now() - openedAt)
+    if (remaining > 0) await page.waitForTimeout(remaining)
+    await release()
+    expect(after.listY, `the plan list moved when ${what}`).toBeCloseTo(before.listY, 0)
+    expect(after.y, `the pressed plan moved when ${what}`).toBeCloseTo(before.y, 0)
+    await expect(trigger).toHaveAttribute("aria-expanded", "false")
+    await expect(trigger).toContainText(STANDARD)
+  }
+  /** 保存し、送ったプランがスタンダードであること */
+  async function savedPlan(page: Page) {
+    await enabled(submitOf(page, "ce"))
+    await submitOf(page, "ce").click()
+    await expect(page.locator("[data-slot=toast]", { hasText: "株式会社テストを登録しました" })).toBeVisible()
+    const sent = await requests(page, "create-customer")
+    return (sent.at(-1)!.payload as { values: { plan?: string } }).values.plan
+  }
+
+  const CODE = [
+    ["valid", "C-0098", "使えます"],
+    ["duplicate", "C-0002", "登録済みのコードです"],
+    ["failed", "C-0097", "確かめられませんでした"],
+  ] as const
+  for (const [result, code, short] of CODE) {
+    test(`customer code: a ${result} result that arrives while a plan is pressed does not move the list; the pressed plan is saved`, async ({ page, browserName, isMobile }) => {
+      for (const pointer of pointersOf(browserName, isMobile)) {
+        await page.goto("about:blank")
+        await page.goto("/#/create-edit")
+        await fast(page)
+        await fillCustomer(page, "ce", { skip: "plan" })
+        await expect(page.getByTestId("ce-code-status")).toHaveText("このコードは使えます")
+        await hold(page, "check")
+        if (result === "failed") await server(page, (s) => (s.checkMode = "fail"))
+        await page.locator("#ce-code").fill(code)
+        await expect.poll(() => heldCount(page, { kind: "check", key: code })).toBe(1)
+        await expect(page.getByTestId("ce-code-checking")).toBeVisible()
+        await pressPlanWhile(page, pointer, async () => {
+          await hold(page, "check", false)
+          expect(await release(page, { kind: "check", key: code })).toBe(1)
+          await expect(page.getByTestId("ce-code-result")).toHaveText(short)
+        }, `the ${result} result arrived`)
+        // 保存できるコードに直して保存する（登録済み、確かめられなかった場合）
+        if (result !== "valid") {
+          await server(page, (s) => (s.checkMode = "success"))
+          await page.locator("#ce-code").fill("C-0901")
+          await expect(page.getByTestId("ce-code-result")).toHaveText("使えます")
+        }
+        expect(await savedPlan(page)).toBe("standard")
+      }
+    })
+  }
+
+  for (const [result, zip, short] of [["filled", "5300001", "郵便番号から入力しました"], ["none", "5999999", "住所が見つかりませんでした"]] as const) {
+    test(`postal code: the lookup result (${result}) that arrives while a plan is pressed does not move the list; the pressed plan is saved`, async ({ page, browserName, isMobile }) => {
+      for (const pointer of pointersOf(browserName, isMobile)) {
+        await page.goto("about:blank")
+        await page.goto("/#/create-edit")
+        await fast(page)
+        await fillCustomer(page, "ce", { skip: "plan" })
+        await expect(page.getByTestId("ce-code-status")).toHaveText("このコードは使えます")
+        await server(page, (s) => (s.latency.autofill = 2500))
+        await page.locator("#ce-zip").fill(zip)
+        await expect.poll(async () => (await requests(page, "lookup-zip")).length).toBeGreaterThan(0)
+        await expect(page.getByTestId("ce-zip-loading")).toBeVisible()
+        await pressPlanWhile(page, pointer, async () => {
+          await expect(page.getByTestId("ce-zip-result")).toHaveText(short, { timeout: 10_000 })
+        }, `the postal-code lookup ended (${result})`)
+        expect(await savedPlan(page)).toBe("standard")
+      }
+    })
+  }
+
+  test("invite email: a check that ends while 招待する is pressed does not move the button; the invite is sent", async ({ page, browserName, isMobile }) => {
+    for (const pointer of pointersOf(browserName, isMobile)) {
+      await page.goto("about:blank")
+      await page.goto("/#/create-edit")
+      await fast(page)
+      const demo = page.getByTestId("invite-demo")
+      // 確かめられない確認（招待は止めない）。押している間に、確認が終わる
+      await page.getByRole("group", { name: "入力中の確認（模擬のサーバー）" }).getByRole("radio", { name: "通信の失敗" }).check()
+      await server(page, (s) => (s.latency.check = 2500))
+      const button = demo.getByTestId("invite-submit")
+      const email = `press-${pointer}@example.com`
+      await demo.locator("#invite-email").fill(email)
+      await expect.poll(async () => (await requests(page, "check-invited-email")).length).toBeGreaterThan(0)
+      await expect(demo.getByTestId("invite-email-checking")).toBeVisible()
+      await frames(page, 2)
+      const before = (await button.boundingBox())!
+      const release = await press(page, pointer, before.x + before.width / 2, before.y + before.height / 2)
+      await expect(demo.getByTestId("invite-email-result")).toHaveText("招待するときに確認", { timeout: 10_000 })
+      await frames(page, 2)
+      const during = (await button.boundingBox())!
+      await release()
+      expect(during.y, "the invite button moved when the check ended").toBeCloseTo(before.y, 0)
+      expect(during.x).toBeCloseTo(before.x, 0)
+      await expect(page.locator("[data-slot=toast]", { hasText: `${email} に招待を送りました` })).toBeVisible()
+      expect((await requests(page, "invite-member")).map((r) => (r.payload as { email: string }).email)).toContain(email)
+    }
   })
 })
 

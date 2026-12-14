@@ -202,7 +202,7 @@ function InstantSettings({ initial, offline }: { initial: PiSettings; offline: b
           data-setting-id={r.key}
           label={i18nText(r.label)}
           description={i18nText(r.description)}
-          status={<SettingSaveStatus status={localizedStatus(r.key)} onVerify={() => s.verify(r.key)} verifyLabel={i18nText("保存されたかを確認")} texts={locale === "en" ? { saving: "Saving…", verifying: "Checking whether changes were saved…", saved: "Saved", dirty: "Unsaved changes" } : undefined} />}
+          status={<SettingSaveStatus status={localizedStatus(r.key)} onVerify={() => s.verify(r.key)} verifyLabel={i18nText("保存されたかを確認")} texts={locale === "en" ? { saving: "Saving…", verifying: "Checking whether changes were saved…", verifyingShort: "Checking…", saved: "Saved", dirty: "Unsaved changes", failedShort: "Not saved", forbiddenShort: "No permission", conflictShort: "Changed elsewhere", unknownShort: "Result unknown" } : undefined} />}
         >
           <Switch
             aria-label={i18nText(r.label)}

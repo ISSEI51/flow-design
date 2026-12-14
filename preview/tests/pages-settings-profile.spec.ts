@@ -215,6 +215,141 @@ test.describe("profile: instant save of the display preferences", { tag: "@webki
   })
 })
 
+// Item 43：保存の結果（通信の後に届く）が、次の設定の一覧と押している候補を動かさない。押した候補が選ばれ、保存される。
+// 以前は、結果の文（失敗、結果の不明、競合の全文と「保存されたかを確認」のボタン）が名前の下に入り、次の行が下へ動いた。
+// 一覧は trigger に付いて動くため、離した位置の別の候補が選ばれた。状態は名前の行の終わりに短い文で示し、全文は読み上げの領域で伝える。
+// - 応答は保留し（hold）、次の行の候補を押している間に解放する。一覧を開いてから 400ms（Base UI の SELECTED_DELAY）より後に離す。
+// - タッチで押し続ける操作は、Chromium の CDP（Input.dispatchTouchEvent）だけで行える。WebKit はマウスで確かめる。
+test.describe("profile: a save result does not move the next setting while its option is pressed (item 43)", { tag: "@webkit" }, () => {
+  type Pointer = "mouse" | "touch"
+  const frames = (page: Page, count: number) =>
+    page.evaluate((n) => new Promise<void>((resolve) => {
+      let i = 0
+      const step = () => (++i >= n ? resolve() : requestAnimationFrame(step))
+      requestAnimationFrame(step)
+    }), count)
+  const pointersOf = (browserName: string, isMobile: boolean): Pointer[] => (browserName === "chromium" && isMobile ? ["mouse", "touch"] : ["mouse"])
+  /** 一覧の開く動き（opacity と scale の transition）が終わるまで待つ（終わる前に測ると、候補の位置が scale の分だけ違う） */
+  const listOpened = async (page: Page) => {
+    const popup = page.locator("[data-slot=select-content]")
+    await expect(popup).toBeVisible()
+    await expect(popup).not.toHaveAttribute("data-starting-style")
+    await expect.poll(() => popup.evaluate((el) => el.getAnimations().length)).toBe(0)
+  }
+  const listOption = (page: Page, name: string) => page.getByRole("listbox").getByRole("option", { name, exact: true })
+  const position = async (page: Page, option: string) => {
+    const list = (await page.getByRole("listbox").boundingBox())!
+    const item = (await listOption(page, option).boundingBox())!
+    return { listY: list.y, x: item.x + item.width / 2, y: item.y + item.height / 2 }
+  }
+  async function press(page: Page, pointer: Pointer, x: number, y: number) {
+    if (pointer === "mouse") {
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      return () => page.mouse.up()
+    }
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] })
+    return async () => void (await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }))
+  }
+  /** 一覧を開き、候補を押し、押している間に保留した応答を解放して、結果が届くまで待つ。一覧と候補の位置が変わらないことを確かめて離す */
+  async function pressWhileTheResultArrives(page: Page, { pointer, trigger, option, kind, status, settled }: { pointer: Pointer; trigger: string; option: string; kind: string; status: string; settled: string }) {
+    await page.getByTestId(trigger).click()
+    await listOpened(page)
+    const openedAt = Date.now()
+    const before = await position(page, option)
+    const release = await press(page, pointer, before.x, before.y)
+    await page.evaluate(() => window.__fdReference!.control.unhold())
+    await control(page).release({ kind })
+    await expect(page.getByTestId(status)).toHaveAttribute("data-state", settled)
+    await frames(page, 2)
+    const after = await position(page, option)
+    const remaining = 450 - (Date.now() - openedAt)
+    if (remaining > 0) await page.waitForTimeout(remaining)
+    await release()
+    expect(after.listY, `the list moved when the ${settled} result arrived`).toBeCloseTo(before.listY, 0)
+    expect(after.y, `the pressed option moved when the ${settled} result arrived`).toBeCloseTo(before.y, 0)
+    await expect(page.getByTestId(trigger)).toHaveAttribute("aria-expanded", "false")
+    await expect(page.getByTestId(trigger)).toContainText(option)
+  }
+
+  // 即時保存の結果：一覧の表示の密度の保存中に、次の「ログインの後に開く画面」の候補を押す
+  const INSTANT = [
+    ["failed", "元の設定に戻しました"],
+    ["forbidden", "変更する権限がないため、保存できませんでした。"],
+    ["conflict", "ほかの場所で変更されていたため、保存しませんでした。"],
+    ["unknown", "保存できたかを確認できませんでした。"],
+  ] as const
+  for (const [outcome, full] of INSTANT) {
+    test(`instant save: a ${outcome} result of the density does not move the start-page list; the pressed start page is saved`, async ({ page, browserName, isMobile }) => {
+      for (const pointer of pointersOf(browserName, isMobile)) {
+        await openProfile(page)
+        await control(page).hold("settings.preferences.set")
+        if (outcome === "unknown") await control(page).failNext("settings.preferences.set", "network-after")
+        else await control(page).setKeyOutcome("density", outcome)
+        await choose(page, "density", "コンパクト")
+        await expect.poll(() => control(page).held("settings.preferences.set")).toBe(1)
+        await expect(page.getByTestId("preference-density-status")).toHaveAttribute("data-state", "saving")
+        await pressWhileTheResultArrives(page, { pointer, trigger: "preference-startPage", option: "顧客の一覧", kind: "settings.preferences.set", status: "preference-density-status", settled: outcome })
+        // 結果は名前の行の短い文と、読み上げの領域の全文で伝える
+        await expect(page.getByTestId("preference-density-status").getByRole("status")).toContainText(full)
+        await expect(page.getByTestId("preference-startPage-status")).toHaveAttribute("data-state", "saved")
+        expect((await prefs(page)).values.startPage).toBe("data.list")
+      }
+    })
+  }
+
+  // 明示的な保存の結果：氏名の保存中に、下の「一覧の表示の密度」の候補を押す
+  const FORM = [
+    ["failed", "rejected", "入力した内容は残っています"],
+    ["unknown", "network-after", "保存できたかを確認できませんでした。"],
+  ] as const
+  for (const [outcome, mode, full] of FORM) {
+    test(`explicit save: a ${outcome} result of the name does not move the density list; the pressed density is saved`, async ({ page, browserName, isMobile }) => {
+      for (const pointer of pointersOf(browserName, isMobile)) {
+        await openProfile(page)
+        await control(page).hold("settings.profile.update")
+        await control(page).failNext("settings.profile.update", mode)
+        await page.getByTestId("profile-name").fill("佐藤 花")
+        await page.getByTestId("profile-save").click()
+        await expect.poll(() => control(page).held("settings.profile.update")).toBe(1)
+        await pressWhileTheResultArrives(page, { pointer, trigger: "preference-density", option: "コンパクト", kind: "settings.profile.update", status: "profile-status", settled: outcome })
+        await expect(page.getByTestId("profile-status").getByRole("status")).toContainText(full)
+        await expect(page.getByTestId("preference-density-status")).toHaveAttribute("data-state", "saved")
+        expect((await prefs(page)).values.density).toBe("compact")
+      }
+    })
+  }
+
+  test("the short status sits at the end of the name line; the full text is in the status region; verify has a name and a Tooltip", async ({ page, isMobile }) => {
+    await openProfile(page)
+    await control(page).failNext("settings.preferences.set", "network-after")
+    const row = page.locator("[data-setting-id=density]")
+    const label = row.locator("[data-slot=setting-row-label]")
+    const trigger = page.getByTestId("preference-density")
+    const labelBefore = (await label.boundingBox())!
+    const triggerBefore = (await trigger.boundingBox())!
+    await choose(page, "density", "コンパクト")
+    const status = page.getByTestId("preference-density-status")
+    await expect(status).toHaveAttribute("data-state", "unknown")
+    await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText("保存されたか不明")
+    await expect(status.getByRole("status")).toContainText("保存できたかを確認できませんでした。")
+    // 名前と操作の位置と大きさを変えない（状態は名前の行の終わりに置く）
+    expect(await label.boundingBox()).toEqual(labelBefore)
+    expect(await trigger.boundingBox()).toEqual(triggerBefore)
+    const verify = status.getByRole("button", { name: "保存されたかを確認" })
+    // アイコンだけのボタンの名前を、ポインターを重ねると Tooltip で示す（Tooltip はタッチでは開かないため、デスクトップの project だけ）
+    if (!isMobile) {
+      await verify.hover()
+      await expect(page.locator("[data-slot=tooltip-content][data-open]")).toHaveText("保存されたかを確認")
+    }
+    await verify.click()
+    await expect(status).not.toHaveAttribute("data-state", /unknown|verifying/)
+    await expect(trigger).toContainText("コンパクト")
+    expect(await label.boundingBox()).toEqual(labelBefore)
+  })
+})
+
 test.describe("profile: password change", { tag: "@webkit" }, () => {
   test.beforeEach(async ({ page }, info) => {
     if (info.project.name === "webkit" && info.title === "rebuilding the screen during re-authentication still starts from the status query") {

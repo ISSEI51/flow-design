@@ -250,7 +250,7 @@
 - 値やキーが変わったら、前のキーの確認を中止する（`AbortSignal`）。古いキーの応答、`reset` の後、スコープの変更の後、アンマウントの後の応答は使わない。`AbortSignal` を無視して遅れて応答する validator の結果も、キーと世代で照合して捨てる（A → B → A と値を戻した場合も、最初の A の応答で現在の A を決めない）。
 - 期限は `asyncTimeoutMs`（既定 10000ms）。期限を過ぎたら検証できなかった（`error` か `unverified`）とし、その後に届いた応答は使わない。例の顧客コードは 5000ms。
 - 文は `asyncMessage(name)` で読む。`asyncFailure` が `"block"`（`error`）の場合、期限切れは「{label}の確認が時間内に終わりませんでした。もう一度確かめてください」、それ以外は「{label}を確かめられませんでした。通信の状態を確認して、もう一度確かめてください」。`"allow"`（`unverified`）の場合は確かめ直しを求めず、期限切れは「{label}の確認が時間内に終わりませんでした。保存するときに確かめます」、それ以外は「{label}をいまは確かめられませんでした。保存するときに確かめます」。v0.1 の途中では、`unverified` でも「もう一度確かめてください」と示していた（保存できるのに、確かめ直しが必要と誤解させた）。
-- 例：顧客コードを確かめられなかった場合は、保存ボタンの近くに「顧客コードを確かめられませんでした。確かめ直すと保存できます」、項目に理由と「もう一度確かめる」（`revalidate("code")`）を示す（`#/forms-app?page=customer-new`、「非同期の検証（顧客コードの重複）」の「通信の失敗」「応答しない」）。重複の確認はワークスペースごとに行う（九州支店には `C-0001` がない）。
+- 例：顧客コードを確かめられなかった場合は、保存ボタンの近くに「顧客コードを確かめられませんでした。確かめ直すと保存できます」、項目のラベルの行に「確かめられませんでした」、入力欄の中に確かめ直すアイコンだけのボタン（名前と Tooltip は「顧客コードをもう一度確かめる」。`revalidate("code")`）を示す（`#/forms-app?page=customer-new`、「非同期の検証（顧客コードの重複）」の「通信の失敗」「応答しない」）。重複の確認はワークスペースごとに行う（九州支店には `C-0001` がない）。
 
 `asyncFailure` の選び方：
 
@@ -430,7 +430,7 @@ hook が持たないもの：検証の規則の中身、サーバー側の検証
 - 保存ボタンは Focusable Disabled にする（`focusableWhenDisabled`、`aria-disabled="true"`）。無効の間も Tab で移れる。`aria-describedby` で `SaveBlockerNotice` の文を説明にする。理由がないときも要素を残し、参照先を保つ。編集のフォームで変更がない間は、`unchanged` で「変更がありません。変更すると保存できます」を支援技術にだけ伝える。
 - エラーは Field の `invalid` で入力欄に `aria-invalid` を付け、FieldError の文を説明にする。FieldError に `role="alert"` を付けない（[forms.md](../components/forms.md) のエラーの読み上げ）。
 - フォーム全体のエラーは Alert の `role="alert"`。
-- 非同期の検証の結果と自動補完の結果は、項目の FieldDescription の `role="status"` で伝える（「このコードは使えます」「顧客コードを確かめられませんでした。通信の状態を確認して、もう一度確かめてください」）。検証できなかった項目には、確かめ直すボタン（「もう一度確かめる」）を置く。
+- 非同期の検証の結果と自動補完の結果は、項目の FieldDescription の `role="status"`（`sr-only`、常に置く）で全文を伝える（「このコードは使えます」「顧客コードを確かめられませんでした。通信の状態を確認して、もう一度確かめてください」）。画面には、ラベルの行の末尾の短い文と入力欄の中のアイコンで示す（下の「確かめている間」）。検証できなかった項目には、入力欄の中に確かめ直すアイコンだけのボタン（「顧客コードをもう一度確かめる」）を置く。
 - 確かめている間（`validating`）は、入力欄の中の末尾に Loading のアイコン（`LoaderCircle`、`aria-hidden`、`motion-safe:animate-spin`）を示し、入力欄の下に文を出し入れしない。アイコンを示す間だけ、入力欄の末尾の余白を広げ（`pe-11`）、文字がアイコンに重ならないようにする。入力欄の大きさと、ほかの要素の位置は変えない。確かめていることの文（「登録済みのコードと重ならないかを確かめています」）は、場所を取らない読み上げの領域（`sr-only` の FieldDescription、`role="status"`）で伝える。この領域は常に置き、文だけを変える（後から加えた `role="status"` は読み上げられない場合がある）。入力欄の説明（`aria-describedby`）にもなり、欄の名前は変えない。
   - 理由：入力欄の下に確認中の文を出し入れすると、下の欄と、開いている Select の一覧が動く。一覧を開いてから 400ms より後に、押している間に一覧が動くと、離した位置の隣の候補が選ばれる（[#66](https://github.com/ISSEI51/flow-design/issues/66)。Record Create の会社名の確認で、10 回中 10 回、隣の地域が選ばれて保存された）。
   - 確認の結果（重複、確かめられなかった）も、配置を変えずに示す。ほかの部品の状態（Select の一覧が開いているかなど）には依存させない。Record Create と Record Edit の会社名（`CustomerFormFields`）で実装した。
@@ -438,9 +438,14 @@ hook が持たないもの：検証の規則の中身、サーバー側の検証
     - 入力欄の中の末尾に、重複はエラーのアイコン（`CircleAlert`、`aria-hidden`）、確かめられなかった場合は確かめ直すボタン（`RotateCw` のアイコンだけのボタン。アクセシブルな名前は「会社名をもう一度確かめる」。同じ名前を Tooltip でも示す）を置く。赤い枠は Field の `invalid`（`aria-invalid`）。
     - 全文（「同じ会社名の顧客が登録されています」「会社名を確かめられませんでした。通信の状態を確認して、もう一度確かめてください」）は、上の読み上げの領域で伝える。入力欄の説明にもなる。短い文は、全文と重ねて読み上げないよう `aria-hidden` にする。
     - 確かめ直すボタンは、押すと（確認中になると）消える。ボタンにフォーカスがある状態で消えた場合は、入力欄へフォーカスを移す（`<body>` に落とさない）。キーボード（Enter、Space）、iOS の VoiceOver やスイッチコントロールの操作、ボタンにフォーカスがある間に結果が変わった場合のどれも同じ。ポインターで押した場合は、`mousedown` の既定の動作を止めるため、ボタンにフォーカスが移らず、フォーカスはそれまでの場所に残る（タッチの端末で、入力欄のキーボードを開かない）。
-    - 入力の規則のエラー（未入力、文字数）とサーバーのエラーは、これまでどおり入力欄の下の FieldError で示す（利用者が欄を離れたときと、保存したときに出る）。
+    - 会社名の規則のエラー（未入力、文字数）も、ラベルの行の末尾の短い文（「入力してください」「80 文字以内にしてください」。英語は「Required」「80 characters or fewer」）と入力欄の中のエラーのアイコンで示す（Item 43）。規則のエラーは会社名から離れたとき（Blur）に出る。地域の Select を押した `mousedown` で Blur が起き、入力欄の下に文が入ると、押している Select が 29px 動き、離した位置が外れて一覧が閉じた（16 回のうち 16 回）。全文（「会社名を入力してください」）は `sr-only` の FieldError にし、入力欄の説明にする。エラーは Select の状態に関係なく Blur の時に示す。サーバーのエラーは、これまでどおり入力欄の下の FieldError で示す。
     - 表示だけを変える。保存できるか（`blockers`、`canSubmit`、`handleSubmit`）と、保存できない理由（`SaveBlockerNotice`）は変えない。
-  - 未解決：そのほかの非同期の表示の変化（即時保存の状態、版の競合の表示、Patterns の例の顧客コードと招待のメールアドレスの確認の結果の文など）は、Select の一覧が開いている間も配置を変え、一覧を動かす場合がある。部品の側での対策の候補（開いている間は一覧を trigger の移動に追従させない）と、同じ構成の画面の一覧は、[#66](https://github.com/ISSEI51/flow-design/issues/66) の PR に記録した。
+  - Patterns の例（`CustomerForm`、招待）も、同じ方法で配置を変えずに示す（Item 43）。
+    - 顧客コード：確認中は入力欄の中の Loading、結果（「使えます」「登録済みのコードです」「確かめられませんでした」）と規則のエラー（「入力してください」「C-0123 の形にしてください」）はラベルの行の末尾の短い文と入力欄の中のアイコン。形の説明（「C-0123 の形。ほかの顧客と同じコードは使えません」）は、状態に関係なく入力欄の下に置く。
+    - 郵便番号からの住所の補完：探している間は住所の入力欄の中の Loading、結果は住所のラベルの行の短い文（「郵便番号から入力しました」「住所が見つかりませんでした」「入力した住所を残しました」）。全文は読み上げの領域で伝える。
+    - 招待のメールアドレス：ラベルが長く、ラベルの行に収まらないため、結果の短い文（「招待済み」「招待するときに確認」）を入力欄の中の末尾に置く。短い文の幅だけ入力欄の末尾の余白を広げ、入力欄の大きさは変えない。
+    - 即時保存と明示的な保存の状態は、[Settings](settings.md) の保存の単位。
+    - 残り：Blur で現れる規則のエラーが下の操作を動かす画面（契約の登録の追加の席数、Record Create と Record Edit のメモ、この例の郵便番号の形）は、Item 43 の PR に位置の変化を記録した。
 - 保存できない状態での明示的な送信では、最初の問題の項目にフォーカスを移す（`onBlocked` と `focusFormControl`）。
 - 新規の登録の後は、作成した詳細の見出しにフォーカスが移る（`AppShellMain` の `pageKey`）。「登録して次へ」の後は、最初の項目にフォーカスを移す。
 - 即時保存と自動保存の状態は、FieldDescription の `role="status"` で伝える。結果が不明は、色だけでなく文で伝える（「保存されたかを確かめられていません。表示はサーバーの値と異なる場合があります」）。
@@ -500,6 +505,10 @@ const save = form.handleSubmit(
   }
 )
 const unknown = form.status === "unknown"
+// ラベルの行の末尾の短い文（原因か直し方だけ）。全文は読み上げの領域と FieldError（sr-only）
+const codeStatus = form.asyncStatus("code")
+const codeShort =
+  codeStatus === "invalid" ? "登録済みのコードです" : codeStatus === "error" ? "確かめられませんでした" : form.error("code") ? (form.values.code === "" ? "入力してください" : "C-0123 の形にしてください") : null
 const checkSaved = async () => {
   // 送信した値で、保存されたかを確かめる
   const found = await api.findCustomerByCode(form.submittedValues!.code)
@@ -508,12 +517,24 @@ const checkSaved = async () => {
 
 <form noValidate onSubmit={(e) => void save(e)} onKeyDown={(e) => submitOnEnter(e, save)}>
   <Field invalid={!!form.error("code") || form.asyncStatus("code") === "error"}>
-    <FieldLabel>顧客コード</FieldLabel>
-    <Input {...form.inputProps("code")} id="customer-code" className="max-w-48" />
-    {form.asyncStatus("code") === "error" && (
-      <Button type="button" variant="secondary" size="sm" onClick={() => form.revalidate("code")}>もう一度確かめる</Button>
-    )}
-    {form.error("code") ? <FieldError>{form.error("code")}</FieldError> : <FieldDescription role="status">{codeStatusText(form.asyncStatus("code"), form.asyncMessage("code"))}</FieldDescription>}
+    {/* 結果と規則のエラーは、ラベルの行の末尾の短い文（aria-hidden）。入力欄の下に文を出し入れしない */}
+    <div className="flex w-full max-w-64 items-center justify-between gap-3">
+      <FieldLabel className="shrink-0">顧客コード</FieldLabel>
+      {codeShort && <span aria-hidden="true" className="min-w-0 truncate text-ui text-destructive">{codeShort}</span>}
+    </div>
+    <div className="relative w-full max-w-64">
+      <Input {...form.inputProps("code")} id="customer-code" className={form.asyncStatus("code") === "validating" || codeShort ? "pe-11" : undefined} />
+      {form.asyncStatus("code") === "validating" && <LoaderCircle aria-hidden="true" className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 motion-safe:animate-spin" />}
+      {form.asyncStatus("code") === "error" && (
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="顧客コードをもう一度確かめる" onMouseDown={(e) => e.preventDefault()} onClick={() => form.revalidate("code")} className="absolute end-1 top-1/2 -translate-y-1/2">
+          <RotateCw aria-hidden="true" />
+        </Button>
+      )}
+    </div>
+    <FieldDescription>C-0123 の形。ほかの顧客と同じコードは使えません</FieldDescription>
+    {/* 全文は入力欄の説明。読み上げの領域は常に置き、文だけを変える */}
+    {form.error("code") && <FieldError className="sr-only">{form.error("code")}</FieldError>}
+    <FieldDescription role="status" className="sr-only">{codeStatusText(form.asyncStatus("code"), form.asyncMessage("code"))}</FieldDescription>
   </Field>
   …
   {form.formError && (

@@ -23,19 +23,28 @@ import { labelOf, type CustomerValues, type Option, type OwnerOption } from "./c
 const NAME_MAX = 80
 const NOTE_MAX = 2000
 
+/** 会社名の規則のエラーの全文（項目の定義と、ラベルの行の短い文の判定で使う） */
+const nameRuleMessages = (locale: "ja" | "en") => ({
+  required: pageText(locale, "会社名を入力してください"),
+  tooLong: locale === "en" ? `Company name must be ${NAME_MAX} characters or fewer.` : `会社名は ${NAME_MAX} 文字以内で入力してください`,
+})
+
 /** 項目の定義。checkName は会社名を使えるか（重複していないか）を返す。編集では、対象の顧客を除いて確かめる */
 export function customerFormFields(checkName: (name: string, context: { signal: AbortSignal }) => Promise<boolean>, locale: "ja" | "en" = "ja"): FormFields<CustomerValues> {
   const t = (source: string) => pageText(locale, source)
+  const nameMessages = nameRuleMessages(locale)
   return {
     name: {
       label: t("会社名"),
       required: true,
+      // 既定の文（form-state の「{label}を入力してください」）は日本語の文型のため、英語の画面では使わない
+      requiredMessage: nameMessages.required,
       normalize: (v) => v.trim(),
-      validate: (v) => (v.trim().length > NAME_MAX ? (locale === "en" ? `Company name must be ${NAME_MAX} characters or fewer.` : `会社名は ${NAME_MAX} 文字以内で入力してください`) : null),
+      validate: (v) => (v.trim().length > NAME_MAX ? nameMessages.tooLong : null),
       // 重複は原因だけを伝える。正しい直し方が、別の会社名にすることではなく、登録済みの顧客を使うことである場合があるため（forms.md のエラー）
       validateAsync: async (v, _values, { signal }) => ((await checkName(v.trim(), { signal })) ? null : t("同じ会社名の顧客が登録されています")),
     },
-    region: { label: t("地域"), required: true },
+    region: { label: t("地域"), required: true, requiredMessage: t("地域を選んでください") },
     ownerId: { label: t("担当者") },
     contactName: { label: t("連絡先の氏名"), normalize: (v) => v.trim() },
     email: {
@@ -119,8 +128,19 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
       : asyncName === "error"
         ? { kind: "failed" as const, short: locale === "en" ? "Could not check" : "確かめられませんでした", full: t(form.asyncMessage("name") ?? "") }
         : null
-  // 入力欄の下に示すのは、入力の規則のエラー（未入力、文字数）とサーバーのエラーだけ。確認の結果は下に示さない
-  const nameFieldError = nameResult?.kind === "duplicate" ? null : nameError
+  // 入力の規則のエラー（未入力、文字数）も、確認の結果と同じ場所に示す。Blur で出るため、次の欄（地域）を押した瞬間に出る。
+  // 入力欄の下に出すと、押している地域の trigger が動き、離した位置が trigger の外になって一覧が閉じる（Item 43）
+  const ruleMessages = nameRuleMessages(locale)
+  const nameRule = nameError === null ? null : nameError === ruleMessages.required ? ("required" as const) : nameError === ruleMessages.tooLong ? ("too-long" as const) : null
+  const nameShown =
+    nameResult ??
+    (nameRule === "required"
+      ? { kind: nameRule, short: locale === "en" ? "Required" : "入力してください", full: nameError! }
+      : nameRule === "too-long"
+        ? { kind: nameRule, short: locale === "en" ? `${NAME_MAX} characters or fewer` : `${NAME_MAX} 文字以内にしてください`, full: nameError! }
+        : null)
+  // 入力欄の下に示すのは、サーバーのエラー（保存の時に返る）だけ
+  const nameFieldError = nameResult?.kind === "duplicate" || nameRule ? null : nameError
   // 確かめ直すボタンは、押すと（確認中になると）消える。フォーカスがある状態で消えた場合は、会社名の入力欄へフォーカスを移す
   // （<body> に落とさない）。キーボード（Enter、Space）、iOS の VoiceOver やスイッチコントロールの操作、操作中に結果が変わった場合を含む。
   // ポインターで押した場合は、mousedown の既定の動作を止めるため、ボタンにフォーカスが移らず、フォーカスはそれまでの場所に残る
@@ -150,29 +170,30 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
       <FieldGroup>
         <Field invalid={!!nameError || asyncName === "error"}>
           {/*
-            会社名の確認中と確認の結果は、配置を変えずに示す（#66）。入力欄の下に文を出し入れすると、下の欄と、開いている
-            Select の一覧が動き、押している間に動くと隣の候補が選ばれる。
-            - 結果の短い文は、ラベルと同じ行の末尾に置く（行の高さを変えない。折り返さない。読み上げは下の status で行う）。
-            - 入力欄の中の末尾：確認中は Loading、重複はエラーのアイコン、確かめられなかった場合は確かめ直すボタン。
+            会社名の確認中、確認の結果、入力の規則のエラーは、配置を変えずに示す（#66、Item 43）。入力欄の下に文を出し入れすると、
+            下の欄と、開いている Select の一覧が動き、押している間に動くと隣の候補が選ばれるか、押した操作が失われる。
+            - 結果とエラーの短い文は、ラベルと同じ行の末尾に置く（行の高さを変えない。折り返さない）。
+            - 入力欄の中の末尾：確認中は Loading、重複と規則のエラーはエラーのアイコン、確かめられなかった場合は確かめ直すボタン。
               表示する間だけ末尾の余白を広げ、文字がアイコンに重ならないようにする（入力欄の大きさは変えない）。
+            - 全文：確認の結果は下の status（読み上げる）、規則のエラーは sr-only の FieldError（入力欄の説明。ほかの欄のエラーと同じく読み上げの領域にしない）。
           */}
           <div className="flex min-w-0 items-center justify-between gap-3">
             <FieldLabel className="shrink-0">
               {t("会社名")}
               <FieldRequiredMark />
             </FieldLabel>
-            {nameResult && (
-              <span aria-hidden="true" data-testid={`${idPrefix}-name-result`} data-result={nameResult.kind} className="min-w-0 truncate text-ui leading-snug text-destructive">
-                {nameResult.short}
+            {nameShown && (
+              <span aria-hidden="true" data-testid={`${idPrefix}-name-result`} data-result={nameShown.kind} className="min-w-0 truncate text-ui leading-snug text-destructive">
+                {nameShown.short}
               </span>
             )}
           </div>
           <div className="relative">
-            <Input {...form.inputProps("name")} id={id("name")} autoComplete="organization" maxLength={NAME_MAX + 20} className={nameResult?.kind === "failed" ? "pe-14" : checkingName || nameResult ? "pe-11" : undefined} data-testid={`${idPrefix}-name`} />
+            <Input {...form.inputProps("name")} id={id("name")} autoComplete="organization" maxLength={NAME_MAX + 20} className={nameShown?.kind === "failed" ? "pe-14" : checkingName || nameShown ? "pe-11" : undefined} data-testid={`${idPrefix}-name`} />
             {checkingName && (
               <LoaderCircle aria-hidden="true" data-testid={`${idPrefix}-name-checking`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin" />
             )}
-            {nameResult?.kind === "duplicate" && (
+            {nameShown && nameShown.kind !== "failed" && (
               <CircleAlert aria-hidden="true" data-testid={`${idPrefix}-name-result-icon`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-destructive" />
             )}
             {/* アイコンだけのボタンは、aria-label と Tooltip で名前を示す（view-switcher と同じ。Tooltip はポインターとキーボードのフォーカスで開く） */}
@@ -200,6 +221,11 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
             )}
           </div>
           {nameFieldError && <FieldError data-testid={`${idPrefix}-name-error`}>{nameFieldError}</FieldError>}
+          {nameRule && (
+            <FieldError className="sr-only" data-testid={`${idPrefix}-name-error`}>
+              {nameError}
+            </FieldError>
+          )}
           {/*
             支援技術には、場所を取らない live region（sr-only）で全文を伝える。確認の前から置き、文だけを変える（読み上げを確実にする）。
             入力欄の説明（aria-describedby）にもなる。欄の名前（会社名）は変えない。赤い枠は Field の invalid（aria-invalid）

@@ -974,13 +974,15 @@ test.describe("Data Browsing integration", { tag: "@webkit" }, () => {
     await openApp(page, "page=customer-new")
     await page.locator("#new-code").fill("C-0001")
     await page.locator("#new-code").blur()
-    await expect(page.getByTestId("new-code-error")).toContainText("登録済み")
+    await expect(page.getByTestId("new-code-result")).toHaveText("登録済みのコードです")
+    await expect(page.getByTestId("new-code-status")).toContainText("登録済み")
     await page.locator("[data-testid=forms-verify] summary").click()
     await page.getByTestId("external-ws-kyushu").click()
     await expect(page.getByTestId("forms-main")).toHaveAttribute("data-ws", "kyushu")
     // 前のワークスペースで入力した値を、新しいワークスペースのフォームに引き継がない（9.4）。前の検証の結果も示さない
     await expect(page.locator("#new-code")).toHaveValue("")
     await expect(page.getByTestId("new-code-error")).toHaveCount(0)
+    await expect(page.getByTestId("new-code-result")).toHaveCount(0)
     // 同じコードを入れ直すと、新しいワークスペースで重複を確かめ直す
     await page.locator("#new-code").fill("C-0001")
     await page.locator("#new-code").blur()

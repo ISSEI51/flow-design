@@ -1,6 +1,6 @@
 import { useFormsText } from "./forms-copy"
-import { useEffect, useMemo, useRef, useState } from "react"
-import { LoaderCircle } from "lucide-react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { CircleAlert, LoaderCircle, RotateCw } from "lucide-react"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -8,6 +8,8 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegen
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { cn } from "@/lib/utils"
 import { FormActions, FormRow, SaveBlockerNotice, focusFormControl } from "@/patterns/form-layout"
 import { useFormState, type FormFields, type FormSaveResult, submitOnEnter } from "@/patterns/form-state"
 import { Section, SectionHeader, SectionStack, SectionTitle } from "@/patterns/section-layout"
@@ -275,6 +277,34 @@ export function CustomerForm({
   }
   const corporate = form.values.kind === "corporate"
   const codeStatus = form.asyncStatus("code")
+  const checkingCode = codeStatus === "validating"
+  // 顧客コードの確認の結果と、規則のエラー（未入力、形式）。配置を変えずに示す（ラベルの行の末尾の短い文と、入力欄の中のアイコンかボタン）。
+  // 入力欄の下の説明（形式と、重複できないこと）は、どの状態でも変えない。全文は読み上げの領域（status）と入力欄の説明で伝える
+  const codeError = form.error("code")
+  const codeValue = form.values.code
+  const codeRule = codeError === null ? null : codeValue.trim() === "" ? ("required" as const) : !/^C-\d{4}$/.test(codeValue) ? ("format" as const) : null
+  const codeResult =
+    codeStatus === "invalid" && codeError !== null && codeError === form.asyncMessage("code")
+      ? { kind: "duplicate" as const, short: tr("登録済みのコードです"), full: tr(codeError) }
+      : codeStatus === "error"
+        ? { kind: "failed" as const, short: tr("確かめられませんでした"), full: tr(form.asyncMessage("code") ?? "重複を確かめられませんでした") }
+        : codeStatus === "valid" && codeError === null
+          ? { kind: "valid" as const, short: tr("使えます"), full: tr("このコードは使えます") }
+          : null
+  const codeShown =
+    codeResult ??
+    (codeRule === "required"
+      ? { kind: codeRule, short: tr("入力してください"), full: tr(codeError!) }
+      : codeRule === "format"
+        ? { kind: codeRule, short: tr("C-0123 の形にしてください"), full: tr(codeError!) }
+        : null)
+  // サーバーが保存の時に返したエラーは、これまでどおり入力欄の下に示す（保存の操作の後に出る）
+  const codeServerError = codeError !== null && !codeRule && codeResult?.kind !== "duplicate" ? codeError : null
+  const recheckCodeLabel = tr("顧客コードをもう一度確かめる")
+  const recheckCode = useRemovalFocus(id("code"))
+  // 郵便番号からの住所の補完の状態。住所の入力欄の中の Loading と、住所のラベルの行の末尾の短い文で示す（配置を変えない）
+  const zipShort =
+    zipState === "filled" ? tr("郵便番号から入力しました") : zipState === "none" ? tr("住所が見つかりませんでした") : zipState === "kept" ? tr("入力した住所を残しました") : null
 
   return (
     <form
@@ -339,39 +369,64 @@ export function CustomerForm({
                 </Field>
               </FormRow>
             </FieldSet>
-            <Field invalid={!!form.error("code") || codeStatus === "error"}>
-              <FieldLabel>{tr("顧客コード")}</FieldLabel>
-              <div className="flex flex-wrap items-center gap-2">
-                {/*
-                  確認中は入力欄の中の末尾に示し、項目の説明の文を変えない（下の要素を動かさない。#66）。
-                  確認の結果（「このコードは使えます」、確かめられなかった文、「もう一度確かめる」のボタン）は、この例では入力欄の
-                  下と横に出し入れするため、配置が変わる（#66 の対策の範囲外）。結果も配置を変えずに示す方法は、Record Create の
-                  会社名（registry/pages/data-management/customer-form.tsx）を参照
-                */}
-                <div className="relative w-full max-w-48">
-                  <Input {...text("code")} className={codeStatus === "validating" ? "pe-11" : undefined} autoComplete="off" spellCheck={false} />
-                  {codeStatus === "validating" && (
-                    <LoaderCircle aria-hidden="true" data-testid={`${idPrefix}-code-checking`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin" />
-                  )}
-                </div>
-                {codeStatus === "error" && (
-                  <Button type="button" variant="secondary" size="sm" onClick={() => form.revalidate("code")} data-testid={`${idPrefix}-code-recheck`}>{tr("もう一度確かめる")}</Button>
+            <Field invalid={!!codeError || codeStatus === "error"}>
+              {/*
+                確認中、確認の結果、規則のエラーは、配置を変えずに示す（#66、Item 43）。入力欄の下や横に文とボタンを出し入れすると、
+                下の欄と、開いている Select（契約プラン）の一覧が動き、押している間に動くと隣の候補が選ばれる。
+                - 短い文は、ラベルの行の末尾に置く（行の高さを変えない。折り返さない）。行の幅は入力欄に合わせる（文を入力欄の近くに置く）。
+                - 入力欄の中の末尾：確認中は Loading、重複と規則のエラーはエラーのアイコン、確かめられなかった場合は確かめ直すボタン。
+                - 全文：確認の結果は下の status（読み上げる）、規則のエラーは sr-only の FieldError（入力欄の説明）。
+              */}
+              <div className="flex w-full max-w-64 min-w-0 items-center justify-between gap-3">
+                <FieldLabel className="shrink-0">{tr("顧客コード")}</FieldLabel>
+                {codeShown && (
+                  <span aria-hidden="true" data-testid={`${idPrefix}-code-result`} data-result={codeShown.kind} className={cn("min-w-0 truncate text-ui leading-snug", codeShown.kind === "valid" ? "text-muted-foreground" : "text-destructive")}>
+                    {codeShown.short}
+                  </span>
                 )}
               </div>
-              {form.error("code") ? (
-                err("code")
-              ) : (
-                <FieldDescription role="status" data-testid={`${idPrefix}-code-status`}>
-                  {codeStatus === "valid"
-                    ? tr("このコードは使えます")
-                    : codeStatus === "error"
-                      ? tr(form.asyncMessage("code") ?? "重複を確かめられませんでした")
-                      : tr("C-0123 の形。ほかの顧客と同じコードは使えません")}
-                </FieldDescription>
+              <div className="relative w-full max-w-64">
+                <Input {...text("code")} className={codeShown?.kind === "failed" ? "pe-14" : checkingCode || (codeShown && codeShown.kind !== "valid") ? "pe-11" : undefined} autoComplete="off" spellCheck={false} />
+                {checkingCode && (
+                  <LoaderCircle aria-hidden="true" data-testid={`${idPrefix}-code-checking`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin" />
+                )}
+                {codeShown && codeShown.kind !== "failed" && codeShown.kind !== "valid" && (
+                  <CircleAlert aria-hidden="true" data-testid={`${idPrefix}-code-result-icon`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-destructive" />
+                )}
+                {/* アイコンだけのボタンは、aria-label と Tooltip で名前を示す。押すと（確認中になると）消える（フォーカスは useRemovalFocus） */}
+                {codeShown?.kind === "failed" && (
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={recheckCodeLabel}
+                          ref={recheckCode}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => form.revalidate("code")}
+                          className="absolute end-1 top-1/2 -translate-y-1/2"
+                          data-testid={`${idPrefix}-code-recheck`}
+                        >
+                          <RotateCw aria-hidden="true" />
+                        </Button>
+                      }
+                    />
+                    <TooltipContent>{recheckCodeLabel}</TooltipContent>
+                  </Tooltip>
+                )}
+              </div>
+              <FieldDescription data-testid={`${idPrefix}-code-hint`}>{tr("C-0123 の形。ほかの顧客と同じコードは使えません")}</FieldDescription>
+              {codeServerError && <FieldError data-testid={`${idPrefix}-code-error`}>{tr(codeServerError)}</FieldError>}
+              {codeRule && (
+                <FieldError className="sr-only" data-testid={`${idPrefix}-code-error`}>
+                  {tr(codeError!)}
+                </FieldError>
               )}
-              {/* 確認中の文は、場所を取らない読み上げの領域で伝える（常に置き、文だけを変える） */}
-              <FieldDescription role="status" className="sr-only" data-testid={`${idPrefix}-code-check-status`}>
-                {codeStatus === "validating" ? tr("登録済みのコードと重ならないかを確かめています") : null}
+              {/* 支援技術には、場所を取らない読み上げの領域で伝える（常に置き、文だけを変える）。入力欄の説明にもなる */}
+              <FieldDescription role="status" className="sr-only" data-testid={`${idPrefix}-code-status`}>
+                {checkingCode ? tr("登録済みのコードと重ならないかを確かめています") : codeResult?.full}
               </FieldDescription>
             </Field>
           </FieldGroup>
@@ -400,10 +455,26 @@ export function CustomerForm({
               {form.error("zip") ? err("zip") : <FieldDescription>{tr("入力すると、住所の都道府県と市区町村を補完します")}</FieldDescription>}
             </Field>
             <Field>
-              <FieldLabel>{tr("住所")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
-              </FieldLabel>
-              <Input {...text("address")} autoComplete="street-address" />
-              <FieldDescription role="status" data-testid={`${idPrefix}-zip-status`}>
+              {/*
+                郵便番号からの補完の状態は、配置を変えずに示す（Item 43）。探している間は入力欄の中の末尾の Loading、結果はラベルの行の
+                末尾の短い文。住所の下に文を出し入れすると、下の契約プランの Select と、開いている一覧が動く。全文は読み上げの領域で伝える
+              */}
+              <div className="flex min-w-0 items-center justify-between gap-3">
+                <FieldLabel className="shrink-0">{tr("住所")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
+                </FieldLabel>
+                {zipShort && (
+                  <span aria-hidden="true" data-testid={`${idPrefix}-zip-result`} data-result={zipState} className="min-w-0 truncate text-ui leading-snug text-muted-foreground">
+                    {zipShort}
+                  </span>
+                )}
+              </div>
+              <div className="relative">
+                <Input {...text("address")} autoComplete="street-address" className={zipState === "loading" ? "pe-11" : undefined} />
+                {zipState === "loading" && (
+                  <LoaderCircle aria-hidden="true" data-testid={`${idPrefix}-zip-loading`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin" />
+                )}
+              </div>
+              <FieldDescription role="status" className="sr-only" data-testid={`${idPrefix}-zip-status`}>
                 {zipState === "loading"
                   ? tr("郵便番号から住所を探しています")
                   : zipState === "filled"
@@ -532,4 +603,25 @@ export function CustomerForm({
       </FormActions>
     </form>
   )
+}
+
+/**
+ * 押すと消えるボタン（確かめ直すボタン）の ref。ボタンにフォーカスがある状態で消えた場合は、入力欄（inputId）へフォーカスを移す
+ * （<body> に落とさない）。キーボード（Enter、Space）、支援技術の操作、フォーカスがある間に結果が変わった場合を含む。
+ * ポインターで押す場合は、mousedown の既定の動作を止め、フォーカスをそれまでの場所に残す（Record Create の会社名と同じ）
+ */
+function useRemovalFocus(inputId: string) {
+  const node = useRef<HTMLButtonElement | null>(null)
+  const hadFocus = useRef(false)
+  const ref = useCallback((next: HTMLButtonElement | null) => {
+    if (next === null && node.current) hadFocus.current = document.activeElement === node.current
+    node.current = next
+  }, [])
+  useLayoutEffect(() => {
+    if (!hadFocus.current || node.current) return
+    hadFocus.current = false
+    const active = document.activeElement
+    if (!active || active === document.body) document.getElementById(inputId)?.focus()
+  })
+  return ref
 }

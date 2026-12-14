@@ -62,6 +62,7 @@ shadcn/ui のコードを移すときのために提供する。Flow Design の�
 - `FieldDescription` と `FieldError` の id は、入力欄の `aria-describedby` に自動で入る。
 - `disabled` を指定すると、中の入力欄とラベルが無効の見た目になる。
 - `FieldError` に文字を渡したときは常に表示する（Base UI の `match={true}`）。文字を渡さない場合は、Base UI の検証結果に従う。
+- `className="sr-only"` の `FieldError` も、入力欄の説明になる。エラーをラベルの行の短い文で示す場合に使う（Blur で現れるエラーが、押している操作や開いている一覧を動かさないため。Item 43。[forms.md](forms.md#4-エラー)）。
 
 ```tsx
 <Field name="email" invalid={!!error}>

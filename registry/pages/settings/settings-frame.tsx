@@ -369,7 +369,17 @@ const blockedTexts = {
  * 保存できない間（変更がない、結果が不明か競合）も保存のボタンは無効にせず（フォーカスを失わせない）、押したときに理由を示す。
  * 結果が不明な間は、変更を取り消せない（サーバーに保存された可能性がある）。
  */
-export const englishSaveStatusTexts = { saving: "Saving…", verifying: "Checking whether the change was saved…", saved: "Saved", dirty: "Unsaved changes" }
+export const englishSaveStatusTexts = {
+  saving: "Saving…",
+  verifying: "Checking whether the change was saved…",
+  verifyingShort: "Checking…",
+  saved: "Saved",
+  dirty: "Unsaved changes",
+  failedShort: "Not saved",
+  forbiddenShort: "No permission",
+  conflictShort: "Changed elsewhere",
+  unknownShort: "Result unknown",
+}
 export const englishSaveMessages = {
   instantFailed: "Could not save. The previous setting was restored.",
   formFailed: "Could not save. Your entries are still here. Try again.",
