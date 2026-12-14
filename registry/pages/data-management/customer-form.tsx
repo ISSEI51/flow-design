@@ -32,7 +32,8 @@ export function customerFormFields(checkName: (name: string, context: { signal: 
       required: true,
       normalize: (v) => v.trim(),
       validate: (v) => (v.trim().length > NAME_MAX ? (locale === "en" ? `Company name must be ${NAME_MAX} characters or fewer.` : `会社名は ${NAME_MAX} 文字以内で入力してください`) : null),
-      validateAsync: async (v, _values, { signal }) => ((await checkName(v.trim(), { signal })) ? null : t("同じ会社名の顧客が登録されています。別の会社名を入力してください")),
+      // 重複は原因だけを伝える。正しい直し方が、別の会社名にすることではなく、登録済みの顧客を使うことである場合があるため（forms.md のエラー）
+      validateAsync: async (v, _values, { signal }) => ((await checkName(v.trim(), { signal })) ? null : t("同じ会社名の顧客が登録されています")),
     },
     region: { label: t("地域"), required: true },
     ownerId: { label: t("担当者") },
@@ -120,14 +121,23 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
         : null
   // 入力欄の下に示すのは、入力の規則のエラー（未入力、文字数）とサーバーのエラーだけ。確認の結果は下に示さない
   const nameFieldError = nameResult?.kind === "duplicate" ? null : nameError
-  // 確かめ直す。キーボード（Enter、Space）で押した場合は、消えるボタンから会社名の入力欄へフォーカスを移す（<body> に落とさない）。
-  // キーボードの click は detail が 0。ポインターとタッチ（iOS の VoiceOver やスイッチコントロールの操作を含む。ボタンに
-  // フォーカスがあっても detail は 1）ではフォーカスを移さない（タッチの端末で、ソフトウェアキーボードを開かない）
+  // 確かめ直すボタンは、押すと（確認中になると）消える。フォーカスがある状態で消えた場合は、会社名の入力欄へフォーカスを移す
+  // （<body> に落とさない）。キーボード（Enter、Space）、iOS の VoiceOver やスイッチコントロールの操作、操作中に結果が変わった場合を含む。
+  // ポインターで押した場合は、mousedown の既定の動作を止めるため、ボタンにフォーカスが移らず、フォーカスはそれまでの場所に残る
+  // （タッチの端末で、ソフトウェアキーボードを開かない）。消える時点の判定は、ref を外す時点（DOM から取り除く前）に行う
   const recheckLabel = locale === "en" ? "Check the company name again" : "会社名をもう一度確かめる"
-  const recheckName = (event: React.MouseEvent<HTMLButtonElement>) => {
-    if (event.detail === 0) document.getElementById(id("name"))?.focus()
-    form.revalidate("name")
-  }
+  const recheckNode = React.useRef<HTMLButtonElement | null>(null)
+  const recheckHadFocus = React.useRef(false)
+  const recheckRef = React.useCallback((node: HTMLButtonElement | null) => {
+    if (node === null && recheckNode.current) recheckHadFocus.current = document.activeElement === recheckNode.current
+    recheckNode.current = node
+  }, [])
+  React.useLayoutEffect(() => {
+    if (!recheckHadFocus.current || recheckNode.current) return
+    recheckHadFocus.current = false
+    const active = document.activeElement
+    if (!active || active === document.body) document.getElementById(id("name"))?.focus()
+  })
   const suggested = suggestRegion && form.error("phone") === null && form.values.phone.trim() !== "" ? suggestRegion(form.values.phone.trim()) : null
   const suggestion = suggested && suggested !== form.values.region && regionOptions.some((o) => o.value === suggested) ? suggested : null
 
@@ -175,8 +185,9 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
                       variant="ghost"
                       size="icon-sm"
                       aria-label={recheckLabel}
+                      ref={recheckRef}
                       onMouseDown={(event) => event.preventDefault()}
-                      onClick={recheckName}
+                      onClick={() => form.revalidate("name")}
                       className="absolute end-1 top-1/2 -translate-y-1/2"
                       data-testid={`${idPrefix}-name-recheck`}
                     >

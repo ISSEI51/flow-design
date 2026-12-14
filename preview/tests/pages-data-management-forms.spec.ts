@@ -508,7 +508,7 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     ja: {
       name: "会社名",
       checking: "同じ会社名の顧客がないかを確かめています",
-      duplicate: { short: "登録済みの会社名です", full: "同じ会社名の顧客が登録されています。別の会社名を入力してください" },
+      duplicate: { short: "登録済みの会社名です", full: "同じ会社名の顧客が登録されています" },
       failed: { short: "確かめられませんでした", full: "会社名を確かめられませんでした。通信の状態を確認して、もう一度確かめてください" },
       recheck: "会社名をもう一度確かめる",
       invalidNotice: "1 項目に修正が必要です",
@@ -516,7 +516,7 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     en: {
       name: "Company name",
       checking: "Checking to see if there are any customers with the same company name",
-      duplicate: { short: "Already registered", full: "A customer with this company name already exists. Enter another name." },
+      duplicate: { short: "Already registered", full: "A customer with this company name already exists." },
       failed: { short: "Could not check", full: "Could not check the company name. Check your connection, then check again." },
       recheck: "Check the company name again",
       invalidNotice: "1 field needs correction",
@@ -718,42 +718,61 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     await expectResultConveyed(page, prefix, "ja", "duplicate")
   })
 
-  test("Record Create: the retry button shows its name in a Tooltip; a keyboard press moves focus to the company name, a pointer press on the focused button does not", { tag: "@webkit" }, async ({ page, isMobile }) => {
+  test("Record Create: the retry button shows its name in a Tooltip; when the focused button disappears, focus moves to the company name; a pointer press leaves focus where it was", { tag: "@webkit" }, async ({ page, isMobile }) => {
     const prefix = "record-create"
     await open(page, "#/pages-record-create")
     await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
     const input = page.locator(`#${prefix}-name`)
+    const region = page.locator(`#${prefix}-region`)
     const recheck = page.getByRole("button", { name: RESULTS.ja.recheck, exact: true })
     const failNext = () => page.evaluate(() => window.__fdReference!.control.failNext("customers.check-name", "unavailable"))
+    /** 確かめ直しは、400ms の待ちの後に要求する。n 件目の結果が届き、確かめられなかった結果を示すまで待つ */
+    const failedAgain = async (n: number) => {
+      await expect.poll(() => settledChecks(page)).toBe(n)
+      await expectResultConveyed(page, prefix, "ja", "failed")
+    }
     await failNext()
     await input.fill("株式会社確かめ直しの操作")
     await input.blur()
-    await expect.poll(() => settledChecks(page)).toBe(1)
-    await expectResultConveyed(page, prefix, "ja", "failed")
+    await failedAgain(1)
     // アイコンだけのボタンの名前を、ポインターを重ねると Tooltip で示す（Tooltip はタッチでは開かないため、デスクトップの project だけ）
     if (!isMobile) {
       await recheck.hover()
       await expect(page.locator("[data-slot=tooltip-content][data-open]")).toHaveText(RESULTS.ja.recheck)
     }
-    // キーボード（Enter。click の detail が 0）で押す：消えるボタンから、会社名の入力欄へフォーカスを移す
+    // 1. キーボード（Enter）で押す：フォーカスのあるボタンが消え、会社名の入力欄へフォーカスを移す
     await failNext()
     await recheck.focus()
     await page.keyboard.press("Enter")
+    await expect(recheck).toHaveCount(0)
     await expect(input).toBeFocused()
-    // 確かめ直しは、400ms の待ちの後に要求する。結果（確かめられなかった）が届くまで待つ
-    await expect.poll(() => settledChecks(page)).toBe(2)
-    await expectResultConveyed(page, prefix, "ja", "failed")
-    // ボタンにフォーカスがある状態で、ポインターで押す（iOS の VoiceOver やスイッチコントロールの操作と同じ。detail が 1）：
-    // フォーカスを入力欄へ移さない（タッチの端末で、ソフトウェアキーボードを開かない）。確認は成功し、結果が消える
+    await failedAgain(2)
+    // 2. フォーカスのあるボタンを、ポインターの操作で押す（iOS の VoiceOver やスイッチコントロールの操作と同じ。click の detail は 1）：
+    // 消えたボタンから <body> に落とさず、会社名の入力欄へフォーカスを移す
+    await failNext()
     await recheck.focus()
     await expect(recheck).toBeFocused()
     await recheck.click()
-    await expect.poll(() => settledChecks(page)).toBe(3)
+    await expect(recheck).toHaveCount(0)
+    await expect(input).toBeFocused()
+    await failedAgain(3)
+    // 3. ボタンにフォーカスがある間に、押さずにボタンが消える（会社名の値が変わり、確認をやり直す）：会社名の入力欄へフォーカスを移す
+    await failNext()
+    await recheck.focus()
+    await setNameWithoutFocus(page, prefix, "株式会社確かめ直しの操作 2")
+    await expect(recheck).toHaveCount(0)
+    await expect(input).toBeFocused()
+    await failedAgain(4)
+    // 4. ほかの要素（地域）にフォーカスがある状態で、ポインターで押す：ボタンにフォーカスが移らないため、フォーカスは地域に残る
+    // （タッチの端末で、会社名の入力欄のソフトウェアキーボードを開かない）。確認は成功し、結果が消える
+    await region.focus()
+    await recheck.click()
+    await expect.poll(() => settledChecks(page)).toBe(5)
     await expect(input).not.toHaveAttribute("aria-invalid", "true")
-    await expect(page.getByTestId(`${prefix}-name-recheck`)).toHaveCount(0)
+    await expect(recheck).toHaveCount(0)
     await expect(page.getByTestId(`${prefix}-name-result`)).toHaveCount(0)
-    await expect(input).not.toBeFocused()
-    expect(await requests(page, "customers.check-name")).toBe(3)
+    await expect(region).toBeFocused()
+    expect(await requests(page, "customers.check-name")).toBe(5)
   })
 
   test("Record Edit: a mouse press held on an owner while the check disappears selects and saves that owner", { tag: "@webkit" }, async ({ page }) => {
