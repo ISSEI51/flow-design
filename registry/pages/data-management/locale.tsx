@@ -391,10 +391,14 @@ const dynamic: [string, string][] = [
   ["{x}。入力した内容は残っています。", "{1}. Your input is still available."],
   ["削除されたか、閲覧できない顧客です。{x}", "This customer was deleted or cannot be viewed. {1}"],
   ["閲覧する権限がなくなったか、顧客を表示できなくなりました。{x}", "You no longer have permission to view this customer, or it is unavailable. {1}"],
-  // 非同期の検証を確かめられなかった場合の文（useFormState が項目名から作る。読み上げの領域で全文を伝える）
-  ["{x}を確かめられませんでした。通信の状態を確認して、もう一度確かめてください", "Could not check {1}. Check your connection, then check again."],
-  ["{x}の確認が時間内に終わりませんでした。もう一度確かめてください", "Checking {1} did not finish in time. Check again."],
+  // 非同期の検証を確かめられなかった場合の文（useFormState が項目名から作る。読み上げの領域で全文を伝える）。
+  // 項目名は文の途中に入るため、{1:label} で先頭の大文字を小文字にする（"Company name" → "the company name"）
+  ["{x}を確かめられませんでした。通信の状態を確認して、もう一度確かめてください", "Could not check the {1:label}. Check your connection, then check again."],
+  ["{x}の確認が時間内に終わりませんでした。もう一度確かめてください", "Checking the {1:label} did not finish in time. Check again."],
 ]
+
+/** 文の途中に入る項目名。先頭だけが大文字の語（"Company name"）は小文字にする。略語（"URL"）はそのまま */
+const midSentenceLabel = (label: string) => (/^[A-Z][a-z]/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label)
 
 const patterns = dynamic.map(([source, target]) => ({
   expression: new RegExp(`^${source.split("{x}").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("([\\s\\S]*?)")}$`),
@@ -414,7 +418,12 @@ export function pageText(locale: PageLocale, source: string): string {
   }
   for (const { expression, target } of patterns) {
     const match = expression.exec(trimmed)
-    if (match) return source.replace(trimmed, target.replace(/\{(\d+)\}/g, (_, index: string) => match[Number(index)] ?? ""))
+    if (match) {
+      return source.replace(trimmed, target.replace(/\{(\d+)(:label)?\}/g, (_, index: string, label?: string) => {
+        const value = match[Number(index)] ?? ""
+        return label ? midSentenceLabel(value) : value
+      }))
+    }
   }
   let value = source
   for (const [japanese, translated] of fragments) value = value.replaceAll(japanese, translated)

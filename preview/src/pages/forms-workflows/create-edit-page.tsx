@@ -135,7 +135,11 @@ function InviteExample() {
     <form noValidate onSubmit={(e) => void save(e)} onKeyDown={(e) => submitOnEnter(e, save)} className="flex max-w-[40rem] flex-col gap-4" data-testid="invite-form">
       <Field invalid={!!form.error("email")}>
         <FieldLabel>{tr("招待する担当者のメールアドレス")}</FieldLabel>
-        {/* 確認中は入力欄の中の末尾に示し、入力欄の下に文を出し入れしない（下の要素を動かさない。#66） */}
+        {/*
+          確認中は入力欄の中の末尾に示し、入力欄の下に文を出し入れしない（下の要素を動かさない。#66）。
+          確認の結果（招待済みのエラー、確かめられなかった文）は、この例では入力欄の下に出し入れするため、配置が変わる
+          （#66 の対策の範囲外）。結果も配置を変えずに示す方法は、Record Create の会社名（registry/pages/data-management/customer-form.tsx）を参照
+        */}
         <div className="relative">
           <Input {...form.inputProps("email")} id="invite-email" type="email" autoComplete="off" className={status === "validating" ? "pe-11" : undefined} />
           {status === "validating" && (

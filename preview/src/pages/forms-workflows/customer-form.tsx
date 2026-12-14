@@ -342,7 +342,12 @@ export function CustomerForm({
             <Field invalid={!!form.error("code") || codeStatus === "error"}>
               <FieldLabel>{tr("顧客コード")}</FieldLabel>
               <div className="flex flex-wrap items-center gap-2">
-                {/* 確認中は入力欄の中の末尾に示し、項目の説明の文を変えない（下の要素を動かさない。#66） */}
+                {/*
+                  確認中は入力欄の中の末尾に示し、項目の説明の文を変えない（下の要素を動かさない。#66）。
+                  確認の結果（「このコードは使えます」、確かめられなかった文、「もう一度確かめる」のボタン）は、この例では入力欄の
+                  下と横に出し入れするため、配置が変わる（#66 の対策の範囲外）。結果も配置を変えずに示す方法は、Record Create の
+                  会社名（registry/pages/data-management/customer-form.tsx）を参照
+                */}
                 <div className="relative w-full max-w-48">
                   <Input {...text("code")} className={codeStatus === "validating" ? "pe-11" : undefined} autoComplete="off" spellCheck={false} />
                   {codeStatus === "validating" && (

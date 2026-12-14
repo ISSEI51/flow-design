@@ -9,6 +9,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldRequi
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { FormFields, FormState } from "@/patterns/form-state"
 
 import { labelOf, type CustomerValues, type Option, type OwnerOption } from "./customer-data"
@@ -119,10 +120,12 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
         : null
   // 入力欄の下に示すのは、入力の規則のエラー（未入力、文字数）とサーバーのエラーだけ。確認の結果は下に示さない
   const nameFieldError = nameResult?.kind === "duplicate" ? null : nameError
-  // 確かめ直す。キーボードで押した場合は、消えるボタンから会社名の入力欄へフォーカスを移す（<body> に落とさない）。
-  // ポインターで押した場合はフォーカスを移さない（タッチの端末で、キーボードを開かない）
+  // 確かめ直す。キーボード（Enter、Space）で押した場合は、消えるボタンから会社名の入力欄へフォーカスを移す（<body> に落とさない）。
+  // キーボードの click は detail が 0。ポインターとタッチ（iOS の VoiceOver やスイッチコントロールの操作を含む。ボタンに
+  // フォーカスがあっても detail は 1）ではフォーカスを移さない（タッチの端末で、ソフトウェアキーボードを開かない）
+  const recheckLabel = locale === "en" ? "Check the company name again" : "会社名をもう一度確かめる"
   const recheckName = (event: React.MouseEvent<HTMLButtonElement>) => {
-    if (document.activeElement === event.currentTarget) document.getElementById(id("name"))?.focus()
+    if (event.detail === 0) document.getElementById(id("name"))?.focus()
     form.revalidate("name")
   }
   const suggested = suggestRegion && form.error("phone") === null && form.values.phone.trim() !== "" ? suggestRegion(form.values.phone.trim()) : null
@@ -162,19 +165,27 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
             {nameResult?.kind === "duplicate" && (
               <CircleAlert aria-hidden="true" data-testid={`${idPrefix}-name-result-icon`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-destructive" />
             )}
+            {/* アイコンだけのボタンは、aria-label と Tooltip で名前を示す（view-switcher と同じ。Tooltip はポインターとキーボードのフォーカスで開く） */}
             {nameResult?.kind === "failed" && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={locale === "en" ? "Check the company name again" : "会社名をもう一度確かめる"}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={recheckName}
-                className="absolute end-1 top-1/2 -translate-y-1/2"
-                data-testid={`${idPrefix}-name-recheck`}
-              >
-                <RotateCw aria-hidden="true" />
-              </Button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={recheckLabel}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={recheckName}
+                      className="absolute end-1 top-1/2 -translate-y-1/2"
+                      data-testid={`${idPrefix}-name-recheck`}
+                    >
+                      <RotateCw aria-hidden="true" />
+                    </Button>
+                  }
+                />
+                <TooltipContent>{recheckLabel}</TooltipContent>
+              </Tooltip>
             )}
           </div>
           {nameFieldError && <FieldError data-testid={`${idPrefix}-name-error`}>{nameFieldError}</FieldError>}
