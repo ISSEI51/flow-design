@@ -247,7 +247,7 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
       c.hold("analytics.details")
     })
     await page.locator("[data-slot=analysis-period-select]").click()
-    await page.getByRole("option", { name: "先月", exact: true }).click()
+    await page.getByRole("option", { name: "先月", exact: true }).click({ scroll: "none" })
     await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().filter((h) => h.kind === "analytics.details").length)).toBeGreaterThan(0)
     // 明細の読み込み中は押さない
     await expect(openVerify(page, { timeout: 1000 })).rejects.toThrow(/overview-details/)

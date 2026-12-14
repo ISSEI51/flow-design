@@ -840,7 +840,7 @@ test.describe("Unsaved Changes", { tag: "@webkit" }, () => {
     await page.keyboard.type("1")
     if (isMobile) await page.getByRole("button", { name: "メニュー" }).first().click()
     await page.locator("[data-slot=sidebar]").getByRole("button", { name: /佐藤/ }).click()
-    await page.getByRole("menuitem", { name: "ログアウト" }).click()
+    await page.getByRole("menuitem", { name: "ログアウト" }).click({ scroll: "none" })
     const dialog = page.getByRole("alertdialog")
     await expect(dialog).toBeVisible()
     await dialog.getByRole("button", { name: "編集を続ける" }).click()

@@ -103,7 +103,7 @@ test("en: member deactivation and reactivation resolve unknown results without r
   ] as const) {
     await page.evaluate((operation) => window.__fdReference!.control.failNext(`members.${operation}`, "network-after"), kind)
     await actions.click()
-    await page.getByTestId(menu).click()
+    await page.getByTestId(menu).click({ scroll: "none" })
     await page.getByTestId("members-confirm").getByRole("button", { name: kind === "deactivate" ? "Deactivate" : "Reactivate", exact: true }).click()
     await expect(page.getByTestId("members-unknown")).toContainText(`Cannot confirm whether the ${result} of 田中 美咲 was completed`)
     await page.getByTestId("members-confirm").getByRole("button", { name: "Close" }).click()

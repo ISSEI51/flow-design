@@ -646,7 +646,7 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     const company = (await row.locator("td").nth(1).textContent())!.trim()
     // 行の中の操作（Dropdown Menu）。メニューの項目は Portal に描かれる
     await row.getByRole("button", { name: `${company}の操作` }).click()
-    await page.getByRole("menuitem", { name: "メールを作成" }).click()
+    await page.getByRole("menuitem", { name: "メールを作成" }).click({ scroll: "none" })
     await expect(page.getByText(`${company}宛てのメールを作成します`)).toBeVisible()
     await expect(page.getByTestId("customer-detail")).toHaveCount(0)
     // メニューが閉じ、フォーカスが操作のボタンに戻ってから次へ進む

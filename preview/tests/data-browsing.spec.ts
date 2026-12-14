@@ -398,7 +398,7 @@ test.describe("List & Detail", () => {
     await expect.poll(() => main(page).evaluate((el) => el.scrollTop)).toBeGreaterThan(300)
     const scrolled = await main(page).evaluate((el) => el.scrollTop)
     await target.getByRole("button", { name: /の操作$/ }).click()
-    await page.getByRole("menuitem", { name: "詳細ページを開く" }).click()
+    await page.getByRole("menuitem", { name: "詳細ページを開く" }).click({ scroll: "none" })
     await expect(page.getByTestId("company-page")).toBeVisible()
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(name)
     // Breadcrumb で戻る（一覧から開いたため、履歴を戻る）
@@ -419,7 +419,7 @@ test.describe("List & Detail", () => {
     await openApp(page)
     const target = rows(page).nth(4)
     await target.getByRole("button", { name: /の操作$/ }).click()
-    await page.getByRole("menuitem", { name: "詳細ページを開く" }).click()
+    await page.getByRole("menuitem", { name: "詳細ページを開く" }).click({ scroll: "none" })
     await expect(page.getByTestId("company-page")).toBeVisible()
     await server(page, (s) => s.remove("hq", "C-00005"))
     await page.goBack()
@@ -538,7 +538,7 @@ test.describe("Bulk Actions", () => {
 
   async function runOwnerChange(page: Page, owner = "田中 翔") {
     await page.getByTestId("app-list-bulk-owner").click()
-    await page.getByRole("menuitem", { name: owner }).click()
+    await page.getByRole("menuitem", { name: owner }).click({ scroll: "none" })
   }
 
   test("all succeeded: selection cleared, result kept, undo offered; no double execution", async ({ page }) => {
@@ -633,7 +633,7 @@ test.describe("Bulk Actions", () => {
     await rowCheckbox(page, 0).click()
     await rowCheckbox(page, 1).click()
     await page.getByTestId("app-list-bulk-more").click()
-    await page.getByRole("menuitem", { name: "削除" }).click()
+    await page.getByRole("menuitem", { name: "削除" }).click({ scroll: "none" })
     const dialog = page.getByTestId("app-list-confirm-delete")
     await expect(dialog.getByRole("heading")).toHaveText("2件の顧客を削除しますか？")
     await expect(dialog).toContainText(customers[0].company)
@@ -738,19 +738,25 @@ test.describe("View Switching", () => {
     await demo.locator("tbody tr").nth(1).locator("td").nth(2).click()
     await expect(page.getByTestId("vs-five-active")).toContainText("選択中のレコード")
     const active = await page.getByTestId("vs-five-active").textContent()
+    const trigger = demo.getByRole("button", { name: /表示形式/ })
+    // 表示形式を切り替える。メニューは開いている間 document の scroll を止めるため、項目は scroll せずに押す（Issue #67）。
+    // 押せずにメニューが開いたまま、または前の表示形式のままの場合を、ここで失敗させる（選択中のレコードは、切り替えなくても同じ）
+    const switchTo = async (name: string) => {
+      await trigger.click()
+      await page.getByRole("menuitemradio", { name }).click({ scroll: "none" })
+      await expect(page.getByRole("menu", { name: "表示形式" })).toHaveCount(0)
+      await expect(trigger).toHaveText(`表示形式：${name}`)
+    }
     for (const name of ["リスト", "カード", "カンバン", "カレンダー", "表"]) {
-      await demo.getByRole("button", { name: /表示形式/ }).click()
-      await page.getByRole("menuitemradio", { name }).click()
+      await switchTo(name)
       await expect(page.getByTestId("vs-five-active")).toHaveText(active!)
     }
-    await demo.getByRole("button", { name: /表示形式/ }).click()
-    await page.getByRole("menuitemradio", { name: "カンバン" }).click()
+    await switchTo("カンバン")
     await page.getByTestId("vs-group").click()
     await page.getByRole("option", { name: "担当者" }).click({ scroll: "none" })
-    await demo.getByRole("button", { name: /表示形式/ }).click()
-    await page.getByRole("menuitemradio", { name: "リスト" }).click()
-    await demo.getByRole("button", { name: /表示形式/ }).click()
-    await page.getByRole("menuitemradio", { name: "カンバン" }).click()
+    await expect(page.getByTestId("vs-group")).toHaveText(/担当者/)
+    await switchTo("リスト")
+    await switchTo("カンバン")
     await expect(page.getByTestId("vs-group")).toHaveText(/担当者/)
   })
 
@@ -949,7 +955,7 @@ test.describe("Review follow-ups", () => {
     })
     for (let i = 0; i < 6; i++) await rowCheckbox(page, i).click()
     await page.getByTestId("app-list-bulk-owner").click()
-    await page.getByRole("menuitem", { name: "田中 翔" }).click()
+    await page.getByRole("menuitem", { name: "田中 翔" }).click({ scroll: "none" })
     await expect(list(page).locator("[data-slot=bulk-run-status]")).toBeVisible()
     await expect.poll(() => heldCount(page, { kind: "bulk", workspace: "hq" })).toBe(1)
     await page.getByTestId("browsing-workspace").click()
@@ -966,7 +972,7 @@ test.describe("Review follow-ups", () => {
     await expect(rows(page).first()).toHaveAttribute("data-row-id", "C-00561")
     await list(page).getByRole("checkbox", { name: "このページの行をすべて選択" }).click()
     await page.getByTestId("app-list-bulk-more").click()
-    await page.getByRole("menuitem", { name: "削除" }).click()
+    await page.getByRole("menuitem", { name: "削除" }).click({ scroll: "none" })
     await page.getByTestId("app-list-confirm-delete").getByRole("button", { name: /を削除する$/ }).click()
     await expect(rows(page).first()).toHaveAttribute("data-row-id", "C-00541")
     await expect(page).toHaveURL(/p=28/)
@@ -981,7 +987,7 @@ test.describe("Review follow-ups", () => {
     await bar.getByRole("button", { name: /をすべて選択$/ }).click()
     await server(page, (s) => (s.bulkMode = "request-fail"))
     await page.getByTestId("app-list-bulk-owner").click()
-    await page.getByRole("menuitem", { name: "田中 翔" }).click()
+    await page.getByRole("menuitem", { name: "田中 翔" }).click({ scroll: "none" })
     const result = list(page).locator("[data-slot=bulk-result]")
     await expect(result).toContainText("担当者の変更を実行できませんでした")
     await expect(bar).toContainText(`検索条件に一致する ${fmt(customers.length)}件をすべて選択中`)
@@ -1003,7 +1009,7 @@ test.describe("Review follow-ups", () => {
     await expect(bar).not.toContainText(/\d+件をすべて選択中/)
     await server(page, (s) => (s.bulkMode = "request-unknown"))
     await page.getByTestId("app-list-bulk-owner").click()
-    await page.getByRole("menuitem", { name: "田中 翔" }).click()
+    await page.getByRole("menuitem", { name: "田中 翔" }).click({ scroll: "none" })
     const result = list(page).locator("[data-slot=bulk-result]")
     await expect(result).toContainText("担当者の変更の結果を確認できませんでした")
     await expect(result.getByRole("button", { name: /再試行|もう一度実行/ })).toHaveCount(0)
@@ -1069,7 +1075,7 @@ test.describe("v0.1: scope boundaries and races", () => {
     await hold(page, "bulk")
     await rowCheckbox(page, 0).click()
     await page.getByTestId("app-list-bulk-owner").click()
-    await page.getByRole("menuitem", { name: "田中 翔" }).click()
+    await page.getByRole("menuitem", { name: "田中 翔" }).click({ scroll: "none" })
     await expect.poll(() => heldCount(page, { kind: "bulk", workspace: "hq" })).toBe(1)
     expect((await requests(page, "bulk")).map((r) => r.workspace)).toEqual(["hq"])
     await expect(list(page).locator("[data-slot=bulk-run-status]")).toBeVisible()
@@ -1088,7 +1094,7 @@ test.describe("v0.1: scope boundaries and races", () => {
     // 対照：現在の A で始めた実行の応答は、同じ保留と解放で反映される（古い応答だけが無視されたことを示す）
     await rowCheckbox(page, 1).click()
     await page.getByTestId("app-list-bulk-owner").click()
-    await page.getByRole("menuitem", { name: "田中 翔" }).click()
+    await page.getByRole("menuitem", { name: "田中 翔" }).click({ scroll: "none" })
     await expect.poll(() => heldCount(page, { kind: "bulk", workspace: "hq" })).toBe(1)
     expect(await release(page, { kind: "bulk" })).toBe(1)
     await expect(page.locator("[data-slot=toast]").filter({ hasText: "1件の担当者の変更が完了しました" })).toBeVisible()
@@ -1099,7 +1105,7 @@ test.describe("v0.1: scope boundaries and races", () => {
     await hold(page, "bulk")
     await rowCheckbox(page, 0).click()
     await page.getByTestId("app-list-bulk-owner").click()
-    await page.getByRole("menuitem", { name: "田中 翔" }).click()
+    await page.getByRole("menuitem", { name: "田中 翔" }).click({ scroll: "none" })
     await expect(list(page).locator("[data-slot=bulk-run-status]")).toBeVisible()
     await expect.poll(() => heldCount(page, { kind: "bulk" })).toBe(1)
     await page.evaluate(() => (window.location.hash = "#/browsing-app?page=deals"))
@@ -1140,7 +1146,7 @@ test.describe("v0.1: bulk result integrity and fixed targets", () => {
     await server(page, (s) => (s.bulkMode = "incomplete"))
     for (const i of [0, 1, 2]) await rowCheckbox(page, i).click()
     await page.getByTestId("app-list-bulk-owner").click()
-    await page.getByRole("menuitem", { name: "田中 翔" }).click()
+    await page.getByRole("menuitem", { name: "田中 翔" }).click({ scroll: "none" })
     const result = list(page).locator("[data-slot=bulk-result]")
     await expect(result).toBeVisible()
     await expect(page.locator("[data-slot=toast]").filter({ hasText: "完了しました" })).toHaveCount(0)
@@ -1167,7 +1173,7 @@ test.describe("v0.1: bulk result integrity and fixed targets", () => {
     })
     for (const i of [2, 3]) await rowCheckbox(page, i).click()
     await page.getByTestId("app-list-bulk-owner").click()
-    await page.getByRole("menuitem", { name: "田中 翔" }).click()
+    await page.getByRole("menuitem", { name: "田中 翔" }).click({ scroll: "none" })
     await expect(list(page).locator("[data-slot=bulk-run-status]")).toBeVisible()
     // 実行中（応答を保留している間）に選択を変える
     await list(page).getByRole("button", { name: "選択を解除" }).click()
@@ -1196,7 +1202,7 @@ test.describe("v0.1: bulk result integrity and fixed targets", () => {
     await list(page).locator("[data-slot=data-table-selection-bar]").getByRole("button", { name: /をすべて選択$/ }).click()
     await hold(page, "bulk")
     await page.getByTestId("app-list-bulk-owner").click()
-    await page.getByRole("menuitem", { name: "田中 翔" }).click()
+    await page.getByRole("menuitem", { name: "田中 翔" }).click({ scroll: "none" })
     await expect(list(page).locator("[data-slot=bulk-run-status]")).toBeVisible()
     // 実行中（応答を保留している間）に条件を変える
     await selectStatus(page, "契約中")
@@ -1283,7 +1289,7 @@ test.describe("v0.1: re-review follow-ups", () => {
     await openApp(page)
     await rowCheckbox(page, 0).click()
     await page.getByTestId("app-list-bulk-owner").click()
-    await page.getByRole("menuitem", { name: "田中 翔" }).click()
+    await page.getByRole("menuitem", { name: "田中 翔" }).click({ scroll: "none" })
     const toast = page.locator("[data-slot=toast]").filter({ hasText: "1件の担当者の変更が完了しました" })
     await expect(toast).toBeVisible()
     const before = (await requests(page, "bulk")).length
@@ -1300,7 +1306,7 @@ test.describe("v0.1: re-review follow-ups", () => {
     await rowCheckbox(page, 0).click()
     await rowCheckbox(page, 1).click()
     await page.getByTestId("app-list-bulk-owner").click()
-    await page.getByRole("menuitem", { name: "田中 翔" }).click()
+    await page.getByRole("menuitem", { name: "田中 翔" }).click({ scroll: "none" })
     const result = list(page).locator("[data-slot=bulk-result]")
     await expect(result).toContainText("2件の担当者の変更がすべて失敗しました")
     await expect(result.locator("[data-slot=bulk-result-integrity]")).toHaveCount(0)
@@ -1319,7 +1325,7 @@ async function sidebarLink(page: Page, name: string) {
 // 行の操作のメニューから、詳細ページを開く
 async function openDetailPage(page: Page, row: Locator) {
   await row.getByRole("button", { name: /の操作$/ }).click()
-  await page.getByRole("menuitem", { name: "詳細ページを開く" }).click()
+  await page.getByRole("menuitem", { name: "詳細ページを開く" }).click({ scroll: "none" })
   await expect(page.getByTestId("company-page")).toBeVisible()
 }
 

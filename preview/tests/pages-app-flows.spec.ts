@@ -402,11 +402,11 @@ test.describe("unknown results across screens", { tag: "@webkit" }, () => {
 
     // A → B → A：別の組織には示さない。戻ると、同じ要求を追跡している
     await openAccountMenu(page)
-    await page.getByTestId("app-workspace-ws_kyushu").click()
+    await page.getByTestId("app-workspace-ws_kyushu").click({ scroll: "none" })
     await expect(page.getByTestId("app-shell")).toHaveAttribute("data-workspace", "ws_kyushu")
     await expect(page.locator("[data-testid^=ops-application-unknown-]")).toHaveCount(0)
     await openAccountMenu(page)
-    await page.getByTestId("app-workspace-ws_hq").click()
+    await page.getByTestId("app-workspace-ws_hq").click({ scroll: "none" })
     await expect(page.getByTestId("app-shell")).toHaveAttribute("data-workspace", "ws_hq")
     await expect(unknown).toBeVisible()
     await expect(page.getByTestId(`ops-approve-${id}`)).toHaveCount(0)

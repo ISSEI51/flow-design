@@ -86,7 +86,7 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("record-detail-activity-list")).toBeVisible()
     await shot("detail")
     await page.getByTestId("record-detail-more").click()
-    await page.getByTestId("record-detail-delete").click()
+    await page.getByTestId("record-detail-delete").click({ scroll: "none" })
     await expect(page.getByRole("alertdialog")).toHaveCSS("opacity", "1")
     await expect(page.getByRole("alertdialog")).toContainText("削除できません")
     await shot("detail-delete", false)

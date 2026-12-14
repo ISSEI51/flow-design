@@ -619,13 +619,15 @@ test.describe("Dropdown Menu", { tag: "@webkit" }, () => {
     expect(await css(item, "column-gap")).toBe("8px")
     expect((await box(item.locator("svg"))).width).toBe(20)
     // ホバー：accent
-    await item.hover()
+    await item.hover({ scroll: "none" })
     await expect(item).toHaveAttribute("data-highlighted", "")
     expect(sameColor(await css(item, "background-color"), await token(page, "--accent"))).toBe(true)
     // 危険な操作：destructive の色。ハイライトしても 4.5:1 以上
     const del = menu.getByRole("menuitem", { name: "削除" })
     expect(sameColor(await css(del, "color"), await token(page, "--destructive"))).toBe(true)
-    await del.hover()
+    await del.hover({ scroll: "none" })
+    // ホバーが届かないと、ハイライトしていない面で比べてしまう
+    await expect(del).toHaveAttribute("data-highlighted", "")
     expect(await colorContrast(page, await css(del, "color"), await css(del, "background-color"))).toBeGreaterThanOrEqual(4.5)
     // 区切り線で分ける
     await expect(menu.getByRole("separator")).toHaveCount(1)
@@ -732,7 +734,7 @@ test.describe("Dropdown Menu", { tag: "@webkit" }, () => {
     const view = page.getByTestId("menu-view")
     const item = view.getByRole("menuitemcheckbox", { name: "最終更新" })
     await expect(item).toHaveAttribute("aria-checked", "false")
-    await item.click()
+    await item.click({ scroll: "none" })
     await settle(view)
     await expect(item).toHaveAttribute("aria-checked", "true")
   })
@@ -868,7 +870,7 @@ test.describe("Sheet", { tag: "@webkit" }, () => {
     await settle(sheet)
     await expect(trigger).toBeFocused()
     await trigger.click()
-    await menu.getByRole("menuitem", { name: "複製" }).click()
+    await menu.getByRole("menuitem", { name: "複製" }).click({ scroll: "none" })
     await settle(sheet)
     await expect(page.getByTestId("sheet-status")).toHaveText("「複製」を選びました")
   })
@@ -1131,7 +1133,7 @@ test.describe("keyboard highlight", { tag: "@webkit" }, () => {
     const menu = page.getByTestId("menu-actions")
     await settle(menu)
     const copy = menu.getByRole("menuitem", { name: "複製" })
-    await copy.hover()
+    await copy.hover({ scroll: "none" })
     await expect(copy).toHaveAttribute("data-highlighted", "")
     expect(sameColor(await css(copy, "background-color"), await token(page, "--accent"))).toBe(true)
     await expectNoRing(copy)
@@ -1140,7 +1142,7 @@ test.describe("keyboard highlight", { tag: "@webkit" }, () => {
     await expectItemRing(page, menu.getByRole("menuitem", { name: "CSV で書き出す" }))
     // ポインターを動かすと、枠を消して背景色だけに戻る
     const del = menu.getByRole("menuitem", { name: "削除" })
-    await del.hover()
+    await del.hover({ scroll: "none" })
     await expect(del).toBeFocused()
     await expectNoRing(del)
     // 再びキーを押すと枠が出る。危険な操作でも枠は ring の色で、文字は 4.5:1 以上
@@ -1593,7 +1595,7 @@ test.describe("toast focus with overlays", { tag: "@webkit" }, () => {
         const sheet = page.getByTestId("sheet-customer")
         await settle(sheet)
         await page.getByTestId("sheet-actions-trigger").click()
-        await page.getByTestId("sheet-actions").getByRole("menuitem", { name: "複製" }).click()
+        await page.getByTestId("sheet-actions").getByRole("menuitem", { name: "複製" }).click({ scroll: "none" })
         // メニューが閉じ、フォーカスがメニューのトリガーへ戻り終わってから次へ進む
         await expect(page.getByTestId("sheet-actions")).toHaveCount(0)
         await expect(page.getByTestId("sheet-actions-trigger")).toBeFocused()
@@ -1801,7 +1803,7 @@ test.describe("stacking with feedback components", { tag: "@webkit" }, () => {
     const sheet = page.getByTestId("sheet-customer")
     await settle(sheet)
     await page.getByTestId("sheet-actions-trigger").click()
-    await page.getByTestId("sheet-actions").getByRole("menuitem", { name: "複製" }).click()
+    await page.getByTestId("sheet-actions").getByRole("menuitem", { name: "複製" }).click({ scroll: "none" })
     await expectToastUsable(page, sheet)
   })
 
@@ -2072,7 +2074,7 @@ test.describe("stacking with nested overlays", { tag: "@webkit" }, () => {
     await settle(sheet)
     await page.getByTestId("sheet-actions-trigger").click()
     await settle(page.getByTestId("sheet-actions"))
-    await page.getByTestId("sheet-actions").getByRole("menuitem", { name: "削除" }).click()
+    await page.getByTestId("sheet-actions").getByRole("menuitem", { name: "削除" }).click({ scroll: "none" })
     const alert = page.getByTestId("sheet-delete-alert")
     await settle(alert)
     await expect(page.getByTestId("sheet-actions")).toBeHidden()
