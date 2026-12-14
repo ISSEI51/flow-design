@@ -1,4 +1,4 @@
-# 図版・掲載画像の来歴確認（2026-12-07 更新）
+# 図版・掲載画像の来歴確認（2026-12-14 更新）
 
 対象は `bd22f2f24dc36697e650668e8517335c1fb0d822` を比較基点とする固定候補 `6dcd2de1015b91ecec9aa8a1012a07d755032566` から継続する図版・掲載画像。2026-12-07 の公開表示名更新は固定親 `cf2ebdde68d128ab299c7816ee5583d1435f6e38` からの隔離作業に限る。制作元の追加資料は受け取っていない。Git の著者欄と生成器から確認できる制作経路、画面に表示する第三者素材を区別して記録する。Git の著者欄だけで著作権の帰属や第三者素材の不使用を法的に確定したとは扱わない。
 
@@ -7,7 +7,7 @@
 | `docs/diagrams/*.drawio` 134 件と対応する `*-light.svg` / `*-dark.svg` 268 件 | `scripts/diagrams/build.sh` が列挙する `gen*.py` 18 本を隔離ディレクトリで実行し、当時の134 件の `.drawio` が当時のファイルとバイト一致した。初期の `journey.drawio` は `edd2f03` で収録され、後続の図も各実装・資料のコミットと同時に収録されている。当時の SVG 268 件を XML として解析した結果、外部画像、埋込画像、スクリプト、Web フォントの参照は 0 件。表示要素はテキストと SVG の基本図形。 | 当時の図の直接の制作元はリポジトリ内の生成器と確認できた。公開名を含む現行 `pages-integration-app` の正本と SVG は名称更新時に同じ生成経路で更新した。第三者の画像・フォント素材による差し替え対象は検出されなかった。図の内容や生成器の権利について追加の制作資料はなく、Git とコード検査を超える権利保証はしない。 |
 | `site/public/diagrams/journey-{light,dark}.svg` | 2 件とも `docs/diagrams/` の同名 SVG とバイト一致。公開コピーの導入は `45cd64f`。 | 上段の図と同一。Home の `<img>` の代替テキストと日英表示は維持。 |
 | `docs/web/registry-gallery/information-architecture.drawio` と `information-architecture-{light,dark}.svg` | `.drawio` は `da3e20c` で描画スクリプトと同時収録され、当時の正本は当該コミットと SHA-256 が一致した。隔離ディレクトリで `scripts/diagrams/render-registry-gallery.mjs` を実行し、当時の両 SVG が正本のレンダリングとバイト一致した。正本は外部画像・埋込画像を含まない。各 SVG の 6 個の埋込 PNG は draw.io が正本のテキストを表示するために生成したフォールバック画像で、外部から取り込んだ画像ではない。SVG の draw.io ヘルプへのリンクは素材の取得先ではない。 | 正本と出力の制作経路を確認。現行正本と両 SVG は公開名更新時に同じレンダリング経路で更新した。これらは Pages の配布画像ではない。別作者の素材を示す参照は検出されなかった。 |
-| `site/public/gallery-images/*.jpg` 41 件 | 日本語21件・英語20件。現行は固定 `5bd955f` の全件再撮影から表示名が写る15 JPEGだけを採用。残り26件は同固定 HEAD とバイト一致（Record Detail 2件は固定 `039f34e` に由来し、ほか24件は固定 `71dee1f` に由来）。新旧の取得範囲と SHA は後節。 | 15件の名称表示を更新し、26件の既存画素を保持。新撮影は画面・通信の技術的来歴であり、旧取得や権利の未確認を遡って解消しない。 |
+| `site/public/gallery-images/*.jpg` 41 件 | 日本語21件・英語20件。現行は固定 `9052a9d` の全件再撮影から41件すべてを `apply-gallery-capture.mjs` で一括採用（各1440×755）。旧41件（固定 `5bd955f`・`039f34e`・`71dee1f` に由来）は置換した。取得範囲と SHA は後節。 | 常時表示の文の削減と Gallery 枠の変更を41件に反映。新撮影は画面・通信の技術的来歴であり、旧取得や権利の未確認を遡って解消しない。 |
 | `site/public/images/reference-application-dashboard{,-mobile}.png` 日本語2件 | 固定 `232ed2f` の standalone Preview から4件を撮影。デスクトップ 1440×900 は新バイト、モバイル 390×1200 は固定親の旧画素とバイト一致。 | デスクトップの表示名を更新。モバイルはパスのみ更新。 |
 | `site/public/images/reference-application-dashboard-en{,-mobile}.png` 英語2件 | 同じ固定 `232ed2f` の撮影。デスクトップ 1440×901 は新バイト、モバイル 390×1201 は固定親の旧画素とバイト一致。旧英語2件は `8c5833d` で初収録され、当時の制作記録は [Website 制作記録](website-verification.md#source-images-and-visual-review)にあるが、初回の通信ログと manifest はない。 | デスクトップの表示名を更新し、英語 Home / Gallery の参照パスも更新。旧版の取得・権利の未確認を維持。 |
 | `preview/public/avatars/{landscape,portrait}.png` | 現行2件は、外部画像・フォントを読まない `preview/scripts/generate-demo-avatars.mjs` で作った幾何学的 fixture。詳細は `preview/AVATAR_ASSETS.md`。旧 `c58b4af` の2件は背景色と楕円2個の描画でバイト単位まで再現した。 | 再現は旧 PNG の画素構成を説明するが、当時の実際の制作・取得操作や権利者の許諾を証明しない。公開 `main` と現行候補は独自生成の2 PNGを保持し、公開 Git 祖先の旧バイトは残る。Home と Gallery の再撮影では旧 Avatar を要求していない。確認済み資料には第三者著作物の無断転載または具体的な権利者申立てを示す証拠はない。 |
@@ -16,7 +16,7 @@
 
 ## 再撮影の原証拠と現行ファイル
 
-この節の「現行」は2026-12-04時点の候補を指す。2026-12-07の公開名更新後の現行画像は後節に区別して記録する。
+この節の「現行」は2026-12-04時点の候補を指す。2026-12-07の公開名更新後の画像と、2026-12-14の全件再撮影後の現行画像は、後節に区別して記録する。
 
 2026-12-04 に保存済みの先行3実行の `manifest.json`、`network.jsonl`、各 manifest が SHA-256 を指定する `stdout.log`・`network.jsonl`・`vite.log`・`build.log`・`build-files.json` の5件、撮影画像45件を読み直した。5件のログは各実行で manifest の SHA-256 と全件一致した。撮影画像45件は当時の採用パスと一致したが、現在の2件の顧客詳細 JPEG は後述する別 run のバイトに置換済みである。生ログ、資格情報、旧画像はこのリポジトリに収録しない。次のハッシュと件数は、保存済み原証拠が利用できなくなった場合にも、この文書から固定・検査範囲・判定を区別するための要約であり、原証拠の代替ではない。
 
@@ -32,6 +32,8 @@ Home の4 PNGは、上表の run の撮影画像と当時のパスでそれぞ�
 
 ## 顧客詳細 2 JPEG の限定再撮影と現行 tree
 
+この節の「現行」は2026-12-07時点までの tree を指す。2026-12-14 の全件再撮影で、この2件も置換した（[後節](#常時表示の文の削減に伴う全件の再撮影2026-12-14)）。
+
 現行 `pages-record-detail.jpg` と `pages-record-detail-en.jpg` は、固定 `039f34e631576070be811a3664d14d0820a79f91` の clean tree から Node 26.14.0 で撮影した原 JPEG のバイトを、それぞれ同じ掲載パスに置換した。採用元 `05ec50aabfa984a15d8454565c08bc8f739ef440` と撮影 HEAD の差は `preview/tests/system-account-notifications.spec.ts` の通知センター検品 8 行だけで、fixture・Gallery・撮影器・掲載画像に差はない。両撮影の build HEAD は撮影 HEAD と一致し、ビルドと配信の digest は `66b9695ea639ad7967105ad8ce093ac18ef7632d20f9eee9233d47b0fe9f2421`（593 ファイル）で一致した。
 
 | 現行掲載パス | locale / 原 run ID | manifest SHA-256 / network SHA-256 | 現行画像 SHA-256 / 寸法 | 置換前 SHA-256 |
@@ -44,6 +46,8 @@ Home の4 PNGは、上表の run の撮影画像と当時のパスでそれぞ�
 2026-12-04 の電話置換後の tree の 41 JPEG は、パス昇順の `パス<TAB>SHA-256<LF>` を連結した SHA-256 が `c3bdc7ce781b5b4c47e38f5c20022f518af6c56e9bf336b97393b54a1618aaff`。当時の他39 JPEG は `05ec50a` の各 blob とバイト一致し、同形式の 39 件 digest は `6ef0b9958b92ee7d395c371c43f489cd4d7f1118fd6d4ce15cd2d9e26372bf87`。先行 run は許可外のローカル port 5397 で Preview 接続が拒否され、画像を生成していない。許可 port 5200 の上記 2 run のみを採用した。初回 DOM 検査器は読み込み途中の見出しを比較して失敗し、完成を待つ外部検査器に修正して再実行した。失敗ログ、旧 2 JPEG、原 manifest・network は私用証拠に保持し、リポジトリには収録しない。旧撮影の制作記録と Git 祖先に残る旧バイトは本置換後も別の来歴である。
 
 ## 現行公開名への変更と限定採用（2026-12-07）
+
+この節の「現行」は2026-12-07時点を指す。Gallery JPEG 41件は2026-12-14の全件再撮影で置換した（[後節](#常時表示の文の削減に伴う全件の再撮影2026-12-14)）。Home PNG 4件はこの節の状態のまま。
 
 固定親 `cf2ebdde68d128ab299c7816ee5583d1435f6e38`（最新 main `29af1d6` を含む）の別 clean worktree で、サイト・Preview の公開表示名を **Reference Application** に変更した。先行コミット `232ed2f476bf29bb8c1a743a1f2b4a504a5f7e83` は公開 Gallery slug を `/flow-design/{ja|en}/gallery/reference-application/`、Home 4 PNG のファイル名、本文・alt・検索元・図版正本と SVG に反映する。Preview catalog ID `reference-app` と `#/reference-app` は内部識別子として保持し、Registry の API、公開済み release manifest、Git 祖先は変更しない。release manifest から生成される旧 Changelog の過去リリース文には旧名が残る。
 
@@ -79,6 +83,64 @@ Gallery は固定 `5bd955f` の clean tree から既存 `capture-gallery.mjs` �
 採用しなかった26 JPEG は固定 `5bd955f` の各 blob とバイト一致し、同形式の26件 digest は `6bb70d3d3a0cabe99c9b9d03ecd954662c00c3b2976951662808e9a1e01dec5e`。現行41件のパス昇順 `パス<TAB>SHA-256<LF>` の集計 SHA-256 は `7463d6184c4a75898c40a82b487eb130ea0d53441477967cad3907dd70ea42c0`。15件の旧画素と旧 Home デスクトップ2件は現行掲載パスから除き、原バイトと生ログはリポジトリ外の管理証拠に保管した。新画像を目視し、45枚を OCR で確認した範囲では旧名の表示は0件。図版と画面の技術的制作経路の確認は、旧版の許諾や全画素の権利保証を意味しない。
 
 撮影前後に Battery 96→95%（Home）、95→95%（Gallery）、蓋 open、専用 port 5199 の空きと終了後の listener 0 を確認した。共有 lock は待機0で取得し、`caffeinate -i` 下で実行後 exit 0 で解放した。正式全件の AC 要件をこの限定撮影の条件に置き換えない。
+
+## 常時表示の文の削減に伴う全件の再撮影（2026-12-14）
+
+Issue #50（常時表示の文の見直し）のブランチ `ISSEI51/gallery-text-review` で、Gallery 枠を変更した PR #51 と main `2b81731` を取り込んだ固定 HEAD `9052a9d31010af54542a6480d20556205feb3b05` の clean tree から、既存 `capture-gallery.mjs` を locale ごとに全件実行した。撮影の前に、静的検査が残した無視対象の生成物 `registry/dist/` を削除した（未追跡ファイルがあると撮影は開始前に停止する）。
+
+日本語 run `2026-12-14T07-49-57-315Z-ja-66b77e9c` は21 JPEG、manifest SHA-256 `b2ed6b687aa1beae6cb0af5a1260300b5434e3def490de6be4bfe0cabc4050a1`、network SHA-256 `009c47b782b399fa9f3bc01665edf0a66418385add9e32ebf9beb4df91ce2bdf`、294 GET / 294 HTTP 200。英語 run `2026-12-14T07-50-36-751Z-en-4b06abed` は20 JPEG、manifest SHA-256 `c9edced914a9cfbb7894d089d5b01a763b4567e638bb1d2819a48528a91a5b98`、network SHA-256 `2ae258615db19c5609b17f4834e70744a9873e2b60c48dcf6dfe3e20109859af`、280 GET / 280 HTTP 200。両 run の固定 HEAD と build / 配信 digest `eb121c3db7d35aa52563c90bb4004b3a3018ae203d852f6c66c327d0b779d25a`（1474ファイル）が一致し、Node は v26.14.0。失敗・遮断・HTTP エラーは各0。英語 feature 枠は従来どおり Home 英語デスクトップ PNG `site/public/images/reference-application-dashboard-en.png` を参照し、41 JPEG には含まれない。
+
+両 run を確認したあと `node site/scripts/apply-gallery-capture.mjs <日本語 run> <英語 run>` を実行した。出力は `Applied 41 Gallery JPEGs from fixed head 9052a9d31010af54542a6480d20556205feb3b05`、適用記録は無視対象の `site/screenshots/gallery-apply/f19d87fb-824a-461f-8730-49b820edb054/apply.json`（status `applied`、completedAt `2026-12-14T07:52:38.094Z`）。
+
+| Gallery JPEG（各1440×755） | 現行 SHA-256 | 置換前 SHA-256 | 新旧を並べて目視した差 |
+| --- | --- | --- | --- |
+| `site/public/gallery-images/pages-account-recovery-en.jpg` | `61636ff1f2b5109dcf1a784706f71aa5d2e15987f471876e2d9661db011fc898` | `fee1c309da8555fd2009b00f046848264c97d03b5eb3679c8e0c91320ba3e6ed` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-account-recovery.jpg` | `a4ee63ba4598df0d6d601538af6d25b25325fb5e593ba7115d4d5ddbb938dd99` | `dc2196d1b383b416f000ad58e37f348fad8f060f9fbe30a430cad746e226cc3e` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-analysis-overview-en.jpg` | `ea99790f7f84f330c6483ee1e32d53af5b23f051423345af5ac9d849348572e3` | `c8da704f1da74109737ae268047f94c78436e6579c33ebfa74cbe38d577c8b13` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-analysis-overview.jpg` | `b3a3e6bb9220c16b02907c15f7e05ecd8fd54aacafe4ef5901682bd06b8a665f` | `ccf7613d9956953fb249baabba61da4dbc64290bbebca1c1f6d1f19215c08b5b` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-comparison-report-en.jpg` | `66753d6761c3065ace4806ae438c9f58c2239e74982b53460c41a29499114824` | `3dd596646a503884e627313511c58f6bed51c94dc85f2a2c6777eca5d0b842d8` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-comparison-report.jpg` | `61a236015be006d4b8297ddb36c52e37fe55b17f54db4e35b3fdcf647b144e23` | `7f79b140a773a055a852a6eb865150085eeecbe9756f995372c1cfe618b4c6b2` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-contract-registration-en.jpg` | `82c44efd6e76d964a0167b0297518575c9de7f4ace4e772e8788966b98716174` | `6c0c38a067fdb26ff4b6e6e6d4abd1b21df79a51049dcbe3cb1a537e2ef336ed` | 枠と表示範囲、main 由来の英語文言 |
+| `site/public/gallery-images/pages-contract-registration.jpg` | `d415a7b129f7cc57a118cfb0481393addd3e0a0b407ed3b64c8c3dbc4b72fad6` | `50e8370ce54a24c86fbffff92587f20cd19d4cc1803797e848f92713da5a22b3` | 枠と表示範囲 |
+| `site/public/gallery-images/pages-data-list-en.jpg` | `c5650f08752dc2c1fef8df8bc65e532da16f14e3629fa65509e6ddff8762a110` | `ab466515085e75a8faff25fc5f8012eda9d9a63024d670860682d5c63bfbcc9c` | 枠と表示範囲 |
+| `site/public/gallery-images/pages-data-list.jpg` | `f2b480a3d33b66f328ffd59202357ff8f58842b402c5e15af0a66e0e3ec0be98` | `3510e68c9d39754d223698db57b4a7745333a099060d49b02083be45441cc0e4` | 枠と表示範囲 |
+| `site/public/gallery-images/pages-drill-down-detail-en.jpg` | `610798c04dd7c5250b381ad7132b79502c5ded388e69eeafb04626100f52f50a` | `1350b9a91d245218801ed399589030ccf42fbf4061ebe9d4ba449727c4c4c74a` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-drill-down-detail.jpg` | `fb0dd7fb4b037ed60f2c290f16129a66e91f3449f3bfe6b2eb2a8e124db2cdb8` | `7373e36bfd61cea318dbbef43e2da232f20caef6ce782edf5bd93c2642350a45` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-import-en.jpg` | `f0bceb0eeaaebd624971d693eec6e6346d04998e00a6c7dc677f7466ebadc000` | `dde08f310472e11dc60168dae3b828b3c2798ec35be4409cf6a591cf1551fa5b` | 枠と表示範囲 |
+| `site/public/gallery-images/pages-import.jpg` | `563450848016c50893de8aff38ddb0c537f788089896c43ca0fd247089194b02` | `1859b509efd8538f94f63e4d20e544d77512f9eea75a73fb62ba96897b476e84` | 枠と表示範囲 |
+| `site/public/gallery-images/pages-initial-setup-en.jpg` | `b959c2bf44a9a381ae4078dd5195b555e9d5bcebbf59634cd2e61f016a905cf1` | `348f3f11901bc288e092695e61d3b7d6d478fa525b137d529251c438ae49e1af` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-initial-setup.jpg` | `87c9df4ab54f27677bbd8a6a6566d4cfac3a166468b6681dd4e87f0d8d0740af` | `fdd0398e9fcc1ab4b729e1f6afe2142191ee4f5b6da5a6d84a2ecbb6f118d767` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-member-management-en.jpg` | `4027f3c5be79f97e749ce66718e5efe763dffaad475578d0b40d5f5205d171b6` | `67c36af347e6843915cd64b1b922c83db1575ce118afdf80864f005d4f2fb2d9` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-member-management.jpg` | `c83ffe69a246315c6850d4541de06b977f7c2e45d0747a2b872053c4d3a08808` | `e6dc43162dbf44cda3ed30d53a60010a8e4c21e79b76f560d9200101b86e50bf` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-notification-settings-en.jpg` | `f81acd9e586c74e912095ed181bce2ae1344b5ac7cbe3844bcac6bf61f6084df` | `4eb95ce6dac10f63a4cde2ecba77a364eada91bd7e2dbfa09892f982ef52fca8` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-notification-settings.jpg` | `c1d6bfdddb0e62925ab7f4994f2f603c13621694caa485b914080d10e4d6d9b2` | `3dea86e7f7fbf6874c9a7bc6f8cbe4f15c92d0f4b9da2446a79ec97bf6f45609` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-operational-dashboard-en.jpg` | `928c07b7c78d7472faec0fced979c104385e51d0fba396a1eacbe6cf9f01fa7d` | `d74d880992c8c6c5e9a41f5f66823eddd5c37eaa0a7bd0a1f0ff9679f0cf8469` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-operational-dashboard.jpg` | `6c60879e89ab4b8e96a6a0dbb47cf6e03dd3fc5e5ba40b7a1763f90fdaeef47c` | `5044df457e426d78c0b5986ffaa262b32099f50fab95577662072df36c2db999` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-organization-settings-en.jpg` | `f8edd0af93d9b721a9c8596028e19bdbc4087ffea1ab8f89df04079952128e51` | `228f4b628e34fd32b5c75e7e42b6d173c18cff77ac1c642e001bb7d6adfcc715` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-organization-settings.jpg` | `0dfe433e42f24e1f19c77b202a582e4d8fcc5fc30324f6728dbbabc96a638609` | `f69d595700a8720d8fb8988c0761298d991f384582dcc16ec97323f9533b6f82` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-profile-settings-en.jpg` | `9d388f2e4f2209b259d9dba327cfa991e8089309016a76edc5bf1b39fddd344f` | `20b905e7af3c7bf4322f61fcaa7308f467c8e0f7228c9fc26451cf31650a667c` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-profile-settings.jpg` | `a42615c427e44b54a276db8f1fdb3cb2ef0bfd50e58a36c686ed9f901f3dd30d` | `720464e987dc0f129da8f889bad552379e64068897da6b20c56301a2e426c6fb` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-record-create-en.jpg` | `d0afea363a2c948489d00b63a17712f0524bf3eff8c0e5f415d14778dd2399d7` | `efacad3fb913310125d4daa0fd1c1697e0b455b97e956e34964a11a26121ded1` | 枠と表示範囲、main 由来の英語文言 |
+| `site/public/gallery-images/pages-record-create.jpg` | `fd38cdfb3b135cabc2388dbb08cd7d4aa9664d9083ed0bdd7e88796617fd901b` | `9d85c12121ad0b531526aa51f10f34afd9067ec3d8f6509b2e68d76e7d043bc5` | 枠と表示範囲 |
+| `site/public/gallery-images/pages-record-detail-en.jpg` | `1e14bdfa0ed558b8145c4b239ba74f1c967b21319dbb0a31db0fc8eee87b0799` | `605d9e1afd3ebae9485eac42802f00cb51ee15f1373d7eccbee9fcb2ed02f149` | 枠と表示範囲 |
+| `site/public/gallery-images/pages-record-detail.jpg` | `2ed49cfd02f9a073aad6a270c2047ddac24fe10bb943843395fc913578f2ca3f` | `6736f948dfc5550e78f4873912c38db4b5fc379fe3569ba59834073b29b0be4a` | 枠と表示範囲 |
+| `site/public/gallery-images/pages-record-edit-en.jpg` | `0afec0713b182d994eeadef43b2b876f25cfc6eeb6b37309241e0bc7a24390c2` | `8f7761dbf44faafdb9e17fbf842e47664ef199cdfd64fdca36a451c016499a01` | 枠と表示範囲 |
+| `site/public/gallery-images/pages-record-edit.jpg` | `709fc1d3fc009940885fbd2f82d741a9819df478fdbffab7105ddadd37a655fa` | `b18803a6ab2bb9b85a7ead6356c056f3434b952c4715b8cc5c123d989e35ab26` | 枠と表示範囲 |
+| `site/public/gallery-images/pages-role-management-en.jpg` | `67ffd52b57e576fa2434263d4ac4d30d13f2293cc5ace1b27c86ca79fa333c48` | `3e290442adf26c9cec4cf276d343a8b868600a6cc8ba1ae9f5b308cd76e29071` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-role-management.jpg` | `b1e6b39eb0fe16f00fbf30a5d69e887a62a358ade95930e87e0b662937904722` | `852ce395176c8fcb5fca8d7a67e5d37357ce3f14c58e3afb1606e5307992f824` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-sign-in-en.jpg` | `5538ba1c1edb1ab8b04d322fc296a1d912e145dad7412c7a94b5172edd9d525e` | `4c1d0ac0574d5da56fdd460e78184027f1eb97fee110a606515700dea546c4bc` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-sign-in.jpg` | `1df690d22b3394f80982ad0e211202aa05fd40a3eaad6aa7120096a1d62ce2c0` | `0c5bb58f3bf4390c57a7d4c4dfc349008d1a0d91ed16f120fd0b295ae7c178bf` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-sign-up-en.jpg` | `55716084955ca37038d6c343bebd8281d57820e822c343dc1b4cf7052dd1a9c1` | `b3d0bfed61461c890e389956543eaf7e8c17507d5ac18f6b8ec63ff2b2b3f4ce` | 枠と表示範囲 |
+| `site/public/gallery-images/pages-sign-up.jpg` | `184bbee4c1ea7b7b7185d2b340c74c7d3dfd9a0eb67d7138a206e8936e5fdebf` | `78f6972ee9bbe85d2d095021b5e34c21487102c634ff9bbadad6529d3ad6add4` | 枠と表示範囲 |
+| `site/public/gallery-images/pages-strategic-dashboard-en.jpg` | `597429991e2e13bfc8c16615a9808e5803dfaafbd7e6fe928a1316eea706e5c0` | `6c3ad77067e4fba1830c4928ad319c634703fdefcbcdbfde5d33a6e4c53ae8d5` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/pages-strategic-dashboard.jpg` | `630da975f4ae34533e4654178a1e1aa9d298ae260132a4119f52c953bbf9c9f6` | `609aa2c4ced7a4dd0c8884da08b737f52a9eb14437f0bab9cec722bfd438b353` | 枠と表示範囲、常時表示の文の削除 |
+| `site/public/gallery-images/reference-app.jpg` | `a402094181362f11d423b2b889603e58086a19a6a2788a3cd333dd8e44aecdec` | `7b48f1747111e6c801ae04f333004cdc4f344b4a08e0aed76868f12e5ae45c39` | 枠と表示範囲、常時表示の文の削除 |
+
+現行41件のパス昇順 `パス<TAB>SHA-256<LF>` の集計 SHA-256 は `c84e2599f083ab22f804f417ae7dba3583c98349c4538553fd1fe439847026bb`（置換前は `7463d6184c4a75898c40a82b487eb130ea0d53441477967cad3907dd70ea42c0`）。
+
+新旧41組を並べて目視した。41件すべてで、PR #51 の Gallery 枠の変更により画像は1440×761から1440×755になり、旧画像の下端にあった約25pxの白い帯がなくなって表示範囲が変わった。27件では、このブランチで削除した常時表示の文が新画像に写っていない（一部の英語画像には main に先に入っていた英語文言の変更も写る）。Contract Registration 英語と Record Create 英語の2件の文の差は、main に先に入っていた英語文言の変更だけによる。残る12件の差は枠と表示範囲だけ。置換前41件の原バイト、両 run の証拠一式と適用記録は、リポジトリ外の管理証拠に保管した。
+
+撮影は共有 lock を70秒待って取得し、終了後 exit 0 で解放した。専用 port 5199 の listener は終了後0件。図版と画面の技術的制作経路の確認は、旧版の許諾や全画素の権利保証を意味しない。
 
 ## 画面に表示する第三者素材
 
