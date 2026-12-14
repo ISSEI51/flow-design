@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 
 import { collectPageErrors } from "./page-errors"
-import { control, openProfile, profileLoaded } from "./pages-settings-helpers"
+import { control, HQ, KYUSHU, openProfile, profileLoaded } from "./pages-settings-helpers"
 import { installReauthFailureProbe, saveReauthFailure } from "./reauth-failure-diagnostic"
 import { installProfileStatusQueryProbe, isProfileStatusQueryTarget, isResentNotFoundTarget, saveProfileStatusQueryFailure, shouldSaveProfileStatusQuery, shouldSaveResentNotFound } from "./profile-status-query-diagnostic"
 
@@ -14,22 +14,27 @@ collectPageErrors(test)
 const user = (page: Page) => page.evaluate(() => window.__fdReference!.control.data().users.find((u) => u.id === "usr_sato")!)
 const prefs = (page: Page) => page.evaluate(() => window.__fdReference!.control.data().preferences["usr_sato"])
 
+/** 切り替え先の組織と、切り替えた後の文脈の文（利用者と組織の名前） */
+const WORKSPACE_CONTEXT = { [KYUSHU]: "佐藤 花子・九州支店", [HQ]: "佐藤 花子・本社営業部" } as const
+
 /**
- * ほかの場所での組織の切り替え（検証用の操作。確認を通さない）で、画面を作り直す。
+ * ほかの場所での組織の切り替え（検証用の操作。確認を通さない）で、画面を作り直す。既定の切り替え先は九州支店。
  * パスワードの Dialog がモーダルのため、検証用の操作の選択を、ページの中から直接変える。
  * 作り直した画面のプロフィールと表示の設定の取得が終わるまで待つ。取得中の表示（Skeleton）は取得した内容より低く、
  * 取得が終わると、その下のパスワードの行が下へ動く。取得中に押すと、mousedown は照会のボタンに届き、
- * mouseup と click はボタンの外に届くことがあった（Linux の WebKit の CI。run 49234536157 など。照会は送られない）
+ * mouseup と click はボタンの外に届くことがあった（Linux の WebKit の CI。run 49234536157 など。照会は送られない）。
+ * 画面を作り直す検品は、この関数を通す（取得の完了の待ちを、検品ごとに書き足さない）
  */
-async function switchWorkspaceElsewhere(page: Page, options: { timeout?: number } = {}) {
-  await page.evaluate(() => {
+async function switchWorkspaceElsewhere(page: Page, options: { workspace?: keyof typeof WORKSPACE_CONTEXT; timeout?: number } = {}) {
+  const workspace = options.workspace ?? KYUSHU
+  await page.evaluate((id) => {
     const select = document.querySelector<HTMLSelectElement>("[data-testid=reference-verify-workspace]")!
-    select.value = "ws_kyushu"
+    select.value = id
     select.dispatchEvent(new Event("change", { bubbles: true }))
-  })
-  await expect(page.getByText("佐藤 花子・九州支店")).toBeVisible()
+  }, workspace)
+  await expect(page.getByText(WORKSPACE_CONTEXT[workspace])).toBeVisible()
   await expect(page.getByTestId("password-dialog")).toHaveCount(0)
-  await profileLoaded(page, options)
+  await profileLoaded(page, { timeout: options.timeout })
 }
 
 async function choose(page: Page, key: string, option: string) {
@@ -591,14 +596,8 @@ test.describe("profile: password change", { tag: "@webkit" }, () => {
     await page.keyboard.press("Escape")
     // 古い Q1 の応答（届いていない）が届いても、送り直した変更の記録は変わらない
     await control(page).release({ kind: "operations.status" })
-    await page.evaluate(() => {
-      const select = document.querySelector<HTMLSelectElement>("[data-testid=reference-verify-workspace]")!
-      select.value = "ws_hq"
-      select.dispatchEvent(new Event("change", { bubbles: true }))
-    })
-    await expect(page.getByText("佐藤 花子・本社営業部")).toBeVisible()
+    await switchWorkspaceElsewhere(page, { workspace: HQ })
     await expect(page.getByTestId("password-open")).toHaveCount(0)
-    await profileLoaded(page)
     await page.getByTestId("password-verify-row").click()
     await expect(page.getByTestId("password-status")).toHaveText("パスワードを変更しました")
   })

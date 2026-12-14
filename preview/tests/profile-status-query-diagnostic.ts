@@ -54,8 +54,11 @@ export const PROFILE_STATUS_QUERY_LIMIT_MS = 1500
 export const PROFILE_STATUS_QUERY_ENTRIES = 12
 /** :534 の最後の照会に到達するため、先頭12件とは別に保持する末尾の上限。 */
 export const PROFILE_STATUS_QUERY_TAIL = 8
-/** :534 の最後の断言（宣言行 + 32、元の :565）。作り直した画面の取得を待つ 1 行（profileLoaded）を、最後の照会の押下の前に加えた */
-export const RESENT_FINAL_FAILED_OFFSET = 32
+/**
+ * :534 の最後の断言（宣言行 + 26。元の :565 は宣言行 + 31）。本社営業部への切り替えを書き下した 6 行
+ * （選択の変更と文脈の文の確認）を、取得の完了まで待つ switchWorkspaceElsewhere の 1 行に替えた（課題 40）
+ */
+export const RESENT_FINAL_FAILED_OFFSET = 26
 const SPEC_FILE = "pages-settings-profile.spec.ts"
 
 type Row = Record<string, unknown>
