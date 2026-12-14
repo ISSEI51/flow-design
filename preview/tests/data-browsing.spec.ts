@@ -1066,7 +1066,12 @@ test.describe("v0.1: scope boundaries and races", () => {
   test("switching the workspace while the table is not shown (enabled: false) does not show the old workspace's rows", async ({ page }) => {
     await openApp(page)
     await page.getByRole("radiogroup", { name: "表示形式" }).getByRole("radio", { name: "カンバン" }).click()
-    await expect(page.getByTestId("app-list-board")).toBeVisible()
+    const board = page.getByTestId("app-list-board")
+    await expect(board).toBeVisible()
+    // ワークスペースの選択欄（browsing-controls）はカンバンの下にあり、カンバンの最初の読み込みが終わると高さが変わって下へ動く。
+    // 一覧を開いた後に動くと、一覧は画面の外の選択欄に合わせて置かれ、scroll しない click は候補に届かない（run 49390208020）。
+    // 読み込みが終わるのを待ってから一覧を開く（verification-stability.md の規則 8）
+    await expect(board).not.toHaveAttribute("aria-busy")
     await server(page, (s) => (s.latency.list = 600))
     await switchWorkspace(page, "九州支店")
     await watchRowPrefixes(page)
