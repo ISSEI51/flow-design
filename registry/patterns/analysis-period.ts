@@ -10,7 +10,7 @@ import {
 } from "date-fns"
 
 import { MAX_YEAR, MIN_YEAR, formatDate, fromDateString, isBeforeDate, isValidDate, makeDate, toDateString, type DateRangePreset, type DateString } from "@/lib/date"
-import { hourSlotsOf, hoursInDay, isValidTimeZone, isoWithOffset, localTimeAt, nextDayStart, offsetLabel, zonedStartOfDay } from "@/patterns/analysis-time"
+import { hourSlotsOf, hoursInDay, isValidTimeZone, isoWithOffset, localTimeAt, nextDayStart, offsetLabel, utcEpoch, zonedStartOfDay } from "@/patterns/analysis-time"
 
 // Flow Design Analysis Period（Patterns / Data Analysis / Analysis Filters・Period Comparison）
 // 分析対象の期間、集計単位、比較期間を決める。定義は docs/web/patterns/analysis-filters.md と period-comparison.md を参照。
@@ -216,6 +216,8 @@ function resolvePeriod(period: AnalysisPeriod, context: PeriodContext): Resolved
     const def = Object.prototype.hasOwnProperty.call(relativePeriods, period.id) ? relativePeriods[period.id] : undefined
     if (!def) return { status: "invalid", reason: "unknown-period" }
     const range = def.resolve(ctx)
+    // 今日が 1 年の初めの場合など、扱う範囲（1〜9999 年）の外の日付になる期間は、集計できない（区間を作れない）
+    if (toDateString(range.from) === "" || toDateString(range.to) === "") return { status: "invalid", reason: "invalid-date" }
     return { status: "ready", range, days: periodDays(range), inProgress: def.inProgress, unit: def.unit, label: def.label, truncated: false, requestedTo: null }
   }
   if (!period.from || !period.to) return { status: "invalid", reason: "missing" }
@@ -424,11 +426,15 @@ function dayBucketStatus(from: Date, to: Date, start: number | null, end: number
 /**
  * 区間を作る・数える期間を確かめる。開始日と終了日のどちらかが Invalid Date か、扱う範囲（1〜9999 年）の外の日付なら RangeError。
  * 確かめないと、区間の開始日を進める繰り返しが終わらない（開始日が不正な場合）か、区間を 0 個として返す（終了日が不正な場合）。
+ * 有効なタイムゾーンがある場合は、区間の終わりの時刻（終了日の翌日の 0 時）が日付として扱える範囲にあることも確かめる
+ * （終了日が 9999/12/31 の場合は 10000/01/01 になるため RangeError。確かめないと、日付が空の「不正な日付です（）」になる）。
  */
-function assertBucketRange(range: DayRange, name: string) {
+function assertBucketRange(range: DayRange, name: string, timeZone: string | undefined) {
   for (const [key, label] of [["from", "開始日"], ["to", "終了日"]] as const) {
     if (toDateString(range[key]) === "") throw new RangeError(`${name}: 期間の${label}が不正です（${MIN_YEAR}〜${MAX_YEAR} 年の有効な日付が必要です）`)
   }
+  if (isValidTimeZone(timeZone) && toDateString(addDays(range.to, 1)) === "")
+    throw new RangeError(`${name}: タイムゾーンがある場合、期間の終了日は ${MAX_YEAR}/12/30 までです（区間の終わりの時刻が ${MAX_YEAR + 1}/01/01 になるため）`)
 }
 
 /**
@@ -448,7 +454,7 @@ const isBeforeDay = (a: Date, b: Date) => dayOrdinal(a) < dayOrdinal(b)
  * - 期間の開始日か終了日が Invalid Date、または 1〜9999 年の外の日付なら RangeError。
  */
 function buildBuckets(range: DayRange, granularity: Granularity, context: PeriodContext): Bucket[] {
-  assertBucketRange(range, "buildBuckets")
+  assertBucketRange(range, "buildBuckets", context.timeZone)
   const ctx = withDefaults(context)
   const tz = ctx.timeZone
   const out: Bucket[] = []
@@ -506,7 +512,8 @@ function buildBuckets(range: DayRange, granularity: Granularity, context: Period
       offsetMinutes: null,
       days: periodDays({ from, to }),
       durationMinutes: null,
-      ...bucketLabel(start, granularity, ctx),
+      // 0001/01/01 を含む週は 0 年に始まり、日付の文にできない（formatDate が ""）。週の名前は、期間で切った区間の開始日にする
+      ...bucketLabel(granularity === "week" && toDateString(start) === "" ? from : start, granularity, ctx),
       partial: from.getTime() !== start.getTime() || to.getTime() !== end.getTime(),
       status,
       inProgress: status === "in-progress",
@@ -521,7 +528,7 @@ function buildBuckets(range: DayRange, granularity: Granularity, context: Period
  * 期間の開始日か終了日が Invalid Date、または 1〜9999 年の外の日付なら、buildBuckets と同じく RangeError。
  */
 function countBuckets(range: DayRange, granularity: Granularity, context: PeriodContext) {
-  assertBucketRange(range, "countBuckets")
+  assertBucketRange(range, "countBuckets", context.timeZone)
   const ctx = withDefaults(context)
   return bucketCount(range, granularity, ctx, Infinity, dayChecker(ctx.timeZone))
 }
@@ -574,7 +581,7 @@ function dayChecker(timeZone: string | undefined): DayCheck | null {
     const day = toDateString(date)
     if (checked.has(day)) return
     // zonedStartOfDay と同じ式で UTC の 0 時を求める（同じ日付を、同じ条件で確かめる）
-    const utcMidnight = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())
+    const utcMidnight = utcEpoch(date.getFullYear(), date.getMonth(), date.getDate())
     const noonAt = (offset: number) => localTimeAt(utcMidnight + 12 * 3_600_000 - offset * 60_000, timeZone)
     let local = offsetMinutes === null ? null : noonAt(offsetMinutes)
     if (local?.date !== day) local = noonAt(localTimeAt(utcMidnight, timeZone).offsetMinutes)
@@ -597,7 +604,7 @@ const AVAILABLE_CACHE_LIMIT = 32
  * 期間の開始日か終了日が Invalid Date、または 1〜9999 年の外の日付なら、buildBuckets と同じく RangeError。
  */
 function availableGranularities(range: DayRange, context: PeriodContext, { maxBuckets = 400 } = {}): Granularity[] {
-  assertBucketRange(range, "availableGranularities")
+  assertBucketRange(range, "availableGranularities", context.timeZone)
   const ctx = withDefaults(context)
   const from = toDateString(range.from)
   const to = toDateString(range.to)
@@ -636,6 +643,7 @@ function computeAvailableGranularities(range: DayRange, ctx: Ctx, maxBuckets: nu
  * 1 日：時間別（タイムゾーンがない場合は日別）。2〜62 日：日別。63〜92 日：週別。それより長い：月別。
  */
 function defaultGranularity(range: DayRange, context: PeriodContext): Granularity {
+  assertBucketRange(range, "defaultGranularity", context.timeZone)
   const days = periodDays(range)
   const pick: Granularity = days <= 1 ? "hour" : days <= 62 ? "day" : days <= 92 ? "week" : "month"
   const available = availableGranularities(range, context)
@@ -660,6 +668,7 @@ function reconcileGranularity({
   range: DayRange
   context: PeriodContext
 }): { granularity: Granularity; adjustment: GranularityAdjustment } {
+  assertBucketRange(range, "reconcileGranularity", context.timeZone)
   if (!manual) return { granularity: defaultGranularity(range, context), adjustment: null }
   const available = availableGranularities(range, context)
   if (available.includes(current)) return { granularity: current, adjustment: null }
@@ -730,7 +739,7 @@ type ComparisonRange =
       instant: { start: number; end: number } | null
     }
   | { status: "none" }
-  | { status: "invalid"; reason: "missing" | "end-before-start" | "overlap" | "future" | "unknown-mode" | "no-business-days" | "as-of-required" | "invalid-time-zone" | "business-calendar-required" }
+  | { status: "invalid"; reason: "missing" | "end-before-start" | "overlap" | "future" | "unknown-mode" | "no-business-days" | "as-of-required" | "invalid-time-zone" | "business-calendar-required" | "out-of-range" }
 
 // 月をずらし、存在しない日（31 日、2/29）は月末に合わせる。
 function shiftMonthsClamped(date: Date, months: number) {
@@ -840,6 +849,7 @@ function comparisonRangeRaw({ period, mode, custom, basis: basisArg, context, bu
   const basis = basisArg ?? defaultBasis(period)
   if (mode === "custom") {
     if (!custom || !isValidDate(custom.from) || !isValidDate(custom.to)) return { status: "invalid", reason: "missing" }
+    if (toDateString(custom.from) === "" || toDateString(custom.to) === "") return { status: "invalid", reason: "out-of-range" }
     if (isBeforeDate(custom.to, custom.from)) return { status: "invalid", reason: "end-before-start" }
     // 今日より後の日を含む比較期間には、集計できるデータがない
     if (context?.today && isBeforeDate(context.today, custom.to)) return { status: "invalid", reason: "future" }
@@ -859,6 +869,9 @@ function comparisonRangeRaw({ period, mode, custom, basis: basisArg, context, bu
   const months = mode === "previous-month" ? 1 : mode === "previous-quarter" ? 3 : mode === "previous-year" ? 12 : 0
   const shiftDate = (d: Date) => (months ? shiftMonthsClamped(d, -months) : { date: addDays(d, -days), clamped: false })
   const from = shiftDate(range.from)
+  // 比較期間は、ずらした開始日（from.date）から始まり、分析の対象の終了日より後にならない。開始日が 1 年より前になる場合
+  // （0001/01/05〜10 の直前の期間など）は、区間を作れないため比較できない
+  if (toDateString(from.date) === "") return { status: "invalid", reason: "out-of-range" }
   const unitEnd = (() => {
     if (!months) return null
     const u = period.unit
@@ -898,13 +911,14 @@ function comparisonRangeRaw({ period, mode, custom, basis: basisArg, context, bu
     case "business-days": {
       if (!businessCalendar) return { status: "invalid", reason: "business-calendar-required" }
       let target = 0
-      for (let d = range.from; !isBeforeDate(range.to, d); d = addDays(d, 1)) if (businessCalendar.isBusinessDay(d)) target++
+      // 日付の比較は年月日の数値で行う（9999/12/31 で終わる期間で、翌日の 10000 年の日付を正しく比べるため。isBeforeDay）
+      for (let d = range.from; !isBeforeDay(range.to, d); d = addDays(d, 1)) if (businessCalendar.isBusinessDay(d)) target++
       // 分析の対象に営業日がない場合は、同じ営業日数の比較期間を決められない（営業日の 1 日と比べない）
       if (target === 0) return { status: "invalid", reason: "no-business-days" }
       let n = 0
       let end = addDays(from.date, -1)
       const limit = unitEnd ?? addDays(from.date, days * 3 + 31)
-      for (let d = from.date; n < target && !isBeforeDate(limit, d); d = addDays(d, 1)) {
+      for (let d = from.date; n < target && !isBeforeDay(limit, d); d = addDays(d, 1)) {
         if (businessCalendar.isBusinessDay(d)) n++
         end = d
       }

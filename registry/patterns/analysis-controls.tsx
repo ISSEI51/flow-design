@@ -75,6 +75,7 @@ const englishInvalidComparison: Record<Extract<ComparisonRange, { status: "inval
   "as-of-required": "Comparing the same elapsed time requires a data as-of time. Change the comparison method.",
   "invalid-time-zone": "The analytics time zone is invalid, so the periods cannot be compared.",
   "business-calendar-required": "Comparing the same number of business days requires a business calendar. Change the comparison method.",
+  "out-of-range": "The comparison period falls outside the supported years (1 to 9999), so the periods cannot be compared. Change the comparison or period.",
 }
 const japaneseInvalidComparison: Record<Extract<ComparisonRange, { status: "invalid" }>["reason"], string> = {
   overlap: "比較期間が分析の対象の期間と重なるため、比較できません。比較の対象か期間を変えてください",
@@ -86,6 +87,7 @@ const japaneseInvalidComparison: Record<Extract<ComparisonRange, { status: "inva
   "as-of-required": "同じ経過時間で比べるには、集計済みの時刻が必要です。比較の方式を変えてください",
   "invalid-time-zone": "集計のタイムゾーンが不正なため、比較できません",
   "business-calendar-required": "同じ営業日数で比べるには、営業日のカレンダーが必要です。比較の方式を変えてください",
+  "out-of-range": "比較期間が扱える範囲（1〜9999 年）の外になるため、比較できません。比較の対象か期間を変えてください",
 }
 function englishComparisonExplanation(value: string, kind: "reason" | "note"): string {
   if (value.startsWith("今日のデータは集計の途中")) return "Today's data is still being aggregated, so it cannot be fairly compared with the completed comparison period."
