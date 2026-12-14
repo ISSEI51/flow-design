@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test"
 import { collectPageErrors } from "./page-errors"
 import { control, HQ, KYUSHU, openProfile, profileLoaded } from "./pages-settings-helpers"
 import { installReauthFailureProbe, saveReauthFailure } from "./reauth-failure-diagnostic"
-import { installProfileStatusQueryProbe, isProfileStatusQueryTarget, isResentNotFoundTarget, LATE_CHANGE_FAILED_OFFSET, PROFILE_LATE_CHANGE_TITLE, PROFILE_RESENT_NOT_FOUND_TITLE, PROFILE_STATUS_QUERY_TITLE, RESENT_FINAL_FAILED_OFFSET, RESENT_NOT_FOUND_FAILED_OFFSET, sanitizeProfileStatusQuery, saveProfileStatusQueryFailure, shouldSaveProfileStatusQuery, shouldSaveResentNotFound } from "./profile-status-query-diagnostic"
+import { installProfileStatusQueryProbe, isProfileStatusQueryTarget, isResentNotFoundTarget, LATE_CHANGE_FAILED_OFFSET, PROFILE_LATE_CHANGE_TITLE, PROFILE_RESENT_NOT_FOUND_TITLE, PROFILE_STATUS_QUERY_FILE, PROFILE_STATUS_QUERY_TITLE, RESENT_FINAL_FAILED_OFFSET, RESENT_NOT_FOUND_FAILED_OFFSET, sanitizeProfileStatusQuery, saveProfileStatusQueryFailure, shouldSaveProfileStatusQuery, shouldSaveResentNotFound } from "./profile-status-query-diagnostic"
 
 // Profile Settings（#/pages-profile-settings）の検品。保存の単位（氏名：明示的な保存、表示：項目ごとの即時保存、
 // パスワード：1 回だけの操作）ごとに、成功、確定した失敗、結果の不明、競合、古い応答、複数の未保存の単位を確かめる。
@@ -667,12 +667,26 @@ test.describe("profile: test-only diagnostic of the status query", () => {
     await page.goto(DIAGNOSTIC_URL)
   }
 
-  /** saveProfileStatusQueryFailure を、想定外の結果（failed）として呼び、書いたファイルを読む。呼ぶたびに別のファイルにする */
-  async function saved(page: Page, name: string, over: { title: string; line: number; errors?: { stack?: string }[] }) {
-    const path = test.info().outputPath(name)
-    await saveProfileStatusQueryFailure(page, { outputPath: () => path, status: "failed", expectedStatus: "passed", errors: over.errors ?? [], line: over.line, title: over.title })
-    const { readFile } = await import("node:fs/promises")
-    return JSON.parse(await readFile(path, "utf8"))
+  // この describe の test が書く記録は合成の値である。中身は本物の記録と同じ kind と platform（CI では linux）を持つため、
+  // test の出力先（CI の lane の artifact に入る test-results）に置かない（PR #77 のレビューの R4）。下の saved は一時ディレクトリに書き、読んだ後に消す
+  test.afterEach(async ({}, info) => {
+    const { readdir } = await import("node:fs/promises")
+    const files = await readdir(info.outputDir).catch(() => [] as string[])
+    expect(files.filter((name) => name.endsWith(".json")), info.outputDir).toEqual([])
+  })
+
+  /** saveProfileStatusQueryFailure を、想定外の結果（failed）として呼び、書いたファイルを読む。呼ぶたびに別の一時ディレクトリに書き、読んだ後に消す */
+  async function saved(page: Page, over: { title: string; line: number; errors?: { stack?: string }[] }) {
+    const { mkdtemp, readFile, rm } = await import("node:fs/promises")
+    const { tmpdir } = await import("node:os")
+    const { join } = await import("node:path")
+    const dir = await mkdtemp(join(tmpdir(), "fd-profile-diagnostic-"))
+    try {
+      await saveProfileStatusQueryFailure(page, { outputPath: (...segments: string[]) => join(dir, ...segments), status: "failed", expectedStatus: "passed", errors: over.errors ?? [], line: over.line, title: over.title })
+      return JSON.parse(await readFile(join(dir, PROFILE_STATUS_QUERY_FILE), "utf8"))
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   }
 
   test("the targets are Linux WebKit and the exact titles of this file only", async ({}, info) => {
@@ -728,7 +742,7 @@ test.describe("profile: test-only diagnostic of the status query", () => {
     // 4 回の押下で 16 件（各 pointerdown、mouseup、click の capture と bubble）。上限 12 件の後の 4 件は数えるだけ
     for (let i = 0; i < 4; i++) await button.click({ position: { x: 4, y: 4 } })
     const context = { title: PROFILE_STATUS_QUERY_TITLE, line: 488 }
-    const first = await saved(page, "press-1.json", context)
+    const first = await saved(page, context)
     expect(first.version).toBe(2)
     expect(first.read).toMatchObject({ ok: true, reason: null })
     expect(first.added).toMatchObject({ present: true, armed: true, ignoredBeforeArmed: 0, droppedEntries: 4 })
@@ -745,18 +759,48 @@ test.describe("profile: test-only diagnostic of the status query", () => {
 
     // ボタンの中の要素を押した場合
     await page.getByTestId("verify-label").click()
-    const descendant = await saved(page, "press-2.json", context)
+    const descendant = await saved(page, context)
     expect(descendant.added.droppedEntries).toBe(8)
     expect(descendant.added.postFailure).toMatchObject({ lastEventSeq: 20, pointKind: "button-descendant" })
 
     // ボタンがあり、最後の押下の位置がボタンの外になった場合
     await button.evaluate((element) => { element.style.marginLeft = "400px" })
-    expect((await saved(page, "press-3.json", context)).added.postFailure).toMatchObject({ lastEventSeq: 20, pointKind: "outside-button" })
+    expect((await saved(page, context)).added.postFailure).toMatchObject({ lastEventSeq: 20, pointKind: "outside-button" })
 
     // ボタンが文書にない場合は no-button（outside-button と分ける。PR #64 のレビューの N1）
     await button.evaluate((element) => element.remove())
-    const removed = await saved(page, "press-4.json", context)
+    const removed = await saved(page, context)
     expect(removed.added.postFailure).toMatchObject({ lastEventSeq: 20, buttonRect: null, pointKind: "no-button" })
+    expect(removed.added.final).toMatchObject({ buttonPresent: false })
+  })
+
+  test("the recorder marks a press outside the button, does no hit test before any event, and names a point outside the viewport non-element", async ({ page }) => {
+    await installProfileStatusQueryProbe(page)
+    await openDiagnosticPage(page)
+    const context = { title: PROFILE_STATUS_QUERY_TITLE, line: 488 }
+    // 押下の前：記録はなく、hit test もしない。pointKind は null で、non-element（結果が要素でない）と分ける（PR #77 のレビューの R2）
+    const none = await saved(page, context)
+    expect(none.added).toMatchObject({ present: true, armed: false, ignoredBeforeArmed: 0, droppedEntries: 0, entries: [] })
+    expect(none.added.postFailure).toMatchObject({ lastEventSeq: null, lastEventPoint: null, pointKind: null })
+
+    // ボタンの上の余白（ボタンの外の要素）の押下：4 件とも inButton は false
+    await page.mouse.click(10, 10)
+    const outside = await saved(page, context)
+    expect(outside.added.entries.map((e: { type: string; phase: string; inButton: boolean }) => `${e.type}:${e.phase}:${e.inButton}`))
+      .toEqual(["pointerdown:capture:false", "mouseup:capture:false", "click:capture:false", "click:bubble:false"])
+    expect(outside.added.postFailure).toMatchObject({ lastEventSeq: 4, lastEventPoint: { clientX: 10, clientY: 10 }, pointKind: "outside-button" })
+
+    // ボタンを押した後、viewport の高さを 100px にして、最後の押下の位置（y 124）を viewport の外にした場合：hit test の結果は要素でなく、non-element
+    const button = page.getByTestId("password-verify-row")
+    await button.click({ position: { x: 4, y: 4 } })
+    await page.setViewportSize({ width: 320, height: 100 })
+    const offscreen = await saved(page, context)
+    expect(offscreen.added.postFailure).toMatchObject({ lastEventSeq: 8, lastEventPoint: { clientX: 44, clientY: 124 }, buttonRect: { x: 40, y: 120, width: 240, height: 80 }, pointKind: "non-element" })
+
+    // ボタンもない場合も non-element。hit test の結果が要素でないことを、ボタンがないこと（no-button）より先に判定する（PR #77 のレビューの R1）
+    await button.evaluate((element) => element.remove())
+    const removed = await saved(page, context)
+    expect(removed.added.postFailure).toMatchObject({ lastEventSeq: 8, buttonRect: null, pointKind: "non-element" })
     expect(removed.added.final).toMatchObject({ buttonPresent: false })
   })
 
@@ -769,7 +813,7 @@ test.describe("profile: test-only diagnostic of the status query", () => {
     for (let i = 0; i < 4; i++) await page.getByTestId("password-verify-row").click()
     // PROFILE_RESENT_NOT_FOUND_TITLE の test の最後の断言（宣言の行 + RESENT_FINAL_FAILED_OFFSET）で失敗した場合だけ、tail を保存する
     const finalLine = 544 + RESENT_FINAL_FAILED_OFFSET
-    const tail = await saved(page, "tail.json", { title: PROFILE_RESENT_NOT_FOUND_TITLE, line: 544, errors: [{ stack: `Error: x\n    at /w/preview/tests/pages-settings-profile.spec.ts:${finalLine}:7` }] })
+    const tail = await saved(page, { title: PROFILE_RESENT_NOT_FOUND_TITLE, line: 544, errors: [{ stack: `Error: x\n    at /w/preview/tests/pages-settings-profile.spec.ts:${finalLine}:7` }] })
     expect(tail.test).toMatchObject({ failedLine: finalLine, testLine: 544, offset: RESENT_FINAL_FAILED_OFFSET })
     expect(tail.added).toMatchObject({ armed: true, ignoredBeforeArmed: 8, droppedEntries: 4 })
     expect(tail.added.entries.map((e: { seq: number }) => e.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
@@ -780,7 +824,7 @@ test.describe("profile: test-only diagnostic of the status query", () => {
     expect(tail.added.entries[0]).not.toHaveProperty("clientX")
     expect(tail).not.toHaveProperty("observation")
     // 別の行で失敗した場合は tail ではなく observation を保存する
-    const other = await saved(page, "observation.json", { title: PROFILE_RESENT_NOT_FOUND_TITLE, line: 544, errors: [{ stack: "Error: x\n    at /w/preview/tests/pages-settings-profile.spec.ts:558:7" }] })
+    const other = await saved(page, { title: PROFILE_RESENT_NOT_FOUND_TITLE, line: 544, errors: [{ stack: "Error: x\n    at /w/preview/tests/pages-settings-profile.spec.ts:558:7" }] })
     expect(other.test.offset).toBe(14)
     expect(other.added).not.toHaveProperty("tail")
     expect(other.observation).toMatchObject({ result: "pending" })
