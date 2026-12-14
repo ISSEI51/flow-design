@@ -7,8 +7,8 @@ import { test } from "node:test"
 import { LANES } from "./parallel-selection.mjs"
 import {
   apiTreeEntries, buildDigest, candidateOf, classifyDifferences, compareBuilds, decideCommand, findSource, isReleaseMetadata,
-  judgeCommand, NOT_COMPARED, parseLsTree, rebuildSourceTree, reuseNeedsProblems, scanReleaseReferences, searchCommand, SEARCH_EXPIRY_MARGIN_MS,
-  sourceVerdictProblems,
+  judgeCommand, MAX_SOURCE_RUNS, NOT_COMPARED, parseLsTree, proofMarkdown, rebuildSourceTree, reuseNeedsProblems, runIdentityProblem,
+  scanReleaseReferences, searchCommand, SEARCH_EXPIRY_MARGIN_MS, sourceVerdictProblems, summaryText,
   treeDifferences, verifySourceRun,
 } from "./full-reuse.mjs"
 
@@ -101,7 +101,7 @@ const releaseEntries = new Map([["preview/a.ts", entry(hex("1"))], ["registry/re
 const candidate = { repository: REPO, runId: "900", attempt: "1", event: "push", sha: hex("9"), tree: candidateTree, image: { os: "ubuntu24", version: IMAGE } }
 
 /** A fake GitHub API with one push run (100) and one pull request run (200, merge commit hex("e")). */
-function fakeGitHub({ verdicts = {}, jobs = {}, trees = {}, runOverrides = {}, expires = {} } = {}) {
+function fakeGitHub({ verdicts = {}, jobs = {}, trees = {}, runOverrides = {}, expires = {}, attempts = {} } = {}) {
   const runs = {
     100: { id: 100, run_attempt: 1, event: "push", head_branch: "main", status: "completed", head_sha: hex("a"), path: ".github/workflows/quality.yml",
       created_at: "2026-12-11T13:00:00Z", repository: { full_name: REPO }, head_repository: { full_name: REPO }, head_commit: { tree_id: candidateTree } },
@@ -123,6 +123,9 @@ function fakeGitHub({ verdicts = {}, jobs = {}, trees = {}, runOverrides = {}, e
       return { total_count: names.length + 1, artifacts: [...names, { name: `preview-full-${match[1]}-1-ssr` }] }
     }
     if ((match = /^\/actions\/runs\/(\d+)$/.exec(path))) return runs[match[1]]
+    // One attempt of a run: completed unless attempts["<run>/<attempt>"] says otherwise.
+    if ((match = /^\/actions\/runs\/(\d+)\/attempts\/(\d+)$/.exec(path)))
+      return attempts[`${match[1]}/${match[2]}`] ?? { ...runs[match[1]], run_attempt: Number(match[2]), status: "completed" }
     if ((match = /^\/commits\/([0-9a-f]{40})$/.exec(path))) return commits[match[1]]
     if ((match = /^\/git\/trees\/([0-9a-f]{40})\?recursive=1$/.exec(path))) return trees[match[1]]
     if (path.startsWith("/actions/workflows/quality.yml/runs?")) return { workflow_runs: [runs[100], runs[200]] }
@@ -231,6 +234,31 @@ test("the search skips this run, reads the retention window newest first and sto
   const none = await findSource({ get: async (path) => path.startsWith("/actions/workflows") ? { workflow_runs: [pr] } : get(path),
     fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries })
   assert.equal(none.found, null)
+})
+
+test("runs that fail the checks without an API request do not use up the limit of runs the search inspects", async () => {
+  const gh = fakeGitHub({ verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) } } })
+  // MAX_SOURCE_RUNS + 5 newer runs that can never be a source: forks, a push to another branch, a schedule run.
+  const newer = Array.from({ length: MAX_SOURCE_RUNS + 5 }, (_, i) => ({ ...gh.runs[200], id: 1000 + i, created_at: `2026-12-13T${String(i % 24).padStart(2, "0")}:00:00Z`,
+    ...(i % 3 === 0 ? { head_repository: { full_name: "someone/flow-design" } } : i % 3 === 1 ? { event: "push", head_branch: "feature" } : { event: "schedule" }) }))
+  const get = async (path) => path.startsWith("/actions/workflows/quality.yml/runs?") ? { workflow_runs: [...newer, gh.runs[100]] } : gh.get(path)
+  const result = await findSource({ get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries, now: new Date("2026-12-14T03:00:00Z") })
+  assert.equal(result.found?.source.runId, 100)
+  assert.deepEqual(result.window, { since: "2026-12-07T03:00:00Z", days: 7, maxRuns: MAX_SOURCE_RUNS, listed: MAX_SOURCE_RUNS + 6, skipped: MAX_SOURCE_RUNS + 5, inspected: 1 })
+  assert.deepEqual(result.inspected.map((entry) => entry.runId), [100])
+  // No request was made for a run that failed those checks.
+  assert.ok(!gh.calls.some((path) => /^\/actions\/runs\/1\d{3}\//.test(path)), gh.calls.join(" "))
+  assert.equal(runIdentityProblem(newer[0], candidate), "run is not a Quality run of this repository (fork or other workflow)")
+  assert.match(runIdentityProblem(newer[1], candidate), /event push on feature is not a main push/)
+  assert.equal(runIdentityProblem(gh.runs[100], candidate), null)
+})
+
+test("summary text keeps each reason on one table row", () => {
+  const markdown = proofMarkdown({ reuse: false, reasons: ["search error: Command failed: git cat-file\nfatal: bad object"], window: { since: "2026-12-07T03:00:00Z" },
+    inspected: [{ runId: 1, attempt: 1, event: "push", result: "not used", reason: "error: a | b\r\nsecond line" }] })
+  assert.match(markdown, /^Not reused: search error: Command failed: git cat-file fatal: bad object\. The nine lanes run in this attempt\.$/m)
+  assert.match(markdown, /^\| 1 \| 1 \| push \| not used \| error: a \/ b second line \|$/m)
+  assert.equal(summaryText("a\n\nb\rc"), "a b c")
 })
 
 test("a source whose verdict artifact expires soon is refused by the search; the judge needs it only unexpired", async () => {
@@ -489,6 +517,7 @@ test("the reuse judge requires the reuse needs, this attempt's proof and a sourc
       ["proof without reuse", (p) => { p.reuse = false }, /does not decide a reuse for this run/],
       ["source verdict artifact replaced", (p) => { p.source.verdictArtifact.digest = `sha256:${"1".repeat(64)}` }, /differ from the proof/],
       ["source run with another image", (p) => { p.candidate.image.version = "20261207.1.1" }, /no longer qualifies: runner image/],
+      ["proof without the source attempt", (p) => { delete p.source.runAttempt }, /does not decide a reuse for this run/],
     ]) {
       const changed = structuredClone(realProof)
       change(changed)
@@ -499,6 +528,19 @@ test("the reuse judge requires the reuse needs, this attempt's proof and a sourc
     const ran = await judgeCommand({ dir, env: { ...env, NEEDS_JSON: JSON.stringify({ ...needs, "preview-full-run1": { result: "success" } }) },
       repo: repo.dir, deps: realDeps(realProof) })
     assert.equal(ran.verdict, "fail")
+    // A re-run of the source run after the search: its latest attempt (2) is in progress. The judge reads the attempt of
+    // the proof (1), which is unchanged, and does not read the run's latest attempt.
+    Object.assign(realGh.runs[100], { status: "in_progress", run_attempt: 2 })
+    const rerun = await judgeCommand({ dir, env, repo: repo.dir, deps: realDeps(realProof) })
+    assert.equal(rerun.verdict, "pass", JSON.stringify(rerun.reasons))
+    assert.equal(rerun.source.verdictArtifact.attempt, 1)
+    assert.ok(!realGh.calls.includes("/actions/runs/100"), "the judge does not read the latest attempt")
+    assert.ok(realGh.calls.includes("/actions/runs/100/attempts/1"))
+    // GitHub answering with another attempt is refused.
+    const other = await judgeCommand({ dir, env, repo: repo.dir, deps: { ...realDeps(realProof),
+      get: async (path) => path === "/actions/runs/100/attempts/1" ? { ...realGh.runs[100], run_attempt: 2, status: "completed" } : realGet(path) } })
+    assert.equal(other.verdict, "fail")
+    assert.match(other.reasons.join(" "), /another run or attempt for source run 100 attempt 1/)
   } finally { rmSync(repo.dir, { recursive: true, force: true }) }
 }))
 

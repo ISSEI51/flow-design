@@ -160,14 +160,21 @@ const reject = (reason) => ({ ok: false, reason })
  * fetchVerdict downloads and authenticates one verdict artifact. Returns { ok: true, source, comparison } or
  * { ok: false, reason }.
  */
-export async function verifySourceRun({ run, get, fetchVerdict, candidate, candidateEntries, now = new Date(), minRemainingMs = 0 }) {
-  if (!object(run) || !positive(run.id) || !positive(run.run_attempt)) return reject("run identity is invalid")
-  if (run.id === Number(candidate.runId)) return reject("this run")
+/** The checks of a source run that need no API request. Returns the reason the run cannot be a source, or null. */
+export function runIdentityProblem(run, candidate) {
+  if (!object(run) || !positive(run.id) || !positive(run.run_attempt)) return "run identity is invalid"
+  if (run.id === Number(candidate.runId)) return "this run"
   if (run.repository?.full_name !== REPOSITORY || run.head_repository?.full_name !== REPOSITORY || run.path !== WORKFLOW_PATH)
-    return reject("run is not a Quality run of this repository (fork or other workflow)")
+    return "run is not a Quality run of this repository (fork or other workflow)"
   if (!["push", "pull_request"].includes(run.event) || (run.event === "push" && run.head_branch !== "main"))
-    return reject(`event ${run.event} on ${run.head_branch} is not a main push or a pull request`)
-  if (run.status !== "completed" || !fullSha.test(run.head_sha ?? "")) return reject("run is not completed")
+    return `event ${run.event} on ${run.head_branch} is not a main push or a pull request`
+  if (run.status !== "completed" || !fullSha.test(run.head_sha ?? "")) return "run is not completed"
+  return null
+}
+
+export async function verifySourceRun({ run, get, fetchVerdict, candidate, candidateEntries, now = new Date(), minRemainingMs = 0 }) {
+  const identity = runIdentityProblem(run, candidate)
+  if (identity) return reject(identity)
   // A push run's tested commit is its head; compare its tree before reading jobs and artifacts.
   if (run.event === "push" && fullSha.test(run.head_commit?.tree_id ?? "") && run.head_commit.tree_id !== candidate.tree) {
     const entries = apiTreeEntries(await get(`/git/trees/${run.head_commit.tree_id}?recursive=1`), run.head_commit.tree_id)
@@ -221,13 +228,21 @@ export async function verifySourceRun({ run, get, fetchVerdict, candidate, candi
     imageVersion: images[0], lanes } }
 }
 
-/** Search the newest completed Quality runs of the artifact retention window for a source, newest first. */
+/**
+ * Search the newest completed Quality runs of the artifact retention window for a source, newest first. The runs that
+ * fail the checks without an API request (runIdentityProblem: this run, a fork, another workflow, an event other than a
+ * main push or a pull request) are left out before the limit of MAX_SOURCE_RUNS, so that they do not use it up; their
+ * number is recorded in window.skipped. A scoped or cancelled run still counts, because only its jobs show that.
+ */
 export async function findSource({ get, fetchVerdict, candidate, candidateEntries, now = new Date(), log = () => {} }) {
   const since = new Date(now.getTime() - SOURCE_WINDOW_DAYS * 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z")
   const listing = await get(`/actions/workflows/quality.yml/runs?status=completed&per_page=100&created=${encodeURIComponent(`>=${since}`)}`)
   if (!Array.isArray(listing?.workflow_runs)) throw new Error("Quality run list is missing")
-  const runs = [...listing.workflow_runs].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id)
-    .filter((run) => run?.id !== Number(candidate.runId)).slice(0, MAX_SOURCE_RUNS)
+  const listed = [...listing.workflow_runs].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id)
+  const eligible = listed.filter((run) => runIdentityProblem(run, candidate) === null)
+  const runs = eligible.slice(0, MAX_SOURCE_RUNS)
+  const window = { since, days: SOURCE_WINDOW_DAYS, maxRuns: MAX_SOURCE_RUNS, listed: listed.length, skipped: listed.length - eligible.length,
+    inspected: runs.length }
   const inspected = []
   for (const run of runs) {
     let result
@@ -237,9 +252,9 @@ export async function findSource({ get, fetchVerdict, candidate, candidateEntrie
       headSha: run?.head_sha ?? null, result: result.ok ? `source (${result.comparison.kind})` : "not used", reason: result.ok ? null : result.reason }
     inspected.push(entry)
     log(`source candidate run ${entry.runId} attempt ${entry.attempt} (${entry.event}): ${entry.result}${entry.reason ? `: ${entry.reason}` : ""}`)
-    if (result.ok) return { found: result, inspected, window: { since, days: SOURCE_WINDOW_DAYS, maxRuns: MAX_SOURCE_RUNS, listed: runs.length } }
+    if (result.ok) return { found: result, inspected, window }
   }
-  return { found: null, inspected, window: { since, days: SOURCE_WINDOW_DAYS, maxRuns: MAX_SOURCE_RUNS, listed: runs.length } }
+  return { found: null, inspected, window }
 }
 
 /**
@@ -370,6 +385,9 @@ const writeJson = (path, value) => { mkdirSync(dirname(path), { recursive: true 
 const output = (env, values) => { if (env.GITHUB_OUTPUT) for (const [key, value] of Object.entries(values)) appendFileSync(env.GITHUB_OUTPUT, `${key}=${value}\n`) }
 const summary = (env, text) => { try { if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, text) } catch {} }
 
+/** One line of job-summary text: a reason from a caught error can hold line breaks, which would end a table row early. */
+export const summaryText = (text) => String(text ?? "").replace(/[\r\n]+/g, " ")
+
 export function proofMarkdown(proof) {
   const lines = ["## Full Preview result reuse", ""]
   if (proof.reuse) {
@@ -387,11 +405,11 @@ export function proofMarkdown(proof) {
         `| release references in ${proof.comparison.scan.files} lane input files | ${proof.comparison.scan.matches.length} | |`,
         `| Preview build SHA-256 | ${proof.comparison.builds.source.sha256} | ${proof.comparison.builds.candidate.sha256} |`)
     }
-  } else lines.push(`Not reused: ${proof.reasons.join("; ")}. The nine lanes run in this attempt.`)
+  } else lines.push(`Not reused: ${summaryText(proof.reasons.join("; "))}. The nine lanes run in this attempt.`)
   lines.push("", `Candidates inspected: ${proof.inspected.length} (window since ${proof.window?.since ?? "-"}).`, "")
   if (proof.inspected.length) {
     lines.push("| run | attempt | event | result | reason |", "| --- | --- | --- | --- | --- |")
-    for (const entry of proof.inspected) lines.push(`| ${entry.runId} | ${entry.attempt} | ${entry.event} | ${entry.result} | ${(entry.reason ?? "").replaceAll("|", "/")} |`)
+    for (const entry of proof.inspected) lines.push(`| ${entry.runId} | ${entry.attempt} | ${entry.event} | ${entry.result} | ${summaryText(entry.reason).replaceAll("|", "/")} |`)
   }
   return lines.join("\n") + "\n"
 }
@@ -522,9 +540,14 @@ export async function judgeCommand({ dir, env, repo = root, deps = {} }) {
     const proof = JSON.parse(proofArtifact.content)
     if (proof?.schema !== REUSE_SCHEMA || proof.reuse !== true || !["same-tree", "release-metadata"].includes(proof.kind) ||
         proof.candidate?.runId !== env.GITHUB_RUN_ID || proof.candidate?.attempt !== proofAttempt || proof.candidate?.sha !== candidate.sha ||
-        proof.candidate?.tree !== candidate.tree || proof.candidate?.repository !== REPOSITORY || !positive(proof.source?.runId))
+        proof.candidate?.tree !== candidate.tree || proof.candidate?.repository !== REPOSITORY || !positive(proof.source?.runId) ||
+        !positive(proof.source?.runAttempt))
       throw new Error("reuse proof does not decide a reuse for this run, attempt and checkout")
-    const run = await get(`/actions/runs/${proof.source.runId}`)
+    // The source attempt that the search accepted, not the run's latest attempt: a re-run of the source run after the
+    // search starts a new attempt and leaves that attempt, its preview-full job and its verdict artifact unchanged.
+    const run = await get(`/actions/runs/${proof.source.runId}/attempts/${proof.source.runAttempt}`)
+    if (run?.id !== proof.source.runId || run?.run_attempt !== proof.source.runAttempt)
+      throw new Error(`GitHub returned another run or attempt for source run ${proof.source.runId} attempt ${proof.source.runAttempt}`)
     const fetchVerdict = deps.fetchVerdict ?? verdictFetcher({ token: env.GITHUB_TOKEN, get })
     const candidateEntries = localTreeEntries(repo, candidate.tree)
     const checked = await verifySourceRun({ run, get, fetchVerdict, candidate: { ...candidate, image: proof.candidate.image }, candidateEntries,
@@ -560,7 +583,7 @@ export async function judgeCommand({ dir, env, repo = root, deps = {} }) {
   writeJson(join(dir, "verdict.json"), verdict)
   if (verdict.verdict === "pass") summary(env, proofMarkdown({ reuse: true, source: verdict.source, candidate: { sha: verdict.sha, tree: verdict.tree,
     image: { version: verdict.conditions.imageVersion.candidate } }, comparison: verdict.comparison, inspected: [], window: null }))
-  else summary(env, `## Full Preview result reuse\n\nThe reuse judge failed: ${verdict.reasons.join("; ")}\n`)
+  else summary(env, `## Full Preview result reuse\n\nThe reuse judge failed: ${summaryText(verdict.reasons.join("; "))}\n`)
   console.log(JSON.stringify(verdict, null, 2))
   return verdict
 }
