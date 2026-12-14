@@ -376,8 +376,9 @@ test.describe("shared hooks: a save started before the first passive effects (St
     expect((await log(page)).filter((l) => l.kind === "mount-autosave-flushed")).toEqual([{ kind: "mount-autosave-flushed", ok: true }])
   })
 
-  // 対照：本当のアンマウントでは、保存の待機を中止し、後から届いた結果を使わない（flush は false を返す）
-  test("autosave: after a real unmount, the save is aborted and its late result is not used", async ({ page }) => {
+  // 本当のアンマウントは、利用者が指示して実行中の保存の待機を中止しない（保存の失敗ではない）。後から届いた結果は画面に反映せず、
+  // flush() の Promise は実際の結果（最新の値が保存できた：true）で解決する。変更の前（v0.1.1）は、待機を中止し、false を返した
+  test("autosave: after a real unmount, the save in flight is not aborted; its late result is not applied and flush() resolves with it", async ({ page }) => {
     await open(page, "mount-autosave")
     await page.getByTestId("mount-autosave-flush").click()
     await expect.poll(async () => (await calls(page)).length).toBe(1)
@@ -387,10 +388,11 @@ test.describe("shared hooks: a save started before the first passive effects (St
     await settle(page)
     expect(await h(page, "dom", "mount-autosave")).toBeNull()
     const [save] = await calls(page)
-    expect(save.aborted).toBe(true)
+    expect(save.aborted).toBe(false)
     await h(page, "resolve", save.id, undefined)
     await settle(page)
-    expect((await log(page)).filter((l) => l.kind === "mount-autosave-flushed")).toEqual([{ kind: "mount-autosave-flushed", ok: false }])
+    await expect.poll(() => log(page)).toContainEqual({ kind: "mount-autosave-flushed", ok: true })
+    expect((await log(page)).filter((l) => l.kind === "mount-autosave-flushed")).toEqual([{ kind: "mount-autosave-flushed", ok: true }])
   })
 
   test("form state: a submit in the mount commit finishes after StrictMode re-runs the effects, and the next submit is sent", async ({ page }) => {
@@ -418,8 +420,9 @@ test.describe("shared hooks: a save started before the first passive effects (St
     ])
   })
 
-  // 対照：本当のアンマウントの後に届いた結果は使わない（handleSubmit は false を返す）
-  test("form state: after a real unmount, the late result is not used", async ({ page }) => {
+  // 本当のアンマウントの後に届いた結果は画面に反映しない。handleSubmit の Promise は実際の結果（保存できた：true）で解決する。
+  // 変更の前（v0.1.1）は、false を返した
+  test("form state: after a real unmount, the late result is not applied and handleSubmit resolves with it", async ({ page }) => {
     await open(page, "mount-form")
     await page.getByTestId("mount-form-submit").click()
     await expect.poll(async () => (await calls(page)).length).toBe(1)
@@ -430,7 +433,8 @@ test.describe("shared hooks: a save started before the first passive effects (St
     const [save] = await calls(page)
     await h(page, "resolve", save.id, { status: "success" })
     await settle(page)
-    expect((await log(page)).filter((l) => l.kind === "mount-form-submitted")).toEqual([{ kind: "mount-form-submitted", ok: false }])
+    await expect.poll(() => log(page)).toContainEqual({ kind: "mount-form-submitted", ok: true })
+    expect((await log(page)).filter((l) => l.kind === "mount-form-submitted")).toEqual([{ kind: "mount-form-submitted", ok: true }])
   })
 })
 
@@ -453,12 +457,13 @@ test.describe("shared hooks: a save started by the consumer's mount effect (Stri
     ])
   })
 
-  test("instant save: a change started in the mount effect is saved after the re-run", async ({ page }) => {
+  // save は AbortSignal に従う（自動レビューの指摘 (1)：再実行で待機を中止すると、保存は AbortError で失敗し、結果が不明になった）
+  test("instant save: a change started in the mount effect is saved after the re-run, and its signal is not aborted", async ({ page }) => {
     await open(page, "auto-instant")
     expect(await calls(page)).toHaveLength(1)
     const [save] = await calls(page)
-    // useScopeGuard は再実行で待機を中止する（signal は中止される）。useInstantSave は保存を新しい世代の Ticket で引き継ぐ
-    expect(save).toMatchObject({ kind: "auto-instant", payload: true, done: false, aborted: true })
+    // useScopeGuard は再実行で待機を中止せず、世代を進めない（Ticket はそのまま有効）
+    expect(save).toMatchObject({ kind: "auto-instant", payload: true, done: false, aborted: false })
     expect(await dom(page, "auto-instant")).toEqual({ value: true, status: "saving" })
     expect((await log(page)).filter((l) => l.kind === "auto-instant-change")).toEqual([
       { kind: "auto-instant-change", ok: true },
@@ -490,9 +495,10 @@ test.describe("shared hooks: a save started by the consumer's mount effect (Stri
 })
 
 test.describe("shared hooks: unmount (no StrictMode, as in the production build)", { tag: "@webkit" }, () => {
-  // アンマウントの処理の中（useAutosave より後に宣言した useLayoutEffect の cleanup）で flush() を呼ぶと、保存を送り、
-  // その signal を中止しない（useAutosave が中止するのは、cleanup の時点で待っている保存だけ）。flush() は結果を使わずに false を返す
-  test("autosave: a flush() in an unmount cleanup sends the save without aborting it, and returns false", async ({ page }) => {
+  // hook は、アンマウントや画面の移動を理由に新しい保存を始めない。アンマウントの処理の中（useAutosave より後に宣言した useLayoutEffect の
+  // cleanup）で flush() を呼んでも、利用者が指示していない未保存の入力を送らない（false：保存できたことを確かめていない）。
+  // 変更の前（v0.1.1）は、保存を送った
+  test("autosave: a flush() in an unmount cleanup does not send the unsaved edit, and returns false", async ({ page }) => {
     await open(page, "unmount-flush", { strict: false })
     await h(page, "setText", "A", "a1")
     await settle(page)
@@ -501,18 +507,14 @@ test.describe("shared hooks: unmount (no StrictMode, as in the production build)
     await page.getByTestId("unmount-probe").click()
     await settle(page)
     expect(await h(page, "dom", "unmount-flush")).toBeNull()
-    expect(await calls(page)).toHaveLength(1)
-    const [save] = await calls(page)
-    expect(save).toMatchObject({ kind: "unmount-flush", payload: "a1", done: false, aborted: false })
-    await h(page, "resolve", save.id, undefined)
-    await settle(page)
-    expect((await calls(page))[0].aborted).toBe(false)
-    expect((await log(page)).filter((l) => l.kind === "unmount-flush-flushed")).toEqual([{ kind: "unmount-flush-flushed", ok: false }])
+    await expect.poll(() => log(page)).toContainEqual({ kind: "unmount-flush-flushed", ok: false })
+    expect(await calls(page)).toEqual([])
   })
 
   // 応答の解決と同期のアンマウント（flushSync）を同じ処理の中で行う。応答の処理は、アンマウントの cleanup の後の microtask
-  // （世代の更新）より前に実行される。マウントしていないことで結果を捨て、onSuccess を呼ばない
-  test("form state and autosave: a response resolved in the same task as an unmount is not used", async ({ page }) => {
+  // （世代の更新）より前に実行される。表示していないため保持し、本当のアンマウントの判定の時点で、画面に反映せず、onSuccess を呼ばずに、
+  // Promise を実際の結果（保存できた：true）で解決する。変更の前（v0.1.1）は、false を返した
+  test("form state and autosave: a response resolved in the same task as an unmount is not applied; the Promises resolve with it", async ({ page }) => {
     await open(page, "resolve-unmount", { strict: false })
     await page.evaluate(() => (window as unknown as { __h: { hook: (n: string) => { submit: () => void } } }).__h.hook("resolveUnmount").submit())
     await h(page, "setText", "A", "a1")
@@ -528,18 +530,176 @@ test.describe("shared hooks: unmount (no StrictMode, as in the production build)
     await settle(page)
     expect(await h(page, "dom", "resolve-unmount")).toBeNull()
     const entries = (await log(page)).filter((l) => l.kind.startsWith("resolve-unmount-"))
-    expect(entries).toContainEqual({ kind: "resolve-unmount-submitted", ok: false })
-    expect(entries).toContainEqual({ kind: "resolve-unmount-flushed", ok: false })
+    expect(entries).toContainEqual({ kind: "resolve-unmount-submitted", ok: true })
+    expect(entries).toContainEqual({ kind: "resolve-unmount-flushed", ok: true })
     expect(entries.filter((l) => l.kind === "resolve-unmount-onSuccess")).toEqual([])
     expect(entries).toHaveLength(2)
+  })
+
+  const flushAfter = (page: Page, label: string) =>
+    page.evaluate((l) => (window as unknown as { __h: { hook: (n: string) => { flush: (label: string) => void } } }).__h.hook("unmountFlush").flush(l), label)
+  const flushes = async (page: Page) => (await log(page)).filter((l) => l.kind === "unmount-flush-flushed" || l.kind === "unmount-flush-called")
+
+  // 保存中のアンマウント：実行中の保存（利用者が指示した保存）の待機を中止しない。cleanup の flush() は、保存中に変えた値の新しい保存を始めない。
+  // 実行中の保存の結果は使わない（false）。変更の前（v0.1.1）は、実行中の保存の待機を中止した（AbortSignal に従う save は失敗した）
+  test("autosave: a real unmount during a save does not abort it, and a flush() in the cleanup does not start a new save", async ({ page }) => {
+    await open(page, "unmount-flush&honor=1", { strict: false })
+    await h(page, "setText", "A", "a1")
+    await settle(page)
+    await flushAfter(page, "first")
+    await settle(page)
+    expect(await dom(page, "unmount-flush")).toEqual({ value: "a1", status: "saving" })
+    await h(page, "setText", "A", "a2")
+    await settle(page)
+    await page.getByTestId("unmount-probe").click()
+    await settle(page)
+    expect(await h(page, "dom", "unmount-flush")).toBeNull()
+    expect((await calls(page)).map((c) => [c.payload, c.done, c.aborted])).toEqual([["a1", false, false]])
+    await h(page, "resolve", (await calls(page))[0].id, undefined)
+    await expect.poll(async () => (await flushes(page)).length).toBe(2)
+    expect(await flushes(page)).toEqual(
+      expect.arrayContaining([
+        { kind: "unmount-flush-called", label: "first", ok: false },
+        { kind: "unmount-flush-flushed", ok: false },
+      ])
+    )
+    expect(await calls(page)).toHaveLength(1)
+  })
+
+  // H2（D）：アンマウントの後に届いた保存の結果で、実行中の印を消し、成功なら最後に保存できた値を記録する（画面には反映しない）。
+  // その後の flush() は送らず、最新の値が保存できていれば true を返す（変更の前は、実行中の印が残り、false を返した）
+  test("autosave: a flush() after an unmount, after the save in flight succeeded with the latest value, does not send and returns true", async ({ page }) => {
+    await open(page, "unmount-flush", { strict: false })
+    await h(page, "setText", "A", "a1")
+    await settle(page)
+    await flushAfter(page, "first")
+    await settle(page)
+    await page.getByTestId("unmount-probe").click()
+    await settle(page)
+    const [save] = await calls(page)
+    expect(save).toMatchObject({ payload: "a1", done: false, aborted: false })
+    await h(page, "resolve", save.id, undefined)
+    await expect.poll(async () => (await flushes(page)).length).toBe(2)
+    await flushAfter(page, "after")
+    await expect.poll(async () => (await flushes(page)).length).toBe(3)
+    expect((await flushes(page))[2]).toEqual({ kind: "unmount-flush-called", label: "after", ok: true })
+    expect(await calls(page)).toHaveLength(1)
+  })
+
+  // 保存中に呼んだ flush()（マウントしている間）：実行中の保存が成功した後に、最新の値を送り、その結果で解決する。
+  // 変更の前（v0.1.1）は、実行中の保存の後に最新の値が変わっていると、送らずに false を返した（入力が止まった後の自動保存が送る）
+  test("autosave: a flush() during a save sends the latest value after the save succeeds, and resolves with its result", async ({ page }) => {
+    await open(page, "unmount-flush", { strict: false })
+    await h(page, "setText", "A", "a1")
+    await settle(page)
+    await flushAfter(page, "first")
+    await settle(page)
+    await h(page, "setText", "A", "a2")
+    await settle(page)
+    await flushAfter(page, "second")
+    await settle(page)
+    expect((await calls(page)).map((c) => c.payload)).toEqual(["a1"])
+    await h(page, "resolve", (await calls(page))[0].id, undefined)
+    await expect.poll(async () => (await calls(page)).map((c) => c.payload)).toEqual(["a1", "a2"])
+    await h(page, "resolve", (await calls(page))[1].id, undefined)
+    await expect.poll(async () => (await flushes(page)).length).toBe(2)
+    expect(await flushes(page)).toEqual([
+      { kind: "unmount-flush-called", label: "first", ok: false },
+      { kind: "unmount-flush-called", label: "second", ok: true },
+    ])
+    expect(await dom(page, "unmount-flush")).toEqual({ value: "a2", status: "saved" })
+  })
+
+  // 保存中に呼んだ flush() は、アンマウントの前に指示された保存である。本当のアンマウントの後も、実行中の保存が成功した後に送る
+  // （画面には反映しない）。送るのは flush() を呼んだ時点の値で、Promise は実際の結果で解決する。cleanup の flush() は送らない。
+  // 変更の前（v0.1.1）は、アンマウントの後に送らなかった
+  test("autosave: a flush() during a save, then a real unmount: the flushed value is sent after the save in flight succeeds", async ({ page }) => {
+    await open(page, "unmount-flush", { strict: false })
+    await h(page, "setText", "A", "a1")
+    await settle(page)
+    await flushAfter(page, "first")
+    await settle(page)
+    await h(page, "setText", "A", "a2")
+    await settle(page)
+    await flushAfter(page, "second")
+    await settle(page)
+    expect((await calls(page)).map((c) => c.payload)).toEqual(["a1"])
+    await page.getByTestId("unmount-probe").click()
+    await settle(page)
+    expect(await h(page, "dom", "unmount-flush")).toBeNull()
+    await h(page, "resolve", (await calls(page))[0].id, undefined)
+    await expect.poll(async () => (await calls(page)).map((c) => [c.payload, c.aborted])).toEqual([
+      ["a1", false],
+      ["a2", false],
+    ])
+    await h(page, "resolve", (await calls(page))[1].id, undefined)
+    await expect.poll(async () => (await flushes(page)).length).toBe(3)
+    expect(await flushes(page)).toEqual(
+      expect.arrayContaining([
+        { kind: "unmount-flush-called", label: "first", ok: false },
+        { kind: "unmount-flush-called", label: "second", ok: true },
+        // cleanup の flush()：送らない。実行中の保存（a1）が終わった時点で、最新の値（a2）は保存できていない
+        { kind: "unmount-flush-flushed", ok: false },
+      ])
+    )
+    expect(await calls(page)).toHaveLength(2)
+  })
+
+  // 入力が止まるのを待っている編集は、アンマウントを理由に送らない（対照：変更の前も同じ）
+  test("autosave: an edit waiting for its debounce at a real unmount is not sent", async ({ page }) => {
+    await open(page, "hide-show", { strict: false })
+    await h(page, "setText", "A", "a1")
+    await settle(page)
+    expect(await dom(page, "hide-show")).toMatchObject({ value: "a1", autosave: "unsaved" })
+    await h(page, "unmountRoot")
+    await settle(page)
+    expect(await h(page, "dom", "hide-show")).toBeNull()
+    expect(await calls(page)).toEqual([])
+  })
+
+  // 明示的な保存、即時保存、自動保存：本当のアンマウントは、実行中の保存の待機を中止しない。結果は画面に反映せず、callback を呼ばず、
+  // Promise は実際の結果（保存できた：true）で解決する。変更の前は、即時保存と自動保存の待機を中止し、Promise は false だった
+  test("form state, instant save and autosave: a real unmount does not abort the saves in flight; their results are not applied and the Promises resolve with them", async ({ page }) => {
+    await open(page, "hide-show", { strict: false })
+    const act = (fn: string, ...args: unknown[]) =>
+      page.evaluate(([f, a]) => {
+        const p = (window as unknown as { __h: { hook: (n: string) => Record<string, (...x: unknown[]) => void> } }).__h.hook("hideShow")
+        p[f as string](...(a as unknown[]))
+      }, [fn, args] as const)
+    await act("submit")
+    await act("change", true)
+    await h(page, "setText", "A", "a1")
+    await settle(page)
+    await act("flush", "first")
+    await settle(page)
+    await h(page, "unmountRoot")
+    await settle(page)
+    expect((await calls(page)).map((c) => [c.kind, c.done, c.aborted])).toEqual([
+      ["hide-show-form", false, false],
+      ["hide-show-instant", false, false],
+      ["hide-show-autosave", false, false],
+    ])
+    const [form, instant, autosave] = await calls(page)
+    await h(page, "resolve", form.id, { status: "success" })
+    await h(page, "resolve", instant.id, undefined)
+    await h(page, "resolve", autosave.id, undefined)
+    await settle(page)
+    const entries = (await log(page)).filter((l) => l.kind.startsWith("hide-show-") && l.kind !== "hide-show-change")
+    expect(entries).toContainEqual({ kind: "hide-show-submitted", scope: "A", ok: true })
+    expect(entries).toContainEqual({ kind: "hide-show-flushed", label: "first", ok: true })
+    expect(entries.filter((l) => l.kind === "hide-show-onSuccess")).toEqual([])
+    expect(entries).toHaveLength(2)
+    expect(await calls(page)).toHaveLength(3)
   })
 })
 
 test.describe("shared hooks: Suspense hides and re-shows the content during a save (no StrictMode, as in the production build)", { tag: "@webkit" }, () => {
-  // transition ではない更新（startTransition の外の __h.setScope("suspend:<scope>")）で兄弟の部品を suspend させ、Suspense が保存中の内容を隠す（layout effect の cleanup）。
-  // __h.setScope(<scope>) で再表示する（setup だけを実行し、state は残る）。hook は再表示の setup で、実行中の保存を新しい世代に引き継ぐ。
-  // 隠している間に届いた結果は、アンマウントの後の結果と区別できないため捨てる（保存中のまま残る。既知の制限のため、検品しない）
-  type HideShow = { submit: () => void; reset: () => void; change: (next: boolean) => void; flush: (label: string) => void }
+  // transition ではない更新（startTransition の外の __h.setScope("suspend:<scope>")）で兄弟の部品を suspend させ、Suspense が保存中の内容を隠す
+  // （layout effect の cleanup だけを実行し、passive effect は残る）。__h.setScope(<scope>) で再表示する（layout effect の setup だけを実行し、state は残る）。
+  // hook は非表示をアンマウントとして扱わない（世代を進めず、待機を中止しない）。隠している間に届いた結果は保持し、再表示の commit の後に
+  // 反映する（結果の callback と Promise も、その時点）。本当のアンマウントでは、保持した結果を捨てる（Promise は false、callback は呼ばない）。
+  // 即時保存と自動保存の save、即時保存の verify は AbortSignal に従う（自動レビューの指摘 (2)：隠した時点で中止すると、隠している間に失敗した）
+  type HideShow = { submit: () => void; reset: () => void; change: (next: boolean) => void; check: () => void; flush: (label: string) => void }
   const act = <K extends keyof HideShow>(page: Page, fn: K, ...args: Parameters<HideShow[K]>) =>
     page.evaluate(([f, a]) => {
       const probe = (window as unknown as { __h: { hook: (n: string) => Record<string, (...x: unknown[]) => void> } }).__h.hook("hideShow")
@@ -569,28 +729,28 @@ test.describe("shared hooks: Suspense hides and re-shows the content during a sa
     await act(page, "flush", "first")
     await act(page, "flush", "second")
     await settle(page)
-    expect(await probe(page)).toEqual({ scope: "A", form: "submitting", submitting: true, instant: "saving", value: "a1", autosave: "saving" })
+    expect(await probe(page)).toEqual({ scope: "A", form: "submitting", submitting: true, instant: "saving", instantValue: true, value: "a1", autosave: "saving" })
     expect((await calls(page)).map((c) => [c.kind, c.done, c.aborted])).toEqual([
       ["hide-show-form", false, false],
       ["hide-show-instant", false, false],
       ["hide-show-autosave", false, false],
     ])
     await hide(page, "A")
-    // 隠した時点で、即時保存と自動保存の待機は中止される（アンマウントと同じ）
+    // 隠しても、即時保存と自動保存の待機を中止しない（アンマウントではない）
     expect((await calls(page)).map((c) => [c.kind, c.done, c.aborted])).toEqual([
       ["hide-show-form", false, false],
-      ["hide-show-instant", false, true],
-      ["hide-show-autosave", false, true],
+      ["hide-show-instant", false, false],
+      ["hide-show-autosave", false, false],
     ])
     await show(page, "A")
-    expect(await probe(page)).toEqual({ scope: "A", form: "submitting", submitting: true, instant: "saving", value: "a1", autosave: "saving" })
+    expect(await probe(page)).toEqual({ scope: "A", form: "submitting", submitting: true, instant: "saving", instantValue: true, value: "a1", autosave: "saving" })
     const [form, instant, autosave] = await calls(page)
     await h(page, "resolve", form.id, { status: "success" })
     await h(page, "resolve", instant.id, undefined)
     await h(page, "resolve", autosave.id, undefined)
     await settle(page)
     // 再表示の後に届いた結果を反映し、保存中のまま残らない
-    expect(await probe(page)).toEqual({ scope: "A", form: "succeeded", submitting: false, instant: "saved", value: "a1", autosave: "saved" })
+    expect(await probe(page)).toEqual({ scope: "A", form: "succeeded", submitting: false, instant: "saved", instantValue: true, value: "a1", autosave: "saved" })
     expect(await entries(page, "hide-show-onSuccess")).toEqual([{ kind: "hide-show-onSuccess", scope: "A" }])
     expect(await entries(page, "hide-show-submitted")).toEqual([{ kind: "hide-show-submitted", scope: "A", ok: true }])
     expect(await entries(page, "hide-show-flushed")).toEqual([
@@ -627,15 +787,17 @@ test.describe("shared hooks: Suspense hides and re-shows the content during a sa
       ["hide-show-autosave", "A", false],
     ])
     await setScope(page, "B")
-    expect(await probe(page)).toEqual({ scope: "B", form: "idle", submitting: false, instant: "idle", value: "b0", autosave: "saved" })
+    expect(await probe(page)).toEqual({ scope: "B", form: "idle", submitting: false, instant: "idle", instantValue: false, value: "b0", autosave: "saved" })
     await hide(page, "B")
     await show(page, "B")
     const [form, autosave] = await calls(page)
     await h(page, "resolve", form.id, { status: "success" })
     await h(page, "resolve", autosave.id, undefined)
     await settle(page)
+    // スコープの変更は、前のスコープの保存の待機を中止する（既存の契約。アンマウントとは異なる）
+    expect((await calls(page)).find((c) => c.kind === "hide-show-autosave")!.aborted).toBe(true)
     // スコープ A の結果は、再表示の後も、スコープ B の状態を変えない
-    expect(await probe(page)).toEqual({ scope: "B", form: "idle", submitting: false, instant: "idle", value: "b0", autosave: "saved" })
+    expect(await probe(page)).toEqual({ scope: "B", form: "idle", submitting: false, instant: "idle", instantValue: false, value: "b0", autosave: "saved" })
     expect(await entries(page, "hide-show-onSuccess")).toEqual([])
     expect(await entries(page, "hide-show-submitted")).toEqual([{ kind: "hide-show-submitted", scope: "A", ok: false }])
     expect(await entries(page, "hide-show-flushed")).toEqual([{ kind: "hide-show-flushed", label: "A", ok: false }])
@@ -658,5 +820,182 @@ test.describe("shared hooks: Suspense hides and re-shows the content during a sa
     expect(await probe(page)).toMatchObject({ form: "idle", submitting: false })
     expect(await entries(page, "hide-show-onSuccess")).toEqual([])
     expect(await entries(page, "hide-show-submitted")).toEqual([{ kind: "hide-show-submitted", scope: "A", ok: false }])
+  })
+
+  // B：隠している間に届いた結果は、再表示の commit の後に反映する。結果の callback（onSuccess）と Promise（handleSubmit、flush()、check()）は、
+  // 再表示の時点で、実際の値で解決する（隠している間に false で解決しない）。callback は Promise の解決より前に呼ぶ
+  test("form state, instant save and autosave: a response that arrives while hidden is applied at the re-show; callbacks and Promises settle then, not before", async ({ page }) => {
+    await open(page, "hide-show", { strict: false })
+    await act(page, "submit")
+    await act(page, "change", true)
+    await h(page, "setText", "A", "a1")
+    await settle(page)
+    await act(page, "flush", "first")
+    await act(page, "flush", "second")
+    await settle(page)
+    await hide(page, "A")
+    const [form, instant, autosave] = await calls(page)
+    await h(page, "resolve", form.id, { status: "success" })
+    await h(page, "resolve", instant.id, undefined)
+    await h(page, "resolve", autosave.id, undefined)
+    await settle(page)
+    // 隠している間：状態を変えず、callback を呼ばず、Promise を解決しない
+    expect(await probe(page)).toEqual({ scope: "A", form: "submitting", submitting: true, instant: "saving", instantValue: true, value: "a1", autosave: "saving" })
+    expect((await log(page)).filter((l) => l.kind.startsWith("hide-show-") && l.kind !== "hide-show-change")).toEqual([])
+    await show(page, "A")
+    await expect.poll(async () => (await probe(page)).form).toBe("succeeded")
+    expect(await probe(page)).toEqual({ scope: "A", form: "succeeded", submitting: false, instant: "saved", instantValue: true, value: "a1", autosave: "saved" })
+    const after = (await log(page)).filter((l) => l.kind.startsWith("hide-show-") && l.kind !== "hide-show-change")
+    expect(after).toContainEqual({ kind: "hide-show-onSuccess", scope: "A" })
+    expect(after).toContainEqual({ kind: "hide-show-submitted", scope: "A", ok: true })
+    expect(after).toContainEqual({ kind: "hide-show-flushed", label: "first", ok: true })
+    expect(after).toContainEqual({ kind: "hide-show-flushed", label: "second", ok: true })
+    expect(after).toHaveLength(4)
+    // onSuccess は handleSubmit の Promise の解決より前
+    expect(after.findIndex((l) => l.kind === "hide-show-onSuccess")).toBeLessThan(after.findIndex((l) => l.kind === "hide-show-submitted"))
+    // 次の保存も送る
+    await h(page, "setText", "A", "a2")
+    await settle(page)
+    await act(page, "flush", "third")
+    await settle(page)
+    expect((await calls(page)).slice(3).map((c) => [c.kind, c.payload, c.done, c.aborted])).toEqual([["hide-show-autosave", "a2", false, false]])
+  })
+
+  test("instant save: check() whose response arrives while hidden applies the server value at the re-show and resolves true then", async ({ page }) => {
+    await open(page, "hide-show", { strict: false })
+    await act(page, "check")
+    await settle(page)
+    expect(await probe(page)).toMatchObject({ instant: "checking", instantValue: false })
+    await hide(page, "A")
+    const [verify] = await calls(page)
+    expect(verify).toMatchObject({ kind: "hide-show-verify", done: false, aborted: false })
+    await h(page, "resolve", verify.id, true)
+    await settle(page)
+    expect(await entries(page, "hide-show-checked")).toEqual([])
+    expect(await probe(page)).toMatchObject({ instant: "checking", instantValue: false })
+    await show(page, "A")
+    await expect.poll(() => entries(page, "hide-show-checked")).toEqual([{ kind: "hide-show-checked", ok: true }])
+    expect(await probe(page)).toMatchObject({ instant: "idle", instantValue: true })
+  })
+
+  test("form state: an async validation in progress when the content is hidden is not aborted, and its result is shown after the re-show", async ({ page }) => {
+    await open(page, "hide-show-validate", { strict: false })
+    await expect.poll(async () => (await calls(page)).map((c) => [c.kind, c.payload])).toEqual([["hide-show-validate", "c1"]])
+    await settle(page)
+    expect(await dom(page, "hide-show-validate")).toEqual({ status: "validating", message: null })
+    await hide(page, "A")
+    expect((await calls(page))[0]).toMatchObject({ done: false, aborted: false })
+    await h(page, "resolve", (await calls(page))[0].id, null)
+    await settle(page)
+    await show(page, "A")
+    await expect.poll(() => dom(page, "hide-show-validate")).toEqual({ status: "valid", message: null })
+    expect(await calls(page)).toHaveLength(1)
+  })
+
+  // 隠している間（アンマウントの処理の中を含む）に呼んだ flush() は、再表示まで保存を始めない（本当のアンマウントでは送らない）。
+  // 変更の前は、隠している間に保存を送った
+  test("autosave: a flush() while hidden starts the save after the re-show, not while hidden", async ({ page }) => {
+    await open(page, "hide-show", { strict: false })
+    await h(page, "setText", "A", "a1")
+    await settle(page)
+    await hide(page, "A")
+    await act(page, "flush", "hidden")
+    await settle(page)
+    expect(await calls(page)).toEqual([])
+    await show(page, "A")
+    await expect.poll(async () => (await calls(page)).map((c) => [c.kind, c.payload])).toEqual([["hide-show-autosave", "a1"]])
+    await h(page, "resolve", (await calls(page))[0].id, undefined)
+    await expect.poll(() => entries(page, "hide-show-flushed")).toEqual([{ kind: "hide-show-flushed", label: "hidden", ok: true }])
+  })
+
+  test("autosave: a flush() while hidden followed by a real unmount sends nothing and returns false", async ({ page }) => {
+    await open(page, "hide-show", { strict: false })
+    await h(page, "setText", "A", "a1")
+    await settle(page)
+    await hide(page, "A")
+    await act(page, "flush", "hidden")
+    await settle(page)
+    await h(page, "unmountRoot")
+    await settle(page)
+    await expect.poll(() => entries(page, "hide-show-flushed")).toEqual([{ kind: "hide-show-flushed", label: "hidden", ok: false }])
+    expect(await calls(page)).toEqual([])
+  })
+
+  // 隠している間の本当のアンマウント：保持した結果を画面に反映せず、callback を呼ばず、Promise を実際の結果で解決する。
+  // 実行中の保存の待機は中止しない
+  test("form state, instant save and autosave: a real unmount while hidden does not apply the held results, resolves the Promises with them and does not abort the saves in flight", async ({ page }) => {
+    await open(page, "hide-show", { strict: false })
+    await act(page, "submit")
+    await act(page, "change", true)
+    await h(page, "setText", "A", "a1")
+    await settle(page)
+    await act(page, "flush", "first")
+    await settle(page)
+    await hide(page, "A")
+    const [form] = await calls(page)
+    // 隠している間に届いた結果（保持される）
+    await h(page, "resolve", form.id, { status: "success" })
+    await settle(page)
+    expect(await entries(page, "hide-show-submitted")).toEqual([])
+    await h(page, "unmountRoot")
+    await settle(page)
+    expect(await h(page, "dom", "hide-show")).toBeNull()
+    expect((await calls(page)).map((c) => [c.kind, c.aborted])).toEqual([
+      ["hide-show-form", false],
+      ["hide-show-instant", false],
+      ["hide-show-autosave", false],
+    ])
+    expect(await entries(page, "hide-show-submitted")).toEqual([{ kind: "hide-show-submitted", scope: "A", ok: true }])
+    const [, instant, autosave] = await calls(page)
+    await h(page, "resolve", instant.id, undefined)
+    await h(page, "resolve", autosave.id, undefined)
+    await expect.poll(() => entries(page, "hide-show-flushed")).toEqual([{ kind: "hide-show-flushed", label: "first", ok: true }])
+    expect(await entries(page, "hide-show-submitted")).toEqual([{ kind: "hide-show-submitted", scope: "A", ok: true }])
+    expect(await entries(page, "hide-show-onSuccess")).toEqual([])
+  })
+})
+
+test.describe("shared hooks: <Activity mode=\"hidden\"> hides and re-shows the content during a save (no StrictMode)", { tag: "@webkit" }, () => {
+  // <Activity mode="hidden"> は layout effect と passive effect の cleanup を実行するため、hook はアンマウントと同じに扱う（世代を進める。
+  // 保存の待機は中止しない）。再表示の setup で、実行中だった保存は、保存中のまま残さず、結果が不明にする（E。既存の unknown の状態を使う）
+  const probe = (page: Page) => dom<Record<string, unknown>>(page, "hide-show")
+  const act = (page: Page, fn: string, ...args: unknown[]) =>
+    page.evaluate(([f, a]) => {
+      const p = (window as unknown as { __h: { hook: (n: string) => Record<string, (...x: unknown[]) => void> } }).__h.hook("hideShow")
+      p[f as string](...(a as unknown[]))
+    }, [fn, args] as const)
+
+  test("form state, instant save and autosave: the saves in flight at the hide are not aborted and are shown as unknown after the re-show", async ({ page }) => {
+    await open(page, "hide-show&activity=1", { strict: false })
+    await act(page, "submit")
+    await act(page, "change", true)
+    await h(page, "setText", "A", "a1")
+    await settle(page)
+    await act(page, "flush", "first")
+    await settle(page)
+    expect(await probe(page)).toMatchObject({ form: "submitting", instant: "saving", autosave: "saving" })
+    await h(page, "setActivityHidden", true)
+    await settle(page)
+    // 保存の待機は中止しない
+    expect((await calls(page)).map((c) => [c.kind, c.done, c.aborted])).toEqual([
+      ["hide-show-form", false, false],
+      ["hide-show-instant", false, false],
+      ["hide-show-autosave", false, false],
+    ])
+    await h(page, "setActivityHidden", false)
+    await settle(page)
+    await expect.poll(async () => (await probe(page)).form).toBe("unknown")
+    expect(await probe(page)).toEqual({ scope: "A", form: "unknown", submitting: false, instant: "unknown", instantValue: true, value: "a1", autosave: "unknown" })
+    // 隠す前に始めた保存の結果は、再表示の後に届いても反映しない（onSuccess を呼ばない。結果が不明のまま）。Promise は実際の結果で解決する
+    const [form, instant, autosave] = await calls(page)
+    await h(page, "resolve", form.id, { status: "success" })
+    await h(page, "resolve", instant.id, undefined)
+    await h(page, "resolve", autosave.id, undefined)
+    await settle(page)
+    expect(await probe(page)).toMatchObject({ form: "unknown", submitting: false, instant: "unknown", autosave: "unknown" })
+    const entries = (await log(page)).filter((l) => l.kind.startsWith("hide-show-") && l.kind !== "hide-show-change")
+    expect(entries).toContainEqual({ kind: "hide-show-submitted", scope: "A", ok: true })
+    expect(entries).toContainEqual({ kind: "hide-show-flushed", label: "first", ok: true })
+    expect(entries.filter((l) => l.kind === "hide-show-onSuccess")).toEqual([])
   })
 })
