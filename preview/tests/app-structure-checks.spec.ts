@@ -360,9 +360,13 @@ test.describe("Bottom Navigation: hidden only while entering text", { tag: "@web
 
   test("320px with five items and long labels: no overflow, targets of 48px or more", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
+    // 2 つ目は hash だけの移動で、ページは同じ（main の待ちは前の表示で成り立つ）。前の表示（短いラベル）を測らないよう、
+    // その表示にだけあるラベルの項目（2 つ目の項目）を待つ
+    const secondLabel: Record<string, string> = { "case=bottom": "さがす", "case=bottom&long=1": "宿と体験をさがす" }
     for (const q of ["case=bottom", "case=bottom&long=1"]) {
       await openCheck(page, q)
       const bottom = page.getByTestId("bottom-nav")
+      await bottom.getByRole("link", { name: secondLabel[q], exact: true }).waitFor()
       const items = bottom.getByRole("link")
       await expect(items).toHaveCount(5)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)

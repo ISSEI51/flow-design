@@ -10,8 +10,9 @@ const repository = "ISSEI51/flow-design"
 const supportedVersions = new Set(["v0.1.0", "v0.1.1"])
 // Published v0.1.0 identity, read from the canonical repository before this extension.
 const previousRelease = { id: 473146679, commit: "48d9cdaaa0dd567de38aa4855a76e673c882f67d" }
-// v0.1.0 publication is gated by the short, independently completed jobs.
+// v0.1.0 and v0.1.1 publication is gated by the short, independently completed jobs.
 // The formal Linux preview run and its original artifacts continue in Quality.
+// Its result is not a publication condition; failures are disclosed in the Release supplement.
 const requiredJobs = ["plan", "static", "registry-install", "site-browser"]
 const shaPattern = /^[0-9a-f]{40}$/
 
@@ -115,19 +116,10 @@ export async function verifyPublication({ env, head, manifest, get }) {
     `The latest Quality attempt requires successful ${name}`)
   }
   for (const name of requiredJobs) successfulJob(name)
-  let qualityDecision = "v0.1.0-short-checks"
-  if (version === "v0.1.1") {
-    successfulJob("preview-full")
-    const run1 = jobs.jobs.filter((job) => job.name === "preview-full-run1")
-    requireCondition(run1.length === 1 && Number.isSafeInteger(run1[0].id) && run1[0].id > 0 &&
-      run1[0].run_id === qualityRun.id && run1[0].run_attempt === qualityRun.run_attempt &&
-      run1[0].head_sha === approved && run1[0].status === "completed" &&
-      ["success", "failure"].includes(run1[0].conclusion), "v0.1.1 requires a completed full raw run")
-    if (run1[0].conclusion === "failure") successfulJob("preview-full-review")
-    qualityDecision = run1[0].conclusion === "success" ? "full-run-raw-pass" : "full-run-evaluated-failures"
-  }
+  // Both versions use the v0.1.0 short-check condition (owner decision of 2026-12-11 for v0.1.1).
+  // preview-full-run1, preview-full-review, and preview-full are not read here.
   return { approved, version, qualityRunId: qualityRun.id, qualityAttempt: qualityRun.run_attempt,
-    qualityDecision, cli: manifest.cli }
+    qualityDecision: "v0.1.0-short-checks", cli: manifest.cli }
 }
 
 async function run() {

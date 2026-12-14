@@ -435,22 +435,46 @@ function ImportWizard({
   }, [overwriteRestriction])
 
   // ---------------------------------------------------------------- ファイル
-  const readController = React.useRef<AbortController | null>(null)
   const choose = (f: File) => {
     setRejection(null)
     setValidation(null)
     setValidationFailure(null)
-    readController.current?.abort()
-    const controller = new AbortController()
-    readController.current = controller
     const key = `${f.name}:${f.size}:${f.lastModified}:${++fileSeq}`
+    // 新しいファイル：前のファイルの解析、対応付け、検証は、キーが変わるため使われない。読み込みは下の effect が始める
     setFile({ file: f, key, status: "processing" })
-    // 新しいファイル：前のファイルの解析、対応付け、検証は、キーが変わるため使われない。遅れて届いた前の解析は捨てる
-    readFile(f, controller.signal).then(
+  }
+  const removeFile = () => {
+    setFile(null)
+    setParsed(null)
+    setValidation(null)
+  }
+  // 読み込みは、選んだファイル（key）と同期する effect が持つ。setup で、読み込み中なら readFile を呼ぶ。cleanup で signal を中断する。
+  // - ファイルを替えた、外した、画面がアンマウントされた：cleanup で中断する。中断した読み込みの結果は使わない（state を変えない）。
+  //   読み込みが終わっただけでは中断しない（effect は key が変わったときだけ再実行する）。
+  // - effect の cleanup と setup の再実行（開発の build の StrictMode の再実行など）：読み込み中なら、setup が同じファイルを読み込み直す。
+  // イベントハンドラ（choose）で始めた読み込みを、setup のない effect の cleanup で中断してはならない。最初の passive effect より前に
+  // ファイルを選ぶと、StrictMode の再実行の cleanup が読み込みを中断し、読み込みが終わっても読み込み中のまま残る。
+  const fileKey = file?.key ?? null
+  const fileTarget = file?.file ?? null
+  // readFile、t、読み込み中かどうかは、変わっても effect を再実行しない（製品は readFile を描画のたびに作ることがある）。
+  // effect は、setup と結果を受け取る時点の最新の値を使う
+  const readLatest = React.useRef({ readFile, t, reading: file?.status === "processing" })
+  React.useLayoutEffect(() => {
+    readLatest.current = { readFile, t, reading: file?.status === "processing" }
+  })
+  React.useEffect(() => {
+    if (fileKey === null || fileTarget === null || !readLatest.current.reading) return
+    const key = fileKey
+    const readTarget = fileTarget
+    const controller = new AbortController()
+    const { readFile: read } = readLatest.current
+    // readFile が同期に例外を投げた場合も、読み込みの失敗として扱う（effect の外へ投げない）
+    new Promise<ImportSource>((resolve) => resolve(read(readTarget, controller.signal))).then(
       (result) => {
         if (controller.signal.aborted) return
         if (result.headers.length === 0 || result.rows.length === 0) {
-          setFile((cur) => (cur?.key === key ? { ...cur, status: "error", error: t("データの行が見つかりませんでした。1 行目に見出し、2 行目からデータがあるファイルを選んでください") } : cur))
+          const error = readLatest.current.t("データの行が見つかりませんでした。1 行目に見出し、2 行目からデータがあるファイルを選んでください")
+          setFile((cur) => (cur?.key === key ? { ...cur, status: "error", error } : cur))
           return
         }
         setParsed({ key, source: result })
@@ -458,17 +482,12 @@ function ImportWizard({
       },
       (error: unknown) => {
         if (controller.signal.aborted) return
-        const message = error instanceof ImportFileError ? error.message : t("ファイルを読み込めませんでした。CSV の形式を確かめてください")
+        const message = error instanceof ImportFileError ? error.message : readLatest.current.t("ファイルを読み込めませんでした。CSV の形式を確かめてください")
         setFile((cur) => (cur?.key === key ? { ...cur, status: "error", error: message } : cur))
       }
     )
-  }
-  const removeFile = () => {
-    readController.current?.abort()
-    setFile(null)
-    setParsed(null)
-    setValidation(null)
-  }
+    return () => controller.abort()
+  }, [fileKey, fileTarget])
 
   // ---------------------------------------------------------------- 検証
   const validateController = React.useRef<AbortController | null>(null)
@@ -519,7 +538,6 @@ function ImportWizard({
   React.useEffect(
     () => () => {
       validateController.current?.abort()
-      readController.current?.abort()
     },
     []
   )

@@ -388,10 +388,14 @@ test.describe("Onboarding: checklist", () => {
   test("after all tasks are done: a short completion, closable, not shown again", async ({ page }) => {
     await open(page)
     const demo = checklistDemo(page)
+    // 次の作業のボタンは、前の作業の完了が Checklist に反映されてから押す。完了した行は説明とボタンを示さず低くなり、
+    // その下のボタンが上へ移る。取得し直しの途中で押すと、移る前の位置でクリックの点が決まり、ボタンに届かないことがある。
     await registerCustomer(demo, "株式会社みどり")
+    await expect(item(demo, "first-customer")).toHaveAttribute("data-done", "true")
     await item(demo, "import-customers").getByRole("button", { name: "取り込みの画面へ" }).click()
     await demo.getByRole("button", { name: "模擬の CSV ファイルを取り込む" }).click()
     await expect(demo.getByTestId("onb-import-result")).toHaveText("3 件を取り込みました。")
+    await expect(item(demo, "import-customers")).toHaveAttribute("data-done", "true")
     await item(demo, "invite-members").getByRole("button", { name: "メンバーの画面へ" }).click()
     await demo.getByTestId("onb-invite-email").fill("new.member@example.com")
     await demo.getByRole("button", { name: "招待を送る" }).click()
@@ -574,6 +578,9 @@ test.describe("Onboarding: empty state, help and sample data", () => {
     // Empty State を表示している間は Contextual Help を出さない
     await expect(demo.getByTestId("onb-help-search")).toHaveCount(0)
     await registerCustomer(demo, "株式会社ひかり")
+    // 「検索をクリア」は、顧客の登録の完了が Checklist に反映されてから押す。完了した行は説明とボタンを示さず低くなり、
+    // その下の顧客の画面が上へ移る。取得し直しの途中で押すと、移る前の位置でクリックの点が決まり、ボタンに届かないことがある。
+    await expect(item(demo, "first-customer")).toHaveAttribute("data-done", "true")
     await demo.getByTestId("onb-search").fill("存在しない会社")
     await expect(demo.getByTestId("onb-empty")).toHaveAttribute("data-view", "no-results")
     await expect(demo.getByText("条件に一致する顧客はいません")).toBeVisible()

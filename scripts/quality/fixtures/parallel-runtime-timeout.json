@@ -1,0 +1,97 @@
+{
+  "source": "Playwright 1.65.1 --list and execution of dynamic.spec.cjs on 2026-12-09",
+  "cases": [
+    {
+      "id": "a3fffb4d874469176e4d-94967748a721a01bc8bf",
+      "title": "override timeout",
+      "listed": {
+        "timeout": 30000,
+        "annotations": [],
+        "expectedStatus": "passed",
+        "projectId": "",
+        "projectName": "",
+        "results": [],
+        "status": "skipped"
+      },
+      "executed": {
+        "timeout": 60000,
+        "annotations": [],
+        "expectedStatus": "passed",
+        "projectId": "",
+        "projectName": "",
+        "results": [
+          {
+            "workerIndex": 0,
+            "parallelIndex": 0,
+            "status": "passed",
+            "duration": 3,
+            "errors": [],
+            "stdout": [],
+            "stderr": [],
+            "retry": 0,
+            "startTime": "2026-12-09T05:46:47.373Z",
+            "annotations": [],
+            "attachments": []
+          }
+        ],
+        "status": "expected"
+      }
+    },
+    {
+      "id": "a3fffb4d874469176e4d-0ff0781dc541252d352f",
+      "title": "runtime skip",
+      "listed": {
+        "timeout": 30000,
+        "annotations": [],
+        "expectedStatus": "passed",
+        "projectId": "",
+        "projectName": "",
+        "results": [],
+        "status": "skipped"
+      },
+      "executed": {
+        "timeout": 30000,
+        "annotations": [
+          {
+            "type": "skip",
+            "description": "fixture skip",
+            "location": {
+              "file": "/fixture/dynamic.spec.cjs",
+              "line": 1,
+              "column": 169
+            }
+          }
+        ],
+        "expectedStatus": "skipped",
+        "projectId": "",
+        "projectName": "",
+        "results": [
+          {
+            "workerIndex": 0,
+            "parallelIndex": 0,
+            "status": "skipped",
+            "duration": 1,
+            "errors": [],
+            "stdout": [],
+            "stderr": [],
+            "retry": 0,
+            "startTime": "2026-12-09T05:46:47.393Z",
+            "annotations": [
+              {
+                "type": "skip",
+                "description": "fixture skip",
+                "location": {
+                  "file": "/fixture/dynamic.spec.cjs",
+                  "line": 1,
+                  "column": 169
+                }
+              }
+            ],
+            "attachments": []
+          }
+        ],
+        "status": "skipped"
+      }
+    }
+  ]
+}

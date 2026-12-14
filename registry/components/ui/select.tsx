@@ -13,12 +13,33 @@ import { cn } from "@/lib/utils"
 // 定義は docs/web/components/select.md を参照。
 
 const SelectTriggerRefContext = React.createContext<React.RefObject<HTMLButtonElement | null> | null>(null)
+// 開いているか（閉じる動きの途中は false）。SelectContent が、閉じる途中に位置の追跡を止めるために使う。
+// Base UI の Root（useControlled）と同じ規則で決める：制御されるかは最初の描画で決め、制御される場合は open の値、
+// されない場合は内部の state を使う。内部の state は、onOpenChange を呼んだ後、取り消されていなければ変える。
+const SelectOpenContext = React.createContext<boolean | null>(null)
 
-function Select<Value, Multiple extends boolean | undefined = false>(props: SelectPrimitive.Root.Props<Value, Multiple>) {
+function Select<Value, Multiple extends boolean | undefined = false>({
+  open,
+  defaultOpen = false,
+  onOpenChange,
+  ...props
+}: SelectPrimitive.Root.Props<Value, Multiple>) {
   const triggerRef = React.useRef<HTMLButtonElement | null>(null)
+  const [isControlled] = React.useState(open !== undefined)
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen)
   return (
     <SelectTriggerRefContext.Provider value={triggerRef}>
-      <SelectPrimitive.Root {...props} />
+      <SelectOpenContext.Provider value={isControlled && open !== undefined ? open : uncontrolledOpen}>
+        <SelectPrimitive.Root
+          {...props}
+          open={open}
+          defaultOpen={defaultOpen}
+          onOpenChange={(next, eventDetails) => {
+            onOpenChange?.(next, eventDetails)
+            if (!eventDetails.isCanceled && !isControlled) setUncontrolledOpen(next)
+          }}
+        />
+      </SelectOpenContext.Provider>
     </SelectTriggerRefContext.Provider>
   )
 }
@@ -108,6 +129,16 @@ function SelectContent({
       },
     }
   }, [triggerRef])
+  // 閉じた後（閉じる動きの途中、data-ending-style を含む）は、トリガーの移動と大きさの変化を追わない。
+  // disableAnchorTracking は、Floating UI の autoUpdate の ancestorScroll、elementResize、layoutShift を止める。
+  // 理由：追うと、閉じる途中にトリガーより上の内容の高さが変わったとき、Floating UI が --available-height を変え、popup の高さ
+  // （max-h の min(--available-height, 24rem)）が変わる。この変化が popup を観察する ResizeObserver の通知の処理の中で起きると、
+  // ブラウザが "ResizeObserver loop completed with undelivered notifications." を報告することがある
+  // （Linux の WebKit で低い頻度で観測した。報告に至る最後の順序は推測）。
+  // 閉じ始めに、設定の切り替えで autoUpdate を開始し直すため、位置を 1 回だけ計算し直す。window の大きさの変化では
+  // 計算し直す（ancestorResize は Base UI が指定せず、Floating UI の既定のまま）。
+  // 開いている間は Base UI の既定（alignItemWithTrigger の間だけ追わない）のまま。閉じる途中に開き直すと、追跡を再開する。
+  const open = React.useContext(SelectOpenContext)
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Positioner
@@ -117,6 +148,7 @@ function SelectContent({
         align={align}
         alignOffset={alignOffset}
         alignItemWithTrigger={alignItemWithTrigger}
+        disableAnchorTracking={open === false ? true : undefined}
         className="isolate z-50 outline-none in-[[data-base-ui-inert]]:z-40"
       >
         <SelectPrimitive.Popup

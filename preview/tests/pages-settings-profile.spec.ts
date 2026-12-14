@@ -226,7 +226,7 @@ test.describe("profile: password change", { tag: "@webkit" }, () => {
       await saveReauthFailure(page, info)
     }
   })
-  // テストだけの診断（製品のコードには含まれない。:455 と :478 の Linux の webkit と、:534 の Linux の webkit-mobile だけ。照会のボタンの押下・click・照会の発行と保留を記録し、想定外の結果の場合だけ保存する）
+  // テストだけの診断（製品のコードには含まれない。:455 と :478 の Linux の webkit と、:478 と :534 の Linux の webkit-mobile だけ。照会のボタンの押下・click・照会の発行と保留を記録し、想定外の結果の場合だけ保存する）
   test.beforeEach(async ({ page }, info) => {
     if (isProfileStatusQueryTarget(info) || isResentNotFoundTarget(info)) await installProfileStatusQueryProbe(page, isResentNotFoundTarget(info))
   })

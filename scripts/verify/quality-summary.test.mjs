@@ -1,0 +1,168 @@
+import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { test } from "node:test"
+
+const names = ["plan", "static", "site-browser", "registry-install", "preview-scoped-lane", "preview-scoped",
+  "preview-full-lane", "preview-full-run1", "preview-full-review", "preview-full",
+  "skills-package", "skills-fixtures"]
+function needs(flags = {}) {
+  const value = Object.fromEntries(names.map((name) => [name, { result: "skipped", outputs: {} }]))
+  value.plan = { result: "success", outputs: {
+    full: "false", preview: "false", site: "false", registry: "false",
+    skills: "false", skills_fixtures: "false", date_only: "", scoped_lanes: "[]", ...flags,
+  } }
+  value.static.result = "success"
+  return value
+}
+function run(value, extraEnv = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "flow-quality-summary-test-"))
+  try {
+    const path = join(dir, "verdict.json")
+    const result = spawnSync(process.execPath, ["scripts/verify/quality-summary.mjs", path], {
+      cwd: process.cwd(), encoding: "utf8",
+      env: { ...process.env, NEEDS_JSON: JSON.stringify(value),
+        GITHUB_EVENT_NAME: "pull_request", GITHUB_RUN_ATTEMPT: "1", ...extraEnv },
+    })
+    return { code: result.status, verdict: JSON.parse(readFileSync(path, "utf8")) }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+}
+
+test("site-only scope passes with exact skip results", () => {
+  const value = needs({ site: "true" })
+  value["site-browser"].result = "success"
+  const result = run(value)
+  assert.equal(result.code, 0)
+  assert.equal(result.verdict.verdict, "pass")
+})
+
+test("a missing applicable job fails closed", () => {
+  const value = needs({ site: "true" })
+  const result = run(value)
+  assert.equal(result.code, 1)
+  assert.match(result.verdict.problems.join(" "), /site-browser/)
+})
+
+test("missing or empty date_only uses the ordinary path; unknown values fail", () => {
+  const value = needs()
+  assert.equal(run(value).code, 0)
+  delete value.plan.outputs.date_only
+  assert.equal(run(value).code, 0)
+  value.plan.outputs.date_only = "unknown"
+  const result = run(value)
+  assert.equal(result.code, 1)
+  assert.match(result.verdict.problems.join(" "), /plan.outputs.date_only/)
+})
+
+test("full scope cannot omit preview, site, or registry", () => {
+  const value = needs({ full: "true" })
+  const result = run(value)
+  assert.equal(result.code, 1)
+  assert.match(result.verdict.problems.join(" "), /full scope requires preview, site, and registry/)
+})
+
+test("the protected review path preserves a raw failure", () => {
+  const value = needs({ full: "true", preview: "true", site: "true", registry: "true" })
+  for (const name of ["site-browser", "registry-install", "preview-full"]) value[name].result = "success"
+  for (const name of ["preview-full-lane", "preview-full-run1"]) value[name].result = "failure"
+  value["preview-full-run1"].outputs.review_eligible = "true"
+  value["preview-full-review"].result = "success"
+  assert.equal(run(value).code, 0)
+  value["preview-full-run1"].outputs.review_eligible = "false"
+  assert.equal(run(value).code, 1)
+})
+
+test("date-only full scope skips browser lanes but requires the final verdict", () => {
+  const value = needs({ full: "true", preview: "true", site: "true", registry: "true", date_only: "true" })
+  for (const name of ["site-browser", "registry-install", "preview-full"]) value[name].result = "success"
+  assert.equal(run(value, { GITHUB_EVENT_NAME: "push" }).code, 0)
+})
+
+const planned = JSON.stringify(["patterns-chromium-desktop", "patterns-chromium-mobile", "patterns-webkit",
+  "components-chromium", "components-webkit"])
+function scoped() {
+  const value = needs({ preview: "true", preview_groups: "Components,Patterns", scoped_lanes: planned })
+  value["preview-scoped-lane"].result = "success"
+  value["preview-scoped"] = { result: "success", outputs: { lanes: planned } }
+  return value
+}
+
+test("a scoped run passes when the judged lanes are exactly the lanes of the planned groups", () => {
+  const result = run(scoped())
+  assert.equal(result.code, 0, JSON.stringify(result.verdict.problems))
+  assert.equal(result.verdict.results["preview-scoped-lane"], "success")
+})
+
+test("a scoped run fails for missing, extra or mismatched lanes and for a failed lane or judge", () => {
+  const lanes = JSON.parse(planned)
+  for (const [name, change, problem] of [
+    ["judge inspected a lane less (evidence missing)", (v) => { v["preview-scoped"].outputs.lanes = JSON.stringify(lanes.slice(1)) }, /preview-scoped.outputs.lanes/],
+    ["judge inspected an extra lane", (v) => { v["preview-scoped"].outputs.lanes = JSON.stringify(["ssr", ...lanes]) }, /preview-scoped.outputs.lanes/],
+    ["judge recorded no lanes", (v) => { delete v["preview-scoped"].outputs.lanes }, /preview-scoped.outputs.lanes: expected .* got missing/],
+    ["plan lists an extra lane", (v) => { v.plan.outputs.scoped_lanes = JSON.stringify([...lanes, "pages-chromium"]) }, /plan.outputs.scoped_lanes/],
+    ["plan omits a lane of a planned group", (v) => { v.plan.outputs.scoped_lanes = JSON.stringify(lanes.slice(0, 4)) }, /plan.outputs.scoped_lanes/],
+    ["plan has no group", (v) => { v.plan.outputs.preview_groups = "" }, /plan.outputs.preview_groups/],
+    ["plan has an unknown group", (v) => { v.plan.outputs.preview_groups = "Components,Unknown" }, /plan.outputs.preview_groups/],
+    ["selected and executed IDs differ (judge failed)", (v) => { v["preview-scoped"].result = "failure" }, /preview-scoped: expected success, got failure/],
+    ["a lane failed", (v) => { v["preview-scoped-lane"].result = "failure" }, /preview-scoped-lane: expected success, got failure/],
+    ["lanes did not run", (v) => { v["preview-scoped-lane"].result = "skipped" }, /preview-scoped-lane: expected success, got skipped/],
+    ["judge did not run", (v) => { v["preview-scoped"] = { result: "skipped", outputs: {} } }, /preview-scoped: expected success, got skipped/],
+    ["lane job missing from needs", (v) => { delete v["preview-scoped-lane"] }, /missing job: preview-scoped-lane/],
+  ]) {
+    const value = scoped()
+    change(value)
+    const result = run(value)
+    assert.equal(result.code, 1, name)
+    assert.match(result.verdict.problems.join("\n"), problem, name)
+  }
+})
+
+// The Pages group runs pages-chromium-1, pages-chromium-2 and pages-webkit; a plan or judge with the former single
+// pages-chromium lane, or with one of the two shards only, fails.
+test("a scoped Pages run passes with both Pages Chromium shards and fails without one or with the former single lane", () => {
+  const pages = JSON.stringify(["pages-chromium-1", "pages-chromium-2", "pages-webkit"])
+  const value = (lanes, judged = lanes) => {
+    const v = needs({ preview: "true", preview_groups: "Pages", scoped_lanes: lanes })
+    v["preview-scoped-lane"].result = "success"
+    v["preview-scoped"] = { result: "success", outputs: { lanes: judged } }
+    return v
+  }
+  const passed = run(value(pages))
+  assert.equal(passed.code, 0, JSON.stringify(passed.verdict.problems))
+  for (const [name, lanes, judged, problem] of [
+    ["plan and judge list the former single lane", JSON.stringify(["pages-chromium", "pages-webkit"]), undefined,
+      /plan.outputs.scoped_lanes: expected \["pages-chromium-1","pages-chromium-2","pages-webkit"\]/],
+    ["plan and judge omit pages-chromium-2", JSON.stringify(["pages-chromium-1", "pages-webkit"]), undefined, /plan.outputs.scoped_lanes/],
+    ["judge inspected pages-chromium-1 only", pages, JSON.stringify(["pages-chromium-1", "pages-webkit"]), /preview-scoped.outputs.lanes/],
+  ]) {
+    const result = run(value(lanes, judged))
+    assert.equal(result.code, 1, name)
+    assert.match(result.verdict.problems.join("\n"), problem, name)
+  }
+})
+
+test("outside a scoped run, the scoped lanes and judge must be skipped and the plan lists no lane", () => {
+  for (const flags of [{}, { full: "true", preview: "true", site: "true", registry: "true" }]) {
+    const base = () => {
+      const value = needs(flags)
+      if (flags.full) {
+        for (const name of ["site-browser", "registry-install", "preview-full", "preview-full-lane", "preview-full-run1"]) value[name].result = "success"
+      }
+      return value
+    }
+    assert.equal(run(base()).code, 0, JSON.stringify(flags))
+    for (const [change, problem] of [
+      [(v) => { v["preview-scoped-lane"].result = "success" }, /preview-scoped-lane: expected skipped/],
+      [(v) => { v["preview-scoped"].result = "success" }, /preview-scoped: expected skipped/],
+      [(v) => { v.plan.outputs.scoped_lanes = planned }, /plan.outputs.scoped_lanes: expected \[\]/],
+    ]) {
+      const value = base()
+      change(value)
+      const result = run(value)
+      assert.equal(result.code, 1, JSON.stringify(flags))
+      assert.match(result.verdict.problems.join("\n"), problem)
+    }
+  }
+})

@@ -14,6 +14,17 @@ import { collectPageErrors } from "./page-errors"
 collectPageErrors(test)
 
 const docPages = ["metric-overview", "dashboard-layout", "analysis-filters", "period-comparison", "drill-down"]
+// 資料のページ（catalog の名前）と、検証画面の各画面の h1 の名前
+const headings: Record<string, string> = {
+  "metric-overview": "Metric Overview",
+  "dashboard-layout": "Dashboard Layout",
+  "analysis-filters": "Analysis Filters",
+  "period-comparison": "Period Comparison",
+  "drill-down": "Drill-down",
+  "analysis-app?page=business": "事業の状況",
+  "analysis-app?page=retention": "顧客維持の分析",
+  "analysis-app?page=operations": "処理の監視",
+}
 const yen = (v: number | null) => formatMetricValue(v, { style: "currency", unit: "円" })!.text
 const ctx = { today: ANALYSIS_TODAY, weekStartsOn: 1 as const, fiscalYearStartMonth: 4 }
 
@@ -64,8 +75,9 @@ test.describe("Data Analysis pages", { tag: "@webkit" }, () => {
   const horizontalOverflowIds = [...docPages, "analysis-app?page=business", "analysis-app?page=retention", "analysis-app?page=operations"]
   async function expectNoHorizontalOverflow(page: Page, width: number) {
     for (const id of horizontalOverflowIds) {
+      // 移動は hash だけの移動で、goto は新しいページの描画を待たずに終わる。前のページを測らないよう、そのページの h1 を名前で待つ
       await page.goto(`/#/${id}`)
-      await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+      await expect(page.getByRole("heading", { level: 1, name: headings[id], exact: true })).toBeVisible()
       await page.waitForTimeout(400)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${id} at ${width}`).toBe(true)
       // 表以外の領域が横にはみ出さない（表は表の領域の中だけで横にスクロールする）
@@ -895,15 +907,27 @@ test.describe("Scope boundaries and stale responses", () => {
   }
 
   test("workspace A→B→A with slow responses that ignore abort: only the latest scope's data is shown", async ({ page }) => {
+    // 九州支店に切り替えてから本社に戻すまでの区間では、模擬のサーバーの応答（setTimeout）を返す時刻を偽の時計で決める。
+    // 実時間のままでは、切り替えの後の 2 つの断言と本社に戻す操作を、九州支店の応答（900ms）より前に終える前提になる
+    // （遅い環境では、切り替えから断言の最初の評価までが 2.6 秒かかり、応答が先に表示されていた）。
+    // 時計はページを開く前に入れる（止めるまでは実時間で進むため、読み込みの区間は実時間のまま）。
+    // 止める時刻は、ページの Date.now() から求めない（読んでから pauseAt の処理までの間も時計が実時間で進み、止める時刻を過ぎると
+    // Cannot fast-forward to the past で失敗する）。入れた時刻 t0 から test の期限（30 秒）より後の固定の時刻（t0 + 60 秒）で止める。
+    // 止めるときに、その時刻までに予定されたタイマーは実行される
+    const t0 = Date.now()
+    await page.clock.install({ time: t0 })
     await openApp(page, "page=business")
     const mrr = page.getByTestId("metric-mrr").locator("[data-slot=metric-value]")
     await expect(mrr).toHaveText(mrrText("hq"))
     await server(page, (s) => Object.assign(s, { ignoreAbort: true, latency: { default: 300, overview: 900 } }))
+    await page.clock.pauseAt(t0 + 60_000)
     await page.getByLabel("九州支店").check()
     // スコープが変わった直後から、前のスコープの値を表示しない（再取得中として残さない）
     await expect(page.getByTestId("business-overview")).toHaveAttribute("data-status", "loading")
     await expect(mrr).toHaveAttribute("data-state", "loading")
     await page.getByLabel("本社（すべての地域）").check()
+    // 九州支店と本社の要求は、どちらも止めた時刻に送った。時計を実時間に戻した後、同じ種類の応答は送った順（九州支店が先）に届く
+    await page.clock.resume()
     await expect(mrr).toHaveText(mrrText("hq"), { timeout: 5000 })
     // 九州支店の要求の応答が後から届いても、表示は本社のまま
     await expect.poll(() => server(page, (s) => s.responses.filter((r) => r.kind === "overview" && r.scope.startsWith("kyushu")).length), { timeout: 5000 }).toBeGreaterThan(0)
@@ -1086,6 +1110,8 @@ test.describe("Mobile", () => {
     test.skip(!isMobile, "モバイルだけ")
     for (const p of ["business", "retention", "operations"]) {
       await openApp(page, `page=${p}`)
+      // 2 画面目以降は hash だけの移動。前の画面を測らないよう、その画面の h1 を名前で待つ
+      await expect(page.getByRole("heading", { level: 1, name: headings[`analysis-app?page=${p}`], exact: true })).toBeVisible()
       await page.waitForTimeout(300)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
       expect(await main(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
@@ -1169,30 +1195,70 @@ test.describe("Integration review", () => {
     expect(await server(page, (s) => s.requests.filter((r) => r.scope.startsWith("kyushu") && (r.kind === "accounts" || r.kind === "retention")).length)).toBe(0)
   })
 
-  test("stale labels come from the conditions used for the shown result: granularity, workspace region, fixed period", async ({ page }) => {
+  // 「表示中：…」の条件の 3 つの区間（集計の単位、ワークスペースの地域、固定の期間）は、2 つのテストで確かめる
+  // （1 つのテストでは、2 回のページの読み込みと 3 回の選択の合計が、遅い環境で 30 秒の期限を超えた）。
+  // 3 つの区間では、選んだ後の更新中の表示（200ms 遅らせて表示する）と模擬のサーバーの応答（setTimeout、1500ms）の時刻を偽の時計で決める。
+  // 実時間のままでは、選択肢を選んでから「表示中：…」の断言の評価までを 1500ms 以内に終える前提になる
+  // （遅い環境では、選択肢の click に 2.8 秒、一覧が閉じるのを待つのに 2.7 秒かかり、応答が先に表示されて「表示中：…」が消えていた）。
+  // 時計はページを開く前に入れる（止めるまでは実時間で進むため、読み込みの区間は実時間のまま）。
+  // 止める時刻は、ページの Date.now() から求めない（読んでから pauseAt の処理までの間も時計が実時間で進み、止める時刻を過ぎると
+  // Cannot fast-forward to the past で失敗する）。入れた時刻 t0 から test の期限（30 秒）より後の固定の時刻で止める。
+  // n 回目は t0 + n × 60 秒（分ける前の 1 つのテストと同じ n を使う）。各区間で runFor で進める時間（1.2 秒）と、resume の後に実時間で
+  // 進む時間（test の期限以下）を足しても、次の時刻に届かない。止めるときに、その時刻までに予定されたタイマーは実行される
+  async function staleLabelClock(page: Page) {
+    const t0 = Date.now()
+    await page.clock.install({ time: t0 })
+    // chooseOption と同じ操作を、一覧を開く前に時計を止めて行う。開く動き（requestAnimationFrame）は runFor で 200ms 進める。
+    // Select の trigger は、一覧を開いてから 400ms 後に、mouseup での選択を受け付けるタイマーを実行する。選択肢はその前に選ぶ
+    // （止めずに続けて選ぶ場合と同じく、このタイマーは実行されずに、一覧が閉じるときに取り消される）。
+    // 選んだ後、更新中の表示の遅延（200ms）より後で、応答（1500ms）より前の時刻まで進める
+    const choosePaused = async (trigger: Locator, name: string, n: number) => {
+      await page.clock.pauseAt(t0 + n * 60_000)
+      await trigger.click()
+      await page.clock.runFor(200)
+      await page.getByRole("option", { name, exact: true }).click()
+      await page.clock.runFor(1000)
+    }
+    // 「表示中：…」を確かめた後、時計を実時間に戻す（応答は 500ms 後に届く）。chooseOption と同じく、一覧が閉じ終わるのを待つ
+    // （閉じる動きは requestAnimationFrame を使うため、時計を戻した後に待つ）
+    const resume = async () => {
+      await page.clock.resume()
+      await expect(page.getByRole("listbox")).toHaveCount(0)
+    }
+    return { choosePaused, resume }
+  }
+
+  test("stale labels come from the conditions used for the shown result: granularity", async ({ page }) => {
+    const { choosePaused, resume } = await staleLabelClock(page)
     await openApp(page, "page=retention")
     const trend = page.getByTestId("retention-trend")
     await expect(trend).toHaveAttribute("data-status", "ready")
     await server(page, (s) => (s.latency.default = 1500))
-    await chooseOption(page, trend.locator("[data-slot=granularity-select]").getByRole("combobox"), "四半期別")
+    await choosePaused(trend.locator("[data-slot=granularity-select]").getByRole("combobox"), "四半期別", 1)
     await expect(trend.locator("[data-slot=analysis-region-stale]")).toContainText("表示中：2025/11/01〜2026/10/31・絞り込みなし・月別の結果（前の条件）")
+    await resume()
     await expect(trend).toHaveAttribute("data-status", "ready", { timeout: 5000 })
+  })
 
+  test("stale labels come from the conditions used for the shown result: workspace region, fixed period", async ({ page }) => {
+    const { choosePaused, resume } = await staleLabelClock(page)
     await openApp(page, "page=business")
     await page.getByLabel("九州支店").check()
     const overview = page.getByTestId("business-overview")
     await expect(overview).toHaveAttribute("data-status", "ready")
     await server(page, (s) => (s.latency.default = 1500))
-    await chooseOption(page, page.getByTestId("analysis-global-filters").locator("[data-slot=analysis-period-select]"), "先月")
+    await choosePaused(page.getByTestId("analysis-global-filters").locator("[data-slot=analysis-period-select]"), "先月", 2)
     // 九州支店のデータは九州・沖縄だけ。「絞り込みなし」と示さない
     await expect(overview.locator("[data-slot=analysis-region-stale]")).toContainText("表示中：2026/11/01〜2026/11/25・九州・沖縄の結果（前の条件）")
+    await resume()
     await expect(overview).toHaveAttribute("data-status", "ready", { timeout: 5000 })
 
     await page.getByLabel("本社（すべての地域）").check()
     await expect(page.getByTestId("business-trend")).toHaveAttribute("data-status", "ready", { timeout: 5000 })
-    await chooseOption(page, page.getByTestId("analysis-region-filter"), "近畿")
+    await choosePaused(page.getByTestId("analysis-region-filter"), "近畿", 3)
     // ページの期間と別の期間を使う推移の領域も、表示中の結果の条件を示す
     await expect(page.getByTestId("business-trend").locator("[data-slot=analysis-region-stale]")).toContainText("表示中：過去 24 か月と今後 3 か月・絞り込みなしの結果（前の条件）")
+    await resume()
     await expect(page.getByTestId("business-trend")).toHaveAttribute("data-status", "ready", { timeout: 5000 })
   })
 

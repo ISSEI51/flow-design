@@ -22,6 +22,18 @@ const pages = [
   "report-filter",
   "csv-import",
 ]
+// 各ページの h1 の名前（catalog の名前。集計条件の例と CSV 取り込みの例は、ページの見出し）
+const headings: Record<string, string> = {
+  combobox: "Combobox",
+  "multi-select": "Multi Select",
+  command: "Command",
+  calendar: "Calendar",
+  "date-picker": "Date Picker",
+  "file-upload": "File Upload",
+  empty: "Empty",
+  "report-filter": "売上の集計",
+  "csv-import": "顧客を CSV で取り込む",
+}
 
 const NOW = new Date("2026-11-25T10:00:00+09:00")
 
@@ -61,6 +73,16 @@ async function openMenu(page: Page, trigger: Locator) {
   await expect(page.locator("[data-slot=combobox-input]")).toBeFocused()
 }
 
+// 偽の時計を進めた後や入力の後に、React の描画（MessageChannel で予定する。偽の時計の対象ではない）を 2 回分待つ
+const flush = async (page: Page) => {
+  for (let i = 0; i < 2; i++)
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      const channel = new MessageChannel()
+      channel.port1.onmessage = () => resolve()
+      channel.port2.postMessage(null)
+    }))
+}
+
 // Command のショートカットの判定と同じ方法で、macOS かどうかを調べる。
 const isMac = (page: Page) =>
   page.evaluate(() =>
@@ -76,17 +98,90 @@ test.describe("all advanced pages", { tag: "@webkit" }, () => {
     test(`${id}: no horizontal scroll, buttons and form controls are named`, async ({ page }) => {
       await open(page, id)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-      const named = page.locator("main").locator("button, [role=combobox], input:not([type=hidden]):not([aria-hidden=true])")
-      for (let i = 0; i < (await named.count()); i++) {
-        const el = named.nth(i)
-        if (!(await el.isVisible())) continue
-        await expect(el).toHaveAccessibleName(/\S/)
-      }
+      await expectVisibleControlsNamed(page)
       // button の中に button を入れない
       expect(await page.locator("main button button").count()).toBe(0)
     })
   }
 })
+
+// main の中の表示されている button / combobox / input が、すべて空でない accessible name を持つことを確かめる。
+//
+// 対象の集合は従来の要素ごとのループ（count、isVisible、toHaveAccessibleName(/\S/) を 1 要素ずつ）と同じで、
+// 名前の計算も同じ Playwright の関数を使う。違いは、ブラウザーとの往復を要素の数によらない回数にまとめたことだけである。
+// - 表示：filter({ visible: true }) は、isVisible() と同じ isElementVisible で判定する。
+// - 名前：getByRole の name と toHaveAccessibleName は、どちらも getElementAccessibleNameText(element, false) を使う。
+//   getByRole は空白を正規化（前後の空白を除き、連続する空白を 1 つに）した名前を照合するため、/^$/ に一致する名前は
+//   /\S/ に一致しない名前と同じである（Playwright 1.65.1 の injected script で確認）。
+// - getByRole が照合しない要素（ARIA で隠れている要素と、下の一覧にない role の要素）は、従来と同じ
+//   toHaveAccessibleName(/\S/) で 1 要素ずつ確かめる。
+// 名前が空の要素があれば、role、main の中の位置、周辺の文字を失敗の文に出す。
+const NAMED_CONTROLS = "button, [role=combobox], input:not([type=hidden]):not([aria-hidden=true])"
+// WAI-ARIA 1.2 の widget role（composite を含む）。button、input、[role=combobox] が持つ role はこの中にある想定で、
+// 外れた要素は 1 要素ずつの確認に回るため、一覧の範囲は所要時間だけに影響し、判定には影響しない。
+const WIDGET_ROLES = [
+  "button", "checkbox", "combobox", "grid", "gridcell", "link", "listbox", "menu", "menubar", "menuitem",
+  "menuitemcheckbox", "menuitemradio", "option", "progressbar", "radio", "radiogroup", "scrollbar", "searchbox",
+  "separator", "slider", "spinbutton", "switch", "tab", "tablist", "tabpanel", "textbox", "tree", "treegrid", "treeitem",
+] as const
+
+async function expectVisibleControlsNamed(page: Page) {
+  const visible = page.locator("main").locator(NAMED_CONTROLS).filter({ visible: true })
+  const withRole = (options: { name?: RegExp } = {}) =>
+    WIDGET_ROLES.map(role => page.getByRole(role, options)).reduce((all, one) => all.or(one))
+  const total = await visible.count()
+  const roleMatched = await visible.and(withRole()).count()
+  test.info().annotations.push({ type: "named-controls", description: `visible=${total} roleMatched=${roleMatched}` })
+
+  // role を持ち ARIA で隠れていない要素：名前が空の要素が 0 件になるまで待つ（toHaveAccessibleName と同じ自動の再試行）
+  const unnamed = visible.and(withRole({ name: /^$/ }))
+  await expect(unnamed).toHaveCount(0).catch(async (error: Error) => {
+    const found: string[] = []
+    for (const role of WIDGET_ROLES) {
+      const items = await visible.and(page.getByRole(role, { name: /^$/ })).evaluateAll(describeElements)
+      found.push(...items.map(item => `role=${role} ${item}`))
+    }
+    throw new Error(
+      `main の中の表示されている button / combobox / input に、accessible name が空の要素がある（${found.length} 件）\n` +
+        `${found.join("\n")}\n\n${error.message}`
+    )
+  })
+
+  // 上の照合に含まれない、表示されている要素（ARIA で隠れている、または WIDGET_ROLES にない role）：
+  // 従来と同じ toHaveAccessibleName で 1 要素ずつ確かめる
+  if (roleMatched === total) return
+  const [all, matched] = await Promise.all([visible.elementHandles(), visible.and(withRole()).elementHandles()])
+  const rest = await page.evaluate(({ all, matched }) => all.flatMap((el, i) => (matched.includes(el) ? [] : [i])), { all, matched })
+  await Promise.all([...all, ...matched].map(handle => handle.dispose()))
+  for (const i of rest) {
+    const [description] = await visible.nth(i).evaluateAll(describeElements)
+    await expect(visible.nth(i), `role の照合に含まれない要素：${description}`).toHaveAccessibleName(/\S/)
+  }
+}
+
+// 要素を特定するための情報（ブラウザーの中で実行する）：main からの位置、タグと属性、周辺の文字
+function describeElements(elements: Element[]) {
+  const clip = (s: string, n: number) => {
+    const t = s.replace(/\s+/g, " ").trim()
+    return t.length > n ? `${t.slice(0, n)}…` : t
+  }
+  return elements.map(el => {
+    const path: string[] = []
+    for (let e: Element | null = el; e && e.tagName !== "MAIN"; e = e.parentElement) {
+      const tag = e.tagName
+      const siblings = e.parentElement ? [...e.parentElement.children].filter(c => c.tagName === tag) : []
+      path.unshift(`${tag.toLowerCase()}${siblings.length > 1 ? `:nth-of-type(${siblings.indexOf(e) + 1})` : ""}`)
+    }
+    const near = el.closest("[data-testid]")
+    const context = el.parentElement?.closest("section, fieldset, form, [role=group], [role=dialog], [data-testid], li, td, th")
+    return [
+      `path="main > ${path.join(" > ")}"`,
+      `html=${JSON.stringify(clip(el.outerHTML, 200))}`,
+      `testid=${JSON.stringify(near?.getAttribute("data-testid") ?? "")}`,
+      `near=${JSON.stringify(clip((context ?? el.parentElement)?.textContent ?? "", 80))}`,
+    ].join(" ")
+  })
+}
 
 // ---------------------------------------------------------------- Combobox
 
@@ -293,33 +388,86 @@ test.describe("Combobox", { tag: "@webkit" }, () => {
   })
 
   test("server search: debounce merges keystrokes; late responses after close or unmount are ignored", async ({ page }) => {
+    // debounce（300ms）と模擬の検索の応答（1 文字 1200ms、2 文字以上 400ms）は、ページの setTimeout で決まる。
+    // 偽の時計をページを開く前に入れ、入力の直前に止めて、時刻をここで進める。Playwright の操作の所要時間
+    // （trace の記録を含む）を、入力の間隔や応答の時刻に含めない
+    // （遅い環境では、「田」と「中」の入力の間が 300ms 以上になり、検索が 2 回に分かれていた）。
+    // メニューを開く操作は、時計を実時間で進めている間に行う（開く動きは requestAnimationFrame を使う）。
+    const t0 = Date.now()
+    await page.clock.install({ time: t0 })
     await open(page, "combobox", { clock: false })
     const errors: string[] = []
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()))
     const t = page.getByTestId("combobox-async")
+    const status = page.getByTestId("combobox-async-status")
+    const calls = () => page.evaluate(() => window.__searchCalls)
+    const pageNow = () => page.evaluate(() => Date.now())
+    // 止める時刻は、ページの Date.now() から求めない（読んでから pauseAt の処理までの間も時計が実時間で進み、止める時刻を過ぎると
+    // Cannot fast-forward to the past で失敗する）。入れた時刻 t0 から test の期限（30 秒）より後の固定の時刻で止める。
+    // n 回目は t0 + n × 60 秒。1 回目の後に runFor で進める時間は合計 2.6 秒以下、resume の後に実時間で進む時間は test の期限以下のため、
+    // 2 回目の時刻も過去にならない。止めるときに、その時刻までに予定されたタイマーは実行される
+    const pause = (n: number) => page.clock.pauseAt(t0 + n * 60_000)
     await openMenu(page, t)
     await page.evaluate(() => (window.__searchCalls = []))
-    // 300ms 以内の入力はまとめて 1 回だけ検索する
+    await pause(1)
+    // 300ms 以内の入力はまとめて 1 回だけ検索する。入力の間を 100ms とする
     await page.keyboard.type("田")
-    await page.waitForTimeout(100)
+    await flush(page)
+    await page.clock.runFor(100)
     await page.keyboard.type("中")
-    await expect(page.getByTestId("combobox-async-status")).toContainText("8 件", { timeout: 3000 })
-    expect(await page.evaluate(() => window.__searchCalls)).toEqual(["田中"])
+    await flush(page)
+    // 最後の入力から 299ms では検索しない。300ms で「田中」を 1 回だけ検索する
+    await page.clock.runFor(299)
+    expect(await calls()).toEqual([])
+    await page.clock.runFor(1)
+    expect(await calls()).toEqual(["田中"])
+    // 検索の応答（400ms）を返す
+    await page.clock.runFor(400)
+    await expect(status).toContainText("8 件", { timeout: 3000 })
+    expect(await calls()).toEqual(["田中"])
     // 検索中にメニューを閉じる。遅れて返った結果は表示しない（検索文字列は破棄される）
     await page.getByRole("combobox", { name: "担当者を検索" }).fill("佐")
-    await page.waitForTimeout(450) // 1.2 秒かかる検索が始まる
+    const closeFrom = await pageNow()
+    await flush(page)
+    await page.clock.runFor(300) // 1.2 秒かかる検索が始まる（応答の時刻は入力から 1500ms）
+    expect(await calls()).toEqual(["田中", "佐"])
+    await page.clock.runFor(150)
     await page.keyboard.press("Escape")
-    await page.waitForTimeout(1200)
-    await expect(page.getByTestId("combobox-async-status")).toContainText("未検索")
+    // 閉じる動きの終わり（requestAnimationFrame と CSS の animation）で、検索文字列を破棄する。
+    // 偽の時計を 1 フレーム（16ms）ずつ進めて待ち、破棄したのが応答の時刻より前であることを確かめる
+    await expect
+      .poll(async () => {
+        await page.clock.runFor(16)
+        return status.textContent()
+      })
+      .toContain("未検索")
+    expect((await pageNow()) - closeFrom).toBeLessThan(1500)
+    // 応答の時刻（入力から 1500ms）を過ぎるまで進める
+    await page.clock.runFor(1200)
+    await flush(page)
+    await expect(status).toContainText("未検索")
+    await page.clock.resume()
     await openMenu(page, t)
     await expect(page.getByTestId("combobox-async-content")).toContainText("名前を入力すると候補を表示します")
     await expect(listbox(page).getByRole("option")).toHaveCount(0)
     // 検索中に画面を離れる（アンマウント）。遅れて返った結果で、例外やエラーを出さない
+    await pause(2)
     await page.getByRole("combobox", { name: "担当者を検索" }).fill("佐")
-    await page.waitForTimeout(450)
+    const leaveFrom = await pageNow()
+    await flush(page)
+    await page.clock.runFor(300)
+    expect(await calls()).toEqual(["田中", "佐", "佐"])
+    await page.clock.runFor(150)
+    // hash だけの移動で、goto は新しいページの描画を待たずに終わる。どのページにも一致する h1 の待ちは Combobox のページの h1 で
+    // 終わりうる。その場合、Combobox が mount されたまま応答を受け、離れた後の応答の経路を通らない。Button のページの h1 を待つ
     await page.goto("/#/button")
-    await page.getByRole("heading", { level: 1 }).waitFor()
-    await page.waitForTimeout(1200)
+    await page.getByRole("heading", { level: 1, name: "Button", exact: true }).waitFor()
+    // 名前で待つと、2 つ目の h1 があっても待ちが終わる。以前の、どの h1 にも一致する待ちと同じく、h1 が 1 つだけであることを確かめる
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1)
+    // 画面を離れたのは、応答の時刻（入力から 1500ms）より前
+    expect((await pageNow()) - leaveFrom).toBeLessThan(1500)
+    await page.clock.runFor(1200)
+    await flush(page)
     expect(errors).toEqual([])
   })
 
@@ -1460,33 +1608,71 @@ test.describe("File Upload", { tag: "@webkit" }, () => {
   })
 
   test("start once on repeated clicks; a late completion after cancel is ignored", async ({ page }) => {
+    // 模擬の送信（150ms ごとに 20%、750ms で 100%）と処理、中止の後に遅れて届く完了の通知（中止から 600ms）は、
+    // ページの setTimeout で進む。中止を押す時点の状態と、遅れて届く通知までの時間は、偽の時計で決める。
+    // 実時間のままでは、中止のボタンを押している間に送信が 100%（uploaded。中止のボタンを出さない状態）になると、
+    // ボタンが外れて click が届かず、中止しないまま進む（「failure, retry and cancel」と同じ）。
+    // 時計はページを開く前に入れる（止めるまでは実時間で進むため、読み込みの区間は実時間のまま）。
+    // 止める時刻は、ページの Date.now() から求めない（読んでから pauseAt の処理までの間も時計が実時間で進み、止める時刻を過ぎると
+    // Cannot fast-forward to the past で失敗する）。入れた時刻 t0 から test の期限（30 秒）より後の固定の時刻（t0 + 60 秒）で止める。
+    // 止めるときに、その時刻までに予定されたタイマーは実行される
+    const t0 = Date.now()
+    await page.clock.install({ time: t0 })
     await open(page, "file-upload", { clock: false })
     const scope = page.getByTestId("upload-multiple")
     await scope.locator("input[type=file]").setInputFiles([file("一.pdf", 10, "application/pdf"), file("遅延.pdf", 10, "application/pdf")])
+    await page.clock.pauseAt(t0 + 60_000)
     // 連続して押しても、送信は 1 回だけ始まる
     await scope.getByRole("button", { name: "2 件をアップロード" }).dblclick()
     await expect(scope.getByRole("button", { name: "アップロード", exact: true })).toBeDisabled()
     expect(await page.evaluate(() => window.__uploadStarts)).toEqual({ "一.pdf": 1, "遅延.pdf": 1 })
     // 中止の後に、サーバーの完了の通知が遅れて届いても、完了にしない
     const late = scope.locator("[data-slot=file-upload-item]", { hasText: "遅延.pdf" })
+    // 送信の途中（40%）で時計を止めたまま、中止を受け付ける状態であることを確かめてから押す。押している間に状態は変わらない
+    await page.clock.runFor(300)
+    await expect(late.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40")
+    await expect(late.locator("[data-slot=file-upload-status]")).toHaveText("アップロードしています")
     await late.getByRole("button", { name: "遅延.pdfの中止" }).click()
     await expect(late.locator("[data-slot=file-upload-status]")).toHaveText("中止しました")
-    await page.waitForTimeout(900)
+    // 遅れて届く完了の通知（中止から 600ms）の時刻を過ぎるまで進める（従来の実時間の 900ms の待ちと同じ長さ）
+    await page.clock.runFor(900)
+    await flush(page)
     await expect(late.locator("[data-slot=file-upload-status]")).toHaveText("中止しました")
     // 中止の後は再試行できる。もう一度始める
     await late.getByRole("button", { name: "遅延.pdfを再試行" }).click()
     await expect(late.locator("[data-slot=file-upload-status]")).toHaveText("アップロードしています")
+    // 一.pdf の送信と処理が終わる時刻（開始から 750 + 300 + 900ms。ここまでに 1200ms 進めた）を過ぎるまで進める
+    await page.clock.runFor(800)
     await expect(scope.locator("[data-slot=file-upload-item]", { hasText: "一.pdf" }).locator("[data-slot=file-upload-status]")).toHaveText("完了", { timeout: 4000 })
   })
 
   test("failure, retry and cancel", async ({ page }) => {
+    // 模擬の送信（150ms ごとに 20%、750ms で 100%）と処理は、ページの setTimeout で進む。中止を押す時点の状態は、偽の時計で決める。
+    // 実時間のままでは、中止のボタンを押し下げてから離すまでの間に送信が 100%（uploaded。中止のボタンを出さない状態）になり、
+    // ボタンが外れて click が届かず、中止しないまま完了まで進むことがあった（遅い環境では、送信の押下から中止の押下までが 731ms）。
+    // 時計はページを開く前に入れる（止めるまでは実時間で進むため、読み込みの区間は実時間のまま）。
+    // 止める時刻は、ページの Date.now() から求めない（読んでから pauseAt の処理までの間も時計が実時間で進み、止める時刻を過ぎると
+    // Cannot fast-forward to the past で失敗する）。入れた時刻 t0 から test の期限（30 秒）より後の固定の時刻（t0 + 60 秒）で止める。
+    // 止めるときに、その時刻までに予定されたタイマーは実行される
+    const t0 = Date.now()
+    await page.clock.install({ time: t0 })
     await open(page, "file-upload", { clock: false })
     const scope = page.getByTestId("upload-multiple")
     await scope.locator("input[type=file]").setInputFiles([file("失敗する.csv", 10, "text/csv"), file("中止する.pdf", 10, "application/pdf")])
+    await page.clock.pauseAt(t0 + 60_000)
     await scope.getByRole("button", { name: "2 件をアップロード" }).click()
     const failed = scope.locator("[data-slot=file-upload-item]", { hasText: "失敗する.csv" })
     const canceled = scope.locator("[data-slot=file-upload-item]", { hasText: "中止する.pdf" })
+    // 送信の途中（40%）で時計を止めたまま、中止を受け付ける状態であることを確かめてから押す。押している間に状態は変わらない
+    await page.clock.runFor(300)
+    await expect(canceled.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40")
+    await expect(canceled.locator("[data-slot=file-upload-status]")).toHaveText("アップロードしています")
     await canceled.getByRole("button", { name: "中止する.pdfの中止" }).click()
+    await expect(canceled.locator("[data-slot=file-upload-status]")).toHaveText("中止しました")
+    // 中止しなかった場合に送信と処理が終わる時刻（750 + 300 + 900ms）を過ぎても、中止のまま。
+    // 失敗する.csv は、この間に送信の 60%（450ms）で失敗する
+    await page.clock.runFor(2000)
+    await flush(page)
     await expect(canceled.locator("[data-slot=file-upload-status]")).toHaveText("中止しました")
     await expect(failed.locator("[data-slot=file-upload-status]")).toHaveText("失敗しました")
     await expect(failed.locator("[data-slot=file-upload-error]")).toHaveText(/通信が切断されました/)
@@ -1632,8 +1818,11 @@ test.describe("screenshots", () => {
   test("pages and open states", async ({ page }, info) => {
     test.setTimeout(120_000)
     const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
+    // 2 ページ目以降は hash だけの移動で、goto は新しいページの描画を待たずに終わる。open の h1 の待ちはどのページの h1 にも
+    // 一致するため、前のページを撮りうる。撮る前に、そのページの h1 を名前で待つ
     for (const id of pages) {
       await open(page, id)
+      await page.getByRole("heading", { level: 1, name: headings[id], exact: true }).waitFor()
       await page.screenshot({ path: `${dir}/${id}.png`, fullPage: true })
     }
     await open(page, "combobox")
