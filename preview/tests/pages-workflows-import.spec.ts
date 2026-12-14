@@ -334,6 +334,19 @@ async function open(page: Page, query = "") {
   await page.waitForFunction(() => window.__fdReference !== undefined)
 }
 
+/**
+ * 検証用の操作（details）を開く。取り込みの画面の取得（権限の確認）が終わるまで待ってから summary を押し、開いたことを確かめる。
+ * 取得中の表示（Skeleton）は取得した内容より低く、狭い画面では、取得が終わると、その下の details が下へ動く。押下の途中（mousedown の後、
+ * mouseup の前）で取得が終わると、mousedown は summary に届き、mouseup と click は summary の外に届くため、details は開かない
+ * （Linux の WebKit の CI。run 48410076678、49277298353。課題 42）。
+ * timeout は、取得を保留した間に待ち続けることを確かめる検品だけが渡す（既定は expect の既定の期限）
+ */
+async function openVerification(page: Page, options: { timeout?: number } = {}) {
+  await expect(page.getByTestId("import-heading")).toHaveText("ファイルの選択", options)
+  await page.getByTestId("reference-verify").locator("summary").click()
+  await expect(page.getByTestId("reference-verify")).toHaveAttribute("open", "")
+}
+
 const control = (page: Page) => ({
   advance: (steps = 1) => page.evaluate((ms) => window.__fdReference!.clock.advance(ms), steps * JOB_STEP_MS),
   data: () => page.evaluate(() => window.__fdReference!.control.data()),
@@ -757,7 +770,7 @@ test.describe("import", { tag: "@webkit" }, () => {
   test("a start response that arrives after the organization changed does not touch the new page", async ({ page }) => {
     await open(page)
     // 伊藤 大輔は、本社営業部と九州支店の両方で取り込める
-    await page.getByTestId("reference-verify").locator("summary").click()
+    await openVerification(page)
     await page.getByTestId("reference-verify-user").selectOption("usr_ito")
     await expect(page.getByTestId("import-heading")).toHaveText("ファイルの選択")
     await toConfirm(page)
@@ -781,6 +794,26 @@ test.describe("import", { tag: "@webkit" }, () => {
     await expect(page).not.toHaveURL(/jobId=/)
     await expect(page.getByTestId("import-file")).toContainText("9行を読み込みました")
     await expect(page.getByTestId("import-heading")).toHaveText("ファイルの選択")
+  })
+
+  test("the verification controls are opened only after the import screen has loaded", async ({ page }) => {
+    await open(page)
+    await expect(page.getByTestId("import-heading")).toHaveText("ファイルの選択")
+    // 権限の確認の応答を保留して利用者を切り替え、作り直した画面を取得中のままにする
+    await page.evaluate(() => window.__fdReference!.control.hold("access.get"))
+    await page.evaluate(() => window.__fdReference!.control.signInAs("usr_ito"))
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().filter((h) => h.kind === "access.get").length)).toBeGreaterThan(0)
+    // 取得中は summary を押さない（応答は解放するまで届かないため、結果は期限の長さに依らない）
+    await expect(openVerification(page, { timeout: 1000 })).rejects.toThrow(/import-heading/)
+    await expect(page.getByTestId("import-heading")).toHaveCount(0)
+    await expect(page.getByTestId("reference-verify")).not.toHaveAttribute("open")
+    await page.evaluate(async () => {
+      const ctl = window.__fdReference!.control
+      ctl.unhold("access.get")
+      await ctl.release({ kind: "access.get" })
+    })
+    await openVerification(page)
+    await expect(page.getByTestId("reference-verify-user")).toHaveValue("usr_ito")
   })
 
   test("opened from a notification, a job whose failures are all retryable is retried as a new job with the server's rows", async ({ page }) => {
@@ -1242,7 +1275,7 @@ test.describe("import: reading the chosen file", { tag: "@webkit" }, () => {
     await holdReads(page, "hold.csv")
     await open(page)
     // 伊藤 大輔は、本社営業部と九州支店の両方で取り込める（組織の切り替えで、枠が画面を作り直す：取り込みの画面はアンマウントされる）
-    await page.getByTestId("reference-verify").locator("summary").click()
+    await openVerification(page)
     await page.getByTestId("reference-verify-user").selectOption("usr_ito")
     await expect(page.getByTestId("import-heading")).toHaveText("ファイルの選択")
     await page.locator('input[type="file"]').setInputFiles({ name: "hold.csv", mimeType: "text/csv", buffer: Buffer.from(PAIR_CSV) })

@@ -55,14 +55,17 @@ test.describe("Record Create", () => {
     await chooseRegion(page, "record-create", "関東")
     await page.locator("#record-create-name").fill(name)
     await page.locator("#record-create-name").blur()
-    await expect(page.getByTestId("record-create-name-error")).toContainText("同じ会社名の顧客が登録されています")
+    // 結果は、ラベルの行の短い文と入力欄の中のアイコンで示し、全文は読み上げの領域（入力欄の説明）で伝える（#66）
+    await expect(page.getByTestId("record-create-name-result")).toHaveText("登録済みの会社名です")
+    await expect(page.locator("#record-create-name")).toHaveAccessibleDescription(/同じ会社名の顧客が登録されています/)
     await disabled(page, "record-create")
     await page.evaluate(() => window.__fdReference!.control.failNext("customers.check-name", "unavailable"))
     await page.locator("#record-create-name").fill("株式会社確認の失敗")
-    await expect(page.getByTestId("record-create-name-check-failed")).toBeVisible()
+    await expect(page.getByTestId("record-create-name-result")).toHaveText("確かめられませんでした")
+    await expect(page.locator("#record-create-name")).toHaveAccessibleDescription(/会社名を確かめられませんでした/)
     await disabled(page, "record-create")
-    await page.getByTestId("record-create-name-recheck").click()
-    await expect(page.getByTestId("record-create-name-check-failed")).toHaveCount(0)
+    await page.getByRole("button", { name: "会社名をもう一度確かめる", exact: true }).click()
+    await expect(page.getByTestId("record-create-name-result")).toHaveCount(0)
     await enabled(page, "record-create")
   })
 
@@ -376,5 +379,429 @@ test.describe("Record Edit", () => {
     await expect(page.getByRole("alertdialog")).toBeVisible()
     await page.getByRole("alertdialog").getByRole("button", { name: /変更を破棄/ }).click()
     await expect(page.getByTestId("record-detail-title")).toBeVisible()
+  })
+})
+
+// #66：会社名の重複の確認が始まるときと終わるときに、開いている Select の一覧が動かないこと。押している間に確認の状態が
+// 変わっても、押した候補が選ばれ、保存される（以前は確認中の文が会社名の下に出入りし、下の欄と一覧が約 29px 動いた。
+// 一覧を開いてから 400ms（Base UI の SELECTED_DELAY）より後に離すと、離した位置の隣の候補が選ばれた）。
+// - 会社名は、フォーカスを移さずに input の event で入れる。一覧を開いたまま、名前の最後の変更から 400ms 後に確認が始まる
+//   状態を、操作の速さに依存せずに作る（利用者の操作では、名前を入力してから 400ms 以内に一覧を開いた場合にあたる）。
+//   確認は入力の event の 400ms 後に始まるため、離す時点で、一覧は 400ms より長く開いている。
+// - 確認の応答は保留し（hold）、押している間に解放して、確認の終わりを起こす。
+// - タッチで押し続ける操作は、Chromium の CDP（Input.dispatchTouchEvent）だけで行える。WebKit はマウスで確かめる。
+test.describe("the company-name check does not move an open Select list (#66)", () => {
+  type Pointer = "mouse" | "touch"
+  type Phase = "appears" | "disappears"
+  const frames = (page: Page, count: number) =>
+    page.evaluate((n) => new Promise<void>((resolve) => {
+      let i = 0
+      const step = () => (++i >= n ? resolve() : requestAnimationFrame(step))
+      requestAnimationFrame(step)
+    }), count)
+  /** フォーカスを移さずに、利用者の入力と同じ input の event で会社名を変える（開いている一覧を閉じない） */
+  const setNameWithoutFocus = (page: Page, prefix: string, value: string) =>
+    page.evaluate(([id, v]) => {
+      const input = document.getElementById(id) as HTMLInputElement
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, v)
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+    }, [`${prefix}-name`, value] as const)
+  /** 確認の要求が届いた（確認中になった） */
+  const checkStarted = (page: Page, name: string) =>
+    expect.poll(() => page.evaluate((n) => window.__fdReference!.control.requests("customers.check-name").some((r) => r.key === n), name)).toBe(true)
+  const releaseCheck = (page: Page) => page.evaluate(() => window.__fdReference!.control.release({ kind: "customers.check-name" }))
+  /** 指定した会社名の確認の要求だけを解放する（ほかの保留中の要求を数えない） */
+  const releaseCheckOf = (page: Page, name: string) => page.evaluate((key) => window.__fdReference!.control.release({ kind: "customers.check-name", key }), name)
+  /** 結果が届いた確認の要求の数 */
+  const settledChecks = (page: Page) => page.evaluate(() => window.__fdReference!.control.requests("customers.check-name").filter((r) => r.settled).length)
+  /**
+   * 一覧の開く動き（opacity と scale の transition。transform-origin は trigger の側）が終わるまで待つ。
+   * 終わる前に測ると、一覧の上端は同じでも、候補の位置が scale の分だけ違う
+   */
+  const listOpened = async (page: Page) => {
+    const popup = page.locator("[data-slot=select-content]")
+    await expect(popup).not.toHaveAttribute("data-starting-style")
+    await expect.poll(() => popup.evaluate((el) => el.getAnimations().length)).toBe(0)
+  }
+  /** 一覧（listbox）の中の候補だけを対象にする（Base UI の Select が置く、非表示のネイティブの option を含めない） */
+  const listOption = (page: Page, name?: string) => page.getByRole("listbox").getByRole("option", name === undefined ? {} : { name, exact: true })
+  const position = async (page: Page, option: string) => {
+    const list = (await page.getByRole("listbox").boundingBox())!
+    const item = (await listOption(page, option).boundingBox())!
+    return { listY: list.y, x: item.x + item.width / 2, y: item.y + item.height / 2 }
+  }
+  async function press(page: Page, pointer: Pointer, x: number, y: number) {
+    if (pointer === "mouse") {
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      return () => page.mouse.up()
+    }
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] })
+    return async () => void (await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }))
+  }
+  /** 押してから離すまでの間に、確認の状態を変える（phase）。一覧の位置が変わらないことを確かめて、離す */
+  async function pressWhileTheCheckChanges(page: Page, { prefix, pointer, phase, option, name }: { prefix: string; pointer: Pointer; phase: Phase; option: string; name: string }) {
+    const checking = page.getByTestId(`${prefix}-name-checking`)
+    await listOpened(page)
+    if (phase === "disappears") {
+      await setNameWithoutFocus(page, prefix, name)
+      await checkStarted(page, name)
+      await expect(checking).toHaveCount(1)
+      await frames(page, 2)
+    }
+    const before = await position(page, option)
+    const release = await press(page, pointer, before.x, before.y)
+    if (phase === "appears") {
+      await setNameWithoutFocus(page, prefix, name)
+      await checkStarted(page, name)
+      await expect(checking).toHaveCount(1)
+    } else {
+      expect(await releaseCheckOf(page, name)).toBe(1)
+      await expect(checking).toHaveCount(0)
+    }
+    await frames(page, 2)
+    const after = await position(page, option)
+    await release()
+    expect(after.listY, `the list moved while the check ${phase}`).toBeCloseTo(before.listY, 0)
+    expect(after.y, `the pressed option moved while the check ${phase}`).toBeCloseTo(before.y, 0)
+  }
+
+  const CREATE_CASES = [
+    ["mouse", "appears"],
+    ["mouse", "disappears"],
+    ["touch", "appears"],
+    ["touch", "disappears"],
+  ] as const
+  for (const [pointer, phase] of CREATE_CASES) {
+    test(`Record Create (sheet): a ${pointer} press held on 中部 while the check ${phase} selects and saves 中部`, { tag: pointer === "mouse" ? "@webkit" : [] }, async ({ page, browserName, isMobile }) => {
+      test.skip(pointer === "touch" && (browserName !== "chromium" || !isMobile), "タッチで押し続ける操作は、Chromium の CDP（タッチを使う端末の設定）だけで行えるため")
+      const prefix = "record-create-sheet"
+      const name = `株式会社一覧の位置${pointer}${phase}`
+      await open(page, "#/pages-record-create-sheet")
+      await expect(page.locator("[data-fetch-status]")).toHaveAttribute("data-fetch-status", "ready")
+      await page.getByTestId("data-list-create").click()
+      const sheet = page.getByTestId("record-create-sheet")
+      await expect(sheet).toBeVisible()
+      await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
+      await sheet.locator(`#${prefix}-region`).click()
+      await expect(listOption(page, "中部")).toBeVisible()
+      await pressWhileTheCheckChanges(page, { prefix, pointer, phase, option: "中部", name })
+      await expect(sheet.locator(`#${prefix}-region`)).toHaveAttribute("aria-expanded", "false")
+      await expect(sheet.locator(`#${prefix}-region`)).toContainText("中部")
+      // 確認中の状態は、配置を変えずに支援技術へ伝わる（欄の名前は変えない）
+      if (phase === "appears") {
+        await expect(sheet.locator(`#${prefix}-name`)).toHaveAccessibleName("会社名")
+        await expect(sheet.locator(`#${prefix}-name`)).toHaveAccessibleDescription(/同じ会社名の顧客がないかを確かめています/)
+        expect(await releaseCheck(page)).toBe(1)
+      }
+      await expect(page.getByTestId(`${prefix}-name-checking`)).toHaveCount(0)
+      await sheet.getByTestId(`${prefix}-submit`).click()
+      await expect(page.getByTestId("record-detail-title")).toHaveText(name)
+      expect(await page.evaluate((n) => window.__fdReference!.control.data().customers.find((c) => c.name === n)?.region, name)).toBe("chubu")
+    })
+  }
+
+  // 確認の結果（重複、確かめられなかった）は、配置を変えずに示す：ラベルの行の末尾の短い文、入力欄の中のアイコン（重複）か
+  // 確かめ直すボタン（確かめられなかった）、赤い枠（aria-invalid）。全文は読み上げの領域（入力欄の説明）で伝える。保存できるかは変えない
+  const RESULTS = {
+    ja: {
+      name: "会社名",
+      checking: "同じ会社名の顧客がないかを確かめています",
+      duplicate: { short: "登録済みの会社名です", full: "同じ会社名の顧客が登録されています" },
+      failed: { short: "確かめられませんでした", full: "会社名を確かめられませんでした。通信の状態を確認して、もう一度確かめてください" },
+      recheck: "会社名をもう一度確かめる",
+      invalidNotice: "1 項目に修正が必要です",
+    },
+    en: {
+      name: "Company name",
+      checking: "Checking to see if there are any customers with the same company name",
+      duplicate: { short: "Already registered", full: "A customer with this company name already exists." },
+      failed: { short: "Could not check", full: "Could not check the company name. Check your connection, then check again." },
+      recheck: "Check the company name again",
+      invalidNotice: "1 field needs correction",
+    },
+  } as const
+  type Locale = keyof typeof RESULTS
+  type Result = "duplicate" | "failed"
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  /** 結果を、配置を変えずに伝えていること（ラベルの行、入力欄の中、読み上げの領域と説明、aria-invalid）。入力欄の下に文を加えない */
+  async function expectResultConveyed(page: Page, prefix: string, locale: Locale, result: Result) {
+    const copy = RESULTS[locale]
+    const input = page.locator(`#${prefix}-name`)
+    await expect(input).toHaveAttribute("aria-invalid", "true")
+    await expect(page.getByTestId(`${prefix}-name-result`)).toHaveText(copy[result].short)
+    await expect(page.getByTestId(`${prefix}-name-check-status`)).toHaveText(copy[result].full)
+    await expect(input).toHaveAccessibleDescription(new RegExp(escape(copy[result].full)))
+    await expect(input).toHaveAccessibleName(copy.name)
+    if (result === "duplicate") await expect(page.getByTestId(`${prefix}-name-result-icon`)).toBeVisible()
+    else await expect(page.getByRole("button", { name: copy.recheck, exact: true })).toBeVisible()
+    await expect(page.getByTestId(`${prefix}-name-error`)).toHaveCount(0)
+  }
+  /** 一覧を開いてから 400ms（Base UI の SELECTED_DELAY）より後に離す（離した位置の候補が選ばれる条件。利用者が候補を読んでから押す場合） */
+  const afterSelectedDelay = async (page: Page, openedAt: number) => {
+    const remaining = 450 - (Date.now() - openedAt)
+    if (remaining > 0) await page.waitForTimeout(remaining)
+  }
+  const noticeText = (page: Page, prefix: string) => page.locator(`#${prefix}-notice`).innerText()
+
+  for (const result of ["duplicate", "failed"] as const) {
+    test(`Record Create: a ${result} result that arrives while 中部 is pressed does not move the list; 中部 is saved`, { tag: "@webkit" }, async ({ page }) => {
+      const prefix = "record-create"
+      await open(page, "#/pages-record-create")
+      await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+      const name = result === "duplicate" ? await existingName(page) : "株式会社確認の失敗の位置"
+      await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
+      if (result === "failed") await page.evaluate(() => window.__fdReference!.control.failNext("customers.check-name", "unavailable"))
+      // 利用者の操作：会社名を入力し、確かめている間に地域の一覧を開く（会社名から離れるため、結果を示す対象になる）
+      await page.locator(`#${prefix}-name`).fill(name)
+      await checkStarted(page, name)
+      await page.locator(`#${prefix}-region`).click()
+      await expect(listOption(page, "中部")).toBeVisible()
+      const openedAt = Date.now()
+      await listOpened(page)
+      await frames(page, 2)
+      const noticeBefore = await noticeText(page, prefix)
+      const before = await position(page, "中部")
+      const release = await press(page, "mouse", before.x, before.y)
+      expect(await releaseCheck(page)).toBe(1)
+      await expect(page.locator(`#${prefix}-name`)).toHaveAttribute("aria-invalid", "true")
+      await frames(page, 2)
+      const after = await position(page, "中部")
+      expect(after.listY, `the list moved when the ${result} result arrived`).toBeCloseTo(before.listY, 0)
+      expect(after.y, `the pressed option moved when the ${result} result arrived`).toBeCloseTo(before.y, 0)
+      // 一覧が開いたまま：結果はすぐに伝わり、保存できない理由も結果が届いた時点で変わる
+      await expectResultConveyed(page, prefix, "ja", result)
+      await disabled(page, prefix)
+      expect(await noticeText(page, prefix)).not.toBe(noticeBefore)
+      await afterSelectedDelay(page, openedAt)
+      await release()
+      await expect(page.locator(`#${prefix}-region`)).toHaveAttribute("aria-expanded", "false")
+      await expect(page.locator(`#${prefix}-region`)).toContainText("中部")
+      // 結果を直して登録すると、押した候補（中部）が保存される
+      await page.evaluate(() => window.__fdReference!.control.unhold("customers.check-name"))
+      const saved = result === "duplicate" ? "株式会社重複の後の登録" : name
+      if (result === "duplicate") await page.locator(`#${prefix}-name`).fill(saved)
+      else await page.getByTestId(`${prefix}-name-recheck`).click()
+      await expect(page.getByTestId(`${prefix}-name-result`)).toHaveCount(0)
+      await enabled(page, prefix)
+      await submit(page, prefix).click()
+      await expect(page.getByTestId("record-detail-title")).toHaveText(saved)
+      expect(await page.evaluate((n) => window.__fdReference!.control.data().customers.find((c) => c.name === n)?.region, saved)).toBe("chubu")
+    })
+  }
+
+  for (const locale of ["ja", "en"] as const) {
+    test(`Record Create (${locale}): no field moves while the name is checked, at a duplicate, at a failed check, or when the result clears`, { tag: "@webkit" }, async ({ page, isMobile }) => {
+      // デスクトップの project では 4 つの幅で確かめる（ローカルで 1 幅あたり約 5 秒）
+      test.setTimeout(120_000)
+      const prefix = "record-create"
+      const copy = RESULTS[locale]
+      // 幅：モバイルの project はその端末の幅。デスクトップの project では、タブレットと狭い画面の幅も確かめる
+      const widths = isMobile ? [null] : [null, 768, 390, 320]
+      for (const width of widths) {
+        if (width) await page.setViewportSize({ width, height: 900 })
+        // 幅ごとに読み込み直す（hash だけの移動では、参照用の backend の要求の記録とフォームの値が残る）
+        await page.goto("about:blank")
+        await open(page, locale === "en" ? "?locale=en#/pages-record-create" : "#/pages-record-create")
+        await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+        const fields = page.locator(`#${prefix}-form [data-slot=field]`)
+        const layout = () => fields.evaluateAll((els) => els.map((el) => {
+          const r = el.getBoundingClientRect()
+          return { y: Math.round(r.top + window.scrollY), height: Math.round(r.height) }
+        }))
+        const label = page.locator(`#${prefix}-form [data-slot=field-label]`).first()
+        const at = `${page.viewportSize()!.width}px`
+        /** ラベルの行の短い文が、折り返さず、省略されず、ラベルに重ならない */
+        const expectShortStatusFits = async () => {
+          const fit = await page.getByTestId(`${prefix}-name-result`).evaluate((el, labelEl) => {
+            const s = el.getBoundingClientRect()
+            const l = (labelEl as Element).getBoundingClientRect()
+            return { height: s.height, labelHeight: l.height, truncated: el.scrollWidth > el.clientWidth, overlap: s.left < l.right }
+          }, await label.elementHandle())
+          expect(fit.truncated, `the short status is truncated at ${at}`).toBe(false)
+          expect(fit.overlap, `the short status overlaps the label at ${at}`).toBe(false)
+          expect(fit.height, `the short status wraps at ${at}`).toBeLessThanOrEqual(fit.labelHeight + 0.5)
+        }
+        const idle = await layout()
+        expect(idle.length).toBeGreaterThanOrEqual(3)
+        const expectUnchanged = async (state: string) => expect(await layout(), `a field moved at ${state} (${at})`).toEqual(idle)
+
+        await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
+        const duplicate = await existingName(page)
+        await page.locator(`#${prefix}-name`).fill(duplicate)
+        await page.locator(`#${prefix}-name`).blur()
+        await checkStarted(page, duplicate)
+        await expect(page.getByTestId(`${prefix}-name-checking`)).toHaveCount(1)
+        await expect(page.getByTestId(`${prefix}-name-check-status`)).toHaveText(copy.checking)
+        await frames(page, 2)
+        await expectUnchanged("checking")
+        expect(await releaseCheck(page)).toBe(1)
+        await expectResultConveyed(page, prefix, locale, "duplicate")
+        await frames(page, 2)
+        await expectUnchanged("a duplicate")
+        await expectShortStatusFits()
+
+        await page.evaluate(() => window.__fdReference!.control.failNext("customers.check-name", "unavailable"))
+        const failedName = `${duplicate} 確認の失敗`
+        await page.locator(`#${prefix}-name`).fill(failedName)
+        await page.locator(`#${prefix}-name`).blur()
+        await checkStarted(page, failedName)
+        expect(await releaseCheck(page)).toBe(1)
+        await expectResultConveyed(page, prefix, locale, "failed")
+        await frames(page, 2)
+        await expectUnchanged("a failed check")
+        await expectShortStatusFits()
+
+        // 確かめ直すと、確認中を経て結果が消える（使える会社名）
+        await page.getByTestId(`${prefix}-name-recheck`).click()
+        await expect(page.getByTestId(`${prefix}-name-checking`)).toHaveCount(1)
+        await frames(page, 2)
+        await expectUnchanged("checking again")
+        expect(await releaseCheck(page)).toBe(1)
+        await expect(page.getByTestId(`${prefix}-name-result`)).toHaveCount(0)
+        await expect(page.locator(`#${prefix}-name`)).not.toHaveAttribute("aria-invalid", "true")
+        await frames(page, 2)
+        await expectUnchanged("the cleared result")
+        await page.evaluate(() => window.__fdReference!.control.unhold("customers.check-name"))
+      }
+    })
+  }
+
+  test("Record Create: with the keyboard, a duplicate result is announced while the list is open and focus is not moved", { tag: "@webkit" }, async ({ page }) => {
+    const prefix = "record-create"
+    await open(page, "#/pages-record-create")
+    await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+    const name = await existingName(page)
+    await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
+    await page.locator(`#${prefix}-name`).fill(name)
+    await checkStarted(page, name)
+    // キーボードの利用者：地域の欄へ移り、矢印のキーで一覧を開く
+    await page.locator(`#${prefix}-region`).focus()
+    await page.keyboard.press("ArrowDown")
+    await expect(page.getByRole("listbox")).toBeVisible()
+    const focused = () => page.evaluate(() => {
+      const a = document.activeElement
+      return a ? { inList: !!a.closest("[data-slot=select-content]"), role: a.getAttribute("role"), text: a.textContent?.trim() ?? "" } : null
+    })
+    const focusBefore = await focused()
+    expect(focusBefore?.inList).toBe(true)
+    expect(await releaseCheck(page)).toBe(1)
+    // 読み上げの領域（role="status"）が全文を伝える。フォーカスは一覧の中から動かない
+    await expect(page.getByRole("status").filter({ hasText: RESULTS.ja.duplicate.full })).toHaveCount(1)
+    await expectResultConveyed(page, prefix, "ja", "duplicate")
+    expect(await focused()).toEqual(focusBefore)
+    await page.keyboard.press("Escape")
+    await expect(page.locator(`#${prefix}-region`)).toBeFocused()
+    await expectResultConveyed(page, prefix, "ja", "duplicate")
+  })
+
+  test("Record Create: a duplicate still blocks saving with the same notice, and the save attempt moves focus to the company name", { tag: "@webkit" }, async ({ page }) => {
+    const prefix = "record-create"
+    await open(page, "#/pages-record-create")
+    await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+    await chooseRegion(page, prefix, "中部")
+    const name = await existingName(page)
+    await page.locator(`#${prefix}-name`).fill(name)
+    await page.locator(`#${prefix}-name`).blur()
+    await expectResultConveyed(page, prefix, "ja", "duplicate")
+    await disabled(page, prefix)
+    const notice = await noticeText(page, prefix)
+    expect(notice).toContain(RESULTS.ja.invalidNotice)
+    // 保存の試み（フォームの送信。ボタンの無効化だけに頼らない）：登録しない。最初の問題の項目（会社名）へフォーカスを移す
+    await page.evaluate((id) => (document.getElementById(id) as HTMLFormElement).requestSubmit(), `${prefix}-form`)
+    await settle(page)
+    expect(await requests(page, "customers.create")).toBe(0)
+    await disabled(page, prefix)
+    await expect(page.locator(`#${prefix}-name`)).toBeFocused()
+    expect(await noticeText(page, prefix)).toBe(notice)
+    await expectResultConveyed(page, prefix, "ja", "duplicate")
+  })
+
+  test("Record Create: the retry button shows its name in a Tooltip; when the focused button disappears, focus moves to the company name; a pointer press leaves focus where it was", { tag: "@webkit" }, async ({ page, isMobile }) => {
+    const prefix = "record-create"
+    await open(page, "#/pages-record-create")
+    await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+    const input = page.locator(`#${prefix}-name`)
+    const region = page.locator(`#${prefix}-region`)
+    const recheck = page.getByRole("button", { name: RESULTS.ja.recheck, exact: true })
+    const failNext = () => page.evaluate(() => window.__fdReference!.control.failNext("customers.check-name", "unavailable"))
+    /** 確かめ直しは、400ms の待ちの後に要求する。n 件目の結果が届き、確かめられなかった結果を示すまで待つ */
+    const failedAgain = async (n: number) => {
+      await expect.poll(() => settledChecks(page)).toBe(n)
+      await expectResultConveyed(page, prefix, "ja", "failed")
+    }
+    await failNext()
+    await input.fill("株式会社確かめ直しの操作")
+    await input.blur()
+    await failedAgain(1)
+    // アイコンだけのボタンの名前を、ポインターを重ねると Tooltip で示す（Tooltip はタッチでは開かないため、デスクトップの project だけ）
+    if (!isMobile) {
+      await recheck.hover()
+      await expect(page.locator("[data-slot=tooltip-content][data-open]")).toHaveText(RESULTS.ja.recheck)
+    }
+    // 1. キーボード（Enter）で押す：フォーカスのあるボタンが消え、会社名の入力欄へフォーカスを移す
+    await failNext()
+    await recheck.focus()
+    await page.keyboard.press("Enter")
+    await expect(recheck).toHaveCount(0)
+    await expect(input).toBeFocused()
+    await failedAgain(2)
+    // 2. フォーカスのあるボタンを、ポインターの操作で押す（iOS の VoiceOver やスイッチコントロールの操作と同じ。click の detail は 1）：
+    // 消えたボタンから <body> に落とさず、会社名の入力欄へフォーカスを移す
+    await failNext()
+    await recheck.focus()
+    await expect(recheck).toBeFocused()
+    await recheck.click()
+    await expect(recheck).toHaveCount(0)
+    await expect(input).toBeFocused()
+    await failedAgain(3)
+    // 3. ボタンにフォーカスがある間に、押さずにボタンが消える（会社名の値が変わり、確認をやり直す）：会社名の入力欄へフォーカスを移す
+    await failNext()
+    await recheck.focus()
+    await setNameWithoutFocus(page, prefix, "株式会社確かめ直しの操作 2")
+    await expect(recheck).toHaveCount(0)
+    await expect(input).toBeFocused()
+    await failedAgain(4)
+    // 4. ほかの要素（地域）にフォーカスがある状態で、ポインターで押す：ボタンにフォーカスが移らないため、フォーカスは地域に残る
+    // （タッチの端末で、会社名の入力欄のソフトウェアキーボードを開かない）。確認は成功し、結果が消える
+    await region.focus()
+    await recheck.click()
+    await expect.poll(() => settledChecks(page)).toBe(5)
+    await expect(input).not.toHaveAttribute("aria-invalid", "true")
+    await expect(recheck).toHaveCount(0)
+    await expect(page.getByTestId(`${prefix}-name-result`)).toHaveCount(0)
+    await expect(region).toBeFocused()
+    expect(await requests(page, "customers.check-name")).toBe(5)
+  })
+
+  test("Record Edit: a mouse press held on an owner while the check disappears selects and saves that owner", { tag: "@webkit" }, async ({ page }) => {
+    const prefix = "record-edit"
+    await open(page, "#/pages-record-edit?route=data.edit&customerId=cus_0002")
+    await expect(page.locator(`#${prefix}-name`)).not.toHaveValue("")
+    await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+    await expect(page.getByTestId(`${prefix}-owner`)).not.toContainText("読み込み中")
+    const loaded = await page.locator(`#${prefix}-name`).inputValue()
+    const name = `${loaded} 一覧の位置`
+    // 読み込んだ会社名の確認（入力が止まってから 400ms 後に始まる）が終わってから保留する（読み込みと確認を終えた画面で操作する）
+    await expect.poll(() => page.evaluate((n) => window.__fdReference!.control.requests("customers.check-name").some((r) => r.key === n && r.settled), loaded)).toBe(true)
+    await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
+    await page.getByTestId(`${prefix}-owner`).click()
+    const options = listOption(page)
+    await expect(options.first()).toBeVisible()
+    // 上と下に隣の候補がある候補を押す（動くと、隣の候補が選ばれる）
+    expect(await options.count()).toBeGreaterThanOrEqual(3)
+    const option = (await options.nth(1).textContent())!.trim()
+    await pressWhileTheCheckChanges(page, { prefix, pointer: "mouse", phase: "disappears", option, name })
+    await expect(page.getByTestId(`${prefix}-owner`)).toHaveAttribute("aria-expanded", "false")
+    await expect(page.getByTestId(`${prefix}-owner`)).toContainText(option)
+    await page.getByTestId(`${prefix}-submit`).click()
+    await expect(page.getByTestId("record-detail-title")).toHaveText(name)
+    const saved = await page.evaluate(() => {
+      const data = window.__fdReference!.control.data()
+      const ownerId = data.customers.find((c) => c.id === "cus_0002")!.ownerId
+      return data.users.find((u) => u.id === ownerId)?.name ?? null
+    })
+    expect(saved).toBe(option)
   })
 })

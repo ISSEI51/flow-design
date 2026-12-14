@@ -186,6 +186,7 @@ CSV のファイルから、顧客をまとめて登録する。ファイルの�
 
 ## 検品の例
 
+- 検証用の操作（枠の `VerificationPanel` の details）は、取り込みの画面の取得（権限の確認）が終わってから開き、開いたことを確かめる（`pages-workflows-import.spec.ts` の `openVerification`）。取得中の表示（Skeleton）は取得した内容より低く、狭い画面では、取得が終わると、その下の details が下へ動く（macOS の WebKit で取得の応答を保留して測ると、393×659 では summary が 282.8px 下へ動き、1280×900 では動かなかった）。取得の完了が押下の途中（mousedown の後、mouseup の前）に起きると、mousedown は summary に届き、mouseup と click は summary の外に届くため、details は開かない。修正の前は、Linux の WebKit の CI（webkit-mobile。run 48410076678、49277298353）で、この形の失敗があった（課題 42）。取得の完了は details を作り直さず、開いた状態を戻さない（取得中に押し終えた場合は、開いたまま）。
 - 見本のファイル：9 行を読み込み、7 列目と 8 列目の「メモ」は曖昧。検証は 登録できる 5、確認が必要 1、エラー 3（7、9、10 行目）。送る行は 2〜6 行目と 8 行目。2 ステップで終わり、新規登録 5、スキップ 1。顧客が 5 件増え（`source: "import"`）、契約は変わらない。佐藤 花子に処理の完了の通知が 1 件（`pages-workflows-import.spec.ts`）。
 - `control.imports.rowOutcomes.set(3, "failed")`：一部失敗。「失敗した 1件だけを再処理」で、3 行目だけの新しいジョブ。
 - `rowOutcomes.set(4, "unknown")`：結果が不明。再処理のボタンも「顧客の一覧へ」も出ない。「状態を確認」で「4 行目（株式会社やまびこ物流）は、登録されたかを確かめられません」と「顧客の一覧で確かめる」。

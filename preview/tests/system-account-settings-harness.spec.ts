@@ -191,3 +191,338 @@ test.describe("Settings hooks: no ref writes during render", () => {
     expect((await call(page, "instant")).pending).toBe(false)
   })
 })
+
+test.describe("Settings hooks: StrictMode re-run, Suspense hide, <Activity> and unmount (usePresence)", { tag: "@webkit" }, () => {
+  // Suspense の非表示と StrictMode の effect の再実行は、アンマウントとして扱わない（useScopeGuard が世代を進めず、待機を中止しない）。
+  // 隠している間に届いた応答は、再表示の commit の後に反映する（onSettled、onVerified と、changeMany と submit の Promise も、その時点）。
+  // 本当のアンマウントの後は、応答を表示に反映せず、callback を呼ばず、Promise は実際の結果で解決する。本当のアンマウントは、利用者が指示して
+  // 実行中の保存（change、changeMany、submit）の待機を中止しない（確認の取得は中止する）。版の照合で待っている変更（アンマウントの前に指示
+  // された変更）は、アンマウントの後も同じ列で送る。<Activity mode="hidden"> はアンマウントと同じに扱い、再表示の時に保存中だった項目と
+  // フォームは、結果が不明（reason は aborted）にする
+  async function openWith(page: Page, query: string) {
+    await page.route("**/ssr.html*", async (route) => {
+      const res = await route.fetch()
+      const body = (await res.text()).replace("/src/ssr/client.tsx", "/src/ssr/setting-save-harness.tsx")
+      await route.fulfill({ response: res, body })
+    })
+    await page.goto(`/ssr.html?${query}`)
+    await page.waitForFunction(() => window.__ssReady === true)
+    await expect(page.getByTestId("ss-committed")).toHaveText("A")
+    await settle(page)
+  }
+  const events = (page: Page) => call(page, "events") as Promise<Record<string, unknown>[]>
+  async function hide(page: Page) {
+    await call(page, "setScope", "suspend:A")
+    await expect(page.getByTestId("ss-suspended")).toBeVisible()
+    await settle(page)
+  }
+  async function show(page: Page) {
+    await call(page, "setScope", "A")
+    await expect(page.getByTestId("ss-suspended")).toHaveCount(0)
+    await expect(page.getByTestId("ss-committed")).toHaveText("A")
+    await settle(page)
+  }
+
+  // F5：利用する側の mount の useEffect（ref で 1 回だけ）で始めた保存。save は AbortSignal に従う
+  test("StrictMode: a change and a submit started in the consumer's mount effect are not aborted by the re-run, and their responses are applied", async ({ page }) => {
+    await openWith(page, "case=auto&honor=1")
+    expect((await call(page, "calls")).map((c) => [c.kind, c.key ?? null, c.value, c.done, c.aborted])).toEqual([
+      ["save", "x", true, false, false],
+      ["form", null, { name: "b" }, false, false],
+    ])
+    expect(await events(page)).toEqual([{ kind: "auto-change", ok: true }])
+    const [save, form] = await call(page, "calls")
+    await call(page, "resolve", save.id, true)
+    await call(page, "resolve", form.id, { name: "b" })
+    await expect.poll(async () => (await call(page, "instant")).status.x).toEqual({ state: "saved" })
+    expect((await call(page, "instant")).pending).toBe(false)
+    await expect.poll(async () => (await call(page, "form")).status).toEqual({ state: "saved" })
+    expect((await call(page, "form")).saving).toBe(false)
+    const submits = await call(page, "autoSubmits")
+    expect(submits).toHaveLength(1)
+    expect(await call(page, "outcome", submits[0])).toBe("saved")
+    expect(await events(page)).toEqual(
+      expect.arrayContaining([
+        { kind: "instant-onSettled", key: "x", state: "saved" },
+        { kind: "form-onSettled", state: "saved" },
+      ])
+    )
+  })
+
+  // ref を使わない mount の useEffect：再実行がその effect をもう一度実行する。即時保存は 2 件目の変更を送り（同じ項目の最新は 2 件目）、
+  // 1 件目の待機は中止しない。フォームの 2 回目の保存は、1 回目が保存中のため送らない（busy）
+  test("StrictMode: without a once-guard, the re-run sends a second change without aborting the first, and the second submit returns busy", async ({ page }) => {
+    await openWith(page, "case=auto&once=0")
+    expect((await call(page, "calls")).map((c) => [c.kind, c.value, c.aborted])).toEqual([
+      ["save", true, false],
+      ["form", { name: "b" }, false],
+      ["save", true, false],
+    ])
+    expect(await events(page)).toEqual(
+      expect.arrayContaining([
+        { kind: "auto-change", ok: true },
+        { kind: "outcome", id: (await call(page, "autoSubmits"))[1], outcome: "busy" },
+      ])
+    )
+    const [first, form, second] = await call(page, "calls")
+    await call(page, "resolve", second.id, true)
+    await call(page, "resolve", form.id, { name: "b" })
+    await expect.poll(async () => (await call(page, "instant")).status.x).toEqual({ state: "saved" })
+    await expect.poll(async () => (await call(page, "form")).status).toEqual({ state: "saved" })
+    expect(await call(page, "outcome", (await call(page, "autoSubmits"))[0])).toBe("saved")
+    // 1 件目の応答（同じ項目の最新ではない）は、表示を変えない
+    await call(page, "resolve", first.id, false)
+    await settle(page)
+    expect((await call(page, "instant")).status.x).toEqual({ state: "saved" })
+    expect((await call(page, "instant")).values.x).toBe(true)
+  })
+
+  test("Suspense (no StrictMode): responses that arrive while hidden are applied at the re-show; onSettled and the Promises settle then, not before", async ({ page }) => {
+    await openWith(page, "strict=0&honor=1")
+    expect(await call(page, "change", "x", true)).toBe(true)
+    const many = await call(page, "changeMany", { y: "b" })
+    const submit = await call(page, "submit")
+    await expect.poll(async () => (await call(page, "calls")).map((c) => c.kind)).toEqual(["save", "many", "form"])
+    await settle(page)
+    await hide(page)
+    // 隠しても、待機を中止しない
+    expect((await call(page, "calls")).map((c) => [c.kind, c.done, c.aborted])).toEqual([
+      ["save", false, false],
+      ["many", false, false],
+      ["form", false, false],
+    ])
+    const [save, m, form] = await call(page, "calls")
+    await call(page, "resolve", save.id, true)
+    await call(page, "resolve", m.id, { y: "b" })
+    await call(page, "resolve", form.id, { name: "a" })
+    await settle(page)
+    // 隠している間：callback を呼ばず、Promise を解決しない
+    expect(await events(page)).toEqual([])
+    expect(await call(page, "outcome", many)).toBeNull()
+    expect(await call(page, "outcome", submit)).toBeNull()
+    await show(page)
+    await expect.poll(() => call(page, "outcome", submit)).toBe("saved")
+    await expect.poll(() => call(page, "outcome", many)).toBe("saved")
+    const instant = await call(page, "instant")
+    expect(instant.status).toEqual({ x: { state: "saved" }, y: { state: "saved" } })
+    expect(instant.values).toEqual({ x: true, y: "b" })
+    expect(instant.pending).toBe(false)
+    expect((await call(page, "form")).status).toEqual({ state: "saved" })
+    const after = await events(page)
+    expect(after).toEqual(
+      expect.arrayContaining([
+        { kind: "instant-onSettled", key: "x", state: "saved" },
+        { kind: "instant-onSettled", key: "y", state: "saved" },
+        { kind: "form-onSettled", state: "saved" },
+        { kind: "outcome", id: many, outcome: "saved" },
+        { kind: "outcome", id: submit, outcome: "saved" },
+      ])
+    )
+    // onSettled は Promise の解決より前
+    const at = (pred: (e: Record<string, unknown>) => boolean) => after.findIndex(pred)
+    expect(at((e) => e.kind === "form-onSettled")).toBeLessThan(at((e) => e.kind === "outcome" && e.id === submit))
+    expect(at((e) => e.kind === "instant-onSettled" && e.key === "y")).toBeLessThan(at((e) => e.kind === "outcome" && e.id === many))
+  })
+
+  test("Suspense (no StrictMode): a verify response that arrives while hidden calls onVerified at the re-show", async ({ page }) => {
+    await openWith(page, "strict=0&honor=1")
+    await call(page, "verify", "x")
+    await expect.poll(async () => (await call(page, "calls")).map((c) => c.kind)).toEqual(["verify"])
+    await settle(page)
+    await hide(page)
+    const [v] = await call(page, "calls")
+    expect(v.aborted).toBe(false)
+    await call(page, "resolve", v.id, false)
+    await settle(page)
+    expect(await events(page)).toEqual([])
+    await show(page)
+    await expect.poll(() => events(page)).toEqual([{ kind: "instant-onVerified", key: "x", state: "saved" }])
+    expect((await call(page, "instant")).status.x).toEqual({ state: "saved" })
+  })
+
+  // 隠している間の本当のアンマウント：保持した応答を表示に反映せず、callback を呼ばず、Promise を実際の結果で解決する。
+  // 保存の待機は中止しない（変更の前は中止し、Promise は "aborted" だった）
+  test("Suspense (no StrictMode): a real unmount while hidden does not abort the saves, resolves the Promises with the real result and calls no callback", async ({ page }) => {
+    await openWith(page, "strict=0")
+    expect(await call(page, "change", "x", true)).toBe(true)
+    const submit = await call(page, "submit")
+    await expect.poll(async () => (await call(page, "calls")).map((c) => c.kind)).toEqual(["save", "form"])
+    await settle(page)
+    await hide(page)
+    const [save, form] = await call(page, "calls")
+    // 隠している間に届いた応答（保持される）
+    await call(page, "resolve", form.id, { name: "a" })
+    await settle(page)
+    expect(await call(page, "outcome", submit)).toBeNull()
+    await call(page, "unmountRoot")
+    await settle(page)
+    expect((await call(page, "calls")).map((c) => [c.kind, c.aborted])).toEqual([
+      ["save", false],
+      ["form", false],
+    ])
+    await expect.poll(() => call(page, "outcome", submit)).toBe("saved")
+    await call(page, "resolve", save.id, true)
+    await settle(page)
+    expect((await events(page)).filter((e) => e.kind !== "outcome")).toEqual([])
+  })
+
+  test("<Activity mode=\"hidden\"> (no StrictMode): an item and a form that were saving at the hide are unknown (aborted) after the re-show", async ({ page }) => {
+    await openWith(page, "strict=0&honor=1&activity=1")
+    expect(await call(page, "change", "x", true)).toBe(true)
+    const submit = await call(page, "submit")
+    await expect.poll(async () => (await call(page, "calls")).map((c) => c.kind)).toEqual(["save", "form"])
+    await settle(page)
+    await call(page, "setActivityHidden", true)
+    await settle(page)
+    // 保存の待機は中止しない
+    expect((await call(page, "calls")).map((c) => [c.kind, c.done, c.aborted])).toEqual([
+      ["save", false, false],
+      ["form", false, false],
+    ])
+    await call(page, "setActivityHidden", false)
+    await settle(page)
+    await expect.poll(async () => (await call(page, "instant")).status.x).toMatchObject({ state: "unknown", reason: "aborted" })
+    const instant = await call(page, "instant")
+    expect(instant.pending).toBe(false)
+    expect(instant.values.x).toBe(true)
+    const form = await call(page, "form")
+    expect(form.status).toMatchObject({ state: "unknown", reason: "aborted" })
+    expect(form.saving).toBe(false)
+    // 隠す前に始めた保存の応答は、再表示の後に届いても反映しない（結果が不明のまま）。submit の Promise は実際の結果で解決する
+    const [save, req] = await call(page, "calls")
+    await call(page, "resolve", save.id, true)
+    await call(page, "resolve", req.id, { name: "a" })
+    await expect.poll(() => call(page, "outcome", submit)).toBe("saved")
+    expect((await call(page, "instant")).status.x).toMatchObject({ state: "unknown", reason: "aborted" })
+    expect((await call(page, "form")).status).toMatchObject({ state: "unknown", reason: "aborted" })
+    expect((await events(page)).filter((e) => e.kind !== "outcome")).toEqual([])
+  })
+
+  // 本当のアンマウント（隠していない）：利用者が指示して実行中の保存の待機を中止しない。応答は反映せず、callback を呼ばない。
+  // Promise は実際の結果で解決する。変更の前は、待機を中止し、Promise は "aborted" だった
+  test("real unmount (no StrictMode): the saves in flight are not aborted; their responses are not applied and the Promises resolve with the real result", async ({ page }) => {
+    await openWith(page, "strict=0&honor=1")
+    expect(await call(page, "change", "x", true)).toBe(true)
+    const many = await call(page, "changeMany", { y: "b" })
+    const submit = await call(page, "submit")
+    await expect.poll(async () => (await call(page, "calls")).map((c) => c.kind)).toEqual(["save", "many", "form"])
+    await settle(page)
+    await call(page, "unmountRoot")
+    await settle(page)
+    expect((await call(page, "calls")).map((c) => [c.kind, c.done, c.aborted])).toEqual([
+      ["save", false, false],
+      ["many", false, false],
+      ["form", false, false],
+    ])
+    const [save, m, form] = await call(page, "calls")
+    await call(page, "resolve", save.id, true)
+    await call(page, "resolve", m.id, { y: "b" })
+    await call(page, "resolve", form.id, { name: "a" })
+    await expect.poll(() => call(page, "outcome", submit)).toBe("saved")
+    await expect.poll(() => call(page, "outcome", many)).toBe("saved")
+    expect((await events(page)).filter((e) => e.kind !== "outcome")).toEqual([])
+  })
+
+  // 版の照合（versions）：同じ項目の保存は直列に送る。前の要求の応答を待っている変更は、アンマウントの前に指示された保存であり、
+  // 本当のアンマウントの後も同じ列で送る（前の要求の応答で確認できた版を ifMatch に使う）。表示に反映せず、callback を呼ばない。
+  // 変更の前（v0.1.1）は、アンマウントの後に送らなかった
+  async function openVersioned(page: Page) {
+    await openWith(page, "strict=0&honor=1")
+    await call(page, "setVersioned", true)
+    await settle(page)
+  }
+  const sent = async (page: Page) =>
+    ((await call(page, "calls")) as { kind: string; key?: string; value: unknown; ifMatch: unknown; aborted: boolean }[]).map((c) => [c.kind, c.key ?? null, c.value, c.ifMatch, c.aborted])
+
+  test("versioned: a change queued behind a save in flight at a real unmount is sent after the unmount, with the version the first response confirms", async ({ page }) => {
+    await openVersioned(page)
+    expect(await call(page, "change", "x", true)).toBe(true)
+    expect(await call(page, "change", "x", false)).toBe(true)
+    await settle(page)
+    // 2 件目は、1 件目の応答を待つ
+    expect(await sent(page)).toEqual([["save", "x", true, 0, false]])
+    await call(page, "unmountRoot")
+    await settle(page)
+    const [first] = await call(page, "calls")
+    await call(page, "resolve", first.id, true, 1)
+    await expect.poll(() => sent(page)).toEqual([
+      ["save", "x", true, 0, false],
+      ["save", "x", false, 1, false],
+    ])
+    await call(page, "resolve", (await call(page, "calls"))[1].id, false, 2)
+    await settle(page)
+    expect(await call(page, "calls")).toHaveLength(2)
+    expect((await events(page)).filter((e) => e.kind !== "outcome")).toEqual([])
+  })
+
+  test("versioned: a changeMany waiting for an item's save at a real unmount is sent after the unmount, with the confirmed versions, and resolves with the real result", async ({ page }) => {
+    await openVersioned(page)
+    expect(await call(page, "change", "x", true)).toBe(true)
+    const many = await call(page, "changeMany", { x: false, y: "b" })
+    await settle(page)
+    expect(await sent(page)).toEqual([["save", "x", true, 0, false]])
+    await call(page, "unmountRoot")
+    await settle(page)
+    const [first] = await call(page, "calls")
+    await call(page, "resolve", first.id, true, 1)
+    await expect.poll(() => sent(page)).toEqual([
+      ["save", "x", true, 0, false],
+      ["many", null, { x: false, y: "b" }, { x: 1, y: 0 }, false],
+    ])
+    expect(await call(page, "outcome", many)).toBeNull()
+    await call(page, "resolve", (await call(page, "calls"))[1].id, { x: false, y: "b" })
+    await expect.poll(() => call(page, "outcome", many)).toBe("saved")
+    expect((await events(page)).filter((e) => e.kind !== "outcome")).toEqual([])
+  })
+
+  // 版の不一致（競合）：アンマウントの後に送った変更が競合で拒否されたら、上書きのために送り直さず、Promise は "conflict"（保存されていない）
+  test("versioned: a conflict after a real unmount does not overwrite; changeMany resolves with \"conflict\" and nothing else is sent", async ({ page }) => {
+    await openVersioned(page)
+    expect(await call(page, "change", "x", true)).toBe(true)
+    const many = await call(page, "changeMany", { x: false })
+    await settle(page)
+    await call(page, "unmountRoot")
+    await settle(page)
+    const [first] = await call(page, "calls")
+    await call(page, "resolve", first.id, true, 1)
+    await expect.poll(() => sent(page)).toEqual([
+      ["save", "x", true, 0, false],
+      ["many", null, { x: false }, { x: 1 }, false],
+    ])
+    await call(page, "reject", (await call(page, "calls"))[1].id, "conflict")
+    await expect.poll(() => call(page, "outcome", many)).toBe("conflict")
+    await settle(page)
+    expect(await call(page, "calls")).toHaveLength(2)
+    expect((await events(page)).filter((e) => e.kind !== "outcome")).toEqual([])
+  })
+
+  // <Activity mode="hidden"> はアンマウントと同じに扱う：前の要求の応答を待っている変更は、隠している間も同じ列で送る（確認できた版で）。
+  // 再表示の後、隠した時点で保存中だった項目は結果が不明（reason は aborted）で、その後に届いた応答は反映しない。callback は呼ばない。
+  // 変更の前（v0.1.1）は、隠した時点で 1 件目の待機を中止し、2 件目を送らなかった
+  test("versioned: <Activity mode=\"hidden\"> during a save: the queued change is sent while hidden with the confirmed version, and the item is unknown after the re-show", async ({ page }) => {
+    await openWith(page, "strict=0&honor=1&activity=1")
+    await call(page, "setVersioned", true)
+    await settle(page)
+    expect(await call(page, "change", "x", true)).toBe(true)
+    expect(await call(page, "change", "x", false)).toBe(true)
+    await settle(page)
+    expect(await sent(page)).toEqual([["save", "x", true, 0, false]])
+    await call(page, "setActivityHidden", true)
+    await settle(page)
+    const [first] = await call(page, "calls")
+    await call(page, "resolve", first.id, true, 1)
+    await expect.poll(() => sent(page)).toEqual([
+      ["save", "x", true, 0, false],
+      ["save", "x", false, 1, false],
+    ])
+    await call(page, "setActivityHidden", false)
+    await settle(page)
+    await expect.poll(async () => (await call(page, "instant")).status.x).toMatchObject({ state: "unknown", reason: "aborted" })
+    expect((await call(page, "instant")).pending).toBe(false)
+    await call(page, "resolve", (await call(page, "calls"))[1].id, false, 2)
+    await settle(page)
+    expect((await call(page, "instant")).status.x).toMatchObject({ state: "unknown", reason: "aborted" })
+    expect(await call(page, "calls")).toHaveLength(2)
+    expect((await events(page)).filter((e) => e.kind !== "outcome")).toEqual([])
+  })
+})
