@@ -14,10 +14,12 @@ import { collectPageErrors } from "./page-errors"
 // - Profile Settings：「パスワードを変更」（1280px で 117.7px、393px で 248.2px）
 // - Analysis Overview、Comparison Report：期間などの条件の操作（見出しの条件の文が後から入る）、推移の操作、内訳
 // - Strategic Dashboard：「プラン」の絞り込み（地域の絞り込みが後から入る）、推移の操作、内訳の行
-// - Operational Dashboard：承認と却下（対応が必要な事項が後から増える）
-// - Data List：列の見出しの並べ替え（列の幅、取得中の理由の行）
-// - Member Management：「状態」の絞り込み（ロールの絞り込みが後から入る）
+// - Operational Dashboard：承認と却下（対応が必要な事項が後から増える）、「自動で更新」と「最新の情報に更新」（更新の時刻が後から入る）
+// - Data List：列の見出しの並べ替え（列の幅、一覧の取得中の理由の行）
+// - Member Management：「状態」の絞り込み（ロールの絞り込みが後から入る）、列の見出しと行の操作（選択の列が後から入る）
 // - Record Create：キャンセルと登録（権限の確認中の理由の行）
+// 修正の前の製品（main の 919e036c の製品のファイル）では、この spec の 60 件のうち 56 件が失敗した
+// （通るのは、取得の失敗で理由を見える行に示す Data List の検品の 4 件。修正の前から示していた動作）
 
 collectPageErrors(test)
 
