@@ -40,6 +40,15 @@ async function openApp(page: Page, query: string) {
   await server(page, (s) => Object.assign(s.latency, { default: 60 }))
 }
 
+/**
+ * 領域の読み込み（data-status が loading、idle、refreshing）が終わるまで待つ。読み込み中の領域より下にある一覧（Select）を
+ * 開く前に使う。一覧を開いた後に上の領域の高さが変わると、トリガーと一覧が viewport の外へ動き、Select は文書の scroll を
+ * 止めているため、候補を押せない（2026-12-14 のローカルの検品の "returning restores the list's sort …" [mobile]）
+ */
+async function regionsSettled(page: Page) {
+  await expect(page.locator('[data-status="loading"], [data-status="idle"], [data-status="refreshing"]')).toHaveCount(0)
+}
+
 async function chooseOption(page: Page, trigger: Locator, name: string | RegExp) {
   await trigger.click()
   // 期間の一覧は枠の中で scroll する。押す候補を、文書を動かさずに枠の中に表示する（helpers.ts の revealOption）
@@ -759,6 +768,7 @@ test.describe("Analytical dashboard", () => {
 
   test("granularity change is local to the chart and the period change adjusts it with a notice", async ({ page }) => {
     await openApp(page, "page=retention")
+    await regionsSettled(page)
     await chooseOption(page, page.getByTestId("retention-trend").locator("[data-slot=granularity-select]").getByRole("combobox"), "四半期別")
     await expect(page.getByTestId("retention-trend-chart").locator("[data-slot=chart]")).toContainText("Q3")
     await chooseOption(page, page.getByTestId("analysis-global-filters").locator("[data-slot=analysis-period-select]"), "先月")
@@ -788,6 +798,7 @@ test.describe("Analytical dashboard", () => {
 
   test("returning restores the list's sort, page and reason filter (also under StrictMode effects)", async ({ page }) => {
     await openApp(page, "page=retention")
+    await regionsSettled(page)
     await chooseOption(page, page.getByTestId("retention-sort"), "月額の大きい順")
     await chooseOption(page, page.getByTestId("retention-reason"), "予算の削減")
     const count = page.getByTestId("retention-list-count")

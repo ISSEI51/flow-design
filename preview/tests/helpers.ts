@@ -191,7 +191,8 @@ export async function expectMappingChosen(page: Page, column: string, label: str
  * Playwright の既定の click の scroll（scrollIntoViewIfNeeded）は使わない。scroll を禁止した文書も動かし、
  * 押した位置と離した位置がずれて選択されないことがある（Issue #67）。この関数は、候補にいちばん近い scroll できる
  * 枠の scrollTop だけを変え、文書は動かさない。候補を枠の高さの中央に置く（枠の上端と下端に重なる scroll の矢印を避ける）。
- * 候補がすでに枠の中にあり、候補の中央を押せる（ほかの要素が覆っていない）とき、枠がないとき（一覧が scroll しない）は何もしない。
+ * 候補がすでに枠の中にあり、候補の中央を押せる（ほかの要素が覆っていない）とき、枠がないとき（一覧が scroll しない）は scroll しない。
+ * 一覧が止まった後も候補が viewport の外にある場合（一覧を開いた後に、トリガーより上の表示が変わった）は、すぐに失敗する。
  * 開く動きの終わりを requestAnimationFrame で待つため、page.clock で時計を止めている間は使わない（フレームが進まない）。
  */
 export async function revealOption(option: Locator) {
@@ -220,14 +221,24 @@ export async function revealOption(option: Locator) {
       last = key
     }
     const box = scroller()
-    if (!box) return
+    if (box) {
+      const r = el.getBoundingClientRect()
+      const c = box.getBoundingClientRect()
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      if (!(r.top >= c.top && r.bottom <= c.bottom && hit !== null && el.contains(hit))) {
+        box.scrollTop += r.top - c.top - (c.height - r.height) / 2
+        await frame()
+        await frame()
+      }
+    }
+    // 一覧が止まった後も候補が viewport の外にあれば、scroll: "none" の click は制限時間まで押さない。原因を示してすぐに失敗する
     const r = el.getBoundingClientRect()
-    const c = box.getBoundingClientRect()
-    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
-    if (r.top >= c.top && r.bottom <= c.bottom && hit !== null && el.contains(hit)) return
-    box.scrollTop += r.top - c.top - (c.height - r.height) / 2
-    await frame()
-    await frame()
+    if (r.bottom <= 0 || r.top >= window.innerHeight || r.right <= 0 || r.left >= window.innerWidth) {
+      throw new Error(
+        `revealOption: the option is outside the viewport after the list stopped moving (top ${Math.round(r.top)}, bottom ${Math.round(r.bottom)}, viewport height ${window.innerHeight}). ` +
+          "Content above the trigger may have changed while the list was open (docs/web/pages/verification-stability.md, section 6, rule 8)."
+      )
+    }
   })
 }
 
