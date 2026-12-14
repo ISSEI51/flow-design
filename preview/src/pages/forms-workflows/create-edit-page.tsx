@@ -1,6 +1,7 @@
 import { FormsAppLink } from "./forms-app-link"
 import { useFormsDiscardLabels, useFormsText } from "./forms-copy"
 import { useState } from "react"
+import { LoaderCircle } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -134,14 +135,26 @@ function InviteExample() {
     <form noValidate onSubmit={(e) => void save(e)} onKeyDown={(e) => submitOnEnter(e, save)} className="flex max-w-[40rem] flex-col gap-4" data-testid="invite-form">
       <Field invalid={!!form.error("email")}>
         <FieldLabel>{tr("招待する担当者のメールアドレス")}</FieldLabel>
-        <Input {...form.inputProps("email")} id="invite-email" type="email" autoComplete="off" />
+        {/*
+          確認中は入力欄の中の末尾に示し、入力欄の下に文を出し入れしない（下の要素を動かさない。#66）。
+          確認の結果（招待済みのエラー、確かめられなかった文）は、この例では入力欄の下に出し入れするため、配置が変わる
+          （#66 の対策の範囲外）。結果も配置を変えずに示す方法は、Record Create の会社名（registry/pages/data-management/customer-form.tsx）を参照
+        */}
+        <div className="relative">
+          <Input {...form.inputProps("email")} id="invite-email" type="email" autoComplete="off" className={status === "validating" ? "pe-11" : undefined} />
+          {status === "validating" && (
+            <LoaderCircle aria-hidden="true" data-testid="invite-email-checking" className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin" />
+          )}
+        </div>
         {form.error("email") ? (
           <FieldError>{tr(form.error("email")!)}</FieldError>
         ) : status === "unverified" ? (
           <FieldDescription data-testid="invite-email-unverified">{tr(form.asyncMessage("email") ?? "")}</FieldDescription>
-        ) : status === "validating" ? (
-          <FieldDescription>{tr("招待済みかを確かめています")}</FieldDescription>
         ) : null}
+        {/* 支援技術には、場所を取らない読み上げの領域で伝える（常に置き、文だけを変える） */}
+        <FieldDescription role="status" className="sr-only" data-testid="invite-email-check-status">
+          {status === "validating" ? tr("招待済みかを確かめています") : null}
+        </FieldDescription>
       </Field>
       {form.formError && (
         <p role="alert" className="text-ui text-destructive">

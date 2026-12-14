@@ -7,7 +7,7 @@
 ## PR と実行手順
 
 1. サイト変更を PR にまとめる。`registry/` と `package-lock.json` は `latest` の版の tag から変更しない。Registry の新しい版や latest の変更が必要な場合、この経路を使用しない。
-2. PR で `Quality` の `plan`、`static`、`site-browser` を確認する。`static` は固定 lock による依存導入、型、Registry、サイト生成物の検査を含む。`site-browser` は Chromium のサイト検品を含む。既存の正式全件検品とその失敗への対応は[共通の検品規約](../pages/reference-contract.md#全件の検品)に従う。
+2. PR で `Quality` の `plan`、`static`、`site-browser` を確認する。`main` の ruleset は、この 3 件に加えて `registry-install` も必須の check にしている（2026-12-14 時点）。site-only 配信の gate が照合するのは `plan`、`static`、`site-browser` の 3 件である。`static` は固定 lock による依存導入、型、Registry、サイト生成物の検査を含む。`site-browser` は Chromium のサイト検品を含む。既存の正式全件検品とその失敗への対応は[共通の検品規約](../pages/reference-contract.md#全件の検品)に従う。
 3. 調整担当が PR を `main` に取り込んだ後、同じ `main` SHA の最新 push `Quality` run と最新 attempt で `plan`、`static`、`site-browser` が成功したことを確認する。失敗を合格まで再実行せず、原因を調査する。
 4. `Update Pages website (manual, released Registry unchanged)` を `main` ref と `approved_sha=<その main SHA>` で手動起動する。dispatch 時点と build 時点に `main` が移動した場合、gate は失敗する。
 5. build job は次を照合する。

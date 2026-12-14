@@ -166,7 +166,7 @@
       "body": "20種類の画面が、1つの模擬バックエンドでつながる業務アプリケーションです。",
       "links": [
         {
-          "label": "Galleryに戻る",
+          "label": "Gallery に戻る",
           "target": "gallery"
         }
       ]
@@ -211,7 +211,7 @@
       "body": "戦略ダッシュボードの完成画面を操作できます。",
       "links": [
         {
-          "label": "Galleryに戻る",
+          "label": "Gallery に戻る",
           "target": "gallery"
         }
       ]
@@ -256,7 +256,7 @@
       "body": "業務ダッシュボードの完成画面を操作できます。",
       "links": [
         {
-          "label": "Galleryに戻る",
+          "label": "Gallery に戻る",
           "target": "gallery"
         }
       ]
@@ -302,7 +302,7 @@
       "body": "データ一覧の完成画面を操作できます。",
       "links": [
         {
-          "label": "Galleryに戻る",
+          "label": "Gallery に戻る",
           "target": "gallery"
         }
       ]
@@ -348,7 +348,7 @@
       "body": "レコード詳細の完成画面を操作できます。",
       "links": [
         {
-          "label": "Galleryに戻る",
+          "label": "Gallery に戻る",
           "target": "gallery"
         }
       ]
@@ -394,7 +394,7 @@
       "body": "レコード登録の完成画面を操作できます。",
       "links": [
         {
-          "label": "Galleryに戻る",
+          "label": "Gallery に戻る",
           "target": "gallery"
         }
       ]
@@ -440,7 +440,7 @@
       "body": "レコード編集の完成画面を操作できます。",
       "links": [
         {
-          "label": "Galleryに戻る",
+          "label": "Gallery に戻る",
           "target": "gallery"
         }
       ]
@@ -484,7 +484,7 @@
       "body": "分析の概要の完成画面を操作できます。",
       "links": [
         {
-          "label": "Galleryに戻る",
+          "label": "Gallery に戻る",
           "target": "gallery"
         }
       ]
@@ -528,7 +528,7 @@
       "body": "比較レポートの完成画面を操作できます。",
       "links": [
         {
-          "label": "Galleryに戻る",
+          "label": "Gallery に戻る",
           "target": "gallery"
         }
       ]
@@ -572,7 +572,7 @@
       "body": "内訳の詳細の完成画面を操作できます。",
       "links": [
         {
-          "label": "Galleryに戻る",
+          "label": "Gallery に戻る",
           "target": "gallery"
         }
       ]
@@ -618,7 +618,7 @@
       "body": "段階的な登録の完成画面を操作できます。",
       "links": [
         {
-          "label": "Galleryに戻る",
+          "label": "Gallery に戻る",
           "target": "gallery"
         }
       ]
@@ -664,7 +664,7 @@
       "body": "データの取り込みの完成画面を操作できます。",
       "links": [
         {
-          "label": "Galleryに戻る",
+          "label": "Gallery に戻る",
           "target": "gallery"
         }
       ]
@@ -708,7 +708,7 @@
       "body": "プロフィール設定の完成画面を操作できます。",
       "links": [
         {
-          "label": "Galleryに戻る",
+          "label": "Gallery に戻る",
           "target": "gallery"
         }
       ]
@@ -752,7 +752,7 @@
       "body": "組織の設定の完成画面を操作できます。",
       "links": [
         {
-          "label": "Galleryに戻る",
+          "label": "Gallery に戻る",
           "target": "gallery"
         }
       ]
@@ -796,7 +796,7 @@
       "body": "通知の設定の完成画面を操作できます。",
       "links": [
         {
-          "label": "Galleryに戻る",
+          "label": "Gallery に戻る",
           "target": "gallery"
         }
       ]
@@ -841,7 +841,7 @@
       "body": "ログインの完成画面を操作できます。",
       "links": [
         {
-          "label": "Galleryに戻る",
+          "label": "Gallery に戻る",
           "target": "gallery"
         }
       ]
@@ -886,7 +886,7 @@
       "body": "アカウント登録の完成画面を操作できます。",
       "links": [
         {
-          "label": "Galleryに戻る",
+          "label": "Gallery に戻る",
           "target": "gallery"
         }
       ]
@@ -931,7 +931,7 @@
       "body": "アカウントの復旧の完成画面を操作できます。",
       "links": [
         {
-          "label": "Galleryに戻る",
+          "label": "Gallery に戻る",
           "target": "gallery"
         }
       ]
@@ -976,7 +976,7 @@
       "body": "初期設定の完成画面を操作できます。",
       "links": [
         {
-          "label": "Galleryに戻る",
+          "label": "Gallery に戻る",
           "target": "gallery"
         }
       ]
@@ -1020,7 +1020,7 @@
       "body": "メンバー管理の完成画面を操作できます。",
       "links": [
         {
-          "label": "Galleryに戻る",
+          "label": "Gallery に戻る",
           "target": "gallery"
         }
       ]
@@ -1064,7 +1064,7 @@
       "body": "ロール管理の完成画面を操作できます。",
       "links": [
         {
-          "label": "Galleryに戻る",
+          "label": "Gallery に戻る",
           "target": "gallery"
         }
       ]
@@ -4662,7 +4662,7 @@
       "description": "Registry & Gallery の正式なリリース履歴。",
       "eyebrow": "DOCUMENTATION",
       "heading": "Changelog",
-      "body": "Registry の検証済みリリースマニフェストから正式な履歴を表示します。",
+      "body": "各バージョンで変わった点と、影響する Registry アイテムを確認できます。",
       "links": [
         {
           "label": "Docs 一覧",
@@ -4675,7 +4675,7 @@
       "description": "Formal Registry & Gallery release history.",
       "eyebrow": "DOCUMENTATION",
       "heading": "Changelog",
-      "body": "Formal releases are displayed from the verified Registry release manifest.",
+      "body": "See what changed in each version and which Registry items it affects.",
       "links": [
         {
           "label": "All docs",

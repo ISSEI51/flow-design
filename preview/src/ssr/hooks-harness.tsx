@@ -7,8 +7,9 @@
 // - 新しいスコープの最初の commit で、前のスコープの値と状態を表示しないこと
 // - commit から passive effect までの間に届いた古い結果を反映しないこと
 // 要求は Deferred で保留し、window.__h の関数で解放する。hook の値は useEffect で記録する（commit された描画の値だけ）。
+// honorAbort を付けた要求は、AbortSignal に従う（fetch に signal を渡した場合と同じく、中止されると AbortError で失敗する）。
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { StrictMode, Suspense, startTransition, useEffect, useLayoutEffect, useState, type ReactNode } from "react"
+import { Activity, StrictMode, Suspense, startTransition, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { flushSync } from "react-dom"
 import { createRoot } from "react-dom/client"
 
@@ -16,16 +17,27 @@ import { useBulkAction, useBulkSelection } from "@/patterns/bulk-selection"
 import { useNotificationFeed } from "@/patterns/notification-feed"
 import { useAutosave, useInstantSave } from "@/patterns/save-modes"
 import { useFormState } from "@/patterns/form-state"
+import { UnsavedChangesProvider, useNavigationGuard, useUnsavedChanges } from "@/patterns/unsaved-changes"
 
 
 type Call = { id: number; kind: string; scope: string; payload?: unknown; done: boolean; aborted: () => boolean; resolve: (v: unknown) => void; reject: (e: unknown) => void }
 const calls: Call[] = []
 let nextId = 1
-function deferred(kind: string, scope: string, signal?: AbortSignal, payload?: unknown) {
+function deferred(kind: string, scope: string, signal?: AbortSignal, payload?: unknown, honorAbort = false) {
   return new Promise<any>((resolve, reject) => {
-    calls.push({ id: nextId++, kind, scope, payload, done: false, aborted: () => signal?.aborted ?? false, resolve, reject })
+    const call: Call = { id: nextId++, kind, scope, payload, done: false, aborted: () => signal?.aborted ?? false, resolve, reject }
+    calls.push(call)
+    if (!honorAbort || !signal) return
+    const fail = () => {
+      if (call.done) return
+      call.done = true
+      reject(new DOMException("aborted", "AbortError"))
+    }
+    if (signal.aborted) fail()
+    else signal.addEventListener("abort", fail, { once: true })
   })
 }
+const params = new URLSearchParams(location.search)
 const log: unknown[] = []
 const hooks: Record<string, any> = {}
 const kept = new Map<string, Record<string, any>>()
@@ -35,6 +47,7 @@ let setTextState: (f: (t: Record<string, string>) => Record<string, string>) => 
 let setQState: (s: string) => void = () => undefined
 let setServerState: (f: (t: Record<string, boolean>) => Record<string, boolean>) => void = () => undefined
 let setProbeMountedState: (mounted: boolean) => void = () => undefined
+let setActivityHiddenState: (hidden: boolean) => void = () => undefined
 
 function BulkProbe({ scope }: { scope: string }) {
   const b = useBulkAction<unknown, unknown>({
@@ -172,8 +185,10 @@ function AutoFormProbe() {
   return <pre data-testid="auto-form">{JSON.stringify({ status: form.status, submitting: form.submitting })}</pre>
 }
 
+// save は AbortSignal に従う（fetch に signal を渡す場合と同じ）。StrictMode の再実行で待機を中止すると、保存は AbortError で失敗し、
+// 結果が不明になる（自動レビューの指摘 (1)）
 function AutoInstantProbe() {
-  const s = useInstantSave<boolean>({ value: false, save: (next, { signal }) => deferred("auto-instant", "A", signal, next) })
+  const s = useInstantSave<boolean>({ value: false, save: (next, { signal }) => deferred("auto-instant", "A", signal, next, true) })
   useEffect(() => {
     log.push({ kind: "auto-instant-change", ok: s.change(true) })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -194,11 +209,107 @@ function AutoAutosaveProbe() {
 
 // アンマウントの処理の中の flush()（useAutosave より後に宣言した useLayoutEffect の cleanup で、未保存の値を保存する）。
 // ?strict=0 で開く。保存を送り、その signal を中止しないこと（flush() は結果を使わずに false を返す）。
+// ?honor=1 では、save は AbortSignal に従う。__h.hook("unmountFlush").flush(label) は、マウントの間とアンマウントの後に flush() を呼ぶ
 function UnmountFlushProbe({ value }: { value: string }) {
-  const autosave = useAutosave<string>({ value, delayMs: 600000, save: (v, { signal }) => deferred("unmount-flush", "A", signal, v) })
+  const honor = params.get("honor") === "1"
+  const autosave = useAutosave<string>({ value, delayMs: 600000, save: (v, { signal }) => deferred("unmount-flush", "A", signal, v, honor) })
   const flush = autosave.flush
   useLayoutEffect(() => () => void flush().then((ok) => log.push({ kind: "unmount-flush-flushed", ok })), [flush])
+  useEffect(() => {
+    hooks.unmountFlush = { flush: (label: string) => void flush().then((ok) => log.push({ kind: "unmount-flush-called", label, ok })) }
+  })
   return <pre data-testid="unmount-flush">{JSON.stringify({ value, status: autosave.status })}</pre>
+}
+
+// アンマウントの処理の中の flush() が、cleanup の位置によらず送らないこと（?strict=0 で開く）。?at= で flush() を呼ぶ cleanup を選ぶ。
+// - ancestor：親の useLayoutEffect の cleanup（React は、親の layout effect の cleanup を子より前に実行する）
+// - early：useAutosave より前に宣言した useLayoutEffect の cleanup（hook の順に実行するため、usePresence の cleanup より前）
+// - passive：useEffect の cleanup
+// 部品の中の「保存して移動」（cleanup-flush-leave）は、表示している間に flush() を呼び、同じイベントの処理の中で部品をアンマウントする
+// （flushSync を使わない state の更新）。__h.hook("cleanupFlush").flushThenUnmountSync() は、flush() の直後に flushSync でアンマウントする
+type Flush = () => Promise<boolean>
+function CleanupFlushParent({ value }: { value: string }) {
+  const at = params.get("at")
+  const child = useRef<Flush | null>(null)
+  useLayoutEffect(
+    () => () => {
+      if (at === "ancestor") void child.current?.().then((ok) => log.push({ kind: "cleanup-flush-flushed", ok }))
+    },
+    [at]
+  )
+  return <CleanupFlushProbe value={value} flushRef={child} />
+}
+function CleanupFlushProbe({ value, flushRef }: { value: string; flushRef: { current: Flush | null } }) {
+  const at = params.get("at")
+  const early = useRef<Flush | null>(null)
+  useLayoutEffect(
+    () => () => {
+      if (at === "early") void early.current?.().then((ok) => log.push({ kind: "cleanup-flush-flushed", ok }))
+    },
+    [at]
+  )
+  const autosave = useAutosave<string>({ value, delayMs: 600000, save: (v, { signal }) => deferred("cleanup-flush", "A", signal, v) })
+  const flush = autosave.flush
+  useLayoutEffect(() => {
+    early.current = flush
+    flushRef.current = flush
+  }, [flush, flushRef])
+  useEffect(
+    () => () => {
+      if (at === "passive") void flush().then((ok) => log.push({ kind: "cleanup-flush-flushed", ok }))
+    },
+    [at, flush]
+  )
+  useEffect(() => {
+    hooks.cleanupFlush = {
+      flushThenUnmountSync: () => {
+        void flush().then((ok) => log.push({ kind: "cleanup-flush-called", ok }))
+        flushSync(() => setProbeMountedState(false))
+      },
+    }
+  })
+  return (
+    <div>
+      <pre data-testid="cleanup-flush">{JSON.stringify({ value, status: autosave.status })}</pre>
+      <button
+        type="button"
+        data-testid="cleanup-flush-leave"
+        onClick={() => {
+          void flush().then((ok) => log.push({ kind: "cleanup-flush-called", ok }))
+          setProbeMountedState(false)
+        }}
+      >
+        save and leave
+      </button>
+    </div>
+  )
+}
+
+// 移動の確認の「保存して移動」（useUnsavedChanges の onSave に flush() を渡す）。?strict=0 で開く。
+// 「移動する」（leave-guard-go）は confirmNavigation で移動を求め、許可されたら部品をアンマウントする（移動の後の画面）
+function LeaveGuardProbe({ value }: { value: string }) {
+  const autosave = useAutosave<string>({ value, delayMs: 600000, save: (v, { signal }) => deferred("leave-guard", "A", signal, v) })
+  useUnsavedChanges({
+    dirty: autosave.hasUnsavedChanges,
+    saving: autosave.status === "saving",
+    unknown: autosave.status === "unknown",
+    label: "メモ",
+    canSave: autosave.status !== "unknown",
+    onSave: () =>
+      autosave.flush().then((ok) => {
+        log.push({ kind: "leave-guard-flushed", ok })
+        return ok
+      }),
+  })
+  return <pre data-testid="leave-guard">{JSON.stringify({ value, status: autosave.status })}</pre>
+}
+function LeaveGuardButton() {
+  const { confirmNavigation } = useNavigationGuard()
+  return (
+    <button type="button" data-testid="leave-guard-go" onClick={() => confirmNavigation(() => setProbeMountedState(false))}>
+      leave
+    </button>
+  )
 }
 
 // 保存の応答の解決と、同期のアンマウント（flushSync）を同じ処理の中で行う（__h.resolveThenUnmount）。?strict=0 で開く。
@@ -222,27 +333,47 @@ function ResolveUnmountProbe({ value }: { value: string }) {
 
 // Suspense が保存中の内容を隠して再び表示する（?strict=0 で開く。__h.setScope("suspend:A") の更新（startTransition の外の更新）で、
 // Gate が suspend し、Suspense が fallback を表示する。__h.setScope("A") で再表示する。hook のスコープは A のまま）。
-// 再表示の後に届いた結果を反映し、保存中のまま残らないこと。scope を変えた後と reset の後の結果は、再表示でも使わないこと
+// 再表示の後に届いた結果を反映し、保存中のまま残らないこと。scope を変えた後と reset の後の結果は、再表示でも使わないこと。
+// 即時保存と自動保存の save、即時保存の verify は AbortSignal に従う（中止されると AbortError で失敗する）。
+// ?activity=1 では <Activity> の中に置き、__h.setActivityHidden(true) で隠す（passive effect の cleanup も実行される）
 function HideShowProbe({ scope, value }: { scope: string; value: string }) {
   const form = useFormState<{ name: string }>({ initialValues: { name: `${scope}-name` }, fields: { name: { label: "名前", required: true } }, scopeKey: scope })
   const submit = form.handleSubmit((values) => deferred("hide-show-form", scope, undefined, values), {
     onSuccess: () => log.push({ kind: "hide-show-onSuccess", scope }),
   })
-  const instant = useInstantSave<boolean>({ value: false, scopeKey: scope, save: (next, { signal }) => deferred("hide-show-instant", scope, signal, next) })
-  const autosave = useAutosave<string>({ value, scopeKey: scope, delayMs: 600000, save: (v, { signal }) => deferred("hide-show-autosave", scope, signal, v) })
+  const instant = useInstantSave<boolean>({
+    value: false,
+    scopeKey: scope,
+    save: (next, { signal }) => deferred("hide-show-instant", scope, signal, next, true),
+    verify: ({ signal }) => deferred("hide-show-verify", scope, signal, undefined, true),
+  })
+  const autosave = useAutosave<string>({ value, scopeKey: scope, delayMs: 600000, save: (v, { signal }) => deferred("hide-show-autosave", scope, signal, v, true) })
   useEffect(() => {
     hooks.hideShow = {
       submit: () => void submit().then((ok) => log.push({ kind: "hide-show-submitted", scope, ok })),
       reset: () => log.push({ kind: "hide-show-reset", ok: form.reset() }),
       change: (next: boolean) => log.push({ kind: "hide-show-change", ok: instant.change(next) }),
+      check: () => void instant.check().then((ok) => log.push({ kind: "hide-show-checked", ok })),
       flush: (label: string) => void autosave.flush().then((ok) => log.push({ kind: "hide-show-flushed", label, ok })),
+      retry: (label: string) => void autosave.retry().then((ok) => log.push({ kind: "hide-show-retried", label, ok })),
     }
   })
   return (
     <pre data-testid="hide-show">
-      {JSON.stringify({ scope, form: form.status, submitting: form.submitting, instant: instant.status, value, autosave: autosave.status })}
+      {JSON.stringify({ scope, form: form.status, submitting: form.submitting, instant: instant.status, instantValue: instant.value, value, autosave: autosave.status })}
     </pre>
   )
+}
+
+// 非同期の検証の途中で、Suspense が内容を隠して再び表示する（?strict=0 で開く）。検証は AbortSignal に従う。
+// 隠しても検証を中止せず（再表示では passive effect が実行されないため、中止すると始め直されない）、結果を再表示の後に示すこと
+function HideShowValidateProbe() {
+  const form = useFormState<{ code: string }>({
+    initialValues: { code: "c1" },
+    fields: { code: { label: "コード", validateAsync: (v, _all, { signal }) => deferred("hide-show-validate", "A", signal, v, true) } },
+    asyncDebounceMs: 0,
+  })
+  return <pre data-testid="hide-show-validate">{JSON.stringify({ status: form.asyncStatus("code"), message: form.asyncMessage("code") })}</pre>
 }
 
 function SelectionProbe({ scope, q }: { scope: string; q: string }) {
@@ -279,11 +410,13 @@ function Harness() {
   const [server, setServer] = useState<Record<string, boolean>>({ A: true, B: false })
   const [probeMounted, setProbeMounted] = useState(true)
   setProbeMountedState = setProbeMounted
+  const [activityHidden, setActivityHidden] = useState(false)
+  setActivityHiddenState = setActivityHidden
   setScopeState = setScope
   setTextState = setTexts
   setServerState = setServer
   const actual = scope.startsWith("suspend:") ? scope.slice(8) : scope
-  const which = new URLSearchParams(location.search).get("case") ?? "all"
+  const which = params.get("case") ?? "all"
   return (
     <Suspense fallback={<p data-testid="suspended">suspended</p>}>
       {(which === "all" || which === "bulk") && <BulkProbe scope={actual} />}
@@ -298,13 +431,29 @@ function Harness() {
       {which === "auto-instant" && <AutoInstantProbe />}
       {which === "auto-autosave" && <AutoAutosaveProbe />}
       {which === "unmount-flush" && probeMounted && <UnmountFlushProbe value={texts.A} />}
-      {which === "unmount-flush" && (
+      {which === "cleanup-flush" && probeMounted && <CleanupFlushParent value={texts.A} />}
+      {which === "leave-guard" && (
+        <UnsavedChangesProvider>
+          {probeMounted && <LeaveGuardProbe value={texts.A} />}
+          <LeaveGuardButton />
+        </UnsavedChangesProvider>
+      )}
+      {(which === "unmount-flush" || which === "cleanup-flush") && (
         <button type="button" data-testid="unmount-probe" onClick={() => setProbeMounted(false)}>
           unmount
         </button>
       )}
       {which === "resolve-unmount" && probeMounted && <ResolveUnmountProbe value={texts.A} />}
-      {which === "hide-show" && <HideShowProbe scope={actual} value={texts[actual] ?? ""} />}
+      {which === "hide-show-validate" && <HideShowValidateProbe />}
+      {which === "hide-show" &&
+        probeMounted &&
+        (params.get("activity") === "1" ? (
+          <Activity mode={activityHidden ? "hidden" : "visible"}>
+            <HideShowProbe scope={actual} value={texts[actual] ?? ""} />
+          </Activity>
+        ) : (
+          <HideShowProbe scope={actual} value={texts[actual] ?? ""} />
+        ))}
       <RaceResolver scope={actual} />
       <Gate scope={q.startsWith("suspend:") ? q : scope}>
         <p data-testid="committed">{scope}</p>
@@ -327,7 +476,11 @@ const errors: Record<string, () => unknown> = {
   setQSuspended: (v: string) => startTransition(() => setQState(`suspend:${v}`)),
   setText: (scope: string, v: string) => setTextState((t) => ({ ...t, [scope]: v })),
   setServer: (scope: string, v: boolean) => setServerState((t) => ({ ...t, [scope]: v })),
-  /** 検品用の部品（mount-autosave、mount-form、unmount-flush、resolve-unmount）をアンマウントする */
+  /** root をアンマウントする（Suspense が隠している内容を含め、すべてを本当にアンマウントする） */
+  unmountRoot: () => root.unmount(),
+  /** ?activity=1 の hide-show の部品を、<Activity> で隠す（true）、表示する（false） */
+  setActivityHidden: (hidden: boolean) => setActivityHiddenState(hidden),
+  /** 検品用の部品（mount-autosave、mount-form、unmount-flush、cleanup-flush、leave-guard、resolve-unmount、hide-show）をアンマウントする */
   unmountProbe: () => setProbeMountedState(false),
   /** 保留中の要求のうち、values に kind がある要求を解決し、同じ処理の中で検品用の部品を同期にアンマウントする（flushSync） */
   resolveThenUnmount: (values: Record<string, unknown>) => {
@@ -354,8 +507,9 @@ const errors: Record<string, () => unknown> = {
   log: () => log,
   dom: (id: string) => document.querySelector(`[data-testid=${id}]`)?.textContent ?? null,
 }
-const strict = new URLSearchParams(location.search).get("strict") !== "0"
-createRoot(document.getElementById("root")!).render(
+const strict = params.get("strict") !== "0"
+const root = createRoot(document.getElementById("root")!)
+root.render(
   strict ? (
     <StrictMode>
       <Harness />
