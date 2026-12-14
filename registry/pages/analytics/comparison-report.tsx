@@ -174,8 +174,8 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
           <PageHeaderContent>
             <PageHeaderTitle>{title}</PageHeaderTitle>
             {description && <PageHeaderDescription>{description}</PageHeaderDescription>}
-            <PeriodsLine summary={summary} context={context} metrics={metrics} locale={locale} />
-            {/* 期間は上の行で示す（繰り返さない） */}
+            <PeriodsLine summary={summary} context={context} metrics={metrics} selected={{ period: analysis.period, comparison: analysis.comparison }} locale={locale} />
+            {/* 期間は、期間の選択の下に示す（見出しでは繰り返さない） */}
             <AppliedConditionsText applied={summary.data?.applied} fields={filterFields} freshness={freshness} showRange={false} className="text-caption" data-testid="comparison-applied" locale={locale} />
           </PageHeaderContent>
         </PageHeader>
@@ -297,7 +297,20 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
 }
 
 /** 実際の現在の期間と比較期間（表示中の結果の期間）。見出しのすぐ下に、最初に示す */
-function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summary, context, metrics, locale = "ja" }: { summary: RegionState<ComparisonSummaryData<M, F>>; context: PeriodContext; metrics: readonly AnalyticsMetricSpec<M>[]; locale?: "ja" | "en" }) {
+function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({
+  summary,
+  context,
+  metrics,
+  selected,
+  locale = "ja",
+}: {
+  summary: RegionState<ComparisonSummaryData<M, F>>
+  context: PeriodContext
+  metrics: readonly AnalyticsMetricSpec<M>[]
+  /** 期間と比較の選択の下に示している、選んだ期間と比較期間 */
+  selected: { period: AnalysisController<F>["period"]; comparison: ComparisonRange }
+  locale?: "ja" | "en"
+}) {
   const en = locale === "en"
   const data = summary.data
   const range = data?.applied.range
@@ -322,9 +335,20 @@ function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summar
         : `時点の指標は ${dateText(day(fromKey(range.to)))} と ${dateText(day(point.range.to))} の値を比べます`
       : null
   const methodText = [basisText, pointText].filter(Boolean).join(en ? " · " : " ・ ")
+  // 現在と比較の期間は、期間と比較の選択の下に示している。表示中のデータの期間が選んだ期間と同じ間は、見出しで繰り返さない。
+  // 再取得の間など、表示中のデータの期間が選んだ期間と異なる場合だけ、表示中のデータの期間を示す
+  const sel = selected.comparison
+  const sameAsSelected =
+    selected.period.status === "ready" &&
+    day(selected.period.range.from) === range.from &&
+    day(selected.period.range.to) === range.to &&
+    (cmp.status === "ready"
+      ? sel.status === "ready" && day(sel.range.from) === day(cmp.range.from) && day(sel.range.to) === day(cmp.range.to)
+      : cmp.status === sel.status)
+  if (sameAsSelected && !methodText && !unfair) return null
   return (
     <div className="flex flex-col gap-1 text-body" data-testid="comparison-periods">
-      <p>
+      {!sameAsSelected && <p data-testid="comparison-periods-shown">
         <span className="font-semibold">{en ? "Current" : "現在"}</span> <span className="tabular-nums">{describeRange({ from: fromKey(range.from), to: fromKey(range.to) }, en ? "en-US" : undefined)}</span>
         {cmp.status === "ready" ? (
           <>
@@ -334,7 +358,7 @@ function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summar
         ) : cmp.status === "none" ? (
           <span className="text-muted-foreground">{en ? " (no comparison)" : "（比較しない）"}</span>
         ) : null}
-      </p>
+      </p>}
       {methodText && <p className="text-caption text-muted-foreground">{methodText}</p>}
       {/* 公平でない比較の理由は、ここに 1 回だけ示す（表と指標は「比較できません」だけ） */}
       {unfair && (

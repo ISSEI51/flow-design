@@ -23,7 +23,9 @@ test.describe("Initial Setup", () => {
   test("the required step cannot be skipped; Enter shows the error and focuses the field", { tag: "@webkit" }, async ({ page }) => {
     await openSetup(page)
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("組織を作成")
-    await expect(page.getByTestId("initial-setup-requirement")).toHaveAttribute("data-required", "true")
+    // 必須の手順は、次へを押せない理由で分かるため「必須の手順です。」を置かない（任意の手順だけ、変えずに進めてよいことを示す）
+    await expect(page.getByTestId("initial-setup-requirement")).toHaveCount(0)
+    await expect(page.getByTestId("initial-setup")).not.toContainText("必須の手順です")
     const next = page.getByTestId("initial-setup-next")
     await expect(next).toHaveAttribute("aria-disabled", "true")
     await expect(next).toHaveAccessibleDescription("あと 1 項目を入力すると次へ進めます")
@@ -50,8 +52,8 @@ test.describe("Initial Setup", () => {
     await expect(page.getByTestId("initial-setup")).not.toContainText("年度と四半期の集計に使います。")
     await page.getByTestId("initial-setup-back").click()
     await expect(page.getByTestId("initial-setup-name")).toHaveValue("中村デザイン事務所")
-    // 組織名の説明は、入力の例と、あとで変えられることだけ
-    await expect(page.getByTestId("initial-setup-name")).toHaveAccessibleDescription("会社名や部署名など。あとで組織の設定で変更できます。")
+    // 組織名の説明は、入力の例（組織が会社か部署か）だけ。あとで変えられることは、入力する内容を変えないため書かない
+    await expect(page.getByTestId("initial-setup-name")).toHaveAccessibleDescription("会社名や部署名など。")
     await page.getByTestId("initial-setup-next").click()
     await page.getByTestId("initial-setup-create").click()
     // 成功の画面を挟まずに、利用画面へ。上部に、実際の作業の Checklist（組織を作った所有者：4 件）

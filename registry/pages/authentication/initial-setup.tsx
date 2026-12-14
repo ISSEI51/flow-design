@@ -26,7 +26,8 @@ import { focusIfIdle, useAuthRequest, useBlurAnnouncer, useFocusAfterCommit } fr
 // この Page が守ること
 // - 最大 640px。Multi-step Workflow（useStepFlow、簡易の Stepper）、Create & Edit（useFormState、handleSubmit）、
 //   Unsaved Changes（useUnsavedChanges）を使う。説明だけの歓迎の画面を置かない。
-// - 必須と任意を、手順の名前（「（任意）」）と、見出しの直後の文で示す。必須の手順は飛ばせない（次へは、組織名を入力するまで押せない）。
+// - 任意の手順は、手順の名前（「（任意）」）と、見出しの直後の文で示す。必須の手順は飛ばせない（次へは、組織名を入力するまで押せない。
+//   押せない理由を示すため、必須であることの文は置かない）。
 //   任意の手順は、合理的な初期値（製品が渡す defaults）を入れておき、変えずに作成できる（スキップ）。
 // - 作成の要求は二重に送らない。結果が不明な場合は、作成し直す操作を止め、「作成されたかを確認」で照会する（再送信しない）。
 // - 前の手順に戻っても入力は残る。作成の前の入力と、結果が不明な作成は、移動と再読み込みから守る（Unsaved Changes）。
@@ -284,10 +285,13 @@ function InitialSetupContent({
                 tabIndex={-1} className="text-page-title outline-none [word-break:auto-phrase]" data-testid={`${testId}-title`}>
                 {t(meta.title)}
               </h1>
-              <p className="text-body text-muted-foreground [word-break:auto-phrase]" data-testid={`${testId}-requirement`} data-required={meta.required}>
-                {/* 既定値は入力欄に表示されるため、文では繰り返さない。組織の意味は、入力欄の説明（会社名や部署名など）で足りる（README 原則 04） */}
-                {t(meta.required ? "必須の手順です。" : "任意の手順です。あとで組織の設定で変更できます。")}
-              </p>
+              {/* 任意の手順だけ、変えずに進めてよいこと（あとで変更できる）を示す。必須の手順は、次へを押せない理由（「あと 1 項目を入力すると次へ進めます」）で
+                  分かるため書かない。既定値は入力欄に表示されるため、文では繰り返さない（README 原則 04） */}
+              {t(!meta.required && (
+                <p className="text-body text-muted-foreground [word-break:auto-phrase]" data-testid={`${testId}-requirement`} data-required={meta.required}>
+                  {t("任意の手順です。あとで組織の設定で変更できます。")}
+                </p>
+              ))}
               {t(restoredNotice && (
                 <p role="status" className="text-ui text-muted-foreground" data-testid={`${testId}-restored`}>
                   {t(restoredNotice)}
@@ -299,7 +303,8 @@ function InitialSetupContent({
               <Field invalid={!!form.error("name")}>
                 <FieldLabel>{t("組織名")}</FieldLabel>
                 <Input {...form.inputProps("name")} id={fieldId("name")} autoComplete="organization" data-testid={`${testId}-name`} />
-                <FieldDescription>{t("会社名や部署名など。あとで組織の設定で変更できます。")}</FieldDescription>
+                {/* 組織の意味（会社か部署か）は、入力する名前を変えるため示す。あとで変更できることは、入力する内容を変えないため書かない */}
+                <FieldDescription>{t("会社名や部署名など。")}</FieldDescription>
                 {t(err("name"))}
               </Field>
             ))}

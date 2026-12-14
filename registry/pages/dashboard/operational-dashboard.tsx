@@ -286,8 +286,9 @@ function collectIssues(
         blockable: !(isHeld && held?.jobs) && Boolean(j.check),
         severity: "critical",
         title: en ? `Cannot confirm the result of ${j.name}` : `${j.name}の結果を確認できません`,
+        // 結果が分からないことは題名で示す。説明は、もう一度実行してよいか（実行せずに状態を確認する）だけにする。
         // 状態の確認の結果：一覧に示していない処理は、この事項の中に示す。一覧に示している処理は、一覧の中に示し、ここでは場所だけを示す
-        description: en ? `It is unknown whether the job finished. Check its status before trying again.${j.message ? (shownJobIds.has(j.id) ? " The result is shown under System jobs." : ` ${j.message}`) : ""}` : `処理が終わったかどうかが分かりません。もう一度実行せずに、状態を確認してください。${j.message ? (shownJobIds.has(j.id) ? "（確認の結果は、システムの処理の状況に示しています）" : `（${j.message}）`) : ""}`,
+        description: en ? `Check its status before trying again.${j.message ? (shownJobIds.has(j.id) ? " The result is shown under System jobs." : ` ${j.message}`) : ""}` : `もう一度実行せずに、状態を確認してください。${j.message ? (shownJobIds.has(j.id) ? "（確認の結果は、システムの処理の状況に示しています）" : `（${j.message}）`) : ""}`,
         action:
           showHeld ??
           (j.check ? (

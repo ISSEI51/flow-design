@@ -210,7 +210,10 @@ test.describe("notifications: digest and quiet hours", { tag: "@webkit" }, () =>
 
   test("device permission and delivery are explained separately from the setting", async ({ page }) => {
     await openNotifications(page)
-    await expect(page.getByTestId("notification-device-permission")).toContainText("業務のプッシュ通知は、許可されるまでこの端末には届きません（設定はオンのまま保存されています）")
+    await expect(page.getByTestId("notification-device-permission")).toContainText("業務のプッシュ通知は、許可されるまでこの端末には届きません。")
+    // 設定がオンのまま保存されていることは、スイッチで分かるため書かない。端末の許可を変える場所（回復の方法）は示す
+    await expect(page.getByTestId("notification-device-permission")).not.toContainText("設定はオンのまま保存されています")
+    await expect(page.getByTestId("notification-device-permission")).toContainText("端末の許可は、ブラウザや OS の設定で変えます。")
     await expect(page.getByTestId("notification-delivery-note")).toContainText("メールとプッシュ通知は送信しません")
     // 保存の方式（この節は即時保存、次の節は明示的な保存）は示す。標準に従う項目と選んだ項目の違いは、行の表示と「標準に戻す」の件数で示す
     await expect(page.locator("[data-setting-section=channels]").locator("[data-slot=section-description]").first()).toHaveText("変更はすぐに保存されます。")

@@ -257,11 +257,11 @@ const standardItems: PreferenceItem[] = [
   { key: "defaultLanguage", label: "標準の表示言語", options: [{ value: "ja", label: "日本語" }, { value: "en", label: "English" }] },
 ]
 const englishStandardItems: PreferenceItem[] = [{ key: "defaultLanguage", label: "Default display language", options: [{ value: "ja", label: "Japanese" }, { value: "en", label: "English" }] }]
+// ポリシーの項目には説明を添えない：全員に適用されることは節の説明で、有効にした結果は有効にするときの確認で示す
 const policyItems: PolicyItem[] = [
   {
     key: "requireMfa",
     label: "多要素認証を必須にする",
-    description: "すべてのメンバーが、ログインのときに確認コードを入力します。",
     enableConfirm: {
       title: "多要素認証を必須にしますか？",
       description: "すべてのメンバーが、次のログインから確認コードの入力を求められます。多要素認証を設定していないメンバーは、設定するまで業務の画面を使えません。",
@@ -271,7 +271,6 @@ const policyItems: PolicyItem[] = [
   {
     key: "enforceSecurityEmail",
     label: "セキュリティの通知をメールで必ず送る",
-    description: "メンバーは、セキュリティの通知のメールを個人の設定で止められなくなります。",
     enableConfirm: {
       title: "セキュリティの通知のメールを必須にしますか？",
       description: "すべてのメンバーに、セキュリティの通知がメールでも届くようになります。メンバーが個人の設定でメールを止めていても、使われなくなります（個人の設定は残ります）。",
@@ -280,8 +279,8 @@ const policyItems: PolicyItem[] = [
   },
 ]
 const englishPolicyItems: PolicyItem[] = [
-  { key: "requireMfa", label: "Require multifactor authentication", description: "All members enter a verification code at sign in.", enableConfirm: { title: "Require multifactor authentication?", description: "All members will need a verification code at their next sign in. Members who have not set it up cannot access work pages until they do.", confirmLabel: "Require it" } },
-  { key: "enforceSecurityEmail", label: "Require security emails", description: "Members cannot turn off security emails in their personal settings.", enableConfirm: { title: "Require security emails?", description: "All members will receive security notifications by email. A personal choice to turn off email will be retained but will not apply while this policy is enabled.", confirmLabel: "Require it" } },
+  { key: "requireMfa", label: "Require multifactor authentication", enableConfirm: { title: "Require multifactor authentication?", description: "All members will need a verification code at their next sign in. Members who have not set it up cannot access work pages until they do.", confirmLabel: "Require it" } },
+  { key: "enforceSecurityEmail", label: "Require security emails", enableConfirm: { title: "Require security emails?", description: "All members will receive security notifications by email. A personal choice to turn off email will be retained but will not apply while this policy is enabled.", confirmLabel: "Require it" } },
 ]
 const englishNotificationTypeLabels: Record<string, string> = { business: "Business", job: "Jobs", security: "Security", system: "System", product: "Product" }
 const englishNotificationChannelLabels: Record<string, string> = { "in-app": "In app", email: "Email", push: "Push" }
@@ -504,7 +503,8 @@ function NotificationScreen(context: ReferencePageContext<"settings.notification
         quietEffect: context.locale === "en" ? "Email and push notifications are paused." : "メールとプッシュ通知を送りません。",
         quietNote: context.locale === "en" ? "In-app and security notifications still arrive during this time." : "アプリ内の通知と、セキュリティの通知は、この時間も届きます。",
       }}
-      deliveryNote={<MockNote>{context.locale === "en" ? "Demo: settings here use simulated processing. Email and push notifications are not sent, and device permission is not requested." : "検証用の表示：この画面の設定は模擬の処理です。メールとプッシュ通知は送信しません。端末の通知の許可も求めません。"}</MockNote>}
+      // 検証用の表示（安全）：模擬の処理で、通知を送らないことだけを示す
+      deliveryNote={<MockNote>{context.locale === "en" ? "Demo: settings here use simulated processing. Email and push notifications are not sent." : "検証用の表示：この画面の設定は模擬の処理です。メールとプッシュ通知は送信しません。"}</MockNote>}
       describeError={settingsErrorText(context.locale)}
     />
   )

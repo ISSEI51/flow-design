@@ -565,7 +565,9 @@ function StandardsSection(props: ContentProps) {
       <SectionHeader>
         <SectionHeading>
           <SectionTitle>{en ? "Organization defaults" : "組織の標準"}</SectionTitle>
-          <SectionDescription>{en ? `Used when a member has not chosen a personal setting.${editable ? " Changes are saved immediately." : ""}` : `メンバーが個人の設定で選んでいない場合に使います。${editable ? "変更はすぐに保存されます。" : ""}`}</SectionDescription>
+          {/* いつ使うか（個人の設定で選んでいない場合）は、「標準」の名前で分かるため書かない。保存の方法（すぐに保存）は、
+              ほかの節（保存のボタン）と異なるため示す */}
+          {editable && <SectionDescription>{en ? "Changes are saved immediately." : "変更はすぐに保存されます。"}</SectionDescription>}
         </SectionHeading>
       </SectionHeader>
       <p role="status" className="sr-only" data-testid="standards-live">

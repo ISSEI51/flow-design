@@ -95,7 +95,7 @@ export type NotificationSettingsProps = {
   saveChannels: (values: Partial<ChannelValues>, context: SaveManyContext<ChannelValues>) => Promise<PartialSaveResult<ChannelValues>>
   saveSchedule: (values: NotificationSchedule, context: SaveContext) => Promise<MaybeVersioned<NotificationSchedule>>
   verifySchedule: (context: { signal: AbortSignal }) => Promise<MaybeVersioned<NotificationSchedule>>
-  /** 端末の通知の許可（製品が読み取る。渡さない場合は、許可の状態を示さない） */
+  /** 端末の通知の許可（製品が読み取る）。許可されていない場合と、端末が対応していない場合だけ示す。渡さない場合は示さない */
   devicePermission?: DevicePermission
   /** 配信と既読の関係の説明（「メールで届いても、通知は既読になりません。」など。既読の扱いは製品が決める） */
   readNote?: string
@@ -298,14 +298,14 @@ function ChannelSection({ record, types, channels, scopeKey, saveChannel, verify
         onVerify={(key) => s.verify(key)}
         rowNote={rowNote}
       />
-      {devicePermission !== undefined && permissionChannels.length > 0 && (
+      {/* 端末の許可は、届かない場合だけ示す（許可されている場合は、判断と操作が変わらないため示さない）。
+          設定がオンのまま保存されていることは、スイッチで分かるため書かない。端末の許可を変える場所（回復の方法）は示す */}
+      {devicePermission !== undefined && devicePermission !== "granted" && permissionChannels.length > 0 && (
         <p className="text-ui text-muted-foreground" data-testid="notification-device-permission" data-permission={devicePermission}>
-          {devicePermission === "granted"
-            ? en ? `${permissionChannels.map((c) => c.label).join(", ")} is allowed on this device.` : `この端末では、${permissionChannels.map((c) => c.label).join("、")}が許可されています。`
-            : devicePermission === "unsupported"
+          {devicePermission === "unsupported"
               ? en ? `${permissionChannels.map((c) => c.label).join(", ")} is not supported on this device.` : `この端末は、${permissionChannels.map((c) => c.label).join("、")}に対応していません。`
               : en ? `${permissionChannels.map((c) => c.label).join(", ")} is not allowed on this device. Change permission in your browser or operating system settings.` : `この端末では、${permissionChannels.map((c) => c.label).join("、")}が許可されていません。端末の許可は、ブラウザや OS の設定で変えます。`}
-          {undelivered.length > 0 && (en ? ` ${undelivered.join(", ")} will not arrive on this device until allowed. Your choices remain saved.` : `${undelivered.join("、")}は、許可されるまでこの端末には届きません（設定はオンのまま保存されています）。`)}
+          {undelivered.length > 0 && (en ? ` ${undelivered.join(", ")} will not arrive on this device until allowed.` : `${undelivered.join("、")}は、許可されるまでこの端末には届きません。`)}
         </p>
       )}
       <div className="flex flex-col gap-2" data-testid="notification-reset">

@@ -68,6 +68,9 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     await expect(issues).toHaveCount(2)
     await expect(issues.nth(0)).toHaveAttribute("data-severity", "critical")
     await expect(issues.nth(0)).toContainText("11 月分の請求データの再作成の結果を確認できません")
+    // 説明は、もう一度実行してよいかだけ（結果が分からないことは題名で示し、繰り返さない）
+    await expect(issues.nth(0)).toContainText("もう一度実行せずに、状態を確認してください。")
+    await expect(issues.nth(0)).not.toContainText("処理が終わったかどうかが分かりません")
     await expect(issues.nth(1)).toHaveAttribute("data-severity", "warning")
     await expect(issues.nth(1)).toContainText("一部が失敗しました")
     // 結果が不明は、失敗と示さない
@@ -607,8 +610,11 @@ test.describe("Operational Dashboard in English", { tag: "@webkit" }, () => {
     await expect(daily.locator('[data-slot="daily-bars-title"]')).toHaveText("Applications in the last 7 days")
     await expect(daily.locator('[data-slot="daily-bars-description"]')).toHaveText("Today is still in progress.")
     await expect(page.getByTestId("operational-dashboard").locator('[data-slot="page-header-description"]')).toHaveCount(0)
-    // 結果が不明の処理は、再実行の代わりに状態の確認を示す（英語でも維持）
-    await expect(page.getByTestId("ops-issue-list").locator("li").first()).toContainText("It is unknown whether the job finished. Check its status before trying again.")
+    // 結果が不明の処理は、再実行の代わりに状態の確認を示す（英語でも維持）。結果が分からないことは題名で示し、説明で繰り返さない
+    const unknown = page.getByTestId("ops-issue-list").locator("li").first()
+    await expect(unknown).toContainText("Cannot confirm the result of")
+    await expect(unknown).toContainText("Check its status before trying again.")
+    await expect(unknown).not.toContainText("It is unknown whether the job finished.")
   })
 })
 

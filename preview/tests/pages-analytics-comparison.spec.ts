@@ -50,14 +50,16 @@ async function values(page: Page, metrics: string[], r: { from: string; to: stri
 }
 
 test.describe("Comparison Report", { tag: "@webkit" }, () => {
-  test("states the actual current and comparison periods first, and compares each metric with a fair basis", async ({ page }) => {
+  test("states the actual current and comparison periods once, and compares each metric with a fair basis", async ({ page }) => {
     await open(page)
-    await expect(page.getByTestId("comparison-periods")).toContainText("現在 2026/10/01〜2026/10/31 と 前月 2026/09/01〜2026/09/30")
-    // 月の全体どうしの比較では、比較の方式（暦の期間）と、時点の指標の比較の日（上の 2 つの期間の最終日）を重ねて書かない
-    await expect(page.getByTestId("comparison-periods")).not.toContainText("比較の方式")
-    await expect(page.getByTestId("comparison-periods")).not.toContainText("時点の指標は")
+    // 現在と比較の期間は、期間と比較の選択の下に 1 回だけ示す。表示中のデータの期間が選択と同じ間は、見出しで繰り返さない。
+    // 月の全体どうしの比較では、比較の方式（暦の期間）と、時点の指標の比較の日（2 つの期間の最終日）も書かない
+    await expect(page.locator("[data-slot=analysis-period-applied]")).toHaveText("2026/10/01〜2026/10/31")
     // 比較の選択の下は比較期間だけ。月ごとの日数の違い（31 日間と 30 日間）は判断を変えないため書き添えない
     await expect(page.locator("[data-slot=comparison-range]")).toHaveText("2026/09/01〜2026/09/30")
+    await expect(page.getByTestId("comparison-summary")).toHaveAttribute("data-status", "ready")
+    await expect(page.getByTestId("comparison-periods")).toHaveCount(0)
+    await expect(page.getByText("現在 2026/10/01〜2026/10/31")).toHaveCount(0)
     // 絞り込みがなく、確定した過去の期間では、条件と集計の時刻の行を示さない
     await expect(page.getByTestId("comparison-applied")).toHaveCount(0)
     const cur = await values(page, ["revenue", "mrr"], october)
@@ -75,6 +77,26 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("comparison-metric-mrr")).not.toContainText("時点の値")
     // 率の差は pt
     await expect(page.getByTestId("comparison-diff-customer-churn-rate")).toContainText("pt")
+  })
+
+  test("while the summary is refetched for other periods, the header states the periods of the shown values", async ({ page }) => {
+    await open(page)
+    await expect(page.getByTestId("comparison-summary")).toHaveAttribute("data-status", "ready")
+    await expect(page.getByTestId("comparison-periods-shown")).toHaveCount(0)
+    // 主要な差の取得を止めた間に、期間を変える：選択の下は新しい期間、値は前の期間のまま。表示中の値の期間を見出しに示す
+    await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
+    await page.locator("[data-slot=analysis-period-select]").click()
+    await page.getByRole("option", { name: "今月", exact: true }).click()
+    await expect(page.locator("[data-slot=analysis-period-applied]")).toContainText("2026/11/01〜2026/11/25")
+    await expect(page.getByTestId("comparison-periods-shown")).toHaveText("現在 2026/10/01〜2026/10/31 と 前月 2026/09/01〜2026/09/30")
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("analytics.values")
+      await c.release({})
+    })
+    // 表示中の値が、選んだ期間の結果になった：見出しで繰り返さない
+    await expect(page.getByTestId("comparison-summary")).toHaveAttribute("data-status", "ready")
+    await expect(page.getByTestId("comparison-periods-shown")).toHaveCount(0)
   })
 
   test("an in-progress period is not compared as a change; an unavailable comparison is kept with its reason", async ({ page }) => {
@@ -96,7 +118,7 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     await page.getByRole("option", { name: "過去12か月（先月まで）", exact: true }).click()
     await expect(page).toHaveURL(/comparison=previous-month/)
     await expect(page.getByTestId("analytics-conditions")).toContainText("前月")
-    await expect(page.getByTestId("comparison-periods")).not.toContainText("と 前月")
+    await expect(page.getByTestId("comparison-periods-shown").filter({ hasText: "と 前月" })).toHaveCount(0)
   })
 
   test("targets: only for a whole month; missing is not zero; a zero target is compared", async ({ page }) => {

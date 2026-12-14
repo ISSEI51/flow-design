@@ -151,11 +151,13 @@ test.describe("organization: standards and policies", { tag: "@webkit" }, () => 
     await expect(page.getByTestId("org-notification-matrix-lock-security.in-app")).toContainText("無効にできません")
   })
 
-  test("each description is stated once: when the defaults apply and what changing the basics affects; labels are not explained", async ({ page }) => {
+  test("each description is stated once: the save method and what changing the basics affects; labels are not explained", async ({ page }) => {
     await openOrganization(page)
     const standards = page.locator("[data-setting-section=standards]")
-    // いつ使うかは節の説明で 1 回だけ示す。通知の標準には説明の文を置かない（製品の標準との関係は、表の値で分かる）
-    await expect(standards).toContainText("メンバーが個人の設定で選んでいない場合に使います。変更はすぐに保存されます。")
+    // いつ使うか（個人の設定で選んでいない場合）は「標準」の名前で分かるため書かない。保存の方法だけを示す。
+    // 通知の標準には説明の文を置かない（製品の標準から変えた項目は、行の注記で示す）
+    await expect(standards.locator('[data-slot="section-description"]')).toHaveText("変更はすぐに保存されます。")
+    await expect(standards).not.toContainText("メンバーが個人の設定で選んでいない場合に使います")
     await expect(page.locator("[data-setting-id=notification-defaults]")).not.toContainText("組織が決めていない項目は、製品の標準に従います。")
     await expect(standards).not.toContainText("メンバーが個人で変えていない通知に使います")
     // 変更の影響（集計の期間）は、対象の項目とともに節で 1 回だけ示す。項目ごとの用途の説明（タイムゾーン、業務時間）は置かない
@@ -164,6 +166,11 @@ test.describe("organization: standards and policies", { tag: "@webkit" }, () => 
     await expect(basics).not.toContainText("通知を控える時間の判定にも使います。")
     await expect(basics).not.toContainText("業務の進み具合")
     await expect(basics).not.toContainText("区切り")
+    // セキュリティのポリシーの項目には説明を添えない（全員に適用されることは節の説明で、有効にした結果は有効にするときの確認で示す）
+    const policy = page.locator("[data-setting-section=policies]")
+    await expect(policy).toContainText("すべてのメンバーに適用され、メンバーは個人の設定で変えられません。")
+    await expect(policy).not.toContainText("ログインのときに確認コードを入力します")
+    await expect(policy).not.toContainText("個人の設定で止められなくなります")
   })
 })
 
