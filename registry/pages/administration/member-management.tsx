@@ -917,8 +917,13 @@ function MemberList<P extends string, F extends string, R extends string>({
             onValueChange={browse.setSearchInput}
             data-testid={`${idPrefix}-search`}
           />
-          {/* ロールの一覧の取得中は、同じ大きさの Skeleton で場所を確保する（取得の後に、右（狭い画面では下）の「状態」を動かさない） */}
-          {roles.status === "loading" && <Skeleton className="h-control w-full sm:w-44" data-testid={`${idPrefix}-filter-role-pending`} />}
+          {/* ロールの一覧の取得中は、同じ大きさの Skeleton で場所を確保する（取得の後に、右（狭い画面では下）の「状態」と、同じ行の検索を動かさない）。
+              大きさは、読み込んだ後の絞り込み（「すべてのロール」）を見えない状態で置いてとる。フォントと言語によって文字が 2 行に折り返す場合も、同じ高さになる */}
+          {roles.status === "loading" && (
+            <Skeleton className="w-full sm:w-44" data-testid={`${idPrefix}-filter-role-pending`}>
+              <FilterSelect label={t("ロール")} value="all" allLabel={t("すべてのロール")} multipleLabel="" options={[]} onChange={() => {}} testId={`${idPrefix}-filter-role-placeholder`} />
+            </Skeleton>
+          )}
           {t(rolesReady && (
             <FilterSelect
               label={t("ロール")}

@@ -221,6 +221,23 @@ test.describe("loading does not move pressable controls @webkit", () => {
     await expectNoMoves(page, "/?locale=en#/pages-analysis-overview")
   })
 
+  // 文字の幅が広いフォント（CI の Linux の WebKit）では、ロールの絞り込みの「すべてのロール」が 2 行に折り返し、絞り込みが高くなる。
+  // 読み込み中の Skeleton が 1 行の高さだと、ロールの一覧が届いた後に、同じ行で縦の中央にそろえた検索と「状態」が 12.2px 下へ動いた
+  // （CI run 49435138833 の pages-webkit）。ここではロールの絞り込みの文字の間隔だけを広げて、どの環境でも同じ状態（ロールだけが折り返し、
+  // 「すべての状態」は 1 行）を作る
+  test("Member Management with wider text (the role filter label wraps): controls stay where they were first shown", async ({ page }) => {
+    const shown = await expectNoMoves(page, "/#/pages-member-management", (p) =>
+      p.addStyleTag({ content: "[data-testid=members-filter-role], [data-testid=members-filter-role-placeholder] { letter-spacing: 0.5em }" }).then(() => undefined)
+    )
+    expect(shown).toBeGreaterThan(0)
+    // 幅 640px 以上（絞り込みの幅が 11rem）では、文字が折り返している（確かめたい状態になっている）。狭い画面では、絞り込みは行の幅になる
+    // （1 行の「状態」の絞り込みより、ロールの絞り込みが高い）
+    if (page.viewportSize()!.width >= 640) {
+      const height = (testId: string) => page.getByTestId(testId).evaluate((el) => el.getBoundingClientRect().height)
+      expect(await height("members-filter-role"), "「すべてのロール」が折り返していない").toBeGreaterThan((await height("members-filter-status")) + 8)
+    }
+  })
+
   test("Reference Application, Profile: controls stay where they were first shown", async ({ page }) => {
     await expectNoMoves(page, "/#/reference-app?route=settings.profile", (p) => p.evaluate(() => window.__fdReference!.control.signInAs("usr_sato" as never)))
     await expect(page.getByTestId("password-open")).toBeVisible()
