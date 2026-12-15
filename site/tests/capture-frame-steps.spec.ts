@@ -36,7 +36,7 @@ for (const locale of ["ja", "en"] as const) {
     const frame = await previewFrame(page, `/flow-design/${locale}/gallery/multi-step-registration/`)
     const state = await prepareGalleryItem(frame, "pages-contract-registration")
     const heading = frame.getByTestId("registration-heading")
-    await expect(heading).toHaveText(locale === "ja" ? "契約の内容" : "Contents of the contract")
+    await expect(heading).toHaveText(locale === "ja" ? "契約の内容" : "Contract details")
     expect(state).toEqual({ step: (await heading.innerText()).trim(), customer: (await frame.getByTestId("registration-customer-name").innerText()).trim() })
     // The 4 fields of the step, and no customer search.
     await expect(frame.locator('[data-testid^="registration-planId-"]').first()).toBeVisible()
