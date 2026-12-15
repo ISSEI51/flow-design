@@ -717,6 +717,14 @@ function appendRunnerSummary(env, environments) {
 }
 
 /**
+ * The tested commit and tree of a judge whose decision is "error", read from the checkout when it is a clean checkout of
+ * github.sha (otherwise nothing): a later reuse search (full-reuse.mjs, failureOnSameInputs) compares a result other than
+ * a pass with its own inputs by this tree, for example a lane that timed out and left no artifact.
+ */
+export const errorInputs = (checkout, env) => checkout && checkout.head === env.GITHUB_SHA && checkout.dirty === 0 && sha.test(checkout.tree ?? "")
+  ? { sha: checkout.head, tree: checkout.tree } : {}
+
+/**
  * deps replaces, in tests, the checkout (checkoutOf), the test listings (listCurrentCheckout, listCurrentListings), the
  * runner capture of lane-start (captureRunnerInfo), and for the judges the GitHub API (get), the artifact download
  * (verifiedArtifact) and the lane listing (listLaneCheckout).
@@ -761,10 +769,11 @@ export async function commandMain(argv, env = process.env, deps = {}) {
     mkdirSync(target, { recursive: true })
     let result
     let inspected = []
+    let checkout = null
     try {
       if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is missing")
       const needs = needsOf(env)
-      const checkout = { ...(deps.checkoutOf ?? checkoutOf)(root), inputs: inputHashes(root) }
+      checkout = { ...(deps.checkoutOf ?? checkoutOf)(root), inputs: inputHashes(root) }
       const raw = await collectScoped({ dir: target, env, checkout, get: deps.get ?? getJson(env.GITHUB_TOKEN, env.GITHUB_REPOSITORY),
         token: env.GITHUB_TOKEN, listings: (deps.listCurrentListings ?? listCurrentListings)(root), needs, deps })
       inspected = raw.inspected
@@ -773,7 +782,9 @@ export async function commandMain(argv, env = process.env, deps = {}) {
         runnerEnvironments: runnerEnvironments(raw.runners),
         artifacts: raw.artifacts.map((a) => ({ lane: a.lane, id: a.id, digest: a.digest })),
         runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: checkout.head, tree: checkout.tree }
-    } catch (error) { result = { schemaVersion: 2, scope: "scoped", verdict: "fail", decision: "error", reasons: [String(error?.message ?? error)] } }
+    } catch (error) {
+      result = { schemaVersion: 2, scope: "scoped", verdict: "fail", decision: "error", reasons: [String(error?.message ?? error)], ...errorInputs(checkout, env) }
+    }
     if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `lanes=${JSON.stringify(inspected)}\n`)
     writeFileSync(join(target, "verdict.json"), JSON.stringify(result) + "\n")
     appendRunnerSummary(env, result.runnerEnvironments)
@@ -783,9 +794,10 @@ export async function commandMain(argv, env = process.env, deps = {}) {
   if (command !== "aggregate" && command !== "judge") throw new Error("unknown command")
   mkdirSync(target, { recursive: true })
   let result
+  let checkout = null
   try {
     if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is missing")
-    const checkout = { ...(deps.checkoutOf ?? checkoutOf)(root), inputs: inputHashes(root) }
+    checkout = { ...(deps.checkoutOf ?? checkoutOf)(root), inputs: inputHashes(root) }
     const get = deps.get ?? getJson(env.GITHUB_TOKEN, env.GITHUB_REPOSITORY)
     const raw = await collectRaw({ dir: target, env, checkout, get, token: env.GITHUB_TOKEN,
       selectionByLane: (deps.listCurrentCheckout ?? listCurrentCheckout)(root), deps })
@@ -799,7 +811,7 @@ export async function commandMain(argv, env = process.env, deps = {}) {
         reasons, failedTests: raw.failures, lanes: raw.summaries, runnerEnvironments: runnerEnvironments(raw.runners),
         runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: checkout.head, tree: checkout.tree }
     } else result = await decide({ raw, env, checkout, needs: needsOf(env), get })
-  } catch (error) { result = { schemaVersion: 2, verdict: "fail", decision: "error", reasons: [String(error?.message ?? error)] } }
+  } catch (error) { result = { schemaVersion: 2, verdict: "fail", decision: "error", reasons: [String(error?.message ?? error)], ...errorInputs(checkout, env) } }
   if (command === "aggregate") {
     result.reviewEligible ??= false
     if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `review_eligible=${result.reviewEligible ? "true" : "false"}\n`)

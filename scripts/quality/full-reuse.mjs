@@ -246,11 +246,16 @@ export async function verifySourceRun({ run, get, fetchVerdict, candidate, candi
     imageVersion: images[0], lanes } }
 }
 
-/** The highest attempt (at most the run's attempt) that has the artifact preview-full-<run>-<attempt>-<suffix>. */
-function artifactAttempt(listing, run, suffix) {
-  const pattern = new RegExp(`^preview-full-${run.id}-([1-9][0-9]*)-${suffix}$`)
-  const attempts = (Array.isArray(listing?.artifacts) ? listing.artifacts : []).map((item) => Number(pattern.exec(item?.name ?? "")?.[1]))
-    .filter((n) => positive(n) && n <= run.run_attempt)
+/**
+ * The highest attempt (at most the run's attempt) that has an unexpired artifact <prefix>-<run>-<attempt>-<suffix>. An
+ * expired artifact counts as no record. Quality keeps every verdict artifact for the same number of days
+ * (retention-days: 7), so an expired record was uploaded before any verdict the search can still use as a source
+ * (verifySourceRun refuses an expired verdict): its result was reported before the source's pass.
+ */
+function artifactAttempt(listing, run, prefix, suffix) {
+  const pattern = new RegExp(`^${prefix}-${run.id}-([1-9][0-9]*)-${suffix}$`)
+  const attempts = (Array.isArray(listing?.artifacts) ? listing.artifacts : []).filter((item) => item?.expired !== true)
+    .map((item) => Number(pattern.exec(item?.name ?? "")?.[1])).filter((n) => positive(n) && n <= run.run_attempt)
   return attempts.length ? Math.max(...attempts) : null
 }
 
@@ -269,12 +274,15 @@ export class SearchBudgetError extends Error {}
  * test (a lane that exited non-zero), and error (for example a lane that timed out, whose record has no tree). The
  * verdict of the latest preview-full is read; the raw verdict of the latest aggregate (preview-full-run1) is read too
  * when the verdict is missing or cannot be read, when it is not a pass and has no tree, or when it is older than the raw
- * verdict. The tree is that of a record, or else the head tree of a push run. A run whose tree is unknown blocks, unless
- * it was superseded: a newer run of the same event and branch exists (a pull request run cancelled by a newer push
- * records an error without a tree; it tested an older head). A run with neither record (a scoped run, or a run cancelled
- * before its aggregate) does not block. A record that is listed but cannot be downloaded or parsed blocks, unless the
- * run's tree is known to differ outside release metadata or is unknown in a superseded run. Any other error is thrown,
- * and the search treats the run as blocking. Returns null or a description of the result.
+ * verdict. The verdict of the latest scoped judge (preview-scoped) is read too: a scoped run tests the lanes of its
+ * planned groups, and a result other than a pass there is a result for tests of the same inputs. An expired artifact
+ * counts as no record (artifactAttempt). The tree is that of a record (a judge's error records its tested tree too,
+ * parallel-full-ci.mjs errorInputs), or else the head tree of a push run. A run whose tree is unknown blocks, unless it
+ * was cancelled and superseded: a newer run of the same event and branch exists, and a pull request run cancelled by a
+ * newer push tested an older head (its records written before errorInputs have no tree). A run with no record (a run
+ * cancelled before its aggregate) does not block. A record that is listed but cannot be downloaded or parsed blocks,
+ * unless the run's tree is known to differ outside release metadata or is unknown in a cancelled, superseded run. Any
+ * other error is thrown, and the search treats the run as blocking. Returns null or a description of the result.
  */
 export async function failureOnSameInputs({ run, rejection = {}, get, fetchVerdict, candidate, candidateEntries, superseded = false }) {
   if (runIdentityProblem(run, candidate, { completed: false })) return null
@@ -286,34 +294,38 @@ export async function failureOnSameInputs({ run, rejection = {}, get, fetchVerdi
   const listing = await get(`/actions/runs/${run.id}/artifacts?per_page=100`)
   if (!Array.isArray(listing?.artifacts) || listing.total_count !== listing.artifacts.length) throw new Error("artifact list is incomplete")
   const unreadable = []
-  const read = async (suffix, attempt) => {
-    if (suffix === "verdict" && object(rejection.verdict) && rejection.verdictAttempt === attempt) return { suffix, attempt, value: rejection.verdict }
+  // record: "verdict" and "raw-verdict" (preview-full-<run>-<attempt>-<suffix>), "scoped-verdict" (preview-scoped-…-verdict).
+  const read = async (prefix, suffix, attempt) => {
+    const record = prefix === "preview-scoped" ? "scoped-verdict" : suffix
+    if (record === "verdict" && object(rejection.verdict) && rejection.verdictAttempt === attempt) return { suffix: record, attempt, value: rejection.verdict }
     try {
-      const content = (await fetchVerdict({ runId: run.id, attempt, metadataSha: run.head_sha, suffix, file: `${suffix}.json` })).content
+      const content = (await fetchVerdict({ runId: run.id, attempt, metadataSha: run.head_sha, prefix, suffix, file: `${suffix}.json` })).content
       const value = JSON.parse(content)
       if (!object(value)) throw new Error(`${suffix}.json is not an object`)
-      return { suffix, attempt, value }
+      return { suffix: record, attempt, value }
     } catch (error) {
       if (error instanceof SearchBudgetError) throw error
-      unreadable.push(`${suffix} of attempt ${attempt}: ${String(error?.message ?? error).slice(0, 200)}`)
+      unreadable.push(`${record} of attempt ${attempt}: ${String(error?.message ?? error).slice(0, 200)}`)
       return null
     }
   }
   const empty = (list) => list === undefined || (Array.isArray(list) && list.length === 0)
   const passed = (value) => value.verdict === "pass" && empty(value.failedTests) && empty(value.reasons) && empty(value.rawReasons)
   const treeOf = (value) => fullSha.test(value.tree ?? "") ? value.tree : null
-  const verdictAttempt = artifactAttempt(listing, run, "verdict")
-  const rawAttempt = artifactAttempt(listing, run, "raw-verdict")
+  const verdictAttempt = artifactAttempt(listing, run, "preview-full", "verdict")
+  const rawAttempt = artifactAttempt(listing, run, "preview-full", "raw-verdict")
+  const scopedAttempt = artifactAttempt(listing, run, "preview-scoped", "verdict")
   const records = []
-  if (verdictAttempt) records.push(await read("verdict", verdictAttempt))
+  if (verdictAttempt) records.push(await read("preview-full", "verdict", verdictAttempt))
   const verdict = records[0]?.value
-  if (rawAttempt && (!verdict || (!passed(verdict) && !treeOf(verdict)) || rawAttempt > verdictAttempt)) records.push(await read("raw-verdict", rawAttempt))
+  if (rawAttempt && (!verdict || (!passed(verdict) && !treeOf(verdict)) || rawAttempt > verdictAttempt)) records.push(await read("preview-full", "raw-verdict", rawAttempt))
+  if (scopedAttempt) records.push(await read("preview-scoped", "verdict", scopedAttempt))
   const readable = records.filter(Boolean)
   const notPassed = readable.filter((record) => !passed(record.value))
   if (!notPassed.length && !unreadable.length) return null
   const tree = [...notPassed, ...readable].map((record) => treeOf(record.value)).find(Boolean) ?? headTree
   if (tree && await differs(tree)) return null
-  if (tree === null && superseded) return null
+  if (tree === null && superseded && run.conclusion === "cancelled") return null
   const kind = tree === null ? "unknown tree" : tree === candidate.tree ? "same-tree" : "release-metadata"
   const record = notPassed.find((item) => Array.isArray(item.value.failedTests) && item.value.failedTests.length > 0) ?? notPassed[0]
   if (record) return { runId: run.id, attempt: record.attempt, record: record.suffix, verdict: record.value.verdict ?? null,
@@ -508,8 +520,8 @@ const getJson = (token) => async (path) => {
   return response.json()
 }
 
-const verdictFetcher = ({ token, get }) => ({ runId, attempt, metadataSha, suffix = "verdict", file = `${suffix}.json` }) =>
-  verifiedArtifact({ repository: REPOSITORY, token, get, runId, attempt, sha: metadataSha, metadataSha, suffix, file })
+const verdictFetcher = ({ token, get }) => ({ runId, attempt, metadataSha, prefix = "preview-full", suffix = "verdict", file = `${suffix}.json` }) =>
+  verifiedArtifact({ repository: REPOSITORY, token, get, runId, attempt, sha: metadataSha, metadataSha, prefix, suffix, file })
 
 /** The core REST limit of the token (GET /rate_limit does not count against it), or null if it cannot be read. */
 const rateLimitOf = (token) => async () => {

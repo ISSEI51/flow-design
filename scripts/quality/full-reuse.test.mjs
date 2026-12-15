@@ -114,7 +114,8 @@ const candidate = { repository: REPO, runId: "900", attempt: "1", event: "push",
 const listOf = (runs) => ({ total_count: runs.length, workflow_runs: runs })
 
 /** A fake GitHub API with one push run (100) and one pull request run (200, merge commit hex("e")). */
-function fakeGitHub({ verdicts = {}, rawVerdicts = {}, jobs = {}, trees = {}, runOverrides = {}, expires = {}, attempts = {}, broken = [] } = {}) {
+function fakeGitHub({ verdicts = {}, rawVerdicts = {}, scopedVerdicts = {}, jobs = {}, trees = {}, runOverrides = {}, expires = {}, attempts = {}, broken = [],
+  expired = [] } = {}) {
   const runs = {
     100: { id: 100, run_attempt: 1, event: "push", head_branch: "main", status: "completed", head_sha: hex("a"), path: ".github/workflows/quality.yml",
       created_at: "2026-12-11T13:00:00Z", repository: { full_name: REPO }, head_repository: { full_name: REPO }, head_commit: { tree_id: candidateTree } },
@@ -131,11 +132,14 @@ function fakeGitHub({ verdicts = {}, rawVerdicts = {}, jobs = {}, trees = {}, ru
     if ((match = /^\/actions\/runs\/(\d+)\/attempts\/(\d+)\/jobs/.exec(path)))
       return jobs[match[1]] ?? { total_count: 2, jobs: [{ id: 1, name: "preview-full", status: "completed", conclusion: "success" }, { id: 2, name: "static" }] }
     if ((match = /^\/actions\/runs\/(\d+)\/artifacts/.exec(path))) {
-      const item = (attempt, suffix) => ({ name: `preview-full-${match[1]}-${attempt}-${suffix}`, expired: false,
+      // expired: "<run>/<attempt>/<suffix>" artifacts that are listed as expired (suffix scoped-verdict for preview-scoped).
+      const item = (attempt, suffix, prefix = "preview-full") => ({ name: `${prefix}-${match[1]}-${attempt}-${suffix}`,
+        expired: expired.includes(`${match[1]}/${attempt}/${prefix === "preview-scoped" ? "scoped-verdict" : suffix}`),
         expires_at: expires[match[1]] ?? new Date(NOW.getTime() + 3 * 86_400_000).toISOString() })
       // broken: "<run>/<attempt>/<suffix>" artifacts that are listed but whose download fails.
       const names = [...Object.keys(verdicts[match[1]] ?? {}).map((attempt) => item(attempt, "verdict")),
         ...Object.keys(rawVerdicts[match[1]] ?? {}).map((attempt) => item(attempt, "raw-verdict")),
+        ...Object.keys(scopedVerdicts[match[1]] ?? {}).map((attempt) => item(attempt, "verdict", "preview-scoped")),
         ...broken.filter((key) => key.startsWith(`${match[1]}/`)).map((key) => item(key.split("/")[1], key.split("/")[2]))]
       return { total_count: names.length + 1, artifacts: [...names, { name: `preview-full-${match[1]}-1-ssr` }] }
     }
@@ -148,13 +152,16 @@ function fakeGitHub({ verdicts = {}, rawVerdicts = {}, jobs = {}, trees = {}, ru
     if (path.startsWith("/actions/workflows/quality.yml/runs?")) return listOf([runs[100], runs[200]])
     throw new Error(`unexpected path ${path}`)
   }
-  const fetchVerdict = async ({ runId, attempt, metadataSha, suffix = "verdict" }) => {
-    calls.push(`download ${runId}-${attempt}-${suffix}`)
-    if (broken.includes(`${runId}/${attempt}/${suffix}`)) throw new Error("HTTP 502")
-    const verdict = (suffix === "raw-verdict" ? rawVerdicts : verdicts)[runId]?.[attempt]
+  const fetchVerdict = async ({ runId, attempt, metadataSha, prefix = "preview-full", suffix = "verdict" }) => {
+    const record = prefix === "preview-scoped" ? "scoped-verdict" : suffix
+    calls.push(`download ${runId}-${attempt}-${record}`)
+    // GitHub refuses the download of an expired artifact, and selectArtifact refuses an expired item.
+    if (expired.includes(`${runId}/${attempt}/${record}`)) throw new Error("GitHub artifact ID, digest, size, run or HEAD is invalid")
+    if (broken.includes(`${runId}/${attempt}/${record}`)) throw new Error("HTTP 502")
+    const verdict = { verdict: verdicts, "raw-verdict": rawVerdicts, "scoped-verdict": scopedVerdicts }[record][runId]?.[attempt]
     if (!verdict) throw new Error("no artifact")
     assert.equal(metadataSha, runs[runId].head_sha)
-    return { id: 5000 + runId, name: `preview-full-${runId}-${attempt}-${suffix}`, digest: `sha256:${"9".repeat(64)}`, content: JSON.stringify(verdict) }
+    return { id: 5000 + runId, name: `${prefix}-${runId}-${attempt}-${suffix}`, digest: `sha256:${"9".repeat(64)}`, content: JSON.stringify(verdict) }
   }
   return { get, fetchVerdict, runs, calls }
 }
@@ -363,9 +370,16 @@ test("a newer run that reported a result other than a pass for the same lane inp
   const newerPush = { ...fakeGitHub().runs[200], id: 250, created_at: "2026-12-12T14:00:00Z", status: "in_progress" }
   const supersede = (gh) => async (path) => path.startsWith("/actions/workflows/quality.yml/runs?") ? listOf([newerPush, gh.runs[100], gh.runs[200]])
     : path.startsWith("/actions/runs/250/") ? { total_count: 0, artifacts: [], jobs: [] } : gh.get(path)
-  let sg = fakeGitHub({ jobs: failedJudge, verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) }, 200: { 2: cancelledError } }, rawVerdicts: { 200: { 2: cancelledError } } })
+  let sg = fakeGitHub({ jobs: failedJudge, verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) }, 200: { 2: cancelledError } }, rawVerdicts: { 200: { 2: cancelledError } },
+    runOverrides: { 200: { conclusion: "cancelled" } } })
   result = await findSource({ get: supersede(sg), fetchVerdict: sg.fetchVerdict, candidate, candidateEntries: baseEntries })
   assert.deepEqual(result.inspected.map((entry) => [entry.runId, entry.result]), [[250, "not used"], [200, "not used"], [100, "source (same-tree)"]])
+  // A superseded run that was not cancelled (here a lane timed out, and its records have no tree) may have tested the
+  // same inputs (a newer push of the same tree), so it still stops the search.
+  sg = fakeGitHub({ jobs: failedJudge, verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) }, 200: { 2: error } }, rawVerdicts: { 200: { 2: error } },
+    runOverrides: { 200: { conclusion: "failure" } } })
+  result = await findSource({ get: supersede(sg), fetchVerdict: sg.fetchVerdict, candidate, candidateEntries: baseEntries })
+  assert.deepEqual([result.found, result.blocked?.runId, result.blocked?.kind], [null, 200, "unknown tree"])
   // A superseded run whose record has a tree of the same inputs still stops it.
   sg = fakeGitHub({ jobs: failedJudge, verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) }, 200: { 2: failed() } } })
   result = await findSource({ get: supersede(sg), fetchVerdict: sg.fetchVerdict, candidate, candidateEntries: baseEntries })
@@ -405,6 +419,43 @@ test("a newer run that reported a result other than a pass for the same lane inp
   ;({ result } = await search({ verdicts: { 200: { 2: failed({ tree: hex("6") }) } } }))
   assert.equal(result.found, null)
   assert.match(result.blocked?.error ?? "", /GitHub tree 6{40} is missing/)
+})
+
+test("a scoped run's result other than a pass for the same lane inputs stops the search; an expired record does not", async () => {
+  // Run 200 (pull request, newer than the raw-pass source 100) planned scoped lanes, so it has a preview-scoped verdict
+  // and no preview-full record.
+  const skippedJudge = { 200: { total_count: 1, jobs: [{ id: 1, name: "preview-full", status: "completed", conclusion: "skipped" }] } }
+  const scoped = (over = {}) => ({ schemaVersion: 2, scope: "scoped", verdict: "fail", decision: "scoped-invalid", runId: "200", attempt: "2",
+    sha: hex("e"), tree: candidateTree, reasons: [], failedTests: [{ project: "desktop", file: "overlays.spec.ts", line: 2114 }], ...over })
+  const search = (options) => {
+    const gh = fakeGitHub({ jobs: skippedJudge, ...options, verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) }, ...options.verdicts } })
+    return findSource({ get: gh.get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries })
+  }
+  let result = await search({ scopedVerdicts: { 200: { 2: scoped() } } })
+  assert.deepEqual(result.blocked, { runId: 200, attempt: 2, record: "scoped-verdict", verdict: "fail", decision: "scoped-invalid", tree: candidateTree,
+    kind: "same-tree", failedTests: 1 })
+  // A scoped judge that stopped with an error on the same tree stops it too.
+  result = await search({ scopedVerdicts: { 200: { 2: scoped({ decision: "error", failedTests: undefined, reasons: ["HTTP 502"] }) } } })
+  assert.deepEqual([result.found, result.blocked?.record, result.blocked?.decision], [null, "scoped-verdict", "error"])
+  // A scoped pass, and a scoped failure on a tree that differs outside release metadata, do not.
+  result = await search({ scopedVerdicts: { 200: { 2: scoped({ verdict: "pass", decision: "scoped-pass", failedTests: [] }) } } })
+  assert.equal(result.found?.source.runId, 100)
+  const otherTree = hex("6")
+  result = await search({ scopedVerdicts: { 200: { 2: scoped({ tree: otherTree }) } }, trees: { [otherTree]: { sha: otherTree, truncated: false,
+    tree: [...baseEntries].map(([path, value]) => ({ path, ...value, ...(path === "preview/a.ts" ? { sha: hex("7") } : {}) })) } } })
+  assert.equal(result.found?.source.runId, 100)
+  // An expired record (here the failed full verdict of run 200's attempt 2) was uploaded before any verdict that is still
+  // a source, so its result is older than the source's pass: it does not stop the search. A record that is not expired does.
+  const failedJudge = { 200: { total_count: 1, jobs: [{ id: 1, name: "preview-full", status: "completed", conclusion: "failure" }] } }
+  const failed = { schemaVersion: 2, verdict: "fail", decision: "raw-invalid", runId: "200", attempt: "2", sha: hex("e"), tree: candidateTree,
+    failedTests: [{ project: "desktop", file: "overlays.spec.ts", line: 2114 }] }
+  result = await search({ jobs: failedJudge, verdicts: { 200: { 2: failed } }, expired: ["200/2/verdict"] })
+  assert.deepEqual([result.blocked, result.found?.source.runId], [undefined, 100])
+  result = await search({ jobs: failedJudge, verdicts: { 200: { 2: failed } } })
+  assert.deepEqual([result.found, result.blocked?.record], [null, "verdict"])
+  // An expired scoped verdict does not stop it either.
+  result = await search({ scopedVerdicts: { 200: { 2: scoped() } }, expired: ["200/2/scoped-verdict"] })
+  assert.equal(result.found?.source.runId, 100)
 })
 
 test("the search reads runs by their latest activity, so a re-run that failed after a newer pass stops it", async () => {
