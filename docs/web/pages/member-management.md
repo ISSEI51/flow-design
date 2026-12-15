@@ -24,7 +24,7 @@
 
 | 部分 | 内容 | 使っている Patterns・Components |
 | --- | --- | --- |
-| Page Header | 見出し「メンバー」、管理する組織（「本社営業部のメンバーと招待」）、主要な操作「メンバーを招待」 | Page Header、Page Layout（`wide`：最大 1440px）、Restricted Action |
+| Page Header | 見出し「メンバー」、管理する組織の名前（「本社営業部」）、主要な操作「メンバーを招待」 | Page Header、Page Layout（`wide`：最大 1440px）、Restricted Action |
 | 検索と絞り込み | 名前・メールアドレスの検索、ロール、状態（有効、利用停止、招待中、期限切れ） | Search & Filter（`useBrowseQuery`、`DataTableSearch`）、Select |
 | 一覧 | 名前（メールアドレス）、ロール、状態、参加日・招待日、行のメニュー。状態は、注意が必要な状態（利用停止、招待中、期限切れ）だけを Badge にし、有効は文字で示す | Data Browsing（`useBrowseData`、Data Table、Pagination）、Badge |
 | 簡易の詳細 | ロール（できる操作を見る）、状態、参加日、担当している記録の件数（製品のデータ）、操作と、無効の理由 | List & Detail（非モーダルの Sheet） |

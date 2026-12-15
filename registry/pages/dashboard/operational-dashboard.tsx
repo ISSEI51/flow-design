@@ -20,7 +20,7 @@ import { ServiceHealthLabel, SystemStatusIndicator } from "@/patterns/service-st
 import { conditionLabels, type ConnectivityStatus, type JobProgress, type JobState, type ServiceHealth } from "@/patterns/system-status"
 import { cn } from "@/lib/utils"
 
-import { DashboardDailyBars, regionErrorOf, useFocusKeeper, type DashboardDailyCount, type DashboardLink, type DashboardRegionData } from "./dashboard-parts"
+import { DashboardDailyBars, regionErrorOf, regionLabelsOf, useFocusKeeper, type DashboardDailyCount, type DashboardLink, type DashboardRegionData } from "./dashboard-parts"
 
 // Flow Design Pages / Operational Dashboard（業務の処理の状況を確かめ、対応するダッシュボード）
 // 資料：docs/web/pages/operational-dashboard.md
@@ -31,7 +31,7 @@ import { DashboardDailyBars, regionErrorOf, useFocusKeeper, type DashboardDailyC
 // - 接続を確認できていない間（unknown、connecting、offline）は、変更の操作（処理、キャンセル、照会）を止め、
 //   操作のある領域ごとに、操作の近くに理由を示す（system-states.md、button.md）。止めた操作は、同じ領域の理由を参照する。
 // - 業務の実績（処理した件数）と、システムの処理（ジョブ）の件数を、別の指標として示す。ジョブの件数を実績に含めない。
-// - 目標、実際の進捗、業務時間の経過を別の文で示す。経過に比例すると仮定した目安は、仮定であることを明記する。
+// - 目標、実際の進捗、業務時間の経過を別の文で示す。進捗と業務時間の経過は同じ単位（％）で示し、経過に比例すると仮定した目安は示さない。
 // - キャンセルの要求は、停止の確認ではない（cancel-requested）。結果が不明（unknown）は、失敗と示さず、再実行の代わりに状態の確認を置く。
 // - 新しく届いた項目は、一覧へすぐに差し込まない。件数を示し、利用者が押したときに加える（閲覧の位置、フォーカス、操作の対象を保つ）。
 //   一覧に加えていない項目も、対応が必要な事項の判定には含める（製品が held で渡す）。
@@ -54,8 +54,11 @@ type OperationalService = {
 }
 
 type OperationalWorkload = {
-  /** 集計した日（「11/25」） */
-  dayLabel: string
+  /**
+   * 集計した日（「11/25」）。表示に使わない（領域の見出し「今日の状況」と、ヘッダーの更新の時刻から分かる）。
+   * 既存の接続のために受け取る
+   */
+  dayLabel?: string
   received: number
   /** 業務の実績：その日に処理した（承認か却下を記録した）件数 */
   processed: number
@@ -67,8 +70,8 @@ type OperationalWorkload = {
   dailyTarget: number | null
   /** 業務時間（「9:00〜18:00」。わからない場合は null）と、経過した割合（0〜1） */
   businessHours: { label?: string | null; elapsed: number }
-  /** 集計の時刻（「10:00」） */
-  asOfLabel: string
+  /** 集計の時刻（「10:00」）。表示に使わない（ヘッダーの更新の時刻で示す）。既存の接続のために受け取る */
+  asOfLabel?: string
   /** 直近の日ごとの件数（古い順） */
   days: DashboardDailyCount[]
   /** システムの処理（ジョブ）の件数。業務の実績ではない */
@@ -135,8 +138,8 @@ type OperationalLabels = {
   jobs: string
   /** 処理の対象の名前（「申込」） */
   item: string
-  /** システムの処理の説明 */
-  systemNote: string
+  /** システムの処理の説明。既定では置かない（見出し「システムの処理」で、申込の処理の実績と分かれていることが分かる） */
+  systemNote?: string
   /** 直近の日ごとの件数のグラフの名前。既定は、渡した日数から作る */
   daily?: string
 }
@@ -147,7 +150,6 @@ const defaultLabels: OperationalLabels = {
   queue: "処理を待っている申込",
   jobs: "システムの処理の状況",
   item: "申込",
-  systemNote: "取り込みや請求データの作成など、システムが行う処理の件数です。申込の処理の実績には含めません。",
 }
 
 type OperationalDashboardProps = {
@@ -296,8 +298,9 @@ function collectIssues(
         blockable: !(isHeld && held?.jobs) && Boolean(j.check),
         severity: "critical",
         title: en ? `Cannot confirm the result of ${j.name}` : `${j.name}の結果を確認できません`,
+        // 結果が分からないことは題名で示す。説明は、もう一度実行してよいか（実行せずに状態を確認する）だけにする。
         // 状態の確認の結果：一覧に示していない処理は、この事項の中に示す。一覧に示している処理は、一覧の中に示し、ここでは場所だけを示す
-        description: en ? `It is unknown whether the job finished. Check its status before trying again.${j.message ? (shownJobIds.has(j.id) ? " The result is shown under System jobs." : ` ${j.message}`) : ""}` : `処理が終わったかどうかが分かりません。もう一度実行せずに、状態を確認してください。${j.message ? (shownJobIds.has(j.id) ? "（確認の結果は、システムの処理の状況に示しています）" : `（${j.message}）`) : ""}`,
+        description: en ? `Check its status before trying again.${j.message ? (shownJobIds.has(j.id) ? " The result is shown under System jobs." : ` ${j.message}`) : ""}` : `もう一度実行せずに、状態を確認してください。${j.message ? (shownJobIds.has(j.id) ? "（確認の結果は、システムの処理の状況に示しています）" : `（${j.message}）`) : ""}`,
         action:
           showHeld ??
           (j.check ? (
@@ -393,7 +396,7 @@ function OperationalDashboard({
   const tr = (ja: string, english: string) => en ? english : ja
   // 英語の名前の先頭（指標とグラフの名前）は大文字にする。labels.item は文の途中に入れるため小文字で受け取る
   const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
-  const labels = { ...defaultLabels, ...(en ? { issues: "Needs attention", workload: "Today's activity", queue: "Applications awaiting action", jobs: "System jobs", item: "application", systemNote: "System jobs such as imports and billing data generation. These are separate from application processing." } : {}), ...labelsProp }
+  const labels = { ...defaultLabels, ...(en ? { issues: "Needs attention", workload: "Today's activity", queue: "Applications awaiting action", jobs: "System jobs", item: "application" } : {}), ...labelsProp }
   title ??= tr("業務の状況", "Operations")
   focusJobLabel ??= tr("指定された処理", "Selected job")
   const block = connectionBlock(connection.status, locale)
@@ -543,6 +546,7 @@ function OperationalDashboard({
         <SectionStack spacing="section">
           {/* 1 異常：対応が必要な事項 */}
           <AnalysisRegion
+            {...regionLabelsOf(locale)}
             title={issues.length ? `${labels.issues} ${issues.length}${en ? "" : "件"}` : labels.issues}
             status={issuesStatus}
             // 機能の状態やシステムの処理の状況を取得できなくても、分かる事項は示し続ける（領域の内容を隠さない）
@@ -596,8 +600,9 @@ function OperationalDashboard({
 
           {/* 2 状況と進捗：業務の実績と、システムの処理の件数を分ける */}
           <AnalysisRegion
+            {...regionLabelsOf(locale)}
             title={labels.workload}
-            description={w ? (en ? `${w.dayLabel}, as of ${w.asOfLabel}` : `${w.dayLabel}、${w.asOfLabel}時点`) : undefined}
+            // 集計の時刻は、ヘッダーの更新の時刻（「10:00 に更新」）で示し、領域の説明で繰り返さない。古い結果は staleLabel で示す
             divider
             // 機能の障害で取得しない間は、読み込み中（aria-busy）にしない
             status={workload.unavailable ? "ready" : workload.status}
@@ -622,25 +627,20 @@ function OperationalDashboard({
                   <Metric label={en ? capitalized(`${labels.item}s awaiting action`) : `処理を待っている${labels.item}`} value={{ status: "ready", value: w.pending }} format={{ unit: en ? "" : "件", locale: en ? "en-US" : undefined }} note={en ? `${w.inReview.toLocaleString("en-US")} under review` : `うち確認中 ${w.inReview.toLocaleString("ja-JP")}件`} data-testid="ops-pending" />
                   <Metric label={en ? capitalized(`${labels.item}s received today`) : `今日受け付けた${labels.item}`} value={{ status: "ready", value: w.received }} format={{ unit: en ? "" : "件", locale: en ? "en-US" : undefined }} data-testid="ops-received" />
                 </MetricGroup>
-                {/* 集計の時刻は、領域の説明（「11/25（今日）、10:00時点」）で 1 回だけ示す。
-                    目安は、業務時間の経過に比例して処理した場合の仮定の値として示し、目標（1 日の目標）とは別の文にする */}
+                {/* 業務時間の経過は、1 日の目標に対する割合（％）と同じ単位で示し、目標とは別の文にする。
+                    経過に比例すると仮定した目安の件数は、2 つの割合から分かるため示さない */}
                 <div className="flex min-w-0 flex-col gap-1 text-ui" data-testid="ops-business-hours">
                   <p>
                     {en ? `Business hours${w.businessHours.label ? ` (${w.businessHours.label})` : ""} elapsed: ` : `業務時間${w.businessHours.label ? `（${w.businessHours.label}）` : ""}の経過：`}<span className="font-medium tabular-nums">{Math.round(w.businessHours.elapsed * 100)}%</span>
                   </p>
-                  {w.dailyTarget !== null && w.dailyTarget > 0 && (
-                    <p className="text-caption text-muted-foreground" data-testid="ops-pace">
-                      {en ? `Estimate if processing keeps pace with elapsed business hours: ${Math.floor(w.dailyTarget * w.businessHours.elapsed).toLocaleString("en-US")}` : `業務時間の経過に比例して処理した場合の目安：${Math.floor(w.dailyTarget * w.businessHours.elapsed).toLocaleString("ja-JP")}件`}
-                    </p>
-                  )}
                 </div>
                 <div className="flex min-w-0 flex-col gap-3" data-testid="ops-job-counts">
                   <h3 className="text-heading">{tr("システムの処理", "System jobs")}</h3>
-                  <p className="text-caption text-muted-foreground">{labels.systemNote}</p>
+                  {labels.systemNote && <p className="text-caption text-muted-foreground">{labels.systemNote}</p>}
                   <MetricGroup minItemWidth="10rem">
                     <Metric size="compact" label={tr("処理中", "Running")} value={{ status: "ready", value: w.jobs.running }} format={{ unit: en ? "" : "件", locale: en ? "en-US" : undefined }} />
                     <Metric size="compact" label={tr("待機中", "Queued")} value={{ status: "ready", value: w.jobs.queued }} format={{ unit: en ? "" : "件", locale: en ? "en-US" : undefined }} />
-                    <Metric size="compact" label={tr("確認が必要", "Needs review")} value={{ status: "ready", value: w.jobs.needsReview }} format={{ unit: en ? "" : "件", locale: en ? "en-US" : undefined }} note={tr("失敗、一部の失敗、結果を確認できない処理", "Failed, partially failed, or unknown results")} />
+                    <Metric size="compact" label={tr("確認が必要", "Needs review")} value={{ status: "ready", value: w.jobs.needsReview }} format={{ unit: en ? "" : "件", locale: en ? "en-US" : undefined }} />
                   </MetricGroup>
                 </div>
                 <DashboardDailyBars
@@ -664,6 +664,7 @@ function OperationalDashboard({
 
           {/* 3 処理対象 */}
           <AnalysisRegion
+            {...regionLabelsOf(locale)}
             title={labels.queue}
             divider
             // 機能の障害で取得しない間は、読み込み中（aria-busy）にしない
@@ -726,6 +727,7 @@ function OperationalDashboard({
 
           {/* 4 詳細：システムの処理の状況（ジョブ） */}
           <AnalysisRegion
+            {...regionLabelsOf(locale)}
             title={labels.jobs}
             divider
             // 機能の障害で取得しない間は、読み込み中（aria-busy）にしない

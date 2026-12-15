@@ -108,7 +108,7 @@ Patterns Integration Review の独立した検品（2026-11-28）の指摘への
 | `analysis-query.ts` | `useAnalysisQuery` に `comparisonBasis`、`aggregationKey` を追加し、`status`、`invalidReason`、`granularity`（実際に使う単位）、`comparisonBasis` を返す。`key` は不正な条件で `null`、タイムゾーンなどを含む。比較の対象を自動で変えない。`setComparison` は不正な期間で `false`。`scopeFilters` の結果は `ready`／`conflict`（`filters` を持たない）／`invalid`（未知の条件）、`equals` を追加。`useCrossFilter` の選択に `targets`、`isSelected(source, field, value)`、`snapshot`、`initialSelection` は `{ selection, resetKey }` |
 | `comparison.ts` | `compareValues` に `tolerance`。差が有限でない場合は `incomparable`、増減率が有限でない場合は `rateUnavailable: "not-finite"`。`describeComparison` は指標の種類と表示形式の不一致を示す。`getTargetProgress` は目標値が 0・負でも `ready`（`ratio`、`barValue` は null、`met` で判定）、無効の理由は `value-missing`、`target-missing`、`not-finite` |
 | `metric-format.ts` | `parts` に `sign`、`signBeforePrefix`。不正な書式は RangeError。`exactText` は有効数字 15 桁。−0 は 0 |
-| `metric.tsx` | `MetricTarget` は目標値が 0・負の場合に達成・未達と差を示す。`elapsed.todayInProgress`。`MetricDefinition` に `exact` |
+| `metric.tsx` | `MetricTarget` は目標値が 0・負の場合に達成・未達と差を示す。`elapsed.todayInProgress`（v0.1.2 から、受け取るが示さない。[metric-overview.md](metric-overview.md)）。`MetricDefinition` に `exact` |
 | `analysis-region.tsx` | 再取得中に内容を薄くしない。`staleLabel` を追加 |
 | `analysis-controls.tsx` | `ComparisonSelect` に `period`（重なる比較を無効にする）、`customRange`、`onCustomRangeChange`、`min`。比較できない理由と変更の方法を示す |
 | `drill-down.tsx`（最終調整の 2 回目のレビューの後） | `drillRangeFor`（比較の系列の `instant` も返す）、`groupOther` の `includeSkippedInOther` と `aggregate` の実行時の検証 |

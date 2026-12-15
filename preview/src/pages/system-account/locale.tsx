@@ -340,7 +340,7 @@ Object.assign(english, {
   "ほかの端末で変更した場合に、テーマ、表示言語、タイムゾーンの保存されている値を表示します。": "Reload the saved theme, language, and time zone after changes on another device.",
   "この端末だけの設定": "This device only",
   "この端末のブラウザに保存し、ほかの端末とアカウントの設定には影響しません（この例では保存せず、再読み込みで元に戻ります）。": "Stored in this browser only; other devices and account settings are unaffected. This example does not persist the value, so reloading resets it.",
-  "現在の動作：": "Current behavior: ", "メンバーに表示する情報": "Information shown to members",
+  "メンバーに表示する情報": "Information shown to members",
   "組織のメンバーに表示されます。「プロフィールを保存」を押すまで反映されません。": "Shown to organization members. Changes take effect when you select Save profile.",
   "メールアドレスの変更には確認のメールが必要なため、このフォームでは変更しません。": "Changing your email address requires verification, so it cannot be changed in this form.",
   "すべてのワークスペースから退出し、プロフィールと個人の設定を削除します。削除を予約してから 30 日間は取り消せます。": "You will leave all workspaces and your profile and personal settings will be deleted. You can cancel the scheduled deletion within 30 days.",

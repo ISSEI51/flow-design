@@ -721,7 +721,7 @@ function TrendChart({
   rows: TrendRow[]
   format: MetricFormat
   title: string
-  /** グラフの読み方（線の種類の意味、分母の定義）。グラフの aria-describedby にする */
+  /** グラフの読み方（線の種類の意味、分母の定義）。グラフの表示では aria-describedby にし、見える文にしない。表の表示では、表の上に示す */
   description?: React.ReactNode
   view: "chart" | "table"
   /** 目標の値（1 つの値の場合だけ。区間ごとの目標は表に示す） */
@@ -747,10 +747,15 @@ function TrendChart({
   const hasPartial = rows.some((r) => r.partial)
   const lineNotes = [
     progressIndex >= 0 ? en ? "The period containing today is still being aggregated (dashed line and hollow point)." : "今日を含む区間は、集計の途中の値です（点線と白抜きの点）。" : "",
-    hasPartial ? en ? "Periods cut by the selected range contain partial values (see the table)." : "期間の境界で切られた区間は、期間の一部だけの値です（表で確かめられます）。" : "",
     // 色の名前は書かない（テーマで変わる）。線の種類とラベルで示す
     target ? en ? `The horizontal dashed line marks ${target.label} (${fmt(target.value, format)}).` : `横の破線とラベルは${target.label}（${fmt(target.value, format)}）です。` : "",
   ].join("")
+  // 期間の境界で切られた区間は、確定した区間と同じ線で描くため、グラフの上では区別できない（Tooltip と表でだけ分かる）。
+  // 件数や合計の指標では、値の低い区間が実際の減少に見えるため、ある場合は見える文で示す
+  // どの区間かは、Tooltip と表の「（期間の一部）」で分かるため、文では繰り返さない
+  const partialNote = hasPartial ? (en ? "Periods cut by the selected range contain partial values." : "期間の境界で切られた区間は、期間の一部だけの値です。") : ""
+  const partialId = `${descId}-partial`
+  const describedBy = [description || lineNotes ? descId : null, partialNote ? partialId : null].filter(Boolean).join(" ") || undefined
   const config: ChartConfig = {
     currentLine: { ...trendConfig.currentLine, label: en ? "Current period" : trendConfig.currentLine.label },
     ...(progressIndex >= 0 ? { partialLine: { ...trendConfig.partialLine, label: en ? "In-progress period" : trendConfig.partialLine.label } } : {}),
@@ -828,13 +833,21 @@ function TrendChart({
   }
   return (
     <div className="flex min-w-0 flex-col gap-3" data-testid={testId}>
+      {/* グラフの読み方（指標の定義、線の種類、目標の線）は、グラフの説明として支援技術に伝え、見える文にしない。
+          見える画面では、線の種類を凡例とラベルで示す。指標の定義は、表の表示で表の上に示す。
+          期間の一部の区間は、グラフの上で区別できないため、ある場合だけ見える文で示す */}
       {(description || lineNotes) && (
-        <p id={descId} className="text-caption text-muted-foreground">
+        <p id={descId} className="sr-only">
           {description}
           {lineNotes}
         </p>
       )}
-      <ChartContainer config={config} aria-label={title} aria-describedby={description || lineNotes ? descId : undefined} className="aspect-auto h-64 w-full" data-testid={testId ? `${testId}-chart` : undefined}>
+      {partialNote && (
+        <p id={partialId} className="text-caption text-muted-foreground" data-slot="trend-partial-note">
+          {partialNote}
+        </p>
+      )}
+      <ChartContainer config={config} aria-label={title} aria-describedby={describedBy} className="aspect-auto h-64 w-full" data-testid={testId ? `${testId}-chart` : undefined}>
         <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid {...chartStyles.grid} />
           <XAxis dataKey="label" {...chartStyles.axis} interval="preserveStartEnd" minTickGap={12} />

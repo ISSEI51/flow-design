@@ -20,7 +20,7 @@ import { SectionStack } from "@/patterns/section-layout"
 import { ViewSwitcher } from "@/patterns/view-switcher"
 
 import { AnalyticsConditions, AppliedConditionsText, BreakdownBars, DetailTable, Incomparable, RegionSelect, TrendChart, useLeaveLink, usePageRestore } from "./analytics-parts"
-import { baselineName, comparisonShort, dateText, fmt, includesToday, pairFormat, regionError, unfairNote, unfairReason, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type BreakdownGroup, type DetailColumn, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
+import { baselineName, comparisonShort, dateText, fmt, includesToday, pairFormat, regionError, shownComparisonPlacement, staleUnfairNote, unfairNote, unfairReason, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type BreakdownGroup, type DetailColumn, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
 
 // Flow Design Pages / Analytics / Analysis Overview（分析の概要）
 // 原因と根拠を確かめる画面。考える順：主要な指標 → 推移 → 内訳 → 明細と次の操作。定義は docs/web/pages/analysis-overview.md。
@@ -202,7 +202,8 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
           <PageHeaderContent>
             <PageHeaderTitle>{title}</PageHeaderTitle>
             {description && <PageHeaderDescription>{description}</PageHeaderDescription>}
-            <AppliedConditionsText applied={summary.data?.applied} requested={requested} failed={summary.status === "error"} fields={filterFields} freshness={freshness} locale={locale} data-testid="overview-applied" />
+            {/* 期間は、ページの条件（期間の選択の下）に示すため、見出しでは繰り返さない。適用中の絞り込みと、集計の途中の期間の時刻だけを示す */}
+            <AppliedConditionsText applied={summary.data?.applied} requested={requested} failed={summary.status === "error"} fields={filterFields} freshness={freshness} showRange={false} locale={locale} data-testid="overview-applied" />
           </PageHeaderContent>
         </PageHeader>
 
@@ -277,13 +278,13 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
                 refreshLabel={en ? "Refreshing" : undefined}
                 retryLabel={en ? "Try again" : undefined}
                 divider
-                // 主要な指標が全体の値のままであることは、区分を選んでいる間だけ示す（selection の表示）。常には示さない（README 原則 04）
-                description={en ? "Select a segment to filter the trend and details." : "区分を選ぶと、推移と明細をその区分で絞り込みます。"}
+                // 区分を選べることと、選ぶと何が起きるかは、棒のボタンの表示と名前（「スタンダードで推移と明細を絞り込む」）で示し、常時の説明を置かない。
+                // 主要な指標が全体の値のままであることは、区分を選んでいる間だけ示す（selection の表示。README 原則 04）
                 status={breakdown.status}
                 deferred={breakdownDeferred}
                 staleLabel={breakdown.staleLabel}
                 error={regionError(breakdown, en ? "Could not load breakdown" : "内訳を取得できませんでした", locale)}
-                conditions={selection && <DataTableAppliedFilters filters={[{ id: "cross", label: dimensionLabel(selection.field), value: selection.label, onRemove: clearSelection }]} />}
+                conditions={selection && <DataTableAppliedFilters filters={[{ id: "cross", label: dimensionLabel(selection.field), value: selection.label, onRemove: clearSelection }]} labels={en ? { group: "Applied filters", remove: (label, value) => `Remove ${label}: ${value} filter` } : undefined} />}
                 actions={<RegionSelect label={en ? "Group by" : "区分"} value={dimension} options={dimensions} onChange={onDimensionChange} testId="overview-dimension" />}
                 data-testid="overview-breakdown"
               >
@@ -345,13 +346,19 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
   const en = locale === "en"
   const s = summary.data
   const st = summary.status
-  // 公平でない比較の理由は、ここに 1 回だけ示す（指標ごとには短い文）
-  const note = s ? unfairNote({ cumulative: s.comparisons.default, point: s.comparisons.point }, includesToday(s.applied.range, context), locale) : null
+  // 公平でない比較の理由は、画面に 1 回だけ示す（指標ごとには「比較できません」だけ）。比較の選択の下に、表示中の結果と同じ理由を
+  // 示している間は、ここで繰り返さない。再取得に失敗した間など、表示中の結果の理由が選択の下と異なる場合だけ示す（strategic-dashboard.tsx と同じ規則）。
+  // 再取得の間は、注記を再取得の前と同じに保ち（行を足さない）、選択の下にない理由は更新中の表示（「表示中：…」）に添える
+  const range = s?.applied.range
+  const ranges = s ? { cumulative: s.comparisons.default, point: s.comparisons.point } : null
+  const place = s && range ? shownComparisonPlacement({ range, ...ranges! }, { period: analysis.period, comparison: analysis.comparison }, st === "refreshing") : null
+  const note = ranges && place && !place.header.reason ? unfairNote(ranges, includesToday(range, context), locale) : null
+  const staleNote = ranges && place?.stale.reason ? staleUnfairNote(ranges, includesToday(range, context), locale) : null
   return (
     <AnalysisRegion
       title={en ? "Key metrics" : "主要な指標"}
       status={st}
-      staleLabel={summary.staleLabel}
+      staleLabel={summary.staleLabel && staleNote ? <>{summary.staleLabel}{en ? " · " : " ・ "}{staleNote}</> : summary.staleLabel}
       stalePrefix={en ? "Showing: " : undefined}
       refreshLabel={en ? "Refreshing" : undefined}
       retryLabel={en ? "Try again" : undefined}
@@ -423,7 +430,10 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
                     />
                   ) : undefined
                 }
-                note={showCmp && m.kind === "point" && cmp.status === "ready" ? en ? `Compared as of ${dateText(toDateString(cmp.range.to), locale)}` : `比較：${dateText(toDateString(cmp.range.to))}時点` : undefined}
+                // 時点の指標の比較の日は、比較の条件の下に示している比較期間（analysis.comparison）の最終日と異なる場合だけ示す（同じ場合は、
+                // 比較期間と、指標の説明の「期間の最終日の値」から分かる。Comparison Report と同じ規則）。
+                // 再取得の間は、表示中の結果の比較の日と、条件の下の比較期間が異なることがあるため、表示中の結果の日と比べる
+                note={showCmp && m.kind === "point" && cmp.status === "ready" && !(analysis.comparison.status === "ready" && toDateString(analysis.comparison.range.to) === toDateString(cmp.range.to)) ? en ? `Compared as of ${dateText(toDateString(cmp.range.to), locale)}` : `比較：${dateText(toDateString(cmp.range.to))}時点` : undefined}
                 action={
                   drill && (
                     <DrillDownLink origin={`metric:${m.id}`} href={drill.href} onClick={drill.onClick} className="text-caption">

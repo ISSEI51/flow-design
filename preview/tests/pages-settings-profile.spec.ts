@@ -14,8 +14,11 @@ collectPageErrors(test)
 const user = (page: Page) => page.evaluate(() => window.__fdReference!.control.data().users.find((u) => u.id === "usr_sato")!)
 const prefs = (page: Page) => page.evaluate(() => window.__fdReference!.control.data().preferences["usr_sato"])
 
-/** 切り替え先の組織と、切り替えた後の文脈の文（利用者と組織の名前） */
-const WORKSPACE_CONTEXT = { [KYUSHU]: "佐藤 花子・九州支店", [HQ]: "佐藤 花子・本社営業部" } as const
+/**
+ * 切り替え先の組織と、切り替えた後の文脈の文（設定のカテゴリの一覧の、組織の設定のグループの名前）。
+ * Page Header の補足（「佐藤 花子・本社営業部」）は置かない（対象はグループの名前で示す。Settings Pattern）
+ */
+const WORKSPACE_CONTEXT = { [KYUSHU]: "組織の設定（九州支店）", [HQ]: "組織の設定（本社営業部）" } as const
 
 /**
  * ほかの場所での組織の切り替え（検証用の操作。確認を通さない）で、画面を作り直す。既定の切り替え先は九州支店。
@@ -38,7 +41,7 @@ async function beginSwitchElsewhere(page: Page, workspace: keyof typeof WORKSPAC
     select.value = id
     select.dispatchEvent(new Event("change", { bubbles: true }))
   }, workspace)
-  await expect(page.getByText(WORKSPACE_CONTEXT[workspace])).toBeVisible()
+  await expect(page.getByText(WORKSPACE_CONTEXT[workspace])).toHaveCount(1)
   await expect(page.getByTestId("password-dialog")).toHaveCount(0)
 }
 
@@ -133,14 +136,21 @@ test.describe("profile: explicit save of the name", { tag: "@webkit" }, () => {
 })
 
 test.describe("profile: instant save of the display preferences", { tag: "@webkit" }, () => {
-  test("descriptions only add what the label does not say; the save method and the scope are kept", async ({ page }) => {
+  test("no description repeats what the labels say; the save method is kept", async ({ page }) => {
     await openProfile(page)
     const display = page.locator("[data-setting-id=language]").locator("..")
-    await expect(page.getByTestId("settings-scope")).toHaveText("対象：佐藤 花子さん（個人の設定。あなたのアカウントだけに適用されます。すべての組織で共通です）")
+    // 個人の設定であることは、ナビゲーションのグループ（「個人の設定（佐藤 花子）」）で示し、対象の文と Page Header の補足を置かない
+    await expect(page.getByText("個人の設定（佐藤 花子）")).toHaveCount(1)
+    await expect(page.getByTestId("settings-scope")).toHaveCount(0)
+    await expect(page.getByText("佐藤 花子・本社営業部")).toHaveCount(0)
+    // 保存の方法は、明示的な保存（氏名）と即時保存（表示）が混在するため示す
     await expect(page.getByText("変更はすぐに保存されます。")).toBeVisible()
-    // 表示言語はラベルで用途が分かる。一覧の表示の密度は、影響する一覧を示す
+    // 表示言語、一覧の表示の密度、氏名、メールアドレス、パスワードは、ラベルと操作で分かるため説明を添えない
     await expect(display).not.toContainText("画面の言葉に使います")
-    await expect(page.getByText("顧客やメンバーの一覧の行の高さです。")).toBeVisible()
+    await expect(page.getByText("顧客やメンバーの一覧の行の高さです。")).toHaveCount(0)
+    await expect(page.getByText("氏名は、ほかのメンバーに表示されます。")).toHaveCount(0)
+    await expect(page.getByText("ログインと、メールでの通知に使います。")).toHaveCount(0)
+    await expect(page.getByText("変更すると、セキュリティの通知が届きます。")).toHaveCount(0)
   })
 
   test("saves one item at a time; the result is announced and shown near the item", async ({ page }) => {

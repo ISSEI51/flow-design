@@ -49,13 +49,16 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
     await expect(conditions).toContainText("期間：2026/07/01〜2026/09/30")
     await expect(conditions).toContainText("絞り込み（契約期間：1年契約）")
     await expect(conditions).toContainText("選んだ区分：プラン スタンダード")
-    await expect(conditions).toContainText("1 行は 1 つの顧客")
+    // 1 行が何にあたるかは、一覧の見出しで分かるため、条件の下では繰り返さない
+    await expect(conditions).not.toContainText("1 行は 1 つの")
     // 集計の時刻より前に終わった期間（7〜9 月）の明細には、集計の時刻を示さない
     await expect(conditions).not.toContainText("時点の集計")
     const v = await page.evaluate(() =>
       window.__fdReference!.api.analytics.values({ userId: "usr_sato", workspaceId: "ws_hq" }, { metrics: ["churned-customers"], range: { from: "2026-07-01", to: "2026-09-30" }, filters: { regions: [], plans: ["standard"], terms: ["annual"], ownerIds: [] } })
     )
     await expect(page.getByTestId("drill-count")).toHaveText(`${v.values["churned-customers"]}件`)
+    // 期間の合計の指標で、指標の値が件数と同じ場合は、件数と同じ値を文で繰り返さない
+    await expect(page.getByTestId("drill-explanation")).toHaveCount(0)
   })
 
   test("a rate's details are its numerator; the population is explained", async ({ page }) => {

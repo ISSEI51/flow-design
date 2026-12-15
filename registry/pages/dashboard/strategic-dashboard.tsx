@@ -27,6 +27,7 @@ import {
   DashboardTrendChart,
   formatText,
   regionErrorOf,
+  regionLabelsOf,
   type DashboardAction,
   type DashboardBreakdownItem,
   type DashboardLink,
@@ -71,7 +72,11 @@ type StrategicMetric = {
     baseline: number | null
     /** 比較の対象の値の説明（「前月 9,640万円」「10/25時点 9,700万円」） */
     baselineLabel: string
-    /** 公平に比較できない理由。ある場合は増減率を示さない */
+    /**
+     * 公平に比較できない理由。ある場合は増減率を示さない。短い語句（「今日は集計の途中」/ "today in progress"）。
+     * 指標の「比較できません（…）」と、領域の「増減は示しません（…）」/ "Not compared (…)" の括弧の中に示す。
+     * Analytics の Pages と同じ語にする（analytics-format.ts の unfairReasonShort）
+     */
     incomparableReason: string | null
     /** 比較の値を取得できなかった */
     unavailable?: boolean
@@ -155,7 +160,7 @@ type StrategicCrossFilter = {
   selected: { source: string; key: string; label: string; dimensionLabel: string } | null
   /** 選択を適用する領域の ID（選択元を除く）。"trend" は推移の領域 */
   targets: readonly string[]
-  /** 選択を適用する領域の説明（内訳の行の選択の説明に使う。「推移ともう一方の内訳」） */
+  /** 選択を適用する領域の説明（内訳の行の選択のボタンの、支援技術に伝える説明に使う。「推移ともう一方の内訳」） */
   targetsLabel: string
   onToggle: (source: string, item: { key: string; label: string }) => void
   onClear: () => void
@@ -208,7 +213,7 @@ type StrategicDashboardProps = {
   bridge?: DashboardRegionData<StrategicBridge>
   /** 増減の内訳の領域の題名（既定は「MRR の増減」） */
   bridgeTitle?: string
-  /** 増減の求め方の説明（製品の集計の規則。既定は「顧客ごとに、期首と期末の月額を比べています。」） */
+  /** 増減の求め方の説明（製品の集計の規則）。既定では置かない。行の名前から分からない規則がある場合だけ渡す */
   bridgeDescription?: string
   breakdowns: readonly StrategicBreakdownRegion[]
   crossFilter?: StrategicCrossFilter
@@ -450,15 +455,15 @@ function BridgeContent({ data, title, locale = "ja" }: { data: StrategicBridge; 
 /** Cross-filtering の適用の注記と、解除の操作 */
 /**
  * Cross-filtering の適用の注記。解除の Chip は、選択元の隣の内訳にだけ置く（同じ名前の解除の操作を、画面に 2 つ置かない）。
- * 推移には注記だけを置く
+ * 推移には注記だけを置く。主要な指標が全体の値であることは、絞り込んだ領域のうち最初の 1 つ（totals）だけに示す
  */
-function CrossFilterNote({ crossFilter, onCleared, chip = true, locale = "ja" }: { crossFilter: StrategicCrossFilter; onCleared: (selection: { source: string; key: string }) => void; chip?: boolean; locale?: "ja" | "en" }) {
+function CrossFilterNote({ crossFilter, onCleared, chip = true, totals = true, locale = "ja" }: { crossFilter: StrategicCrossFilter; onCleared: (selection: { source: string; key: string }) => void; chip?: boolean; totals?: boolean; locale?: "ja" | "en" }) {
   const s = crossFilter.selected
   if (!s) return null
   return (
     <div className="flex min-w-0 flex-col items-start gap-2">
       <AnalysisScopeNote data-testid="strategic-cross-filter-note">
-        {locale === "en" ? `Filtered by ${s.dimensionLabel}: ${s.label}. Key metrics remain totals.` : `${s.dimensionLabel}「${s.label}」で絞り込んでいます（主要な指標は全体の値です）`}
+        {locale === "en" ? `Filtered by ${s.dimensionLabel}: ${s.label}.${totals ? " Key metrics remain totals." : ""}` : `${s.dimensionLabel}「${s.label}」で絞り込んでいます${totals ? "（主要な指標は全体の値です）" : ""}`}
       </AnalysisScopeNote>
       {/* 解除は、ほかの分析の画面と同じ Chip（「選択中のプラン：スタンダードの条件を解除」）。解除した後は、選択元の行へフォーカスを戻す */}
       {chip && (
@@ -474,6 +479,7 @@ function CrossFilterNote({ crossFilter, onCleared, chip = true, locale = "ja" }:
             },
           },
         ]}
+        labels={locale === "en" ? { group: "Applied filters", remove: (label, value) => `Remove ${label}: ${value} filter` } : undefined}
       />
       )}
     </div>
@@ -494,7 +500,7 @@ function StrategicDashboard({
   trendControls,
   bridge,
   bridgeTitle = locale === "en" ? "MRR changes" : "MRR の増減",
-  bridgeDescription = locale === "en" ? "Compares monthly values per customer from the start to the end of the period." : "顧客ごとに、期首と期末の月額を比べています。",
+  bridgeDescription,
   breakdowns,
   crossFilter,
   attention = [],
@@ -535,8 +541,26 @@ function StrategicDashboard({
   const sharedReason = comparisons.length > 1 && comparisons.every((c) => c.incomparableReason && c.incomparableReason === comparisons[0].incomparableReason) ? comparisons[0].incomparableReason : null
   // 比較の条件（ComparisonSelect）が、表示中の比較を公平でないと判定し、その理由を条件の下に示している場合は、
   // 主要な指標の注記で理由を繰り返さない（理由は画面に 1 回）。incomparableReason は、comparisonRange の reason から作る（period-comparison.md）。
-  // 再取得の間に、表示中の結果の比較と、選んだ比較が異なる場合（条件の下に理由がない場合）は、注記に理由を含める
-  const conditionsShowReason = c.comparisonRange.status === "ready" && !c.comparisonRange.fair && Boolean(c.comparisonRange.reason)
+  // 条件の下の理由は、選んだ比較の理由である。表示中の結果は、再取得の間（refreshing）と再取得の失敗（refreshFailed）の間は、前の条件の結果である。
+  // そのため、表示中の結果を取得したときに条件の下に示していた理由を記録し、いま条件の下に同じ理由がある場合だけ注記を置かない。
+  // 選んだ比較が公平な場合や、別の理由の場合は、注記に表示中の結果の理由を含める（画面から表示中の結果の理由がなくならない）
+  const selectedReason = c.comparisonRange.status === "ready" && !c.comparisonRange.fair && c.comparisonRange.reason ? c.comparisonRange.reason : null
+  const resultCurrent = st === "ready" && !overview.refreshFailed
+  // undefined は「表示中の結果の条件がわからない」（最初の描画から再取得の間だった場合）。この場合は注記を置く
+  const [resultReason, setResultReason] = React.useState<string | null | undefined>(() => (resultCurrent ? selectedReason : undefined))
+  if (resultCurrent && resultReason !== selectedReason) setResultReason(selectedReason)
+  const conditionsShowReason = selectedReason !== null && (resultCurrent || selectedReason === resultReason)
+  // 再取得の間は、注記を再取得の前と同じに保つ（行を足さず、下の内容の位置を変えない）。再取得の前に条件の下に理由があり、
+  // 注記を置いていなかった場合（resultReason が文字列）と、再取得の前がわからない場合は、表示中の結果の理由を更新中の表示（「表示中：…」）に添える。
+  // 再取得に失敗した間は、従来どおり注記に示す（失敗の表示で配置が変わり、更新中の表示がないため）
+  // 文は Analytics の Pages（Comparison Report、Analysis Overview）と同じ短い形（「増減は示しません（今日は集計の途中）」/ "Not compared (today in progress)"）。
+  // 比較の名前（前月比）は、指標の比較の値（「前月 …」「9/30時点 …」）で分かるため繰り返さない。
+  // 更新中の表示は見出しの右の 1 行に収める（行が増えると、下の内容が動く）。1280px の画面で、"Change vs. previous month is not shown (…)" を添えた文は
+  // Linux の Chromium の文字（DejaVu Sans 12px）で 968px になり、折り返した（CI の run 49397553410）
+  const reasonText = sharedReason && !conditionsShowReason ? (en ? `Not compared (${sharedReason})` : `増減は示しません（${sharedReason}）`) : null
+  const reasonInStale = reasonText !== null && st === "refreshing" && resultReason !== null
+  const reasonNote = reasonText !== null && !reasonInStale ? reasonText : null
+  const staleReasonText = reasonInStale ? reasonText : null
   // 上の領域が読み込み中の間は、下の領域の操作と内容を出さない（読み込みの後に、押せる操作を動かさない）。
   // 内訳は並べて置くが、狭い画面では縦に並ぶため、左（上）から順に出す
   const order = revealOrder([st, trend.status, bridge?.status ?? "ready", ...breakdowns.map((b) => b.region.status), "ready"])
@@ -588,20 +612,21 @@ function StrategicDashboard({
       <SectionStack spacing="section">
         {/* 1 現在の状況 */}
         <AnalysisRegion
+          {...regionLabelsOf(locale)}
           title={en ? "Key metrics" : "主要な指標"}
           status={st}
-          staleLabel={overview.staleLabel}
+          staleLabel={overview.staleLabel && reasonInStale ? <>{overview.staleLabel}{en ? " · " : "・"}<span data-testid="strategic-comparison-stale">{staleReasonText}</span></> : overview.staleLabel}
           error={regionErrorOf(overview, en ? "Key metrics" : "主要な指標", locale)}
           conditions={
-            scopeNote || sharedReason ? (
+            scopeNote || reasonNote ? (
               <>
                 {scopeNote && <AnalysisScopeNote>{scopeNote}</AnalysisScopeNote>}
-                {sharedReason && (
+                {/* 表示中の結果の理由を比較の条件の下に示している間は、注記を置かない（理由と、増減のない比較の値で分かる）。
+                    条件の下に理由がない場合と、別の理由がある場合（再取得に失敗した間に比較を変えた場合など）だけ、表示中の結果の理由を示す。
+                    再取得の間は、更新中の表示に添える（reasonInStale） */}
+                {reasonNote && (
                   <AnalysisScopeNote data-testid="strategic-comparison-note">
-                    {/* 比較の値は、各指標に名前（「10/25時点」「前月」）を付けて示すため、「比較の値だけを示す」と重ねない */}
-                    {en
-                      ? `Change ${comparisons[0].label} is not shown${conditionsShowReason ? "" : ` (${sharedReason})`}.`
-                      : `${comparisons[0].label}の増減は示していません${conditionsShowReason ? "" : `（${sharedReason}）`}。`}
+                    {reasonNote}{en ? "." : "。"}
                   </AnalysisScopeNote>
                 )}
               </>
@@ -638,6 +663,7 @@ function StrategicDashboard({
 
         {/* 2 推移 */}
         <AnalysisRegion
+          {...regionLabelsOf(locale)}
           title={en ? `${trendData?.metricLabel ?? "Metric"} trend` : trendData ? `${withNo(trendData.metricLabel)}推移` : "推移"}
           divider
           status={trend.status}
@@ -672,8 +698,10 @@ function StrategicDashboard({
         {/* 3 増減の要因 */}
         {bridge && (
           <AnalysisRegion
+            {...regionLabelsOf(locale)}
             title={bridgeTitle}
-            // 期首と期末の日は、表の行（「期首（10/31）」「期末（11/25）」）と読み上げの caption で示す。説明は、増減の求め方だけにする
+            // 期首と期末の日は、表の行（「期首（10/31）」「期末（11/25）」）と読み上げの caption で示す。増減の求め方は、行の名前
+            // （新規、増額、減額、解約）から分かるため、既定では説明を置かない（製品が必要な場合だけ bridgeDescription で渡す）
             description={bridgeDescription || undefined}
             divider
             status={bridge.status}
@@ -689,18 +717,24 @@ function StrategicDashboard({
         {/* 3 内訳：関連する 2 つの内訳を並べる（狭い画面では 1 列） */}
         {breakdowns.length > 0 && (
           <AnalysisRegion
+            {...regionLabelsOf(locale)}
             title={en ? "Breakdown" : "内訳"}
-            // 行を選ぶと何が起きるかを、両方の内訳に共通の説明として 1 回だけ示す（選択のボタンから aria-describedby で参照する）。
-            // 常時は、行の操作に気付くための文だけにする。主要な指標が全体の値のままであることと解除の操作は、選択中の注記（CrossFilterNote）と
-            // 解除の Chip で示す。選択の状態は、ボタンの aria-pressed で伝わる
-            description={crossFilter ? <span id={hintId}>{en ? `Select a row to filter ${crossFilter.targetsLabel}.` : `行を選ぶと、${crossFilter.targetsLabel}を絞り込みます。`}</span> : undefined}
+            // 行を選べることは、行のボタンの表示（ポインターを重ねた背景、選んだ行の背景、ほかの行の棒の色）で示し、常時の説明を置かない。
+            // 選ぶと何が起きるかは、選択のボタンの説明（aria-describedby）として支援技術にだけ伝える（見える文にしない）。
+            // 主要な指標が全体の値のままであることと解除の操作は、選択中の注記（CrossFilterNote）と解除の Chip で示す。
+            // 選択の状態は、ボタンの aria-pressed で伝わる
             divider
             status="ready"
             data-testid="strategic-breakdowns"
           >
+            {crossFilter && (
+              <span id={hintId} className="sr-only" data-testid="strategic-breakdown-hint">
+                {en ? `Select a row to filter ${crossFilter.targetsLabel}.` : `行を選ぶと、${crossFilter.targetsLabel}を絞り込みます。`}
+              </span>
+            )}
             <PageColumns layout="equal">
               {breakdowns.map((b, i) => (
-                <BreakdownRegion key={b.id} breakdown={b} deferred={breakdownDeferred[i]} crossFilter={crossFilter} applied={appliesTo(b.id)} onCleared={onCleared} hintId={hintId} locale={locale} />
+                <BreakdownRegion key={b.id} breakdown={b} deferred={breakdownDeferred[i]} crossFilter={crossFilter} applied={appliesTo(b.id)} totalsNote={!appliesTo("trend")} onCleared={onCleared} hintId={hintId} locale={locale} />
               ))}
             </PageColumns>
           </AnalysisRegion>
@@ -778,6 +812,7 @@ function BreakdownRegion({
   deferred = false,
   crossFilter,
   applied,
+  totalsNote,
   onCleared,
   hintId,
 }: {
@@ -786,6 +821,8 @@ function BreakdownRegion({
   deferred?: boolean
   crossFilter?: StrategicCrossFilter
   applied: boolean
+  /** 主要な指標が全体の値であることを、この領域の注記に示す（推移を絞り込んでいない場合。推移を絞り込んでいる場合は推移に示す） */
+  totalsNote: boolean
   onCleared: (selection: { source: string; key: string }) => void
   hintId: string
   locale?: "ja" | "en"
@@ -797,12 +834,13 @@ function BreakdownRegion({
   const matches = d !== undefined && d.total !== null && sum !== null && Math.abs(sum - d.total) < 1e-6 * Math.max(1, Math.abs(d.total))
   return (
     <AnalysisRegion
+      {...regionLabelsOf(locale)}
       title={b.title}
       status={b.region.status}
       deferred={deferred}
       staleLabel={b.region.staleLabel}
       error={regionErrorOf(b.region, b.title, locale)}
-      conditions={crossFilter && applied ? <CrossFilterNote crossFilter={crossFilter} onCleared={onCleared} locale={locale} /> : null}
+      conditions={crossFilter && applied ? <CrossFilterNote crossFilter={crossFilter} onCleared={onCleared} totals={totalsNote} locale={locale} /> : null}
       data-testid={`strategic-breakdown-${b.id}`}
     >
       {d ? (

@@ -58,7 +58,8 @@ import {
   type TargetMetric,
 } from "../.."
 import { contentScrollElement, ReferencePreview, useAccessSignal, useDataSignal, useMockNow, type ReferencePageContext } from "../../adapter"
-import { baselineShort, comparisonShort, dateTime, describeFilters, filterParams, formatOf, monthDay, planDisplayName, regionName, shortUnfairReason, yenFormat } from "./dashboard-preview-shared"
+import { baselineShort, comparisonShort, dateTime, describeFilters, filterParams, formatOf, monthDay, planDisplayName, regionName, unfairReason, yenFormat } from "./dashboard-preview-shared"
+import { unfairReasonShort } from "@/pages/analytics/analytics-format"
 
 // Strategic Dashboard の個別のプレビュー（#/pages-strategic-dashboard）。
 // 模擬のバックエンド（analytics.*）とルーターを、Registry の Page（registry/pages/dashboard/strategic-dashboard.tsx）の props に対応させる。
@@ -179,12 +180,13 @@ const englishBucketLabel = (bucket: ReturnType<typeof buildBuckets>[number], fis
   if (bucket.granularity === "year") return { label: fiscalMonth === 1 ? String(year) : `FY${year}`, fullLabel: fiscalMonth === 1 ? String(year) : `Fiscal year ${year}` }
   return { label: bucket.label, fullLabel: bucket.fullLabel }
 }
+/**
+ * 指標ごとに示す、短い理由（「今日は集計の途中」）。比較の条件の下（ComparisonSelect）に全文を示すため、指標ごとに同じ長い文を繰り返さない。
+ * Analytics の Pages と同じ語にする（unfairReasonShort）。理由の判定は Registry の comparisonRange の結果（fair）のまま変えない
+ */
 const shortComparisonReason = (comparison: ComparisonRange, locale: "ja" | "en") => {
-  const reason = shortUnfairReason(comparison)
-  if (!reason || locale === "ja") return reason
-  return reason.startsWith("今日は集計の途中") || reason.startsWith("今日のデータは集計の途中")
-    ? "today's data is still being aggregated"
-    : "the selected periods are not directly comparable"
+  const reason = unfairReason(comparison)
+  return reason === null ? null : unfairReasonShort(reason, locale)
 }
 
 const toMetricFilters = (f: StrategicFilters): MetricFilters => ({ regions: [...f.regions], plans: [...f.plans], terms: [], ownerIds: [] })
@@ -463,13 +465,14 @@ function StrategicContent({
 
   const o = overview.data
   const tz = raw.timeZone
-  // 再取得の間に表示している結果の条件。条件が変わった再取得は「前の条件」、同じ条件の再取得（業務データの変更）は「更新前」
+  // 再取得の間に表示している結果の条件。条件が変わった再取得は「前の条件」、同じ条件の再取得（業務データの変更）は「更新前」。
+  // 英語の範囲の区切りは、期間の選択と同じ " – "
   const stale = (meta: AnalysisMeta | undefined, extra?: string, filtersNow: MetricFilters | null = filters, sameOther = true) => {
     if (!meta?.range) return null
     const same = sameOther && range !== null && meta.range.from === range.from && meta.range.to === range.to && JSON.stringify(meta.filters) === JSON.stringify(filtersNow)
     const where = describeFilters({ regions: meta.filters.regions, plans: meta.filters.plans }, planName, locale)
     return en
-      ? `Results for ${describeRange({ from: fromDateString(meta.range.from)!, to: fromDateString(meta.range.to)! }, "en-US")}${where ? ` · ${where}` : ""}${extra ? ` · ${extra}` : ""} (${same ? "before update" : "previous filters"})`
+      ? `Results for ${describeRange({ from: fromDateString(meta.range.from)!, to: fromDateString(meta.range.to)! }, "en-US").replace("〜", " – ")}${where ? ` · ${where}` : ""}${extra ? ` · ${extra}` : ""} (${same ? "before update" : "previous filters"})`
       : `${describeRange({ from: fromDateString(meta.range.from)!, to: fromDateString(meta.range.to)! })}${where ? `・${where}` : ""}${extra ? `・${extra}` : ""}の結果（${same ? "更新前" : "前の条件"}）`
   }
   // 領域の取得の状態（data は、表示の形に変えてから渡す）
@@ -656,7 +659,6 @@ function StrategicContent({
         }}
         bridge={{ ...region(bridge, stale(b?.meta)), data: bridgeView }}
         bridgeTitle={en ? "MRR changes" : undefined}
-        bridgeDescription={en ? "Compares monthly values per customer from the start to the end of the period." : undefined}
         breakdowns={breakdowns}
         crossFilter={{
           selected: selection ? { source: selection.source, key: selection.value, label: selection.label, dimensionLabel: selection.source === "plan" ? (en ? "plan" : "プラン") : (en ? "region" : "地域") } : null,

@@ -5,7 +5,7 @@ import * as React from "react"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableNoValue, TableRow } from "@/components/ui/table"
-import { fromDateString, toDateString, type DateString } from "@/lib/date"
+import { fromDateString, toDateString } from "@/lib/date"
 import { GranularitySelect } from "@/patterns/analysis-controls"
 import { comparisonBasisLabels, describeRange, type ComparisonMode, type ComparisonRange, type Granularity, type PeriodContext, type RelativePeriodId } from "@/patterns/analysis-period"
 import { AnalysisRegion, revealOrder } from "@/patterns/analysis-region"
@@ -20,7 +20,7 @@ import { TableScrollArea } from "@/patterns/table-scroll-area"
 import { ViewSwitcher } from "@/patterns/view-switcher"
 
 import { AnalyticsConditions, AppliedConditionsText, Incomparable, RegionSelect, TrendChart, ValueText, useLeaveLink, usePageRestore } from "./analytics-parts"
-import { baselineName, comparisonFor, comparisonShort, dateText, fmt, includesToday, pairFormat, regionError, unfairNote, unfairReason, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
+import { baselineName, comparisonFor, comparisonShort, dateText, fmt, includesToday, pairFormat, rangeText, regionError, shownComparisonPlacement, staleUnfairNote, unfairNote, unfairReason, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
 
 // Flow Design Pages / Analytics / Comparison Report（期間の比較）
 // 実際の現在の期間と比較期間を先に示し、主要な差 → 時系列 → 分類別の差 → 詳細表の順に並べる。
@@ -165,6 +165,28 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
 
   const spec = metrics.find((m) => m.id === metric) ?? metrics[0]
   const noComparison = analysis.query.comparison === "none"
+  const shownComparison = shownComparisonOf({ summary, context, metrics, selected: { period: analysis.period, comparison: analysis.comparison }, locale })
+  // 主要な差と詳細表の更新中の表示：製品の staleLabel（期間と絞り込み）に、表示中の結果の比較期間、方式、理由を添える
+  const summaryStale = summary.staleLabel && shownComparison?.staleSuffix ? <>{summary.staleLabel}{en ? " · " : " ・ "}{shownComparison.staleSuffix}</> : summary.staleLabel
+  // 最初の取得の前（と、最初の取得に失敗した後）は、要求した条件の結果として見出しの行を求める。
+  // 比較期間は、取得と同じ方法で条件から求める（comparisonFor）。取得の後と同じ行数の場所を先に確保し、下の条件の操作を動かさない
+  const requestedComparison =
+    !summary.data && analysis.status === "ready" && analysis.period.status === "ready"
+      ? shownComparisonOf({
+          summary: {
+            status: "ready",
+            data: {
+              applied: { range: { from: toDateString(analysis.period.range.from), to: toDateString(analysis.period.range.to) }, filters: analysis.query.filters },
+              rows: metrics.map((m) => ({ metric: m.id, current: null, baseline: null, comparison: comparisonFor(m.kind, analysis, context) })),
+            },
+            reload: summary.reload,
+          },
+          context,
+          metrics,
+          selected: { period: analysis.period, comparison: analysis.comparison },
+          locale,
+        })
+      : null
   const switchId = React.useId()
   const overview = overviewLink ? leave(overviewLink) : null
   // 上の領域が読み込み中の間は、下の領域の操作と内容を出さない（読み込みの後に、押せる操作を動かさない）
@@ -177,8 +199,8 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
           <PageHeaderContent>
             <PageHeaderTitle>{title}</PageHeaderTitle>
             {description && <PageHeaderDescription>{description}</PageHeaderDescription>}
-            <PeriodsLine summary={summary} analysis={analysis} context={context} metrics={metrics} locale={locale} />
-            {/* 期間は上の行で示す（繰り返さない） */}
+            {shownComparison ? <PeriodsLine shown={shownComparison} locale={locale} /> : <PeriodsLine shown={requestedComparison} pending={summary.status === "error" ? "failed" : "loading"} locale={locale} />}
+            {/* 期間は、期間の選択の下に示す（見出しでは繰り返さない） */}
             <AppliedConditionsText applied={summary.data?.applied} requested={analysis.period.status === "ready" ? { range: { from: toDateString(analysis.period.range.from), to: toDateString(analysis.period.range.to) }, filters: analysis.query.filters } : undefined} failed={summary.status === "error"} fields={filterFields} freshness={freshness} showRange={false} className="text-caption" data-testid="comparison-applied" locale={locale} />
           </PageHeaderContent>
         </PageHeader>
@@ -221,7 +243,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
           <DataRegionError variant="warning" title={en ? "Invalid analysis conditions" : "分析の条件が正しくありません"} description={analysis.invalidReason ?? undefined} />
         ) : (
           <SectionStack spacing="section">
-            <AnalysisRegion title={en ? "Key differences" : "主要な差"} status={summary.status} staleLabel={summary.staleLabel} stalePrefix={en ? "Showing: " : undefined} refreshLabel={en ? "Refreshing" : undefined} retryLabel={en ? "Try again" : undefined} error={regionError(summary, en ? "Could not load comparison values" : "比較の値を取得できませんでした", locale)} data-testid="comparison-summary">
+            <AnalysisRegion title={en ? "Key differences" : "主要な差"} status={summary.status} staleLabel={summaryStale} stalePrefix={en ? "Showing: " : undefined} refreshLabel={en ? "Refreshing" : undefined} retryLabel={en ? "Try again" : undefined} error={regionError(summary, en ? "Could not load comparison values" : "比較の値を取得できませんでした", locale)} data-testid="comparison-summary">
               {summary.data && <KeyDifferences data={summary.data} metrics={metrics} noComparison={noComparison} locale={locale} />}
             </AnalysisRegion>
 
@@ -274,7 +296,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
               </AnalysisRegion>
             )}
 
-            <AnalysisRegion title={en ? "Detailed table" : "詳細表"} divider status={summary.status} deferred={tableDeferred} staleLabel={summary.staleLabel} stalePrefix={en ? "Showing: " : undefined} refreshLabel={en ? "Refreshing" : undefined} retryLabel={en ? "Try again" : undefined} error={regionError(summary, en ? "Could not load comparison values" : "比較の値を取得できませんでした", locale)} data-testid="comparison-table">
+            <AnalysisRegion title={en ? "Detailed table" : "詳細表"} divider status={summary.status} deferred={tableDeferred} staleLabel={summaryStale} stalePrefix={en ? "Showing: " : undefined} refreshLabel={en ? "Refreshing" : undefined} retryLabel={en ? "Try again" : undefined} error={regionError(summary, en ? "Could not load comparison values" : "比較の値を取得できませんでした", locale)} data-testid="comparison-table">
               {summary.data && (
                 <DetailedTable
                   data={summary.data}
@@ -302,30 +324,29 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
 }
 
 /** 実際の現在の期間と比較期間（表示中の結果の期間）。見出しのすぐ下に、最初に示す */
-function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summary, analysis, context, metrics, locale = "ja" }: { summary: RegionState<ComparisonSummaryData<M, F>>; analysis: AnalysisController<F>; context: PeriodContext; metrics: readonly AnalyticsMetricSpec<M>[]; locale?: "ja" | "en" }) {
+/**
+ * 表示中の結果（summary.data）の比較の示し方。見出しの行（PeriodsLine）と、更新中の表示（staleLabel）に添える文を返す。
+ * 再取得の間は、見出しを再取得の前と同じ内容に保ち（行を足さない）、選択の下にも見出しにもない比較期間、比較の方式、
+ * 公平でない理由を、更新中の表示（「表示中：…」）に添える（shownComparisonPlacement）。期間は更新中の表示の先頭にあるため繰り返さない
+ */
+function shownComparisonOf<M extends string, F extends AnalyticsFilterValues>({
+  summary,
+  context,
+  metrics,
+  selected,
+  locale = "ja",
+}: {
+  summary: RegionState<ComparisonSummaryData<M, F>>
+  context: PeriodContext
+  metrics: readonly AnalyticsMetricSpec<M>[]
+  /** 期間と比較の選択の下に示している、選んだ期間と比較期間 */
+  selected: { period: AnalysisController<F>["period"]; comparison: ComparisonRange }
+  locale?: "ja" | "en"
+}) {
+  const en = locale === "en"
   const data = summary.data
   const range = data?.applied.range
-  if (!range) {
-    // 最初の取得の前は、要求した条件の期間の文を見えない状態で置いた Skeleton を示す（同じ大きさの場所を先に確保し、
-    // 取得の後に下の条件の操作を動かさない）。比較期間は、取得と同じ方法で条件から求める（comparisonFor）
-    const period = analysis.period
-    if (period.status !== "ready" || analysis.status !== "ready") return null
-    const requestedRange = { from: toDateString(period.range.from), to: toDateString(period.range.to) }
-    const comparisonOf = (kind: AnalyticsMetricSpec["kind"]) => comparisonFor(kind, analysis, context)
-    const first = metrics.find((m) => m.kind !== "point") ?? metrics[0]
-    const hasPoint = metrics.some((m) => m.kind === "point")
-    const placeholder = <PeriodsText range={requestedRange} cmp={first ? comparisonOf(first.kind) : { status: "none" }} point={hasPoint ? comparisonOf("point") : undefined} context={context} locale={locale} />
-    // 最初の取得に失敗した場合は、Skeleton を残さない。表示する結果がないため、期間の文も見せない（結果の期間として読まれないようにする）。
-    // 同じ大きさの場所だけを残し、下の条件の操作と、領域の失敗の文と再試行を動かさない
-    if (summary.status === "error") {
-      return (
-        <div aria-hidden="true" className="invisible w-fit max-w-full" data-testid="comparison-periods-failed">
-          {placeholder}
-        </div>
-      )
-    }
-    return <Skeleton className="w-fit max-w-full rounded-sm">{placeholder}</Skeleton>
-  }
+  if (!data || !range) return null
   // 見出しの比較期間は、累積の指標と率の比較期間（時点の指標の「同じ時点」は、次の行で示す）
   // 表示中のデータの比較期間だけを使う（再取得の間に、現在の条件の比較期間を混ぜない）
   // 指標の種類で分ける（比較期間の状態からは判断しない。時点の比較だけが成り立たない場合に、見出しを「比較しない」にしない）
@@ -333,46 +354,98 @@ function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summar
   // 時点の指標だけを示す製品では、時点の比較期間を見出しに使う
   const cmp = data.rows.find((r) => kindOf(r.metric) !== "point")?.comparison ?? data.rows[0]?.comparison ?? { status: "none" as const }
   const point = data.rows.find((r) => kindOf(r.metric) === "point")?.comparison
-  return <PeriodsText range={range} cmp={cmp} point={point} context={context} locale={locale} data-testid="comparison-periods" />
-}
-
-function PeriodsText({ range, cmp, point, context, locale = "ja", "data-testid": testId }: { range: { from: DateString; to: DateString }; cmp: ComparisonRange; point: ComparisonRange | undefined; context: PeriodContext; locale?: "ja" | "en"; "data-testid"?: string }) {
-  const en = locale === "en"
+  const ranges = { cumulative: cmp, point: point ?? { status: "none" as const } }
   // 理由は、表示中のデータの期間（今日を含むか）で判断する（再取得の間も、表示している値と一致させる）
-  const unfair = unfairNote({ cumulative: cmp, point: point ?? { status: "none" } }, includesToday(range, context), locale)
+  const inProgress = includesToday(range, context)
+  const unfairText = unfairNote(ranges, inProgress, locale)
   const pointFair = point !== undefined && point.status === "ready" && point.fair
-  // 比較の方式は、暦の期間以外の場合だけ示す（月や四半期の全体を比べる画面では、選択から分かる）。
-  // 時点の指標の比較の日は、上の比較期間の最終日と異なる場合だけ示す（同じ場合は、期間と、指標の「時点の値」から分かる）
-  const basisText = cmp.status === "ready" && cmp.basis !== "calendar" ? (en ? `Comparison method: ${englishBasisNames[cmp.basis]}` : `比較の方式：${comparisonBasisLabels[cmp.basis]}`) : null
+  // 期間と比較の選択の下に、選んだ期間・比較期間・比較の方式・公平でない理由を示している。表示中の結果と同じ間は、見出しで繰り返さない。
+  // 再取得に失敗した間など、表示中の結果が選択と異なる場合だけ、表示中の結果のものを見出しに示す（strategic-dashboard.tsx と同じ規則）。
+  // 再取得の間は、見出しを再取得の前と同じに保ち、異なるものは更新中の表示に添える
+  const place = shownComparisonPlacement({ range, cumulative: cmp, point }, selected, summary.status === "refreshing")
+  const shown = place.header
+  const rangeOf = (r: { from: Date; to: Date }) => rangeText({ from: toDateString(r.from), to: toDateString(r.to) }, locale)
+  // 比較の方式は、暦の期間以外で、選択の下に同じ方式を示していない場合だけ示す（月や四半期の全体を比べる画面では、選択から分かる）。
+  // 時点の指標の比較の日は、上の比較期間の最終日と異なる場合だけ示す（同じ場合は、期間と、詳細表の「時点の値」から分かる）
+  const basisName = cmp.status === "ready" && cmp.basis !== "calendar" ? (en ? englishBasisNames[cmp.basis] : comparisonBasisLabels[cmp.basis]) : null
+  const basisText = basisName && !shown.basis ? (en ? `Comparison method: ${basisName}` : `比較の方式：${basisName}`) : null
   const pointText =
     pointFair && point.status === "ready" && cmp.status === "ready" && day(point.range.to) !== day(cmp.range.to)
       ? en
         ? `Point metrics compare ${dateText(day(fromKey(range.to)), locale)} with ${dateText(day(point.range.to), locale)}`
         : `時点の指標は ${dateText(day(fromKey(range.to)))} と ${dateText(day(point.range.to))} の値を比べます`
       : null
-  const methodText = [basisText, pointText].filter(Boolean).join(en ? " · " : " ・ ")
-  return (
-    <div className="flex flex-col gap-1 text-body" data-testid={testId}>
-      <p>
-        <span className="font-semibold">{en ? "Current" : "現在"}</span> <span className="tabular-nums">{describeRange({ from: fromKey(range.from), to: fromKey(range.to) }, en ? "en-US" : undefined)}</span>
+  // 更新中の表示に添える文：比較期間（と方式）、公平でない理由
+  const stale = place.stale
+  // 英語は比較期間の名前を「vs.」にする（期間の日付と方式で示す）。更新中の表示は見出しの右の 1 行に収める（行が増えると、下の内容が動く）。
+  // 1280px の画面の「主要な差」の見出しの右は 952px。Linux の Chromium の文字（DejaVu Sans 12px）で、名前つきの文は 977px で折り返した（CI の run 49397553410）
+  const staleComparison = stale.periods
+    ? cmp.status === "ready"
+      ? `${en ? "vs." : baselineName(cmp, locale)} ${rangeOf(cmp.range)}${stale.basis && basisName ? (en ? ` (${basisName})` : `（${basisName}）`) : ""}`
+      : cmp.status === "none"
+        ? en ? "No comparison" : "比較しない"
+        : null
+    : stale.basis && basisName
+      ? en ? `Comparison method: ${basisName}` : `比較の方式：${basisName}`
+      : null
+  const staleSuffix = [staleComparison, stale.reason ? staleUnfairNote(ranges, inProgress, locale) : null].filter(Boolean).join(en ? " · " : " ・ ")
+  return {
+    range,
+    cmp,
+    rangeOf,
+    // 現在と比較の期間は、表示中のデータの期間が選んだ期間と異なる場合だけ示す
+    sameAsSelected: shown.periods,
+    methodText: [basisText, pointText].filter(Boolean).join(en ? " · " : " ・ "),
+    // 公平でない理由は、選択の下に同じ理由を示していない場合だけ示す（表と指標は「比較できません」だけ）
+    unfair: shown.reason ? null : unfairText,
+    staleSuffix: staleSuffix || null,
+  }
+}
+
+/**
+ * pending：表示中の結果がない（最初の取得の前、最初の取得に失敗した後）。shown は要求した条件の結果として求めたもの。
+ * - loading：同じ大きさの Skeleton に、文を見えない状態で置く（場所を先に確保し、取得の後に下の条件の操作を動かさない）
+ * - failed：Skeleton を残さない。表示する結果がないため、文も見せない（結果の条件として読まれないようにする）。
+ *   同じ大きさの場所だけを残し、下の条件の操作と、領域の失敗の文と再試行を動かさない
+ */
+function PeriodsLine({ shown, pending, locale = "ja" }: { shown: ReturnType<typeof shownComparisonOf>; pending?: "loading" | "failed"; locale?: "ja" | "en" }) {
+  const en = locale === "en"
+  if (!shown) return null
+  const { range, cmp, rangeOf, sameAsSelected, methodText, unfair } = shown
+  if (sameAsSelected && !methodText && !unfair) return null
+  // 見えない文には、テストの識別子を付けない（取得の後の文と区別する）
+  const testId = (id: string) => (pending ? undefined : id)
+  const line = (
+    <div className="flex flex-col gap-1 text-body" data-testid={testId("comparison-periods")}>
+      {!sameAsSelected && <p data-testid={testId("comparison-periods-shown")}>
+        <span className="font-semibold">{en ? "Current" : "現在"}</span> <span className="tabular-nums">{rangeOf({ from: fromKey(range.from), to: fromKey(range.to) })}</span>
         {cmp.status === "ready" ? (
           <>
             {" "}
-            <span className="text-muted-foreground">{en ? "vs." : "と"}</span> <span className="font-semibold">{baselineName(cmp, locale)}</span> <span className="tabular-nums">{describeRange(cmp.range, en ? "en-US" : undefined)}</span>
+            <span className="text-muted-foreground">{en ? "vs." : "と"}</span> <span className="font-semibold">{baselineName(cmp, locale)}</span> <span className="tabular-nums">{rangeOf(cmp.range)}</span>
           </>
         ) : cmp.status === "none" ? (
           <span className="text-muted-foreground">{en ? " (no comparison)" : "（比較しない）"}</span>
         ) : null}
-      </p>
+      </p>}
       {methodText && <p className="text-caption text-muted-foreground">{methodText}</p>}
-      {/* 公平でない比較の理由は、ここに 1 回だけ示す（表と指標は「比較できません」だけ） */}
+      {/* 公平でない比較の理由は、画面に 1 回だけ示す（選択の下に示していない場合だけ、ここに示す） */}
       {unfair && (
-        <p className="text-ui font-medium" data-testid={testId ? "comparison-unfair" : undefined}>
+        <p className="text-ui font-medium" data-testid={testId("comparison-unfair")}>
           {unfair}
         </p>
       )}
     </div>
   )
+  if (pending === "failed") {
+    return (
+      <div aria-hidden="true" className="invisible w-fit max-w-full" data-testid="comparison-periods-failed">
+        {line}
+      </div>
+    )
+  }
+  if (pending === "loading") return <Skeleton className="w-fit max-w-full rounded-sm">{line}</Skeleton>
+  return line
 }
 
 const englishBasisNames: Record<string, string> = { calendar: "calendar period", "elapsed-days": "same elapsed days", "elapsed-time": "same elapsed time", weekday: "same weekdays", "business-days": "same business days", "point-in-time": "same point in time" }
@@ -422,7 +495,7 @@ function KeyDifferences<M extends string, F extends AnalyticsFilterValues>({ dat
                   />
                 )
               }
-              note={m.kind === "point" ? en ? "Point-in-time value (last day of period)" : "時点の値（期間の最終日）" : undefined}
+              // 時点の値であること（比べる日）は、詳細表の指標の列（「時点の値（2026/10/31）」）で示し、指標ごとには繰り返さない
               data-testid={`comparison-metric-${r.metric}`}
             />
           )
@@ -450,7 +523,6 @@ function SeriesContent<M extends string, F extends AnalyticsFilterValues, D exte
   const en = locale === "en"
   const name = baselineName(data.comparison, locale)
   const filters = data.applied.filters
-  const notComparable = data.rows.filter((r) => r.current && r.baseline && !r.comparable)
   const target = showTarget ? (data.target ?? null) : null
   return (
     <div className="flex min-w-0 flex-col gap-3">
@@ -480,11 +552,8 @@ function SeriesContent<M extends string, F extends AnalyticsFilterValues, D exte
           }))}
         testId="comparison-series-content"
       />
-      {name && notComparable.length > 0 && (
-        <p className="text-caption text-muted-foreground" data-testid="comparison-series-note">
-          {en ? `${notComparable.length} intervals cannot be compared. Check each interval in the table.` : `${notComparable.length} 個の区間は比較できません（${[...new Set(notComparable.map((r) => r.reason))].join("、")}）。表の表示で、区間ごとに確かめられます。`}
-        </p>
-      )}
+      {/* 比べられない区間の数と理由の文は置かない。集計の途中の区間は、凡例と点線で示し、指標は「比較できません」を示す。
+          区間ごとの理由は、表の表示（グラフの隣の切り替え）の各行に示す */}
     </div>
   )
 }
