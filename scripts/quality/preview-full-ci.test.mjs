@@ -7,7 +7,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
-import { artifactHeadForCheckout, browserVersionsFromMetadata, checkoutOf, dirtyCount, FINGERPRINT_FILES, judge, judgeWithReview, readSteps, recordProblems } from "./preview-full-ci.mjs"
+import { artifactHeadForCheckout, browserVersionsFromMetadata, checkoutIdentity, checkoutOf, dirtyCount, FINGERPRINT_FILES, judge, judgeWithReview, readSteps, recordProblems } from "./preview-full-ci.mjs"
 import { failureInventory } from "./preview-failure-review.mjs"
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -217,15 +217,17 @@ function prRepository() {
   const moved = commit("base.txt", "base branch moved\n", "base branch moved")
   return { dir, git, prBase, head, moved, merge, branch }
 }
-// mergeSha is the run's github.sha; currentMerge is the PR's merge_commit_sha when the judge reads it.
-function prMergeCheck(r, { prBase, mergeSha, prHead = r.head, checkout = {}, currentMerge = mergeSha }) {
+// mergeSha is the run's github.sha; currentMerge is the PR's merge_commit_sha when the judge reads it; pullHead is the PR
+// head when the judge reads it (prHead, the head of the run's event, unless the PR head moved). identity: return the
+// whole checkoutIdentity result instead of the metadata SHA.
+function prMergeCheck(r, { prBase, mergeSha, prHead = r.head, pullHead = prHead, checkout = {}, currentMerge = mergeSha, identity = false }) {
   const repo = "ISSEI51/flow-design"
   const url = `https://api.github.com/repos/${repo}`
   const env = { GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: "48326783209", GITHUB_RUN_ATTEMPT: "1",
     GITHUB_EVENT_NAME: "pull_request", GITHUB_REF: "refs/pull/55/merge", GITHUB_SHA: mergeSha }
   const run = { id: 48326783209, run_attempt: 1, head_sha: prHead, event: "pull_request", repository: { full_name: repo },
     pull_requests: [{ number: 55, head: { sha: prHead, repo: { url } }, base: { sha: prBase, repo: { url } } }] }
-  const pull = { number: 55, state: "open", head: { sha: prHead, repo: { full_name: repo } },
+  const pull = { number: 55, state: "open", head: { sha: pullHead, repo: { full_name: repo } },
     base: { sha: prBase, ref: PR_BASE_REF, repo: { full_name: repo } }, merge_commit_sha: currentMerge }
   const get = async (path) => {
     if (path === "/actions/runs/48326783209/attempts/1") return run
@@ -247,7 +249,8 @@ function prMergeCheck(r, { prBase, mergeSha, prHead = r.head, checkout = {}, cur
     }
     throw new Error(`unexpected API path ${path}`)
   }
-  return artifactHeadForCheckout({ env, checkout: { head: mergeSha, tree: r.git("rev-parse", `${mergeSha}^{tree}`), dirty: 0, ...checkout }, get })
+  return (identity ? checkoutIdentity : artifactHeadForCheckout)({ env,
+    checkout: { head: mergeSha, tree: r.git("rev-parse", `${mergeSha}^{tree}`), dirty: 0, ...checkout }, get })
 }
 
 test("PR merge identity: a PR whose base branch moved after the PR base passes on the merge commit's first parent", async () => {
@@ -266,9 +269,16 @@ test("PR merge identity: a checkout that is not the PR head merged into the base
     const merged = r.merge(r.moved, r.head)
     // The merge commit's second parent is another commit than the PR head.
     const other = r.branch("other", r.prBase, "pr.txt", "another head\n")
-    await assert.rejects(prMergeCheck(r, { prBase: r.prBase, mergeSha: r.merge(r.moved, other) }), /PR merge checkout differs from the GitHub head, base or tree/)
+    const otherMerge = r.merge(r.moved, other)
+    await assert.rejects(prMergeCheck(r, { prBase: r.prBase, mergeSha: otherMerge }),
+      new RegExp(`PR merge commit ${otherMerge} second parent ${other} is not the PR head ${r.head}$`))
     // The checkout is the PR head itself, not the merge commit.
     await assert.rejects(prMergeCheck(r, { prBase: r.prBase, mergeSha: merged, checkout: { head: r.head } }), /judge checkout identity is invalid/)
+    // A commit with three parents whose second parent is the PR head, and the PR head itself (one parent).
+    const octopus = r.git("commit-tree", `${merged}^{tree}`, "-p", r.moved, "-p", r.head, "-p", other, "-m", "three parents")
+    for (const commit of [octopus, r.head])
+      await assert.rejects(prMergeCheck(r, { prBase: r.prBase, mergeSha: commit }),
+        new RegExp(`github.sha ${commit} is not a merge commit with two parents on GitHub$`))
   } finally { rmSync(r.dir, { recursive: true, force: true }) }
 })
 
@@ -294,12 +304,14 @@ test("PR merge identity: a checkout tree that differs from the merge commit tree
   const r = prRepository()
   try {
     const merged = r.merge(r.moved, r.head)
-    await assert.rejects(prMergeCheck(r, { prBase: r.prBase, mergeSha: merged, checkout: { tree: r.git("rev-parse", `${r.head}^{tree}`) } }),
-      /PR merge checkout differs from the GitHub head, base or tree/)
+    const mergedTree = r.git("rev-parse", `${merged}^{tree}`)
+    const headTree = r.git("rev-parse", `${r.head}^{tree}`)
+    await assert.rejects(prMergeCheck(r, { prBase: r.prBase, mergeSha: merged, checkout: { tree: headTree } }),
+      new RegExp(`PR merge commit ${merged} tree ${mergedTree} differs from the checkout tree ${headTree}$`))
     // A merge commit with the right parents and another tree than the checkout.
     const rewritten = r.git("commit-tree", `${r.prBase}^{tree}`, "-p", r.moved, "-p", r.head, "-m", "other tree")
-    await assert.rejects(prMergeCheck(r, { prBase: r.prBase, mergeSha: rewritten, checkout: { tree: r.git("rev-parse", `${merged}^{tree}`) } }),
-      /PR merge checkout differs from the GitHub head, base or tree/)
+    await assert.rejects(prMergeCheck(r, { prBase: r.prBase, mergeSha: rewritten, checkout: { tree: mergedTree } }),
+      new RegExp(`PR merge commit ${rewritten} tree ${r.git("rev-parse", `${r.prBase}^{tree}`)} differs from the checkout tree ${mergedTree}$`))
   } finally { rmSync(r.dir, { recursive: true, force: true }) }
 })
 
@@ -349,6 +361,9 @@ test("saved PR #55 API shape: the merge commit made on the moved base branch pas
     { status: "behind", ahead_by: 0, behind_by: 4, base_commit: { sha: PR55.prBase }, merge_base_commit: { sha: PR55.parent } } }), /is not the PR base/)
   await assert.rejects(pr55Check({ [paths.toTip]:
     { status: "diverged", ahead_by: 4, behind_by: 17, base_commit: { sha: PR55.parent }, merge_base_commit: { sha: PR55.prBase } } }), /is not in base branch/)
+  // GET /commits/<github.sha> returns another commit.
+  await assert.rejects(pr55Check({ [paths.merge]: { ...responses[paths.merge], sha: "f".repeat(40) } }),
+    new RegExp(`github.sha ${PR55.mergeSha} is not a merge commit with two parents on GitHub$`))
   // A base ref that is not a plain branch name is not placed in an API path.
   await assert.rejects(pr55Check({ [paths.pull]: { ...responses[paths.pull], base: { ...responses[paths.pull].base, ref: "a/../b" } } }),
     /is not a supported branch name/)
@@ -376,43 +391,100 @@ test("PR merge identity: a failed or malformed base branch API response is rejec
   }
 })
 
-test("PR merge identity: a merge commit that is not the PR's current merge_commit_sha is rejected", async () => {
-  const { paths, responses } = PR55
-  await assert.rejects(pr55Check({ [paths.pull]: { ...responses[paths.pull], merge_commit_sha: "f".repeat(40) } }),
-    /PR merge checkout differs from the GitHub head, base or tree/)
+// The identity of the PR #55 run as the judges record it; currentMergeCommit is the PR's merge_commit_sha when read.
+const pr55Identity = (currentMergeCommit) => ({ metadataSha: PR55.head, pullRequestMerge: { mergeCommit: PR55.mergeSha,
+  tree: PR55.checkout.tree, testedBase: PR55.parent, head: PR55.head, eventBase: PR55.prBase, currentMergeCommit,
+  superseded: currentMergeCommit !== PR55.mergeSha } })
+function pr55IdentityCheck(changed = {}) {
+  const all = { ...PR55.responses, ...changed }
+  return checkoutIdentity({ env: PR55.env, checkout: PR55.checkout, get: async (path) => {
+    if (!(path in all)) throw new Error(`unexpected API path ${path}`)
+    return all[path]
+  } })
+}
+
+test("PR merge identity: the judges record the tested merge commit, its tree and its first parent as the tested base", async () => {
+  assert.deepEqual(await pr55IdentityCheck(), pr55Identity(PR55.mergeSha))
+  const push = { ...PR55.env, GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main", GITHUB_SHA: PR55.head }
+  const pushRun = { ...PR55.responses[PR55.paths.run], event: "push", pull_requests: [] }
+  assert.deepEqual(await checkoutIdentity({ env: push, checkout: { ...PR55.checkout, head: PR55.head }, get: async () => pushRun }),
+    { metadataSha: PR55.head, pullRequestMerge: null })
 })
 
-// GitHub returns merge_commit_sha null while it has not computed the PR's merge commit (or cannot merge it). A check
-// that treated a missing value as a match (for example `(pull.merge_commit_sha ?? env.GITHUB_SHA) !== env.GITHUB_SHA`)
-// would pass this PR; every other response is the passing PR #55 response.
-test("PR merge identity: a PR whose merge_commit_sha is null or absent is rejected", async () => {
+// GitHub creates a new merge commit for an open PR when its base branch moves, and a re-run keeps the run's github.sha.
+// The run's merge commit is accepted with every other check of the PR #55 responses, and recorded as superseded with the
+// PR's current merge_commit_sha. GitHub returns merge_commit_sha null when it cannot merge the PR (PR #91 after main
+// 2ecec6fa) and while it has not computed the merge commit; that, and an absent value, are recorded as null.
+test("PR merge identity: a merge commit that is not the PR's current merge_commit_sha is accepted and recorded as superseded", async () => {
   const { paths, responses } = PR55
+  const replaced = "f".repeat(40)
+  assert.deepEqual(await pr55IdentityCheck({ [paths.pull]: { ...responses[paths.pull], merge_commit_sha: replaced } }), pr55Identity(replaced))
+  assert.equal(await pr55Check({ [paths.pull]: { ...responses[paths.pull], merge_commit_sha: replaced } }), PR55.head)
   const { merge_commit_sha: _, ...withoutMerge } = responses[paths.pull]
-  for (const pull of [{ ...responses[paths.pull], merge_commit_sha: null }, withoutMerge])
-    await assert.rejects(pr55Check({ [paths.pull]: pull }), /PR merge checkout differs from the GitHub head, base or tree/,
-      `merge_commit_sha ${JSON.stringify(pull.merge_commit_sha ?? "absent")}`)
+  for (const pull of [{ ...responses[paths.pull], merge_commit_sha: null }, withoutMerge, { ...responses[paths.pull], merge_commit_sha: "f" }])
+    assert.deepEqual(await pr55IdentityCheck({ [paths.pull]: pull }), pr55Identity(null), `merge_commit_sha ${JSON.stringify(pull.merge_commit_sha ?? "absent")}`)
 })
 
-test("PR merge identity: after GitHub recreates the merge commit on a moved base, the run's merge commit fails until a new run", async () => {
-  const r = prRepository()
-  try {
-    // github.sha of the run: the PR head merged into the moved tip.
-    const tested = r.merge(r.moved, r.head)
-    // During the run the base branch moves again.
-    r.git("commit", "-q", "--allow-empty", "-m", "base branch moved during the run")
-    const later = r.git("rev-parse", "HEAD")
-    // Until GitHub recreates the PR's merge commit, the run's merge commit still passes (its first parent is in the branch).
-    assert.equal(await prMergeCheck(r, { prBase: r.prBase, mergeSha: tested }), r.head)
-    // GitHub recreates the merge commit on the new tip. A re-run keeps the run's github.sha, so it is rejected.
-    const recreated = r.merge(later, r.head)
-    await assert.rejects(prMergeCheck(r, { prBase: r.prBase, mergeSha: tested, currentMerge: recreated }),
-      /PR merge checkout differs from the GitHub head, base or tree/)
-    // A new pull_request event checks out the merge commit GitHub currently records: a push to the PR head.
+// The base branch moves during the run and GitHub recreates the PR's merge commit on the new tip (main 2ecec6fa during
+// PR #91's run 49449137442). tested is the run's github.sha (the PR head merged into the moved tip), later the new tip
+// and recreated the PR's merge_commit_sha when the judge reads it.
+function supersededRun(test) {
+  return async () => {
+    const r = prRepository()
+    try {
+      const tested = r.merge(r.moved, r.head)
+      r.git("commit", "-q", "--allow-empty", "-m", "base branch moved during the run")
+      const later = r.git("rev-parse", "HEAD")
+      await test({ r, tested, later, recreated: r.merge(later, r.head) })
+    } finally { rmSync(r.dir, { recursive: true, force: true }) }
+  }
+}
+
+test("PR merge identity: after GitHub recreates the merge commit on a moved base, the run's merge commit is accepted as superseded",
+  supersededRun(async ({ r, tested, later, recreated }) => {
+    assert.deepEqual(await prMergeCheck(r, { prBase: r.prBase, mergeSha: tested, currentMerge: recreated, identity: true }), {
+      metadataSha: r.head, pullRequestMerge: { mergeCommit: tested, tree: r.git("rev-parse", `${tested}^{tree}`), testedBase: r.moved,
+        head: r.head, eventBase: r.prBase, currentMergeCommit: recreated, superseded: true } })
+    // GitHub cannot merge the PR any more: merge_commit_sha is null.
+    assert.equal((await prMergeCheck(r, { prBase: r.prBase, mergeSha: tested, currentMerge: null, identity: true })).pullRequestMerge.superseded, true)
+    // A new pull_request event (a push to the PR head) checks out the merge commit GitHub currently records.
     const pushed = r.branch("pr-push", r.head, "pr.txt", "pull request pushed again\n")
     const pushedMerge = r.merge(later, pushed)
-    assert.equal(await prMergeCheck(r, { prBase: r.prBase, prHead: pushed, mergeSha: pushedMerge }), pushed)
-  } finally { rmSync(r.dir, { recursive: true, force: true }) }
-})
+    assert.equal((await prMergeCheck(r, { prBase: r.prBase, prHead: pushed, mergeSha: pushedMerge, identity: true })).pullRequestMerge.superseded, false)
+  }))
+
+test("PR merge identity: a superseded merge commit whose second parent is not the PR head is rejected", supersededRun(async ({ r, recreated }) => {
+  const other = r.branch("other", r.prBase, "pr.txt", "another head\n")
+  const otherMerge = r.merge(r.moved, other)
+  await assert.rejects(prMergeCheck(r, { prBase: r.prBase, mergeSha: otherMerge, currentMerge: recreated }),
+    new RegExp(`PR merge commit ${otherMerge} second parent ${other} is not the PR head ${r.head}$`))
+}))
+
+test("PR merge identity: a superseded merge commit whose tree is not the checkout tree is rejected", supersededRun(async ({ r, tested, recreated }) => {
+  const headTree = r.git("rev-parse", `${r.head}^{tree}`)
+  await assert.rejects(prMergeCheck(r, { prBase: r.prBase, mergeSha: tested, currentMerge: recreated, checkout: { tree: headTree } }),
+    new RegExp(`PR merge commit ${tested} tree ${r.git("rev-parse", `${tested}^{tree}`)} differs from the checkout tree ${headTree}$`))
+}))
+
+test("PR merge identity: a superseded merge commit whose first parent is not an ancestor of the base branch tip is rejected",
+  supersededRun(async ({ r, later, recreated }) => {
+    // A commit of another branch that descends from the PR base.
+    const side = r.branch("side", r.prBase, "side.txt", "side\n")
+    await assert.rejects(prMergeCheck(r, { prBase: r.prBase, mergeSha: r.merge(side, r.head), currentMerge: recreated }),
+      new RegExp(`PR merge first parent ${side} is not in base branch ${PR_BASE_REF} \\(tip ${later}\\)$`))
+  }))
+
+test("PR merge identity: a superseded merge commit whose first parent is older than the PR base is rejected", supersededRun(async ({ r, recreated }) => {
+  await assert.rejects(prMergeCheck(r, { prBase: r.moved, mergeSha: r.merge(r.prBase, r.head), currentMerge: recreated }),
+    new RegExp(`PR merge first parent ${r.prBase} is not the PR base ${r.moved} or a descendant of it$`))
+}))
+
+test("PR merge identity: a PR head that moved after the run started is rejected", supersededRun(async ({ r, tested, later }) => {
+  // The PR's head when the judge reads it is a newer commit than the head of the run's event.
+  const pushed = r.branch("pr-push", r.head, "pr.txt", "pull request pushed again\n")
+  await assert.rejects(prMergeCheck(r, { prBase: r.prBase, mergeSha: tested, pullHead: pushed, currentMerge: r.merge(later, pushed) }),
+    new RegExp(`PR head ${pushed} is not the run's head ${r.head}: the PR head moved after the run started$`))
+}))
 
 async function reviewedScenario(change = () => {}) {
   const dir = mkdtempSync(join(tmpdir(), "preview-full-reviewed-"))
