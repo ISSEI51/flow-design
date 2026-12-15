@@ -332,6 +332,37 @@ test.describe("Record Edit", () => {
     await expect(page.getByTestId("record-edit-blocked")).toContainText("顧客を編集")
   })
 
+  // Item 50（残り 1）：最新の内容を取得できなかったことは、保存のボタンの近く（FormActions の notice）に示し、フォームを動かさない。
+  // 以前はフォームの上に差し込み、会社名、担当者、保存のボタンが 164〜185px 下へ動いた（独立レビューの Remaining case 1。開いていた
+  // 担当者の一覧も trigger とともに動き、押していた候補と別の候補が選ばれた）
+  // 権限の変更は 2 通り：編集の権限を残す変更（取得し直しの失敗だけを示す）と、編集の権限を失う変更（独立レビューの手順。保存できない
+  // 理由を、フォームの中と保存のボタンの近くにも示す。その文は会社名と担当者より下にある）
+  test("a temporary failure right after an authorization change is shown near Save and does not move the form", { tag: "@webkit" }, async ({ page, isMobile }) => {
+    for (const size of isMobile ? [null] : [{ width: 393, height: 852 }, { width: 1280, height: 900 }]) {
+      for (const change of ["edit-kept", "edit-lost"] as const) {
+        if (size) await page.setViewportSize(size)
+        await page.goto("about:blank")
+        await open(page, EDIT)
+        await ready(page)
+        const targets: Record<string, ReturnType<Page["locator"]>> = { name: page.locator("#record-edit-name"), owner: page.getByTestId("record-edit-owner") }
+        if (change === "edit-kept") targets.save = page.getByTestId("record-edit-submit")
+        const positions = async () => Object.fromEntries(await Promise.all(Object.entries(targets).map(async ([key, l]) => [key, (await l.boundingBox())!.y] as const)))
+        const before = await positions()
+        await page.evaluate(() => window.__fdReference!.control.failNext("customers.get", "unavailable"))
+        if (change === "edit-kept") await page.evaluate(() => window.__fdReference!.control.setRolePermissions("rol_hq_owner", ["customers.view", "customers.edit", "contracts.view"]))
+        else await page.evaluate(() => window.__fdReference!.control.setRolePermissions("rol_hq_owner", ["customers.view", "contracts.view"]))
+        await expect(page.getByTestId("record-edit-refresh-failed")).toBeVisible()
+        await settle(page)
+        const after = await positions()
+        for (const key of Object.keys(targets)) expect(after[key], `${key} moved when the failure was shown (${change}, ${size ? size.width : "project"}px)`).toBeCloseTo(before[key], 0)
+        await expect(page.locator("[data-slot=form-actions] [data-testid=record-edit-refresh-failed]")).toBeVisible()
+        // 再試行のボタンと説明は残る
+        await expect(page.getByTestId("record-edit-refresh-failed")).toContainText("入力した内容は残っています")
+        await expect(page.getByTestId("record-edit-refresh-failed").getByRole("button", { name: "再試行" })).toBeVisible()
+      }
+    }
+  })
+
   test("a refusal while the result of a save is unknown does not claim that nothing was saved", async ({ page }) => {
     await open(page, EDIT)
     await ready(page)
@@ -813,9 +844,8 @@ test.describe("the company-name check does not move an open Select list (#66)", 
       const save = page.getByTestId(`${prefix}-submit`)
       await save.scrollIntoViewIfNeeded()
       await frames(page, 2)
-      // 理由がボタンの上にある配置で確かめる
-      const notice = page.locator(`#${prefix}-notice`)
-      expect((await notice.boundingBox())!.y, "the notice is above Save at this width").toBeLessThan((await save.boundingBox())!.y)
+      // この幅（FormActions が 32rem 未満、操作ボタンを固定しない）では、理由はボタンの下に置く（Item 50。以前はボタンの上）
+      await expect(page.locator("[data-slot=form-actions] [data-anchor]")).toHaveAttribute("data-anchor", "start")
       const before = (await save.boundingBox())!
       const x = before.x + before.width / 2
       const y = before.y + before.height * 0.85
@@ -830,6 +860,154 @@ test.describe("the company-name check does not move an open Select list (#66)", 
       expect(during.y, "Save moved when the check ended").toBeCloseTo(before.y, 0)
       await expect(page.getByTestId("record-detail-title")).toHaveText(name)
       await page.evaluate(() => window.__fdReference!.control.unhold("customers.check-name"))
+    })
+  }
+
+  // Item 50（残り 2）：保存できない理由（FormActions の notice）は、保存のボタンを押している間に変わっても、ボタンを動かさない。
+  // 以前は次のとおり動き、押した操作が失われた（独立レビューの Remaining case 2 と Item 50 の計測。押す位置はボタンの高さの 85%）。
+  // - FormActions が 32rem 未満の幅（393px と 412px）：理由がボタンの上にあり、重複の結果で 69px、確かめられなかった結果で 69〜90px、
+  //   ボタンが下へ動いた。離した位置がボタンの外になり、click は form に届いた。
+  // - 1280px：理由が 2 行になると、行の中で上下の中央にそろえていたボタンが 10.5px 動いた。操作ボタンが画面の下端に固定されている
+  //   場合は、ボタンの下側を押した click が form に届いた（WebKit の Record Edit）。
+  // 理由の置き場所は、理由の高さが変わる時点で、ボタンが動かないほうを選ぶ（form-layout.md）。押している間のボタンの位置と、click の
+  // 届いた先を確かめる
+  type SavePlacement = "project" | "narrow" | "row" | "row-pinned"
+  /** 操作ボタンの行が、画面（スクロールの領域）の下端に固定されているか（sticky で、本来の位置から動いている） */
+  const barPinned = (page: Page) =>
+    page.evaluate(() => {
+      const bar = document.querySelector<HTMLElement>("[data-slot=form-actions]")!
+      const shown = bar.getBoundingClientRect().top
+      const previous = bar.style.position
+      bar.style.position = "static"
+      const natural = bar.getBoundingClientRect().top
+      bar.style.position = previous
+      return Math.abs(natural - shown) > 0.5
+    })
+  /** 操作ボタンの行を含むスクロールの領域を、先頭か末尾までスクロールする */
+  const scrollFormTo = (page: Page, where: "top" | "end") =>
+    page.evaluate((w) => {
+      const bar = document.querySelector<HTMLElement>("[data-slot=form-actions]")!
+      let container: Element = document.scrollingElement!
+      for (let el = bar.parentElement; el; el = el.parentElement) {
+        const o = getComputedStyle(el).overflowY
+        if (o === "auto" || o === "scroll") {
+          container = el
+          break
+        }
+      }
+      container.scrollTop = w === "top" ? 0 : container.scrollHeight
+    }, where)
+  /** click の届いた先（最も近い data-testid）を記録する */
+  const recordClicks = (page: Page) =>
+    page.evaluate(() => {
+      const w = window as unknown as { __clicks: string[] }
+      w.__clicks = []
+      document.addEventListener("click", (e) => {
+        const target = e.target as Element | null
+        w.__clicks.push(target?.closest("[data-testid]")?.getAttribute("data-testid") ?? target?.tagName.toLowerCase() ?? "none")
+      }, true)
+    })
+  const recordedClicks = (page: Page) => page.evaluate(() => (window as unknown as { __clicks: string[] }).__clicks)
+  const testIdAt = (page: Page, x: number, y: number) =>
+    page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.closest("[data-testid]")?.getAttribute("data-testid") ?? null, [x, y] as const)
+  for (const surface of ["create", "edit"] as const) {
+    for (const result of ["duplicate", "failed"] as const) {
+      test(`Record ${surface === "create" ? "Create" : "Edit"}: a ${result} result that arrives while Save is pressed near its lower edge does not move Save; the click reaches Save`, { tag: "@webkit" }, async ({ page, isMobile }) => {
+        test.setTimeout(90_000)
+        const prefix = `record-${surface}`
+        // 端末の幅（mobile、webkit-mobile）。desktop と webkit では、32rem 未満の幅と、行の配置（固定していない、固定している）
+        const placements: SavePlacement[] = isMobile ? ["project"] : ["narrow", "row", "row-pinned"]
+        for (const placement of placements) {
+          if (placement === "narrow") await page.setViewportSize({ width: 393, height: 852 })
+          if (placement === "row") await page.setViewportSize({ width: 1280, height: 900 })
+          // 高さを低くし、フォームの先頭を表示して、操作ボタンを画面の下端に固定する
+          if (placement === "row-pinned") await page.setViewportSize({ width: 1280, height: 600 })
+          await page.goto("about:blank")
+          if (surface === "create") {
+            await open(page, "#/pages-record-create")
+            await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+            await chooseRegion(page, prefix, "中部")
+          } else {
+            await open(page, "#/pages-record-edit?route=data.edit&customerId=cus_0002")
+            await expect(page.locator(`#${prefix}-name`)).not.toHaveValue("")
+            await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+            const loaded = await page.locator(`#${prefix}-name`).inputValue()
+            await expect.poll(() => page.evaluate((n) => window.__fdReference!.control.requests("customers.check-name").some((r) => r.key === n && r.settled), loaded)).toBe(true)
+          }
+          const name = result === "duplicate" ? await existingName(page) : `株式会社保存の位置の${placement}`
+          if (result === "failed") await page.evaluate(() => window.__fdReference!.control.failNext("customers.check-name", "unavailable"))
+          await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
+          await page.locator(`#${prefix}-name`).fill(name)
+          await checkStarted(page, name)
+          const save = submit(page, prefix)
+          if (placement === "row-pinned") await scrollFormTo(page, "top")
+          else if (placement === "row") await scrollFormTo(page, "end")
+          else await save.scrollIntoViewIfNeeded()
+          await frames(page, 2)
+          expect(await barPinned(page), `the action bar is ${placement === "row-pinned" ? "" : "not "}pinned to the bottom (${placement})`).toBe(placement === "row-pinned")
+          await recordClicks(page)
+          const before = (await save.boundingBox())!
+          const x = before.x + before.width / 2
+          const y = before.y + before.height * 0.85
+          expect(await testIdAt(page, x, y)).toBe(`${prefix}-submit`)
+          await page.mouse.move(x, y)
+          await page.mouse.down()
+          expect(await releaseCheck(page)).toBe(1)
+          // 理由が、確認中（読み上げだけ）から、結果に応じた文（画面に見える。会社名の項目を挙げる）へ変わる
+          await expect(page.locator(`#${prefix}-notice`)).toContainText(result === "duplicate" ? "会社名（" : "確かめられませんでした")
+          await frames(page, 2)
+          const during = (await save.boundingBox())!
+          const under = await testIdAt(page, x, y)
+          await page.mouse.up()
+          await settle(page)
+          expect(during.y, `Save moved when the ${result} result arrived (${placement})`).toBeCloseTo(before.y, 0)
+          expect(under, `the point pressed is no longer on Save (${placement})`).toBe(`${prefix}-submit`)
+          expect(await recordedClicks(page), `the click did not reach Save (${placement})`).toEqual([`${prefix}-submit`])
+          // 保存できない状態は変わらない（Focusable Disabled のボタン。押しても保存の要求を送らない）
+          await disabled(page, prefix)
+          expect(await requests(page, surface === "create" ? "customers.create" : "customers.update")).toBe(0)
+          await page.evaluate(() => window.__fdReference!.control.unhold("customers.check-name"))
+        }
+      })
+    }
+  }
+
+  // Item 50（O3）：会社名の重複は、結果が届いた時点で、フォーカスが会社名にあっても示す。保存できない理由は「修正が必要」と数える。
+  // 以前は Blur まで示さず、理由は「会社名（入力の途中）」のままだった。保存のボタン（Focusable Disabled）を押しても Blur が起きないため、
+  // 押した後も変わらなかった（独立レビューの O3）
+  for (const surface of ["create", "edit"] as const) {
+    test(`Record ${surface === "create" ? "Create" : "Edit"}: a duplicate found while the company name has focus is shown at once and counted as needing correction`, { tag: "@webkit" }, async ({ page }) => {
+      const prefix = `record-${surface}`
+      if (surface === "create") {
+        await open(page, "#/pages-record-create")
+        await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+        await chooseRegion(page, prefix, "中部")
+      } else {
+        await open(page, "#/pages-record-edit?route=data.edit&customerId=cus_0002")
+        await expect(page.locator(`#${prefix}-name`)).not.toHaveValue("")
+        await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+      }
+      const input = page.locator(`#${prefix}-name`)
+      const name = await existingName(page)
+      await input.fill(name)
+      await expect(input).toBeFocused()
+      await expectResultConveyed(page, prefix, "ja", "duplicate")
+      await expect(input).toBeFocused()
+      await disabled(page, prefix)
+      const notice = await noticeText(page, prefix)
+      expect(notice).toContain(RESULTS.ja.invalidNotice)
+      expect(notice).toMatch(/会社名\s*（修正が必要）/)
+      expect(notice).not.toContain("入力の途中")
+      // 保存のボタン（Focusable Disabled）を押しても、保存の要求は送らず、示している内容は変わらない。aria-disabled のボタンは
+      // locator.click が押せるまで待つため、マウスで押す
+      const save = submit(page, prefix)
+      await save.scrollIntoViewIfNeeded()
+      const box = (await save.boundingBox())!
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+      await settle(page)
+      expect(await requests(page, surface === "create" ? "customers.create" : "customers.update")).toBe(0)
+      expect(await noticeText(page, prefix)).toBe(notice)
+      await expectResultConveyed(page, prefix, "ja", "duplicate")
     })
   }
 

@@ -247,12 +247,8 @@ function RecordEditBody(props: RecordEditProps) {
         <DataRegionError retryLabel={t("再試行")} title={t("顧客の情報を取得できませんでした")} onRetry={reload} data-testid="record-edit-error" />
       ) : first ? (
         // 閲覧の権限を失った場合だけ作り直す（入力を表示しない）。認可の再確認や、編集の権限の変更では作り直さない
-        <>
-          {temporaryFailure && (
-            <DataRegionError retryLabel={t("再試行")} variant="warning" title={t("最新の内容を取得できませんでした")} description={t("入力した内容は残っています。保存すると、サーバーがほかの人の変更を確かめます。")} onRetry={reload} data-testid="record-edit-refresh-failed" />
-          )}
-          <EditForm key={`${scopeKey}:${first.id}`} {...props} record={first} latest={viewing ? latest : null} hidden={!viewing} reloadLatest={reload} latestFailed={viewing && (detail.status === "error" || detail.refreshFailed)} onStateChange={setFormState} />
-        </>
+        // 取得し直しの失敗（temporaryFailure）は、フォームの上ではなく、操作の領域（FormActions）の理由の文に示す（EditForm）
+        <EditForm key={`${scopeKey}:${first.id}`} {...props} record={first} latest={viewing ? latest : null} hidden={!viewing} reloadLatest={reload} latestFailed={viewing && (detail.status === "error" || detail.refreshFailed)} refreshFailed={temporaryFailure} onStateChange={setFormState} />
       ) : viewAccess === "pending" ? (
         <AccessPending status={props.access.status} />
       ) : (
@@ -282,10 +278,10 @@ const fieldKeys: (keyof CustomerValues)[] = ["name", "region", "ownerId", "conta
 const fieldLabels: Record<keyof CustomerValues, string> = { name: "会社名", region: "地域", ownerId: "担当者", contactName: "連絡先の氏名", email: "メールアドレス", phone: "電話番号", note: "メモ" }
 const same = (a: unknown, b: unknown) => String(a ?? "").trim() === String(b ?? "").trim()
 
-function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: CustomerRecord | null; hidden: boolean; reloadLatest: () => void; latestFailed: boolean; onStateChange: (state: { unknown: boolean; submitting: boolean; dirty: boolean }) => void }) {
+function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: CustomerRecord | null; hidden: boolean; reloadLatest: () => void; latestFailed: boolean; refreshFailed: boolean; onStateChange: (state: { unknown: boolean; submitting: boolean; dirty: boolean }) => void }) {
   const t = usePageText()
   const locale = usePageLocale()
-  const { scopeKey, record, latest, hidden, reloadLatest, latestFailed, onStateChange, regionOptions, ownerOptions, ownerOptionsFailed, checkName, suggestRegion, save: saveRecord, confirmUnknown, conflictResolution = "none", onSaved, onCancel } = props
+  const { scopeKey, record, latest, hidden, reloadLatest, latestFailed, refreshFailed, onStateChange, regionOptions, ownerOptions, ownerOptionsFailed, checkName, suggestRegion, save: saveRecord, confirmUnknown, conflictResolution = "none", onSaved, onCancel } = props
   const { toast } = useToast()
   const edit = permitOf(props, "edit")
   const fields = React.useMemo(() => customerFormFields(checkName, locale), [checkName, locale])
@@ -562,7 +558,16 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
         sticky
         notice={
           <>
+            {/*
+              通信の一時的な失敗（最新の内容を取得し直せなかった）。入力を残し、理由と再試行を示す。フォームの上に入れると、入力欄と、
+              開いている一覧（担当者など）が押している間に動き、別の候補が選ばれた（Item 50。5 回のうち 5 回）。操作の領域は、文が
+              増えてもボタンと入力欄を動かさない（FormActions）
+            */}
+            {refreshFailed && (
+              <DataRegionError retryLabel={t("再試行")} variant="warning" title={t("最新の内容を取得できませんでした")} description={t("入力した内容は残っています。保存すると、サーバーがほかの人の変更を確かめます。")} onRetry={reloadLatest} data-testid="record-edit-refresh-failed" />
+            )}
             <SaveBlockerNotice
+              className={refreshFailed ? "[&:has(>:not(.sr-only))]:mt-3" : undefined}
               locale={locale}
               id="record-edit-notice"
               blockers={form.blockers}

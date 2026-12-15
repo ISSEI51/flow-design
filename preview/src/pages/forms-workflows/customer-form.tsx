@@ -306,6 +306,13 @@ export function CustomerForm({
   const codeServerError = codeError !== null && !codeRule && codeResult?.kind !== "duplicate" ? codeError : null
   const recheckCodeLabel = tr("顧客コードをもう一度確かめる")
   const recheckCode = useRemovalFocus(id("code"))
+  // 郵便番号の形のエラー（規則のエラー）。Blur で出るため、次の欄（契約のプランの Select など）を押した瞬間に出る。入力欄の下の説明を
+  // エラーの文に入れ替えると行の数が変わり（393px の日本語で 1 行から 2 行）、押している Select が 21px 動いた（Item 50）。顧客コードと
+  // 同じく、ラベルの行の末尾の短い文と入力欄の中のアイコンで示し、全文は sr-only の FieldError（入力欄の説明）にする。説明は入れ替えない
+  const zipError = form.error("zip")
+  const zipRule = zipError !== null && form.values.zip.trim() !== "" && !/^\d{3}-?\d{4}$/.test(form.values.zip)
+  // サーバーが保存の時に返したエラーは、入力欄の下に示す（保存の操作の後に出る）
+  const zipServerError = zipError !== null && !zipRule ? zipError : null
   // 郵便番号からの住所の補完の状態。住所の入力欄の中の Loading と、住所のラベルの行の末尾の短い文で示す（配置を変えない）
   const zipShort =
     zipState === "filled" ? tr("郵便番号から入力しました") : zipState === "none" ? tr("住所が見つかりませんでした") : zipState === "kept" ? tr("入力した住所を残しました") : null
@@ -454,11 +461,28 @@ export function CustomerForm({
               <Input {...text("phone")} type="tel" autoComplete="tel" className="max-w-60" />
               {err("phone")}
             </Field>
-            <Field invalid={!!form.error("zip")}>
-              <FieldLabel>{tr("郵便番号")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
-              </FieldLabel>
-              <Input {...text("zip")} inputMode="numeric" autoComplete="postal-code" className="max-w-40" />
-              {form.error("zip") ? err("zip") : <FieldDescription>{tr("入力すると、住所の都道府県と市区町村を補完します")}</FieldDescription>}
+            <Field invalid={!!zipError}>
+              <div className="flex w-full max-w-64 min-w-0 items-center justify-between gap-3">
+                <FieldLabel className="shrink-0">{tr("郵便番号")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
+                </FieldLabel>
+                {zipRule && (
+                  <span aria-hidden="true" data-testid={`${idPrefix}-zip-rule`} className="min-w-0 truncate text-ui leading-snug text-destructive">
+                    {tr("7 桁の数字で入力")}
+                  </span>
+                )}
+              </div>
+              <div className="relative w-full max-w-40">
+                {/* フォーカスがある間は、末尾の余白を固定する（WebKit のスクロール。forms.md） */}
+                <Input {...text("zip")} inputMode="numeric" autoComplete="postal-code" className={cn(zipRule ? "pe-11" : undefined, "focus:pe-11")} />
+                {zipRule && <CircleAlert aria-hidden="true" data-testid={`${idPrefix}-zip-rule-icon`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-destructive" />}
+              </div>
+              <FieldDescription>{tr("入力すると、住所の都道府県と市区町村を補完します")}</FieldDescription>
+              {zipServerError && <FieldError data-testid={`${idPrefix}-zip-error`}>{tr(zipServerError)}</FieldError>}
+              {zipRule && (
+                <FieldError className="sr-only" data-testid={`${idPrefix}-zip-error`}>
+                  {tr(zipError!)}
+                </FieldError>
+              )}
             </Field>
             <Field>
               {/*

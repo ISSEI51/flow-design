@@ -58,9 +58,92 @@ const isTextEntry = (el: Element | null) =>
   (el instanceof HTMLInputElement &&
     !["button", "checkbox", "radio", "range", "color", "file", "submit", "reset", "image", "hidden"].includes(el.type))
 
+/** 縦に積む配置で、理由の文とボタンの間（px）。文がある間だけ空ける */
+const NOTICE_GAP = 12
+
+/** 操作の領域が sticky で、スクロールの領域の下端に貼り付いているか（下端が、見えている範囲の下端にある） */
+function pinnedToBottom(bar: HTMLElement) {
+  if (getComputedStyle(bar).position !== "sticky") return false
+  const container = scrollContainerOf(bar)
+  const viewBottom =
+    container === document.scrollingElement || container === document.documentElement || container === document.body
+      ? document.documentElement.clientHeight
+      : container.getBoundingClientRect().top + container.clientTop + container.clientHeight
+  return bar.getBoundingClientRect().bottom >= viewBottom - 1
+}
+
+type NoticeAnchor = "start" | "end"
+/** ボタンの上と下に、理由の文が占める高さ（領域の中。上下の余白を除く） */
+function noticeSpaces(row: boolean, anchor: NoticeAnchor, notice: number, buttons: number) {
+  const extra = row ? Math.max(notice, buttons) - buttons : notice > 0.5 ? notice + NOTICE_GAP : 0
+  return anchor === "start" ? { above: 0, below: extra } : { above: extra, below: 0 }
+}
+
+/**
+ * 理由の文の置き方（Item 50）。理由の文の高さが変わっても、ボタン（保存など）を画面の上で動かさない。
+ * - 領域が画面の下に貼り付いていない（固定しない、狭い画面、入力中、フォームの末尾まで見えている）：上端は動かず、下へ伸びる。
+ *   ボタンを上端に置き、文をボタンの下（横に並べる配置では、ボタンを行の上端に揃える）に置く。
+ * - 貼り付いている：下端は動かず、上へ伸びる。文をボタンの上に置き、ボタンを下端に揃える。
+ * 置き方は、文の高さが変わったときだけ決め直す（スクロールでは入れ替えない）。決め直すときは、変わる前の置き方との比較で、ボタンの
+ * 動きが小さい方を選ぶ。縦に積む配置では、DOM の順序で並べる（視覚の順序と DOM の順序を同じにする。order を使わない）。
+ */
+function useNoticeArrangement(barRef: React.RefObject<HTMLDivElement | null>, noticeRef: React.RefObject<HTMLDivElement | null>) {
+  const [arrangement, setArrangement] = React.useState({ noticeFirst: true, anchor: "start" as NoticeAnchor, filled: false })
+  const current = React.useRef(arrangement)
+  const measured = React.useRef<{ row: boolean; anchor: NoticeAnchor; notice: number; buttons: number } | null>(null)
+  const evaluate = React.useCallback(() => {
+    const bar = barRef.current
+    const slot = noticeRef.current
+    const buttonsEl = bar?.querySelector<HTMLElement>("[data-slot=form-actions-buttons]")
+    if (!bar || !slot || !buttonsEl) return
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+    // 横に並べるか（@lg/form-actions と同じ 32rem。領域の幅で判断する）
+    const row = bar.clientWidth >= 32 * rem
+    const notice = slot.getBoundingClientRect().height
+    const buttons = buttonsEl.getBoundingClientRect().height
+    const prev = measured.current
+    let anchor = current.current.anchor
+    if (!prev || prev.row !== row) anchor = pinnedToBottom(bar) ? "end" : "start"
+    else if (Math.abs(notice - prev.notice) > 0.5) {
+      const pinned = pinnedToBottom(bar)
+      const before = noticeSpaces(prev.row, prev.anchor, prev.notice, prev.buttons)
+      // 貼り付いている間は下端からの距離、そうでなければ上端からの距離が、ボタンの位置を決める
+      const move = (a: NoticeAnchor) => {
+        const s = noticeSpaces(row, a, notice, buttons)
+        return Math.abs(pinned ? s.below - before.below : s.above - before.above)
+      }
+      const natural: NoticeAnchor = pinned ? "end" : "start"
+      const other: NoticeAnchor = pinned ? "start" : "end"
+      anchor = move(other) + 0.5 < move(natural) ? other : natural
+      // 縦に積む配置で並びを変えると、理由の文の要素を作り直す。フォーカスが文の中にある間は変えない（フォーカスを失わない）
+      if (!row && anchor !== prev.anchor && slot.contains(document.activeElement)) anchor = prev.anchor
+    }
+    measured.current = { row, anchor, notice, buttons }
+    const next = { noticeFirst: row || anchor === "end", anchor, filled: notice > 0.5 }
+    const cur = current.current
+    if (next.noticeFirst === cur.noticeFirst && next.anchor === cur.anchor && next.filled === cur.filled) return
+    current.current = next
+    setArrangement(next)
+  }, [barRef, noticeRef])
+  // 描画のたびに（理由の文は props で変わる）、画面に出る前に確かめる
+  React.useLayoutEffect(evaluate)
+  // 幅の変化と、props 以外による文の高さの変化
+  React.useEffect(() => {
+    const bar = barRef.current
+    const slot = noticeRef.current
+    if (!bar || !slot) return
+    const observer = new ResizeObserver(evaluate)
+    observer.observe(bar)
+    observer.observe(slot)
+    return () => observer.disconnect()
+  }, [evaluate, arrangement.noticeFirst, barRef, noticeRef])
+  return arrangement
+}
+
 /**
  * フォームの末尾の操作ボタン。キャンセル（Secondary）を左、保存（Primary）を右に置く。
- * notice には SaveBlockerNotice などを渡し、ボタンの左（狭い領域ではボタンの上）に表示する。
+ * notice には SaveBlockerNotice などを渡し、ボタンの左に表示する。狭い領域（32rem 未満）では、ボタンの下に表示する（画面の下に
+ * 貼り付いている間に文が変わった場合は、ボタンの上）。文の高さが変わっても、ボタンを動かさない（useNoticeArrangement。Item 50）。
  *
  * sticky：長いフォームや Sheet で、画面の下に固定する。
  * - 固定するのは画面の幅が 640px 以上のときだけ。狭い画面では、理由の文と折り返したボタンが画面の多くを覆うため、
@@ -84,7 +167,9 @@ function FormActions({
   notice?: React.ReactNode
 }) {
   const ref = React.useRef<HTMLDivElement>(null)
+  const noticeRef = React.useRef<HTMLDivElement>(null)
   const [typing, setTyping] = React.useState(false)
+  const arrangement = useNoticeArrangement(ref, noticeRef)
 
   React.useEffect(() => {
     const el = ref.current
@@ -118,6 +203,22 @@ function FormActions({
     }
   }, [sticky])
 
+  // 理由の文の領域。横に並べる配置では、ボタンの高さ（--control-height）を最小の高さにし、文を縦の中央に置く（1 行の文がボタンと
+  // 並ぶ。ボタンの高さを超えるまで、行の高さは変わらない）。縦に積む配置では、文がある間だけボタンとの間を空ける
+  const noticeSlot = (
+    <div
+      ref={noticeRef}
+      data-slot="form-actions-notice"
+      data-filled={arrangement.filled || undefined}
+      className={cn(
+        "min-w-0 empty:hidden @lg/form-actions:m-0 @lg/form-actions:flex @lg/form-actions:min-h-(--control-height) @lg/form-actions:flex-1 @lg/form-actions:flex-col @lg/form-actions:justify-center",
+        arrangement.filled && (arrangement.noticeFirst ? "mb-3" : "mt-3")
+      )}
+    >
+      {notice}
+    </div>
+  )
+
   return (
     <div
       ref={ref}
@@ -132,13 +233,18 @@ function FormActions({
       )}
       {...props}
     >
-      <div className="flex min-w-0 flex-col gap-3 @lg/form-actions:flex-row @lg/form-actions:items-center @lg/form-actions:justify-between">
-        <div data-slot="form-actions-notice" className="min-w-0 empty:hidden @lg/form-actions:flex-1">
-          {notice}
-        </div>
+      <div
+        data-anchor={arrangement.anchor}
+        className={cn(
+          "flex min-w-0 flex-col @lg/form-actions:flex-row @lg/form-actions:justify-between @lg/form-actions:gap-3",
+          arrangement.anchor === "end" ? "@lg/form-actions:items-end" : "@lg/form-actions:items-start"
+        )}
+      >
+        {arrangement.noticeFirst ? noticeSlot : null}
         <div data-slot="form-actions-buttons" className="flex flex-wrap justify-end gap-2 max-sm:*:grow max-sm:*:whitespace-nowrap @lg/form-actions:ml-auto">
           {children}
         </div>
+        {arrangement.noticeFirst ? null : noticeSlot}
       </div>
     </div>
   )

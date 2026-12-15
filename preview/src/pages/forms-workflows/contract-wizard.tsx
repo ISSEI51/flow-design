@@ -383,10 +383,15 @@ export function ContractWizard({
               {form.error("seats")
                 ? err("seats")
                 : seatsStatus === "error" && (
-                    <FieldDescription role="status" data-testid={`${idPrefix}-seats-status`}>
+                    <FieldDescription data-testid={`${idPrefix}-seats-status`}>
                       {tr(form.asyncMessage("seats") ?? "利用人数を確かめられませんでした")}
                     </FieldDescription>
                   )}
+              {/* 確認中と、確かめられなかったことは、場所を取らない読み上げの領域で伝える（常に置き、文だけを変える。挿入と同時の内容は
+                  読み上げられない場合がある）。入力欄の説明にもなる（Item 50） */}
+              <FieldDescription role="status" className="sr-only" data-testid={`${idPrefix}-seats-check-status`}>
+                {seatsStatus === "validating" ? tr("利用人数を確かめています") : seatsStatus === "error" ? tr(form.asyncMessage("seats") ?? "利用人数を確かめられませんでした") : ""}
+              </FieldDescription>
             </Field>
             <Field invalid={!!form.error("start")}>
               <FieldLabel>{tr("開始日")}</FieldLabel>
