@@ -110,6 +110,12 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     // 増減を示さず、比較期間の値だけを参考に示す
     await expect(page.getByTestId("comparison-key-revenue")).toContainText("比較できません")
     await expect(page.getByTestId("comparison-key-revenue")).not.toContainText("%")
+    // 指標の選択の幅は最小 192px。日本語の選択肢（「解約率」など）は短いが、その幅には縮めない（6fff871 では、最小の幅の割合が
+    // 解決できず、日本語の Trigger が選択肢の幅まで縮んだ）。広い画面で確かめ、元の画面の幅に戻す
+    const viewport = page.viewportSize()!
+    await page.setViewportSize({ width: 1280, height: 900 })
+    expect(Math.round((await page.getByTestId("comparison-metric").boundingBox())!.width), "the Japanese trigger at 1280px").toBeGreaterThanOrEqual(192)
+    await page.setViewportSize(viewport)
     // 詳しい理由と比較の方式（同じ経過日数）は、期間と比較の選択の下に 1 回だけ示す（開発者向けの文を示さない）。
     // 表示中の値が選んだ期間と比較の結果である間は、見出しで繰り返さない（Issue #50。strategic-dashboard と同じ規則）
     const conditions = page.getByTestId("analytics-conditions")
@@ -165,7 +171,7 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
       await page.setViewportSize({ width, height: 900 })
       expect(await lineCount(metricValue), `${width}px`).toBe(1)
     }
-    // 最小の幅（192px）は、領域がそれより狭い場合は領域の幅まで縮む（min-w-48 では、160px の領域から 32px はみ出した）
+    // 最小の幅（192px）は、領域がそれより狭い場合は領域の幅まで縮む（Trigger の min-w-48 では、160px の領域から 32px はみ出した）
     const trigger = page.getByTestId("comparison-metric")
     await trigger.evaluate((el) => { (el.parentElement as HTMLElement).style.width = "160px" })
     expect(Math.round((await trigger.boundingBox())!.width), "the trigger in a 160px region").toBeLessThanOrEqual(160)
