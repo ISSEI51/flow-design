@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 import { collectPageErrors } from "./page-errors"
 import { control, HQ, KYUSHU, openProfile, profileLoaded } from "./pages-settings-helpers"
 import { installReauthFailureProbe, saveReauthFailure } from "./reauth-failure-diagnostic"
-import { installProfileStatusQueryProbe, isProfileStatusQueryTarget, isResentNotFoundTarget, LATE_CHANGE_FAILED_OFFSET, PROFILE_LATE_CHANGE_TITLE, PROFILE_RESENT_NOT_FOUND_TITLE, PROFILE_STATUS_QUERY_FILE, PROFILE_STATUS_QUERY_TITLE, RESENT_FINAL_FAILED_OFFSET, RESENT_NOT_FOUND_FAILED_OFFSET, sanitizeProfileStatusQuery, saveProfileStatusQueryFailure, shouldSaveProfileStatusQuery, shouldSaveResentNotFound } from "./profile-status-query-diagnostic"
+import { classifyLateChangeFailure, installProfileStatusQueryProbe, isProfileStatusQueryTarget, isResentNotFoundTarget, LATE_CHANGE_FAILED_OFFSET, observeResentQueryPress, PROFILE_LATE_CHANGE_TITLE, PROFILE_RESENT_NOT_FOUND_TITLE, PROFILE_STATUS_QUERY_FILE, PROFILE_STATUS_QUERY_TITLE, RESENT_FINAL_FAILED_OFFSET, RESENT_NOT_FOUND_FAILED_OFFSET, sanitizeProfileStatusQuery, saveProfileStatusQueryFailure, shouldSaveProfileStatusQuery, shouldSaveResentNotFound } from "./profile-status-query-diagnostic"
 
 // Profile Settings（#/pages-profile-settings）の検品。保存の単位（氏名：明示的な保存、表示：項目ごとの即時保存、
 // パスワード：1 回だけの操作）ごとに、成功、確定した失敗、結果の不明、競合、古い応答、複数の未保存の単位を確かめる。
@@ -1154,5 +1154,58 @@ test.describe("profile: decision functions of the test-only diagnostic of the st
     const odd = sanitize({ entries: [{ ...entry, type: "pointerup", phase: "target", dt: -1, clientX: "10", clientY: Number.POSITIVE_INFINITY, focus: "input", seq: 1.5 }] }).added.entries[0]
     expect(odd).toMatchObject({ seq: null, type: null, phase: null, dt: null, clientX: null, clientY: null, focus: null })
     expect(sanitize({}, "aix").platform).toBe("other")
+  })
+
+  // 2 つの分類の関数を、CI の Linux の lane が保存した記録で確かめる（PR #90 のレビューの 5 章）。記録は artifact のファイルのままで、
+  // run 48066685549 の "a late response of an earlier change …" [webkit]（当時の :465）と、run 48547963223 の
+  // "an old 'not found' answer …" [webkit-mobile]（当時の :544）の profile-status-query-diagnostic.json である。
+  // 記録の test.offset は保存した時点の行の差なので、現在の定数で置き換えて読む（spec の行が動いても、同じ断言での失敗として読む）
+  async function ciRecord(file: string, name: string, offset: number) {
+    const { readFile } = await import("node:fs/promises")
+    const { dirname, join } = await import("node:path")
+    const record = JSON.parse(await readFile(join(dirname(file), "profile-status-query-records", name), "utf8"))
+    return { ...record, test: { ...record.test, offset } }
+  }
+
+  test("the late-change classifier gives the stored result for the CI record, and the other results for a few changed values", async ({}, info) => {
+    test.skip(info.project.name !== "desktop", "判定の関数だけを確かめるため、1 つの project で実行する")
+    const { classification: stored, ...ci } = await ciRecord(info.file, "late-change-run-48066685549-webkit.json", LATE_CHANGE_FAILED_OFFSET)
+    expect(stored).toEqual({ table: "late-change-observation", version: 1, result: "no-click-on-button", reason: "press-inside-click-outside" })
+    expect(classifyLateChangeFailure(ci)).toEqual(stored)
+    // 1. CI の記録の 3 か所を変える：離す操作と click の capture、bubble もボタンの中。click は届き、照会はない
+    const clicked = structuredClone(ci)
+    for (const e of clicked.added.entries.slice(1)) e.inButton = true
+    expect(classifyLateChangeFailure(clicked)).toEqual({ ...stored, result: "click-reached-no-query", reason: "status-element-same" })
+    // 2. 1 の記録の 5 か所を変える：click の bubble の時点と最後の読み取りで照会が 1 件、base の照会の件数が 1、
+    //    変更の後の照会の要求が 1 件、最後の password-status は別の要素（CI の記録からは 8 か所。この結果に要る最小の数）
+    const queried = structuredClone(clicked)
+    queried.added.entries[3].statusQueries = 1
+    queried.added.final.statusQueries = 1
+    queried.added.final.statusId = 3
+    queried.base.statusQueryCount = 1
+    queried.base.requests.push({ seq: 13, kind: "operations.status", scope: "personal", executed: true, settled: true, aborted: false, failure: null, sameOperation: true })
+    expect(classifyLateChangeFailure(queried)).toEqual({ ...stored, result: "query-sent-status-element-differs", reason: "replaced-after-click" })
+    // 3 つの記録のそれぞれに矛盾を 1 つ加えると、名前を付けない（分類不能）
+    const contradiction = (record: typeof ci, change: (r: typeof ci) => void) => {
+      const r = structuredClone(record)
+      change(r)
+      return classifyLateChangeFailure(r)
+    }
+    expect(contradiction(ci, (r) => { r.base.statusQueryCount = 1 })).toEqual({ ...stored, result: "unclassifiable", reason: "contradiction-query-without-click" })
+    expect(contradiction(clicked, (r) => { r.base.statusQueryCount = 1 })).toEqual({ ...stored, result: "unclassifiable", reason: "contradiction-query-after-click" })
+    expect(contradiction(queried, (r) => { r.added.final.statusId = 2 })).toEqual({ ...stored, result: "unclassifiable", reason: "contradiction-query-status-kept" })
+    expect(contradiction(clicked, (r) => { r.added.entries[3].inButton = false })).toEqual({ ...stored, result: "unclassifiable", reason: "contradiction-click-target" })
+    // 対象の断言でない行での失敗
+    expect(classifyLateChangeFailure({ ...ci, test: { ...ci.test, offset: LATE_CHANGE_FAILED_OFFSET + 1 } })).toEqual({ ...stored, result: "unclassifiable", reason: "failed-elsewhere" })
+  })
+
+  test("the resent observation gives the stored result for the CI record", async ({}, info) => {
+    test.skip(info.project.name !== "desktop", "判定の関数だけを確かめるため、1 つの project で実行する")
+    const { observation: stored, ...ci } = await ciRecord(info.file, "resent-run-48547963223-webkit-mobile.json", RESENT_NOT_FOUND_FAILED_OFFSET)
+    // 押下の記録はボタンの外（different-target）。2 つ目の記録器の記録がない（second-recorder-count）
+    expect(stored).toEqual({ table: "resent-query-press", version: 2, result: "pending", reasons: ["different-target", "second-recorder-count"] })
+    expect(observeResentQueryPress(ci)).toEqual(stored)
+    // 対象の断言でない行での失敗も、理由に加わる
+    expect(observeResentQueryPress({ ...ci, test: { ...ci.test, offset: RESENT_NOT_FOUND_FAILED_OFFSET + 1 } }).reasons).toEqual(["failed-elsewhere", ...stored.reasons])
   })
 })
