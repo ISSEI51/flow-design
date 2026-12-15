@@ -97,6 +97,7 @@ function AppliedConditionsText<F extends AnalyticsFilterValues>({
   failed = false,
   fields,
   freshness,
+  pendingFreshness = null,
   showRange = true,
   locale = "ja",
   className,
@@ -109,16 +110,21 @@ function AppliedConditionsText<F extends AnalyticsFilterValues>({
   failed?: boolean
   fields: readonly AnalyticsFilterField[]
   freshness: Freshness | null
+  /**
+   * applied がない間（最初の取得の前）に、集計の時刻の文の大きさを決める時刻（pendingFreshness）。要求した期間が今日を含む場合に渡す。
+   * 集計の時刻（freshness）は結果と一緒に届くため、渡さないと、結果が届いた後に時刻の文が加わり、下の操作が動く
+   */
+  pendingFreshness?: Freshness | null
   showRange?: boolean
   locale?: "ja" | "en"
 }) {
-  const hasText = (a: AppliedConditions<F> | undefined) => Boolean(a?.range && (showRange || filterText(a.filters, fields, locale) || shownFreshness(a.range, freshness)))
   if (!applied?.range) {
+    const expected = freshness ?? pendingFreshness
     // 文がない場合は、Skeleton も置かない（空の要素で、並びの間隔を増やさない）
-    if (!hasText(requested)) return null
+    if (!requested?.range || !(showRange || filterText(requested.filters, fields, locale) || shownFreshness(requested.range, expected))) return null
     // 見えない文には、テストの識別子を付けない（取得の後の文と区別する）
     const { "data-testid": _testId, ...rest } = props as typeof props & { "data-testid"?: string }
-    const placeholder = <AppliedConditionsText applied={requested} fields={fields} freshness={freshness} showRange={showRange} locale={locale} className={className} {...rest} />
+    const placeholder = <AppliedConditionsText applied={requested} fields={fields} freshness={expected} showRange={showRange} locale={locale} className={className} {...rest} />
     if (failed) {
       return (
         <div aria-hidden="true" className="invisible w-fit max-w-full" data-testid={_testId ? `${_testId}-failed` : undefined}>

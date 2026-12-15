@@ -20,7 +20,7 @@ import { SectionStack } from "@/patterns/section-layout"
 import { ViewSwitcher } from "@/patterns/view-switcher"
 
 import { AnalyticsConditions, AppliedConditionsText, BreakdownBars, DetailTable, Incomparable, RegionSelect, TrendChart, useLeaveLink, usePageRestore } from "./analytics-parts"
-import { baselineName, comparisonShort, dateText, fmt, includesToday, pairFormat, regionError, shownComparisonPlacement, staleUnfairNote, unfairNote, unfairReason, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type BreakdownGroup, type DetailColumn, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
+import { baselineName, comparisonShort, dateText, fmt, includesToday, pairFormat, pendingFreshness, regionError, shownComparisonPlacement, staleUnfairNote, unfairNote, unfairReason, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type BreakdownGroup, type DetailColumn, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
 
 // Flow Design Pages / Analytics / Analysis Overview（分析の概要）
 // 原因と根拠を確かめる画面。考える順：主要な指標 → 推移 → 内訳 → 明細と次の操作。定義は docs/web/pages/analysis-overview.md。
@@ -203,7 +203,7 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
             <PageHeaderTitle>{title}</PageHeaderTitle>
             {description && <PageHeaderDescription>{description}</PageHeaderDescription>}
             {/* 期間は、ページの条件（期間の選択の下）に示すため、見出しでは繰り返さない。適用中の絞り込みと、集計の途中の期間の時刻だけを示す */}
-            <AppliedConditionsText applied={summary.data?.applied} requested={requested} failed={summary.status === "error"} fields={filterFields} freshness={freshness} showRange={false} locale={locale} data-testid="overview-applied" />
+            <AppliedConditionsText applied={summary.data?.applied} requested={requested} failed={summary.status === "error"} fields={filterFields} freshness={freshness} pendingFreshness={requested ? pendingFreshness(requested.range, context) : null} showRange={false} locale={locale} data-testid="overview-applied" />
           </PageHeaderContent>
         </PageHeader>
 

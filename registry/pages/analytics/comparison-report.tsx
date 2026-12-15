@@ -20,7 +20,7 @@ import { TableScrollArea } from "@/patterns/table-scroll-area"
 import { ViewSwitcher } from "@/patterns/view-switcher"
 
 import { AnalyticsConditions, AppliedConditionsText, Incomparable, RegionSelect, TrendChart, ValueText, useLeaveLink, usePageRestore } from "./analytics-parts"
-import { baselineName, comparisonFor, comparisonShort, dateText, fmt, includesToday, pairFormat, rangeText, regionError, shownComparisonPlacement, staleUnfairNote, unfairNote, unfairReason, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
+import { baselineName, comparisonFor, comparisonShort, dateText, fmt, includesToday, pairFormat, pendingFreshness, rangeText, regionError, shownComparisonPlacement, staleUnfairNote, unfairNote, unfairReason, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
 
 // Flow Design Pages / Analytics / Comparison Report（期間の比較）
 // 実際の現在の期間と比較期間を先に示し、主要な差 → 時系列 → 分類別の差 → 詳細表の順に並べる。
@@ -170,13 +170,15 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
   const summaryStale = summary.staleLabel && shownComparison?.staleSuffix ? <>{summary.staleLabel}{en ? " · " : " ・ "}{shownComparison.staleSuffix}</> : summary.staleLabel
   // 最初の取得の前（と、最初の取得に失敗した後）は、要求した条件の結果として見出しの行を求める。
   // 比較期間は、取得と同じ方法で条件から求める（comparisonFor）。取得の後と同じ行数の場所を先に確保し、下の条件の操作を動かさない
+  // 要求した条件（期間と絞り込み）。最初の結果が届く前に、見出しの条件の文と、見出しの下の行の場所を確保するために使う
+  const requested = analysis.period.status === "ready" ? { range: { from: toDateString(analysis.period.range.from), to: toDateString(analysis.period.range.to) }, filters: analysis.query.filters } : undefined
   const requestedComparison =
-    !summary.data && analysis.status === "ready" && analysis.period.status === "ready"
+    !summary.data && analysis.status === "ready" && requested
       ? shownComparisonOf({
           summary: {
             status: "ready",
             data: {
-              applied: { range: { from: toDateString(analysis.period.range.from), to: toDateString(analysis.period.range.to) }, filters: analysis.query.filters },
+              applied: requested,
               rows: metrics.map((m) => ({ metric: m.id, current: null, baseline: null, comparison: comparisonFor(m.kind, analysis, context) })),
             },
             reload: summary.reload,
@@ -201,7 +203,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
             {description && <PageHeaderDescription>{description}</PageHeaderDescription>}
             {shownComparison ? <PeriodsLine shown={shownComparison} locale={locale} /> : <PeriodsLine shown={requestedComparison} pending={summary.status === "error" ? "failed" : "loading"} locale={locale} />}
             {/* 期間は、期間の選択の下に示す（見出しでは繰り返さない） */}
-            <AppliedConditionsText applied={summary.data?.applied} requested={analysis.period.status === "ready" ? { range: { from: toDateString(analysis.period.range.from), to: toDateString(analysis.period.range.to) }, filters: analysis.query.filters } : undefined} failed={summary.status === "error"} fields={filterFields} freshness={freshness} showRange={false} className="text-caption" data-testid="comparison-applied" locale={locale} />
+            <AppliedConditionsText applied={summary.data?.applied} requested={requested} failed={summary.status === "error"} fields={filterFields} freshness={freshness} pendingFreshness={requested ? pendingFreshness(requested.range, context) : null} showRange={false} className="text-caption" data-testid="comparison-applied" locale={locale} />
           </PageHeaderContent>
         </PageHeader>
 

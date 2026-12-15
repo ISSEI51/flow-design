@@ -138,6 +138,13 @@ async function heldStable(page: Page) {
     .toBe(true)
 }
 
+/** Comparison Report を、今月と期間の指定（2026/09/01〜2026/09/30）で比べる条件。見出しの下の行と、見出しの条件の文（集計の時刻）に文がある */
+const CUSTOM_COMPARISON = "/#/pages-comparison-report?route=analytics.comparison&period=this-month&comparison=custom&compareFrom=2026-09-01&compareTo=2026-09-30"
+/** Analysis Overview を、今日を含む期間（今月）で開く条件。見出しの条件の文に、集計の時刻がある（既定の条件では、見出しの条件の文がない） */
+const OVERVIEW_THIS_MONTH = "/#/pages-analysis-overview?route=analytics.overview&period=this-month&comparison=previous-month"
+/** Drill-down Detail を、今日を含む期間（2026/11/01〜2026/11/25）で開く条件。見出しに集計の時刻がある */
+const DRILL_THIS_MONTH = "/#/pages-drill-down-detail?route=analytics.drill-down&metric=churned-customers&from=2026-11-01&to=2026-11-25"
+
 /**
  * 保留した要求を受け付けた順に 1 種類ずつ解放し、見えて押せる操作が、最初に見えた位置から動かないことを確かめる。
  * 戻り値は、確かめた操作の数（0 の場合は、確かめたことにならない）
@@ -219,6 +226,32 @@ test.describe("loading does not move pressable controls @webkit", () => {
 
   test("Analysis Overview in English: controls stay where they were first shown", async ({ page }) => {
     await expectNoMoves(page, "/?locale=en#/pages-analysis-overview")
+  })
+
+  // 見出しの下の行（比較の方式、時点の指標の比較の日、公平でない理由のうち、選択の下に示していないもの）は、表示中の結果が選択と同じでも、
+  // 期間の指定と比べる場合に文を持つ（今月と 9/1〜9/30）。最初の取得の前は、要求した条件の結果として求めた行で場所を確保する。
+  // 既定の条件（先月と前月）では、この行に文がない（PR #72）
+  test("Comparison Report with a custom comparison (the line under the title has text): controls stay where they were first shown", async ({ page }) => {
+    const shown = await expectNoMoves(page, CUSTOM_COMPARISON)
+    expect(shown).toBeGreaterThan(0)
+    await expect(page.getByTestId("comparison-periods")).toBeVisible()
+    await expect(page.getByTestId("comparison-applied")).toContainText("時点の集計")
+  })
+
+  // 今日を含む期間の結果は、見出しに集計の時刻（「… 時点の集計」）を示す。時刻は結果と一緒に届くため、最初の結果が届く前は、
+  // 要求した期間が今日を含む場合に、時刻の文の場所を Skeleton で確保する（pendingFreshness）。修正の前は、結果が届いた後に時刻の文が加わり、
+  // 期間と比較の選択（Analysis Overview、Comparison Report）と、明細の検索欄（Drill-down Detail）が下へ動いた
+  test("Analysis Overview for a period that includes today (the header shows the data time): controls stay where they were first shown", async ({ page }) => {
+    const shown = await expectNoMoves(page, OVERVIEW_THIS_MONTH)
+    expect(shown).toBeGreaterThan(0)
+    await expect(page.getByTestId("overview-applied")).toContainText("時点の集計")
+  })
+
+  test("Drill-down Detail for a period that includes today (the header shows the data time): controls stay where they were first shown", async ({ page }) => {
+    const shown = await expectNoMoves(page, DRILL_THIS_MONTH)
+    expect(shown).toBeGreaterThan(0)
+    await expect(page.getByTestId("drill-conditions")).toContainText("時点の集計")
+    await expect(page.getByTestId("drill-search")).toBeVisible()
   })
 
   // 文字の幅が広いフォント（CI の Linux の WebKit）では、ロールの絞り込みの「すべてのロール」が 2 行に折り返し、絞り込みが高くなる。
@@ -360,7 +393,8 @@ test.describe("loading does not move pressable controls @webkit", () => {
 
   test("Analysis Overview: after the first summary request fails, no Skeleton is left in the header, no result conditions are shown, and nothing moves", async ({ page }) => {
     await page.addInitScript(controlOnCreate, { hold: ["analytics.values"], failAlways: [["analytics.values", "unavailable"] as [string, string]] })
-    await page.goto("/#/pages-analysis-overview")
+    // 見出しの条件の文がある条件（今日を含む期間。集計の時刻を示す）。既定の条件では、見出しの条件の文がない
+    await page.goto(OVERVIEW_THIS_MONTH)
     await page.waitForFunction(() => window.__fdReference !== undefined)
     await expect(page.getByTestId("overview-applied-pending")).toBeAttached()
     const conditions = page.getByTestId("analytics-conditions")
@@ -385,7 +419,8 @@ test.describe("loading does not move pressable controls @webkit", () => {
 
   test("Comparison Report: after the first comparison request fails, no Skeleton is left in the header, no result periods are shown, and nothing moves", async ({ page }) => {
     await page.addInitScript(controlOnCreate, { hold: ["analytics.values"], failAlways: [["analytics.values", "unavailable"] as [string, string]] })
-    await page.goto("/#/pages-comparison-report")
+    // 見出しの下の行に文がある条件（期間の指定と比べる）。既定の条件では、この行に文がない
+    await page.goto(CUSTOM_COMPARISON)
     await page.waitForFunction(() => window.__fdReference !== undefined)
     await expect(page.locator("[data-slot=page-header] [data-slot=skeleton]").first()).toBeAttached()
     const conditions = page.getByTestId("analytics-conditions")
@@ -404,6 +439,31 @@ test.describe("loading does not move pressable controls @webkit", () => {
     await expect(page.getByTestId("comparison-periods-failed")).toBeAttached()
     await expect(page.getByTestId("comparison-periods-failed")).toBeHidden()
     expectSame(before[0], await conditions.boundingBox(), "条件の操作が動いた")
+    expectSame(before[1], await region.boundingBox(), "失敗の文と再試行の領域が動いた")
+  })
+
+  test("Drill-down Detail: after the first request fails, no Skeleton is left in the header, no data time is shown, and nothing moves", async ({ page }) => {
+    await page.addInitScript(controlOnCreate, { hold: ["analytics.details"], failAlways: [["analytics.details", "unavailable"] as [string, string]] })
+    await page.goto(DRILL_THIS_MONTH)
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId("drill-freshness-pending")).toBeAttached()
+    const search = page.getByTestId("drill-search")
+    const region = page.getByTestId("drill-results")
+    await expect(search).toBeVisible()
+    const before = [await search.boundingBox(), await region.boundingBox()]
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("analytics.details")
+      await c.release({ kind: "analytics.details" })
+    })
+    await expect(region.getByText("明細を取得できませんでした")).toBeVisible()
+    await expect(region.getByRole("button", { name: "再試行" })).toBeVisible()
+    await expect(page.getByTestId("drill-freshness-pending")).toHaveCount(0)
+    await expect(page.locator("[data-slot=page-header] [data-slot=skeleton]")).toHaveCount(0)
+    // 結果の時刻は示さない（場所だけを残す）
+    await expect(page.getByTestId("drill-freshness-failed")).toBeAttached()
+    await expect(page.getByTestId("drill-freshness-failed")).toBeHidden()
+    expectSame(before[0], await search.boundingBox(), "検索欄が動いた")
     expectSame(before[1], await region.boundingBox(), "失敗の文と再試行の領域が動いた")
   })
 
