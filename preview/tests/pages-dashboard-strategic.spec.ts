@@ -672,6 +672,7 @@ test.describe("comparison reasons shown to users", { tag: "@webkit" }, () => {
       { today, weekStartsOn: 1 as const, fiscalYearStartMonth: 4 },
     ]
     const texts: string[] = []
+    const reasons: string[] = []
     // 通らない分岐を減らす：指定した比較期間（custom）、営業日（business-days）、経過時間 0、昨日までの集計
     contexts.push({ today, weekStartsOn: 1 as const, fiscalYearStartMonth: 4, timeZone: "Asia/Tokyo", asOf: zonedStartOfDay("2026-11-25", "Asia/Tokyo") - 3600_000 })
     contexts.push({ today, weekStartsOn: 1 as const, fiscalYearStartMonth: 4, timeZone: "Asia/Tokyo", asOf: zonedStartOfDay("2026-11-01", "Asia/Tokyo") })
@@ -686,9 +687,11 @@ test.describe("comparison reasons shown to users", { tag: "@webkit" }, () => {
         ]) {
           const r = comparisonRange({ period, mode: "custom", custom, context })
           if (r.status === "ready") texts.push(...[r.reason, r.note].filter((t): t is string => Boolean(t)))
+          if (r.status === "ready" && r.reason) reasons.push(r.reason)
         }
         const b = comparisonRange({ period, mode: "previous-month", basis: "business-days", context, businessCalendar })
         if (b.status === "ready") texts.push(...[b.reason, b.note].filter((t): t is string => Boolean(t)))
+        if (b.status === "ready" && b.reason) reasons.push(b.reason)
       }
     }
     for (const context of contexts) {
@@ -699,6 +702,7 @@ test.describe("comparison reasons shown to users", { tag: "@webkit" }, () => {
           for (const basis of ["calendar", "elapsed-days", "elapsed-time", "weekday", "point-in-time"] as const) {
             const r = comparisonRange({ period, mode, basis, context })
             if (r.status === "ready") texts.push(...[r.reason, r.note].filter((t): t is string => Boolean(t)))
+            if (r.status === "ready" && r.reason) reasons.push(r.reason)
           }
         }
       }
@@ -711,6 +715,15 @@ test.describe("comparison reasons shown to users", { tag: "@webkit" }, () => {
     expect(texts.some((t) => t.includes("同じ営業日数"))).toBe(true)
     expect(texts.some((t) => t.startsWith("集計済みの時刻が分析の対象の始まり以前"))).toBe(true)
     expect(texts.filter((t) => developerWords.test(t))).toEqual([])
+    // どの理由にも、更新中の表示と注記に使う短い語句がある（英語の全文は、1280px の画面で見出しの右の 1 行に収まらない。独立したレビューの M1）
+    const { unfairReasonShort } = await import("@/pages/analytics/analytics-format")
+    expect(new Set(reasons).size).toBeGreaterThanOrEqual(5)
+    for (const reason of new Set(reasons)) {
+      expect(unfairReasonShort(reason, "en"), reason).not.toBe("periods not aligned")
+      expect(unfairReasonShort(reason, "en").length, reason).toBeLessThanOrEqual(34)
+      expect(unfairReasonShort(reason, "ja"), reason).not.toBe(reason)
+      expect(unfairReasonShort(reason, "ja").length, reason).toBeLessThanOrEqual(10)
+    }
   })
 
   test("the comparison control does not show developer guidance", async ({ page }) => {
