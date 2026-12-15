@@ -37,6 +37,21 @@
 #     知らない以前の版の lock.pl（main を merge する前の worktree）と同時に使っても、2 つが同時に持つことはない。
 #     以前の版は札を見ずに 2 秒ごとに試すため、札の順序より先に取ることはある。
 #   - 待つ間に INT、TERM、HUP を受け取ったら、札を消して 128 + シグナル番号で終わる。
+#
+# 持つ時間:
+#   - lock.pl に持つ時間の上限はない。持ち主は、コマンドが終わるまで（残ったプロセスを終わらせるまで）ロックを持つ。
+#     待つプロセスが持ち主を止めることはない（FLOW_VERIFY_LOCK_HEAD_GRACE は、ロックが空いている間だけを数える）。
+#     途中でプロセスグループを終わらせると、ブラウザ、サーバー、途中の証跡が残り得るため、上限は設けない。
+#   - 作業者（worker）の検品の session は、1 回に持つ時間を 30 分未満にする（運用の規則。lock.pl は強制しない）。
+#     長い検品は、30 分未満の session に分け、session ごとに取得する。到着順のため、待つ時間は前の持ち主と前の札の
+#     持つ時間の合計になる。
+#   - この規則は、scripts/verify/full-pair.sh（2 回の全件の実行の全体で 1 回持つ）と scripts/verify/full-run-ci.sh
+#     （1 回の全件の実行の全体で持つ）には当てはまらない。どちらも、30 分より長く持つことがある。
+#   - 待つプロセスは、30 秒ごとに記録のファイルへ次の行を書く（最初の行は待ち始めた時点）:
+#       lock waiting <待った秒>s; ticket <札の番号>, <前の生きている札の数> ahead; held by: pid=<持ち主の lock.pl の PID>
+#       started=<取得した時刻> host=<ホスト> worktree=<worktree> command=<コマンド>
+#     held by は <ロックのファイル>.owner の内容である。長く持っているのか止まっているのかは、この PID とコマンドの
+#     プロセスの状態（ps）と、started からの経過で見分ける。
 use strict;
 use warnings;
 use Fcntl qw(:flock O_RDWR O_RDONLY O_CREAT O_EXCL F_GETFD F_SETFD FD_CLOEXEC);

@@ -2,6 +2,8 @@
 // 一時的なディレクトリのロックのファイルで、lock.pl のプロセスを同時に動かす（Playwright は起動しない）。
 // 確かめること: 待ったプロセスが到着順に取得すること。待つ間に終わったプロセスの札が後ろを止めないこと。
 // 持ち主が終わるとロックが空くこと。待機の上限で札を消すこと。停止した先頭を飛ばすこと。
+// 持ち主は、待つプロセスより長く持っても止められないこと（持つ時間の上限はない）。解放の直後に次の札のプロセスが
+// 取得すること。待つプロセスの記録が、持ち主の PID、取得した時刻、コマンドを示すこと。
 // 札を知らない以前の版（testdata/lock-before-queue.pl。2026-12-14 の main の 442df0d の lock.pl の写し）と
 // 同時に使っても、2 つが同時に持たないこと。
 import assert from "node:assert/strict"
@@ -62,10 +64,13 @@ const waiting = (dir) => events(dir).filter((e) => e.startsWith("lock waiting 0s
 const tickets = (dir) => (existsSync(join(dir, "verify.lock.queue")) ? readdirSync(join(dir, "verify.lock.queue")).filter((n) => /^t-\d{12}$/.test(n)) : [])
 // release が置かれるまで持つ（最大 60 秒。検品が途中で失敗しても残らない）
 const HOLD = "i=0; while [ ! -e release ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done"
+// 名前と、ミリ秒の時刻（エポックからの秒）を times に書く
+const STAMP = (name) => `perl -MTime::HiRes=time -e 'printf "%s %.3f\\n", $ARGV[0], time' ${name} >> times`
+const stamps = (dir) => Object.fromEntries(lines(join(dir, "times")).map((l) => l.split(" ")).map(([k, v]) => [k, Number(v)]))
 
 // 持ち主を 1 つ取得させ、続けて waiters を 1 つずつ待たせる（前のものが待ち始めてから次を起動する）
-async function queueBehindHolder(dir, waiters) {
-  const holder = start(dir, HOLD)
+async function queueBehindHolder(dir, waiters, holderCommand = HOLD) {
+  const holder = start(dir, holderCommand)
   await waitFor("the holder", () => existsSync(join(dir, "verify.lock.owner")))
   const started = []
   for (const w of waiters) {
@@ -86,6 +91,57 @@ test("waiters take the lock in arrival order", LIMIT, async () => {
   // 取得したプロセスは札を消す
   assert.deepEqual(tickets(dir), [])
   assert.match(events(dir).find((e) => e.startsWith("lock waiting 0s")), /^lock waiting 0s; ticket \d+, 0 ahead; held by: pid=\d+ /)
+})
+
+test("a holder keeps the lock until its command exits, however long the waiters wait", LIMIT, async () => {
+  const dir = workdir()
+  // 猶予の時間（0.5 秒）の 6 倍の間持つ。待つプロセスは、持ち主を止めず、飛ばさず、解放まで待つ
+  const env = { FLOW_VERIFY_LOCK_HEAD_GRACE: "0.5" }
+  const holder = start(dir, `${STAMP("H-start")}; sleep 3; ${STAMP("H-end")}`, { env })
+  await waitFor("the holder", () => existsSync(join(dir, "verify.lock.owner")))
+  const w1 = start(dir, STAMP("W1"), { env })
+  await waitFor("waiter 1", () => waiting(dir) === 1)
+  const w2 = start(dir, STAMP("W2"), { env })
+  await waitFor("waiter 2", () => waiting(dir) === 2)
+  for (const r of [holder, w1, w2]) assert.equal((await r.done).code, 0)
+  const t = stamps(dir)
+  assert.ok(t["H-end"] - t["H-start"] >= 2.9, `the holder's command ran ${t["H-end"] - t["H-start"]} s`)
+  assert.ok(t.W1 > t["H-end"] && t.W2 > t.W1, JSON.stringify(t))
+  const ev = events(dir)
+  assert.ok(!ev.some((e) => e.startsWith("lock skipped")), ev.join("\n"))
+  // 持ち主の解放は、コマンドの終了コードで、シグナルなし
+  assert.match(ev.find((e) => e.startsWith("lock released")), / exit=0$/)
+})
+
+test("after a release, the next waiter in arrival order takes the lock within 1 s", LIMIT, async (t) => {
+  const dir = workdir()
+  // 前のものが持つ間（1.2 秒）に、次の札のプロセスが先頭になる（先頭でない間は 1 秒ごとに確かめる）
+  const names = ["W1", "W2", "W3"]
+  const { holder, started } = await queueBehindHolder(dir, names.map((n) => ({ command: `${STAMP(n)}; sleep 1.2; ${STAMP(`${n}-end`)}` })), `${HOLD}; ${STAMP("H-end")}`)
+  writeFileSync(join(dir, "release"), "")
+  for (const r of [holder, ...started]) assert.equal((await r.done).code, 0)
+  const s = stamps(dir)
+  const gaps = ["H", ...names.slice(0, -1)].map((prev, i) => Number((s[names[i]] - s[`${prev}-end`]).toFixed(3)))
+  t.diagnostic(`seconds from the end of the previous command to the start of the next: ${gaps.join(", ")}`)
+  for (const g of gaps) assert.ok(g > 0 && g < 1, `gaps ${gaps.join(", ")}`)
+})
+
+test("a waiter's record names the holder's pid, start time and command", LIMIT, async () => {
+  const dir = workdir()
+  const { holder, started } = await queueBehindHolder(dir, [{ command: "echo W1 >> order" }])
+  const owner = read(join(dir, "verify.lock.owner")).trim()
+  const acquired = lines(join(dir, "events.log")).find((l) => l.slice(20).startsWith("lock acquired"))
+  writeFileSync(join(dir, "release"), "")
+  for (const r of [holder, ...started]) assert.equal((await r.done).code, 0)
+  const m = owner.match(/^pid=(\d+) started=(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) host=\S* worktree=\S* command=(.*)$/)
+  assert.ok(m, owner)
+  assert.equal(Number(m[1]), holder.proc.pid)
+  assert.equal(m[3], `/bin/sh -c ${HOLD}`)
+  // 取得した時刻（記録の行の時刻）と 1 秒以内
+  assert.ok(Math.abs(Date.parse(m[2].replace(" ", "T")) - Date.parse(acquired.slice(0, 19).replace(" ", "T"))) <= 1000, `${m[2]} / ${acquired}`)
+  const line = events(dir).find((e) => e.startsWith("lock waiting 0s"))
+  // held by は .owner の内容（改行は空白）
+  assert.equal(line.replace(/^lock waiting 0s; ticket \d+, 0 ahead; held by: /, "").trimEnd(), owner)
 })
 
 test("a waiter killed while waiting does not block the waiters behind it", LIMIT, async () => {
