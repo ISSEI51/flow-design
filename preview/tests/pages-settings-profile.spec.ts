@@ -737,7 +737,9 @@ test.describe("profile: test-only diagnostic of the status query", { tag: "@webk
     expect(lines[resent + RESENT_FINAL_FAILED_OFFSET + 1]).toBe("  })")
   })
 
-  test("the recorder keeps the first 12 records, counts the rest, and names where the last press is after the save", async ({ page }) => {
+  test("the recorder keeps the first 12 records, counts the rest, and names where the last press is after the save", async ({ page, isMobile }) => {
+    // 押下の位置を整数の座標で確かめる。webkit-mobile では、44 と 124 の押下が 44.89 と 124.68 で記録され、10 回とも合わなかった（2026-12-15 の手元の session 2）
+    test.skip(isMobile, "mobile の project では押下の client 座標が指定した整数の位置にならないため、desktop と webkit で確かめる")
     await installProfileStatusQueryProbe(page)
     await openDiagnosticPage(page)
     const button = page.getByTestId("password-verify-row")
@@ -776,7 +778,9 @@ test.describe("profile: test-only diagnostic of the status query", { tag: "@webk
     expect(removed.added.final).toMatchObject({ buttonPresent: false })
   })
 
-  test("the recorder marks a press outside the button, does no hit test before any event, and names a point outside the viewport non-element", async ({ page }) => {
+  test("the recorder marks a press outside the button, does no hit test before any event, and names a point outside the viewport non-element", async ({ page, isMobile }) => {
+    // mobile では、viewport の高さを 100px にしても y 124 の hit test がボタンを返した。webkit-mobile では押下の座標も整数にならない（10 と 10 の押下が 9 と 9）。2026-12-15 の手元の session 2
+    test.skip(isMobile, "mobile の project では viewport の外の位置と押下の座標を指定どおりに作れないため、desktop と webkit で確かめる")
     await installProfileStatusQueryProbe(page)
     await openDiagnosticPage(page)
     const context = { title: PROFILE_STATUS_QUERY_TITLE, line: 488 }
