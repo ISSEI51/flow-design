@@ -948,12 +948,14 @@ test.describe("profile: password change", { tag: "@webkit" }, () => {
 
 // テストだけの診断（profile-status-query-diagnostic.ts）の検品（PR #64 のレビューの N4）。対象の選別、記録器の上限の後の扱い、
 // 保存する値の選別を確かめる。製品の画面は使わず、照会のボタンだけの文書（page.route で返す）で記録器を動かす。
-// 判定の関数の test は 1 つの project（desktop）で実行する。記録器の test（"the recorder …"）は、診断の対象と同じ WebKit を含む
-// すべての project で実行する（PR #77 のレビューの R3）
+// 記録器の test（"the recorder …"）は、診断の対象と同じ WebKit を含むすべての project で実行する（PR #77 のレビューの R3）。
+// 判定の関数の test は、この後の describe にある
 test.describe("profile: test-only diagnostic of the status query", { tag: "@webkit" }, () => {
 
   const DIAGNOSTIC_URL = "http://profile-diagnostic.test/"
-  const BUTTON_PAGE = "<!doctype html><body style='margin:0'><div style='height:120px'></div>" +
+  // 製品の文書（preview/index.html）と同じ viewport の meta を持つ。ないと mobile の project は幅 980 の文書を縮小して表示し、押下の座標が
+  // 指定した位置にならず、viewport の外の位置も作れない（PR #90 のレビューの R3-1）
+  const BUTTON_PAGE = "<!doctype html><meta name=viewport content='width=device-width, initial-scale=1'><body style='margin:0'><div style='height:120px'></div>" +
     "<button data-testid=password-verify-row style='display:block;box-sizing:border-box;width:240px;height:80px;margin-left:40px;padding:0;border:0'>" +
     "<span data-testid=verify-label style='display:inline-block;width:80px;height:24px'>確認</span></button></body>"
 
@@ -984,57 +986,7 @@ test.describe("profile: test-only diagnostic of the status query", { tag: "@webk
     }
   }
 
-  test("the targets are Linux WebKit and the exact titles of this file only", async ({}, info) => {
-    test.skip(info.project.name !== "desktop", "判定の関数だけを確かめるため、1 つの project で実行する")
-    const { readFile } = await import("node:fs/promises")
-    const source = await readFile(info.file, "utf8")
-    for (const title of [PROFILE_STATUS_QUERY_TITLE, PROFILE_LATE_CHANGE_TITLE, PROFILE_RESENT_NOT_FOUND_TITLE]) {
-      // 対象は題名の完全一致で選ぶ。題名を変えると診断が黙って止まるため、この spec に同じ題名の test が 1 件だけあることを確かめる
-      expect(source.split(`test(${JSON.stringify(title)}, `).length - 1, title).toBe(1)
-    }
-    const at = (project: string, title: string) => ({ project: { name: project }, title })
-    expect(isProfileStatusQueryTarget(at("webkit", PROFILE_STATUS_QUERY_TITLE), "linux")).toBe(true)
-    expect(isProfileStatusQueryTarget(at("webkit", PROFILE_LATE_CHANGE_TITLE), "linux")).toBe(true)
-    expect(isProfileStatusQueryTarget(at("webkit-mobile", PROFILE_STATUS_QUERY_TITLE), "linux")).toBe(true)
-    expect(isProfileStatusQueryTarget(at("webkit-mobile", PROFILE_LATE_CHANGE_TITLE), "linux")).toBe(false)
-    expect(isProfileStatusQueryTarget(at("webkit", PROFILE_RESENT_NOT_FOUND_TITLE), "linux")).toBe(false)
-    expect(isProfileStatusQueryTarget(at("webkit", PROFILE_STATUS_QUERY_TITLE), "darwin")).toBe(false)
-    expect(isProfileStatusQueryTarget(at("desktop", PROFILE_STATUS_QUERY_TITLE), "linux")).toBe(false)
-    expect(isProfileStatusQueryTarget(at("webkit", `${PROFILE_STATUS_QUERY_TITLE} `), "linux")).toBe(false)
-    expect(isResentNotFoundTarget(at("webkit-mobile", PROFILE_RESENT_NOT_FOUND_TITLE), "linux")).toBe(true)
-    expect(isResentNotFoundTarget(at("webkit", PROFILE_RESENT_NOT_FOUND_TITLE), "linux")).toBe(false)
-    expect(isResentNotFoundTarget(at("webkit-mobile", PROFILE_RESENT_NOT_FOUND_TITLE), "darwin")).toBe(false)
-    // 保存は、対象で、結果が想定と違った場合だけ
-    const result = (status: string, expectedStatus = "passed") => ({ ...at("webkit", PROFILE_STATUS_QUERY_TITLE), status, expectedStatus })
-    expect(shouldSaveProfileStatusQuery(result("failed"), "linux")).toBe(true)
-    expect(shouldSaveProfileStatusQuery(result("timedOut"), "linux")).toBe(true)
-    expect(shouldSaveProfileStatusQuery(result("passed"), "linux")).toBe(false)
-    expect(shouldSaveProfileStatusQuery(result("failed"), "darwin")).toBe(false)
-    expect(shouldSaveResentNotFound({ ...at("webkit-mobile", PROFILE_RESENT_NOT_FOUND_TITLE), status: "failed", expectedStatus: "passed" }, "linux")).toBe(true)
-    expect(shouldSaveResentNotFound({ ...at("webkit-mobile", PROFILE_RESENT_NOT_FOUND_TITLE), status: "passed", expectedStatus: "passed" }, "linux")).toBe(false)
-  })
-
-  test("the failed-line offsets point at the intended assertions of this file", async ({}, info) => {
-    test.skip(info.project.name !== "desktop", "判定の関数だけを確かめるため、1 つの project で実行する")
-    // 判定は宣言の行からの差で行う。検品の行を足し引きしても差が対象の断言を指し続けることを、この spec の本文で確かめる（課題 40）
-    const { readFile } = await import("node:fs/promises")
-    const lines = (await readFile(info.file, "utf8")).split("\n")
-    const declaration = (title: string) => lines.findIndex((line) => line.includes(`test(${JSON.stringify(title)}, `))
-    const late = declaration(PROFILE_LATE_CHANGE_TITLE)
-    const resent = declaration(PROFILE_RESENT_NOT_FOUND_TITLE)
-    // 宣言が見つからない場合は、無関係な行を読まずに、その題名で失敗する
-    expect(late, PROFILE_LATE_CHANGE_TITLE).toBeGreaterThanOrEqual(0)
-    expect(resent, PROFILE_RESENT_NOT_FOUND_TITLE).toBeGreaterThanOrEqual(0)
-    expect(lines[late + LATE_CHANGE_FAILED_OFFSET]).toContain(`getByTestId("password-status")).toHaveText("パスワードを変更しました")`)
-    expect(lines[resent + RESENT_NOT_FOUND_FAILED_OFFSET]).toContain(`getByTestId("password-status")).toHaveText("パスワードは変更されていませんでした。もう一度変更できます。")`)
-    // PROFILE_RESENT_NOT_FOUND_TITLE の test の最後の照会の断言は、その test の最後の行
-    expect(lines[resent + RESENT_FINAL_FAILED_OFFSET]).toContain(`getByTestId("password-status")).toHaveText("パスワードを変更しました")`)
-    expect(lines[resent + RESENT_FINAL_FAILED_OFFSET + 1]).toBe("  })")
-  })
-
-  test("the recorder keeps the first 12 records, counts the rest, and names where the last press is after the save", async ({ page, isMobile }) => {
-    // 押下の位置を整数の座標で確かめる。webkit-mobile では、44 と 124 の押下が 44.89 と 124.68 で記録され、10 回とも合わなかった（2026-12-15 の手元の session 2）
-    test.skip(isMobile, "mobile の project では押下の client 座標が指定した整数の位置にならないため、desktop と webkit で確かめる")
+  test("the recorder keeps the first 12 records, counts the rest, and names where the last press is after the save", async ({ page }) => {
     await installProfileStatusQueryProbe(page)
     await openDiagnosticPage(page)
     const button = page.getByTestId("password-verify-row")
@@ -1073,9 +1025,7 @@ test.describe("profile: test-only diagnostic of the status query", { tag: "@webk
     expect(removed.added.final).toMatchObject({ buttonPresent: false })
   })
 
-  test("the recorder marks a press outside the button, does no hit test before any event, and names a point outside the viewport non-element", async ({ page, isMobile }) => {
-    // mobile では、viewport の高さを 100px にしても y 124 の hit test がボタンを返した。webkit-mobile では押下の座標も整数にならない（10 と 10 の押下が 9 と 9）。2026-12-15 の手元の session 2
-    test.skip(isMobile, "mobile の project では viewport の外の位置と押下の座標を指定どおりに作れないため、desktop と webkit で確かめる")
+  test("the recorder marks a press outside the button, does no hit test before any event, and names a point outside the viewport non-element", async ({ page }) => {
     await installProfileStatusQueryProbe(page)
     await openDiagnosticPage(page)
     const context = { title: PROFILE_STATUS_QUERY_TITLE, line: 488 }
@@ -1129,6 +1079,58 @@ test.describe("profile: test-only diagnostic of the status query", { tag: "@webk
     expect(other.test.offset).toBe(14)
     expect(other.added).not.toHaveProperty("tail")
     expect(other.observation).toMatchObject({ result: "pending" })
+  })
+})
+
+// 判定の関数の test。ページを使わないため、@webkit を付けない describe に置き、desktop の project だけで実行する（WebKit の lane に入らない。
+// PR #90 のレビューの N1）
+test.describe("profile: decision functions of the test-only diagnostic of the status query", () => {
+  test("the targets are Linux WebKit and the exact titles of this file only", async ({}, info) => {
+    test.skip(info.project.name !== "desktop", "判定の関数だけを確かめるため、1 つの project で実行する")
+    const { readFile } = await import("node:fs/promises")
+    const source = await readFile(info.file, "utf8")
+    for (const title of [PROFILE_STATUS_QUERY_TITLE, PROFILE_LATE_CHANGE_TITLE, PROFILE_RESENT_NOT_FOUND_TITLE]) {
+      // 対象は題名の完全一致で選ぶ。題名を変えると診断が黙って止まるため、この spec に同じ題名の test が 1 件だけあることを確かめる
+      expect(source.split(`test(${JSON.stringify(title)}, `).length - 1, title).toBe(1)
+    }
+    const at = (project: string, title: string) => ({ project: { name: project }, title })
+    expect(isProfileStatusQueryTarget(at("webkit", PROFILE_STATUS_QUERY_TITLE), "linux")).toBe(true)
+    expect(isProfileStatusQueryTarget(at("webkit", PROFILE_LATE_CHANGE_TITLE), "linux")).toBe(true)
+    expect(isProfileStatusQueryTarget(at("webkit-mobile", PROFILE_STATUS_QUERY_TITLE), "linux")).toBe(true)
+    expect(isProfileStatusQueryTarget(at("webkit-mobile", PROFILE_LATE_CHANGE_TITLE), "linux")).toBe(false)
+    expect(isProfileStatusQueryTarget(at("webkit", PROFILE_RESENT_NOT_FOUND_TITLE), "linux")).toBe(false)
+    expect(isProfileStatusQueryTarget(at("webkit", PROFILE_STATUS_QUERY_TITLE), "darwin")).toBe(false)
+    expect(isProfileStatusQueryTarget(at("desktop", PROFILE_STATUS_QUERY_TITLE), "linux")).toBe(false)
+    expect(isProfileStatusQueryTarget(at("webkit", `${PROFILE_STATUS_QUERY_TITLE} `), "linux")).toBe(false)
+    expect(isResentNotFoundTarget(at("webkit-mobile", PROFILE_RESENT_NOT_FOUND_TITLE), "linux")).toBe(true)
+    expect(isResentNotFoundTarget(at("webkit", PROFILE_RESENT_NOT_FOUND_TITLE), "linux")).toBe(false)
+    expect(isResentNotFoundTarget(at("webkit-mobile", PROFILE_RESENT_NOT_FOUND_TITLE), "darwin")).toBe(false)
+    // 保存は、対象で、結果が想定と違った場合だけ
+    const result = (status: string, expectedStatus = "passed") => ({ ...at("webkit", PROFILE_STATUS_QUERY_TITLE), status, expectedStatus })
+    expect(shouldSaveProfileStatusQuery(result("failed"), "linux")).toBe(true)
+    expect(shouldSaveProfileStatusQuery(result("timedOut"), "linux")).toBe(true)
+    expect(shouldSaveProfileStatusQuery(result("passed"), "linux")).toBe(false)
+    expect(shouldSaveProfileStatusQuery(result("failed"), "darwin")).toBe(false)
+    expect(shouldSaveResentNotFound({ ...at("webkit-mobile", PROFILE_RESENT_NOT_FOUND_TITLE), status: "failed", expectedStatus: "passed" }, "linux")).toBe(true)
+    expect(shouldSaveResentNotFound({ ...at("webkit-mobile", PROFILE_RESENT_NOT_FOUND_TITLE), status: "passed", expectedStatus: "passed" }, "linux")).toBe(false)
+  })
+
+  test("the failed-line offsets point at the intended assertions of this file", async ({}, info) => {
+    test.skip(info.project.name !== "desktop", "判定の関数だけを確かめるため、1 つの project で実行する")
+    // 判定は宣言の行からの差で行う。検品の行を足し引きしても差が対象の断言を指し続けることを、この spec の本文で確かめる（課題 40）
+    const { readFile } = await import("node:fs/promises")
+    const lines = (await readFile(info.file, "utf8")).split("\n")
+    const declaration = (title: string) => lines.findIndex((line) => line.includes(`test(${JSON.stringify(title)}, `))
+    const late = declaration(PROFILE_LATE_CHANGE_TITLE)
+    const resent = declaration(PROFILE_RESENT_NOT_FOUND_TITLE)
+    // 宣言が見つからない場合は、無関係な行を読まずに、その題名で失敗する
+    expect(late, PROFILE_LATE_CHANGE_TITLE).toBeGreaterThanOrEqual(0)
+    expect(resent, PROFILE_RESENT_NOT_FOUND_TITLE).toBeGreaterThanOrEqual(0)
+    expect(lines[late + LATE_CHANGE_FAILED_OFFSET]).toContain(`getByTestId("password-status")).toHaveText("パスワードを変更しました")`)
+    expect(lines[resent + RESENT_NOT_FOUND_FAILED_OFFSET]).toContain(`getByTestId("password-status")).toHaveText("パスワードは変更されていませんでした。もう一度変更できます。")`)
+    // PROFILE_RESENT_NOT_FOUND_TITLE の test の最後の照会の断言は、その test の最後の行
+    expect(lines[resent + RESENT_FINAL_FAILED_OFFSET]).toContain(`getByTestId("password-status")).toHaveText("パスワードを変更しました")`)
+    expect(lines[resent + RESENT_FINAL_FAILED_OFFSET + 1]).toBe("  })")
   })
 
   test("the saved values are only known names and bounded numbers", ({}, info) => {
