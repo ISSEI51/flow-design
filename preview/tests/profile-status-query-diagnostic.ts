@@ -186,7 +186,9 @@ function pressProbe(limits: number | { entries: number; tail: number }) {
       const x = last?.clientX
       const y = last?.clientY
       // hit test をしなかった場合（イベントがない、座標が有限でない）は pointKind を null にし、non-element（結果が要素でない）と分ける。
-      // 照会のボタンが文書にない場合は no-button にする（outside-button はボタンがあり、その外の要素だった場合だけ。PR #64 のレビューの N1）
+      // hit test の結果が要素でない場合は、照会のボタンの有無によらず non-element にする（この判定を先に行う）。
+      // hit test の結果が要素で、照会のボタンが文書にない場合は no-button にする（outside-button はボタンがあり、その外の要素だった場合だけ。
+      // PR #64 のレビューの N1）。この順序は pages-settings-profile.spec.ts の記録器の test で確かめる（PR #77 のレビューの R1）
       const tested = typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y)
       const point = tested ? document.elementFromPoint(x, y) : null
       const kind = (element: EventTarget | null) => {
