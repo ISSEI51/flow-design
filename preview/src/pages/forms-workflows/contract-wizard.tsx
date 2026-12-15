@@ -1,5 +1,6 @@
 import { useFormsDiscardLabels, useFormsStepperLabels, useFormsText } from "./forms-copy"
 import { useEffect, useRef, useState } from "react"
+import { LoaderCircle } from "lucide-react"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -365,7 +366,14 @@ export function ContractWizard({
             <Field invalid={!!form.error("seats") || seatsStatus === "error"}>
               <FieldLabel>{tr("利用人数")}</FieldLabel>
               <div className="flex flex-wrap items-center gap-2">
-                <Input {...form.inputProps("seats")} id={id("seats")} inputMode="numeric" className="max-w-32" />
+                {/* 確認中は、入力欄の中の末尾の Loading で示す。操作の行の「確認しています」は支援技術にだけ伝える（Item 43、SaveBlockerNotice） */}
+                <div className="relative w-32 max-w-full">
+                  {/* フォーカスがある間は末尾の余白を固定する（WebKit のスクロール。forms.md） */}
+                  <Input {...form.inputProps("seats")} id={id("seats")} inputMode="numeric" className={`${seatsStatus === "validating" ? "pe-11" : ""} focus:pe-11`} />
+                  {seatsStatus === "validating" && (
+                    <LoaderCircle aria-hidden="true" data-testid={`${idPrefix}-seats-checking`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin" />
+                  )}
+                </div>
                 <span className="text-body text-muted-foreground">{tr("人")}</span>
                 {seatsStatus === "error" && (
                   // 確かめられなかった（通信の失敗、応答しない）：利用者の操作で確かめ直す

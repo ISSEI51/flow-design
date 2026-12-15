@@ -21,7 +21,7 @@ import { Switch } from "@/components/ui/switch"
 import { AccessState } from "@/patterns/access-state"
 import { Section, SectionDescription, SectionHeader, SectionHeading, SectionTitle } from "@/patterns/section-layout"
 import { settingAccess } from "@/patterns/setting-resolve"
-import { useInstantSettings, useSettingsForm, type MaybeVersioned, type SaveContext, type SettingVersion } from "@/patterns/setting-save"
+import { useInstantSettings, useSettingsForm, type MaybeVersioned, type SaveContext, type SaveErrorText, type SettingVersion } from "@/patterns/setting-save"
 import { SettingRow, SettingSaveStatus } from "@/patterns/setting-status"
 
 import { NotificationMatrix, notificationItemLabel, notificationKey, type NotificationChannelItem, type NotificationTypeItem } from "./notification-matrix"
@@ -130,7 +130,8 @@ export type OrganizationSettingsProps = {
   verifyNotificationDefault: (key: string, context: { signal: AbortSignal }) => Promise<MaybeVersioned<boolean | null>>
   /** 保存が権限不足で拒否された。製品が最新の権限を取り直す */
   onPermissionDenied?: () => void
-  describeError?: (error: unknown) => string | undefined
+  /** バリデーションで拒否された理由。Profile Settings の describeError と同じ */
+  describeError?: (error: unknown) => SaveErrorText | undefined
 }
 
 const noEditReason = "組織の設定を変更する権限がありません。変更が必要な場合は、管理者に依頼してください。"
@@ -138,10 +139,14 @@ const weekdayLabels = ["日曜日", "月曜日", "火曜日", "水曜日", "木�
 const monthLabels = Array.from({ length: 12 }, (_, i) => `${i + 1}月`)
 
 /** 操作の直前に最新の権限を確かめる。許可されない場合は送らずに、確定した失敗として扱う（処理されていない） */
+/** 保存の直前の権限の確認で、送らなかった。short は見える短い文（原因だけ。権限の確認中と、権限がない場合を見分けられるようにする） */
 class NotSentError extends Error {
   readonly outcome = "failed"
-  constructor(message: string) {
+  // 引数の readonly（parameter property）は使わない。利用者の Vite の既定（erasableSyntaxOnly）で型の確認が失敗する
+  readonly short: string
+  constructor(message: string, short: string) {
     super(message)
+    this.short = short
   }
 }
 
@@ -162,12 +167,27 @@ export function OrganizationSettings(props: OrganizationSettingsProps) {
   // 権限を失ったことを、閲覧だけの表示に変わった後も示す（入力していた内容は保存されていない）。同じスコープの中の変化だけを示す
   const [lost, setLost] = React.useState<string | null>(null)
   const previous = React.useRef({ scope: props.scopeKey, editable })
+  // 保存の直前の権限の確認で、変更を送らなかった（その項目の状態は、内容が閲覧だけに変わると見えなくなるため、lost で伝える）。
+  // 権限の確認が終わった時点で、lost に使うか、消す
+  const notSent = React.useRef(false)
+  const onNotSent = React.useCallback(() => {
+    notSent.current = true
+  }, [])
   React.useEffect(() => {
     const p = previous.current
     if (content.mode === "pending") return
     if (p.scope === props.scopeKey && p.editable && !editable) {
-      setLost(en ? "Your role changed, so you can no longer edit organization settings. Unsaved changes were not applied." : "あなたのロールが変更されたため、組織の設定を変更できなくなりました。保存していない変更は反映されていません。")
+      setLost(
+        notSent.current
+          ? en
+            ? "Your role changed, so you can no longer edit organization settings. Your last change and any unsaved changes were not applied."
+            : "あなたのロールが変更されたため、組織の設定を変更できなくなりました。直前の変更と、保存していない変更は反映されていません。"
+          : en
+            ? "Your role changed, so you can no longer edit organization settings. Unsaved changes were not applied."
+            : "あなたのロールが変更されたため、組織の設定を変更できなくなりました。保存していない変更は反映されていません。"
+      )
     } else if (p.scope !== props.scopeKey || editable) setLost(null)
+    notSent.current = false
     previous.current = { scope: props.scopeKey, editable }
   }, [props.scopeKey, editable, content.mode, en])
 
@@ -255,7 +275,7 @@ export function OrganizationSettings(props: OrganizationSettingsProps) {
         )}
         {/* 最新の権限を確認していない間は、保護された値を表示しない。入力中の内容を残すため、アンマウントせず、表示と操作の対象から外す */}
         <div ref={contentRef} className="flex flex-col gap-12" hidden={pending !== null} inert={pending !== null} data-testid="organization-content">
-          <OrganizationContent key={props.scopeKey} {...props} record={organization.value} editable={editable} unresolved={unresolved} rememberFocus={rememberFocus} />
+          <OrganizationContent key={props.scopeKey} {...props} record={organization.value} editable={editable} unresolved={unresolved} rememberFocus={rememberFocus} onNotSent={onNotSent} />
         </div>
       </>
     )
@@ -293,6 +313,8 @@ export function OrganizationSettings(props: OrganizationSettingsProps) {
 
 type ContentProps = OrganizationSettingsProps & {
   record: OrganizationRecord
+  /** 保存の直前の権限の確認で、変更を送らなかった（権限の知らせ lost が、その変更も反映していないと伝える） */
+  onNotSent: () => void
   editable: boolean
   unresolved: ReturnType<typeof unresolvedAccess>
   /** 内容の外のフォーカスを、確認中の文へ移し、確認の後に戻す項目を記録する */
@@ -310,17 +332,30 @@ function OrganizationContent(props: ContentProps) {
   )
 }
 
-/** 保存の直前に、最新の権限を確かめる（描画の時点の判断だけに頼らない） */
-function useGuardedSave(props: OrganizationSettingsProps) {
-  const { access, editPermissions } = props
+/**
+ * 保存の直前に、最新の権限を確かめる（描画の時点の判断だけに頼らない）。unit は保存の単位（即時保存は表示を元に戻し、
+ * 明示的な保存は入力を残す。全文で、表示がどうなったかを正しく伝える）
+ */
+function useGuardedSave(props: ContentProps, unit: "instant" | "form") {
+  const { access, editPermissions, onNotSent, locale } = props
   return React.useCallback(
     <T,>(send: () => Promise<T>): Promise<T> => {
       if (!allowedNow(access, { permissions: editPermissions })) {
-        return Promise.reject(new NotSentError(access && unresolvedAccess(access.latest()) ? props.locale === "en" ? "Wait until current permissions are verified before changing settings." : "最新の権限を確認できるまで、変更できません。" : props.locale === "en" ? "You do not have permission to change organization settings. Ask an administrator if a change is needed." : noEditReason))
+        const en = locale === "en"
+        onNotSent()
+        // 文は、利用者が見る時点（確認が終わった後）でも正しい過去の出来事として書く。確認中の間は内容を隠すため、
+        // 「確認中」と示しても、見える時には確認は終わっている（Item 43 の独立レビュー L1）
+        const after = unit === "instant" ? (en ? " The previous setting was restored. Change it again." : "元の設定に戻しました。もう一度変更してください。") : en ? " Your entries are still here. Save again." : "入力した内容は残っています。もう一度保存してください。"
+        return Promise.reject(
+          access && unresolvedAccess(access.latest())
+            ? new NotSentError(`${en ? "This change was not sent because your permissions were being checked." : "最新の権限を確認していたため、この変更は送っていません。"}${after}`, en ? "Not sent" : "送っていません")
+            : // 権限がない場合は、同じ描画で内容が閲覧だけに変わり、この状態は見えない。権限の知らせ（lost）が、この変更を反映していないことを伝える
+              new NotSentError(`${en ? "This change was not sent because you do not have permission to change organization settings." : "組織の設定を変更する権限がないため、この変更は送っていません。"}${after}`, en ? "No permission" : "権限がありません")
+        )
       }
       return send()
     },
-    [access, editPermissions]
+    [access, editPermissions, onNotSent, locale, unit]
   )
 }
 
@@ -404,7 +439,7 @@ function BasicsForm(props: ContentProps) {
   const days = en ? ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] : weekdayLabels
   const months = en ? Array.from({ length: 12 }, (_, i) => new Intl.DateTimeFormat("en-US", { month: "long" }).format(new Date(2024, i, 1))) : monthLabels
   const id = React.useId()
-  const guarded = useGuardedSave(props)
+  const guarded = useGuardedSave(props, "form")
   const form = useSettingsForm<OrganizationBasics>({
     values: record.basics,
     version: record.version,
@@ -413,7 +448,7 @@ function BasicsForm(props: ContentProps) {
     verify: verifyBasics,
     requireChanges: true,
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
-    describe: (error, kind) => (error instanceof NotSentError ? error.message : kind === "invalid" ? describeError?.(error) : undefined),
+    describe: (error, kind) => (error instanceof NotSentError ? { message: error.message, short: error.short } : kind === "invalid" ? describeError?.(error) : undefined),
     messages: en ? englishSaveMessages : undefined,
     onSettled: onDenied(props),
   })
@@ -538,7 +573,7 @@ function BasicsForm(props: ContentProps) {
 function StandardsSection(props: ContentProps) {
   const { record, editable, scopeKey, standardItems, saveStandard, verifyStandard, describeError, unresolved } = props
   const en = props.locale === "en"
-  const guarded = useGuardedSave(props)
+  const guarded = useGuardedSave(props, "instant")
   const [announcement, setAnnouncement] = React.useState("")
   const labels = React.useMemo(() => new Map(standardItems.map((i) => [i.key, i.label])), [standardItems])
   const s = useInstantSettings<Record<string, string>>({
@@ -547,7 +582,7 @@ function StandardsSection(props: ContentProps) {
     scopeKey,
     save: (key, value, context) => guarded(() => saveStandard(key, value, context)).then((r) => track(key, r)),
     verify: (key, context) => verifyStandard(key, context).then((r) => track(key, r)),
-    describe: (error, kind) => (error instanceof NotSentError ? error.message : kind === "invalid" ? describeError?.(error) : undefined),
+    describe: (error, kind) => (error instanceof NotSentError ? { message: error.message, short: error.short } : kind === "invalid" ? describeError?.(error) : undefined),
     messages: en ? englishSaveMessages : undefined,
     onSettled: (key, status) => {
       setAnnouncement(statusSentence(labels.get(key) ?? "", status, props.locale))
@@ -632,7 +667,7 @@ function StandardsSection(props: ContentProps) {
 function NotificationDefaults(props: ContentProps) {
   const { record, editable, scopeKey, notificationTypes, notificationChannels, mandatoryNotifications, policyNotificationLocks, saveNotificationDefault, verifyNotificationDefault, describeError, unresolved } = props
   const en = props.locale === "en"
-  const guarded = useGuardedSave(props)
+  const guarded = useGuardedSave(props, "instant")
   const id = React.useId()
   const [announcement, setAnnouncement] = React.useState("")
   const labelOf = (key: string) => `${notificationItemLabel(notificationTypes, notificationChannels, key, props.locale)}${en ? " default" : "の標準"}`
@@ -645,7 +680,7 @@ function NotificationDefaults(props: ContentProps) {
     scopeKey,
     save: (key, value, context) => guarded(() => saveNotificationDefault(key, value, context)).then((r) => track(key, r)),
     verify: (key, context) => verifyNotificationDefault(key, context).then((r) => track(key, r)),
-    describe: (error, kind) => (error instanceof NotSentError ? error.message : kind === "invalid" ? describeError?.(error) : undefined),
+    describe: (error, kind) => (error instanceof NotSentError ? { message: error.message, short: error.short } : kind === "invalid" ? describeError?.(error) : undefined),
     messages: en ? englishSaveMessages : undefined,
     onSettled: (key, status) => {
       setAnnouncement(statusSentence(labelOf(key), status, props.locale))
@@ -709,7 +744,7 @@ function NotificationDefaults(props: ContentProps) {
 function PoliciesSection(props: ContentProps) {
   const { record, scopeKey, policyItems, savePolicy, verifyPolicy, describeError, unresolved } = props
   const en = props.locale === "en"
-  const guarded = useGuardedSave(props)
+  const guarded = useGuardedSave(props, "instant")
   const [announcement, setAnnouncement] = React.useState("")
   const [confirm, setConfirm] = React.useState<PolicyItem | null>(null)
   const s = useInstantSettings<Record<string, boolean>>({
@@ -718,7 +753,7 @@ function PoliciesSection(props: ContentProps) {
     scopeKey,
     save: (key, value, context) => guarded(() => savePolicy(key, value, context)).then((r) => track(key, r)),
     verify: (key, context) => verifyPolicy(key, context).then((r) => track(key, r)),
-    describe: (error, kind) => (error instanceof NotSentError ? error.message : kind === "invalid" ? describeError?.(error) : undefined),
+    describe: (error, kind) => (error instanceof NotSentError ? { message: error.message, short: error.short } : kind === "invalid" ? describeError?.(error) : undefined),
     messages: en ? englishSaveMessages : undefined,
     onSettled: (key, status) => {
       setAnnouncement(statusSentence(policyItems.find((p) => p.key === key)?.label ?? "", status, props.locale))

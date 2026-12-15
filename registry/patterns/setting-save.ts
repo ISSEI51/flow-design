@@ -73,25 +73,49 @@ type SaveErrorKind = "failed" | "invalid" | "forbidden" | "conflict" | "unknown"
  */
 type UnknownReason = "no-response" | "aborted" | "missing" | "unconfirmed"
 
+/**
+ * 失敗の文。message は全文（読み上げの領域と、操作の説明）。short は製品が渡した見える短い文（原因だけ）。
+ * described は、message が製品の文（describe の戻り値）であること（既定の文より多くを伝える。SettingSaveStatus は Popover で全文を示す）
+ */
+type FailureText = { message: string; short?: string; described?: true }
+
+/**
+ * describe の戻り値。文字列は全文（サーバーの検証の理由など）。{ message, short } の short は、見える短い文（原因だけ）。
+ * 見える短い文は、状態の場所（名前の行の半分まで）に 1 行で収まる場合だけ示し、収まらない場合は状態の既定の短い文を示す
+ */
+type SaveErrorText = string | { message: string; short?: string }
+
+/** describe の結果を失敗の文にする。suffix は全文の末尾に足す文（結果が不明な間に保存できない理由など） */
+function failureText(result: SaveErrorText | undefined, fallback: string, suffix = ""): FailureText {
+  if (result === undefined) return { message: `${fallback}${suffix}` }
+  if (typeof result === "string") return { message: `${result}${suffix}`, described: true }
+  return { message: `${result.message}${suffix}`, ...(result.short !== undefined ? { short: result.short } : {}), described: true }
+}
+
 type SettingSaveState =
   | { state: "idle" }
   | { state: "saving" }
   /** 結果が不明な保存を確かめている */
   | { state: "verifying" }
   | { state: "saved" }
+  /**
+   * 状態を示していた項目に、replace（再取得など、別の経路で確定したサーバーの値）を反映した（v0.1.2 で追加）。
+   * 状態の表示を消さずに残す。消すと、状態の場所がなくなり、狭い行で名前の折り返しが変わって、行の高さが変わる（Item 43）
+   */
+  | { state: "replaced" }
   /** 処理されなかったことが確かな失敗。即時保存では、表示をサーバーの値へ戻した */
-  | { state: "failed"; message: string }
+  | ({ state: "failed" } & FailureText)
   /** サーバーのバリデーションで拒否された（処理されていない）。即時保存では、表示をサーバーの値へ戻した */
-  | { state: "invalid"; message: string }
+  | ({ state: "invalid" } & FailureText)
   /** 変更する権限がない（権限が変わった可能性がある） */
-  | { state: "forbidden"; message: string }
+  | ({ state: "forbidden" } & FailureText)
   /** 版が一致しないため、サーバーが拒否した（ほかの場所で変更された）。表示は戻さない。verify で確かめる */
-  | { state: "conflict"; message: string }
+  | ({ state: "conflict" } & FailureText)
   /**
    * 保存されたかがわからない。reason が unconfirmed の場合、cause にこの要求の確定した失敗の分類を入れる
    * （権限不足を受け取って権限を取り直すなど、製品が分類を使えるようにする）
    */
-  | { state: "unknown"; message: string; reason?: UnknownReason; cause?: "failed" | "invalid" | "forbidden" }
+  | ({ state: "unknown"; reason?: UnknownReason; cause?: "failed" | "invalid" | "forbidden" } & FailureText)
 
 /** 版の番号（ETag など） */
 type SettingVersion = string | number
@@ -252,8 +276,11 @@ type InstantSettingsOptions<V extends Values> = {
    */
   whileUnknown?: "block" | "allow"
   classify?: (error: unknown) => SaveErrorKind
-  /** 分類した失敗の文を、製品が決める（サーバーの検証の文など）。undefined を返すと messages の文を使う */
-  describe?: (error: unknown, kind: SaveErrorKind) => string | undefined
+  /**
+   * 分類した失敗の文を、製品が決める（サーバーの検証の文など）。undefined を返すと messages の文を使う。
+   * { message, short } を返すと、short を見える短い文にする（原因だけ。収まらない場合は状態の既定の短い文）
+   */
+  describe?: (error: unknown, kind: SaveErrorKind) => SaveErrorText | undefined
   messages?: Partial<SaveMessages>
   equals?: (a: unknown, b: unknown) => boolean
   /** 最新の要求の結果（権限不足を受け取り、製品が権限を取り直すなど）。古い要求と別のスコープの結果では呼ばない */
@@ -364,28 +391,28 @@ function useInstantSettings<V extends Values>({
   /** 項目の結果の状態。unconfirmed：最後に確認できた値が未確認の項目（確定した失敗を、戻せない失敗として示す） */
   const stateFor = React.useCallback((o: KeyOutcome, unconfirmed = false): SettingSaveState => {
     const { classify, describe, messages, blockWhileUnknown } = latest.current
-    const unknownText = (base: string) => (blockWhileUnknown ? `${base}${messages.unknownLocked}` : base)
+    const unknownSuffix = blockWhileUnknown ? messages.unknownLocked : ""
     if (o.kind === "saved") return { state: "saved" }
-    if (o.kind === "missing") return { state: "unknown", message: unknownText(messages.missing), reason: "missing" }
+    if (o.kind === "missing") return { state: "unknown", message: `${messages.missing}${unknownSuffix}`, reason: "missing" }
     const kind = classify(o.error)
-    const text = (fallback: string) => describe?.(o.error, kind) ?? fallback
+    const text = (fallback: string, suffix = "") => failureText(describe?.(o.error, kind), fallback, suffix)
     // 確定した失敗でも、前の要求の結果が不明なら、サーバーの現在の値はわからない（戻す先がない）。結果の不明として確認させる
     if (unconfirmed && (kind === "failed" || kind === "invalid" || kind === "forbidden")) {
-      return { state: "unknown", message: unknownText(messages.unconfirmedFailed), reason: "unconfirmed", cause: kind }
+      return { state: "unknown", message: `${messages.unconfirmedFailed}${unknownSuffix}`, reason: "unconfirmed", cause: kind }
     }
     switch (kind) {
       case "aborted":
-        return { state: "unknown", message: unknownText(text(messages.aborted)), reason: "aborted" }
+        return { state: "unknown", ...text(messages.aborted, unknownSuffix), reason: "aborted" }
       case "unknown":
-        return { state: "unknown", message: unknownText(text(messages.unknown)), reason: "no-response" }
+        return { state: "unknown", ...text(messages.unknown, unknownSuffix), reason: "no-response" }
       case "forbidden":
-        return { state: "forbidden", message: text(messages.forbidden) }
+        return { state: "forbidden", ...text(messages.forbidden) }
       case "conflict":
-        return { state: "conflict", message: text(messages.conflict) }
+        return { state: "conflict", ...text(messages.conflict) }
       case "invalid":
-        return { state: "invalid", message: text(messages.instantInvalid) }
+        return { state: "invalid", ...text(messages.instantInvalid) }
       default:
-        return { state: "failed", message: text(messages.instantFailed) }
+        return { state: "failed", ...text(messages.instantFailed) }
     }
   }, [])
 
@@ -739,6 +766,7 @@ function useInstantSettings<V extends Values>({
   /**
    * 別の経路（再取得など）で確定したサーバーの値（と版）を反映する。
    * 反映する項目の保存中の要求は古くなり、後から届いた応答は、表示と、最後に確認できた値と版を上書きしない。待っている変更も送らない。
+   * 状態を示していた項目（保存しました、失敗など）は replaced にする（状態の場所を残し、行の高さを変えない。状態のない項目は idle のまま）。
    * 前のスコープの描画の関数から呼んだ場合（取得の後に呼ぶ closure など）は、何もせずに false を返す。
    */
   const replace = React.useCallback(
@@ -757,9 +785,11 @@ function useInstantSettings<V extends Values>({
       setScoped((s) => {
         const status = { ...s.status }
         const intended = { ...s.intended }
-        for (const key of Object.keys(next)) {
-          delete status[key as keyof V]
-          delete intended[key as keyof V]
+        for (const key of Object.keys(next) as (keyof V)[]) {
+          // 示していた状態は古くなる。状態の場所は残し（取得の応答の後に行の高さを変えない）、反映したことを示す
+          if (status[key] && status[key]!.state !== "idle") status[key] = { state: "replaced" }
+          else delete status[key]
+          delete intended[key]
         }
         return { ...s, values: { ...s.values, ...next }, saved: { ...s.saved, ...next }, status, intended }
       })
@@ -810,7 +840,8 @@ type SettingsFormOptions<V extends Values> = {
   /** true：変更がない場合は保存しない（submit が unchanged を返す）。override を渡した submit には適用しない */
   requireChanges?: boolean
   classify?: (error: unknown) => SaveErrorKind
-  describe?: (error: unknown, kind: SaveErrorKind) => string | undefined
+  /** 即時保存の describe と同じ */
+  describe?: (error: unknown, kind: SaveErrorKind) => SaveErrorText | undefined
   messages?: Partial<SaveMessages>
   equals?: (a: unknown, b: unknown) => boolean
   onSettled?: (status: SettingSaveState) => void
@@ -919,20 +950,20 @@ function useSettingsForm<V extends Values>({
   const errorStatus = (error: unknown): SettingSaveState => {
     const { classify, describe, messages } = latest.current
     const kind = classify(error)
-    const text = (fallback: string) => describe?.(error, kind) ?? fallback
+    const text = (fallback: string, suffix = "") => failureText(describe?.(error, kind), fallback, suffix)
     switch (kind) {
       case "aborted":
-        return { state: "unknown", message: `${text(messages.aborted)}${messages.formUnknownLocked}`, reason: "aborted" }
+        return { state: "unknown", ...text(messages.aborted, messages.formUnknownLocked), reason: "aborted" }
       case "unknown":
-        return { state: "unknown", message: `${text(messages.unknown)}${messages.formUnknownLocked}`, reason: "no-response" }
+        return { state: "unknown", ...text(messages.unknown, messages.formUnknownLocked), reason: "no-response" }
       case "forbidden":
-        return { state: "forbidden", message: text(messages.forbidden) }
+        return { state: "forbidden", ...text(messages.forbidden) }
       case "conflict":
-        return { state: "conflict", message: text(messages.formConflict) }
+        return { state: "conflict", ...text(messages.formConflict) }
       case "invalid":
-        return { state: "invalid", message: text(messages.formInvalid) }
+        return { state: "invalid", ...text(messages.formInvalid) }
       default:
-        return { state: "failed", message: text(messages.formFailed) }
+        return { state: "failed", ...text(messages.formFailed) }
     }
   }
 
@@ -1091,6 +1122,7 @@ export type {
   MaybeVersioned,
   SaveContext,
   SaveErrorKind,
+  SaveErrorText,
   SaveManyContext,
   SaveMessages,
   SettingSaveState,
