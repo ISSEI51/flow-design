@@ -6,7 +6,7 @@ import { dirname, join, resolve } from "node:path"
 import { chromium } from "@playwright/test"
 
 import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, digestDirectory, galleryBlankShare, galleryCardImage, galleryFrameCandidates, galleryFrameCut, galleryFrameHeight, galleryImageHeight, jpegDimensions, pngDimensions, requestPolicy, sha256 } from "./gallery-capture-evidence.mjs"
-import { demoAccounts, prepareGalleryItem } from "./capture-frame-steps.mjs"
+import { contractRegistrationFromCustomer, demoAccounts, prepareGalleryItem } from "./capture-frame-steps.mjs"
 
 const items = JSON.parse(await readFile("site/content/pages.json", "utf8")).filter((page) => page.gallery)
 const locale = process.argv[2] === "en" ? "en" : "ja"
@@ -45,7 +45,7 @@ const manifest = {
   build: { command: ["npm", "run", "site:build"], head: null, exitCode: null, outputDigest: null, fileCount: null, filesPath: buildFilesPath },
   localServer: origin, viewport: { width: 1920, height: 900, deviceScaleFactor: 1, reducedMotion: "reduce" },
   listingFrame: { cardAspect: "16:10", cardHeight: Math.floor(1440 / 1.6), maxFrameHeight: 1020, retryBlankShare: 0.2, acceptBlankShare: 0.1, minimumGain: 0.05, step: 10, jpegQuality: 78 },
-  localMockData: { backend: "existing in-process Reference Page previews at this Git head", sourceHashes: sources, flowBusiness: `normal form sign-in as ${demoAccounts.flowBusiness}; no external authentication`, initialSetup: `normal form sign-in as ${demoAccounts.initialSetup}; existing no-workspace fixture` },
+  localMockData: { backend: "existing in-process Reference Page previews at this Git head", sourceHashes: sources, flowBusiness: `normal form sign-in as ${demoAccounts.flowBusiness}; no external authentication`, initialSetup: `normal form sign-in as ${demoAccounts.initialSetup}; existing no-workspace fixture`, contractRegistration: `opened from a customer: frame hash ${contractRegistrationFromCustomer}` },
   targets: { galleryItems: items.length, selected: selected ?? null, expectedCaptured: targets.length, expectedFullJapanese: 21, expectedFullEnglish: 20,
     englishException: locale === "en" ? { previewId: "reference-app", reason: "Existing Website English dashboard PNG is used for the feature card, so no duplicate JPEG is published.", path: englishFeaturePath, sha256: sha256(englishFeatureBytes), dimensions: pngDimensions(englishFeatureBytes) } : null },
   items: [], blockedRequests: [], networkFailures: [], pageErrors: [], error: null,
@@ -396,8 +396,8 @@ try {
       entry.frameUrl = requestPolicy(frame.url(), origin).url
       const frameLocale = await frame.locator("html").getAttribute("lang")
       if (frameLocale !== locale) throw new Error(`Preview locale mismatch for ${id}: expected ${locale}, received ${frameLocale}`)
-      // Sign-in for the Reference Application and Initial Setup (capture-frame-steps.mjs)
-      await prepareGalleryItem(frame, id)
+      // Sign-in for the Reference Application and Initial Setup, and Multi-step Registration opened from a customer (capture-frame-steps.mjs)
+      const itemState = await prepareGalleryItem(frame, id)
       await frame.locator('[aria-busy="true"]').first().waitFor({ state: "hidden", timeout: 10_000 })
       // Pending checks end before the capture: no save blocker notice reads 「…を確認しています」 / "Checking …" for 1.5 s in a row
       // (Record Edit checks the loaded company name when it opens, after a 400 ms pause), so a listing image does not show that
@@ -412,7 +412,7 @@ try {
       const heading = (await frame.locator("h1:visible").first().innerText({ timeout: 10_000 })).trim()
       const signInVisible = await frame.getByTestId("sign-in").isVisible()
       if (!heading || (id !== "pages-sign-in" && signInVisible)) throw new Error(`Unexpected sign-in or missing Page heading for ${id}`)
-      entry.screen = { heading, signInVisible }
+      entry.screen = { heading, signInVisible, ...(itemState ?? {}) }
       const expectedCategory = settingsCategories[id]
       if (expectedCategory) {
         const category = await frame.locator('[data-slot="settings-page"]').getAttribute("data-category")

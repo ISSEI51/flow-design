@@ -4,6 +4,9 @@
 
 export const demoPassword = "flow-demo-2026"
 export const demoAccounts = { flowBusiness: "hanako.sato@example.com", initialSetup: "aoi.nakamura@example.com" }
+// Multi-step Registration opened from a customer's detail. The preview's router reads the destination from the frame's hash
+// (the Reference Application's customer detail links to the same route).
+export const contractRegistrationFromCustomer = "#/pages-contract-registration?route=workflow.contract-registration&customerId=cus_0002"
 
 // The published preview starts signed out. The capture signs in through its normal form.
 async function signIn(frame, email) {
@@ -25,6 +28,16 @@ export async function prepareGalleryItem(frame, id) {
     await signIn(frame, demoAccounts.initialSetup)
     await frame.getByTestId("initial-setup").waitFor({ state: "visible", timeout: 10_000 })
     await frame.getByTestId("initial-setup-name").waitFor({ state: "visible", timeout: 10_000 })
+  }
+  if (id === "pages-contract-registration") {
+    // Opened on its own, the Page shows only the customer search, and 54% of the listing image was blank. Opened from a customer
+    // (registry/pages/workflows/multi-step-registration.tsx), the customer step is complete and the Page starts at the contract
+    // step with its 4 fields: plan, extra seats, contract term, and start date.
+    await frame.waitForFunction(() => window.__fdReference !== undefined)
+    await frame.getByTestId("registration-heading").waitFor({ state: "visible", timeout: 10_000 })
+    await frame.evaluate((hash) => { window.location.hash = hash }, contractRegistrationFromCustomer)
+    for (const field of ["registration-customer-name", "registration-extraSeats", "registration-startDate"]) await frame.getByTestId(field).waitFor({ state: "visible", timeout: 10_000 })
+    return { step: (await frame.getByTestId("registration-heading").innerText()).trim(), customer: (await frame.getByTestId("registration-customer-name").innerText()).trim() }
   }
   return null
 }

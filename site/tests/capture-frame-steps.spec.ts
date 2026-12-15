@@ -1,6 +1,6 @@
 import { expect, test, type Frame, type Page } from "@playwright/test"
 
-import { prepareHomeFrame } from "../scripts/capture-frame-steps.mjs"
+import { prepareGalleryItem, prepareHomeFrame } from "../scripts/capture-frame-steps.mjs"
 
 // The steps that the capture scripts take inside the managed preview frame (site/scripts/capture-frame-steps.mjs), run against the
 // built site. A capture takes its screenshot as soon as these steps return.
@@ -28,5 +28,21 @@ for (const locale of ["ja", "en"] as const) {
     expect(closedNotice, "the completion notice was shown and closed").toBeTruthy()
     expect(endedWhileSaving, "the steps ended while the visibility save was pending").toBe(false)
     expect(reopen).toEqual({ disabled: false, opacity: "1" })
+  })
+}
+
+for (const locale of ["ja", "en"] as const) {
+  test(`${locale}: the Gallery capture shows Multi-step Registration at its contract step, opened from a customer`, async ({ page }) => {
+    const frame = await previewFrame(page, `/flow-design/${locale}/gallery/multi-step-registration/`)
+    const state = await prepareGalleryItem(frame, "pages-contract-registration")
+    const heading = frame.getByTestId("registration-heading")
+    await expect(heading).toHaveText(locale === "ja" ? "契約の内容" : "Contents of the contract")
+    expect(state).toEqual({ step: (await heading.innerText()).trim(), customer: (await frame.getByTestId("registration-customer-name").innerText()).trim() })
+    // The 4 fields of the step, and no customer search.
+    await expect(frame.locator('[data-testid^="registration-planId-"]').first()).toBeVisible()
+    await expect(frame.getByTestId("registration-extraSeats")).toBeVisible()
+    await expect(frame.locator('[data-testid^="registration-termId-"]').first()).toBeVisible()
+    await expect(frame.getByTestId("registration-startDate")).toBeVisible()
+    await expect(frame.getByTestId("registration-customer")).toHaveCount(0)
   })
 }
