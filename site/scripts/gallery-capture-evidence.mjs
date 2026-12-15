@@ -261,14 +261,17 @@ export function galleryFrameCandidates(defaultHeight, limit, { step = 10 } = {})
 }
 
 /**
- * The listing image of a frame screenshot (width × height) for the Gallery card. The card is 16:10 and shows the image from its top
- * left (object-fit: cover), so it shows an image of up to `width / aspect` in height whole, scaled to the card's size; it would cut a
- * taller image at its bottom edge. A taller screenshot is therefore scaled down to that height, and the right edge that the scaling
- * leaves (padRight) is filled with the Page's background, so the image keeps the card's shape and the frame's width.
+ * The listing image of a frame screenshot (width × height) for the Gallery card. The card's image box is 16:10 and the image covers
+ * it from its top left (object-fit: cover in gallery.css), so the card shows the whole image only when it is exactly
+ * `width / aspect` high. A shorter image is scaled up to the box's height and loses its right side (a 1440×755 image lost 232 px);
+ * the capture starts every frame at that height, and a shorter screenshot is rejected here. A taller image would lose its bottom
+ * edge, so a taller screenshot is scaled down to that height, and the right edge that the scaling leaves (padRight) is filled with
+ * the Page's background, so the image keeps the card's shape and the frame's width.
  */
 export function galleryCardImage(width, height, { aspect = 16 / 10 } = {}) {
   const cardHeight = Math.floor(width / aspect)
-  if (height <= cardHeight) return { scaled: false, width, height }
+  if (height < cardHeight) throw new Error(`A ${width}x${height} listing image is shorter than the card's ${width}x${cardHeight}, so the card would cut its right side`)
+  if (height === cardHeight) return { scaled: false, width, height }
   const scale = cardHeight / height
   const contentWidth = Math.round(width * scale)
   return { scaled: true, width, height: cardHeight, scale, contentWidth, padRight: width - contentWidth }

@@ -245,9 +245,11 @@ test("the image height is the screenshot's, rounded outward as Playwright clips 
   assert.equal(galleryImageHeight({ y: 145.0004, height: 754 }), 754)
 })
 
-test("a listing image taller than the card's 16:10 shape is scaled to it, and the right edge is filled", () => {
-  // the card shows a 1440px wide image whole up to 900px tall
-  assert.deepEqual(galleryCardImage(1440, 755), { scaled: false, width: 1440, height: 755 })
+test("a listing image taller than the card's 16:10 shape is scaled to it, the right edge is filled, and a shorter one is rejected", () => {
+  // the card shows a 1440px wide image whole only at 900px tall
+  // A shorter image is scaled up on the card and loses its right side (1440x755: 232 px), so it is rejected
+  assert.throws(() => galleryCardImage(1440, 755), /1440x755 listing image is shorter than the card's 1440x900/)
+  assert.throws(() => galleryCardImage(1440, 899), /shorter than the card/)
   assert.deepEqual(galleryCardImage(1440, 900), { scaled: false, width: 1440, height: 900 })
   const tall = galleryCardImage(1440, 925)
   assert.deepEqual([tall.scaled, tall.width, tall.height, tall.contentWidth, tall.padRight], [true, 1440, 900, 1401, 39])
