@@ -490,9 +490,8 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     // 凡例の印は、同じ間隔の線（CSS の破線の枠は、幅 12px では実線と同じに見えた）
     await expect(item.locator("[data-slot=chart-indicator] line")).toHaveAttribute("stroke-dasharray", "2 3")
     expect((await item.locator("[data-slot=chart-indicator]").boundingBox())!.width).toBeGreaterThanOrEqual(16)
-    // 比較期間の破線は、別の間隔（点線と見分けられる）
-    await expect(page.locator('path.recharts-line-curve[stroke="var(--color-baselineLine)"]')).toHaveAttribute("stroke-dasharray", "4 4")
-    await expect(page.locator("[data-slot=chart-legend] [data-slot=chart-indicator] line[stroke-dasharray='4 4']")).toHaveCount(1)
+    // 現在の期間の線の印は、実線のまま（破線の印にしない）
+    await expect(page.locator("[data-slot=chart-legend] li").filter({ hasText: "現在の期間" }).locator("[data-slot=chart-indicator]")).toHaveAttribute("data-kind", "line")
   })
 
   test("keyboard: the breakdown selection works with Space; removing it returns focus to the row; scroll is restored after drilling down", async ({ page }) => {

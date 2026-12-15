@@ -106,7 +106,9 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     // 理由は短い 1 行（全文「今日のデータは集計の途中のため、比較期間の確定した値と公平に比べられません」は、比較の欄の幅で 2 行に折り返した。v0.1.2 から）
     await expect(page.getByTestId("strategic-conditions").locator('[data-slot="comparison-unfair"]')).toHaveText("増減は示しません（今日は集計の途中）")
     expect(await lineCount(page.getByTestId("strategic-conditions").locator('[data-slot="comparison-unfair"]'))).toBe(1)
-    await expect(page.getByTestId("strategic-dashboard").getByText(/集計の途中のため/)).toHaveCount(1)
+    // 理由は 1 か所だけ（全文は、どこにも示さない）
+    await expect(page.getByTestId("strategic-dashboard").getByText("増減は示しません（今日は集計の途中）")).toHaveCount(1)
+    await expect(page.getByTestId("strategic-dashboard").getByText(/集計の途中のため/)).toHaveCount(0)
     // 金額は税抜き（維持）。模擬のデータであることは、ほかの Pages と同じく検証用の操作で示す
     await expect(page.getByTestId("strategic-as-of").locator("..")).toHaveText("2026/11/25 10:00 時点の集計。金額は税抜き。")
     await expect(page.getByTestId("reference-verify").locator("summary")).toContainText("模擬のデータ")
@@ -116,7 +118,14 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(chart).toHaveAccessibleDescription("2026/11/01〜2026/11/25の日ごとの値。")
     const chartDescription = (await chart.getAttribute("aria-describedby"))!.split(" ")[0]
     await expectVisuallyHidden(page.locator(`[id="${chartDescription}"]`))
-    await expect(page.getByTestId("strategic-trend-chart").locator("[data-slot=chart-legend]")).toContainText("集計の途中")
+    const legend = page.getByTestId("strategic-trend-chart").locator("[data-slot=chart-legend]")
+    await expect(legend).toContainText("集計の途中")
+    // 凡例の印は、系列の線と同じ間隔の線（集計の途中は点線 "2 3"、比較期間は破線 "4 4"）。CSS の破線の枠は、幅 12px では実線に見えた（N2）
+    const chartRoot = page.getByTestId("strategic-trend-chart")
+    await expect(chartRoot.locator('path.recharts-line-curve[stroke="var(--color-partial)"]')).toHaveAttribute("stroke-dasharray", "2 3")
+    await expect(legend.locator("li").filter({ hasText: "集計の途中" }).locator("[data-slot=chart-indicator] line")).toHaveAttribute("stroke-dasharray", "2 3")
+    await expect(chartRoot.locator('path.recharts-line-curve[stroke="var(--color-baseline)"]')).toHaveAttribute("stroke-dasharray", "4 4")
+    await expect(legend.locator("li").filter({ hasText: "前月" }).locator("[data-slot=chart-indicator] line")).toHaveAttribute("stroke-dasharray", "4 4")
     // 次の操作は、リンクの名前で行き先を示す（言い換えの説明を添えない）
     const actions = page.getByTestId("strategic-actions")
     await expect(actions.getByRole("link")).toHaveText(["同じ条件で分析する", "期間を比べる", "契約中の顧客の一覧"])
@@ -501,7 +510,7 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     const note = page.getByTestId("strategic-comparison-note")
     const cmp = page.getByTestId("strategic-conditions").locator("[data-slot=comparison-select]")
     const unfair = cmp.locator('[data-slot="comparison-unfair"]')
-    await expect(unfair).toContainText("今日のデータは集計の途中")
+    await expect(unfair).toHaveText("増減は示しません（今日は集計の途中）")
     await expect(note).toHaveCount(0)
     // 主要な指標の取得を止めた間に、日数の異なる比較期間を指定する：条件の下の理由（日数が異なる）は、
     // 表示中の結果（前月と比べた今月、今日は集計の途中）の理由と異なる。表示中の結果の理由を注記に残す
