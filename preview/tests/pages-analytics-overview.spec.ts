@@ -4,8 +4,10 @@ import { formatMetricValue } from "@/patterns/metric-format"
 
 import type { ReferenceBackend } from "../src/reference"
 import { saveReadyFailure, type ReadyFailure } from "./analytics-ready-failure-probe"
+import { expectVisuallyHidden } from "./helpers"
 import { countIntlCalls, intlCallsAtReady } from "./intl-calls"
 import { collectPageErrors } from "./page-errors"
+import { contentFromHeading, contentOffset, directPosition, expectRefetchKeepsPosition, expectSamePosition, staleText, waitForStaleLine } from "./refetch-layout"
 
 // Analysis Overview（#/pages-analysis-overview）のブラウザでの検品。
 // 値は、画面に固定せず、模擬のバックエンドの応答（同じ期間と条件）と照合する。応答の順序は、保留と解放で決める。
@@ -67,56 +69,95 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
   test("shows the key metrics, the actual period and the time of aggregation from the same data", async ({ page }) => {
     await open(page)
     await expect(page.getByRole("heading", { level: 1, name: "解約の分析" })).toBeVisible()
-    // 実際に集計した期間を示す。絞り込みがない場合と、集計の時刻より前に終わった期間の時刻は示さない
-    await expect(page.getByTestId("overview-applied")).toHaveText("期間：2026/07/01〜2026/09/30")
+    // 期間は、ページの条件（期間の選択の下）に 1 回だけ示し、見出しでは繰り返さない。
+    // 見出しの文は、絞り込みと集計の途中の時刻だけ。絞り込みがなく、集計の時刻より前に終わった期間では置かない
+    await expect(page.locator("[data-slot=analysis-period-applied]")).toHaveText("2026/07/01〜2026/09/30")
+    await expect(page.getByTestId("overview-applied")).toHaveCount(0)
+    await expect(page.getByText("期間：2026/07/01〜2026/09/30")).toHaveCount(0)
     const v = await values(page, ["customer-churn-rate", "churned-customers", "churned-mrr", "mrr"])
     await expect(metricValue(page, "churned-customers")).toContainText(formatMetricValue(v["churned-customers"], { unit: "社" })!.text)
     await expect(metricValue(page, "customer-churn-rate")).toContainText(formatMetricValue(v["customer-churn-rate"], { style: "ratio", maximumFractionDigits: 1, minimumFractionDigits: 1 })!.text)
     // 前年同期と比べる（率は pt で示す）
     await expect(page.getByTestId("overview-comparison-customer-churn-rate")).toContainText("pt")
-    // 時点の指標（MRR）は、同じ時点（比較期間の最終日）と比べる
-    await expect(page.getByTestId("overview-metric-mrr")).toContainText("比較：2025/09/30時点")
+    // 時点の指標（MRR）は、同じ時点（比較期間の最終日）と比べる。比較の日が比較期間の最終日と同じ場合は、
+    // 比較の条件（比較期間）で分かるため、指標ごとには「比較：…時点」を示さない（Comparison Report と同じ規則）
+    await expect(page.locator("[data-slot=comparison-range]")).toContainText("2025/09/30")
+    await expect(page.getByTestId("overview-comparison-mrr")).toBeVisible()
+    await expect(page.getByTestId("overview-metric-mrr")).not.toContainText("比較：")
     // 明細の件数は、指標の「解約した企業」と同じ集計から求める
     await expect(page.getByTestId("overview-details")).toHaveAttribute("data-status", "ready")
     await expect(page.getByTestId("overview-details-count")).toContainText(`顧客の明細 ${v["churned-customers"]}件`)
     await expect(page.getByTestId("overview-details-count")).toContainText("解約日の新しい順に 5件を表示")
     // 指標ごとの明細へのリンクは、指標の名前で区別できる
     await expect(page.getByRole("link", { name: /^解約率の\s*明細を見る/ })).toBeVisible()
+    // 推移のグラフの読み方（指標の定義、線の種類）は、グラフの説明として支援技術に伝え、見える文にしない
+    const chart = page.getByTestId("overview-trend-content-chart")
+    await expect(chart).toHaveAccessibleName("解約率の推移")
+    await expect(chart).toHaveAccessibleDescription(/解約/)
+    await expectVisuallyHidden(page.locator(`[id="${(await chart.getAttribute("aria-describedby"))!.split(" ")[0]}"]`))
+    // 週別の最初と最後の週は、期間の境界で切られる（07/01〜07/05、09/28〜09/30）。線の上で区別できないため、見える文で示す
+    const partial = page.getByTestId("overview-trend").locator("[data-slot=trend-partial-note]")
+    await expect(partial).toBeVisible()
+    await expect(partial).toHaveText("期間の境界で切られた区間は、期間の一部だけの値です。")
+    await expect(chart).toHaveAccessibleDescription(/期間の境界で切られた区間は、期間の一部だけの値です。$/)
+  })
+
+  test("while the summary is refetched for another comparison, MRR states the comparison date of the shown value", async ({ page }) => {
+    await open(page)
+    const mrr = page.getByTestId("overview-metric-mrr")
+    const range = page.locator("[data-slot=comparison-range]")
+    await expect(range).toContainText("2025/09/30")
+    await expect(mrr).not.toContainText("比較：")
+    // 主要な指標の取得を止めた間に、比較を変える：条件の下の比較期間は新しい期間になり、MRR は前の結果（2025/09/30 と比べた値）のまま。
+    // 表示中の値の比較の日が、条件の下の比較期間の最終日と異なるため、比較の日を示す
+    await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
+    await page.locator("[data-slot=comparison-select]").getByRole("combobox").click()
+    await page.getByRole("option", { name: "前四半期", exact: true }).click({ scroll: "none" })
+    await expect(range).toContainText("2026/06/30")
+    await expect(mrr).toContainText("比較：2025/09/30時点")
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("analytics.values")
+      await c.release({})
+    })
+    // 表示中の値が、選んだ比較の結果になった：比較の日は条件の下の比較期間の最終日と同じため、示さない
+    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
+    await expect(mrr).not.toContainText("比較：")
   })
 
   test("keeps period, granularity, comparison, dimension, metric and view separate in the URL", async ({ page }) => {
     await open(page)
     await page.getByTestId("overview-dimension").click()
-    await page.getByRole("option", { name: "地域" }).click()
+    await page.getByRole("option", { name: "地域" }).click({ scroll: "none" })
     await expect(page).toHaveURL(/dimension=region/)
     await page.getByTestId("overview-view").getByRole("radio", { name: "表" }).click()
     await expect(page).toHaveURL(/view=table/)
     await expect(page.getByTestId("overview-trend-content-table")).toBeVisible()
     await page.getByTestId("overview-metric").click()
-    await page.getByRole("option", { name: "MRR" }).click()
+    await page.getByRole("option", { name: "MRR" }).click({ scroll: "none" })
     await expect(page).toHaveURL(/metric=mrr/)
     await expect(page).toHaveURL(/period=last-quarter/)
     await expect(page).toHaveURL(/comparison=previous-year/)
     await expect(page.getByRole("heading", { level: 2, name: "MRRの推移" })).toBeVisible()
     // 期間のプリセットは、すぐに適用する
     await page.locator("[data-slot=analysis-period-select]").click()
-    await page.getByRole("option", { name: "先月", exact: true }).click()
+    await page.getByRole("option", { name: "先月", exact: true }).click({ scroll: "none" })
     await expect(page).toHaveURL(/period=last-month/)
-    await expect(page.getByTestId("overview-applied")).toContainText("期間：2026/10/01〜2026/10/31")
+    await expect(page.locator("[data-slot=analysis-period-applied]")).toHaveText("2026/10/01〜2026/10/31")
     // 今日を含む期間は、値が集計の途中のため、集計の時刻を示す（組織のタイムゾーンで示す）
     await page.locator("[data-slot=analysis-period-select]").click()
-    await page.getByRole("option", { name: "今月", exact: true }).click()
+    await page.getByRole("option", { name: "今月", exact: true }).click({ scroll: "none" })
     await expect(page).toHaveURL(/period=this-month/)
     await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
     await expect(page.getByTestId("overview-applied")).toContainText("2026/11/25 10:00 時点の集計")
     await page.locator("[data-slot=analysis-period-select]").click()
-    await page.getByRole("option", { name: "先月", exact: true }).click()
+    await page.getByRole("option", { name: "先月", exact: true }).click({ scroll: "none" })
     await expect(page).toHaveURL(/period=last-month/)
-    await expect(page.getByTestId("overview-applied")).not.toContainText("時点の集計")
+    await expect(page.getByTestId("overview-applied")).toHaveCount(0)
     // 再読み込みで同じ条件を復元する
     await page.reload()
     await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
-    await expect(page.getByTestId("overview-applied")).toContainText("期間：2026/10/01〜2026/10/31")
+    await expect(page.locator("[data-slot=analysis-period-applied]")).toHaveText("2026/10/01〜2026/10/31")
     await expect(page.getByRole("heading", { level: 2, name: "MRRの推移" })).toBeVisible()
   })
 
@@ -124,6 +165,9 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await open(page)
     const before = await metricValue(page, "churned-customers").textContent()
     const bars = page.getByTestId("overview-breakdown-bars")
+    // 区分を選べることと、選ぶと何が起きるかは、棒のボタンの表示と名前で示し、常時の説明の文を置かない（Issue #50）
+    await expect(page.getByTestId("overview-breakdown")).not.toContainText("区分を選ぶと")
+    await expect(bars.getByRole("button", { name: /^スタンダードで推移と明細を絞り込む/ })).toHaveAttribute("aria-pressed", "false")
     await bars.getByRole("button", { name: /^スタンダードで推移と明細を絞り込む/ }).click()
     await expect(bars.getByRole("button", { name: /^スタンダードで推移と明細を絞り込む/ })).toHaveAttribute("aria-pressed", "true")
     // 選択元の内訳は、ほかの区分を消さない
@@ -199,7 +243,7 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     // A（本社）の取得を保留したまま、B（九州支店）へ切り替え、本社のデータを変えてから A へ戻る
     await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
     await page.locator("[data-slot=analysis-period-select]").click()
-    await page.getByRole("option", { name: "先月", exact: true }).click()
+    await page.getByRole("option", { name: "先月", exact: true }).click({ scroll: "none" })
     await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().filter((h) => h.workspaceId === "ws_hq").length)).toBeGreaterThan(0)
     const panel = await openVerify(page)
     await panel.getByTestId("reference-verify-workspace").selectOption("ws_kyushu")
@@ -247,7 +291,7 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
       c.hold("analytics.details")
     })
     await page.locator("[data-slot=analysis-period-select]").click()
-    await page.getByRole("option", { name: "先月", exact: true }).click()
+    await page.getByRole("option", { name: "先月", exact: true }).click({ scroll: "none" })
     await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().filter((h) => h.kind === "analytics.details").length)).toBeGreaterThan(0)
     // 明細の読み込み中は押さない
     await expect(openVerify(page, { timeout: 1000 })).rejects.toThrow(/overview-details/)
@@ -272,7 +316,7 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await page.evaluate(() => window.__fdReference!.control.failNext("analytics.breakdown", "unavailable"))
     // 失敗を起こしてから、取得し直す（期間を変える）
     await page.locator("[data-slot=analysis-period-select]").click()
-    await page.getByRole("option", { name: "先月", exact: true }).click()
+    await page.getByRole("option", { name: "先月", exact: true }).click({ scroll: "none" })
     await expect(page.getByTestId("overview-breakdown")).toHaveAttribute("data-status", "error")
     await expect(page.getByTestId("overview-breakdown")).toContainText("分析のサービスが応答していません")
     await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
@@ -315,22 +359,108 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("analytics-conditions")).toContainText("同じ経過日数")
     // 条件を変えても、比較の方式を URL から落とさない
     await page.getByTestId("overview-dimension").click()
-    await page.getByRole("option", { name: "地域" }).click()
+    await page.getByRole("option", { name: "地域" }).click({ scroll: "none" })
+    // 条件を変えたことを先に確かめる（basis は選ぶ前から URL にあるため、それだけでは選んだかどうかを区別できない）
+    await expect(page).toHaveURL(/dimension=region/)
     await expect(page).toHaveURL(/basis=elapsed-days/)
     await expect(page.getByTestId("analytics-conditions")).toContainText("同じ経過日数")
   })
 
-  test("an in-progress period explains once why changes are not shown, and the out-of-range period is called out", async ({ page }) => {
+  test("an in-progress period explains once why changes are not shown, and the out-of-range period is called out", async ({ page, isMobile }) => {
     await open(page, "?route=analytics.overview&period=this-month&comparison=previous-month")
-    await expect(page.getByTestId("overview-unfair")).toHaveText("今日のデータは集計の途中のため、どの指標も、比較期間との増減を示しません。")
+    // 理由は、比較の選択の下に 1 回だけ示す。表示中の結果が選んだ比較の結果である間は、主要な指標の注記で繰り返さない（Issue #50）
+    const conditionsUnfair = page.getByTestId("analytics-conditions").locator("[data-slot=comparison-unfair]")
+    await expect(conditionsUnfair).toHaveText("今日のデータは集計の途中のため、比較期間の確定した値と公平に比べられません")
+    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
+    await expect(page.getByTestId("overview-unfair")).toHaveCount(0)
     // 指標ごとには理由を繰り返さない
     await expect(page.getByTestId("overview-comparison-churned-customers")).toContainText("比較できません（前月")
     await expect(page.getByTestId("overview-comparison-mrr")).toContainText("比較できません（前月")
     await expect(page.getByTestId("overview-comparison-churned-customers")).not.toContainText("%")
     await expect(page.getByTestId("overview-summary")).not.toContainText("渡す")
+    // 主要な指標の取得を止めた間に、確定した月（先月）へ変える：選択の下の比較は公平で、理由がない。
+    // 表示中の結果（今月、集計の途中）の理由を、更新中の表示に添える（画面から表示中の結果の理由がなくならない）。
+    // 注記の行を足さない：主要な指標の内容の位置は動かない（状態は配置を変えずに示す）
+    const summary = page.getByTestId("overview-summary")
+    const offset = await contentOffset(summary)
+    await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
+    await page.locator("[data-slot=analysis-period-select]").click()
+    await page.getByRole("option", { name: "先月", exact: true }).click({ scroll: "none" })
+    await expect(conditionsUnfair).toHaveCount(0)
+    // 選択を変えた時点の位置（選択の下の理由は、この時点でなくなる）。再取得の間と、結果が届いた後は、ここから動かない
+    await expect(summary).toHaveAttribute("data-status", "refreshing")
+    const started = await contentFromHeading(summary)
+    await waitForStaleLine(summary)
+    await expect(staleText(summary)).toHaveText("表示中：2026/11/01〜2026/11/25 ・ 絞り込みなし ・ 増減は示しません（今日は集計の途中）")
+    await expect(page.getByTestId("overview-unfair")).toHaveCount(0)
+    // 狭い画面では、更新中の表示が見出しの下へ折り返す（AnalysisRegion の配置。main と同じ）。広い画面で、内容の位置を確かめる
+    if (!isMobile) {
+      expectSamePosition(await contentOffset(summary), offset, "the key metrics under their heading")
+      expectSamePosition(await contentFromHeading(summary), started, "the key metrics while the stale line is shown")
+    }
+    await expect(page.getByTestId("overview-summary").locator("[data-slot=comparison-value]")).toHaveCount(0)
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("analytics.values")
+      await c.release({})
+    })
+    // 確定した月どうしは公平に比べられる：注記を示さない
+    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
+    await expect(page.getByTestId("overview-unfair")).toHaveCount(0)
+    // 結果が届いても、見出しと内容の位置は戻らない（行を足して、消す動きがない）
+    expectSamePosition(await contentOffset(summary), offset, "the key metrics under their heading after the result")
+    if (!isMobile) expectSamePosition(await contentFromHeading(summary), started, "the key metrics when the result arrives")
     await open(page, "?route=analytics.overview&from=2022-12-01&to=2023-01-31&comparison=none")
     await expect(page.getByTestId("overview-out-of-range")).toBeVisible()
     await expect(metricValue(page, "churned-customers")).toContainText("データなし")
+  })
+
+  for (const locale of ["ja", "en"] as const) {
+    test(`a refetch from a result compared with a custom period of another length: the stale line gives the short reason and nothing below moves at 1440 and 1280 (${locale})`, async ({ page, isMobile }) => {
+      test.skip(isMobile, "1440px と 1280px の画面の検品（390px の折り返しは item 45 で扱う）")
+      const en = locale === "en"
+      // 先月（31 日間）を、期間を指定した 9/1〜9/30（30 日間）と比べる：日数が異なるため、期間の合計と率は比べない（独立したレビューの M1、unfairCustom）。
+      // 今月（集計の途中）と 9/1〜9/30 を比べた新しい結果は、領域の注記に自身の行を持つ。結果が届いた後の位置は、
+      // その条件を直接開いた場合の位置と比べる（更新中の表示が出ている間は、条件を変えた時点の位置と比べる）
+      const summary = page.getByTestId("overview-summary")
+      for (const width of [1440, 1280]) {
+        await page.setViewportSize({ width, height: 900 })
+        const result = await directPosition(page, summary, `/${en ? "?locale=en" : ""}#/pages-analysis-overview?route=analytics.overview&period=this-month&comparison=custom&compareFrom=2026-09-01&compareTo=2026-09-30`)
+        await page.goto("about:blank")
+        await page.goto(`/${en ? "?locale=en" : ""}#/pages-analysis-overview?route=analytics.overview&period=last-month&comparison=custom&compareFrom=2026-09-01&compareTo=2026-09-30`)
+        await page.waitForFunction(() => window.__fdReference !== undefined)
+        await expect(summary).toHaveAttribute("data-status", "ready")
+        await expect(page.getByTestId("analytics-conditions").locator("[data-slot=comparison-unfair]")).toContainText(en ? "have different lengths" : "日数が異なります")
+        await expectRefetchKeepsPosition(
+          page,
+          summary,
+          async () => {
+            await page.locator("[data-slot=analysis-period-select]").click()
+            await page.getByRole("option", { name: en ? "This month" : "今月", exact: true }).click({ scroll: "none" })
+          },
+          en
+            ? "Showing: 10/01/2026 – 10/31/2026 · No filters · Totals and rates not compared (different number of days)"
+            : "表示中：2026/10/01〜2026/10/31 ・ 絞り込みなし ・ 期間の合計と率の増減は示しません（日数が異なる）",
+          `the key metrics at ${width}px`,
+          result
+        )
+      }
+    })
+  }
+
+  test("English: the unfair reason is stated once, and the breakdown chip has English names", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/pages-analysis-overview?route=analytics.overview&period=this-month&comparison=previous-month")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
+    // 理由は比較の選択の下に 1 回だけ。主要な指標の注記で繰り返さない
+    await expect(page.getByTestId("analytics-conditions").locator("[data-slot=comparison-unfair]")).toHaveCount(1)
+    await expect(page.getByTestId("overview-unfair")).toHaveCount(0)
+    // 内訳の選択の Chip：まとまりの名前と解除のボタンの名前は英語（日本語の既定の名前を使わない）
+    await page.getByTestId("overview-breakdown-bars").getByRole("button", { name: /^Filter trend and details to Standard/ }).click()
+    const chips = page.getByTestId("overview-breakdown").getByRole("group", { name: "Applied filters" })
+    await expect(chips.getByRole("button", { name: /^Remove .+: Standard filter$/ })).toBeVisible()
+    await expect(page.getByTestId("overview-breakdown").getByRole("group", { name: "適用中の条件" })).toHaveCount(0)
   })
 
   test("keyboard: the breakdown selection works with Space; removing it returns focus to the row; scroll is restored after drilling down", async ({ page }) => {

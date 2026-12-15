@@ -262,7 +262,8 @@ function MemberManagementContent<P extends string, F extends string, R extends s
       <PageHeader>
         <PageHeaderContent>
           <PageHeaderTitle>{t(props.locale === "en" ? "Members" : "メンバー")}</PageHeaderTitle>
-          <PageHeaderDescription data-testid={`${idPrefix}-organization`}>{t(`${organizationName}のメンバーと招待`)}</PageHeaderDescription>
+          {/* 見出し（メンバー）に、対象の組織の名前だけを添える（一覧の内容は、見出しと表で分かる） */}
+          <PageHeaderDescription data-testid={`${idPrefix}-organization`}>{t(organizationName)}</PageHeaderDescription>
         </PageHeaderContent>
         {t(invitePresentation.mode !== "hidden" && view.mode !== "hidden" && (
           <PageHeaderActions>

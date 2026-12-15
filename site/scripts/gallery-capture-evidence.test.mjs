@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
 
-import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, assertSameCaptureDigest, digestDirectory, jpegDimensions, pngDimensions, replaceDirectoryWithRollback, requestPolicy, sha256, validateCaptureEvidence, writeAppliedRecord } from "./gallery-capture-evidence.mjs"
+import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, assertSameCaptureDigest, digestDirectory, galleryBlankShare, galleryFrameCandidates, galleryCardImage, galleryFrameCut, galleryFrameHeight, galleryImageHeight, jpegDimensions, pngDimensions, replaceDirectoryWithRollback, requestPolicy, sha256, validateCaptureEvidence, writeAppliedRecord } from "./gallery-capture-evidence.mjs"
 
 const origin = "http://127.0.0.1:5199"
 
@@ -45,14 +45,15 @@ test("capture request policy keeps only the built local site and rejects legacy 
 })
 
 test("capture evidence reads the existing image formats and Gallery target counts", async () => {
-  const jpeg = await readFile("site/public/gallery-images/reference-app.jpg")
-  const png = await readFile("site/public/images/reference-application-dashboard-en.png")
+  // Paths are relative to this file, so the test passes from any working directory (the CI static job runs it from the repository root)
+  const jpeg = await readFile(new URL("../public/gallery-images/reference-app.jpg", import.meta.url))
+  const png = await readFile(new URL("../public/images/reference-application-dashboard-en.png", import.meta.url))
   assert.ok(jpegDimensions(jpeg).width > 0)
   assert.ok(jpegDimensions(jpeg).height > 0)
   assert.ok(pngDimensions(png).width > 0)
   assert.match(sha256(jpeg), /^[a-f0-9]{64}$/)
 
-  const pages = JSON.parse(await readFile("site/content/pages.json", "utf8"))
+  const pages = JSON.parse(await readFile(new URL("../content/pages.json", import.meta.url), "utf8"))
   const items = pages.filter((page) => page.gallery)
   assert.equal(items.length, 21)
   assert.equal(items.filter((page) => page.gallery.previewId !== "reference-app").length, 20)
@@ -145,4 +146,110 @@ test("required evidence and nonempty build list are verified inside the run", as
 test("a failed final record write leaves an applied operation successful", async () => {
   const result = await writeAppliedRecord(() => { throw new Error("disk error") }, { status: "applied" })
   assert.deepEqual(result, { persisted: false, error: "disk error" })
+})
+
+test("a listing image ends after a complete table row, not inside one", () => {
+  const rows = [0, 1, 2, 3].map((i) => ({ top: 600 + i * 40, bottom: 640 + i * 40, kind: "row" }))
+  const text = rows.map((row) => ({ top: row.top + 10, bottom: row.top + 30, kind: "text" }))
+  // the frame edge (755) cuts the fourth row (720-760); its text (730-750) is visible, the row is not: the line is the row boundary
+  const result = galleryFrameCut({ top: 0, bottom: 755 }, [...rows, ...text])
+  assert.equal(result.cut, 720)
+  assert.equal(result.changed, true)
+})
+
+test("a label is not left without its value, and a box is not cut", () => {
+  const atoms = [
+    { top: 560, bottom: 600, kind: "text" },
+    // metric: label, then the value 6px below it; the frame edge cuts the value
+    { top: 640, bottom: 656, kind: "text" },
+    { top: 662, bottom: 700, kind: "text" },
+    { top: 704, bottom: 720, kind: "text" },
+    { top: 740, bottom: 762, kind: "box" },
+  ]
+  // the frame edge (690) cuts the value: the label (6px above it) is hidden with it, and the line goes 8px after the text above
+  const value = galleryFrameCut({ top: 0, bottom: 690 }, atoms)
+  assert.equal(value.cut, 608)
+  assert.deepEqual(value.steps.map((step) => step.reason), ["crosses-text", "small-gap"])
+  // the frame edge (755) cuts the box: the metric stays whole (20px before the box)
+  const box = galleryFrameCut({ top: 0, bottom: 755 }, atoms)
+  assert.equal(box.cut, 728)
+  assert.deepEqual(box.steps.map((step) => step.reason), ["crosses-box"])
+})
+
+test("a cut chart hides its whole section; a section with only its heading visible is hidden", () => {
+  const atoms = [
+    { top: 300, bottom: 340, kind: "text" },
+    { top: 420, bottom: 450, kind: "text" },
+    { top: 470, bottom: 490, kind: "text" },
+    { top: 510, bottom: 800, kind: "graphic" },
+  ]
+  const sections = [{ top: 400, bottom: 820, headingBottom: 450 }]
+  assert.equal(galleryFrameCut({ top: 0, bottom: 755 }, atoms, sections).cut, 348)
+  // the heading (420-450) is visible, 30px of the section's content below it: the section is hidden whole
+  const tableSection = { top: 400, bottom: 900, headingBottom: 450 }
+  const rows = [{ top: 460, bottom: 480, kind: "row" }, { top: 480, bottom: 900, kind: "box" }]
+  assert.equal(galleryFrameCut({ top: 0, bottom: 755 }, [atoms[0], atoms[1], ...rows], [tableSection]).cut, 348)
+})
+
+test("a clean frame edge is kept; separators below the last content are hidden; too large a cut is refused", () => {
+  const clean = galleryFrameCut({ top: 0, bottom: 755 }, [{ top: 680, bottom: 700, kind: "text" }, { top: 790, bottom: 810, kind: "text" }])
+  assert.equal(clean.cut, 708)
+  assert.deepEqual(clean.steps, [])
+  const nothing = galleryFrameCut({ top: 0, bottom: 755 }, [{ top: 100, bottom: 120, kind: "text" }, { top: 130, bottom: 900, kind: "graphic" }], [])
+  assert.deepEqual([nothing.cut, nothing.changed, nothing.fallback], [755, false, true])
+  const inner = galleryFrameCut({ top: 64, bottom: 755 }, [{ top: 64, bottom: 700, kind: "text" }, { top: 720, bottom: 760, kind: "control" }])
+  assert.equal(inner.cut, 708)
+})
+
+test("a listing image half blank below its clean line is captured taller, up to the stage's tallest frame", () => {
+  // the frame edge (755) cuts a chart; its section (400-860) is hidden, so 47% of the image is blank
+  const framing = [{ bottom: 754, cut: 400 }, { bottom: 754, cut: 700 }]
+  assert.equal(Math.round(galleryBlankShare(framing, 755) * 1000), 469)
+  assert.equal(galleryBlankShare([], 755), 0)
+  const heights = galleryFrameCandidates(755, 1020)
+  assert.deepEqual([heights[0], heights.at(-2), heights.at(-1), heights.length], [765, 1015, 1020, 27])
+  assert.deepEqual(galleryFrameCandidates(1020, 1020), [])
+  // the section ends at 860: from 870 the image shows it whole, with little blank below it
+  const measured = [{ height: 755, blank: 0.47 }, { height: 765, blank: 0.47 }, { height: 865, blank: 0.47 }, { height: 875, blank: 0.02 }]
+  assert.deepEqual(galleryFrameHeight(measured), { height: 875, reason: "taller" })
+})
+
+test("an area that ends above the preview's verification controls is framed above them and counts the hidden controls as blank", () => {
+  // Record Create: the form ends at 625; the verification controls (「検証用の操作」) start at 745 and are hidden below the line.
+  // The area ends at the controls' top (745) for the line, and the image is blank from the line down to the previous bottom (824)
+  const atoms = [{ top: 100, bottom: 600, kind: "control" }, { top: 600, bottom: 625, kind: "text" }]
+  const line = galleryFrameCut({ top: 0, bottom: 745 }, atoms)
+  assert.deepEqual([line.cut, line.changed, line.fallback], [633, true, false])
+  const framing = [{ bottom: 745, blankBottom: 824, cut: line.cut }]
+  assert.equal(Math.round(galleryBlankShare(framing, 825) * 1000), 232)
+  // without blankBottom, only the space above the controls would count, and a frame that shows the controls would look complete
+  assert.equal(Math.round(galleryBlankShare([{ bottom: 745, cut: line.cut }], 825) * 1000), 136)
+  // a taller frame shows no more of the Page: its blank share only grows, so the default height is kept
+  assert.deepEqual(galleryFrameHeight([{ height: 755, blank: 0.16 }]), { height: 755, reason: "default" })
+  assert.deepEqual(galleryFrameHeight([{ height: 755, blank: 0.25 }, { height: 765, blank: 0.26 }, { height: 1020, blank: 0.45 }]), { height: 755, reason: "no-taller-fit" })
+})
+
+test("a listing image keeps its height when it is not much blank, or when a taller one is not clearly better", () => {
+  assert.deepEqual(galleryFrameHeight([{ height: 755, blank: 0.19 }, { height: 765, blank: 0 }]), { height: 755, reason: "default" })
+  // the content ends early (a short form): taller images are as blank
+  assert.deepEqual(galleryFrameHeight([{ height: 755, blank: 0.3 }, { height: 765, blank: 0.31 }, { height: 900, blank: 0.4 }]), { height: 755, reason: "no-taller-fit" })
+  assert.deepEqual(galleryFrameHeight([{ height: 755, blank: 0.3 }, { height: 765, blank: 0.27 }]), { height: 755, reason: "no-taller-fit" })
+  // no height reaches 10%, but one is clearly less blank: the first of the least blank heights
+  assert.deepEqual(galleryFrameHeight([{ height: 755, blank: 0.45 }, { height: 800, blank: 0.2 }, { height: 850, blank: 0.2 }, { height: 900, blank: 0.3 }]), { height: 800, reason: "least-blank" })
+})
+
+test("the image height is the screenshot's, rounded outward as Playwright clips it", () => {
+  // the managed frame at a fractional top: 754px of frame, 755 rows in the image
+  assert.equal(galleryImageHeight({ y: 145.5, height: 754 }), 755)
+  assert.equal(galleryImageHeight({ y: 145, height: 754 }), 754)
+  assert.equal(galleryImageHeight({ y: 145.0004, height: 754 }), 754)
+})
+
+test("a listing image taller than the card's 16:10 shape is scaled to it, and the right edge is filled", () => {
+  // the card shows a 1440px wide image whole up to 900px tall
+  assert.deepEqual(galleryCardImage(1440, 755), { scaled: false, width: 1440, height: 755 })
+  assert.deepEqual(galleryCardImage(1440, 900), { scaled: false, width: 1440, height: 900 })
+  const tall = galleryCardImage(1440, 925)
+  assert.deepEqual([tall.scaled, tall.width, tall.height, tall.contentWidth, tall.padRight], [true, 1440, 900, 1401, 39])
+  assert.equal(Math.round(tall.scale * 1000), 973)
 })

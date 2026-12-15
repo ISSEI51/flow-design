@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { PasswordInput } from "@/patterns/password-input"
 import { Section, SectionDescription, SectionHeader, SectionHeading, SectionTitle } from "@/patterns/section-layout"
-import { useInstantSettings, useSettingsForm, type MaybeVersioned, type SaveContext, type SettingVersion } from "@/patterns/setting-save"
+import { useInstantSettings, useSettingsForm, type MaybeVersioned, type SaveContext, type SaveErrorText, type SettingVersion } from "@/patterns/setting-save"
 import { SettingRow, SettingSaveStatus } from "@/patterns/setting-status"
 import { DiscardChangesAlert, useNavigationGuard, useUnsavedChanges } from "@/patterns/unsaved-changes"
 
@@ -68,11 +68,15 @@ export type ProfileSettingsProps = {
   navigation: SettingsNavigation
   /** Page Header の補足（利用者と組織の名前） */
   context?: React.ReactNode
-  /** 利用者の名前（対象の文） */
-  userName: string
-  /** 対象の文に加える、適用範囲の補足（「すべての組織で共通です」など。製品の設定の範囲） */
+  /** 利用者の名前。画面には表示しない（個人の設定であることは、ナビゲーションの区分で示す）。以前の版との互換のために受け取る */
+  userName?: string
+  /**
+   * 適用範囲の補足（「すべての組織で共通です」など）。渡した場合だけ、見出しの下に置く。
+   * 組織を切り替えて使う製品で、ナビゲーションが個人の設定と組織の設定を分けていない場合（プロフィールを組織の設定の中に置く場合など）に渡す。
+   * ナビゲーションの区分（「個人の設定（氏名）」と「組織の設定（組織の名前）」）で分けている場合は、渡さない
+   */
   scopeNote?: string
-  /** メールアドレスの補足（用途など） */
+  /** メールアドレスの補足（用途など）。渡した場合だけ置く */
   emailDescription?: string
   /** 保存の単位のスコープ（利用者）。変わったら、保存中の応答を反映せず、取得した値から始め直す */
   scopeKey: string
@@ -88,12 +92,15 @@ export type ProfileSettingsProps = {
   verifyPreference: (key: string, context: { signal: AbortSignal }) => Promise<MaybeVersioned<string>>
   /** パスワードの変更。提供しない製品は渡さない（入口を置かない） */
   password?: PasswordChange
-  /** 分類した失敗の文（サーバーの検証の文など） */
-  describeError?: (error: unknown) => string | undefined
+  /**
+   * バリデーションで拒否された理由（サーバーの検証の文など）。状態の場所に 1 行で収まる理由は、そのまま見える文にする。
+   * 収まらない場合は「使えない値です」と、全文を開く Popover。{ message, short } で原因の短い文を渡せる
+   */
+  describeError?: (error: unknown) => SaveErrorText | undefined
 }
 
 export function ProfileSettings(props: ProfileSettingsProps) {
-  const { navigation, userName, context, scopeNote } = props
+  const { navigation, context, scopeNote } = props
   const en = props.locale === "en"
   return (
     <SettingsPage
@@ -102,7 +109,8 @@ export function ProfileSettings(props: ProfileSettingsProps) {
       categoryId="profile"
       title={en ? "Profile" : "プロフィール"}
       context={context}
-      scopeText={en ? `For ${userName} (personal settings, applied only to your account${scopeNote ? `. ${scopeNote}` : ""})` : `対象：${userName}さん（個人の設定。あなたのアカウントだけに適用されます${scopeNote ? `。${scopeNote}` : ""}）`}
+      // 個人の設定であることは、ナビゲーションの区分で示す。対象の文は、製品が範囲の補足を渡した場合だけ置く
+      scopeText={scopeNote}
       data-testid="profile-settings"
     >
       <ProfileSection {...props} />
@@ -122,7 +130,6 @@ function ProfileSection(props: ProfileSettingsProps) {
       <SectionHeader>
         <SectionHeading>
           <SectionTitle>{en ? "Name and email address" : "氏名とメールアドレス"}</SectionTitle>
-          <SectionDescription>{en ? "Your name is visible to other members." : "氏名は、ほかのメンバーに表示されます。"}</SectionDescription>
         </SectionHeading>
       </SectionHeader>
       {profile.status === "ready" ? (

@@ -97,7 +97,7 @@ test.describe("SSR (Forms, Feedback, Overlays)", { tag: "@webkit" }, () => {
     // Select
     await page.getByTestId("ssr-core-plan").click()
     await expect(page.getByRole("option", { name: "月払い" })).toBeVisible()
-    await page.getByRole("option", { name: "月払い" }).click()
+    await page.getByRole("option", { name: "月払い" }).click({ scroll: "none" })
     await expect(page.getByTestId("ssr-core-plan")).toHaveText(/月払い/)
     // Select が閉じ終わる（閉じる動きの後に一覧を外し、フォーカスを Select に戻す）まで待ってから、次の部品を操作する。
     // 閉じ終わる前に Dialog を開くと、Select がフォーカスを戻す処理が Dialog を開いた後に実行され、Dialog を閉じた後のフォーカスが

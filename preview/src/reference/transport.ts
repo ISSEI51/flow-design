@@ -11,7 +11,7 @@
 //   before-execute は、実行そのものを保留する（解放した順に実行される。サーバーでの処理の順序の入れ替わりを再現する）。
 //   保留した要求は AbortSignal に従わない（中止を無視して処理を続け、後から応答を返すサーバーを再現する）。
 // - release(filter)：保留した要求を解放する。順序の検品は、解放の順序で決める（応答の遅延を長くして順序を作らない）。
-// - failNext(kind, mode)、failAlways(kind, mode)：失敗を起こす。
+// - failNext(kind, mode)、failAlways(kind, mode)：失敗を起こす。failNext の reason は、invalid の項目の理由（fieldErrors）にする。
 // - setOffline(true)：すべての要求が、実行の前に失われる。
 // 応答の内容は、実行した時点のデータで決まる（後から解放した古い要求は、古いデータを返す）。
 // 応答の遅延（latency）は実時間のタイマーを使う。0 以下の場合は、タイマーを使わずに次のマイクロタスクで応答する。
@@ -84,7 +84,7 @@ export function createTransport({ latency = 0 }: { latency?: number } = {}) {
     hold: new Map<string, HoldStage>(),
     held: [] as Held[],
     requests: [] as RequestRecord[],
-    failNext: new Map<string, FailureMode[]>(),
+    failNext: new Map<string, { mode: FailureMode; reason?: string }[]>(),
     failAlways: new Map<string, FailureMode>(),
     offline: false,
     seq: 0,
@@ -99,17 +99,19 @@ export function createTransport({ latency = 0 }: { latency?: number } = {}) {
     if (typeof requestAnimationFrame === "function") await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
   }
 
-  function takeFailure(kind: string): FailureMode | null {
+  function takeFailure(kind: string): { mode: FailureMode; reason?: string } | null {
     const queue = state.failNext.get(kind)
     if (queue && queue.length > 0) return queue.shift()!
-    return state.failAlways.get(kind) ?? null
+    const always = state.failAlways.get(kind)
+    return always ? { mode: always } : null
   }
 
   /**
    * 要求を処理する。execute は、サーバーでの処理（データの読み取りと変更）を同期で行い、応答の内容を返す。
    * injected は、サーバーが処理せずに拒否する失敗（rejected、conflict、forbidden、invalid）で、execute が応答の内容にする。
+   * reason は、failNext で指定した invalid の項目の理由。
    */
-  function perform<T>(meta: RequestMeta, execute: (injected: FailureMode | null) => T): Promise<T> {
+  function perform<T>(meta: RequestMeta, execute: (injected: FailureMode | null, reason?: string) => T): Promise<T> {
     const record: RequestRecord = {
       seq: ++state.seq,
       kind: meta.kind,
@@ -125,7 +127,8 @@ export function createTransport({ latency = 0 }: { latency?: number } = {}) {
       payload: meta.payload === undefined ? undefined : redact(meta.payload),
     }
     state.requests.push(record)
-    const failure = state.offline ? "offline" : takeFailure(meta.kind)
+    const taken = state.offline ? null : takeFailure(meta.kind)
+    const failure = state.offline ? "offline" : (taken?.mode ?? null)
     record.failure = failure
 
     type Outcome = { ok: true; value: T } | { ok: false; error: unknown }
@@ -133,7 +136,7 @@ export function createTransport({ latency = 0 }: { latency?: number } = {}) {
       if (failure === "offline" || failure === "network-before") return { ok: false, error: new ReferenceNetworkError() }
       if (failure === "unavailable") return { ok: false, error: new ReferenceRequestError("unavailable", "サービスが応答しませんでした") }
       try {
-        const value = execute(failure === "network-after" ? null : failure)
+        const value = execute(failure === "network-after" ? null : failure, taken?.reason)
         record.executed = true
         return failure === "network-after" ? { ok: false, error: new ReferenceNetworkError() } : { ok: true, value }
       } catch (error) {
@@ -209,9 +212,9 @@ export function createTransport({ latency = 0 }: { latency?: number } = {}) {
     clearRequests() {
       state.requests = []
     },
-    /** その種類の次の要求（times 回）を失敗させる */
-    failNext(kind: string, mode: FailureMode, times = 1) {
-      state.failNext.set(kind, [...(state.failNext.get(kind) ?? []), ...Array.from({ length: times }, () => mode)])
+    /** その種類の次の要求（times 回）を失敗させる。reason は invalid の項目の理由（サーバーの fieldErrors。利用者に示せる具体的な理由） */
+    failNext(kind: string, mode: FailureMode, times = 1, reason?: string) {
+      state.failNext.set(kind, [...(state.failNext.get(kind) ?? []), ...Array.from({ length: times }, () => (reason === undefined ? { mode } : { mode, reason }))])
     },
     /** その種類の要求を、常に失敗させる。null で解除する */
     failAlways(kind: string, mode: FailureMode | null) {

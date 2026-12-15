@@ -9,7 +9,7 @@ import { UnsavedChangesProvider } from "@/patterns/unsaved-changes"
 import { TooltipProvider } from "@/components/ui/tooltip"
 
 type AccessStatus = "checking" | "granted" | "refreshing" | "restricted" | "error" | "forbidden"
-type JobStatus = "ready" | "loading" | "error"
+type JobStatus = "ready" | "running" | "loading" | "error"
 
 declare global {
   interface Window {
@@ -28,7 +28,9 @@ const states: Record<AccessStatus, ImportAccess> = {
   forbidden: { status: "forbidden" },
 }
 const ready: ImportJobLoad = { status: "ready", job: { id: "recheck-job", name: "検品の取り込み", state: "failed", progress: null, total: 1, done: 1, counts: { created: 0, updated: 0, skipped: 0, failed: 1 }, rows: [{ row: 1, outcome: "failed", reason: "一時的な失敗", retryable: true }], retryableRows: 1, mode: "partial" } }
-const jobs: Record<JobStatus, ImportJobLoad> = { ready, loading: { status: "loading" }, error: { status: "error", onRetry: () => undefined } }
+// 実行中のジョブ：JobStatusItem の「取り込みをキャンセル」を示す（data-testid がなく、data-slot と表示名で見分ける操作）
+const running: ImportJobLoad = { status: "ready", job: { id: "recheck-job", name: "検品の取り込み", state: "running", progress: null, total: 1, done: 0, counts: null, rows: null, retryableRows: 0, mode: "partial" } }
+const jobs: Record<JobStatus, ImportJobLoad> = { ready, running, loading: { status: "loading" }, error: { status: "error", onRetry: () => undefined } }
 
 function Fixture() {
   const [access, setAccess] = useState<ImportAccess>(granted)
@@ -56,6 +58,7 @@ function Fixture() {
       }}
       onStarted={() => undefined}
       onCheckStatus={async () => ({ unknownRows: [] })}
+      onCancelJob={async () => ({ status: "requested" })}
       onDownload={() => undefined} now={() => new Date("2026-11-25T00:00:00Z")}
       onCancel={() => undefined} onStartOver={() => undefined} onOpenList={() => undefined}
     />

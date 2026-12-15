@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
+import { revealOption } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / System & Account / Settings の検品（指示書 13 章 Settings と、横断的な統合検品のうち設定に関係するもの）。
@@ -35,7 +36,10 @@ async function openCategory(page: Page, id: string, label: string) {
 
 async function choose(page: Page, trigger: Locator, option: string) {
   await trigger.click()
-  await page.getByRole("option", { name: option, exact: true }).click()
+  // 時刻などの一覧は枠の中で scroll する。押す候補を、文書を動かさずに枠の中に表示する（helpers.ts の revealOption）
+  const choice = page.getByRole("option", { name: option, exact: true })
+  await revealOption(choice)
+  await choice.click({ scroll: "none" })
 }
 
 // 結果が不明な保存の文（確認するまで同じ保存を送らないことを含む）
@@ -99,7 +103,7 @@ test.describe("Settings page", { tag: "@webkit" }, () => {
 
 // ------------------------------------------------------------------ レイアウト、適用範囲、入口、グループ化
 test.describe("Settings: layout and scope", () => {
-  test("Sidebar layout: categories are grouped by scope with the target named; current is aria-current", async ({ page, isMobile }) => {
+  test("Sidebar layout: categories are grouped by scope with the target named; current is aria-current; the heading does not repeat the target", async ({ page, isMobile }) => {
     await openPage(page)
     const nav = area(page).getByRole("navigation", { name: "設定のカテゴリ" })
     await expect(nav).toBeVisible()
@@ -115,9 +119,14 @@ test.describe("Settings: layout and scope", () => {
     }
     await openCategory(page, "display", "表示と言語")
     await expect(navLink(page, "display")).toHaveAttribute("aria-current", "page")
-    await expect(area(page).getByTestId("set-category-scope")).toHaveText("対象：佐藤 花子さん（個人の設定。あなたのアカウントだけに適用されます）")
+    // 対象はグループの名前（個人の設定（佐藤 花子）、組織の設定（本社営業部））で示し、見出しの下で繰り返さない。
+    // このプレビューのカテゴリは、どれもグループと同じ範囲に保存するため、見出しの下に適用範囲の文を置かない
+    const headingBlock = heading(page).locator("xpath=..")
+    await expect(headingBlock).toHaveText("表示と言語")
+    await expect(area(page).getByTestId("set-category")).not.toContainText("対象：")
     await openCategory(page, "organization", "組織")
-    await expect(area(page).getByTestId("set-category-scope")).toHaveText("対象：本社営業部（組織の設定。すべてのメンバーに適用されます）")
+    await expect(headingBlock).toHaveText("組織")
+    await expect(area(page).getByTestId("set-category")).not.toContainText("対象：")
   })
 
   test("entries: every category has its own URL; the same name never leads to different settings", async ({ page }) => {
@@ -266,7 +275,8 @@ test.describe("Settings: saving", () => {
     await server(page, (s) => (s.outcomeQueue.instant = ["unknown"]))
     await area(page).getByRole("radio", { name: "ダーク" }).click()
     await expect(statusText(page, "set-theme-status")).toHaveText(UNKNOWN_INSTANT)
-    await expect(area(page).getByTestId("set-theme-status").getByRole("status")).toHaveClass(/text-warning/)
+    // 色は見える短い文に付ける（全文の読み上げの領域は sr-only。Item 43）
+    await expect(area(page).getByTestId("set-theme-status").locator("[data-slot=setting-save-status-short]")).toHaveClass(/text-warning/)
     // 戻さない
     await expect(area(page).getByRole("radio", { name: "ダーク" })).toBeChecked()
     const gets = (await server(page, (s) => s.requests.filter((r) => r.kind === "get").length)) as number
@@ -328,7 +338,8 @@ test.describe("Settings: saving", () => {
     await expect(statusText(page, "set-org-info-status")).toHaveText("保存中…")
     await expect.poll(() => heldCount(page, "form")).toBe(1)
     await choose(page, page.getByTestId("set-demo-workspace"), "西日本営業部")
-    await expect(area(page).getByTestId("set-category-scope")).toContainText("西日本営業部")
+    // B の組織の設定を表示した
+    await expect(area(page).getByTestId("set-org-name")).toHaveValue("西日本営業部")
     // B の間に、A の保存をサーバーで処理して応答する
     await release(page, "form")
     expect(await server(page, (s) => s.orgOf("hq").info.name)).toBe("本社営業部（旧）")
@@ -351,7 +362,8 @@ test.describe("Settings: saving", () => {
     await area(page).getByTestId("set-org-info-save").click()
     await expect.poll(() => heldCount(page, "form")).toBe(1)
     await choose(page, page.getByTestId("set-demo-workspace"), "西日本営業部")
-    await expect(area(page).getByTestId("set-category-scope")).toContainText("西日本営業部")
+    // B の組織の設定を表示した
+    await expect(area(page).getByTestId("set-org-name")).toHaveValue("西日本営業部")
     await choose(page, page.getByTestId("set-demo-workspace"), "本社営業部")
     // 戻った時点のサーバーの値（保存はまだ処理されていない）
     await expect(area(page).getByTestId("set-org-name")).toHaveValue("本社営業部")
@@ -781,18 +793,27 @@ test.describe("Settings: inheritance and restrictions", () => {
     expect(await server(page, (s) => s.personalOf("u-sato").display.language)).toBe(null)
   })
 
-  test("parent off keeps the child value; the effective behavior is shown separately", async ({ page }) => {
+  test("parent off keeps the child value; the parent switch directly above shows that the times are not used, without a sentence", async ({ page }) => {
     await openPage(page)
     await openCategory(page, "notifications", "通知")
+    const quiet = area(page).getByTestId("set-quiet")
+    const children = area(page).getByTestId("set-quiet-children")
+    // 親の Switch は、子（開始と終了）のすぐ上にある
+    expect(await children.evaluate((el) => el.previousElementSibling?.getAttribute("data-setting-id"))).toBe("quiet")
     await area(page).getByTestId("set-quiet-switch").click()
-    await expect(area(page).getByTestId("set-quiet-effective")).toHaveText("現在の動作：22:00〜07:00 の通知を止めています。")
+    await expect(area(page).getByTestId("set-quiet-switch")).toBeChecked()
+    await expect(children).toHaveAttribute("data-active", "true")
     await choose(page, area(page).getByTestId("set-quiet-start"), "23:00")
     await expect(statusText(page, "set-quiet-start-status")).toHaveText("保存しました")
     await area(page).getByTestId("set-quiet-switch").click()
     await expect(statusText(page, "set-quiet-status")).toHaveText("保存しました")
+    await expect(area(page).getByTestId("set-quiet-switch")).not.toBeChecked()
+    await expect(children).not.toHaveAttribute("data-active")
     await expect(area(page).getByTestId("set-quiet-start")).toHaveText("23:00")
-    await expect(area(page).getByTestId("set-quiet-children")).toContainText("「通知を止める時間帯」がオフのため、この時刻は使われていません。値は保持しています。")
-    await expect(area(page).getByTestId("set-quiet-effective")).toHaveText("現在の動作：通知を止めていません。")
+    // 使われていないことと実際の動作を、文で繰り返さない（settings.md の「依存関係と継承」）
+    await expect(quiet).not.toContainText("使われていません")
+    await expect(quiet).not.toContainText("現在の動作")
+    await expect(area(page).getByTestId("set-quiet-effective")).toHaveCount(0)
     const d = await server(page, (s) => s.personalOf("u-sato").display)
     expect([d.quietEnabled, d.quietStart, d.quietEnd]).toEqual([false, "23:00", "07:00"])
   })
@@ -924,7 +945,7 @@ test.describe("Settings: search, reset, destructive actions", () => {
     await openPage(page)
     await area(page).getByTestId("set-search-open").click()
     await page.getByTestId("set-search-input").fill("組織名")
-    await page.getByRole("option", { name: /組織名/ }).click()
+    await page.getByRole("option", { name: /組織名/ }).click({ scroll: "none" })
     await expect(heading(page)).toHaveText("組織")
     await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.testid)).toBe("set-org-name")
   })

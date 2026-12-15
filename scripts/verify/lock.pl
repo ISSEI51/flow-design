@@ -19,10 +19,44 @@
 #   - 端末の Ctrl+C（INT）は、このプロセスが受け取り、子のプロセスグループへ送る（子は別のグループのため直接は受け取らない）。
 #   - 待機の上限を超えたら、コマンドを実行せずに終了コード 75（EX_TEMPFAIL）で終わる。
 #   - 協調的なロックである。このスクリプトを使わない検品（直接の npx playwright test など）は止められない。
+#
+# 待つ順序（到着順。2026-12-14 に追加）:
+#   - flock(2) は待つ順序を決めない。以前は、待つすべてのプロセスが 2 秒ごとに取得を試み、空いた瞬間に試したものが取った
+#     （2026-12-14 11:41Z に 11 個が待ち、1 つは 2 時間 22 分待つ間に、後から来たものが先に取った）。
+#   - 待つ間は、<ロックのファイル>.queue/ に番号の札（t-<12 桁の番号>）を置き、札のファイルを flock(2)（LOCK_EX）で持つ。
+#     番号は <ロックのファイル>.queue/counter を flock で排他して 1 ずつ増やす。札は、flock を持った一時ファイルを
+#     link(2) で番号の名前に付けて作る（ほかのプロセスが、flock のない札を見ることはない。同じ名前があれば番号を進める）。
+#   - ロックの取得を試みるのは、自分より小さい番号の生きている札がない（先頭の）プロセスだけである。先頭は 0.2 秒ごと、
+#     それ以外は 1 秒ごとに確かめる。取得したら、自分の札を消す。
+#   - 札の持ち主が終わると（kill -9 を含む）、カーネルが札の flock を解放する。後ろのプロセスは、flock を取れた札を
+#     終わったものとして消す。PID は使わない。
+#   - 先頭のプロセスが生きているのに取得しない（停止している）場合：先頭でないプロセスは、ロックが空いているかを
+#     1 秒ごとに確かめ（取れたらすぐに解放する）、空きが FLOW_VERIFY_LOCK_HEAD_GRACE 秒（既定 60）続いたら、
+#     前の札を飛ばして取得する。
+#   - 排他は、以前と同じく <ロックのファイル> の flock(2) だけで決まる。札は、待つ順序だけを決める。そのため、札を
+#     知らない以前の版の lock.pl（main を merge する前の worktree）と同時に使っても、2 つが同時に持つことはない。
+#     以前の版は札を見ずに 2 秒ごとに試すため、札の順序より先に取ることはある。
+#   - 待つ間に INT、TERM、HUP を受け取ったら、札を消して 128 + シグナル番号で終わる。
+#
+# 持つ時間:
+#   - lock.pl に持つ時間の上限はない。持ち主は、コマンドが終わるまで（残ったプロセスを終わらせるまで）ロックを持つ。
+#     待つプロセスが持ち主を止めることはない（FLOW_VERIFY_LOCK_HEAD_GRACE は、ロックが空いている間だけを数える）。
+#     途中でプロセスグループを終わらせると、ブラウザ、サーバー、途中の証跡が残り得るため、上限は設けない。
+#   - 作業者（worker）の検品の session は、1 回に持つ時間を 30 分未満にする（運用の規則。lock.pl は強制しない）。
+#     長い検品は、30 分未満の session に分け、session ごとに取得する。到着順のため、待つ時間は前の持ち主と前の札の
+#     持つ時間の合計になる。
+#   - この規則は、scripts/verify/full-pair.sh（2 回の全件の実行の全体で 1 回持つ）と scripts/verify/full-run-ci.sh
+#     （1 回の全件の実行の全体で持つ）には当てはまらない。どちらも、30 分より長く持つことがある。
+#   - 待つプロセスは、30 秒ごとに記録のファイルへ次の行を書く（最初の行は待ち始めた時点）:
+#       lock waiting <待った秒>s; ticket <札の番号>, <前の生きている札の数> ahead; held by: pid=<持ち主の lock.pl の PID>
+#       started=<取得した時刻> host=<ホスト> worktree=<worktree> command=<コマンド>
+#     held by は <ロックのファイル>.owner の内容である。長く持っているのか止まっているのかは、この PID とコマンドの
+#     プロセスの状態（ps）と、started からの経過で見分ける。
 use strict;
 use warnings;
-use Fcntl qw(:flock O_RDWR O_CREAT F_GETFD F_SETFD FD_CLOEXEC);
+use Fcntl qw(:flock O_RDWR O_RDONLY O_CREAT O_EXCL F_GETFD F_SETFD FD_CLOEXEC);
 use POSIX qw(strftime :sys_wait_h);
+use Errno qw(EEXIST ENOENT);
 use Time::HiRes qw(time sleep);
 
 my ($lockfile, $timeout, $events, $sep, @cmd) = @ARGV;
@@ -46,27 +80,115 @@ sub owner_text {
   return $t;
 }
 
+my $worktree = `git rev-parse --show-toplevel 2>/dev/null`;
+chomp $worktree;
+my $host = `hostname`;
+chomp $host;
+my $grace = $ENV{FLOW_VERIFY_LOCK_HEAD_GRACE} // 60;
+die "FLOW_VERIFY_LOCK_HEAD_GRACE must be a number of seconds\n" unless $grace =~ /^\d+(?:\.\d+)?$/;
+
 sysopen(my $fh, $lockfile, O_RDWR | O_CREAT, 0644) or die "cannot open $lockfile: $!\n";
 my $start = time;
+
+# 札：持ち主が flock(2) で持つファイル。flock を取れる札は、持ち主が終わったもの
+my $queue = "$lockfile.queue";
+my ($ticket, $ticket_fh, $ticket_path);
+sub ticket_name { sprintf('t-%012d', $_[0]) }
+# flock を取れたら（持ち主がいない）真。取れた札・一時ファイルは消す
+sub reap {
+  my ($path) = @_;
+  open(my $t, '<', $path) or return $! == ENOENT;
+  return 0 unless flock($t, LOCK_EX | LOCK_NB);
+  unlink $path;
+  close $t;
+  return 1;
+}
+sub take_ticket {
+  mkdir $queue, 0755 or $! == EEXIST or die "cannot create $queue: $!\n";
+  sysopen(my $c, "$queue/counter", O_RDWR | O_CREAT, 0644) or die "cannot open $queue/counter: $!\n";
+  flock($c, LOCK_EX) or die "cannot lock $queue/counter: $!\n";
+  # 一時ファイルの作成と flock、ほかのプロセスの一時ファイルの片付けは、どちらも counter の flock の中で行う
+  # （作成から flock までの間に、ほかのプロセスが flock のない一時ファイルとして消すことがない）
+  my $tmp = sprintf('%s/tmp-%d-%06d', $queue, $$, int(rand(1_000_000)));
+  sysopen(my $t, $tmp, O_RDWR | O_CREAT | O_EXCL, 0644) or die "cannot create $tmp: $!\n";
+  flock($t, LOCK_EX | LOCK_NB) or die "cannot lock $tmp: $!\n";
+  printf $t "pid=%d started=%s host=%s worktree=%s command=%s\n", $$, stamp(), $host, $worktree, join(' ', @cmd);
+  $t->flush;
+  my $n = <$c> // 0;
+  $n = 0 unless $n =~ /^\d+$/;
+  opendir(my $d, $queue) or die "cannot read $queue: $!\n";
+  for my $name (readdir $d) {
+    if ($name =~ /^t-(\d+)$/) { $n = $1 if $1 > $n }
+    elsif ($name =~ /^tmp-/ && "$queue/$name" ne $tmp) { reap("$queue/$name") }
+  }
+  closedir $d;
+  $n++;
+  $n++ until link($tmp, "$queue/" . ticket_name($n)) || $! != EEXIST;
+  die "cannot link ticket $n in $queue: $!\n" unless -e "$queue/" . ticket_name($n) && (stat _)[1] == (stat $t)[1];
+  unlink $tmp;
+  seek($c, 0, 0);
+  truncate($c, 0);
+  print $c "$n\n";
+  close $c;
+  ($ticket, $ticket_fh, $ticket_path) = ($n, $t, "$queue/" . ticket_name($n));
+}
+# 自分より前の生きている札の数（終わった札は消す）
+sub ahead {
+  opendir(my $d, $queue) or return 0;
+  my @before = sort { $a <=> $b } grep { $_ < $ticket } map { /^t-(\d+)$/ ? $1 : () } readdir $d;
+  closedir $d;
+  return scalar grep { !reap("$queue/" . ticket_name($_)) } @before;
+}
+sub drop_ticket {
+  return unless defined $ticket_fh;
+  unlink $ticket_path;
+  close $ticket_fh;
+  undef $ticket_fh;
+}
+
+take_ticket();
+for my $sig (qw(INT TERM HUP)) {
+  $SIG{$sig} = sub {
+    drop_ticket();
+    event(sprintf('lock wait interrupted by %s (ticket %d)', $sig, $ticket));
+    exit 128 + { INT => 2, TERM => 15, HUP => 1 }->{$sig};
+  };
+}
 my $last_note = 0;
-until (flock($fh, LOCK_EX | LOCK_NB)) {
+my $free_since;
+my $skipped = 0;
+while (1) {
+  my $n = ahead();
+  if ($n == 0) {
+    last if flock($fh, LOCK_EX | LOCK_NB);
+    undef $free_since;
+  } elsif (flock($fh, LOCK_EX | LOCK_NB)) {
+    # 前に生きている札があるのにロックが空いている：先頭が取得しないまま、空きが続いたら飛ばす
+    $free_since //= time;
+    if (time - $free_since >= $grace) {
+      $skipped = $n;
+      last;
+    }
+    flock($fh, LOCK_UN);
+  } else {
+    undef $free_since;
+  }
   my $waited = time - $start;
   if ($waited >= $timeout) {
+    drop_ticket();
     event("lock timeout after ${timeout}s; held by: " . owner_text());
     print STDERR "lock.pl: timed out after ${timeout}s waiting for $lockfile (held by: " . owner_text() . ")\n";
     exit 75;
   }
   if ($waited - $last_note >= 30 || $last_note == 0) {
-    event(sprintf('lock waiting %ds; held by: %s', $waited, owner_text()));
+    event(sprintf('lock waiting %ds; ticket %d, %d ahead; held by: %s', $waited, $ticket, $n, owner_text()));
     $last_note = $waited || 1;
   }
-  sleep 2;
+  sleep($n == 0 ? 0.2 : 1);
 }
-
-my $worktree = `git rev-parse --show-toplevel 2>/dev/null`;
-chomp $worktree;
-my $host = `hostname`;
-chomp $host;
+drop_ticket();
+$SIG{$_} = 'DEFAULT' for qw(INT TERM HUP);
+event(sprintf('lock skipped %d ticket(s) ahead of ticket %d: the lock was free for %ds', $skipped, $ticket, $grace)) if $skipped;
 open(my $ow, '>', "$lockfile.owner") or die "cannot write owner: $!\n";
 printf $ow "pid=%d started=%s host=%s worktree=%s command=%s\n", $$, stamp(), $host, $worktree, join(' ', @cmd);
 close $ow;
