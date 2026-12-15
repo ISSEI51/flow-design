@@ -28,7 +28,7 @@ def settings_scope():
     ]
     for i, (name, subs, fill, stroke) in enumerate(scopes):
         state(d, i * (bw + gap), y, bw, 132, name, subs, fill=fill, stroke=stroke)
-    T(d, 0, y + 148, W, "設定の画面のカテゴリの一覧と見出しに、対象（佐藤 花子さん、本社営業部）を示す。すべての設定を 1 つの画面に集めない。", 14, MUTED)
+    T(d, 0, y + 148, W, "設定の画面のカテゴリの一覧のグループの名前に、対象（佐藤 花子さん、本社営業部）を示す。すべての設定を 1 つの画面に集めない。", 14, MUTED)
 
     # 値の決まり方
     y2 = 250
@@ -90,7 +90,7 @@ def settings_save_units():
 
     # 結果
     sy = 250
-    T(d, 0, sy, cw, "変更した時点で保存し、項目の下に状態を示す", 14, MUTED)
+    T(d, 0, sy, cw, "変更した時点で保存し、名前の横に状態を示す", 14, MUTED)
     T(d, rx, sy, cw, "保存の操作で、フォームの項目をまとめて保存する", 14, MUTED)
     oy, oh, step = sy + 34, 52, 62
     left = [

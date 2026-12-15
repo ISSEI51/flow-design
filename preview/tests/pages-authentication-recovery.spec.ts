@@ -24,6 +24,9 @@ test.describe("Account Recovery", () => {
     await openAuth(page, "account-recovery")
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("パスワードを再設定")
     await expect(page.getByTestId("recovery-email")).toHaveAttribute("autocomplete", "email")
+    // 入力する値と送られるものは、メールアドレスの欄と「確認コードを送信」のボタンで分かるため、説明の文を置かない
+    await expect(page.getByTestId("recovery").locator('[data-slot="auth-layout-description"]')).toHaveCount(0)
+    await expect(page.getByTestId("recovery-submit")).toHaveText("確認コードを送信")
     await request(page, TANAKA)
     const header = page.getByTestId("recovery").locator('[data-slot="auth-layout-header"]')
     const known = (await header.innerText()).replace(TANAKA, "<email>")

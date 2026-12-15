@@ -27,7 +27,9 @@ async function selectOption(page: Page, testId: string, option: string) {
 test.describe("organization: viewing and editing", { tag: "@webkit" }, () => {
   test("an owner edits the basic information; the analytics context follows the saved values", async ({ page }) => {
     await openOrganization(page)
-    await expect(page.getByTestId("settings-scope")).toHaveText("対象：本社営業部（組織の設定。すべてのメンバーに適用されます）")
+    // どの組織の設定かは、ナビゲーションのグループ（「組織の設定（本社営業部）」）で示し、対象の文を置かない
+    await expect(page.getByText("組織の設定（本社営業部）")).toHaveCount(1)
+    await expect(page.getByTestId("settings-scope")).toHaveCount(0)
     await page.getByTestId("org-name-input").fill("本社営業部（東日本）")
     await selectOption(page, "org-fiscal-year", "1月")
     await selectOption(page, "org-week-start", "日曜日")
@@ -41,8 +43,7 @@ test.describe("organization: viewing and editing", { tag: "@webkit" }, () => {
     const context = await page.evaluate(() => window.__fdReference!.api.analytics.context({ userId: "usr_sato", workspaceId: "ws_hq" }))
     expect(context.fiscalYearStartMonth).toBe(1)
     expect(context.weekStartsOn).toBe(0)
-    // 見出しとカテゴリの一覧の組織の名前も、保存した名前になる
-    await expect(page.getByTestId("settings-scope")).toContainText("本社営業部（東日本）")
+    // カテゴリの一覧の組織の名前も、保存した名前になる
     await expect(page.getByText("組織の設定（本社営業部（東日本））")).toHaveCount(1)
   })
 
@@ -154,18 +155,28 @@ test.describe("organization: standards and policies", { tag: "@webkit" }, () => 
     await expect(page.getByTestId("org-notification-matrix-lock-security.in-app")).toContainText("無効にできません")
   })
 
-  test("each description is stated once: when the defaults apply, how they relate to the product defaults, and what changing the basics affects", async ({ page }) => {
+  test("each description is stated once: the save method and what changing the basics affects; labels are not explained", async ({ page }) => {
     await openOrganization(page)
     const standards = page.locator("[data-setting-section=standards]")
-    // いつ使うかは節の説明で 1 回だけ示し、通知の標準の説明は組織の標準と製品の標準の関係だけにする
-    await expect(standards).toContainText("メンバーが個人の設定で選んでいない場合に使います。変更はすぐに保存されます。")
-    await expect(page.locator("[data-setting-id=notification-defaults]")).toContainText("組織が決めていない項目は、製品の標準に従います。")
+    // いつ使うか（個人の設定で選んでいない場合）は「標準」の名前で分かるため書かない。保存の方法だけを示す。
+    // 通知の標準には説明の文を置かない（製品の標準から変えた項目は、行の注記で示す）
+    await expect(standards.locator('[data-slot="section-description"]')).toHaveText("変更はすぐに保存されます。")
+    await expect(standards).not.toContainText("メンバーが個人の設定で選んでいない場合に使います")
+    await expect(page.locator("[data-setting-id=notification-defaults]")).not.toContainText("組織が決めていない項目は、製品の標準に従います。")
     await expect(standards).not.toContainText("メンバーが個人で変えていない通知に使います")
-    // 変更の影響（集計の期間）は、対象の項目とともに節で 1 回だけ示す。タイムゾーンは、節にない影響（通知を控える時間）を示す
+    // 変更の影響（集計の期間）は、対象の項目とともに節で 1 回だけ示す。項目ごとの用途の説明（タイムゾーン、業務時間）は置かない
     const basics = page.locator("[data-setting-section=basics]")
     await expect(basics).toContainText("タイムゾーン、週の始まり、会計年度を変更すると、ダッシュボードと分析の集計の期間が変わります。")
-    await expect(basics).toContainText("通知を控える時間の判定にも使います。")
+    await expect(basics).not.toContainText("通知を控える時間の判定にも使います。")
+    await expect(basics).not.toContainText("業務の進み具合")
     await expect(basics).not.toContainText("区切り")
+    // セキュリティのポリシーの項目には説明を添えない（全員に適用されることは節の説明で、有効にした結果は有効にするときの確認で示す）
+    const policy = page.locator("[data-setting-section=policies]")
+    // 全員に適用されることは、組織の設定であることと「個人の設定で変えられません」で分かるため書かない
+    await expect(policy).toContainText("メンバーは個人の設定で変えられません。変更はすぐに保存されます。")
+    await expect(policy).not.toContainText("すべてのメンバーに適用され")
+    await expect(policy).not.toContainText("ログインのときに確認コードを入力します")
+    await expect(policy).not.toContainText("個人の設定で止められなくなります")
   })
 })
 
@@ -178,9 +189,9 @@ test.describe("organization in English", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("org-name-input")).toHaveValue("本社営業部")
     await expect(page.getByTestId("org-notification-matrix-lock-security.in-app")).toHaveText("In app: In-app security notifications cannot be turned off to protect your account")
     await expect(page.getByTestId("org-notification-matrix-lock-security.email")).toHaveText("Email: Organization policy requires security notifications by email")
-    await expect(page.locator("[data-setting-id=notification-defaults]")).toContainText("Items the organization has not set follow the product defaults.")
+    await expect(page.locator("[data-setting-id=notification-defaults]")).not.toContainText("Items the organization has not set follow the product defaults.")
     await expect(page.locator("[data-setting-section=basics]")).toContainText("Changing the time zone, week start, or fiscal year changes dashboard and analytics reporting periods.")
-    await expect(page.locator("[data-setting-section=basics]")).toContainText("Also used for quiet hours.")
+    await expect(page.locator("[data-setting-section=basics]")).not.toContainText("Also used for quiet hours.")
   })
 
   test("changing an organization standard is saved per item and is inherited by members who did not choose", async ({ page, isMobile }) => {
@@ -326,4 +337,157 @@ test.describe("organization in English", { tag: "@webkit" }, () => {
     await page.getByTestId("organization-retry-access").click()
     await expect(page.getByTestId("org-name-input")).toHaveValue("本社営業部")
   })
+})
+
+// Item 43（独立レビュー R2）：ほかの場所の変更を取得し直して反映した（replace）後も、状態の場所を残す。以前は状態を消したため、
+// 393px の幅では名前の折り返しが戻り、行の高さが 19.2〜38.5px 縮んだ（取得の応答の後に、下の行が動いた）
+test.describe("organization: a refetch after a change elsewhere keeps the status in place (item 43)", { tag: "@webkit" }, () => {
+  const COPY = {
+    ja: { short: "最新の設定を表示", full: "保存されている最新の設定を表示しています。" },
+    en: { short: "Showing latest", full: "The latest saved setting is shown." },
+  } as const
+  const frames = (page: Page, count: number) =>
+    page.evaluate((n) => new Promise<void>((resolve) => {
+      let i = 0
+      const step = () => (++i >= n ? resolve() : requestAnimationFrame(step))
+      requestAnimationFrame(step)
+    }), count)
+  for (const locale of ["ja", "en"] as const) {
+    test(`${locale}: the row height, the name and the switch do not change when a saved status is replaced by a refetched value`, async ({ page, isMobile }) => {
+      const widths = isMobile ? [null] : [null, 393]
+      for (const width of widths) {
+        if (width) await page.setViewportSize({ width, height: 900 })
+        await page.goto("about:blank")
+        await page.goto(locale === "en" ? "/?locale=en#/pages-organization-settings" : "/#/pages-organization-settings")
+        await page.waitForFunction(() => window.__fdReference !== undefined)
+        const sw = page.getByTestId("policy-enforceSecurityEmail")
+        const status = page.getByTestId("policy-enforceSecurityEmail-status")
+        await expect(sw).toBeChecked()
+        await sw.scrollIntoViewIfNeeded()
+        const at = `${page.viewportSize()!.width}px`
+        // この行はポリシーの節の最後の行で、ページの最後に近い。行が縮むと、ページの最後までスクロールしている場合は上の内容が動く
+        // （独立レビュー M2）。そのため、画面の座標ではなく、行と名前の高さ、行の中の Switch の位置、前の行（多要素認証）からの
+        // 位置で比べる。画面の座標は、上の通知の節のポリシーの文（ポリシーがオンの時に出る）でも変わる（WebKit。状態とは別）
+        const geometry = () =>
+          page.evaluate(() => {
+            const rowEl = document.querySelector("[data-setting-id=enforceSecurityEmail]")!
+            const row = rowEl.getBoundingClientRect()
+            const previous = document.querySelector("[data-setting-id=requireMfa]")!.getBoundingClientRect()
+            const label = rowEl.querySelector("[data-slot=setting-row-label]")!.getBoundingClientRect()
+            const control = rowEl.querySelector("[data-testid=policy-enforceSecurityEmail]")!.getBoundingClientRect()
+            return { rowH: row.height, labelH: label.height, controlInRow: control.y - row.y, fromPrevious: row.y - previous.y }
+          })
+        // 利用者の変更（ポリシーを弱める。確認なし）。最初に状態が現れる（ここで名前が折り返すことはある）
+        await sw.click()
+        await expect(status).toHaveAttribute("data-state", "saved")
+        await frames(page, 2)
+        const saved = await geometry()
+        // ほかの場所（同じ利用者のほかのタブ）で元に戻す。画面は取得し直して反映する
+        await page.evaluate(async () => {
+          await window.__fdReference!.api.settings.setPolicy({ userId: "usr_sato", workspaceId: "ws_hq" }, { key: "enforceSecurityEmail", value: true }, { operationId: "op-item43-replace" })
+        })
+        await expect(sw).toBeChecked()
+        await frames(page, 2)
+        expect(await geometry(), `the row changed after the refetch at ${at}`).toEqual(saved)
+        await expect(status).toHaveAttribute("data-state", "replaced")
+        await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText(COPY[locale].short)
+        await expect(status.getByRole("status")).toHaveText(COPY[locale].full)
+        // 次の変更では、通常の状態に戻る
+        await sw.click()
+        await expect(status).toHaveAttribute("data-state", "saved")
+      }
+    })
+  }
+})
+
+// Item 43（独立レビュー L1）：保存の直前の権限の確認で送らなかった変更の文は、利用者が見る時点（確認が終わった後）で正しい。
+// 確認中は内容を隠す（inert）ため、利用者の操作でこの状態は起きにくい。最新の権限の取得し直し（access.reload）と、値の変更が
+// 同じ task で起きた場合を、React の props から呼んで再現する（検品のための操作。製品の UI からは呼ばない）
+test.describe("organization: a change not sent while permissions were being checked (item 43)", { tag: "@webkit" }, () => {
+  const COPY = {
+    ja: {
+      short: "送っていません",
+      full: "最新の権限を確認していたため、この変更は送っていません。元の設定に戻しました。もう一度変更してください。",
+      lost: "あなたのロールが変更されたため、組織の設定を変更できなくなりました。直前の変更と、保存していない変更は反映されていません。",
+    },
+    en: {
+      short: "Not sent",
+      full: "This change was not sent because your permissions were being checked. The previous setting was restored. Change it again.",
+      lost: "Your role changed, so you can no longer edit organization settings. Your last change and any unsaved changes were not applied.",
+    },
+  } as const
+  /** 標準の言語の Select の props（onValueChange、items、value）と、権限の access を React の fiber から探し、同じ task で reload と変更を行う */
+  const reloadAndChange = (page: Page, options: { removeEdit: boolean }) =>
+    page.getByTestId("standard-defaultLanguage").evaluate((el, { removeEdit }) => {
+      type Fiber = { return: Fiber | null; memoizedProps: Record<string, unknown> | null }
+      const key = Object.keys(el).find((k) => k.startsWith("__reactFiber$"))!
+      let f = (el as unknown as Record<string, Fiber>)[key] as Fiber | null
+      let onValueChange: ((v: string) => void) | null = null
+      let next: string | null = null
+      let access: { reload: () => void; latest: () => unknown } | null = null
+      while (f) {
+        const p = f.memoizedProps ?? {}
+        if (!onValueChange && typeof p.onValueChange === "function" && Array.isArray(p.items)) {
+          onValueChange = p.onValueChange as (v: string) => void
+          next = (p.items as { value: string }[]).find((i) => i.value !== p.value)!.value
+        }
+        const a = p.access as { reload?: unknown; latest?: unknown } | undefined
+        if (!access && a && typeof a.reload === "function" && typeof a.latest === "function") access = a as { reload: () => void; latest: () => unknown }
+        f = f.return
+      }
+      if (!onValueChange || !access || next === null) throw new Error("the Select props or the access were not found")
+      if (removeEdit) {
+        const c = window.__fdReference!.control
+        const d = c.data()
+        const roleId = d.members.find((m) => m.userId === "usr_sato" && m.workspaceId === "ws_hq")!.roleId
+        const role = d.roles.find((r) => r.id === roleId)!
+        c.setRolePermissions(role.id, role.permissions.filter((p) => p !== "settings.org.edit"))
+      }
+      access.reload()
+      onValueChange(next)
+      return next
+    }, options)
+
+  for (const locale of ["ja", "en"] as const) {
+    test(`${locale}: after the check, the status says the change was not sent and what to do; the full text opens from it`, async ({ page }) => {
+      await page.goto("about:blank")
+      await page.goto(locale === "en" ? "/?locale=en#/pages-organization-settings" : "/#/pages-organization-settings")
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      const trigger = page.getByTestId("standard-defaultLanguage")
+      await expect(trigger).toBeVisible()
+      const before = (await trigger.textContent())?.trim()
+      await control(page).hold("access.get")
+      await reloadAndChange(page, { removeEdit: false })
+      // 確認中は内容を隠し、何も送らない
+      await expect(page.getByTestId("organization-pending")).toBeVisible()
+      await expect.poll(() => control(page).held("access.get")).toBeGreaterThan(0)
+      await page.evaluate(() => window.__fdReference!.control.unhold())
+      await control(page).release({ kind: "access.get" })
+      await expect(page.getByTestId("organization-pending")).toHaveCount(0)
+      expect(await control(page).requests("settings.policy.set")).toBe(0)
+      // 確認の後：値は元のまま。短い文は送らなかったこと、全文は次にすること
+      await expect(trigger).toHaveText(before!)
+      const status = page.getByTestId("standard-defaultLanguage-status")
+      await expect(status).toHaveAttribute("data-state", "failed")
+      const detail = status.locator("[data-slot=setting-save-status-detail]")
+      await expect(detail).toHaveText(COPY[locale].short)
+      await expect(status.getByRole("status")).toHaveText(COPY[locale].full)
+      await expect(trigger).toHaveAccessibleDescription(new RegExp(COPY[locale].full.replace(/[.]/g, "\\.")))
+      await detail.click()
+      await expect(page.locator("[data-slot=popover-content][data-open]")).toHaveText(COPY[locale].full)
+    })
+
+    test(`${locale}: when the check ends without the edit permission, the role-changed alert says the last change was not applied`, async ({ page }) => {
+      await page.goto("about:blank")
+      await page.goto(locale === "en" ? "/?locale=en#/pages-organization-settings" : "/#/pages-organization-settings")
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      await expect(page.getByTestId("standard-defaultLanguage")).toBeVisible()
+      await reloadAndChange(page, { removeEdit: true })
+      // 内容は閲覧だけに変わり、項目の状態は見えない。権限の知らせが、直前の変更を反映していないことを伝える
+      await expect(page.getByTestId("organization-lost")).toHaveText(COPY[locale].lost)
+      await expect(page.getByTestId("standard-defaultLanguage")).toHaveCount(0)
+      await expect(page.getByTestId("standard-defaultLanguage-value")).toBeVisible()
+      expect(await control(page).requests("settings.policy.set")).toBe(0)
+    })
+  }
 })

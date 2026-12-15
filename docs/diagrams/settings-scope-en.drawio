@@ -67,7 +67,7 @@
         <mxCell id="c21" value="Visible list columns, etc." style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
           <mxGeometry x="728" y="131.0" width="204" height="20" as="geometry" />
         </mxCell>
-        <mxCell id="c22" value="In Settings categories and headings, name the subject (Hanako Sato, Headquarters Sales). Do not put every setting on one screen." style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+        <mxCell id="c22" value="In the group names of the Settings category list, name the subject (Hanako Sato, Headquarters Sales). Do not put every setting on one screen." style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
           <mxGeometry x="0" y="188" width="940" height="20" as="geometry" />
         </mxCell>
         <mxCell id="c23" value="How the value is chosen (left takes priority; use the next value only when absent)" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=18;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1">

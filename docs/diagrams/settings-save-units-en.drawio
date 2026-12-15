@@ -106,7 +106,7 @@
         <mxCell id="c30" value="You have unsaved changes" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=13;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
           <mxGeometry x="670" y="187" width="250" height="20" as="geometry" />
         </mxCell>
-        <mxCell id="c31" value="Save on change and show status below the field" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+        <mxCell id="c31" value="Save on change and show status beside the name" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
           <mxGeometry x="0" y="250" width="450" height="20" as="geometry" />
         </mxCell>
         <mxCell id="c32" value="Save all form fields together on the save action" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
