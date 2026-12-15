@@ -482,7 +482,6 @@ function SeriesContent<M extends string, F extends AnalyticsFilterValues, D exte
   const en = locale === "en"
   const name = baselineName(data.comparison, locale)
   const filters = data.applied.filters
-  const notComparable = data.rows.filter((r) => r.current && r.baseline && !r.comparable)
   const target = showTarget ? (data.target ?? null) : null
   return (
     <div className="flex min-w-0 flex-col gap-3">
@@ -512,12 +511,8 @@ function SeriesContent<M extends string, F extends AnalyticsFilterValues, D exte
           }))}
         testId="comparison-series-content"
       />
-      {name && notComparable.length > 0 && (
-        <p className="text-caption text-muted-foreground" data-testid="comparison-series-note">
-          {/* 区間ごとに確かめる方法（表の表示）は、グラフの隣の表示の切り替えで分かるため書かない */}
-          {en ? `${notComparable.length} ${notComparable.length === 1 ? "interval" : "intervals"} cannot be compared.` : `${notComparable.length} 個の区間は比較できません（${[...new Set(notComparable.map((r) => r.reason))].join("、")}）。`}
-        </p>
-      )}
+      {/* 比べられない区間の数と理由の文は置かない。集計の途中の区間は、凡例と点線で示し、指標は「比較できません」を示す。
+          区間ごとの理由は、表の表示（グラフの隣の切り替え）の各行に示す */}
     </div>
   )
 }

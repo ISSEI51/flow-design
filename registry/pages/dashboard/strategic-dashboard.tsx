@@ -72,7 +72,11 @@ type StrategicMetric = {
     baseline: number | null
     /** 比較の対象の値の説明（「前月 9,640万円」「10/25時点 9,700万円」） */
     baselineLabel: string
-    /** 公平に比較できない理由。ある場合は増減率を示さない */
+    /**
+     * 公平に比較できない理由。ある場合は増減率を示さない。短い語句（「今日は集計の途中」/ "today in progress"）。
+     * 指標の「比較できません（…）」と、領域の「増減は示しません（…）」/ "Not compared (…)" の括弧の中に示す。
+     * Analytics の Pages と同じ語にする（analytics-format.ts の unfairReasonShort）
+     */
     incomparableReason: string | null
     /** 比較の値を取得できなかった */
     unavailable?: boolean
@@ -549,12 +553,14 @@ function StrategicDashboard({
   // 再取得の間は、注記を再取得の前と同じに保つ（行を足さず、下の内容の位置を変えない）。再取得の前に条件の下に理由があり、
   // 注記を置いていなかった場合（resultReason が文字列）と、再取得の前がわからない場合は、表示中の結果の理由を更新中の表示（「表示中：…」）に添える。
   // 再取得に失敗した間は、従来どおり注記に示す（失敗の表示で配置が変わり、更新中の表示がないため）
-  const reasonText = sharedReason && !conditionsShowReason ? (en ? `Change ${comparisons[0].label} is not shown (${sharedReason})` : `${comparisons[0].label}の増減は示していません（${sharedReason}）`) : null
+  // 文は Analytics の Pages（Comparison Report、Analysis Overview）と同じ短い形（「増減は示しません（今日は集計の途中）」/ "Not compared (today in progress)"）。
+  // 比較の名前（前月比）は、指標の比較の値（「前月 …」「9/30時点 …」）で分かるため繰り返さない。
+  // 更新中の表示は見出しの右の 1 行に収める（行が増えると、下の内容が動く）。1280px の画面で、"Change vs. previous month is not shown (…)" を添えた文は
+  // Linux の Chromium の文字（DejaVu Sans 12px）で 968px になり、折り返した（CI の run 49397553410）
+  const reasonText = sharedReason && !conditionsShowReason ? (en ? `Not compared (${sharedReason})` : `増減は示しません（${sharedReason}）`) : null
   const reasonInStale = reasonText !== null && st === "refreshing" && resultReason !== null
   const reasonNote = reasonText !== null && !reasonInStale ? reasonText : null
-  // 更新中の表示に添える理由。英語は短くする（指標の値の「Cannot compare」と同じ語）。更新中の表示は見出しの右の 1 行に収める（行が増えると、下の内容が動く）。
-  // 1280px の画面で、"Change vs. previous month is not shown (…)" を添えた文は Linux の Chromium の文字（DejaVu Sans 12px）で 968px になり、折り返した（CI の run 49397553410）
-  const staleReasonText = reasonInStale ? (en ? `Not compared (${sharedReason})` : reasonText) : null
+  const staleReasonText = reasonInStale ? reasonText : null
   return (
     <div ref={pageRoot} className="min-w-0">
     <PageLayout width="wide" className={className} data-testid="strategic-dashboard">

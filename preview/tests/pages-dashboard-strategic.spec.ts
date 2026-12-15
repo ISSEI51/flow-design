@@ -7,7 +7,7 @@ import { formatMetricValue } from "@/patterns/metric-format"
 import type { ReferenceBackend } from "../src/reference"
 import { expectVisuallyHidden } from "./helpers"
 import { collectPageErrors } from "./page-errors"
-import { contentFromHeading, contentOffset, expectSamePosition, staleText, waitForStaleLine } from "./refetch-layout"
+import { contentFromHeading, contentOffset, expectRefetchKeepsPosition, expectSamePosition, lineCount, staleText, waitForStaleLine } from "./refetch-layout"
 
 // Strategic Dashboard（#/pages-strategic-dashboard）の検品。
 // 指標の値は、模擬のバックエンドのデータ（control.data()）から、検品の側で計算し直して照合する（画面の固定の値と比べない）。
@@ -100,6 +100,7 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     // 比較できない間は、増減率を示さない（誤った増減率を出さない）
     await expect(page.getByTestId("strategic-comparison-note")).toHaveCount(0)
     await expect(page.getByTestId("strategic-overview")).not.toContainText("前月比の増減は示していません")
+    await expect(page.getByTestId("strategic-overview")).not.toContainText("増減は示しません")
     await expect(page.getByTestId("strategic-overview").locator('[data-slot="comparison-value"]')).toHaveCount(0)
     await expect(page.getByTestId("strategic-mrr-comparison")).toBeVisible()
     await expect(page.getByTestId("strategic-conditions").locator('[data-slot="comparison-unfair"]')).toHaveText("今日のデータは集計の途中のため、比較期間の確定した値と公平に比べられません")
@@ -163,9 +164,14 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     const mrr = page.getByTestId("strategic-metric-mrr")
     await expect(mrr.locator('[data-slot="metric-target"]')).toContainText("11月末の目標")
     await expect(mrr.locator('[data-slot="metric-target-elapsed"]')).toHaveCount(0)
-    // 累積の売上と、期間の率（解約率の上限）は、期間の経過を別の文で示す
-    await expect(page.getByTestId("strategic-metric-revenue").locator('[data-slot="metric-target-elapsed"]')).toContainText("期間の経過 25 / 30日")
-    await expect(page.getByTestId("strategic-metric-customer-churn-rate").locator('[data-slot="metric-target-elapsed"]')).toContainText("期間の経過 25 / 30日")
+    // 累積の売上と、期間の率（解約率の上限）は、期間の経過を別の文で示す。今日が集計の途中であること（「・今日は途中」）は添えない：
+    // 期間の選択の「（途中の期間）」と、比較の理由が示す。添えると、1440px の画面で最後の 1 文字（「中」）だけが次の行に折り返した（独立したレビューの R2）
+    for (const id of ["strategic-metric-revenue", "strategic-metric-customer-churn-rate"]) {
+      const elapsed = page.getByTestId(id).locator('[data-slot="metric-target-elapsed"]')
+      await expect(elapsed).toHaveText("期間の経過 25 / 30日（83.3%）")
+      expect(await lineCount(elapsed), id).toBe(1)
+    }
+    await expect(page.locator("[data-slot=analysis-period-applied]").first()).toContainText("（途中の期間）")
     // 目標 0 は「0 を目標にする」設定（欠損ではない）
     await page.evaluate(() => window.__fdReference!.control.setTarget("ws_hq", "mrr", "2026-11", 0))
     await expect(mrr.locator('[data-slot="metric-target"]')).toContainText("11月末の目標 0円")
@@ -464,7 +470,8 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(overview).toHaveAttribute("data-status", "refreshing")
     const started = await contentFromHeading(overview)
     await waitForStaleLine(overview)
-    await expect(staleText(overview)).toHaveText("表示中：2026/11/01〜2026/11/25の結果（前の条件）・前月比の増減は示していません（今日は集計の途中のため）")
+    // 理由は Comparison Report、Analysis Overview と同じ短い形（比較の名前「前月比」を繰り返さない）
+    await expect(staleText(overview)).toHaveText("表示中：2026/11/01〜2026/11/25の結果（前の条件）・増減は示しません（今日は集計の途中）")
     await expect(note).toHaveCount(0)
     // 狭い画面では、更新中の表示が見出しの下へ折り返す（AnalysisRegion の配置。main と同じ）。広い画面で、内容の位置を確かめる
     if (!isMobile) {
@@ -508,7 +515,7 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("strategic-overview")).toHaveAttribute("aria-busy", "true")
     // 表示中の結果の理由は、更新中の表示に添える（注記の行を足さない）
     await waitForStaleLine(page.getByTestId("strategic-overview"))
-    await expect(page.getByTestId("strategic-comparison-stale")).toHaveText("前月比の増減は示していません（今日は集計の途中のため）")
+    await expect(page.getByTestId("strategic-comparison-stale")).toHaveText("増減は示しません（今日は集計の途中）")
     await expect(note).toHaveCount(0)
     // 比較できない間は、増減率を示さない
     await expect(page.getByTestId("strategic-overview").locator('[data-slot="comparison-value"]')).toHaveCount(0)
@@ -519,8 +526,47 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     })
     // 表示中の結果が、選んだ比較の結果になった：前月比の注記はなくなる
     await expect(page.getByTestId("strategic-overview")).not.toHaveAttribute("aria-busy", "true")
-    await expect(page.getByTestId("strategic-overview")).not.toContainText("前月比の増減は示していません")
+    await expect(page.getByTestId("strategic-overview")).not.toContainText("増減は示しません")
   })
+
+  for (const locale of ["ja", "en"] as const) {
+    test(`a refetch from a result compared with a custom period of another length keeps the key metrics in place at 1440 and 1280 (${locale})`, async ({ page, isMobile }) => {
+      test.skip(isMobile, "1440px と 1280px の画面の検品（390px の折り返しは item 45 で扱う）")
+      const en = locale === "en"
+      // 先月（31 日間）を、期間を指定した 9/1〜9/30（30 日間）と比べる（独立したレビューの M1、unfairCustom）。取得を止めた間に今月へ変える
+      for (const width of [1440, 1280]) {
+        await page.setViewportSize({ width, height: 900 })
+        await page.goto("about:blank")
+        await page.goto(`/${en ? "?locale=en" : ""}${BASE}?route=dashboard.strategic&period=last-month&comparison=custom&compareFrom=2026-09-01&compareTo=2026-09-30`)
+        await page.waitForFunction(() => window.__fdReference !== undefined)
+        await expect(page.getByTestId("strategic-metric-mrr").locator("data")).toBeVisible()
+        await expectRefetchKeepsPosition(
+          page,
+          page.getByTestId("strategic-overview"),
+          () => choose(page, page.getByRole("combobox", { name: en ? "Period" : "期間" }), en ? "This month" : "今月"),
+          en ? "Showing: Results for 10/01/2026 – 10/31/2026 (previous filters)" : "表示中：2026/10/01〜2026/10/31の結果（前の条件）",
+          `the key metrics at ${width}px`
+        )
+      }
+    })
+
+    test(`after a failed refetch, the key metrics note states the shown result's reason in the same short form as the Analytics Pages (${locale})`, async ({ page }) => {
+      const en = locale === "en"
+      await page.goto("about:blank")
+      await page.goto(`/${en ? "?locale=en" : ""}${BASE}`)
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      const overview = page.getByTestId("strategic-overview")
+      await expect(overview).toHaveAttribute("data-status", "ready")
+      const note = page.getByTestId("strategic-comparison-note")
+      await expect(note).toHaveCount(0)
+      // 確定した月（先月）への取得が失敗した：表示中の結果は今月（集計の途中）のまま。条件の下には理由がないため、注記に示す。
+      // 文は、Comparison Report の見出しと Analysis Overview の注記、更新中の表示と同じ短い形（「前月比の増減は示していません（…のため）」にしない）
+      await page.evaluate(() => window.__fdReference!.control.failAlways("analytics.values", "unavailable"))
+      await choose(page, page.getByRole("combobox", { name: en ? "Period" : "期間" }), en ? "Last month" : "先月")
+      await expect(overview.getByRole("alert")).toBeVisible()
+      await expect(note).toHaveText(en ? "Not compared (today in progress)." : "増減は示しません（今日は集計の途中）。")
+    })
+  }
 
   test("the trend description states the last day of each interval only for point metrics on intervals longer than a day", async ({ page }) => {
     const description = (p: Page) => p.getByTestId("strategic-trend-chart").locator("[aria-describedby]").first()
@@ -540,6 +586,8 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     }
     await openEn()
     await expect(page.getByTestId("strategic-as-of").locator("..")).toHaveText("Data as of 11/25/2026 10:00. Amounts exclude tax.")
+    // 期間の経過に " · Today in progress" を添えない（独立したレビューの R2）
+    await expect(page.getByTestId("strategic-metric-revenue").locator('[data-slot="metric-target-elapsed"]')).toHaveText("Period elapsed 25 / 30 days (83.3%)")
     await expect(page.getByTestId("strategic-comparison-note")).toHaveCount(0)
     await expect(page.getByTestId("strategic-conditions").locator('[data-slot="comparison-unfair"]')).toHaveText("Today's data is still being aggregated, so it cannot be fairly compared with the completed comparison period.")
     await expect(page.getByTestId("strategic-trend-chart").locator("[aria-describedby]").first()).toHaveAccessibleDescription("Values by day for 11/01/2026〜11/25/2026.")
@@ -586,9 +634,9 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
     await choose(page, page.getByRole("combobox", { name: "Period" }), "Last month")
     await waitForStaleLine(overview)
-    await expect(page.getByTestId("strategic-comparison-stale")).toHaveText("Not compared (today's data is still being aggregated)")
+    await expect(page.getByTestId("strategic-comparison-stale")).toHaveText("Not compared (today in progress)")
     // 範囲の区切りは、期間の選択と同じ " – "（「〜」を使わない）
-    await expect(staleText(overview)).toHaveText("Showing: Results for 11/01/2026 – 11/25/2026 (previous filters) · Not compared (today's data is still being aggregated)")
+    await expect(staleText(overview)).toHaveText("Showing: Results for 11/01/2026 – 11/25/2026 (previous filters) · Not compared (today in progress)")
     await expect(page.getByTestId("strategic-comparison-note")).toHaveCount(0)
     if (!isMobile) expectSamePosition(await contentOffset(overview), offset, "the key metrics under their heading")
     await page.evaluate(async () => {

@@ -6,7 +6,7 @@ import type { ReferenceBackend } from "../src/reference"
 import { saveReadyFailure, type ReadyFailure } from "./analytics-ready-failure-probe"
 import { countIntlCalls, intlCallsAtReady } from "./intl-calls"
 import { collectPageErrors } from "./page-errors"
-import { contentFromHeading, contentOffset, expectSamePosition, staleText, waitForStaleLine } from "./refetch-layout"
+import { contentFromHeading, contentOffset, expectRefetchKeepsPosition, expectSamePosition, lineCount, staleText, waitForStaleLine } from "./refetch-layout"
 
 // Comparison Report（#/pages-comparison-report）のブラウザでの検品。値は、模擬のバックエンドの応答と照合する。
 
@@ -119,8 +119,14 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("comparison-periods")).toHaveCount(0)
     // 途中の期間では、値の意味を変える集計の時刻を残す
     await expect(page.getByTestId("comparison-applied")).toHaveText("2026/11/25 10:00 時点の集計")
-    // 推移：比較できない区間の数と理由を示す。区間ごとに確かめる方法（表の表示）は、グラフの隣の表示の切り替えで分かるため書かない
-    await expect(page.getByTestId("comparison-series-note")).toHaveText("1 個の区間は比較できません（集計の途中の区間です）。")
+    // 推移：比較できない区間の数と理由の文を置かない（集計の途中の区間は凡例と点線で、指標は「比較できません」で分かる。区間ごとの理由は表の表示）
+    await expect(page.getByTestId("comparison-series-content")).toBeVisible()
+    await expect(page.getByTestId("comparison-series-note")).toHaveCount(0)
+    await expect(page.getByTestId("comparison-series")).not.toContainText("区間は比較できません")
+    // 目標：集計の途中の月とは比べない。理由は 1 文で、1 行に収める（最後の文字だけが次の行に折り返さない）
+    const targetReason = page.getByTestId("comparison-target").locator("[id$=-reason]")
+    await expect(targetReason).toHaveText("終わった月を選ぶと、目標と比べられます。")
+    expect(await lineCount(targetReason)).toBe(1)
     await expect(page.getByTestId("comparison-summary").getByText("今日のデータは集計の途中のため")).toHaveCount(0)
     for (const id of ["comparison-summary", "comparison-table", "analytics-conditions"]) await expect(page.getByTestId(id)).not.toContainText("渡す")
     // 比較期間が重なる比較（過去 90 日間の前月）は、黙って別の比較に変えない
@@ -137,7 +143,12 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("analytics-conditions").locator("[data-slot=comparison-unfair]")).toHaveCount(1)
     await expect(page.getByTestId("comparison-unfair")).toHaveCount(0)
     await expect(page.getByTestId("comparison-periods")).toHaveCount(0)
-    await expect(page.getByTestId("comparison-series-note")).toHaveText("1 interval cannot be compared.")
+    await expect(page.getByTestId("comparison-series-content")).toBeVisible()
+    await expect(page.getByTestId("comparison-series-note")).toHaveCount(0)
+    await expect(page.getByTestId("comparison-series")).not.toContainText("cannot be compared")
+    const targetReasonEn = page.getByTestId("comparison-target").locator("[id$=-reason]")
+    await expect(targetReasonEn).toHaveText("Select a completed month to compare.")
+    expect(await lineCount(targetReasonEn)).toBe(1)
   })
 
   for (const locale of ["ja", "en"] as const) {
@@ -198,6 +209,53 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
       // 結果が届いても、見出しと内容の位置は戻らない（行を足して、消す動きがない）
       expectSamePosition(await contentOffset(summary), offset, "the key differences under their heading after the result")
       if (!isMobile) expectSamePosition(await contentFromHeading(summary), started, "the key differences when the result arrives")
+    })
+  }
+
+  for (const locale of ["ja", "en"] as const) {
+    test(`a refetch from a result compared with a custom period of another length: the stale line gives the short reason and nothing below moves at 1440 and 1280 (${locale})`, async ({ page, isMobile }) => {
+      test.skip(isMobile, "1440px と 1280px の画面の検品（390px の折り返しは item 45 で扱う）")
+      const en = locale === "en"
+      // 先月（31 日間）を、期間を指定した 9/1〜9/30（30 日間）と比べる：日数が異なるため、期間の合計と率は比べない（独立したレビューの M1、unfairCustom）。
+      // 取得を止めた間に今月へ変えると、表示中の結果の理由を更新中の表示に添える。英語も短い形にし、見出しの右の 1 行に収める
+      for (const width of [1440, 1280]) {
+        await page.setViewportSize({ width, height: 900 })
+        await page.goto("about:blank")
+        await page.goto(`/${en ? "?locale=en" : ""}#/pages-comparison-report?route=analytics.comparison&period=last-month&comparison=custom&compareFrom=2026-09-01&compareTo=2026-09-30`)
+        await page.waitForFunction(() => window.__fdReference !== undefined)
+        const summary = page.getByTestId("comparison-summary")
+        await expect(summary).toHaveAttribute("data-status", "ready")
+        await expect(page.getByTestId("analytics-conditions").locator("[data-slot=comparison-unfair]")).toContainText(en ? "different numbers of days" : "日数が異なります")
+        await expectRefetchKeepsPosition(
+          page,
+          summary,
+          async () => {
+            await page.locator("[data-slot=analysis-period-select]").click()
+            await page.getByRole("option", { name: en ? "This month" : "今月", exact: true }).click()
+          },
+          en
+            ? "Showing: 10/01/2026 – 10/31/2026 · No filters · vs. 09/01/2026 – 09/30/2026 · Totals and rates not compared (different number of days)"
+            : "表示中：2026/10/01〜2026/10/31 ・ 絞り込みなし ・ 期間を指定 2026/09/01〜2026/09/30 ・ 期間の合計と率の増減は示しません（日数が異なる）",
+          `the key differences at ${width}px`
+        )
+      }
+    })
+
+    test(`after a failed refetch, the header states the shown values' reason in the same short form as the stale line (${locale})`, async ({ page }) => {
+      const en = locale === "en"
+      await page.goto("about:blank")
+      await page.goto(`/${en ? "?locale=en" : ""}#/pages-comparison-report?route=analytics.comparison&period=this-month&comparison=previous-month`)
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      const summary = page.getByTestId("comparison-summary")
+      await expect(summary).toHaveAttribute("data-status", "ready")
+      await expect(page.getByTestId("comparison-unfair")).toHaveCount(0)
+      // 確定した月（先月）への取得が失敗した：表示中の値は今月（集計の途中）のまま。選択の下には理由がないため、見出しに示す。
+      // 文は、Analysis Overview と Strategic Dashboard の注記、更新中の表示と同じ短い形
+      await page.evaluate(() => window.__fdReference!.control.failAlways("analytics.values", "unavailable"))
+      await page.locator("[data-slot=analysis-period-select]").click()
+      await page.getByRole("option", { name: en ? "Last month" : "先月", exact: true }).click()
+      await expect(summary.getByRole("alert")).toBeVisible()
+      await expect(page.getByTestId("comparison-unfair")).toHaveText(en ? "Not compared (today in progress)." : "増減は示しません（今日は集計の途中）。")
     })
   }
 

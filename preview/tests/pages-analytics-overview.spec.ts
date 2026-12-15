@@ -7,7 +7,7 @@ import { saveReadyFailure, type ReadyFailure } from "./analytics-ready-failure-p
 import { expectVisuallyHidden } from "./helpers"
 import { countIntlCalls, intlCallsAtReady } from "./intl-calls"
 import { collectPageErrors } from "./page-errors"
-import { contentFromHeading, contentOffset, expectSamePosition, staleText, waitForStaleLine } from "./refetch-layout"
+import { contentFromHeading, contentOffset, expectRefetchKeepsPosition, expectSamePosition, staleText, waitForStaleLine } from "./refetch-layout"
 
 // Analysis Overview（#/pages-analysis-overview）のブラウザでの検品。
 // 値は、画面に固定せず、模擬のバックエンドの応答（同じ期間と条件）と照合する。応答の順序は、保留と解放で決める。
@@ -412,6 +412,52 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("overview-out-of-range")).toBeVisible()
     await expect(metricValue(page, "churned-customers")).toContainText("データなし")
   })
+
+  for (const locale of ["ja", "en"] as const) {
+    test(`a refetch from a result compared with a custom period of another length: the stale line gives the short reason and nothing below moves at 1440 and 1280 (${locale})`, async ({ page, isMobile }) => {
+      test.skip(isMobile, "1440px と 1280px の画面の検品（390px の折り返しは item 45 で扱う）")
+      const en = locale === "en"
+      // 先月（31 日間）を、期間を指定した 9/1〜9/30（30 日間）と比べる：日数が異なるため、期間の合計と率は比べない（独立したレビューの M1、unfairCustom）
+      for (const width of [1440, 1280]) {
+        await page.setViewportSize({ width, height: 900 })
+        await page.goto("about:blank")
+        await page.goto(`/${en ? "?locale=en" : ""}#/pages-analysis-overview?route=analytics.overview&period=last-month&comparison=custom&compareFrom=2026-09-01&compareTo=2026-09-30`)
+        await page.waitForFunction(() => window.__fdReference !== undefined)
+        const summary = page.getByTestId("overview-summary")
+        await expect(summary).toHaveAttribute("data-status", "ready")
+        await expect(page.getByTestId("analytics-conditions").locator("[data-slot=comparison-unfair]")).toContainText(en ? "different numbers of days" : "日数が異なります")
+        await expectRefetchKeepsPosition(
+          page,
+          summary,
+          async () => {
+            await page.locator("[data-slot=analysis-period-select]").click()
+            await page.getByRole("option", { name: en ? "This month" : "今月", exact: true }).click()
+          },
+          en
+            ? "Showing: 10/01/2026 – 10/31/2026 · No filters · Totals and rates not compared (different number of days)"
+            : "表示中：2026/10/01〜2026/10/31 ・ 絞り込みなし ・ 期間の合計と率の増減は示しません（日数が異なる）",
+          `the key metrics at ${width}px`
+        )
+      }
+    })
+
+    test(`after a failed refetch, the key metrics note states the shown result's reason in the same short form as the stale line (${locale})`, async ({ page }) => {
+      const en = locale === "en"
+      await page.goto("about:blank")
+      await page.goto(`/${en ? "?locale=en" : ""}#/pages-analysis-overview?route=analytics.overview&period=this-month&comparison=previous-month`)
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      const summary = page.getByTestId("overview-summary")
+      await expect(summary).toHaveAttribute("data-status", "ready")
+      await expect(page.getByTestId("overview-unfair")).toHaveCount(0)
+      // 確定した月（先月）への取得が失敗した：表示中の結果は今月（集計の途中）のまま。選択の下には理由がないため、注記に示す。
+      // 文は、Comparison Report の見出しと Strategic Dashboard の注記、更新中の表示と同じ短い形
+      await page.evaluate(() => window.__fdReference!.control.failAlways("analytics.values", "unavailable"))
+      await page.locator("[data-slot=analysis-period-select]").click()
+      await page.getByRole("option", { name: en ? "Last month" : "先月", exact: true }).click()
+      await expect(summary.getByRole("alert")).toBeVisible()
+      await expect(page.getByTestId("overview-unfair")).toHaveText(en ? "Not compared (today in progress)." : "増減は示しません（今日は集計の途中）。")
+    })
+  }
 
   test("English: the unfair reason is stated once, and the breakdown chip has English names", async ({ page }) => {
     await page.goto("about:blank")

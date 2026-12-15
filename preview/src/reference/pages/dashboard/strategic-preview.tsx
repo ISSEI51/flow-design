@@ -58,7 +58,8 @@ import {
   type TargetMetric,
 } from "../.."
 import { contentScrollElement, ReferencePreview, useAccessSignal, useDataSignal, useMockNow, type ReferencePageContext } from "../../adapter"
-import { baselineShort, comparisonShort, dateTime, describeFilters, filterParams, formatOf, monthDay, planDisplayName, regionName, shortUnfairReason, yenFormat } from "./dashboard-preview-shared"
+import { baselineShort, comparisonShort, dateTime, describeFilters, filterParams, formatOf, monthDay, planDisplayName, regionName, unfairReason, yenFormat } from "./dashboard-preview-shared"
+import { unfairReasonShort } from "@/pages/analytics/analytics-format"
 
 // Strategic Dashboard の個別のプレビュー（#/pages-strategic-dashboard）。
 // 模擬のバックエンド（analytics.*）とルーターを、Registry の Page（registry/pages/dashboard/strategic-dashboard.tsx）の props に対応させる。
@@ -179,12 +180,13 @@ const englishBucketLabel = (bucket: ReturnType<typeof buildBuckets>[number], fis
   if (bucket.granularity === "year") return { label: fiscalMonth === 1 ? String(year) : `FY${year}`, fullLabel: fiscalMonth === 1 ? String(year) : `Fiscal year ${year}` }
   return { label: bucket.label, fullLabel: bucket.fullLabel }
 }
+/**
+ * 指標ごとに示す、短い理由（「今日は集計の途中」）。比較の条件の下（ComparisonSelect）に全文を示すため、指標ごとに同じ長い文を繰り返さない。
+ * Analytics の Pages と同じ語にする（unfairReasonShort）。理由の判定は Registry の comparisonRange の結果（fair）のまま変えない
+ */
 const shortComparisonReason = (comparison: ComparisonRange, locale: "ja" | "en") => {
-  const reason = shortUnfairReason(comparison)
-  if (!reason || locale === "ja") return reason
-  return reason.startsWith("今日は集計の途中") || reason.startsWith("今日のデータは集計の途中")
-    ? "today's data is still being aggregated"
-    : "the selected periods are not directly comparable"
+  const reason = unfairReason(comparison)
+  return reason === null ? null : unfairReasonShort(reason, locale)
 }
 
 const toMetricFilters = (f: StrategicFilters): MetricFilters => ({ regions: [...f.regions], plans: [...f.plans], terms: [], ownerIds: [] })

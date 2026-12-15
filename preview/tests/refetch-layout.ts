@@ -1,7 +1,15 @@
-import { expect, type Locator } from "@playwright/test"
+import { expect, type Locator, type Page } from "@playwright/test"
+
+import type { ReferenceBackend } from "../src/reference"
 
 // 再取得の間に、下の内容の位置が動かないことを確かめる検品の部品（Comparison Report、Analysis Overview、Strategic Dashboard）。
 // 状態（更新中、表示中の結果の条件）は、配置を変えずに示す。見出しや注記に行を足すと、下の内容が動く。
+
+declare global {
+  interface Window {
+    __fdReference?: ReferenceBackend
+  }
+}
 
 /** 要素の上端の位置（px。ビューポートの座標） */
 export async function topOf(locator: Locator) {
@@ -38,4 +46,51 @@ export function staleText(region: Locator) {
 /** 位置が同じであること（サブピクセルの丸めの差だけを許す） */
 export function expectSamePosition(actual: number, expected: number, what: string) {
   expect(Math.abs(actual - expected), `${what}: ${expected} → ${actual}`).toBeLessThan(1)
+}
+
+/**
+ * 指標の値の取得（analytics.values）を止めた間に条件を変え（change）、更新中の表示の文（「表示中：…」）が expected であることと、
+ * 下の内容の位置が、条件を変えた時点から、更新中の表示が出ている間も、結果が届いた後も動かないことを確かめる。
+ * 位置は、領域の上端からと、ページの見出し（h1）から測る。広い画面（1440px と 1280px）で使う（390px の折り返しは item 45 で扱う）
+ */
+export async function expectRefetchKeepsPosition(page: Page, region: Locator, change: () => Promise<void>, expected: string, what: string) {
+  await expect(region).toHaveAttribute("data-status", "ready")
+  const offset = await contentOffset(region)
+  await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
+  await change()
+  // 条件を変えた時点の位置。選択の下の文（理由など）は、選択に合わせてこの時点で変わる
+  await expect(region).toHaveAttribute("data-status", "refreshing")
+  const started = await contentFromHeading(region)
+  await waitForStaleLine(region)
+  await expect(staleText(region)).toHaveText(expected)
+  expectSamePosition(await contentOffset(region), offset, `${what}: the content under the region heading while the stale line is shown`)
+  expectSamePosition(await contentFromHeading(region), started, `${what}: the content while the stale line is shown`)
+  await page.evaluate(async () => {
+    const c = window.__fdReference!.control
+    c.unhold("analytics.values")
+    await c.release({})
+  })
+  await expect(region).toHaveAttribute("data-status", "ready")
+  await expect(region.locator("[data-slot=analysis-region-stale]")).not.toHaveAttribute("data-visible")
+  expectSamePosition(await contentOffset(region), offset, `${what}: the content under the region heading after the result`)
+  expectSamePosition(await contentFromHeading(region), started, `${what}: the content when the result arrives`)
+}
+
+/**
+ * 要素の文字の行の数。文字の矩形（Range の getClientRects）を上端でまとめる（上端の差が文字の高さの半分より小さい矩形は同じ行）。
+ * 折り返しで、最後の 1〜2 文字だけが次の行に出ていないかを確かめるために使う
+ */
+export async function lineCount(locator: Locator) {
+  return locator.evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const rects = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0).sort((a, b) => a.top - b.top)
+    let lines = 0
+    let last = -Infinity
+    for (const rect of rects) {
+      if (rect.top - last >= rect.height / 2) lines += 1
+      last = rect.top
+    }
+    return lines
+  })
 }

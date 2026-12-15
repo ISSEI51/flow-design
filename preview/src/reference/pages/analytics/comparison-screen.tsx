@@ -102,7 +102,8 @@ function ComparisonLoaded({
     : month
       ? null
       : period.status === "ready" && period.inProgress
-        ? en ? "Targets are monthly. Select a completed month." : "目標は月ごとです。集計の途中の月とは比べません。終わった 1 か月を選んでください。"
+        ? // 1 文で、目標のスイッチの下の幅（max-w-64）の 1 行に収める（「…比べま / せん」のように、最後の文字だけが次の行に折り返さない）
+          en ? "Select a completed month to compare." : "終わった月を選ぶと、目標と比べられます。"
         : en ? "Targets are monthly. Select one complete month to compare." : "目標は月ごとに設定されています。期間に 1 か月の全体を選ぶと、目標と比べられます。"
   const targetAvailable = month !== null && !filtered
   const showTarget = targetOn && targetAvailable
