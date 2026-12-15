@@ -64,7 +64,7 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
     }
     await control(page).failNext("settings.preferences.set", "network-after")
     await page.getByTestId("preference-density").click()
-    await page.getByRole("option", { name: "コンパクト" }).click()
+    await page.getByRole("option", { name: "コンパクト" }).click({ scroll: "none" })
     await expect(page.getByTestId("preference-density-status")).toHaveAttribute("data-state", "unknown")
     await control(page).failNext("settings.profile.update", "rejected")
     await page.getByTestId("profile-name").fill("佐藤 花")

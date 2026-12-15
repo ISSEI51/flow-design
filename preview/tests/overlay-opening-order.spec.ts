@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 import { writeFileSync } from "node:fs"
 
-import { openedOverlay } from "./helpers"
+import { openedOverlay, revealOption } from "./helpers"
 import type { ReferenceBackend } from "../src/reference"
 import { collectPageErrors } from "./page-errors"
 import { noteWidthFailure, saveWidthFailure } from "./overlay-width-failure"
@@ -266,7 +266,7 @@ test.describe("opening a menu while the outer overlay is still opening", { tag: 
     await openedOverlay(dialog)
     await expectMenuFitsTrigger(page, account, "[data-slot=combobox-content][data-open]", dialog)
     await page.locator("[data-slot=combobox-input]").fill("ほくせい")
-    await page.getByRole("option", { name: "北星物流株式会社" }).click()
+    await page.getByRole("option", { name: "北星物流株式会社" }).click({ scroll: "none" })
     await expect(account).toHaveText(/北星物流株式会社/)
     await expect(dialog).toBeVisible()
   })
@@ -284,7 +284,10 @@ test.describe("opening a menu while the outer overlay is still opening", { tag: 
     await resumeOpening(dialog)
     await openedOverlay(dialog)
     await expectMenuFitsTrigger(page, regions.locator("[data-slot=multi-select-trigger]"), "[data-slot=combobox-content][data-open]", dialog)
-    await page.getByRole("option", { name: "東京都" }).click()
+    // 都道府県の一覧は枠の中で scroll する。押す候補を、文書を動かさずに枠の中に表示する（helpers.ts の revealOption）
+    const tokyo = page.getByRole("option", { name: "東京都" })
+    await revealOption(tokyo)
+    await tokyo.click({ scroll: "none" })
     await expect(regions).toContainText("東京都")
     await expect(dialog).toBeVisible()
   })
@@ -304,7 +307,7 @@ test.describe("opening a menu while the outer overlay is still opening", { tag: 
     await resumeOpening(dialog)
     await openedOverlay(dialog)
     await expectMenuFitsTrigger(page, select, "[data-slot=select-content][data-open]", dialog)
-    await page.getByRole("option", { name: "請求管理" }).click()
+    await page.getByRole("option", { name: "請求管理" }).click({ scroll: "none" })
     await expect(page.getByRole("listbox")).toBeHidden()
     await expect(select).toHaveText(/請求管理/)
     await expect(dialog).toBeVisible()
@@ -327,7 +330,7 @@ test.describe("opening a menu while the outer overlay is still opening", { tag: 
     await expectMenuFitsTrigger(page, select, "[data-slot=select-content][data-open]", popover)
     const option = page.getByRole("option").nth(1)
     const label = (await option.textContent())!.trim()
-    await option.click()
+    await option.click({ scroll: "none" })
     await expect(page.getByRole("listbox")).toBeHidden()
     await expect(select).toHaveText(new RegExp(label))
     await expect(popover).toBeVisible()
@@ -350,7 +353,7 @@ test.describe("opening a menu while the outer overlay is still opening", { tag: 
     await resumeOpening(dialog)
     await openedOverlay(dialog)
     await expectMenuFitsTrigger(page, select, "[data-slot=select-content][data-open]", dialog)
-    await page.getByRole("option", { name: "高橋 健" }).click()
+    await page.getByRole("option", { name: "高橋 健" }).click({ scroll: "none" })
     await expect(page.getByRole("listbox")).toBeHidden()
     await expect(dialog.getByRole("button", { name: "1件の担当者を高橋 健に変更" })).toBeVisible()
   })

@@ -103,7 +103,7 @@ test.describe("multi-step registration", { tag: "@webkit" }, () => {
     const target = await customer(page)
     await page.getByTestId("registration-customer").click()
     await page.getByRole("combobox", { name: "顧客を検索" }).fill(target.name)
-    await page.getByRole("option", { name: new RegExp(target.name) }).click()
+    await page.getByRole("option", { name: new RegExp(target.name) }).click({ scroll: "none" })
     await expect(page.getByTestId("registration-customer-detail")).toContainText("担当")
     await page.getByTestId("registration-next").click()
     await toReview(page)
