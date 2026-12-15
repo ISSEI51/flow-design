@@ -130,3 +130,47 @@ test("Gallery thumbnails are framed and dimmed only in dark mode, and the cards 
   expect(names.dark).toEqual(names.light)
   expect(names.dark.every((name) => name.trim().length > 0)).toBe(true)
 })
+
+// Width and height of a PNG or a baseline or progressive JPEG.
+function imageSize(bytes: Buffer): [number, number] {
+  if (bytes.subarray(1, 4).toString() === "PNG") return [bytes.readUInt32BE(16), bytes.readUInt32BE(20)]
+  for (let offset = 2; offset + 9 < bytes.length;) {
+    if ([0xc0, 0xc1, 0xc2].includes(bytes[offset + 1])) return [bytes.readUInt16BE(offset + 7), bytes.readUInt16BE(offset + 5)]
+    offset += 2 + bytes.readUInt16BE(offset + 2)
+  }
+  throw new Error("No JPEG frame header")
+}
+
+test("every Gallery listing image is 16:10, the shape of the card", async () => {
+  // The card covers a 16:10 box with its image. A 1440x755 image lost 222-232 px on the right, with text such as
+  // 自動で更新, the CSV buttons and −1.0pt (PR #72 review, P1).
+  const items = (JSON.parse(await readFile(resolve(root, "site/content/pages.json"), "utf8")) as { gallery?: { previewId: string; imageEn?: string } }[]).filter((item) => item.gallery)
+  expect(items).toHaveLength(21)
+  for (const { gallery } of items) {
+    for (const path of new Set([`gallery-images/${gallery!.previewId}.jpg`, gallery!.imageEn ?? `gallery-images/${gallery!.previewId}.jpg`])) {
+      const [width, height] = imageSize(await readFile(resolve(root, "site/public", path)))
+      expect(width * 10, `${path} is ${width}x${height}`).toBe(height * 16)
+    }
+  }
+})
+
+test("every Gallery card shows its whole listing image, also in the dark-mode frame", async ({ page }) => {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport)
+    for (const theme of ["light", "dark"] as const) for (const locale of ["ja", "en"] as const) {
+      await page.goto(`${locale}/gallery/`)
+      const button = page.getByRole("button", { name: locale === "ja" ? "ダークモード" : "Dark mode", exact: true })
+      if (await button.getAttribute("aria-pressed") !== String(theme === "dark")) await button.click()
+      const images = page.locator(".gallery-card-image img")
+      await expect(images).toHaveCount(20)
+      for (const image of await images.all()) {
+        await image.scrollIntoViewIfNeeded()
+        await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth > 0)).toBe(true)
+        const [natural, shown, src] = await image.evaluate((element: HTMLImageElement) => [element.naturalWidth / element.naturalHeight, element.clientWidth / element.clientHeight, element.currentSrc] as const)
+        // The image box has the image's own shape, so object-fit: cover removes nothing. In dark mode the frame's padding
+        // made a 16:10 frame hold a wider image box, which cut the image's bottom.
+        expect(Math.abs(shown - natural), `${locale} ${theme} ${viewport.width}px ${src}`).toBeLessThan(0.01)
+      }
+    }
+  }
+})
