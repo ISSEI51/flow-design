@@ -284,7 +284,9 @@ export class SearchBudgetError extends Error {}
  *
  * A result is a pass when its verdict is "pass" and it lists no failed test and no reason (raw-pass, reused-full and a
  * passing raw aggregate). Anything else blocks: failed tests (including evaluated-failures), raw-invalid without a failed
- * test (a lane that exited non-zero), and error (for example a lane that timed out, whose record has no tree). The
+ * test (a lane that exited non-zero), and error (for example a lane that timed out, whose record has no tree). A verdict of
+ * a reuse judge that did not pass (decision reused-full, for example after an HTTP error of the GitHub API) is no result:
+ * no lane ran in that attempt, so no test of these inputs ran; it is read as no verdict. The
  * verdict of the latest preview-full is read; the raw verdict of the latest aggregate (preview-full-run1) is read too
  * when the verdict is missing or cannot be read, when it is not a pass and has no tree, or when it is older than the raw
  * verdict. The verdict of the latest scoped judge (preview-scoped) is read too: a scoped run tests the lanes of its
@@ -329,7 +331,12 @@ export async function failureOnSameInputs({ run, rejection = {}, get, fetchVerdi
   const rawAttempt = artifactAttempt(listing, run, "preview-full", "raw-verdict")
   const scopedAttempt = artifactAttempt(listing, run, "preview-scoped", "verdict")
   const records = []
-  if (verdictAttempt) records.push(await read("preview-full", "verdict", verdictAttempt))
+  // A failed reuse judge ran no lane: its verdict is no result for these inputs (a reuse judge that passed is a pass).
+  const laneResult = (record) => !(record && record.value.decision === "reused-full" && !passed(record.value))
+  if (verdictAttempt) {
+    const record = await read("preview-full", "verdict", verdictAttempt)
+    if (laneResult(record)) records.push(record)
+  }
   const verdict = records[0]?.value
   if (rawAttempt && (!verdict || (!passed(verdict) && !treeOf(verdict)) || rawAttempt > verdictAttempt)) records.push(await read("preview-full", "raw-verdict", rawAttempt))
   if (scopedAttempt) records.push(await read("preview-scoped", "verdict", scopedAttempt))
@@ -606,6 +613,8 @@ const getJson = (token) => async (path) => {
   return response.json()
 }
 
+// The artifact list that verifiedArtifact reads goes through get: pass the counted get of searchRequests, so that the list
+// counts against the request limit and is answered from its cache when failureOnSameInputs read it already.
 const verdictFetcher = ({ token, get }) => ({ runId, attempt, metadataSha, prefix = "preview-full", suffix = "verdict", file = `${suffix}.json` }) =>
   verifiedArtifact({ repository: REPOSITORY, token, get, runId, attempt, sha: metadataSha, metadataSha, prefix, suffix, file })
 
@@ -855,7 +864,9 @@ export async function judgeCommand({ dir, env, repo = root, deps = {} }) {
     const run = await get(`/actions/runs/${proof.source.runId}/attempts/${proof.source.runAttempt}`)
     if (run?.id !== proof.source.runId || run?.run_attempt !== proof.source.runAttempt)
       throw new Error(`GitHub returned another run or attempt for source run ${proof.source.runId} attempt ${proof.source.runAttempt}`)
-    const fetchVerdict = deps.fetchVerdict ?? verdictFetcher({ token: env.GITHUB_TOKEN, get })
+    // deps.verdictFetcher: a test's replacement of verdictFetcher ({ get } => fetchVerdict).
+    const fetcherFor = (through) => deps.fetchVerdict ?? (deps.verdictFetcher ?? verdictFetcher)({ token: env.GITHUB_TOKEN, get: through })
+    const fetchVerdict = fetcherFor(get)
     const candidateEntries = localTreeEntries(repo, candidate.tree)
     const checked = await verifySourceRun({ run, get, fetchVerdict, candidate: { ...candidate, image: proof.candidate.image }, candidateEntries,
       now: deps.now ?? new Date() })
@@ -867,7 +878,7 @@ export async function judgeCommand({ dir, env, repo = root, deps = {} }) {
       throw new Error("source verdict, tree or differences differ from the proof")
     // The search's check of the runs active after the source's verdict, repeated now with its own request budget.
     const recheck = searchRequests(get)
-    const after = await failureAfterSource({ get: recheck.get, fetchVerdict: recheck.counted(fetchVerdict), candidate, candidateEntries,
+    const after = await failureAfterSource({ get: recheck.get, fetchVerdict: recheck.counted(fetcherFor(recheck.get)), candidate, candidateEntries,
       source, now: deps.now ?? new Date() })
     if (after.failure) throw new Error(`run ${after.failure.runId} was active after the verdict of source run ${source.runId} and ` +
       (after.failure.unreadable ? `has a verdict or raw verdict that could not be read (${after.failure.unreadable.join("; ")})`

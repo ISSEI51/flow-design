@@ -4,6 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
+import { fileURLToPath } from "node:url"
 import { LANES } from "./parallel-selection.mjs"
 import {
   apiTreeEntries, buildDigest, candidateOf, classifyDifferences, compareBuilds, decideCommand, findSource as findSourceAt, isReleaseMetadata,
@@ -542,6 +543,33 @@ test("a scoped run's result other than a pass for the same lane inputs stops the
   assert.equal(result.found?.source.runId, 100)
 })
 
+test("a failed reuse judge ran no lane, so its verdict does not stop the search; a later attempt's lane results still do", async () => {
+  // Run 200 (attempt 2) is newer than the raw-pass source 100. Its preview-full is a reuse judge that failed with an error
+  // of the GitHub API: it records the checkout tree, but no lane ran in that attempt.
+  const reusedFail = { schemaVersion: 2, verdict: "fail", decision: "reused-full", reasons: ["GitHub API returned HTTP 502 for /actions/runs/100/attempts/1"],
+    runId: "200", attempt: "2", sha: hex("e"), tree: candidateTree }
+  const failedJudge = { 200: { total_count: 1, jobs: [{ id: 1, name: "preview-full", status: "completed", conclusion: "failure" }] } }
+  const search = (options = {}) => {
+    const gh = fakeGitHub({ jobs: failedJudge, ...options, verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) }, 200: { 2: reusedFail }, ...options.verdicts } })
+    return findSource({ get: gh.get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries })
+  }
+  let result = await search()
+  assert.equal(result.blocked, undefined, JSON.stringify(result.blocked))
+  assert.equal(result.found?.source.runId, 100)
+  assert.deepEqual(result.inspected.map((entry) => [entry.runId, entry.result]), [[200, "not used"], [100, "source (same-tree)"]])
+  // The same failed reuse judge without a tree (it could not read its checkout) does not stop the search either.
+  const { tree: _tree, ...noTree } = reusedFail
+  result = await search({ verdicts: { 200: { 2: noTree } } })
+  assert.equal(result.found?.source.runId, 100)
+  // "Re-run all jobs" ran the nine lanes in attempt 3, whose aggregate reported failed tests before its judge: they stop it.
+  result = await search({ runOverrides: { 200: { run_attempt: 3 } }, rawVerdicts: { 200: { 3: { schemaVersion: 2, verdict: "fail", decision: "raw",
+    runId: "200", attempt: "3", sha: hex("e"), tree: candidateTree, failedTests: [{ project: "desktop", file: "overlays.spec.ts", line: 2114 }] } } } })
+  assert.deepEqual([result.found, result.blocked?.record, result.blocked?.attempt, result.blocked?.kind], [null, "raw-verdict", 3, "same-tree"])
+  // A failed judge of the nine lanes is still a result (here an error with the tested tree).
+  result = await search({ verdicts: { 200: { 2: { ...reusedFail, decision: "error", reasons: ["lane pages-webkit artifact is missing"] } } } })
+  assert.deepEqual([result.found, result.blocked?.decision, result.blocked?.kind], [null, "error", "same-tree"])
+})
+
 test("the search reads runs by their latest activity, so a re-run that failed after a newer pass stops it", async () => {
   // Run 100 (created first) passed; run 200 was created later and passed too. Then run 100 was re-run (attempt 2), and
   // its lanes failed on the same tree. Ordered by creation, run 200 would be reused without reading that failure.
@@ -828,8 +856,12 @@ test("the release reference scan finds a lane input that mentions a release path
 })
 
 test("the repository's lane inputs do not mention a release path", () => {
-  const scan = scanReleaseReferences(new URL("../..", import.meta.url).pathname)
-  assert.deepEqual(scan.matches, [])
+  // fileURLToPath decodes the path (a checkout path with a space or a non-ASCII character); URL.pathname keeps %20.
+  const scan = scanReleaseReferences(fileURLToPath(new URL("../..", import.meta.url)))
+  // A lane input that mentions a release path makes every release-metadata reuse refuse (the search's reference scan).
+  // Change that input, or accept that release metadata changes always run the nine lanes and change this test
+  // (docs/quality/ci-verification.md, the reference scan).
+  assert.deepEqual(scan.matches, [], "a lane input mentions a release path, so release metadata changes can never reuse a full result")
   assert.ok(scan.files > 100)
 })
 
@@ -1055,14 +1087,14 @@ test("the reuse judge stops the reuse when a run active after the source's verdi
     assert.equal(source.ok, true, source.reason)
     mkdirSync(dir, { recursive: true })
     const summaryFile = join(dir, "summary.md")
-    const judge = (runId, attempt = "1", getRuns = get) => {
+    const judge = (runId, attempt = "1", getRuns = get, fetchDeps = { fetchVerdict: gh.fetchVerdict }) => {
       const proof = { schema: 1, reuse: true, kind: "same-tree", reasons: [], candidate: { ...base, runId, attempt: "1" }, source: source.source,
         comparison: { kind: "same-tree", differences: [], builds: null }, inspected: [{ runId: 100, attempt: 1, event: "push", result: "source (same-tree)" }],
         window: { since: "2026-12-07T03:00:00Z", listedSince: "2026-11-14T03:00:00Z" } }
       const env = { GITHUB_TOKEN: "t", NEEDS_JSON: JSON.stringify(needs), GITHUB_REPOSITORY: REPO, GITHUB_SHA: hex("9"), GITHUB_RUN_ID: runId,
         GITHUB_RUN_ATTEMPT: attempt, GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main", ImageVersion: IMAGE, GITHUB_STEP_SUMMARY: summaryFile }
       writeFileSync(summaryFile, "")
-      return judgeCommand({ dir, env, repo: repo.dir, deps: { get: getRuns, fetchVerdict: gh.fetchVerdict, artifactHeadForCheckout: async () => hex("9"),
+      return judgeCommand({ dir, env, repo: repo.dir, deps: { get: getRuns, ...fetchDeps, artifactHeadForCheckout: async () => hex("9"),
         checkoutState: () => ({ head: hex("9"), tree, dirty: 0 }),
         fetchProof: async () => ({ id: 77, name: `preview-reuse-${runId}-1-proof`, digest: `sha256:${"7".repeat(64)}`, content: JSON.stringify(proof) }) } })
     }
@@ -1105,6 +1137,23 @@ test("the reuse judge stops the reuse when a run active after the source's verdi
     const own = await judge("200", "3")
     assert.equal(own.verdict, "pass", JSON.stringify(own.reasons))
     assert.equal(own.afterSource.runsChecked, 1)
+    // Another run's reuse judge that failed (here with an error of the GitHub API) ran no lane: it does not stop the reuse.
+    verdicts[200] = { 2: { schemaVersion: 2, verdict: "fail", decision: "reused-full", reasons: ["GitHub API returned HTTP 502"], runId: "200",
+      attempt: "2", sha: hex("e"), tree } }
+    const otherReuse = await judge("900")
+    assert.equal(otherReuse.verdict, "pass", JSON.stringify(otherReuse.reasons))
+    assert.equal(otherReuse.afterSource.runsChecked, 2)
+    // The judge's check reads verdicts with its own counted, cached get: the artifact list that the verdict reader reads
+    // (verifiedArtifact) is the one failureOnSameInputs read already, so it is sent once and counted.
+    verdicts[200] = { 2: { ...rawPassVerdict({ runId: "200", attempt: "2", sha: hex("e"), tree }) } }
+    const listings = () => gh.calls.filter((path) => path === "/actions/runs/200/artifacts?per_page=100").length
+    const sent = listings()
+    const reader = ({ get: through }) => async (args) => { await through(`/actions/runs/${args.runId}/artifacts?per_page=100`); return gh.fetchVerdict(args) }
+    const counted = await judge("900", "1", get, { verdictFetcher: reader })
+    assert.equal(counted.verdict, "pass", JSON.stringify(counted.reasons))
+    assert.equal(listings() - sent, 1)
+    // The run list (1 page), and for runs 100 and 200 the artifact list and the verdict download.
+    assert.equal(counted.afterSource.requests, 5)
   } finally { rmSync(repo.dir, { recursive: true, force: true }) }
 }))
 
