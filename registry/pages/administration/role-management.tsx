@@ -242,7 +242,8 @@ function RoleManagementContent<P extends string, F extends string, R extends str
       <PageHeader>
         <PageHeaderContent>
           <PageHeaderTitle>{locale === "en" ? "Roles" : "ロール"}</PageHeaderTitle>
-          <PageHeaderDescription data-testid={`${idPrefix}-organization`}>{t(`${organizationName}のロールと、ロールごとにできる操作`)}</PageHeaderDescription>
+          {/* 見出し（ロール）に、対象の組織の名前だけを添える（一覧の内容は、見出しと表で分かる） */}
+          <PageHeaderDescription data-testid={`${idPrefix}-organization`}>{t(organizationName)}</PageHeaderDescription>
         </PageHeaderContent>
         {t(createPresentation.mode !== "hidden" && structure.mode !== "hidden" && !editingMode && !(mobile && !showList) && (
           <PageHeaderActions>

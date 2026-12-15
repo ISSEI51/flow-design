@@ -206,7 +206,6 @@ export function SettingsArea({
   testId = "set-area",
 }: SettingsAreaProps) {
   const locale = usePreviewLocale()
-  const t = useSystemAccountText()
   const groups = settingsCategories(scope, hrefFor, locale)
   const items = groups.flatMap((g) => g.items)
   // 権限がなくなったカテゴリ（ロールの変更の後など）は表示せず、一覧に戻す
@@ -285,13 +284,6 @@ export function SettingsArea({
 
   const entries = useMemo(() => settingsSearchEntries(scope), [scope])
   const sectionProps: SettingsSectionProps = { scope, api, access, onPermissionDenied, onDirtyChange, saveContract }
-  const scopeText = locale === "en"
-    ? current.id === "organization" || current.id === "members"
-      ? `Scope: ${t(workspaceName(scope))} (organization settings; applies to all members)`
-      : `Scope: ${t(userName(scope))} (personal settings; applies only to your account)`
-    : current.id === "organization" || current.id === "members"
-      ? `対象：${workspaceName(scope)}（組織の設定。すべてのメンバーに適用されます）`
-      : `対象：${userName(scope)}さん（個人の設定。あなたのアカウントだけに適用されます）`
 
   let body: ReactNode
   switch (current.id) {
@@ -362,12 +354,14 @@ export function SettingsArea({
             <SettingsBackLink href={hrefFor(null)} onNavigate={() => go(null, { kind: "nav", id: current.id })}>
               <T>設定</T>
             </SettingsBackLink>
+            {/* 対象は、カテゴリの一覧のグループの名前（個人の設定（佐藤 花子）、組織の設定（本社営業部））で示し、見出しで繰り返さない。
+                このプレビューのカテゴリは、どれもグループと同じ範囲に保存する（個人の設定はアカウント、組織とメンバーはワークスペース）。
+                適用範囲がグループと異なるカテゴリを置く場合だけ、見出しの下に 1 文で示す（Notification Settings の「本社営業部での通知に適用されます。」） */}
             <SectionHeader>
               <SectionHeading>
                 <SectionTitle tabIndex={-1} data-settings-heading="" className="text-section outline-none focus-visible:focus-ring">
                   <T>{current.label}</T>
                 </SectionTitle>
-                <SectionDescription data-testid="set-category-scope">{scopeText}</SectionDescription>
               </SectionHeading>
             </SectionHeader>
           </div>

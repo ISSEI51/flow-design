@@ -59,6 +59,9 @@ function regionErrorOf<T>(region: DashboardRegionData<T>, name: string, locale: 
   return null
 }
 
+/** AnalysisRegion の再取得の表示と再試行の名前。英語の画面で、Pattern の既定の日本語（「更新中」「表示中：」「再試行」）を示さない */
+const regionLabelsOf = (locale: "ja" | "en" = "ja") => (locale === "en" ? { stalePrefix: "Showing: ", refreshLabel: "Refreshing", retryLabel: "Try again" } : {})
+
 /**
  * 一覧の項目の中で押したボタンが消えた（結果の文に置き換わった、項目が一覧から外れた）ときに、フォーカスを body に落とさない。
  * - 項目は attr の属性（data-application-id など）で区別する。最後にフォーカスがあった項目を覚える。
@@ -154,7 +157,7 @@ function DashboardTrendChart({
 }: {
   /** グラフの目的の名前（読み上げ） */
   title: string
-  /** 何を示すグラフか（期間、区間、途中の区間の扱い） */
+  /** 何を示すグラフか（期間、区間、途中の区間の扱い）。グラフの説明（aria-describedby）として支援技術に伝え、見える文にはしない */
   description: string
   points: readonly DashboardTrendPoint[]
   format: MetricFormat
@@ -193,7 +196,8 @@ function DashboardTrendChart({
       <p id={titleId} className="sr-only">
         {title}
       </p>
-      <p id={descId} className="text-caption text-muted-foreground [word-break:auto-phrase]">
+      {/* 期間と区間は、ページの条件と集計単位の選択に見えているため、見える文にしない。グラフの説明として支援技術に伝える */}
+      <p id={descId} className="sr-only">
         {description}
       </p>
       <ChartContainer config={config} aria-labelledby={titleId} aria-describedby={descId} className="aspect-auto w-full" style={{ height }}>
@@ -396,5 +400,5 @@ function DashboardBreakdownList({
   )
 }
 
-export { ChartDetails, DashboardBreakdownList, DashboardDailyBars, DashboardTrendChart, formatText, regionErrorOf, useFocusKeeper }
+export { ChartDetails, DashboardBreakdownList, DashboardDailyBars, DashboardTrendChart, formatText, regionErrorOf, regionLabelsOf, useFocusKeeper }
 export type { DashboardAction, DashboardBreakdownItem, DashboardDailyCount, DashboardLink, DashboardRegionData, DashboardTrendPoint }

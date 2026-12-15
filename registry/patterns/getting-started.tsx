@@ -125,10 +125,10 @@ function GettingStartedChecklist<Id extends string>({
         <>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <div className="flex min-w-0 flex-1 flex-col gap-1">
+              {/* 完了したことは見出しで示す。件数（すべて完了）を文で繰り返さない */}
               <Heading id={headingId} className="text-heading">
                 {en ? `${title} complete` : `${title}が完了しました`}
               </Heading>
-              <p className="text-ui text-muted-foreground">{en ? `All ${total} tasks are complete.` : `${total} 件の作業がすべて完了しています。`}</p>
             </div>
             <Button variant="ghost" size="sm" {...visibilityControl} onClick={() => onVisibilityChange("hidden")}>
               {en ? "Close" : "閉じる"}
