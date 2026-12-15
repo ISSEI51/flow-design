@@ -653,9 +653,9 @@ test.describe("profile: password change", { tag: "@webkit" }, () => {
 
 // テストだけの診断（profile-status-query-diagnostic.ts）の検品（PR #64 のレビューの N4）。対象の選別、記録器の上限の後の扱い、
 // 保存する値の選別を確かめる。製品の画面は使わず、照会のボタンだけの文書（page.route で返す）で記録器を動かす。
-// 判定の関数と記録器だけを確かめるため、1 つの project（desktop）で実行する
-test.describe("profile: test-only diagnostic of the status query", () => {
-  test.beforeEach(({}, info) => test.skip(info.project.name !== "desktop", "判定の関数と記録器だけを確かめるため、1 つの project で実行する"))
+// 判定の関数の test は 1 つの project（desktop）で実行する。記録器の test（"the recorder …"）は、診断の対象と同じ WebKit を含む
+// すべての project で実行する（PR #77 のレビューの R3）
+test.describe("profile: test-only diagnostic of the status query", { tag: "@webkit" }, () => {
 
   const DIAGNOSTIC_URL = "http://profile-diagnostic.test/"
   const BUTTON_PAGE = "<!doctype html><body style='margin:0'><div style='height:120px'></div>" +
@@ -690,6 +690,7 @@ test.describe("profile: test-only diagnostic of the status query", () => {
   }
 
   test("the targets are Linux WebKit and the exact titles of this file only", async ({}, info) => {
+    test.skip(info.project.name !== "desktop", "判定の関数だけを確かめるため、1 つの project で実行する")
     const { readFile } = await import("node:fs/promises")
     const source = await readFile(info.file, "utf8")
     for (const title of [PROFILE_STATUS_QUERY_TITLE, PROFILE_LATE_CHANGE_TITLE, PROFILE_RESENT_NOT_FOUND_TITLE]) {
@@ -719,6 +720,7 @@ test.describe("profile: test-only diagnostic of the status query", () => {
   })
 
   test("the failed-line offsets point at the intended assertions of this file", async ({}, info) => {
+    test.skip(info.project.name !== "desktop", "判定の関数だけを確かめるため、1 つの project で実行する")
     // 判定は宣言の行からの差で行う。検品の行を足し引きしても差が対象の断言を指し続けることを、この spec の本文で確かめる（課題 40）
     const { readFile } = await import("node:fs/promises")
     const lines = (await readFile(info.file, "utf8")).split("\n")
@@ -830,7 +832,8 @@ test.describe("profile: test-only diagnostic of the status query", () => {
     expect(other.observation).toMatchObject({ result: "pending" })
   })
 
-  test("the saved values are only known names and bounded numbers", () => {
+  test("the saved values are only known names and bounded numbers", ({}, info) => {
+    test.skip(info.project.name !== "desktop", "判定の関数だけを確かめるため、1 つの project で実行する")
     const entry = { seq: 1, type: "pointerdown", phase: "capture", dt: 1.234, inButton: true, trusted: true, finite: true, buttonPresent: true, focus: "verify-button", category: "absent", buttonId: 1, statusId: null, statusQueries: null, heldStatus: null, clientX: 10.006, clientY: 20 }
     const post = { lastEventSeq: 3, sinceLastEventMs: 5, lastEventPoint: { clientX: 10, clientY: 20 }, buttonRect: null, pointKind: "no-button", scroll: { windowX: 0, windowY: 0, mainTop: null }, visualViewport: null }
     const sanitize = (added: Record<string, unknown>, platform = "linux") => sanitizeProfileStatusQuery({ addedPresent: true, added: { armed: true, ignored: 0, dropped: 0, entries: [entry], final: {}, document: { ms: 1, navigationType: "navigate" }, ...added } }, { title: PROFILE_STATUS_QUERY_TITLE, platform, status: "failed", expectedStatus: "passed" })
