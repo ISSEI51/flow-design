@@ -149,7 +149,7 @@ test("full-pair.sh runs 7 stages twice in one launch and passes", () => {
   // events.log の順（ロックの取得、各回の開始と終了、判定、ロックの解放）
   const head = git("rev-parse", "HEAD")
   const events = r.events.split("\n").filter(Boolean).map((l) => l.slice(20)).filter((e) => /^(lock acquired|run [12] (start|end)|verdict exit=|lock released)/.test(e))
-  const expected = [/^lock acquired /, ...[1, 2].flatMap((n) => [new RegExp(`^run ${n} start head=${head} dirty=0 `), new RegExp(`^run ${n} end head=${head} dirty=0 same-head=yes `)]), /^verdict exit=0 \{"verdict":"pass","reasons":\[\]\}$/, /^lock released .* exit=0$/]
+  const expected = [/^lock acquired \S*\/repo\/\.git\/flow-design-verify\.lock pid=\d+ waited=\d+s$/, ...[1, 2].flatMap((n) => [new RegExp(`^run ${n} start head=${head} dirty=0 `), new RegExp(`^run ${n} end head=${head} dirty=0 same-head=yes `)]), /^verdict exit=0 \{"verdict":"pass","reasons":\[\]\}$/, /^lock released .* exit=0$/]
   assert.equal(events.length, expected.length, events.join("\n"))
   events.forEach((e, k) => assert.match(e, expected[k]))
 })
@@ -195,8 +195,10 @@ test("full-run-ci.sh runs one run of the same 7 stages with the given run number
   assert.deepEqual(r.summary.map((l) => l.detail), pair.summary.slice(7).map((l) => l.detail))
   assert.deepEqual(Object.keys(r.env), Object.keys(pair.env))
   assert.deepEqual(r.files.filter((f) => !f.startsWith("results-")), ["env.json", "events.log", ...STEPS.map((s) => `run2-${s.replace(/:/g, "_")}.log`).sort(), "runs.jsonl", "summary.jsonl", "verdict.json"].sort())
-  assert.match(r.events, /lock acquired/)
+  // 共有のロックのファイル（git common directory の flow-design-verify.lock。full-pair.sh と同じ）を、札の順序を通して取り、札を残さない
+  assert.match(r.events, /lock acquired \S*\/repo\/\.git\/flow-design-verify\.lock pid=\d+ waited=\d+s/)
   assert.match(r.events, /lock released .* exit=0/)
+  assert.deepEqual(readdirSync(join(repo, ".git", "flow-design-verify.lock.queue")).filter((n) => /^t-/.test(n)), [])
 })
 
 test("full-run-ci.sh continues after a failed stage and exits 1", () => {
