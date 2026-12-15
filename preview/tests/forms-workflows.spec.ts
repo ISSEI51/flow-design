@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 import { escapeCsvCell, exportFileName, exportScopeLabel, defaultExportScope } from "../../registry/patterns/export"
 import { autoMapColumns, createImportColumns, getMappingIssues, importOutcome } from "../../registry/patterns/import-mapping"
 import type { HeldFilter, HoldKind } from "../src/data/forms-workflows/server"
+import { expectMappingChosen, revealOption } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / Forms & Workflows（Form Layout、Create & Edit、Unsaved Changes、Confirmation、Multi-step Workflow、Import & Export）の検品。
@@ -49,7 +50,10 @@ async function openApp(page: Page, query: string) {
 async function choose(page: Page, trigger: Locator, label: string | RegExp) {
   await expect(page.getByRole("listbox")).toHaveCount(0)
   await trigger.click()
-  await page.getByRole("listbox").getByRole("option", { name: label, exact: typeof label === "string" }).click()
+  // 一覧は、狭い画面では枠の中で scroll する。押す候補を、文書を動かさずに枠の中に表示する（helpers.ts の revealOption）
+  const option = page.getByRole("listbox").getByRole("option", { name: label, exact: typeof label === "string" })
+  await revealOption(option)
+  await option.click({ scroll: "none" })
   await expect(page.getByRole("listbox")).toHaveCount(0)
 }
 
@@ -1149,7 +1153,7 @@ test.describe("Unsaved Changes", { tag: "@webkit" }, () => {
     await page.keyboard.type("1")
     if (isMobile) await page.getByRole("button", { name: "メニュー" }).first().click()
     await page.locator("[data-slot=sidebar]").getByRole("button", { name: /佐藤/ }).click()
-    await page.getByRole("menuitem", { name: "ログアウト" }).click()
+    await page.getByRole("menuitem", { name: "ログアウト" }).click({ scroll: "none" })
     const dialog = page.getByRole("alertdialog")
     await expect(dialog).toBeVisible()
     await dialog.getByRole("button", { name: "編集を続ける" }).click()
@@ -1481,7 +1485,9 @@ test.describe("Import & Export", () => {
   async function resolveMapping(page: Page) {
     // 同じ見出しの 2 つの列（電話番号）は曖昧なため、利用者が選ぶ
     await choose(page, page.getByTestId("mapping-col-2"), "電話番号")
+    await expectMappingChosen(page, "col-2", "電話番号")
     await choose(page, page.getByTestId("mapping-col-3"), "取り込まない")
+    await expectMappingChosen(page, "col-3", "取り込まない")
   }
 
   test.beforeEach(async ({ page }) => {

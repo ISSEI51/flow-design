@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
+import { revealOption } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { control, HQ, openOrganization, openSettings } from "./pages-settings-helpers"
 
@@ -17,7 +18,10 @@ const org = (page: Page) =>
 
 async function selectOption(page: Page, testId: string, option: string) {
   await page.getByTestId(testId).click()
-  await page.getByRole("option", { name: option, exact: true }).click()
+  // 時刻の一覧は枠の中で scroll する。押す候補を、文書を動かさずに枠の中に表示する（helpers.ts の revealOption）
+  const choice = page.getByRole("option", { name: option, exact: true })
+  await revealOption(choice)
+  await choice.click({ scroll: "none" })
 }
 
 test.describe("organization: viewing and editing", { tag: "@webkit" }, () => {

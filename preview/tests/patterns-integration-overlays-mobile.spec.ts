@@ -81,7 +81,7 @@ test("S35 closing a Select and opening a Dialog right away: focus moves into the
   const exportButton = page.getByTestId("customers-export")
   await page.getByTestId("sort-select").click()
   // 利用者の速さで続けて操作する（Select の閉じる動きの完了を待たない）
-  await page.getByRole("option", { name: "月額の高い順" }).click()
+  await page.getByRole("option", { name: "月額の高い順" }).click({ scroll: "none" })
   await exportButton.click()
   const dialog = page.getByTestId("export-dialog")
   await expect(dialog.getByRole("heading", { name: "顧客をエクスポート" })).toBeVisible()

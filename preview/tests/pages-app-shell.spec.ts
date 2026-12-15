@@ -267,12 +267,12 @@ test.describe("workspace switching", () => {
     // 九州支店の取得を保留してから切り替える。保留の間、本社の行を残して表示しない
     await page.evaluate(() => window.__fdReference!.control.hold("customers.list"))
     await openAccountMenu(page)
-    await page.getByTestId("app-workspace-ws_kyushu").click()
+    await page.getByTestId("app-workspace-ws_kyushu").click({ scroll: "none" })
     await expect(page.getByTestId("app-shell")).toHaveAttribute("data-workspace", "ws_kyushu")
     await expect(page.locator("[data-slot=data-table-row-trigger]", { hasText: hqFirst! })).toHaveCount(0)
     // 九州支店から本社へ戻る（A → B → A）。九州支店の遅れた応答は、本社の画面に反映しない
     await openAccountMenu(page)
-    await page.getByTestId("app-workspace-ws_hq").click()
+    await page.getByTestId("app-workspace-ws_hq").click({ scroll: "none" })
     await expect(page.getByTestId("app-shell")).toHaveAttribute("data-workspace", "ws_hq")
     await page.evaluate(() => {
       const c = window.__fdReference!.control
@@ -296,7 +296,7 @@ test.describe("workspace switching", () => {
     await expect(page.getByTestId("record-edit-title")).toBeVisible()
     await page.locator("#record-edit-note").fill("切り替えの前のメモ")
     await openAccountMenu(page)
-    await page.getByTestId("app-workspace-ws_kyushu").click()
+    await page.getByTestId("app-workspace-ws_kyushu").click({ scroll: "none" })
     const dialog = page.getByRole("alertdialog")
     await expect(dialog).toBeVisible()
     await dialog.getByRole("button", { name: "編集を続ける" }).click()
@@ -328,7 +328,7 @@ test.describe("system states and session", () => {
     await openAppAs(page, "usr_sato", "?route=data.edit&customerId=cus_0002")
     await page.locator("#record-edit-note").fill("ログアウトの前のメモ")
     await openAccountMenu(page)
-    await page.getByTestId("app-menu-sign-out").click()
+    await page.getByTestId("app-menu-sign-out").click({ scroll: "none" })
     const dialog = page.getByRole("alertdialog")
     await expect(dialog).toBeVisible()
     await dialog.getByRole("button", { name: "変更を破棄" }).click()
