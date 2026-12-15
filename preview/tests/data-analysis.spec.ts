@@ -383,8 +383,12 @@ test.describe("Period Comparison", () => {
       [() => openApp(page, "page=retention"), ["var(--color-partialPct)"]],
     ] as const) {
       await goto()
-      // 線が描かれるまで待つ（データの読み込みの後）
-      await expect.poll(async () => (await pairs()).map((p) => p.stroke)).toEqual(expect.arrayContaining([...strokes]))
+      // 線が描かれ、描画の動きが終わるまで待つ。Recharts は、動きの間は線の stroke-dasharray を px の列（"0px, 341px" など）にし、
+      // 終わると Line の strokeDasharray（"4 4"）にする。動きの途中の値とは比べない
+      await expect.poll(async () => {
+        const all = await pairs()
+        return all.some((p) => p.line!.includes("px")) ? [] : all.map((p) => p.stroke)
+      }).toEqual(expect.arrayContaining([...strokes]))
       for (const p of await pairs()) expect(p.marker, `${page.url()} ${p.stroke}`).toBe(p.line)
     }
   })
