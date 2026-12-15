@@ -83,6 +83,24 @@ async function frameAreas(frame) {
       const slot = element.getAttribute("data-slot")
       areas.push({ element, label: `${element.tagName.toLowerCase()}${slot ? `[data-slot=${slot}]` : ""}`, top: Math.max(0, rect.top + element.clientTop), bottom: Math.min(viewportHeight, bottom) })
     }
+    // The preview's verification controls (「検証用の操作」, [data-testid="reference-verify"]) are not part of the Page. An area that holds
+    // them ends above them, as at a bottom bar, so the line is drawn above them and they are hidden with the content below it. A Page
+    // that does not scroll gets a document area for this. The blank share still counts the image down to the area's previous bottom
+    // (blankBottom): the hidden controls leave that part of the image empty, so a taller frame is not chosen to show them
+    for (const controls of document.querySelectorAll('[data-testid="reference-verify"]')) {
+      const rect = controls.getBoundingClientRect()
+      if (!visible(controls) || rect.height === 0 || rect.top >= viewportHeight) continue
+      const owners = areas.filter((area) => area.element === root || area.element.contains(controls))
+      let owner = owners.find((area) => !owners.some((other) => other !== area && area.element.contains(other.element)))
+      if (!owner) {
+        owner = { element: root, label: "document", top: 0, bottom: viewportHeight }
+        areas.push(owner)
+      }
+      if (rect.top >= owner.bottom) continue
+      owner.blankBottom = owner.bottom
+      owner.bottom = Math.max(owner.top, rect.top)
+      owner.endsAbove = "verification-controls"
+    }
     // The visible bottom of an area: a sticky or fixed bar at its bottom edge (a form's action bar) covers the content behind it, so
     // the area ends at the bar's top. Bars that start in the upper part of the area (a header) are not counted
     const bars = [...document.body.querySelectorAll("*")].filter((element) => { const position = getComputedStyle(element).position; return (position === "sticky" || position === "fixed") && visible(element) })
@@ -140,7 +158,7 @@ async function frameAreas(frame) {
         range.selectNodeContents(node)
         for (const rect of range.getClientRects()) if (near(rect)) atoms.push({ top: rect.top, bottom: rect.bottom, kind: "text" })
       }
-      return { index, label: area.label, top: area.top, bottom: area.bottom, coveredBy: area.coveredBy ?? null, atoms, sections }
+      return { index, label: area.label, top: area.top, bottom: area.bottom, blankBottom: area.blankBottom ?? null, coveredBy: area.coveredBy ?? null, endsAbove: area.endsAbove ?? null, atoms, sections }
     })
   })
 }
@@ -190,7 +208,7 @@ async function measureFraming(frame) {
   const areas = await frameAreas(frame)
   return areas.map((area) => {
     const { cut, changed, fallback, steps } = galleryFrameCut({ top: area.top, bottom: area.bottom }, area.atoms, area.sections)
-    return { index: area.index, area: area.label, top: round(area.top), bottom: round(area.bottom), coveredBy: area.coveredBy, cut: round(cut), changed, fallback, steps: steps.map((step) => ({ at: round(step.at), reason: step.reason })), atoms: area.atoms.length, sections: area.sections.length }
+    return { index: area.index, area: area.label, top: round(area.top), bottom: round(area.bottom), ...(area.blankBottom === null ? {} : { blankBottom: round(area.blankBottom) }), coveredBy: area.coveredBy, ...(area.endsAbove === null ? {} : { endsAbove: area.endsAbove }), cut: round(cut), changed, fallback, steps: steps.map((step) => ({ at: round(step.at), reason: step.reason })), atoms: area.atoms.length, sections: area.sections.length }
   })
 }
 

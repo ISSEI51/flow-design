@@ -45,14 +45,15 @@ test("capture request policy keeps only the built local site and rejects legacy 
 })
 
 test("capture evidence reads the existing image formats and Gallery target counts", async () => {
-  const jpeg = await readFile("site/public/gallery-images/reference-app.jpg")
-  const png = await readFile("site/public/images/reference-application-dashboard-en.png")
+  // Paths are relative to this file, so the test passes from any working directory (the CI static job runs it from the repository root)
+  const jpeg = await readFile(new URL("../public/gallery-images/reference-app.jpg", import.meta.url))
+  const png = await readFile(new URL("../public/images/reference-application-dashboard-en.png", import.meta.url))
   assert.ok(jpegDimensions(jpeg).width > 0)
   assert.ok(jpegDimensions(jpeg).height > 0)
   assert.ok(pngDimensions(png).width > 0)
   assert.match(sha256(jpeg), /^[a-f0-9]{64}$/)
 
-  const pages = JSON.parse(await readFile("site/content/pages.json", "utf8"))
+  const pages = JSON.parse(await readFile(new URL("../content/pages.json", import.meta.url), "utf8"))
   const items = pages.filter((page) => page.gallery)
   assert.equal(items.length, 21)
   assert.equal(items.filter((page) => page.gallery.previewId !== "reference-app").length, 20)
@@ -211,6 +212,21 @@ test("a listing image half blank below its clean line is captured taller, up to 
   // the section ends at 860: from 870 the image shows it whole, with little blank below it
   const measured = [{ height: 755, blank: 0.47 }, { height: 765, blank: 0.47 }, { height: 865, blank: 0.47 }, { height: 875, blank: 0.02 }]
   assert.deepEqual(galleryFrameHeight(measured), { height: 875, reason: "taller" })
+})
+
+test("an area that ends above the preview's verification controls is framed above them and counts the hidden controls as blank", () => {
+  // Record Create: the form ends at 625; the verification controls (「検証用の操作」) start at 745 and are hidden below the line.
+  // The area ends at the controls' top (745) for the line, and the image is blank from the line down to the previous bottom (824)
+  const atoms = [{ top: 100, bottom: 600, kind: "control" }, { top: 600, bottom: 625, kind: "text" }]
+  const line = galleryFrameCut({ top: 0, bottom: 745 }, atoms)
+  assert.deepEqual([line.cut, line.changed, line.fallback], [633, true, false])
+  const framing = [{ bottom: 745, blankBottom: 824, cut: line.cut }]
+  assert.equal(Math.round(galleryBlankShare(framing, 825) * 1000), 232)
+  // without blankBottom, only the space above the controls would count, and a frame that shows the controls would look complete
+  assert.equal(Math.round(galleryBlankShare([{ bottom: 745, cut: line.cut }], 825) * 1000), 136)
+  // a taller frame shows no more of the Page: its blank share only grows, so the default height is kept
+  assert.deepEqual(galleryFrameHeight([{ height: 755, blank: 0.16 }]), { height: 755, reason: "default" })
+  assert.deepEqual(galleryFrameHeight([{ height: 755, blank: 0.25 }, { height: 765, blank: 0.26 }, { height: 1020, blank: 0.45 }]), { height: 755, reason: "no-taller-fit" })
 })
 
 test("a listing image keeps its height when it is not much blank, or when a taller one is not clearly better", () => {

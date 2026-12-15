@@ -232,10 +232,12 @@ export function galleryFrameCut(area, atoms, sections = [], { minGap = 16, tallG
 
 /**
  * Share of a listing image left blank below its framing lines: the largest (bottom − cut) of the framed areas, over the image height.
- * - framing: [{ bottom, cut }] — the areas measured by the capture and their lines from galleryFrameCut.
+ * - framing: [{ bottom, cut, blankBottom? }] — the areas measured by the capture and their lines from galleryFrameCut. An area that
+ *   ends above the preview's verification controls has blankBottom, its bottom before that: the controls are hidden, so the image is
+ *   blank from the line down to blankBottom.
  */
 export function galleryBlankShare(framing, imageHeight) {
-  return framing.reduce((share, area) => Math.max(share, (area.bottom - area.cut) / imageHeight), 0)
+  return framing.reduce((share, area) => Math.max(share, ((area.blankBottom ?? area.bottom) - area.cut) / imageHeight), 0)
 }
 
 /**
