@@ -270,7 +270,7 @@ const english: Record<string, string> = {
   "入力した内容は残っていますが、保存できません。必要な場合は、組織の管理者に権限を依頼してください。": "The information you entered remains, but it cannot be saved. If necessary, ask your organization's administrator for permission.",
   "残す内容を選ぶと保存できます": "You can save by selecting the content you want to keep.",
   "入力した内容では保存できません。保存されている内容にしてから、もう一度変更してください": "The entered information cannot be saved. Please make the changes again after changing to the saved contents.",
-  "保存する": "save",
+  "保存する": "Save",
   "会社名は": "The company name is",
   "文字以内で入力してください": "Please enter within characters",
   "メールアドレスの形式が正しくありません（例：yamada@example.com）": "Email address format is incorrect (e.g. yamada@example.com)",

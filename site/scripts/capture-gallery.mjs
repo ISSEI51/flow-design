@@ -5,7 +5,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import { chromium } from "@playwright/test"
 
-import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, digestDirectory, jpegDimensions, pngDimensions, requestPolicy, sha256 } from "./gallery-capture-evidence.mjs"
+import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, digestDirectory, galleryBlankShare, galleryCardImage, galleryFrameCandidates, galleryFrameCut, galleryFrameHeight, galleryImageHeight, jpegDimensions, pngDimensions, requestPolicy, sha256 } from "./gallery-capture-evidence.mjs"
 
 const items = JSON.parse(await readFile("site/content/pages.json", "utf8")).filter((page) => page.gallery)
 const locale = process.argv[2] === "en" ? "en" : "ja"
@@ -45,6 +45,7 @@ const manifest = {
   head, trackedChangesAtStart, untrackedAtStart, command: [process.execPath, ...process.argv.slice(1)], node: process.version,
   build: { command: ["npm", "run", "site:build"], head: null, exitCode: null, outputDigest: null, fileCount: null, filesPath: buildFilesPath },
   localServer: origin, viewport: { width: 1920, height: 900, deviceScaleFactor: 1, reducedMotion: "reduce" },
+  listingFrame: { cardAspect: "16:10", cardHeight: Math.floor(1440 / 1.6), maxFrameHeight: 1020, retryBlankShare: 0.2, acceptBlankShare: 0.1, minimumGain: 0.05, step: 10, jpegQuality: 78 },
   localMockData: { backend: "existing in-process Reference Page previews at this Git head", sourceHashes: sources, flowBusiness: `normal form sign-in as ${demoAccounts.flowBusiness}; no external authentication`, initialSetup: `normal form sign-in as ${demoAccounts.initialSetup}; existing no-workspace fixture` },
   targets: { galleryItems: items.length, selected: selected ?? null, expectedCaptured: targets.length, expectedFullJapanese: 21, expectedFullEnglish: 20,
     englishException: locale === "en" ? { previewId: "reference-app", reason: "Existing Website English dashboard PNG is used for the feature card, so no duplicate JPEG is published.", path: englishFeaturePath, sha256: sha256(englishFeatureBytes), dimensions: pngDimensions(englishFeatureBytes) } : null },
@@ -55,6 +56,244 @@ function log(message) {
   appendFileSync(stdoutPath, `${line}\n`)
   console.log(line)
 }
+// Framing of the listing image. The image is the managed frame (1440 wide). A scrolled area whose bottom edge is the frame's bottom edge
+// (the document, or an inner scroll container such as the AppShell main region) usually cuts its content there, often in the middle of
+// a row. galleryFrameCut finds the lowest clean line in each such area, and the content of the area below that line is hidden
+// (visibility: hidden; the layout does not change). Fixed and sticky elements and other areas (side panels) are not changed.
+// When the line leaves more than 20% of the image blank (it is above a section with a chart or a table that the frame cuts), taller
+// frames are tried, 10px at a time, up to 1020px (the tallest frame the stage gives); see galleryFrameHeight. The frame grows with the
+// capture page's height, as in a taller window. The Gallery card is 16:10: up to 900px the image is the frame itself, and the card
+// shows it whole, scaled to its size; a taller frame is scaled down to 900px and the right edge is filled with the Page's background
+// (galleryCardImage). The heights tried, their blank shares, the scaling, the lines and the hidden counts are recorded in the manifest.
+async function frameAreas(frame) {
+  return frame.evaluate(() => {
+    for (const marked of document.querySelectorAll("[data-gallery-frame-area]")) marked.removeAttribute("data-gallery-frame-area")
+    const viewportHeight = window.innerHeight
+    const visible = (element) => element.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+    const pinned = (element) => { for (let node = element; node; node = node.parentElement) { const position = getComputedStyle(node).position; if (position === "fixed" || position === "sticky") return true } return false }
+    const areas = []
+    const root = document.scrollingElement
+    if (root.scrollHeight > viewportHeight + 1) areas.push({ element: root, label: "document", top: 0, bottom: viewportHeight })
+    for (const element of document.body.querySelectorAll("*")) {
+      if (!/(auto|scroll)/.test(getComputedStyle(element).overflowY) || element.scrollHeight <= element.clientHeight + 1) continue
+      const rect = element.getBoundingClientRect()
+      const bottom = rect.top + element.clientTop + element.clientHeight
+      // Only an area cut by the frame's bottom edge; a scroll container inside the Page (a list, a table) keeps its own edge
+      if (rect.width < 320 || rect.height < 240 || bottom < viewportHeight - 2 || rect.top >= viewportHeight || !visible(element)) continue
+      const slot = element.getAttribute("data-slot")
+      areas.push({ element, label: `${element.tagName.toLowerCase()}${slot ? `[data-slot=${slot}]` : ""}`, top: Math.max(0, rect.top + element.clientTop), bottom: Math.min(viewportHeight, bottom) })
+    }
+    // The preview's verification controls (「検証用の操作」, [data-testid="reference-verify"]) are not part of the Page. An area that holds
+    // them ends above them, as at a bottom bar, so the line is drawn above them and they are hidden with the content below it. A Page
+    // that does not scroll gets a document area for this. The blank share still counts the image down to the area's previous bottom
+    // (blankBottom): the hidden controls leave that part of the image empty, so a taller frame is not chosen to show them
+    for (const controls of document.querySelectorAll('[data-testid="reference-verify"]')) {
+      const rect = controls.getBoundingClientRect()
+      if (!visible(controls) || rect.height === 0 || rect.top >= viewportHeight) continue
+      const owners = areas.filter((area) => area.element === root || area.element.contains(controls))
+      let owner = owners.find((area) => !owners.some((other) => other !== area && area.element.contains(other.element)))
+      if (!owner) {
+        owner = { element: root, label: "document", top: 0, bottom: viewportHeight }
+        areas.push(owner)
+      }
+      if (rect.top >= owner.bottom) continue
+      owner.blankBottom = owner.bottom
+      owner.bottom = Math.max(owner.top, rect.top)
+      owner.endsAbove = "verification-controls"
+    }
+    // The visible bottom of an area: a sticky or fixed bar at its bottom edge (a form's action bar) covers the content behind it, so
+    // the area ends at the bar's top. Bars that start in the upper part of the area (a header) are not counted
+    const bars = [...document.body.querySelectorAll("*")].filter((element) => { const position = getComputedStyle(element).position; return (position === "sticky" || position === "fixed") && visible(element) })
+    for (const area of areas) {
+      const box = area.element === root ? { left: 0, right: window.innerWidth } : area.element.getBoundingClientRect()
+      for (const bar of bars) {
+        if (area.element !== root && !area.element.contains(bar)) continue
+        const rect = bar.getBoundingClientRect()
+        const overlap = Math.min(rect.right, box.right) - Math.max(rect.left, box.left)
+        if (rect.height < 8 || overlap < 200 || rect.top <= area.top + (area.bottom - area.top) / 2 || rect.top >= area.bottom || rect.bottom < area.bottom - 2) continue
+        const slot = bar.getAttribute("data-slot")
+        area.bottom = rect.top
+        area.coveredBy = `${bar.tagName.toLowerCase()}${slot ? `[data-slot=${slot}]` : ""}`
+      }
+    }
+    areas.forEach((area, index) => area.element.setAttribute("data-gallery-frame-area", String(index)))
+    const graphics = new Set(["img", "svg", "canvas", "video", "picture"])
+    const controls = new Set(["input", "select", "textarea", "button", "progress", "meter"])
+    const controlRoles = new Set(["button", "checkbox", "combobox", "meter", "progressbar", "radio", "slider", "switch"])
+    const transparent = (color) => color === "transparent" || /(,|\/)\s*0\)$/.test(color)
+    return areas.map((area, index) => {
+      const scope = area.element === root ? document.body : area.element
+      const owned = (element) => element.closest("[data-gallery-frame-area]") === area.element && !pinned(element)
+      const near = (rect) => rect.width >= 2 && rect.height >= 2 && rect.bottom > area.top && rect.top < area.bottom + 400
+      const atoms = []
+      const sections = []
+      for (const element of scope.querySelectorAll("*")) {
+        if (!owned(element) || !visible(element)) continue
+        const rect = element.getBoundingClientRect()
+        if (!near(rect)) continue
+        const tag = element.tagName.toLowerCase()
+        const role = element.getAttribute("role")
+        const innerSvg = element instanceof SVGElement && element.ownerSVGElement
+        let kind = null
+        if (tag === "tr" || role === "row") kind = "row"
+        else if ((graphics.has(tag) && !innerSvg) || role === "img") kind = "graphic"
+        else if (element instanceof SVGElement) continue
+        else if ((controls.has(tag) && element.getAttribute("type") !== "hidden") || controlRoles.has(role)) kind = "control"
+        else if (rect.height <= 220) {
+          const style = getComputedStyle(element)
+          const border = ["Top", "Right", "Bottom", "Left"].some((side) => parseFloat(style[`border${side}Width`]) > 0 && style[`border${side}Style`] !== "none" && !transparent(style[`border${side}Color`]))
+          if (border || !transparent(style.backgroundColor) || style.boxShadow !== "none") kind = "box"
+        }
+        if (kind) atoms.push({ top: rect.top, bottom: rect.bottom, kind })
+        if (element.matches("section, article, fieldset, [role=region], [data-slot=analysis-region]")) {
+          const heading = [...element.querySelectorAll("h1, h2, h3, h4, h5, h6, [role=heading]")].find((candidate) => visible(candidate) && candidate.getBoundingClientRect().height > 0)
+          sections.push({ top: rect.top, bottom: rect.bottom, headingBottom: heading ? heading.getBoundingClientRect().bottom : null })
+        }
+      }
+      const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT)
+      const range = document.createRange()
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const parent = node.parentElement
+        if (!/\S/.test(node.textContent ?? "") || !parent || !owned(parent) || !visible(parent)) continue
+        range.selectNodeContents(node)
+        for (const rect of range.getClientRects()) if (near(rect)) atoms.push({ top: rect.top, bottom: rect.bottom, kind: "text" })
+      }
+      return { index, label: area.label, top: area.top, bottom: area.bottom, blankBottom: area.blankBottom ?? null, coveredBy: area.coveredBy ?? null, endsAbove: area.endsAbove ?? null, atoms, sections }
+    })
+  })
+}
+
+async function hideBelowCuts(frame, cuts) {
+  return frame.evaluate(async (lines) => {
+    const pinned = (element) => { for (let node = element; node; node = node.parentElement) { const position = getComputedStyle(node).position; if (position === "fixed" || position === "sticky") return true } return false }
+    const result = []
+    for (const { index, cut } of lines) {
+      const area = document.querySelector(`[data-gallery-frame-area="${index}"]`)
+      const scope = area === document.documentElement ? document.body : area
+      const owned = (element) => element.closest("[data-gallery-frame-area]") === area && !pinned(element)
+      const below = []
+      for (const element of scope.querySelectorAll("*")) {
+        if (!owned(element)) continue
+        const rect = element.getBoundingClientRect()
+        if ((rect.width > 0 || rect.height > 0) && rect.top >= cut - 0.5) below.push(element)
+      }
+      for (const element of below) element.style.setProperty("visibility", "hidden", "important")
+      const hiddenSet = new Set(below)
+      // Text directly inside an element that starts above the line
+      const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT)
+      const texts = []
+      const range = document.createRange()
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const parent = node.parentElement
+        if (!/\S/.test(node.textContent ?? "") || !parent || !owned(parent) || hiddenSet.has(parent)) continue
+        range.selectNodeContents(node)
+        const rects = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0)
+        if (rects.length && rects.every((rect) => rect.top >= cut - 0.5)) texts.push(node)
+      }
+      for (const node of texts) {
+        const wrapper = document.createElement("span")
+        wrapper.style.setProperty("visibility", "hidden", "important")
+        node.replaceWith(wrapper)
+        wrapper.append(node)
+      }
+      result.push({ index, hiddenElements: below.length, hiddenTextNodes: texts.length })
+    }
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    return result
+  }, cuts)
+}
+
+const round = (value) => Math.round(value * 100) / 100
+async function measureFraming(frame) {
+  const areas = await frameAreas(frame)
+  return areas.map((area) => {
+    const { cut, changed, fallback, steps } = galleryFrameCut({ top: area.top, bottom: area.bottom }, area.atoms, area.sections)
+    return { index: area.index, area: area.label, top: round(area.top), bottom: round(area.bottom), ...(area.blankBottom === null ? {} : { blankBottom: round(area.blankBottom) }), coveredBy: area.coveredBy, ...(area.endsAbove === null ? {} : { endsAbove: area.endsAbove }), cut: round(cut), changed, fallback, steps: steps.map((step) => ({ at: round(step.at), reason: step.reason })), atoms: area.atoms.length, sections: area.sections.length }
+  })
+}
+
+// The frame height follows the stage, whose height follows the capture page's height (gallery.css); the page height is changed by the
+// difference and checked against the iframe and the frame's own window. Heights here are image heights (galleryImageHeight).
+async function setImageHeight(page, frame, base, height) {
+  const iframe = page.locator(".managed-preview iframe")
+  let viewportHeight = base.viewportHeight + (height - base.imageHeight)
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await page.setViewportSize({ width: 1920, height: viewportHeight })
+    await page.waitForFunction((target) => Math.abs(document.querySelector(".managed-preview iframe").getBoundingClientRect().height - target) < 0.5, height - base.outside, { timeout: 2_000 }).catch(() => {})
+    const actual = galleryImageHeight(await iframe.boundingBox())
+    if (actual === height) break
+    viewportHeight += height - actual
+  }
+  const box = await iframe.boundingBox()
+  if (galleryImageHeight(box) !== height) throw new Error(`The managed frame did not reach an image height of ${height}px (${JSON.stringify(box)})`)
+  await frame.waitForFunction((inner) => window.innerHeight === inner, Math.round(box.height) - base.chrome, { timeout: 5_000 })
+  await frame.evaluate(async () => { await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))) })
+}
+
+async function frameListingImage(page, frame) {
+  const { listingFrame } = manifest
+  const box = await page.locator(".managed-preview iframe").boundingBox()
+  const imageHeight = galleryImageHeight(box)
+  const base = { viewportHeight: page.viewportSize().height, imageHeight, outside: imageHeight - Math.round(box.height), chrome: Math.round(box.height) - await frame.evaluate(() => window.innerHeight) }
+  const tried = [{ height: imageHeight, framing: await measureFraming(frame) }]
+  tried[0].blank = galleryBlankShare(tried[0].framing, imageHeight)
+  if (tried[0].blank > listingFrame.retryBlankShare) {
+    for (const height of galleryFrameCandidates(imageHeight, listingFrame.maxFrameHeight, { step: listingFrame.step })) {
+      await setImageHeight(page, frame, base, height)
+      const framing = await measureFraming(frame)
+      tried.push({ height, framing, blank: galleryBlankShare(framing, height) })
+      if (tried.at(-1).blank <= listingFrame.acceptBlankShare) break
+    }
+  }
+  const chosen = galleryFrameHeight(tried, { retry: listingFrame.retryBlankShare, accept: listingFrame.acceptBlankShare, minimumGain: listingFrame.minimumGain })
+  if (tried.at(-1).height !== chosen.height) await setImageHeight(page, frame, base, chosen.height)
+  // Measured again at the chosen height: it marks the areas that hideBelowCuts uses
+  const framing = await measureFraming(frame)
+  const hidden = await hideBelowCuts(frame, framing.filter((entry) => entry.changed).map(({ index, cut }) => ({ index, cut })))
+  return {
+    defaultHeight: imageHeight, imageHeight: chosen.height, reason: chosen.reason, blank: round(galleryBlankShare(framing, chosen.height)),
+    iframe: { top: round(box.y), height: round(box.height), outsideRows: base.outside, frameChrome: base.chrome },
+    tried: tried.map((entry) => ({ height: entry.height, blank: round(entry.blank) })),
+    areas: framing.map((entry) => ({ ...entry, ...(hidden.find((item) => item.index === entry.index) ?? { hiddenElements: 0, hiddenTextNodes: 0 }) })),
+  }
+}
+
+// A frame taller than the card's shape: its PNG screenshot is scaled down in a separate blank page (no network) and encoded as JPEG
+let scaler = null
+async function cardImageBytes(page, frame) {
+  const iframe = page.locator(".managed-preview iframe")
+  const shot = { type: "jpeg", quality: manifest.listingFrame.jpegQuality, animations: "disabled" }
+  const box = await iframe.boundingBox()
+  const card = galleryCardImage(1440, galleryImageHeight(box))
+  if (!card.scaled) return { bytes: await iframe.screenshot(shot), card }
+  const png = await iframe.screenshot({ type: "png", animations: "disabled" })
+  const source = pngDimensions(png)
+  if (source.width !== 1440 || source.height !== galleryImageHeight(box)) throw new Error(`Unexpected frame screenshot ${JSON.stringify(source)}`)
+  const background = await frame.evaluate(() => {
+    const transparent = (color) => color === "transparent" || /(,|\/)\s*0\)$/.test(color)
+    const html = getComputedStyle(document.documentElement).backgroundColor
+    const body = getComputedStyle(document.body).backgroundColor
+    return !transparent(html) ? html : !transparent(body) ? body : "rgb(255, 255, 255)"
+  })
+  scaler ??= await browser.newPage({ viewport: { width: 320, height: 240 }, deviceScaleFactor: 1 })
+  const dataUrl = await scaler.evaluate(async ({ url, card, background, quality }) => {
+    const image = new Image()
+    image.src = url
+    await image.decode()
+    const canvas = document.createElement("canvas")
+    canvas.width = card.width
+    canvas.height = card.height
+    const context = canvas.getContext("2d")
+    context.fillStyle = background
+    context.fillRect(0, 0, card.width, card.height)
+    context.imageSmoothingEnabled = true
+    context.imageSmoothingQuality = "high"
+    context.drawImage(image, 0, 0, card.contentWidth, card.height)
+    return canvas.toDataURL("image/jpeg", quality / 100)
+  }, { url: `data:image/png;base64,${png.toString("base64")}`, card, background, quality: manifest.listingFrame.jpegQuality })
+  return { bytes: Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64"), card: { ...card, background, frameScreenshot: { dimensions: source, sha256: sha256(png) } } }
+}
+
 const networkEvents = []
 function networkEvent(kind, itemId, rawUrl, extra = {}) {
   const event = { at: new Date().toISOString(), kind, itemId, url: requestPolicy(rawUrl, origin).url, ...extra }
@@ -145,6 +384,7 @@ try {
     const entry = { previewId: id, detailUrl: `/flow-design/${locale}/${item.path}/`, frameUrl: null, status: "loading", screen: null, image: null, network: null, error: null }
     manifest.items.push(entry)
     try {
+      await page.setViewportSize({ width: 1920, height: 900 })
       await page.goto(`${origin}${entry.detailUrl}`, { waitUntil: "load" })
       await page.locator(".managed-preview[data-status=ready]").waitFor({ timeout: 10_000 })
       await page.locator(".main").evaluate((element) => { element.style.maxWidth = "none" })
@@ -171,6 +411,15 @@ try {
         await frame.getByTestId("initial-setup-name").waitFor({ state: "visible", timeout: 10_000 })
       }
       await frame.locator('[aria-busy="true"]').first().waitFor({ state: "hidden", timeout: 10_000 })
+      // Pending checks end before the capture: no save blocker notice reads 「…を確認しています」 / "Checking …" for 1.5 s in a row
+      // (Record Edit checks the loaded company name when it opens, after a 400 ms pause), so a listing image does not show that
+      // transient state. Spinners are not waited for: a running job in Operational Dashboard is content
+      await frame.waitForFunction(() => {
+        const checking = [...document.querySelectorAll("[data-slot=save-blocker-notice]")].some((element) => /を確認しています|(^|\n)Checking /.test(element.innerText))
+        const now = performance.now()
+        if (checking || window.__galleryQuietSince === undefined) window.__galleryQuietSince = now
+        return !checking && now - window.__galleryQuietSince >= 1_500
+      }, null, { timeout: 15_000, polling: 100 })
       await frame.evaluate(async () => { await document.fonts.ready; await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))) })
       const heading = (await frame.locator("h1:visible").first().innerText({ timeout: 10_000 })).trim()
       const signInVisible = await frame.getByTestId("sign-in").isVisible()
@@ -212,9 +461,13 @@ try {
         }
       }
       if (manifest.blockedRequests.length || manifest.networkFailures.length || manifest.pageErrors.length) throw new Error(`Blocked request, failed request, or page error during ${id}`)
-      const bytes = await page.locator(".managed-preview iframe").screenshot({ type: "jpeg", quality: 78, animations: "disabled" })
+      entry.framing = await frameListingImage(page, frame)
+      log(`Framing ${id} (${locale}): height ${entry.framing.defaultHeight}->${entry.framing.imageHeight} (${entry.framing.reason}; blank ${entry.framing.tried.map((tried) => `${tried.height}:${tried.blank}`).join(" ")}); ${entry.framing.areas.map((area) => `${area.area} ${area.bottom}->${area.cut}${area.fallback ? " (unchanged: line too high)" : ""}`).join("; ") || "no cut area"}`)
+      const { bytes, card } = await cardImageBytes(page, frame)
+      entry.framing.card = card
+      if (card.scaled) log(`Scaled ${id} (${locale}) for the card: 1440x${entry.framing.imageHeight} -> ${card.contentWidth}x${card.height} on 1440x${card.height}, right edge ${card.padRight}px ${card.background}`)
       const dimensions = jpegDimensions(bytes)
-      if (dimensions.width !== 1440 || dimensions.height <= 0) throw new Error(`Unexpected image dimensions for ${id}: ${JSON.stringify(dimensions)}`)
+      if (dimensions.width !== 1440 || dimensions.height !== card.height || (!card.scaled && card.height !== entry.framing.imageHeight)) throw new Error(`Unexpected image dimensions for ${id}: ${JSON.stringify(dimensions)}, expected 1440x${card.height}`)
       if (manifest.blockedRequests.length || manifest.networkFailures.length || manifest.pageErrors.length) throw new Error(`Blocked request, failed request, or page error during ${id}`)
       assertDistinctCaptureImage(capturedHashes, locale, id, sha256(bytes))
       const filename = `${id}${locale === "en" ? "-en" : ""}.jpg`
