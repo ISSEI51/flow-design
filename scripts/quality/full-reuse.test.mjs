@@ -82,8 +82,17 @@ function rawPassVerdict({ runId = "48793556411", attempt = "1", sha = hex("a"), 
     failedTests: [], lanes, runnerEnvironments: { lanes: Object.keys(LANES).map((lane) => ({ lane, imageVersion: image })) } }
 }
 
+/** The pullRequestMerge record a judge writes for a pull request run (preview-full-ci.mjs checkoutIdentity). */
+function mergeRecord(verdict, change = {}) {
+  return { mergeCommit: verdict.sha, tree: verdict.tree, testedBase: hex("5"), head: hex("c"), eventBase: hex("5"),
+    currentMergeCommit: verdict.sha, superseded: false, ...change }
+}
+
 test("only a complete raw pass of the nine lanes is a source verdict", () => {
   assert.deepEqual(sourceVerdictProblems(rawPassVerdict(), { runId: 48793556411, attempt: 1 }), [])
+  // A main push records no merge (null); a pull request run records its merge commit, superseded or not.
+  for (const pullRequestMerge of [null, mergeRecord(rawPassVerdict()), mergeRecord(rawPassVerdict(), { superseded: true })])
+    assert.deepEqual(sourceVerdictProblems({ ...rawPassVerdict(), pullRequestMerge }, { runId: 48793556411, attempt: 1 }), [])
   for (const [name, change, problem] of [
     ["review-rejected", (v) => { v.verdict = "fail"; v.decision = "review-rejected" }, /not pass\/raw-pass/],
     ["evaluated failures", (v) => { v.decision = "evaluated-failures" }, /not pass\/raw-pass/],
@@ -97,6 +106,11 @@ test("only a complete raw pass of the nine lanes is a source verdict", () => {
     ["other workflow", (v) => { v.workflow = `${REPO}/.github/workflows/other.yml@refs/heads/main` }, /workflow/],
     ["no image", (v) => { delete v.runnerEnvironments.lanes[4].imageVersion }, /runner image/],
     ["raw reasons", (v) => { v.rawReasons = ["x"] }, /rawReasons/],
+    ["merge record not an object", (v) => { v.pullRequestMerge = "superseded" }, /pullRequestMerge is invalid/],
+    ["superseded not a boolean", (v) => { v.pullRequestMerge = mergeRecord(v, { superseded: "true" }) }, /pullRequestMerge is invalid/],
+    ["superseded absent", (v) => { v.pullRequestMerge = mergeRecord(v); delete v.pullRequestMerge.superseded }, /pullRequestMerge is invalid/],
+    ["merge record of another commit", (v) => { v.pullRequestMerge = mergeRecord(v, { mergeCommit: hex("7") }) }, /pullRequestMerge is invalid/],
+    ["merge record of another tree", (v) => { v.pullRequestMerge = mergeRecord(v, { tree: hex("7") }) }, /pullRequestMerge is invalid/],
   ]) {
     const verdict = rawPassVerdict()
     change(verdict)
@@ -243,6 +257,36 @@ test("a source differing only in release metadata is accepted with the differing
   assert.deepEqual(result.comparison.differences.map((d) => [d.path, d.source.sha, d.candidate.sha]),
     [["registry/releases/manifest.json", hex("3"), hex("2")]])
   void releaseEntries
+})
+
+test("the result of a superseded pull request merge commit is reused only for the same tree", async () => {
+  const supersededVerdict = (tree, superseded = true) => {
+    const verdict = rawPassVerdict({ runId: "200", sha: hex("e"), attempt: "1", tree })
+    verdict.workflow = `${REPO}/.github/workflows/quality.yml@refs/pull/7/merge`
+    verdict.pullRequestMerge = mergeRecord(verdict, { superseded, currentMergeCommit: superseded ? hex("d") : hex("e") })
+    return verdict
+  }
+  const same = fakeGitHub({ verdicts: { 200: { 1: supersededVerdict(candidateTree) } } })
+  const accepted = await verifySourceRun({ run: same.runs[200], get: same.get, fetchVerdict: same.fetchVerdict, candidate, candidateEntries: baseEntries })
+  assert.equal(accepted.ok, true, accepted.reason)
+  assert.equal(accepted.comparison.kind, "same-tree")
+  // A tree that differs only in release metadata: refused for a superseded merge commit, accepted otherwise.
+  const trees = { [releaseTree]: { sha: releaseTree, truncated: false, tree: [{ path: "preview/a.ts", mode: "100644", type: "blob", sha: hex("1") },
+    { path: "registry/releases/manifest.json", mode: "100644", type: "blob", sha: hex("3") }] } }
+  for (const superseded of [true, false]) {
+    const gh = fakeGitHub({ verdicts: { 200: { 1: supersededVerdict(releaseTree, superseded) } }, trees })
+    const get = async (path) => path === `/commits/${hex("e")}`
+      ? { sha: hex("e"), commit: { tree: { sha: releaseTree } }, parents: [{ sha: hex("5") }, { sha: hex("c") }] } : gh.get(path)
+    const result = await verifySourceRun({ run: gh.runs[200], get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries })
+    if (superseded) {
+      assert.equal(result.ok, false)
+      assert.match(result.reason, new RegExp(`superseded merge commit \\(the PR's merge commit is now ${hex("d")}\\); its result is reused only for the same tree`))
+      assert.equal(gh.calls.some((path) => path.startsWith("/commits/")), false, gh.calls.join(" "))
+    } else {
+      assert.equal(result.ok, true, result.reason)
+      assert.equal(result.comparison.kind, "release-metadata")
+    }
+  }
 })
 
 test("the search skips this run, reads the retention window newest first and stops at the first source", async () => {

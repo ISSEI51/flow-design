@@ -152,6 +152,11 @@ export function sourceVerdictProblems(verdict, { runId, attempt }) {
   if (!Array.isArray(environments) || JSON.stringify(environments.map((lane) => lane?.lane)) !== JSON.stringify(Object.keys(LANES)) ||
       environments.some((lane) => typeof lane?.imageVersion !== "string" || !lane.imageVersion))
     problems.push("verdict runner image of each lane is not recorded")
+  // The judges record pullRequestMerge (null for a main push) from the judge fix for superseded merge commits on;
+  // earlier verdicts have no such field. Its merge commit and tree are the verdict's own sha and tree.
+  const merge = verdict.pullRequestMerge
+  if (merge !== undefined && merge !== null && (!object(merge) || typeof merge.superseded !== "boolean" ||
+      merge.mergeCommit !== verdict.sha || merge.tree !== verdict.tree)) problems.push("verdict pullRequestMerge is invalid")
   return problems
 }
 
@@ -231,6 +236,11 @@ export async function verifySourceRun({ run, get, fetchVerdict, candidate, candi
     differences = treeDifferences(apiTreeEntries(await get(`/git/trees/${verdict.tree}?recursive=1`), verdict.tree), candidateEntries)
   const { kind, outside } = classifyDifferences(differences)
   if (kind === "different") return refuse(`tree differs outside release metadata in ${outside.length} path(s), first ${outside.slice(0, 3).join(", ")}`)
+  // A judge accepts a pull request run whose merge commit GitHub replaced after the run started, and records that
+  // merge commit as superseded. Its result is reused only for the same tree.
+  if (verdict.pullRequestMerge?.superseded === true && kind !== "same-tree")
+    return refuse(`verdict tested a superseded merge commit (the PR's merge commit is now ${verdict.pullRequestMerge.currentMergeCommit ?? "none"}); ` +
+      "its result is reused only for the same tree")
   const commit = await get(`/commits/${verdict.sha}`)
   const parents = Array.isArray(commit?.parents) ? commit.parents.map((parent) => parent?.sha) : []
   if (commit?.sha !== verdict.sha || commit.commit?.tree?.sha !== verdict.tree) return refuse("verdict commit or tree differs from GitHub")

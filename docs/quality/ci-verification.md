@@ -202,6 +202,7 @@ PRのrunの途中でbase branchが進み、GitHubがPRのmerge commit（`merge_c
      - 元のtreeの再構成：このrunのtreeを読んだ一時のindexで、違うpathを元のblob（GitHubの `GET /git/blobs/<sha>` で取得し、`git hash-object -w` でobject IDを確かめたもの）に置き換え、`git write-tree` で作ったtreeのIDが元のtreeのIDと一致する。違うbyteがどこかを、記録ではなくGitのobjectで確かめる。
      - 参照の検査：laneが実行するか読むfile（`preview/`、`registry/`（`registry/releases/` を除く）、`vendor/`、`package.json`、`scripts/verify/*`、`scripts/quality/parallel-*.mjs`、`scripts/quality/preview-*.mjs`、`scripts/quality/github-artifact.mjs`）に、releaseのpathを指す文字列（正規表現 `` registry/releases|releases/|release-notes|manifest\.json|["'`]releases["'`] ``）が0件である。
      - 生成物の比較：このrunのtreeと、元のblobを書き戻した作業treeで、Previewのproduction build（`vite build --config preview/vite.config.ts`）のfileごとのSHA-256の一覧が一致する。比較の後に作業treeを戻し、`git status` が空であることを確かめる。
+   - 元の判定の `pullRequestMerge.superseded` が `true` の場合（PRのrunの途中でGitHubがPRのmerge commitを作り直し、判定器が作り直される前のmerge commitを検品した結果として受け入れた場合）は、same-treeだけを認め、release-metadataでは再利用しない。判定器は `pullRequestMerge` を、作り直されたmerge commitを受け入れる変更から記録する。それより前の判定にはこのfieldがない。fieldがある場合は、`null`（main push）か、`superseded` が真偽値で `mergeCommit` と `tree` が判定の `sha` と `tree` と同じobjectであることを求める。
 2. runner image：元の9 laneのrunner imageの版（`ImageVersion`）が1つで、このrunの `preview-full-reuse` jobのrunnerの版と同じである。
 3. attempt：このrunのattemptが1である。「Re-run all jobs」のattempt 2以降は、常に9 laneを実行する。
 
