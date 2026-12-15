@@ -131,6 +131,11 @@ function InlineCode({ text }: { text: string }) {
 // so the path is shown from the @/ alias, which points to the source root in both shadcn templates.
 const installedPath = (target: string) => target.replace(/^src\//, "@/")
 
+// A long command line wraps after "/" or "=" (a <wbr> after each run of them), as a URL or a path wraps, before the line breaks
+// inside a word (overflow-wrap: anywhere in docs.css is the last resort). <wbr> adds no text, so the copied and selected text is
+// the command.
+const breakAfterSeparators = (line: string) => line.split(/(?<=[/=])(?![/=])/).filter(Boolean).flatMap((part, index) => index ? [<wbr key={index}/>, part] : [part])
+
 function CopyBlock({ code, locale, step }: { code: string; locale: Locale; step?: number }) {
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState(false)
@@ -143,7 +148,7 @@ function CopyBlock({ code, locale, step }: { code: string; locale: Locale; step?
   const label = step === undefined ? undefined : locale === "ja" ? `手順 ${step} を${text}` : `${text} step ${step}`
   // One block per command line, so that a long line wraps under its own start (docs.css). The "\n" between the lines keeps
   // the text content equal to the command, for a manual copy.
-  return <div className="docs-code"><pre><code className="docs-code-lines">{code.split("\n").map((line, index) => <Fragment key={index}>{index > 0 && "\n"}<span className="docs-code-line">{line}</span></Fragment>)}</code></pre><button type="button" aria-label={label} onClick={() => { void copy() }}>{text}</button>{copyError && <p className="docs-copy-error" role="alert">{locale === "ja" ? "コピーできませんでした。テキストを選択して手動でコピーしてください。" : "Could not copy. Select the text and copy it manually."}</p>}</div>
+  return <div className="docs-code"><pre><code className="docs-code-lines">{code.split("\n").map((line, index) => <Fragment key={index}>{index > 0 && "\n"}<span className="docs-code-line">{breakAfterSeparators(line)}</span></Fragment>)}</code></pre><button type="button" aria-label={label} onClick={() => { void copy() }}>{text}</button>{copyError && <p className="docs-copy-error" role="alert">{locale === "ja" ? "コピーできませんでした。テキストを選択して手動でコピーしてください。" : "Could not copy. Select the text and copy it manually."}</p>}</div>
 }
 
 function Installation({ page, locale }: { page: SitePage; locale: Locale }) {

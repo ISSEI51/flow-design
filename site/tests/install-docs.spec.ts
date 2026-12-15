@@ -149,6 +149,29 @@ test("every install command stays in view without scrolling, with a gap before t
   }
 })
 
+test("install commands do not wrap between two letters or digits", async ({ page }) => {
+  // A command wraps after a space, "/" or "=" (docs.tsx), so a host name or a word is not split, as 「issei51.g / ithub.io」 was at 390 px.
+  for (const viewport of [{ width: 390, height: 844 }, { width: 834, height: 1112 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(viewport)
+    for (const [path, commands, count] of [
+      ["ja/docs/get-started/", "ol.docs-steps .docs-code pre code", 4],
+      ["en/docs/get-started/", "ol.docs-steps .docs-code pre code", 4],
+      ["ja/docs/components/button/", "section[aria-labelledby='docs-installation'] .docs-code pre code", 1],
+      ["en/docs/components/button/", "section[aria-labelledby='docs-installation'] .docs-code pre code", 1],
+    ] as const) {
+      await page.goto(path)
+      await expect(page.locator(commands)).toHaveCount(count)
+      for (const [index, code] of (await page.locator(commands).all()).entries()) {
+        const text = await code.evaluate((element) => element.textContent ?? "")
+        const inWord = lineStarts(await code.evaluate(glyphBoxes)).slice(1)
+          .filter((line) => /[A-Za-z0-9]/.test(text[line.index - 1]) && /[A-Za-z0-9]/.test(text[line.index]))
+          .map((line) => `${text.slice(Math.max(0, line.index - 10), line.index)} / ${text.slice(line.index, line.index + 10)}`)
+        expect(inWord, `${path} command ${index + 1} at ${viewport.width}px`).toEqual([])
+      }
+    }
+  }
+})
+
 test("a wrapped command continues two characters in from the start of its line", async ({ page }) => {
   const [first] = await expectedSteps()
   await page.setViewportSize({ width: 390, height: 844 })
