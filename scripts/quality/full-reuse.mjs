@@ -212,6 +212,9 @@ export async function verifySourceRun({ run, get, fetchVerdict, candidate, candi
   const verdictAttempt = Math.max(...attempts)
   const verdictItems = listing.artifacts.filter((item) => item?.name === `preview-full-${run.id}-${verdictAttempt}-verdict`)
   const expiresAt = verdictItems.length === 1 ? Date.parse(verdictItems[0].expires_at ?? "") : NaN
+  // The upload time of the verdict: findSource checks every run whose latest activity is after it (findSource).
+  if (verdictItems.length === 1 && !Number.isFinite(Date.parse(verdictItems[0].created_at ?? "")))
+    return reject(`verdict artifact of attempt ${verdictAttempt} has no creation time`)
   if (!Number.isFinite(expiresAt) || verdictItems[0].expired === true || expiresAt - now.getTime() < minRemainingMs)
     return reject(`verdict artifact of attempt ${verdictAttempt} expires at ${verdictItems[0]?.expires_at ?? "an unknown time"}, ` +
       `less than ${Math.round(minRemainingMs / 3_600_000)} h after ${now.toISOString()}`)
@@ -240,7 +243,7 @@ export async function verifySourceRun({ run, get, fetchVerdict, candidate, candi
   return { ok: true, comparison: { kind, differences }, source: {
     runId: run.id, runAttempt: run.run_attempt, event: run.event, headSha: run.head_sha, createdAt: run.created_at ?? null,
     previewFullJob: { id: judges[0].id, conclusion: judges[0].conclusion },
-    verdictArtifact: { id: artifact.id, name: artifact.name, digest: artifact.digest, attempt: verdictAttempt },
+    verdictArtifact: { id: artifact.id, name: artifact.name, digest: artifact.digest, attempt: verdictAttempt, createdAt: verdictItems[0].created_at },
     verdict: { decision: verdict.decision, runId: verdict.runId, attempt: verdict.attempt, workflow: verdict.workflow,
       sha: verdict.sha, tree: verdict.tree },
     imageVersion: images[0], lanes } }
@@ -382,7 +385,7 @@ export async function findSource({ get, fetchVerdict, candidate, candidateEntrie
   const window = { since, listedSince, days: SOURCE_WINDOW_DAYS, rerunDays: RERUN_WINDOW_DAYS, maxRuns: MAX_SOURCE_RUNS, total, pages,
     listed: all.length, outsideWindow: all.length - listed.length, skipped: listed.length - eligible.length, inspected: runs.length }
   const inspected = []
-  for (const run of runs) {
+  for (const [index, run] of runs.entries()) {
     let result
     try { result = await verifySourceRun({ run, get, fetchVerdict, candidate, candidateEntries, now, minRemainingMs: SEARCH_EXPIRY_MARGIN_MS }) }
     catch (error) {
@@ -408,9 +411,37 @@ export async function findSource({ get, fetchVerdict, candidate, candidateEntrie
       }
     }
     log(`source candidate run ${entry.runId} attempt ${entry.attempt} (${entry.event}): ${entry.result}${entry.reason ? `: ${entry.reason}` : ""}`)
-    if (result.ok) return { found: result, inspected, window }
+    if (result.ok) return afterSource({ found: result, later: eligible.slice(index + 1), inspected, window })
   }
   return { found: null, inspected, window }
+
+  // The order is the latest activity of the whole run, which can change after the source's verdict (a job that finished
+  // later, such as quality-summary, or a re-run of another job). A run whose latest activity is after the source's verdict
+  // was uploaded may have reported a result after it, although it comes after the source in the order: every such run is
+  // checked for a result other than a pass for these lane inputs before the source is used (no limit of MAX_SOURCE_RUNS;
+  // the request budget applies).
+  async function afterSource({ found, later, inspected, window }) {
+    const uploaded = Date.parse(found.source.verdictArtifact.createdAt)
+    const checked = later.filter((run) => activity(run) >= uploaded)
+    window.afterSource = checked.length
+    for (const run of checked) {
+      let failure = null
+      try { failure = await failureOnSameInputs({ run, get, fetchVerdict, candidate, candidateEntries, superseded: supersededRun(run) }) }
+      catch (error) {
+        if (error instanceof SearchBudgetError) return { found: null, inspected, window, stopped: error.message }
+        failure = { runId: run?.id ?? null, error: String(error?.message ?? error).slice(0, 300) }
+      }
+      const entry = { runId: run?.id ?? null, attempt: run?.run_attempt ?? null, event: run?.event ?? null, headSha: run?.head_sha ?? null,
+        result: failure ? "blocks reuse" : "no other result after the source", reason: `active after the verdict of source run ${found.source.runId}` }
+      inspected.push(entry)
+      if (failure) {
+        entry.failure = { ...failure, afterSource: found.source.runId }
+        log(`run ${entry.runId} attempt ${entry.attempt} (${entry.event}), active after the source's verdict: blocks reuse: ${JSON.stringify(failure)}`)
+        return { found: null, blocked: entry.failure, inspected, window }
+      }
+    }
+    return { found, inspected, window }
+  }
 }
 
 /**
@@ -626,7 +657,7 @@ export async function searchCommand({ dir, env, repo = root, deps = {} }) {
       if (search.rateLimit.before && search.rateLimit.before.remaining < MIN_RATE_REMAINING) {
         search.reasons.push(`GitHub API requests remaining ${search.rateLimit.before.remaining} is below ${MIN_RATE_REMAINING}; ` +
           "the search is skipped so that the judges of running Quality runs keep their requests")
-      } else await searchSource({ search, repo, dir, candidate, get, fetchVerdict, now: deps.now })
+      } else await searchSource({ search, repo, dir, candidate, get, fetchVerdict, now: deps.now, budget: requests.budget })
       search.rateLimit.after = await rateLimit()
     }
   } catch (error) {
@@ -640,14 +671,15 @@ export async function searchCommand({ dir, env, repo = root, deps = {} }) {
 }
 
 /** The part of search that reads GitHub: find a source and, for release metadata, rebuild the source tree and scan. */
-async function searchSource({ search, repo, dir, candidate, get, fetchVerdict, now }) {
+async function searchSource({ search, repo, dir, candidate, get, fetchVerdict, now, budget }) {
   const candidateEntries = localTreeEntries(repo, candidate.tree)
   const { found, inspected, window, blocked, stopped } = await findSource({ get, fetchVerdict, candidate, candidateEntries, now,
     log: (line) => console.log(line) })
   search.inspected = inspected
   search.window = window
   if (stopped) search.reasons.push(`search stopped: ${stopped}`)
-  else if (blocked) search.reasons.push(`run ${blocked.runId} is newer than any source and ` + (blocked.error
+  else if (blocked) search.reasons.push(`run ${blocked.runId} ${blocked.afterSource ? `was active after the verdict of source run ${blocked.afterSource}`
+    : "is newer than any source"} and ` + (blocked.error
     ? `could not be checked for failed tests of these lane inputs (${blocked.error})`
     : blocked.unreadable ? `has a verdict or raw verdict that could not be read (${blocked.unreadable.join("; ")})`
       : `reported a result other than a pass for these lane inputs (${blocked.record} of attempt ${blocked.attempt}: ${blocked.verdict}/${blocked.decision}, ` +
@@ -657,6 +689,9 @@ async function searchSource({ search, repo, dir, candidate, get, fetchVerdict, n
     search.source = found.source
     search.comparison = { kind: found.comparison.kind, differences: found.comparison.differences }
     if (found.comparison.kind === "release-metadata") {
+      // The rebuild sends one request per differing path (a blob). They are added to the budget, so that a search that used
+      // the budget to find the source does not lose it at the rebuild.
+      if (budget) budget.limit = Math.max(budget.limit, budget.used + found.comparison.differences.length)
       const rebuilt = await rebuildSourceTree({ repo, candidateTree: candidate.tree, differences: found.comparison.differences, get, dir })
       search.comparison.rebuiltTree = rebuilt.tree
       search.comparison.sourceFiles = rebuilt.files

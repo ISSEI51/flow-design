@@ -115,7 +115,7 @@ const listOf = (runs) => ({ total_count: runs.length, workflow_runs: runs })
 
 /** A fake GitHub API with one push run (100) and one pull request run (200, merge commit hex("e")). */
 function fakeGitHub({ verdicts = {}, rawVerdicts = {}, scopedVerdicts = {}, jobs = {}, trees = {}, runOverrides = {}, expires = {}, attempts = {}, broken = [],
-  expired = [] } = {}) {
+  expired = [], uploaded = {} } = {}) {
   const runs = {
     100: { id: 100, run_attempt: 1, event: "push", head_branch: "main", status: "completed", head_sha: hex("a"), path: ".github/workflows/quality.yml",
       created_at: "2026-12-11T13:00:00Z", repository: { full_name: REPO }, head_repository: { full_name: REPO }, head_commit: { tree_id: candidateTree } },
@@ -133,7 +133,9 @@ function fakeGitHub({ verdicts = {}, rawVerdicts = {}, scopedVerdicts = {}, jobs
       return jobs[match[1]] ?? { total_count: 2, jobs: [{ id: 1, name: "preview-full", status: "completed", conclusion: "success" }, { id: 2, name: "static" }] }
     if ((match = /^\/actions\/runs\/(\d+)\/artifacts/.exec(path))) {
       // expired: "<run>/<attempt>/<suffix>" artifacts that are listed as expired (suffix scoped-verdict for preview-scoped).
+      // uploaded: the creation time of a run's artifacts; by default the run's latest activity.
       const item = (attempt, suffix, prefix = "preview-full") => ({ name: `${prefix}-${match[1]}-${attempt}-${suffix}`,
+        created_at: uploaded[match[1]] ?? runs[match[1]]?.updated_at ?? runs[match[1]]?.created_at,
         expired: expired.includes(`${match[1]}/${attempt}/${prefix === "preview-scoped" ? "scoped-verdict" : suffix}`),
         expires_at: expires[match[1]] ?? new Date(NOW.getTime() + 3 * 86_400_000).toISOString() })
       // broken: "<run>/<attempt>/<suffix>" artifacts that are listed but whose download fails.
@@ -282,7 +284,8 @@ test("runs that fail the checks without an API request do not use up the limit o
   const result = await findSource({ get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries, now: new Date("2026-12-14T03:00:00Z") })
   assert.equal(result.found?.source.runId, 100)
   assert.deepEqual(result.window, { since: "2026-12-07T03:00:00Z", listedSince: "2026-11-14T03:00:00Z", days: 7, rerunDays: 30,
-    maxRuns: MAX_SOURCE_RUNS, total: MAX_SOURCE_RUNS + 6, pages: 1, listed: MAX_SOURCE_RUNS + 6, outsideWindow: 0, skipped: MAX_SOURCE_RUNS + 5, inspected: 1 })
+    maxRuns: MAX_SOURCE_RUNS, total: MAX_SOURCE_RUNS + 6, pages: 1, listed: MAX_SOURCE_RUNS + 6, outsideWindow: 0, skipped: MAX_SOURCE_RUNS + 5, inspected: 1,
+    afterSource: 0 })
   assert.deepEqual(result.inspected.map((entry) => entry.runId), [100])
   // No request was made for a run that failed those checks.
   assert.ok(!gh.calls.some((path) => /^\/actions\/runs\/1\d{3}\//.test(path)), gh.calls.join(" "))
@@ -476,6 +479,38 @@ test("the search reads runs by their latest activity, so a re-run that failed af
   const before = fakeGitHub({ verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) }, 200: { 2: pass200 } },
     runOverrides: { 100: { updated_at: "2026-12-11T14:00:00Z" }, 200: { updated_at: "2026-12-12T14:00:00Z" } } })
   assert.equal((await findSource({ get: before.get, fetchVerdict: before.fetchVerdict, candidate, candidateEntries: baseEntries })).found?.source.runId, 200)
+})
+
+test("a run active after the source's verdict stops the search, although the source run changed state later and is read first", async () => {
+  // Run 100's verdict was uploaded at 2026-12-12T10:00Z, and another job of run 100 changed state at 2026-12-13T12:00Z (for
+  // example a re-run of site-browser), so the search reads run 100 first. Run 200 reported failed tests of the same tree at
+  // 2026-12-13T09:00Z, after run 100's verdict.
+  const failed200 = { schemaVersion: 2, verdict: "fail", decision: "raw-invalid", runId: "200", attempt: "2", sha: hex("e"), tree: candidateTree,
+    failedTests: [{ project: "desktop", file: "button.spec.ts", line: 250 }] }
+  const search = ({ verdict200, activity200 = "2026-12-13T09:00:00Z" }) => {
+    const gh = fakeGitHub({ uploaded: { 100: "2026-12-12T10:00:00Z" }, verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) }, 200: { 2: verdict200 } },
+      runOverrides: { 100: { updated_at: "2026-12-13T12:00:00Z" }, 200: { updated_at: activity200 } } })
+    return findSource({ get: gh.get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries })
+  }
+  let result = await search({ verdict200: failed200 })
+  assert.equal(result.found, null)
+  assert.deepEqual(result.inspected.map((entry) => [entry.runId, entry.result]), [[100, "source (same-tree)"], [200, "blocks reuse"]])
+  assert.deepEqual([result.blocked?.runId, result.blocked?.afterSource, result.blocked?.kind, result.blocked?.failedTests], [200, 100, "same-tree", 1])
+  assert.equal(result.window.afterSource, 1)
+  // A pass of run 200 after the source's verdict does not stop it.
+  result = await search({ verdict200: rawPassVerdict({ runId: "200", attempt: "2", sha: hex("e") }) })
+  assert.equal(result.found?.source.runId, 100)
+  assert.deepEqual(result.inspected.map((entry) => [entry.runId, entry.result]), [[100, "source (same-tree)"], [200, "no other result after the source"]])
+  // A run whose latest activity is before the source's verdict reported its result before the source's pass: it is not read.
+  result = await search({ verdict200: failed200, activity200: "2026-12-12T09:00:00Z" })
+  assert.equal(result.found?.source.runId, 100)
+  assert.deepEqual(result.inspected.map((entry) => entry.runId), [100])
+  assert.equal(result.window.afterSource, 0)
+  // A verdict artifact without a creation time is not a source (the runs after it cannot be found).
+  const gh = fakeGitHub({ uploaded: { 100: "unknown" }, verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) } } })
+  result = await findSource({ get: gh.get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries })
+  assert.equal(result.found, null)
+  assert.match(result.inspected.find((entry) => entry.runId === 100).reason, /verdict artifact of attempt 1 has no creation time/)
 })
 
 test("the search lists the runs created within the re-run limit and inspects those active in the retention window", async () => {
@@ -759,6 +794,37 @@ test("search does not reuse on a re-run attempt or without a runner image", asyn
   const dirty = await searchCommand({ dir, env: { ...env, GITHUB_RUN_ATTEMPT: "1" }, deps: { checkoutState: () => ({ ...checkoutState(), dirty: 1 }), get } })
   assert.match(dirty.reasons[0], /search error: reuse checkout or run identity is invalid/)
   assert.throws(() => candidateOf({ ...env, GITHUB_SHA: hex("8") }, checkoutState()), /invalid/)
+}))
+
+test("the rebuild of a release-metadata source has its own requests beyond the search budget", async () => withDir(async (dir) => {
+  const repo = gitRepo()
+  try {
+    const apiTree = (tree) => ({ sha: tree, truncated: false, tree: repo.run("ls-tree", "-r", "--full-tree", tree).split("\n").map((line) => {
+      const [meta, path] = line.split("\t")
+      const [mode, type, sha] = meta.split(" ")
+      return { path, mode, type, sha }
+    }) })
+    const gh = fakeGitHub({ verdicts: { 100: { 1: rawPassVerdict({ runId: "100", tree: repo.source.tree }) } },
+      runOverrides: { 100: { head_commit: { tree_id: repo.source.tree } } } })
+    const get = async (path) => {
+      if (path === `/commits/${hex("a")}`) return { sha: hex("a"), commit: { tree: { sha: repo.source.tree } }, parents: [] }
+      if (path === `/git/trees/${repo.source.tree}?recursive=1`) return apiTree(repo.source.tree)
+      if (path.startsWith("/git/blobs/")) return repo.blobs[path.replace("/git/blobs/", "")]
+      if (path.startsWith("/actions/workflows/")) return listOf([gh.runs[100]])
+      return gh.get(path)
+    }
+    const env = { GITHUB_TOKEN: "t", GITHUB_REPOSITORY: REPO, GITHUB_SHA: repo.candidate.sha, GITHUB_RUN_ID: "900", GITHUB_RUN_ATTEMPT: "1",
+      GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main", ImageVersion: IMAGE, ImageOS: "ubuntu24" }
+    const deps = { get, fetchVerdict: gh.fetchVerdict, checkoutState: () => ({ head: repo.candidate.sha, tree: repo.candidate.tree, dirty: 0 }) }
+    const full = await searchCommand({ dir, env, repo: repo.dir, deps })
+    assert.equal(full.kind, "release-metadata", full.reasons.join("; "))
+    const blobs = full.comparison.differences.length
+    assert.equal(blobs, 2)
+    // A budget that only finding the source uses up: the two blob requests of the rebuild are added, and the source is kept.
+    const exact = await searchCommand({ dir, env, repo: repo.dir, deps: { ...deps, maxRequests: full.requests.used - blobs } })
+    assert.equal(exact.kind, "release-metadata", exact.reasons.join("; "))
+    assert.deepEqual([exact.requests.used, exact.requests.limit], [full.requests.used, full.requests.used])
+  } finally { rmSync(repo.dir, { recursive: true, force: true }) }
 }))
 
 test("a search error after a source was found keeps the source and the runs inspected in search.json", async () => withDir(async (dir) => {
