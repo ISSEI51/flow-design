@@ -74,16 +74,6 @@ export const baselineShort: Record<ComparisonMode, string> = {
 export const unfairReason = (c: ComparisonRange | null | undefined) => (c && c.status === "ready" && !c.fair ? c.reason : null)
 
 /**
- * 指標ごとに示す、短い理由。比較の条件の下（ComparisonSelect）に全文を示すため、指標ごとに同じ長い文を繰り返さない。
- * 理由の判定は Registry の comparisonRange の結果（fair）のまま変えない
- */
-export const shortUnfairReason = (c: ComparisonRange | null | undefined) => {
-  const reason = unfairReason(c)
-  if (reason === null) return null
-  return reason.startsWith("今日のデータは集計の途中") ? "今日は集計の途中のため" : reason
-}
-
-/**
  * 集計に実際に使った条件を、移動先の条件（AnalysisParams の絞り込み）にする。
  * 移動先の条件の担当者（ownerIds）は利用者の ID だけを受け付け、担当者が未設定（"unassigned"）を表せない。
  * Dashboard は担当者の条件を使わないため問題にならないが、担当者の条件を使う画面で使う場合は、未設定を含む条件を渡せないことに注意する

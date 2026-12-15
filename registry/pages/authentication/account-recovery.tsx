@@ -173,7 +173,7 @@ function RequestStep({
       logo={logo}
       aside={aside}
       title={t("パスワードを再設定")}
-      description={t("登録したメールアドレスを入力してください。パスワードを再設定するための確認コードを送信します。")}
+      // 入力する値と、送られるものは、メールアドレスの欄と「確認コードを送信」のボタンで分かる。説明の文は置かない
       footer={
         <Button type="button" variant="link" size="sm" className={linkButton} onClick={() => onBackToSignIn(email.trim())} data-testid={`${testId}-back`}>{t("ログインに戻る")}</Button>
       }

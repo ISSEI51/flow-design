@@ -27,7 +27,9 @@ async function selectOption(page: Page, testId: string, option: string) {
 test.describe("organization: viewing and editing", { tag: "@webkit" }, () => {
   test("an owner edits the basic information; the analytics context follows the saved values", async ({ page }) => {
     await openOrganization(page)
-    await expect(page.getByTestId("settings-scope")).toHaveText("対象：本社営業部（組織の設定。すべてのメンバーに適用されます）")
+    // どの組織の設定かは、ナビゲーションのグループ（「組織の設定（本社営業部）」）で示し、対象の文を置かない
+    await expect(page.getByText("組織の設定（本社営業部）")).toHaveCount(1)
+    await expect(page.getByTestId("settings-scope")).toHaveCount(0)
     await page.getByTestId("org-name-input").fill("本社営業部（東日本）")
     await selectOption(page, "org-fiscal-year", "1月")
     await selectOption(page, "org-week-start", "日曜日")
@@ -41,8 +43,7 @@ test.describe("organization: viewing and editing", { tag: "@webkit" }, () => {
     const context = await page.evaluate(() => window.__fdReference!.api.analytics.context({ userId: "usr_sato", workspaceId: "ws_hq" }))
     expect(context.fiscalYearStartMonth).toBe(1)
     expect(context.weekStartsOn).toBe(0)
-    // 見出しとカテゴリの一覧の組織の名前も、保存した名前になる
-    await expect(page.getByTestId("settings-scope")).toContainText("本社営業部（東日本）")
+    // カテゴリの一覧の組織の名前も、保存した名前になる
     await expect(page.getByText("組織の設定（本社営業部（東日本））")).toHaveCount(1)
   })
 
@@ -154,18 +155,28 @@ test.describe("organization: standards and policies", { tag: "@webkit" }, () => 
     await expect(page.getByTestId("org-notification-matrix-lock-security.in-app")).toContainText("無効にできません")
   })
 
-  test("each description is stated once: when the defaults apply, how they relate to the product defaults, and what changing the basics affects", async ({ page }) => {
+  test("each description is stated once: the save method and what changing the basics affects; labels are not explained", async ({ page }) => {
     await openOrganization(page)
     const standards = page.locator("[data-setting-section=standards]")
-    // いつ使うかは節の説明で 1 回だけ示し、通知の標準の説明は組織の標準と製品の標準の関係だけにする
-    await expect(standards).toContainText("メンバーが個人の設定で選んでいない場合に使います。変更はすぐに保存されます。")
-    await expect(page.locator("[data-setting-id=notification-defaults]")).toContainText("組織が決めていない項目は、製品の標準に従います。")
+    // いつ使うか（個人の設定で選んでいない場合）は「標準」の名前で分かるため書かない。保存の方法だけを示す。
+    // 通知の標準には説明の文を置かない（製品の標準から変えた項目は、行の注記で示す）
+    await expect(standards.locator('[data-slot="section-description"]')).toHaveText("変更はすぐに保存されます。")
+    await expect(standards).not.toContainText("メンバーが個人の設定で選んでいない場合に使います")
+    await expect(page.locator("[data-setting-id=notification-defaults]")).not.toContainText("組織が決めていない項目は、製品の標準に従います。")
     await expect(standards).not.toContainText("メンバーが個人で変えていない通知に使います")
-    // 変更の影響（集計の期間）は、対象の項目とともに節で 1 回だけ示す。タイムゾーンは、節にない影響（通知を控える時間）を示す
+    // 変更の影響（集計の期間）は、対象の項目とともに節で 1 回だけ示す。項目ごとの用途の説明（タイムゾーン、業務時間）は置かない
     const basics = page.locator("[data-setting-section=basics]")
     await expect(basics).toContainText("タイムゾーン、週の始まり、会計年度を変更すると、ダッシュボードと分析の集計の期間が変わります。")
-    await expect(basics).toContainText("通知を控える時間の判定にも使います。")
+    await expect(basics).not.toContainText("通知を控える時間の判定にも使います。")
+    await expect(basics).not.toContainText("業務の進み具合")
     await expect(basics).not.toContainText("区切り")
+    // セキュリティのポリシーの項目には説明を添えない（全員に適用されることは節の説明で、有効にした結果は有効にするときの確認で示す）
+    const policy = page.locator("[data-setting-section=policies]")
+    // 全員に適用されることは、組織の設定であることと「個人の設定で変えられません」で分かるため書かない
+    await expect(policy).toContainText("メンバーは個人の設定で変えられません。変更はすぐに保存されます。")
+    await expect(policy).not.toContainText("すべてのメンバーに適用され")
+    await expect(policy).not.toContainText("ログインのときに確認コードを入力します")
+    await expect(policy).not.toContainText("個人の設定で止められなくなります")
   })
 })
 
@@ -178,9 +189,9 @@ test.describe("organization in English", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("org-name-input")).toHaveValue("本社営業部")
     await expect(page.getByTestId("org-notification-matrix-lock-security.in-app")).toHaveText("In app: In-app security notifications cannot be turned off to protect your account")
     await expect(page.getByTestId("org-notification-matrix-lock-security.email")).toHaveText("Email: Organization policy requires security notifications by email")
-    await expect(page.locator("[data-setting-id=notification-defaults]")).toContainText("Items the organization has not set follow the product defaults.")
+    await expect(page.locator("[data-setting-id=notification-defaults]")).not.toContainText("Items the organization has not set follow the product defaults.")
     await expect(page.locator("[data-setting-section=basics]")).toContainText("Changing the time zone, week start, or fiscal year changes dashboard and analytics reporting periods.")
-    await expect(page.locator("[data-setting-section=basics]")).toContainText("Also used for quiet hours.")
+    await expect(page.locator("[data-setting-section=basics]")).not.toContainText("Also used for quiet hours.")
   })
 
   test("changing an organization standard is saved per item and is inherited by members who did not choose", async ({ page, isMobile }) => {
