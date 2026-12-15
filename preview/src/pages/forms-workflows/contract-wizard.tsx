@@ -1,11 +1,12 @@
 import { useFormsDiscardLabels, useFormsStepperLabels, useFormsText } from "./forms-copy"
 import { useEffect, useRef, useState } from "react"
-import { LoaderCircle } from "lucide-react"
+import { CircleAlert, LoaderCircle } from "lucide-react"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { cn } from "@/lib/utils"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { FormActions, SaveBlockerNotice, focusFormControl } from "@/patterns/form-layout"
 import { FormSaveError, useFormState, type FormFields, submitOnEnter } from "@/patterns/form-state"
@@ -78,6 +79,7 @@ const contractFields = (tr: (text: string) => string, locale: "ja" | "en"): Form
   seats: {
     label: tr("利用人数"),
     required: true,
+    requiredMessage: tr("利用人数を入力してください"),
     validate: (v) => (/^[1-9]\d{0,2}$/.test(v) ? null : tr("利用人数は 1〜999 の整数で入力してください")),
     // 利用人数の上限はプランで決まる。プランを変えると、人数が同じでも確かめ直す（asyncDeps）
     validateAsync: (v, all, { signal }) => checkSeats(all.plan, v, { signal, locale }),
@@ -269,6 +271,24 @@ export function ContractWizard({
   }
 
   const seatsStatus = form.asyncStatus("seats")
+  // 利用人数の確認の結果（上限を超える、確かめられなかった）と入力の規則のエラー（未入力、整数でない）は、ラベルの行の末尾の短い文と
+  // 入力欄の中のアイコンで示し、入力欄の下に文を出し入れしない（会社名、顧客コード、郵便番号と同じ。Item 50）。以前は入力欄の下に
+  // 1〜2 行が入り、下の開始日と「次へ」が 393px で 50px、1280px で 29px 動いた。全文は、上限と規則のエラーは sr-only の FieldError
+  // （入力欄の説明）、確かめられなかったことは下の読み上げの領域で伝える。保存の時にサーバーが返すエラーは、入力欄の下に示す
+  const seatsError = form.error("seats")
+  const seatsLimit = seatsStatus === "invalid" && seatsError !== null && seatsError === form.asyncMessage("seats")
+  const seatsRule =
+    seatsError === null || seatsLimit ? null : form.values.seats.trim() === "" ? ("required" as const) : !/^[1-9]\d{0,2}$/.test(form.values.seats) ? ("format" as const) : null
+  const seatsServerError = seatsError !== null && !seatsLimit && seatsRule === null ? seatsError : null
+  const seatsShort = seatsLimit
+    ? { kind: "limit", text: tr("プランの上限を超えています") }
+    : seatsRule === "required"
+      ? { kind: "required", text: tr("入力してください") }
+      : seatsRule === "format"
+        ? { kind: "format", text: tr("1〜999 の整数で入力") }
+        : seatsStatus === "error"
+          ? { kind: "failed", text: tr("確かめられませんでした") }
+          : null
   const stepLabel = steps.find((s) => s.id === current)?.label ?? ""
   const customer = listCustomers().find((c) => c.id === form.values.customerId)
 
@@ -363,15 +383,26 @@ export function ContractWizard({
               {select("plan", plans.map((option) => ({ ...option, label: tr(option.label) })))}
               {err("plan")}
             </Field>
-            <Field invalid={!!form.error("seats") || seatsStatus === "error"}>
-              <FieldLabel>{tr("利用人数")}</FieldLabel>
+            <Field invalid={!!seatsError || seatsStatus === "error"}>
+              <div className="flex w-full max-w-72 min-w-0 items-center justify-between gap-3">
+                <FieldLabel className="shrink-0">{tr("利用人数")}</FieldLabel>
+                {seatsShort && (
+                  <span aria-hidden="true" data-testid={`${idPrefix}-seats-result`} data-result={seatsShort.kind} className="min-w-0 truncate text-ui leading-snug text-destructive">
+                    {seatsShort.text}
+                  </span>
+                )}
+              </div>
               <div className="flex flex-wrap items-center gap-2">
-                {/* 確認中は、入力欄の中の末尾の Loading で示す。操作の行の「確認しています」は支援技術にだけ伝える（Item 43、SaveBlockerNotice） */}
+                {/* 確認中は、入力欄の中の末尾の Loading で示す。操作の行の「確認しています」は支援技術にだけ伝える（Item 43、SaveBlockerNotice）。
+                    上限と規則のエラーは、入力欄の中の末尾のエラーのアイコン（Item 50） */}
                 <div className="relative w-32 max-w-full">
                   {/* フォーカスがある間は末尾の余白を固定する（WebKit のスクロール。forms.md） */}
-                  <Input {...form.inputProps("seats")} id={id("seats")} inputMode="numeric" className={`${seatsStatus === "validating" ? "pe-11" : ""} focus:pe-11`} />
+                  <Input {...form.inputProps("seats")} id={id("seats")} inputMode="numeric" className={cn(seatsStatus === "validating" || seatsLimit || seatsRule ? "pe-11" : undefined, "focus:pe-11")} />
                   {seatsStatus === "validating" && (
                     <LoaderCircle aria-hidden="true" data-testid={`${idPrefix}-seats-checking`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin" />
+                  )}
+                  {seatsStatus !== "validating" && (seatsLimit || seatsRule) && (
+                    <CircleAlert aria-hidden="true" data-testid={`${idPrefix}-seats-result-icon`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-destructive" />
                   )}
                 </div>
                 <span className="text-body text-muted-foreground">{tr("人")}</span>
@@ -380,13 +411,12 @@ export function ContractWizard({
                   <Button type="button" variant="secondary" size="sm" onClick={() => form.revalidate("seats")} data-testid={`${idPrefix}-seats-recheck`}>{tr("もう一度確かめる")}</Button>
                 )}
               </div>
-              {form.error("seats")
-                ? err("seats")
-                : seatsStatus === "error" && (
-                    <FieldDescription data-testid={`${idPrefix}-seats-status`}>
-                      {tr(form.asyncMessage("seats") ?? "利用人数を確かめられませんでした")}
-                    </FieldDescription>
-                  )}
+              {seatsServerError && <FieldError data-testid={`${idPrefix}-seats-error`}>{tr(seatsServerError)}</FieldError>}
+              {(seatsLimit || seatsRule) && (
+                <FieldError className="sr-only" data-testid={`${idPrefix}-seats-error`}>
+                  {tr(seatsError!)}
+                </FieldError>
+              )}
               {/* 確認中と、確かめられなかったことは、場所を取らない読み上げの領域で伝える（常に置き、文だけを変える。挿入と同時の内容は
                   読み上げられない場合がある）。入力欄の説明にもなる（Item 50） */}
               <FieldDescription role="status" className="sr-only" data-testid={`${idPrefix}-seats-check-status`}>

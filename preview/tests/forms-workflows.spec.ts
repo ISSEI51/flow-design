@@ -1531,12 +1531,12 @@ test.describe("Multi-step Workflow", { tag: "@webkit" }, () => {
     await server(page, (s) => (s.checkMode = "fail"))
     await choose(page, page.locator("#ms-plan"), /^ライト/)
     await page.locator("#ms-seats").fill("8")
-    await expect(page.getByTestId("ms-seats-status")).toBeVisible()
+    await expect(page.getByTestId("ms-seats-result")).toHaveText("確かめられませんでした")
     await expect(page.getByTestId("ms-notice")).toContainText("利用人数を確かめられませんでした")
     await expect(next(page)).toHaveAttribute("aria-disabled", "true")
     await server(page, (s) => (s.checkMode = "success"))
     await page.getByTestId("ms-seats-recheck").click()
-    await expect(page.getByTestId("ms-seats-status")).toHaveCount(0)
+    await expect(page.getByTestId("ms-seats-result")).toHaveCount(0)
     await expect(page.getByTestId("ms-notice")).not.toContainText("確かめられませんでした")
   })
 
@@ -1558,9 +1558,64 @@ test.describe("Multi-step Workflow", { tag: "@webkit" }, () => {
     await expect(region).toHaveText("利用人数を確かめています")
     await expect(seats).toHaveAccessibleDescription(/利用人数を確かめています/)
     await expect(region).toHaveText(/^利用人数を確かめられませんでした。/, { timeout: 10_000 })
-    // 画面に見える文は、2 つ目の読み上げの領域にしない（同じ文を 2 回読み上げない）
-    await expect(page.getByTestId("ms-seats-status")).toBeVisible()
-    await expect(page.getByTestId("ms-seats-status")).not.toHaveAttribute("role", "status")
+    // 画面に見える短い文は、2 つ目の読み上げの領域にしない（同じ内容を 2 回読み上げない）
+    await expect(page.getByTestId("ms-seats-result")).toHaveText("確かめられませんでした")
+    await expect(page.getByTestId("ms-seats-result")).toHaveAttribute("aria-hidden", "true")
+    await expect(page.getByTestId("ms-seats-result")).not.toHaveAttribute("role", "status")
+  })
+
+  // Item 50：利用人数の確認の結果（確かめられなかった、プランの上限を超える）と入力の規則のエラーは、ラベルの行の末尾の短い文と入力欄の中の
+  // アイコンで示し、入力欄の下に文を出し入れしない。以前は入力欄の下に 1〜2 行が入り、下の開始日の入力欄と「次へ」が 393px で 50px、
+  // 1280px で 29px 動いた（確かめられなかった場合は結果が届いた時点。上限を超える場合は、以前は Blur の時点で、form-state の変更の後は
+  // 結果が届いた時点）。規則のエラーは、開始日を押した時点（mousedown の Blur）で現れる
+  test("the seats check results and rule errors do not move the start date or Next; they are shown in the label row and the input", async ({ page, isMobile }) => {
+    test.setTimeout(90_000)
+    for (const size of isMobile ? [null] : [{ width: 393, height: 852 }, { width: 1280, height: 900 }]) {
+      if (size) await page.setViewportSize(size)
+      for (const [value, mode, kind, full] of [
+        ["8", "fail", "failed", /^利用人数を確かめられませんでした。/],
+        ["12", "success", "limit", /ライト（月額 9,800円）の利用人数は 10 人までです/],
+        ["0", "success", "format", /利用人数は 1〜999 の整数で入力してください/],
+      ] as const) {
+        await page.goto("about:blank")
+        await page.goto("/#/multi-step")
+        await fast(page)
+        await toTerms(page)
+        await choose(page, page.locator("#ms-plan"), /^ライト/)
+        await server(page, (s) => (s.latency.check = 1500))
+        if (mode === "fail") await server(page, (s) => (s.checkMode = "fail"))
+        const seats = page.locator("#ms-seats")
+        const start = page.locator("#ms-start")
+        await seats.fill(value)
+        if (kind !== "format") await expect(page.getByTestId("ms-seats-checking")).toBeVisible()
+        await start.scrollIntoViewIfNeeded()
+        const before = { start: (await start.boundingBox())!.y, next: (await next(page).boundingBox())!.y }
+        if (kind === "format") {
+          // 開始日を押す（mousedown で利用人数から離れ、規則のエラーが現れる）。押している間の位置を測る
+          const box = (await start.boundingBox())!
+          await page.mouse.move(box.x + 24, box.y + box.height / 2)
+          await page.mouse.down()
+          await expect(seats).toHaveAttribute("aria-invalid", "true")
+        } else {
+          await expect(page.getByTestId("ms-seats-checking")).toHaveCount(0, { timeout: 10_000 })
+          await expect(seats).toBeFocused()
+        }
+        await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+        const after = { start: (await start.boundingBox())!.y, next: (await next(page).boundingBox())!.y }
+        if (kind === "format") await page.mouse.up()
+        const at = `${kind}, ${size ? size.width : "project"}px`
+        expect(after.start, `the start date moved (${at})`).toBeCloseTo(before.start, 0)
+        expect(after.next, `Next moved (${at})`).toBeCloseTo(before.next, 0)
+        // 短い文（ラベルの行に 1 行で収まる）、入力欄の中のアイコン（上限と規則のエラー）、全文（入力欄の説明）
+        const short = page.getByTestId("ms-seats-result")
+        await expect(short).toHaveAttribute("data-result", kind)
+        expect(await short.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5), `the short text is cut off (${at})`).toBe(true)
+        if (kind === "failed") await expect(page.getByTestId("ms-seats-recheck")).toBeVisible()
+        else await expect(page.getByTestId("ms-seats-result-icon")).toBeVisible()
+        await expect(seats).toHaveAttribute("aria-invalid", "true")
+        await expect(seats).toHaveAccessibleDescription(full)
+      }
+    }
   })
 
   test("draft: resume restores values and steps and re-validates against current options", async ({ page }) => {
