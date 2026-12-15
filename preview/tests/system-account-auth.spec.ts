@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { customers } from "../src/data/data-display/customers"
 import { demoPassword, demoVerificationCode, users } from "../src/data/system-account/model"
+import { pressedInside, pressScrollTops, recordPress } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / System & Account / Authentication の検品（資料のページ #/authentication の例）。
@@ -1191,7 +1192,12 @@ test.describe("Sign-out and account switching", () => {
       return c
     })
     expect(color).not.toBe(destructive)
-    await item.click()
+    // メニューの項目は scroll せずに押す（Issue #67）。押した位置と離した位置が項目の上にあり、押す間に文書が scroll しないことを確かめる
+    await recordPress(item)
+    await item.click({ scroll: "none" })
+    expect(await pressedInside(page)).toEqual([true, true])
+    const [before, ...during] = (await pressScrollTops(page))!
+    expect(during).toEqual([before, before])
     await expect(page.getByRole("alertdialog")).toHaveCount(0)
     await expect(a(page).getByTestId("auth-account-signed-out")).toBeVisible()
     await expect(a(page).getByTestId("auth-account-status")).toHaveText("ログアウトしました。")
@@ -1202,14 +1208,14 @@ test.describe("Sign-out and account switching", () => {
     await open(page)
     await a(page).getByTestId("auth-account-memo").fill("書きかけ")
     await a(page).getByTestId("auth-account-menu").click()
-    await page.getByTestId("auth-account-logout").click()
+    await page.getByTestId("auth-account-logout").click({ scroll: "none" })
     const dialog = page.getByTestId("auth-account-discard")
     await expect(dialog).toBeVisible()
     await expect(dialog.getByRole("button", { name: "編集を続ける" })).toBeFocused()
     await dialog.getByRole("button", { name: "編集を続ける" }).click()
     await expect(a(page).getByTestId("auth-account-memo")).toHaveValue("書きかけ")
     await a(page).getByTestId("auth-account-menu").click()
-    await page.getByTestId("auth-account-logout").click()
+    await page.getByTestId("auth-account-logout").click({ scroll: "none" })
     await page.getByTestId("auth-account-discard").getByRole("button", { name: "変更を破棄" }).click()
     await expect(a(page).getByTestId("auth-account-signed-out")).toBeVisible()
   })
@@ -1222,7 +1228,7 @@ test.describe("Sign-out and account switching", () => {
     await expect(f.getByTestId("auth-account-selected")).toHaveText("選択：1 件")
     await expect(f.getByTestId("auth-account-summary")).toContainText("佐藤 花子・本社営業部・管理者・未読の通知 3 件")
     await f.getByTestId("auth-account-menu").click()
-    await page.getByRole("menuitem", { name: "鈴木 一郎に切り替える" }).click()
+    await page.getByRole("menuitem", { name: "鈴木 一郎に切り替える" }).click({ scroll: "none" })
     await expect(f.getByTestId("auth-account-summary")).toContainText("鈴木 一郎・本社営業部・メンバー")
     await expect(f.getByTestId("auth-account-search")).toHaveValue("")
     await expect(f.getByTestId("auth-account-selected")).toHaveText("選択：0 件")
@@ -1241,7 +1247,7 @@ test.describe("Sign-out and account switching", () => {
     await waitHeld(page, "export", 1)
     const select = async (name: string) => {
       await f.getByTestId("auth-account-workspace").click()
-      await page.getByRole("option", { name }).click()
+      await page.getByRole("option", { name }).click({ scroll: "none" })
     }
     await select("西日本営業部")
     await expect(f.getByTestId("auth-account-summary")).toContainText("西日本営業部")

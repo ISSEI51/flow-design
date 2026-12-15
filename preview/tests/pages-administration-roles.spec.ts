@@ -153,7 +153,7 @@ test.describe("role management", () => {
     await expect(dialog.getByRole("button", { name: "ロールを削除" })).toHaveAttribute("aria-disabled", "true")
     await expect(dialog).toContainText("移行先のロールを選んでください")
     await dialog.getByTestId("roles-reassign").click()
-    await page.getByRole("option", { name: "メンバー", exact: true }).click()
+    await page.getByRole("option", { name: "メンバー", exact: true }).click({ scroll: "none" })
     await expect(dialog.getByTestId("roles-reassign-changes-removed")).toContainText("監査ログを閲覧")
     await dialog.getByRole("button", { name: "メンバーに移行してロールを削除" }).click()
     await expect(dialog).toBeHidden()

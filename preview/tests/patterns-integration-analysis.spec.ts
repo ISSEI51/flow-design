@@ -13,7 +13,7 @@ const metric = (page: Page, id: string) => page.getByTestId(`metric-${id}`)
 
 async function chooseRegion(page: Page, region: string) {
   await page.getByTestId("analysis-region").click()
-  await page.getByRole("option", { name: region, exact: true }).click()
+  await page.getByRole("option", { name: region, exact: true }).click({ scroll: "none" })
 }
 
 test.describe("Patterns integration: analysis and drill-down", () => {
@@ -53,7 +53,7 @@ test.describe("Patterns integration: analysis and drill-down", () => {
     await page.getByTestId("metric-details").getByRole("link", { name: "株式会社アオバ商事" }).click()
     await page.getByTestId("detail-edit").click()
     await page.getByTestId("edit-status").click()
-    await page.getByRole("option", { name: "停止中" }).click()
+    await page.getByRole("option", { name: "停止中" }).click({ scroll: "none" })
     await page.getByTestId("edit-submit").click()
 
     await expect(page.getByRole("heading", { name: "月額の売上の明細", level: 1 })).toBeVisible()

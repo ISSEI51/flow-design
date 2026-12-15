@@ -44,7 +44,7 @@ async function beginSwitchElsewhere(page: Page, workspace: keyof typeof WORKSPAC
 
 async function choose(page: Page, key: string, option: string) {
   await page.getByTestId(`preference-${key}`).click()
-  await page.getByRole("option", { name: option, exact: true }).click()
+  await page.getByRole("option", { name: option, exact: true }).click({ scroll: "none" })
 }
 
 test.describe("profile: explicit save of the name", { tag: "@webkit" }, () => {

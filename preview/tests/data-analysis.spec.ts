@@ -5,6 +5,7 @@ import { comparisonRange, fullPeriodOf, resolvePeriod } from "../../registry/pat
 import { formatMetricValue } from "../../registry/patterns/metric-format"
 import { churnedAccountList, overviewData, retentionSummary } from "../src/data/data-analysis/analysis-model"
 import { ANALYSIS_TODAY, defaultAnalysisFilters, type AnalysisFilters } from "../src/data/data-analysis/subscriptions"
+import { revealOption } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / Data Analysis（Metric Overview、Dashboard Layout、Analysis Filters、Period Comparison、Drill-down）の検品。
@@ -39,9 +40,21 @@ async function openApp(page: Page, query: string) {
   await server(page, (s) => Object.assign(s.latency, { default: 60 }))
 }
 
+/**
+ * 領域の読み込み（data-status が loading、idle、refreshing）が終わるまで待つ。読み込み中の領域より下にある一覧（Select）を
+ * 開く前に使う。一覧を開いた後に上の領域の高さが変わると、トリガーと一覧が viewport の外へ動き、Select は文書の scroll を
+ * 止めているため、候補を押せない（2026-12-14 のローカルの検品の "returning restores the list's sort …" [mobile]）
+ */
+async function regionsSettled(page: Page) {
+  await expect(page.locator('[data-status="loading"], [data-status="idle"], [data-status="refreshing"]')).toHaveCount(0)
+}
+
 async function chooseOption(page: Page, trigger: Locator, name: string | RegExp) {
   await trigger.click()
-  await page.getByRole("option", { name, exact: typeof name === "string" }).click()
+  // 期間の一覧は枠の中で scroll する。押す候補を、文書を動かさずに枠の中に表示する（helpers.ts の revealOption）
+  const option = page.getByRole("option", { name, exact: typeof name === "string" })
+  await revealOption(option)
+  await option.click({ scroll: "none" })
   // 閉じる動きの間は一覧が残る。続けて別の Select を開くと、同じ名前の選択肢（期間の「前四半期」と比較の「前四半期」）が
   // 2 つになるため、一覧が閉じ終わるのを待つ
   await expect(page.getByRole("listbox")).toHaveCount(0)
@@ -663,7 +676,7 @@ test.describe("Analytical dashboard", () => {
     const cmp = page.getByTestId("analysis-global-filters").locator("[data-slot=comparison-select]")
     await cmp.getByRole("combobox").click()
     await expect(page.getByRole("option", { name: "前月", exact: true })).toHaveAttribute("aria-disabled", "true")
-    await page.getByRole("option", { name: "期間を指定", exact: true }).click()
+    await page.getByRole("option", { name: "期間を指定", exact: true }).click({ scroll: "none" })
     await expect(cmp.locator("[data-slot=comparison-range]")).toHaveText("比較期間を指定してください")
     await cmp.getByLabel("比較の開始日").fill("2024/05/01")
     await cmp.getByLabel("比較の開始日").press("Enter")
@@ -755,6 +768,7 @@ test.describe("Analytical dashboard", () => {
 
   test("granularity change is local to the chart and the period change adjusts it with a notice", async ({ page }) => {
     await openApp(page, "page=retention")
+    await regionsSettled(page)
     await chooseOption(page, page.getByTestId("retention-trend").locator("[data-slot=granularity-select]").getByRole("combobox"), "四半期別")
     await expect(page.getByTestId("retention-trend-chart").locator("[data-slot=chart]")).toContainText("Q3")
     await chooseOption(page, page.getByTestId("analysis-global-filters").locator("[data-slot=analysis-period-select]"), "先月")
@@ -784,6 +798,7 @@ test.describe("Analytical dashboard", () => {
 
   test("returning restores the list's sort, page and reason filter (also under StrictMode effects)", async ({ page }) => {
     await openApp(page, "page=retention")
+    await regionsSettled(page)
     await chooseOption(page, page.getByTestId("retention-sort"), "月額の大きい順")
     await chooseOption(page, page.getByTestId("retention-reason"), "予算の削減")
     const count = page.getByTestId("retention-list-count")
@@ -1216,7 +1231,7 @@ test.describe("Integration review", () => {
       await page.clock.pauseAt(t0 + n * 60_000)
       await trigger.click()
       await page.clock.runFor(200)
-      await page.getByRole("option", { name, exact: true }).click()
+      await page.getByRole("option", { name, exact: true }).click({ scroll: "none" })
       await page.clock.runFor(1000)
     }
     // 「表示中：…」を確かめた後、時計を実時間に戻す（応答は 500ms 後に届く）。chooseOption と同じく、一覧が閉じ終わるのを待つ

@@ -167,3 +167,111 @@ export async function startTabbingAtContent(page: Page) {
     main.focus({ preventScroll: true })
   })
 }
+
+/**
+ * 取り込みの列の対応付け（registry/patterns/import-review.tsx の ColumnMappingList）で、列 column の登録先に label を
+ * 選んだことを確かめる。候補を押した後に使う。
+ * 「取り込まない」は、見出しから登録先を決められない列（曖昧な列）にも、選ぶ前から表示される。そのため、表示だけでは
+ * 選んだことと選ばれなかったことを区別できない（Quality run 49246774256 の pages-workflows-import.spec.ts:134 [mobile]：
+ * 候補を押す操作が選ばずに終わり、表示の確認は合格し、押せない「次へ」で 30 秒の制限時間を超えた。Issue #67 と同じ仕組み）。
+ * 選んだ列には、曖昧な列の案内（「候補が複数あります」）を表示しない。行の locator を表示の確認で確かめてから、案内がないことを確かめる。
+ */
+export async function expectMappingChosen(page: Page, column: string, label: string) {
+  const row = page.locator(`[data-slot="column-mapping"] > li[data-column="${column}"]`)
+  await expect(row.getByTestId(`mapping-${column}`)).toHaveText(label)
+  await expect(row).not.toContainText("候補が複数あります")
+}
+
+/**
+ * 開いている一覧（Select、Combobox、Multi Select）の候補 option を、一覧の枠の中に表示する。候補を
+ * click({ scroll: "none" }) で押す前に使う。
+ * 一覧は、枠（overflow-y: auto の要素）の中だけを scroll する。候補が枠の外にあると、scroll: "none" の click は、
+ * 候補が viewport の外にあるか、ほかの要素（枠の上下の scroll の矢印、Dialog の外側）が押す位置を覆うため、
+ * 上限の時間まで押さずに待つ。
+ * Playwright の既定の click の scroll（scrollIntoViewIfNeeded）は使わない。scroll を禁止した文書も動かし、
+ * 押した位置と離した位置がずれて選択されないことがある（Issue #67）。この関数は、候補にいちばん近い scroll できる
+ * 枠の scrollTop だけを変え、文書は動かさない。候補を枠の高さの中央に置く（枠の上端と下端に重なる scroll の矢印を避ける）。
+ * 候補がすでに枠の中にあり、候補の中央を押せる（ほかの要素が覆っていない）とき、枠がないとき（一覧が scroll しない）は scroll しない。
+ * 一覧が止まった後も候補が viewport の外にある場合（一覧を開いた後に、トリガーより上の表示が変わった）は、すぐに失敗する。
+ * 開く動きの終わりを requestAnimationFrame で待つため、page.clock で時計を止めている間は使わない（フレームが進まない）。
+ */
+export async function revealOption(option: Locator) {
+  await option.evaluate(async (el) => {
+    const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
+    const scroller = () => {
+      for (let b = el.parentElement; b && b !== document.body && b !== document.documentElement; b = b.parentElement) {
+        if (/(auto|scroll)/.test(getComputedStyle(b).overflowY) && b.scrollHeight > b.clientHeight) return b
+      }
+      return null
+    }
+    // 開く動き（data-starting-style の間と、有限の animation と transition）と、開いたときの一覧の scroll
+    // （選んである候補を表示する）が終わるまで待つ。終わる前に scroll すると、その後の動きが候補を枠の外へ戻す
+    const popup = el.closest("[data-open]") ?? el.parentElement ?? el
+    let last = ""
+    let same = 0
+    for (let i = 0; same < 3; i++) {
+      if (i >= 300) throw new Error("revealOption: the open list did not stop moving")
+      await frame()
+      const finite = popup.getAnimations({ subtree: true }).filter((a) => a.effect?.getTiming().iterations !== Infinity)
+      await Promise.all(finite.map((a) => a.finished.catch(() => undefined)))
+      const box = scroller()
+      const starting = popup.hasAttribute("data-starting-style")
+      const key = `${starting} ${box?.scrollTop} ${box?.clientHeight} ${el.getBoundingClientRect().top.toFixed(1)}`
+      same = !starting && key === last ? same + 1 : 0
+      last = key
+    }
+    const box = scroller()
+    if (box) {
+      const r = el.getBoundingClientRect()
+      const c = box.getBoundingClientRect()
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      if (!(r.top >= c.top && r.bottom <= c.bottom && hit !== null && el.contains(hit))) {
+        box.scrollTop += r.top - c.top - (c.height - r.height) / 2
+        await frame()
+        await frame()
+      }
+    }
+    // 一覧が止まった後も候補が viewport の外にあれば、scroll: "none" の click は制限時間まで押さない。原因を示してすぐに失敗する
+    const r = el.getBoundingClientRect()
+    if (r.bottom <= 0 || r.top >= window.innerHeight || r.right <= 0 || r.left >= window.innerWidth) {
+      throw new Error(
+        `revealOption: the option is outside the viewport after the list stopped moving (top ${Math.round(r.top)}, bottom ${Math.round(r.bottom)}, viewport height ${window.innerHeight}). ` +
+          "Content above the trigger may have changed while the list was open (docs/web/pages/verification-stability.md, section 6, rule 8)."
+      )
+    }
+  })
+}
+
+/**
+ * 次の押下の、押した位置（pointerdown）と離した位置（pointerup）が、それぞれの時点の target の枠の中にあったかを記録する。
+ * 押しても表示が変わらない操作（選べない候補を押す、選んである候補をもう一度選ぶ）で、押せたことを確かめるために使う。
+ * 表示が変わらないことだけでは、押してから離すまでの間に位置がずれて押せなかった場合（Issue #67）と区別できない。
+ * 押す前に呼び、押した後に pressedInside(page) で [押した位置, 離した位置] の結果を読む。
+ * あわせて、呼んだ時点、押した時点、離した時点の文書の scrollTop を記録する（pressScrollTops(page)）。押す操作が文書を
+ * scroll していないこと（Issue #67。scroll を止めた一覧やメニューの背後で文書が動くと、押してから離すまでの間に項目が動く）を、
+ * 押した後の表示の変化（選んだ後の高さの変化など）と分けて確かめるために使う。
+ * 押す要素が pointer-events: none（選べない候補）でも、位置で判定するため使える。
+ */
+export async function recordPress(target: Locator) {
+  await target.evaluate((el) => {
+    const w = window as unknown as { __fdPressInside?: boolean[]; __fdPressScrollTops?: number[] }
+    w.__fdPressInside = []
+    w.__fdPressScrollTops = [document.scrollingElement!.scrollTop]
+    for (const type of ["pointerdown", "pointerup"]) {
+      const record = (e: Event) => {
+        const r = el.getBoundingClientRect()
+        const { clientX: x, clientY: y } = e as PointerEvent
+        w.__fdPressInside!.push(x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
+        w.__fdPressScrollTops!.push(document.scrollingElement!.scrollTop)
+      }
+      document.addEventListener(type, record, { capture: true, once: true })
+    }
+  })
+}
+
+/** recordPress の後の押下で、押した位置と離した位置が target の枠の中にあったか（[押した位置, 離した位置]） */
+export const pressedInside = (page: Page) => page.evaluate(() => (window as unknown as { __fdPressInside?: boolean[] }).__fdPressInside)
+
+/** recordPress の後の押下で、呼んだ時点、押した時点、離した時点の文書の scrollTop（[呼んだ時点, 押した時点, 離した時点]） */
+export const pressScrollTops = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __fdPressScrollTops?: number[] }).__fdPressScrollTops)
