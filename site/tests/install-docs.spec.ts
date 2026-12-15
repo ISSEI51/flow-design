@@ -158,10 +158,19 @@ test("a wrapped command continues two characters in from the start of its line",
     await expect(codes).toHaveCount(4)
     // Step 2, the Registry registration, is longer than the code area at 390 px, so it takes more than one line.
     const boxes = await codes.nth(1).evaluate(glyphBoxes)
-    const character = boxes[0].right - boxes[0].left
+    // Two characters of the code's font, measured with a 2ch box. WebKit snaps the box of a single glyph (8.45-10 px for an 8.41 px
+    // glyph) and starts each line on a whole pixel, so the indent is compared with 2ch within 1 px; a missing indent is 0 px.
+    const twoCharacters = await codes.nth(1).evaluate((element) => {
+      const probe = element.appendChild(document.createElement("span"))
+      probe.style.cssText = "display: inline-block; width: 2ch; padding: 0; border: 0; text-indent: 0"
+      const width = probe.getBoundingClientRect().width
+      probe.remove()
+      return width
+    })
+    expect(twoCharacters, locale).toBeGreaterThan(10)
     const lines = lineStarts(boxes)
     expect(lines.length, locale).toBeGreaterThan(1)
-    for (const line of lines.slice(1)) expect(Math.abs(line.left - lines[0].left - 2 * character), locale).toBeLessThanOrEqual(1)
+    for (const line of lines.slice(1)) expect(Math.abs(line.left - lines[0].left - twoCharacters), `${locale}: indent ${line.left - lines[0].left} px, 2ch ${twoCharacters} px`).toBeLessThanOrEqual(1)
     // Step 1 has two commands. The second one starts a line at the left edge, not indented as a continuation.
     const firstLines = lineStarts(await codes.nth(0).evaluate(glyphBoxes))
     const secondCommand = firstLines.find((line) => line.index === first.indexOf("\n") + 1)
