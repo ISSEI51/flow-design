@@ -144,6 +144,7 @@ route の条件 `item` の値（`data-setting-id`）：
 | `pages-settings-screenshots.spec.ts` | スクリーンショット（Desktop 1280 と 1440、320px、Pixel 7、WebKit のデスクトップと iPhone 15）と、各プレビューが開くことの確認 |
 
 - 応答の順序は `control.hold` と `control.release`、失敗は `control.failNext` と `control.settings.setKeyOutcome` で決める。固定の時間で待たない。
+- 画面を作り直した後（ほかの場所での組織の切り替え）と、「戻る」（`page.goBack()`）でプロフィールに戻った後は、プロフィールと表示の設定の取得が終わるまで待ってから押す（`pages-settings-profile.spec.ts` の `switchWorkspaceElsewhere` と `profileLoaded`）。取得中の表示（Skeleton）は取得した内容より低く、押下の途中（mousedown の後、mouseup の前）で取得が終わると、パスワードの行が下へ動き、click は照会のボタンに届かない（照会は送られない。Playwright の操作の前の確認は、この順序を検出しない）。修正の前は、Linux の WebKit の CI の 18 回の run（2026-12-07 から 2026-12-14）で、同じ症状の失敗が 20 件あり、うち 7 件は trace と診断の記録でこの順序を確かめた（残りの 13 件には記録がない。課題 40）。取得中に押した照会が送られ、取得の後も結果が示されることは、取得を保留して押す検品で確かめる。
 - 実機（iOS Safari、Android）、スクリーンリーダー（VoiceOver、NVDA）、実際の IME、パスワードマネージャーでは確かめていない。読み上げは、属性（`role="status"`、`aria-current`、`aria-describedby`、`aria-readonly`）と、領域の中身の変化だけを確かめている。
 
 ## 独立レビューの記録
@@ -284,3 +285,4 @@ WebKit の検品で 1 回、スクリーンショットの検品（未保存の�
 | 設定の変更の履歴 | 業務イベント（`settings.organization.updated`）は記録されるが、設定の画面で読む API がないため、示していない |
 | 通知の設定の、端末の許可を求める操作 | 製品の責務（この Page は求めない） |
 | 結果が不明な単位の移動の確認の文言 | 共通の `UnsavedChangesProvider` の「変更を破棄」は、結果が不明なパスワードの変更では、何も破棄しない（戻ると照会から始まる）。文言の調整は 08 で判断する（2 回目の N-5） |
+| 取得中の表示の高さ（Profile Settings） | プロフィールと表示の設定の取得中の表示（Skeleton）は、取得した内容より低い。取得が終わると、その下のパスワードの行が下へ動く（1280×900 では 244.7px、393×659 では 375.2px）。押下の途中で取得が終わると、click は照会のボタンに届かない（マウスの操作で確かめた。実機のタッチは確かめていない）。高さを内容に合わせるかは、判断していない（課題 40） |
