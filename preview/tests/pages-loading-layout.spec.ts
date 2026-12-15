@@ -726,14 +726,15 @@ test.describe("refreshing a period that includes today keeps the data-time line'
       c.unhold(kind)
       await c.release({ kind })
     }, s.kind)
-  // 再取得の間：時刻の文は見せず（aria-hidden。前の結果の時刻を読み上げない）、同じ大きさの場所を残す。
+  // 再取得の間の見出し：時刻の文は見せず（aria-hidden。前の結果の時刻を読み上げない）、同じ大きさの場所を残す。
+  // 再取得の間に記録し、位置を確かめた後に判定する（修正の前のコードで、位置の失敗を先に示す）
+  const headerWhileRefreshing = async (page: Page, s: Screen) => ({
+    timeLines: await timeLine(page, s).count(),
+    reserved: await page.getByTestId(s.reserved).evaluateAll((els) => els.map((el) => ({ visibility: getComputedStyle(el).visibility, ariaHidden: el.getAttribute("aria-hidden") }))),
+  })
+  const expectReserved = (header: Awaited<ReturnType<typeof headerWhileRefreshing>>) =>
+    expect(header, "再取得の間に、時刻の文を見せずに場所を残していない").toEqual({ timeLines: 0, reserved: [{ visibility: "hidden", ariaHidden: "true" }] })
   // 結果が届いた後：時刻の文が、読み上げられる状態で戻る（新しい結果の時刻）
-  const expectReservedWhileRefreshing = async (page: Page, s: Screen) => {
-    await expect(timeLine(page, s)).toHaveCount(0)
-    await expect(page.getByTestId(s.reserved)).toBeAttached()
-    await expect(page.getByTestId(s.reserved)).toBeHidden()
-    await expect(page.getByTestId(s.reserved)).toHaveAttribute("aria-hidden", "true")
-  }
   const expectTimeBack = async (page: Page, s: Screen) => {
     await expect(page.getByTestId(s.region)).toHaveAttribute("data-status", "ready")
     await expect(timeLine(page, s)).toBeVisible()
@@ -751,10 +752,12 @@ test.describe("refreshing a period that includes today keeps the data-time line'
       await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0002", { note: "item 45" }))
       await expect(page.getByTestId(s.region)).toHaveAttribute("data-status", "refreshing")
       expectSamePosition(await position(page, s), before, "再取得が始まった後の操作")
-      await expectReservedWhileRefreshing(page, s)
+      const header = await headerWhileRefreshing(page, s)
       await release(page, s)
-      await expectTimeBack(page, s)
+      await expect(page.getByTestId(s.region)).toHaveAttribute("data-status", "ready")
       expectSamePosition(await position(page, s), before, "結果が届いた後の操作")
+      expectReserved(header)
+      await expectTimeBack(page, s)
     })
 
     test(`${s.name}: a refresh after a condition change keeps the data-time line's place until the result; the time returns with the result`, async ({ page }) => {
@@ -773,10 +776,12 @@ test.describe("refreshing a period that includes today keeps the data-time line'
       await expect(page.getByTestId(s.region)).toHaveAttribute("data-status", "refreshing")
       // 条件を変えた時点の位置（見出しの条件の文は、要求した条件に合わせてこの時点で変わる）。結果が届いても、ここから動かない
       const started = await position(page, s)
-      await expectReservedWhileRefreshing(page, s)
+      const header = await headerWhileRefreshing(page, s)
       await release(page, s)
-      await expectTimeBack(page, s)
+      await expect(page.getByTestId(s.region)).toHaveAttribute("data-status", "ready")
       expectSamePosition(await position(page, s), started, "結果が届いた後の操作")
+      expectReserved(header)
+      await expectTimeBack(page, s)
     })
   }
 })
