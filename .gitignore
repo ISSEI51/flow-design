@@ -7,3 +7,6 @@ site/screenshots/
 site/test-results/
 site/test-results-dev/
 __pycache__/
+.env
+.env.local
+.just/
