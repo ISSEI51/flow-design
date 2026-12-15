@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton"
 import { PasswordInput } from "@/patterns/password-input"
 import { Section, SectionDescription, SectionHeader, SectionHeading, SectionTitle } from "@/patterns/section-layout"
-import { useInstantSettings, useSettingsForm, type MaybeVersioned, type SaveContext, type SettingVersion } from "@/patterns/setting-save"
+import { useInstantSettings, useSettingsForm, type MaybeVersioned, type SaveContext, type SaveErrorText, type SettingVersion } from "@/patterns/setting-save"
 import { SettingRow, SettingSaveStatus } from "@/patterns/setting-status"
 import { DiscardChangesAlert, useNavigationGuard, useUnsavedChanges } from "@/patterns/unsaved-changes"
 
@@ -89,8 +89,11 @@ export type ProfileSettingsProps = {
   verifyPreference: (key: string, context: { signal: AbortSignal }) => Promise<MaybeVersioned<string>>
   /** パスワードの変更。提供しない製品は渡さない（入口を置かない） */
   password?: PasswordChange
-  /** 分類した失敗の文（サーバーの検証の文など） */
-  describeError?: (error: unknown) => string | undefined
+  /**
+   * バリデーションで拒否された理由（サーバーの検証の文など）。状態の場所に 1 行で収まる理由は、そのまま見える文にする。
+   * 収まらない場合は「使えない値です」と、全文を開く Popover。{ message, short } で原因の短い文を渡せる
+   */
+  describeError?: (error: unknown) => SaveErrorText | undefined
 }
 
 export function ProfileSettings(props: ProfileSettingsProps) {

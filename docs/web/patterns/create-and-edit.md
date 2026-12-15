@@ -82,7 +82,7 @@
 - 本当のアンマウントは、保存の失敗ではない。hook は、アンマウントや画面の移動を理由に、新しい保存を始めない。アンマウントの前に利用者が指示した保存は続ける：実行中の保存の待機を中止せず（`AbortSignal` を中止しない）、まだ送っていない指示（版の照合で前の要求の応答を待っている `useInstantSettings` の変更と `changeMany`、保存中に呼んだ `useAutosave` の `flush()`）も、マウントしている間と同じ順序で送る。アンマウントの後は、結果を画面に反映しない（state を変えず、`onSuccess`、`onSettled` を呼ばない。失敗も示さない）。`handleSubmit`、`flush()`、`changeMany`、`submit` の Promise は、実際の結果で解決する。下の「表示、StrictMode の再実行、アンマウントでの保存の扱い」を参照。
 - Promise の値の意味：`handleSubmit`、`flush()`、`check()` の true は「保存（確認）できたことを、hook が確かめた」、false は「確かめられなかった」である。false は保存の失敗を意味しない（確定した失敗、結果が不明、送らなかった、スコープの変更や `reset` で結果を確かめなかった、のいずれか）。失敗と結果が不明は、画面の状態（`status` の `failed`、`unknown`）で示す。本当のアンマウントの後に届いた結果も、Promise の値には使う（保存できた場合は true）。`useSettingsForm` の `submit` と `useInstantSettings` の `changeMany` の `aborted`（スコープの変更による中止、前のスコープの描画の関数からの呼び出し）も「結果を確かめていない（保存されたかは不明）」であり、失敗ではない（[settings.md](settings.md)）。
 - 表示とアンマウントの区別（`useFormState`、`useInstantSave`、`useAutosave` と、`useScopeGuard` を使う hook が共通で使う `usePresence`。scope-guard.ts）：本当のアンマウントは、passive effect の cleanup の後の microtask の時点で、passive effect の setup が再び実行されていない場合と判定する。layout effect の cleanup だけでは判定しない。layout effect の cleanup からこの判定までの間に届いた結果は保持し、判定の時点で、画面に反映せず、callback を呼ばずに、Promise を実際の結果で解決する（`handleSubmit`、`flush()`、`changeMany`、`submit`。`check()` は false：本当のアンマウントで確認の取得の `AbortSignal` を中止するため）。react-dom 19.3.1 で確かめた（Suspense は passive effect を切り離さない。StrictMode の再実行は cleanup と setup を同じ同期の処理の中で続けて実行する）。
-- アンマウントの処理の中（cleanup）で `useAutosave` の `flush()` を呼ばない。利用者が保存を指示していない入力を、画面を離れたことを理由に保存することになるためである。hook も、表示していない間（アンマウントの処理の中を含む）に呼んだ `flush()` では保存を始めず、再表示まで待つ。本当のアンマウントでは送らず、未保存の値があれば false を返す。`flush()` は、表示しているかを、呼んだ時点ではなく、次の microtask で判定する。アンマウントの commit では、祖先の layout effect の cleanup と、`useAutosave` より前に宣言した layout effect の cleanup が、hook が表示していないと判定するより前に実行されるためである（どの cleanup から呼んでも送らない）。移動の前に保存する場合は、`flush()` の結果を待ってから移動する（`useUnsavedChanges` の「保存して移動」は、保存の結果を待ってから移動する）。結果を待たずに移動し、移動の commit がこの判定より前に実行された場合（`flushSync` で移動した場合、同じイベントの処理の中で `flush()` より前に state を更新していて、移動の更新が同じ commit になる場合など）は、送らない。アンマウントの後に呼んだ `flush()` も送らない。移動の前に保存するかは、`useUnsavedChanges`（`onSave: flush`）で利用者に選ばせる（「保存して移動」は利用者の指示である）。アンマウントの後に届いた保存の結果は、state を変えずに実行中の印を消し、成功なら最後に保存できた値として記録する（その後の `flush()` は、最新の値が保存できていれば true を返す）。アンマウントの前に、保存中に呼んだ `flush()` は利用者の指示であり、実行中の保存が成功した後に、`flush()` が送るかを判定した時点（次の microtask。Suspense が隠している間に呼んだ場合は再表示の時点）で commit されている値を送る（それより後の入力は送らない）。この判定より前に移動の commit が実行された場合は、上のとおり送らない。v0.1.1 までは、cleanup とアンマウントの後の `flush()` が保存を送り、アンマウントの時に実行中の保存の待機を中止し、保存中に呼んだ `flush()` の値はアンマウントの後に送らなかった。
+- アンマウントの処理の中（cleanup）で `useAutosave` の `flush()` を呼ばない。利用者が保存を指示していない入力を、画面を離れたことを理由に保存することになるためである。hook も、表示していない間（アンマウントの処理の中を含む）に呼んだ `flush()` では保存を始めず、再表示まで待つ。本当のアンマウントでは送らず、未保存の値があれば false を返す。`flush()` は、表示しているかを、呼んだ時点ではなく、次の microtask で判定する。アンマウントの commit では、祖先の layout effect の cleanup と、`useAutosave` より前に宣言した layout effect の cleanup が、hook が表示していないと判定するより前に実行されるためである（どの cleanup から呼んでも送らない）。移動の前に保存する場合は、`flush()` の結果を待ってから移動する（`useUnsavedChanges` の「保存して移動」は、保存の結果を待ってから移動する）。結果を待たずに移動し、移動の commit がこの判定より前に実行された場合（`flushSync` で移動した場合、同じイベントの処理の中で `flush()` より前に state を更新していて、移動の更新が同じ commit になる場合など）は、送らない。アンマウントの後に呼んだ `flush()` も送らない。移動の前に保存するかは、`useUnsavedChanges`（`onSave: flush`）で利用者に選ばせる（「保存して移動」は利用者の指示である）。アンマウントの後に届いた保存の結果は、state を変えずに実行中の印を消し、成功なら最後に保存できた値として記録する（その後の `flush()` は、最新の値が保存できていれば true を返す）。アンマウントの前に、保存中に呼んだ `flush()` は利用者の指示であり、実行中の保存が成功した後に、`flush()` が送るかを判定した時点（次の microtask。判定の時点で Suspense が隠している場合は再表示の時点）で commit されている値を送る（それより後の入力は送らない）。この判定より前に移動の commit が実行された場合は、上のとおり送らない。v0.1.1 までは、cleanup とアンマウントの後の `flush()` が保存を送り、アンマウントの時に実行中の保存の待機を中止し、保存中に呼んだ `flush()` の値はアンマウントの後に送らなかった。
 - StrictMode の effect の再実行（開発の build で、mount の直後に layout effect と passive effect の cleanup と setup をもう一度実行する。state は残る）は、アンマウントとして扱わない。各 hook は、再実行で世代を進めず、`AbortSignal` を中止しない。mount の commit から、その commit の passive effect の実行の直後の StrictMode の再実行までに始めた保存も、結果を反映し、保存中のまま残さない。この間に保存が始まるのは、(1) 利用する側の mount の passive effect（`useEffect`）で保存を始める場合（下書きの自動送信など。再実行はその effect をもう一度実行する。`useFormState`、`useInstantSave`、`useAutosave`、`useSettingsForm` は保存中のため新しい保存を始めない。`useInstantSettings` は同じ項目の 2 件目の変更を送り、2 件目の結果を反映する。effect の本体を ref で 1 回だけ実行すれば、要求は 1 件）、(2) commit の中で保存を始める場合（layout effect、ref の callback、commit の中で同期に発生するイベントの処理）、(3) mount の commit の後に同期の更新がなく、passive effect が次のタスクで実行される画面で、利用者がその前に操作した場合である。`useInstantSave` は mount の layout effect で同期の更新を出すため、利用者の操作で (3) は起きない。
 - Suspense が保存中の内容を隠して再び表示すると（production の build でも起きる）、隠した時点で layout effect の cleanup だけが実行され、再表示では setup だけが実行される（state は残る）。各 hook は、これをアンマウントとして扱わない。世代を進めず、`AbortSignal` を中止せず、非同期の検証も中止しない。隠している間に届いた結果は保持し、再表示の commit の後（microtask）に反映する。結果の callback（`useFormState` の `onSuccess`、`useInstantSettings` の `onSettled` と `onVerified`、`useSettingsForm` の `onSettled`）も、その時点で呼び、続けて `handleSubmit`、`flush()`、`check()`、`changeMany`、`submit` の Promise を実際の値で解決する（隠している間に false で解決しない。`if (await handleSubmit()) close()` が、保存できたのに閉じない、ということがない）。隠している間に本当にアンマウントした場合は、保持した結果を画面に反映せず、callback を呼ばず、Promise を実際の結果で解決する。スコープの変更と `reset` で無効にした保存の結果は、再表示の後も反映しない。
 - `<Activity mode="hidden">` は、layout effect と passive effect の cleanup を実行するため、各 hook はアンマウントと同じに扱う（世代を進める。保存の待機は中止しない）。再表示の setup で、隠した時点で実行中だった保存は、保存中のまま残さず、結果が不明にする（`useFormState`、`useInstantSave`、`useAutosave` は `unknown`、`useInstantSettings` と `useSettingsForm` は `reason` が `aborted` の `unknown`）。その保存の結果は、再表示の後に届いても画面に反映しない（Promise は実際の結果で解決する）。確認の方法は、結果が不明の場合と同じ（上の表）。
@@ -103,7 +103,7 @@
 | StrictMode の再実行（開発の build） | 世代を進めず、待機を中止しない。再実行の前に始めた保存の結果を反映する | 同じ | 同じ |
 | 保存中の次の指示（マウントしている間） | 受け付けない（`handleSubmit` は false、`submit` は `busy`） | `useInstantSettings` の版の照合では、同じ項目の前の要求の応答を待ってから、その応答で確認できた版を `ifMatch` にして送る（既存） | 保存中に呼んだ `flush()` は、実行中の保存が成功した後に、最新の値を送り、その結果で解決する（v0.1.1 は、最新の値が変わっていると送らずに false を返した） |
 | 本当のアンマウント（保存中でない） | 何も送らない | 何も送らない（新しい保存を作らない） | 入力が止まるのを待っている編集は送らない。cleanup（祖先の cleanup と、`useAutosave` より前に宣言した cleanup を含む）とアンマウントの後の `flush()` も送らない（未保存の値があれば false） |
-| 本当のアンマウント（保存中） | 待機を中止しない。結果は画面に反映せず、callback を呼ばない。Promise は実際の結果（`handleSubmit` は保存できた場合だけ true、`submit` は `saved`、`failed`、`conflict` など） | 同じ。版の照合で待っている変更と `changeMany` は、アンマウントの後も、前の要求の応答で確認できた版で送る。版の不一致は競合として上書きせず、`changeMany` は `conflict` | 同じ。保存中に呼んだ `flush()` は、実行中の保存が成功した後に、`flush()` が送るかを判定した時点（次の microtask。Suspense が隠している間に呼んだ場合は再表示の時点）で commit されている値を送る（結果を待たずに移動し、移動の commit がこの判定より前に実行された場合は送らない）。`flush()` は実際の結果（最新の値が保存できたか）。届いた結果は内部で記録し、その後の `flush()` は、最新の値が保存できていれば true |
+| 本当のアンマウント（保存中） | 待機を中止しない。結果は画面に反映せず、callback を呼ばない。Promise は実際の結果（`handleSubmit` は保存できた場合だけ true、`submit` は `saved`、`failed`、`conflict` など） | 同じ。版の照合で待っている変更と `changeMany` は、アンマウントの後も、前の要求の応答で確認できた版で送る。版の不一致は競合として上書きせず、`changeMany` は `conflict` | 同じ。保存中に呼んだ `flush()` は、実行中の保存が成功した後に、`flush()` が送るかを判定した時点（次の microtask。判定の時点で Suspense が隠している場合は再表示の時点）で commit されている値を送る（結果を待たずに移動し、移動の commit がこの判定より前に実行された場合は送らない）。`flush()` は実際の結果（最新の値が保存できたか）。届いた結果は内部で記録し、その後の `flush()` は、最新の値が保存できていれば true |
 | 本当のアンマウント（隠している間に結果が届いていた） | 保持した結果を画面に反映しない。callback を呼ばず、Promise は実際の結果 | 同じ | 同じ |
 | `<Activity mode="hidden">` の非表示と再表示（保存中） | 待機を中止しない。世代を進め、再表示で結果が不明（`unknown`）にする。その後に届いた結果は画面に反映しない。Promise は実際の結果 | 同じ。隠している間に、待っている変更を送る | 同じ。再表示の後の保存（`retry()` など）は、隠す前に始めた保存が終わるのを待ってから送る（保存の順序を保つ） |
 | スコープの変更（保存中） | 待機を中止し、結果を使わない（既存。前のスコープの結果を新しいスコープに反映しない） | 同じ | 同じ。入力が止まる前の値は保存しない（下の「自動保存とスコープの変更の注意」） |
@@ -143,7 +143,7 @@
 | `invalid`（エラーを表示している） | 「N 項目に修正が必要です」 |
 | `missing` か `incomplete` と、`invalid` の両方 | 「未入力の項目が N つ、修正が必要な項目が N つあります」 |
 | `check-failed`（非同期の検証ができなかった） | 「顧客コードを確かめられませんでした。確かめ直すと保存できます」 |
-| `checking`（非同期の検証の結果を待っている） | 「顧客コードを確認しています」 |
+| `checking`（非同期の検証の結果を待っている） | 画面には示さない（入力欄の中の Loading で示す）。支援技術にだけ「顧客コードを確認しています」 |
 | 項目以外の理由（`reason`）：保存の結果が不明 | 「保存されたかを確かめると保存できます」 |
 | 項目以外の理由（`reason`）：保存中、IME の変換中 | 画面には示さず、支援技術にだけ「保存しています」「文字を変換しています。確定すると、入力した値を確かめます」 |
 
@@ -250,7 +250,7 @@
 - 値やキーが変わったら、前のキーの確認を中止する（`AbortSignal`）。古いキーの応答、`reset` の後、スコープの変更の後、アンマウントの後の応答は使わない。`AbortSignal` を無視して遅れて応答する validator の結果も、キーと世代で照合して捨てる（A → B → A と値を戻した場合も、最初の A の応答で現在の A を決めない）。
 - 期限は `asyncTimeoutMs`（既定 10000ms）。期限を過ぎたら検証できなかった（`error` か `unverified`）とし、その後に届いた応答は使わない。例の顧客コードは 5000ms。
 - 文は `asyncMessage(name)` で読む。`asyncFailure` が `"block"`（`error`）の場合、期限切れは「{label}の確認が時間内に終わりませんでした。もう一度確かめてください」、それ以外は「{label}を確かめられませんでした。通信の状態を確認して、もう一度確かめてください」。`"allow"`（`unverified`）の場合は確かめ直しを求めず、期限切れは「{label}の確認が時間内に終わりませんでした。保存するときに確かめます」、それ以外は「{label}をいまは確かめられませんでした。保存するときに確かめます」。v0.1 の途中では、`unverified` でも「もう一度確かめてください」と示していた（保存できるのに、確かめ直しが必要と誤解させた）。
-- 例：顧客コードを確かめられなかった場合は、保存ボタンの近くに「顧客コードを確かめられませんでした。確かめ直すと保存できます」、項目に理由と「もう一度確かめる」（`revalidate("code")`）を示す（`#/forms-app?page=customer-new`、「非同期の検証（顧客コードの重複）」の「通信の失敗」「応答しない」）。重複の確認はワークスペースごとに行う（九州支店には `C-0001` がない）。
+- 例：顧客コードを確かめられなかった場合は、保存ボタンの近くに「顧客コードを確かめられませんでした。確かめ直すと保存できます」、項目のラベルの行に「確かめられませんでした」、入力欄の中に確かめ直すアイコンだけのボタン（名前と Tooltip は「顧客コードをもう一度確かめる」。`revalidate("code")`）を示す（`#/forms-app?page=customer-new`、「非同期の検証（顧客コードの重複）」の「通信の失敗」「応答しない」）。重複の確認はワークスペースごとに行う（九州支店には `C-0001` がない）。
 
 `asyncFailure` の選び方：
 
@@ -430,17 +430,24 @@ hook が持たないもの：検証の規則の中身、サーバー側の検証
 - 保存ボタンは Focusable Disabled にする（`focusableWhenDisabled`、`aria-disabled="true"`）。無効の間も Tab で移れる。`aria-describedby` で `SaveBlockerNotice` の文を説明にする。理由がないときも要素を残し、参照先を保つ。編集のフォームで変更がない間は、`unchanged` で「変更がありません。変更すると保存できます」を支援技術にだけ伝える。
 - エラーは Field の `invalid` で入力欄に `aria-invalid` を付け、FieldError の文を説明にする。FieldError に `role="alert"` を付けない（[forms.md](../components/forms.md) のエラーの読み上げ）。
 - フォーム全体のエラーは Alert の `role="alert"`。
-- 非同期の検証の結果と自動補完の結果は、項目の FieldDescription の `role="status"` で伝える（「このコードは使えます」「顧客コードを確かめられませんでした。通信の状態を確認して、もう一度確かめてください」）。検証できなかった項目には、確かめ直すボタン（「もう一度確かめる」）を置く。
-- 確かめている間（`validating`）は、入力欄の中の末尾に Loading のアイコン（`LoaderCircle`、`aria-hidden`、`motion-safe:animate-spin`）を示し、入力欄の下に文を出し入れしない。アイコンを示す間だけ、入力欄の末尾の余白を広げ（`pe-11`）、文字がアイコンに重ならないようにする。入力欄の大きさと、ほかの要素の位置は変えない。確かめていることの文（「登録済みのコードと重ならないかを確かめています」）は、場所を取らない読み上げの領域（`sr-only` の FieldDescription、`role="status"`）で伝える。この領域は常に置き、文だけを変える（後から加えた `role="status"` は読み上げられない場合がある）。入力欄の説明（`aria-describedby`）にもなり、欄の名前は変えない。
+- 非同期の検証の結果と自動補完の結果は、項目の FieldDescription の `role="status"`（`sr-only`、常に置く）で全文を伝える（「このコードは使えます」「顧客コードを確かめられませんでした。通信の状態を確認して、もう一度確かめてください」）。画面には、ラベルの行の末尾の短い文と入力欄の中のアイコンで示す（下の「確かめている間」）。検証できなかった項目には、入力欄の中に確かめ直すアイコンだけのボタン（「顧客コードをもう一度確かめる」）を置く。
+- 確かめている間（`validating`）は、入力欄の中の末尾に Loading のアイコン（`LoaderCircle`、`aria-hidden`、`motion-safe:animate-spin`）を示し、入力欄の下に文を出し入れしない。入力欄の末尾の余白を広げ、文字がアイコンに重ならないようにする。フォーカスがある間は最も広い値で固定し（`focus:pe-14`。[Forms](../components/forms.md) の WebKit のスクロールの規則）、フォーカスがない間はアイコンを示す間だけ広げる（`pe-11`）。入力欄の大きさと、ほかの要素の位置は変えない。確かめていることの文（「登録済みのコードと重ならないかを確かめています」）は、場所を取らない読み上げの領域（`sr-only` の FieldDescription、`role="status"`）で伝える。この領域は常に置き、文だけを変える（後から加えた `role="status"` は読み上げられない場合がある）。入力欄の説明（`aria-describedby`）にもなり、欄の名前は変えない。
   - 理由：入力欄の下に確認中の文を出し入れすると、下の欄と、開いている Select の一覧が動く。一覧を開いてから 400ms より後に、押している間に一覧が動くと、離した位置の隣の候補が選ばれる（[#66](https://github.com/ISSEI51/flow-design/issues/66)。Record Create の会社名の確認で、10 回中 10 回、隣の地域が選ばれて保存された）。
   - 確認の結果（重複、確かめられなかった）も、配置を変えずに示す。ほかの部品の状態（Select の一覧が開いているかなど）には依存させない。Record Create と Record Edit の会社名（`CustomerFormFields`）で実装した。
     - ラベルと同じ行の末尾に短い文を置く（「登録済みの会社名です」「確かめられませんでした」。英語は「Already registered」「Could not check」）。ラベルの行の高さを変えない（ラベルと同じ文字の大きさと行の高さ、折り返さない）。320px の幅でも 1 行に収まることを test で確かめる。重複は、短い文も全文も原因だけを示す。正しい直し方が、別の会社名にすることではなく、登録済みの顧客を使うことである場合があるため（[forms.md](../components/forms.md) のエラー）。
     - 入力欄の中の末尾に、重複はエラーのアイコン（`CircleAlert`、`aria-hidden`）、確かめられなかった場合は確かめ直すボタン（`RotateCw` のアイコンだけのボタン。アクセシブルな名前は「会社名をもう一度確かめる」。同じ名前を Tooltip でも示す）を置く。赤い枠は Field の `invalid`（`aria-invalid`）。
     - 全文（「同じ会社名の顧客が登録されています」「会社名を確かめられませんでした。通信の状態を確認して、もう一度確かめてください」）は、上の読み上げの領域で伝える。入力欄の説明にもなる。短い文は、全文と重ねて読み上げないよう `aria-hidden` にする。
     - 確かめ直すボタンは、押すと（確認中になると）消える。ボタンにフォーカスがある状態で消えた場合は、入力欄へフォーカスを移す（`<body>` に落とさない）。キーボード（Enter、Space）、iOS の VoiceOver やスイッチコントロールの操作、ボタンにフォーカスがある間に結果が変わった場合のどれも同じ。ポインターで押した場合は、`mousedown` の既定の動作を止めるため、ボタンにフォーカスが移らず、フォーカスはそれまでの場所に残る（タッチの端末で、入力欄のキーボードを開かない）。
-    - 入力の規則のエラー（未入力、文字数）とサーバーのエラーは、これまでどおり入力欄の下の FieldError で示す（利用者が欄を離れたときと、保存したときに出る）。
+    - 会社名の規則のエラー（未入力、文字数）も、ラベルの行の末尾の短い文（「入力してください」「80 文字以内にしてください」。英語は「Required」「80 characters or fewer」）と入力欄の中のエラーのアイコンで示す（Item 43）。規則のエラーは会社名から離れたとき（Blur）に出る。地域の Select を押した `mousedown` で Blur が起き、入力欄の下に文が入ると、押している Select が 29px 動き、離した位置が外れて一覧が閉じた（16 回のうち 16 回）。全文（「会社名を入力してください」）は `sr-only` の FieldError にし、入力欄の説明にする。エラーは Select の状態に関係なく Blur の時に示す。サーバーのエラーは、これまでどおり入力欄の下の FieldError で示す。
     - 表示だけを変える。保存できるか（`blockers`、`canSubmit`、`handleSubmit`）と、保存できない理由（`SaveBlockerNotice`）は変えない。
-  - 未解決：そのほかの非同期の表示の変化（即時保存の状態、版の競合の表示、Patterns の例の顧客コードと招待のメールアドレスの確認の結果の文など）は、Select の一覧が開いている間も配置を変え、一覧を動かす場合がある。部品の側での対策の候補（開いている間は一覧を trigger の移動に追従させない）と、同じ構成の画面の一覧は、[#66](https://github.com/ISSEI51/flow-design/issues/66) の PR に記録した。
+  - 非同期の検証の確認中は、その項目の入力欄の中の末尾の Loading（`LoaderCircle`、`aria-hidden`）だけで示し、操作ボタンの近くに行を足さない（Item 43）。`SaveBlockerNotice` の「{項目の名前}を確認しています」は `sr-only` にし、保存ボタンの説明として支援技術にだけ伝える。以前はこの行を画面に示していたため、保存できない理由がボタンの上にある配置（`FormActions` の幅が 32rem 未満。393px）で、確認の結果が届いて行が消えると、押しているボタンが 21px 上へ動いた。ボタン（48px）の下側の 21px を押していた場合は、離した位置がボタンの外になり、押した操作が失われた（独立レビューの計測：ボタンの高さの 85% の位置を押して 6 回のうち 6 回。中央を押した場合は 8 回のうち 8 回保たれた）。Record Create と Record Edit の会社名、この例の顧客コードと招待のメールアドレス、契約の登録の利用人数で、入力欄の中の Loading を示す。
+  - Patterns の例（`CustomerForm`、招待）も、同じ方法で配置を変えずに示す（Item 43）。
+    - 顧客コード：確認中は入力欄の中の Loading、結果（「使えます」「登録済みのコードです」「確かめられませんでした」）と規則のエラー（「入力してください」「C-0123 の形にしてください」）はラベルの行の末尾の短い文と入力欄の中のアイコン。形の説明（「C-0123 の形。ほかの顧客と同じコードは使えません」）は、状態に関係なく入力欄の下に置く。
+    - 郵便番号からの住所の補完：探している間は住所の入力欄の中の Loading、結果は住所のラベルの行の短い文（「郵便番号から入力しました」「住所が見つかりませんでした」「入力した住所を残しました」）。全文は読み上げの領域で伝える。
+    - 招待のメールアドレス：ラベルが長く、ラベルの行に収まらないため、結果の短い文（「招待済み」「招待するときに確認」）と規則のエラーの短い文（「入力してください」「形式：name@example.com」）を入力欄の中の末尾に置く。規則のエラーの短い文は直し方を示す（形式のエラーは正しい形式の例。[forms.md](../components/forms.md) のエラー）。短い文の幅だけ入力欄の末尾の余白を広げ、入力欄の大きさは変えない。規則のエラーの全文は、`sr-only` の FieldError（入力欄の説明）。招待の時にサーバーが返すエラーは、入力欄の下に示す。
+    - 「招待する」は、招待できない間も押せる状態のまま、`aria-disabled="true"` で押せないことを伝える（`disabled` を使わない）。押すと、`mousedown` で入力欄から離れ（Blur）、規則のエラーが入力欄の中に現れる（配置は変えない）。続く送信の処理（`handleSubmit`）は招待の要求を送らず、保存できない理由（「1 項目に修正が必要です」）を示し、入力欄へフォーカスを移す。確認中だけが理由の場合は何もしない（確認中は入力欄の中の Loading で示している）。以前は `disabled` と `focusableWhenDisabled` だったため、Base UI が `pointerdown` を取り消し、押しても Blur が起きず、エラーが現れなかった（Item 43 の独立レビュー）。この方式は、[Button](../components/button.md) の Focusable Disabled（Base UI がクリックを取り消す）とは異なる。ほかの保存ボタン（Record Create など）は Focusable Disabled のままであり、押しても何も起きない。
+    - 即時保存と明示的な保存の状態は、[Settings](settings.md) の保存の単位。
+    - 残り（Item 43 の計測。位置の変化と画像は Item 43 の PR に記録した）：Record Edit で最新の内容の取得に失敗した知らせ（「最新の内容を取得できませんでした」）がフォームの上に入ると、開いている担当者の一覧が trigger とともに 164〜185px 動き、押していた候補と別の担当者が選ばれる。保存できない理由（`SaveBlockerNotice`）がボタンの上にある配置（`FormActions` の幅が 32rem 未満）では、理由の行が増えると押しているボタンが動く。Record Create と Record Edit の会社名の確認の結果では、393px と 412px で、重複は 69px、確かめられなかった場合は 90px 動き、押した操作が失われる（確認中の行を示さないため、結果の行がすべて増える）。Item 50 で扱う。この例の郵便番号の形のエラーは、393px で、押している契約のプランの Select を 21px 動かす（押した操作は保たれた）。契約の登録の追加の席数のエラーと、Record Create と Record Edit のメモのエラーは、押している間に現れず、操作を動かさなかった（0px）。
 - 保存できない状態での明示的な送信では、最初の問題の項目にフォーカスを移す（`onBlocked` と `focusFormControl`）。
 - 新規の登録の後は、作成した詳細の見出しにフォーカスが移る（`AppShellMain` の `pageKey`）。「登録して次へ」の後は、最初の項目にフォーカスを移す。
 - 即時保存と自動保存の状態は、FieldDescription の `role="status"` で伝える。結果が不明は、色だけでなく文で伝える（「保存されたかを確かめられていません。表示はサーバーの値と異なる場合があります」）。
@@ -500,6 +507,10 @@ const save = form.handleSubmit(
   }
 )
 const unknown = form.status === "unknown"
+// ラベルの行の末尾の短い文（原因か直し方だけ）。全文は読み上げの領域と FieldError（sr-only）
+const codeStatus = form.asyncStatus("code")
+const codeShort =
+  codeStatus === "invalid" ? "登録済みのコードです" : codeStatus === "error" ? "確かめられませんでした" : form.error("code") ? (form.values.code === "" ? "入力してください" : "C-0123 の形にしてください") : null
 const checkSaved = async () => {
   // 送信した値で、保存されたかを確かめる
   const found = await api.findCustomerByCode(form.submittedValues!.code)
@@ -508,12 +519,24 @@ const checkSaved = async () => {
 
 <form noValidate onSubmit={(e) => void save(e)} onKeyDown={(e) => submitOnEnter(e, save)}>
   <Field invalid={!!form.error("code") || form.asyncStatus("code") === "error"}>
-    <FieldLabel>顧客コード</FieldLabel>
-    <Input {...form.inputProps("code")} id="customer-code" className="max-w-48" />
-    {form.asyncStatus("code") === "error" && (
-      <Button type="button" variant="secondary" size="sm" onClick={() => form.revalidate("code")}>もう一度確かめる</Button>
-    )}
-    {form.error("code") ? <FieldError>{form.error("code")}</FieldError> : <FieldDescription role="status">{codeStatusText(form.asyncStatus("code"), form.asyncMessage("code"))}</FieldDescription>}
+    {/* 結果と規則のエラーは、ラベルの行の末尾の短い文（aria-hidden）。入力欄の下に文を出し入れしない */}
+    <div className="flex w-full max-w-64 items-center justify-between gap-3">
+      <FieldLabel className="shrink-0">顧客コード</FieldLabel>
+      {codeShort && <span aria-hidden="true" className="min-w-0 truncate text-ui text-destructive">{codeShort}</span>}
+    </div>
+    <div className="relative w-full max-w-64">
+      <Input {...form.inputProps("code")} id="customer-code" className={form.asyncStatus("code") === "validating" || codeShort ? "pe-11" : undefined} />
+      {form.asyncStatus("code") === "validating" && <LoaderCircle aria-hidden="true" className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 motion-safe:animate-spin" />}
+      {form.asyncStatus("code") === "error" && (
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="顧客コードをもう一度確かめる" onMouseDown={(e) => e.preventDefault()} onClick={() => form.revalidate("code")} className="absolute end-1 top-1/2 -translate-y-1/2">
+          <RotateCw aria-hidden="true" />
+        </Button>
+      )}
+    </div>
+    <FieldDescription>C-0123 の形。ほかの顧客と同じコードは使えません</FieldDescription>
+    {/* 全文は入力欄の説明。読み上げの領域は常に置き、文だけを変える */}
+    {form.error("code") && <FieldError className="sr-only">{form.error("code")}</FieldError>}
+    <FieldDescription role="status" className="sr-only">{codeStatusText(form.asyncStatus("code"), form.asyncMessage("code"))}</FieldDescription>
   </Field>
   …
   {form.formError && (
