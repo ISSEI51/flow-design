@@ -277,7 +277,7 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
                 status={breakdown.status}
                 staleLabel={breakdown.staleLabel}
                 error={regionError(breakdown, en ? "Could not load breakdown" : "内訳を取得できませんでした", locale)}
-                conditions={selection && <DataTableAppliedFilters filters={[{ id: "cross", label: dimensionLabel(selection.field), value: selection.label, onRemove: clearSelection }]} labels={en ? { group: "Applied filters", remove: (label, value) => `Remove ${label}: ${value} filter` } : undefined} />}
+                conditions={selection && <DataTableAppliedFilters filters={[{ id: "cross", label: dimensionLabel(selection.field), value: selection.label, onRemove: clearSelection }]} labels={en ? { group: "Applied filters", separator: ": ", remove: (label, value) => `Remove ${label}: ${value} filter` } : undefined} />}
                 actions={<RegionSelect label={en ? "Group by" : "区分"} value={dimension} options={dimensions} onChange={onDimensionChange} testId="overview-dimension" />}
                 data-testid="overview-breakdown"
               >

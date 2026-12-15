@@ -202,6 +202,16 @@ test.describe("Record Edit", () => {
     await expect(submit(page, "record-edit")).toHaveAccessibleDescription("No changes. Make a change and you can save")
     // ボタンの名前は、ほかの EN のボタン（"Create customer"、"Retry"）と同じく先頭を大文字にする
     await expect(submit(page, "record-edit")).toHaveText("Save")
+    // 見出しは動詞が先（"富士見印刷株式会社edit" にしない）。節の見出しは先頭を大文字にする（"contacts and notes" にしない）
+    await expect(page.getByTestId("record-edit-title")).toHaveText("Edit 富士見印刷株式会社")
+    await expect(page.getByRole("group", { name: "Contacts and notes", exact: true })).toBeVisible()
+  })
+
+  test("in English, the Record Detail section heading is Status, not situation", async ({ page }) => {
+    await open(page, "?locale=en#/pages-record-detail?route=data.detail&customerId=cus_0002")
+    await expect(page.getByTestId("record-detail-contract-table")).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Status", exact: true })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "situation" })).toHaveCount(0)
   })
 
   test("no change cannot be saved; reverting a change disables saving again", { tag: "@webkit" }, async ({ page }) => {

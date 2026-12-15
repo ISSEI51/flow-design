@@ -433,8 +433,8 @@ function PlanComparison() {
       <ComparisonTable
         testId="pc-table"
         caption={__previewLocale === "en" ? "Comparison of sales by plan" : "プラン別の売上の比較"}
-        currentLabel={__previewLocale === "en" ? "This month (11/1~11/25)" : "今月（11/1〜11/25）"}
-        baselineLabel={__previewLocale === "en" ? "Previous month (10/1-10/25)" : "前月（10/1〜10/25）"}
+        currentLabel={__previewLocale === "en" ? "This month (11/1–11/25)" : "今月（11/1〜11/25）"}
+        baselineLabel={__previewLocale === "en" ? "Previous month (10/1–10/25)" : "前月（10/1〜10/25）"}
         notation="compact"
         rows={rows.map((r) => ({ key: r.key, label: r.label, current: r.current, baseline: r.baseline, format: yenFormat, direction: "increase" }))}
       />

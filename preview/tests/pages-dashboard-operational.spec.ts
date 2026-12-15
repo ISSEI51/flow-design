@@ -605,6 +605,8 @@ test.describe("Operational Dashboard in English", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("ops-processed").locator('[data-slot="metric-target"]')).toContainText("Daily target 12")
     await expect(page.getByTestId("ops-business-hours")).not.toContainText("as of")
     await expect(page.getByTestId("ops-business-hours")).toHaveText(/^Business hours \(.+\) elapsed: \d+%$/)
+    // 英語の時刻の範囲は en ダッシュ（「09:00〜18:00」の「〜」を使わない）
+    await expect(page.getByTestId("ops-business-hours")).toHaveText(/\(\d{1,2}:\d{2}–\d{1,2}:\d{2}\)/)
     await expect(page.getByTestId("ops-pace")).toHaveCount(0)
     const daily = page.getByTestId("ops-daily")
     await expect(daily.locator('[data-slot="daily-bars-title"]')).toHaveText("Applications in the last 7 days")

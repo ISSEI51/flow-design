@@ -36,6 +36,11 @@ export type ChartConfig = Record<
     icon?: React.ComponentType
     /** 凡例と Tooltip の印の形。線の種類で系列を区別するときに使う */
     indicator?: "dot" | "line" | "dashed"
+    /**
+     * indicator が "dashed" の印の破線の間隔（SVG の stroke-dasharray）。系列の線と同じ値を渡すと、印が線と同じ見た目になる
+     * （点線 "2 3"、破線 "4 4"）。省略時は chartStyles.forecastLine と同じ "6 4"（v0.1.2 から）
+     */
+    dash?: string
   } & ({ color?: string; theme?: never } | { color?: never; theme: Record<keyof typeof THEMES, string> })
 >
 
@@ -208,7 +213,18 @@ ${colorConfig
 
 const ChartTooltip = RechartsPrimitive.Tooltip
 
-function Indicator({ kind, color, className }: { kind: "dot" | "line" | "dashed"; color?: string; className?: string }) {
+function Indicator({ kind, color, dash, className }: { kind: "dot" | "line" | "dashed"; color?: string; dash?: string; className?: string }) {
+  if (kind === "dashed") {
+    // 破線の印は、系列の線と同じ stroke-dasharray の SVG で描く。CSS の border-dashed は、幅 12px では間隔が見えず、実線と同じに見えた
+    // （独立したレビューの N2）。幅は 16px（間隔 "2 3" で点が 4 つ）。SVG は span で包む（凡例の [&>svg]:size-3 を当てない）
+    return (
+      <span aria-hidden="true" data-slot="chart-indicator" data-kind={kind} data-dash={dash ?? "6 4"} className={cn("inline-flex h-0.5 w-4 shrink-0", className)}>
+        <svg width="16" height="2" viewBox="0 0 16 2" className="block overflow-visible">
+          <line x1="0" y1="1" x2="16" y2="1" stroke={color} strokeWidth="2" strokeDasharray={dash ?? "6 4"} />
+        </svg>
+      </span>
+    )
+  }
   return (
     <span
       aria-hidden="true"
@@ -218,7 +234,6 @@ function Indicator({ kind, color, className }: { kind: "dot" | "line" | "dashed"
         "shrink-0 border-(--color-border) bg-(--color-bg)",
         kind === "dot" && "size-2.5 rounded-[2px]",
         kind === "line" && "h-0.5 w-3 rounded-full",
-        kind === "dashed" && "h-0 w-3 border-t-2 border-dashed bg-transparent",
         className
       )}
       style={{ "--color-bg": color, "--color-border": color } as React.CSSProperties}
@@ -306,7 +321,7 @@ function ChartTooltipContent({
                     {itemConfig?.icon ? (
                       <itemConfig.icon />
                     ) : (
-                      !hideIndicator && <Indicator kind={itemConfig?.indicator ?? indicator} color={indicatorColor} />
+                      !hideIndicator && <Indicator kind={itemConfig?.indicator ?? indicator} color={indicatorColor} dash={itemConfig?.dash} />
                     )}
                     <div className={cn("flex flex-1 justify-between gap-4", nestLabel ? "items-end" : "items-center")}>
                       <div className="grid gap-1">
@@ -373,7 +388,7 @@ function ChartLegendContent({
               {itemConfig?.icon && !hideIcon ? (
                 <itemConfig.icon />
               ) : (
-                <Indicator kind={itemConfig?.indicator ?? "dot"} color={item.color} />
+                <Indicator kind={itemConfig?.indicator ?? "dot"} color={item.color} dash={itemConfig?.dash} />
               )}
               {itemConfig?.label}
             </li>

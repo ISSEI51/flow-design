@@ -45,6 +45,7 @@ const english: Record<string, string> = {
   "の取り込み_テンプレート.csv": "Import_template.csv",
   "取り込みの手順": "Import procedure",
   "テンプレートをダウンロード": "Download template",
+  "ファイルを選択": "Choose file",
   "このファイルは選べません": "This file cannot be selected",
   "読み込んでいます": "Loading",
   "行を読み込みました": "row read",

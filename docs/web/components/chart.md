@@ -55,7 +55,7 @@ Data Display に共通する判断基準は [data-display.md](data-display.md) �
 | 部品 | 役割 |
 | --- | --- |
 | `ChartContainer` | `config` の色を `--color-<key>` として出力し、`ResponsiveContainer` で親の幅に合わせる。既定の縦横比は 16:9（`aspect-video`）。描画する場所の大きさを測れるまで（非表示の間、サーバーでの描画）は `ResponsiveContainer` を描かない。大きさは `className`（`aspect-video`、`h-64` など）で決め、グラフの内容に依存させない |
-| `ChartConfig` | 系列ごとの `label`、`color`（または `theme`）、`icon`。Flow Design で `indicator`（`dot`、`line`、`dashed`）を追加した |
+| `ChartConfig` | 系列ごとの `label`、`color`（または `theme`）、`icon`。Flow Design で `indicator`（`dot`、`line`、`dashed`）と `dash`（`dashed` の印の破線の間隔。系列の線の `strokeDasharray` と同じ値。省略時は `"6 4"`。v0.1.2 から）を追加した |
 | `ChartTooltip`、`ChartTooltipContent` | Tooltip。`valueFormatter` で単位を付ける（例：`(v) => \`${v}万円\``） |
 
 グラフの Tooltip は、Feedback の Tooltip（`foreground` の濃い面に `background` の文字）にしない。系列の色の印を濃い面に置くと、`chart-2`（#134e4a）や `chart-4`（#4c1d95）など濃い色の印が面と区別できなくなるためである。複数の系列の名前と値を並べる内容は、Popover と同じ明るい面で示す。
@@ -86,6 +86,7 @@ Data Display に共通する判断基準は [data-display.md](data-display.md) �
 - 色だけで系列を区別しない。凡例、値の文字、線の種類（実線と破線、`indicator`）を組み合わせる。
 - 凡例（`ChartLegendContent`）は `ChartConfig` に書いた順に並べる。Recharts の Legend は既定（`itemSorter="value"`）で名前の順に並べ替えるため、系列の順と凡例の順が食い違わないようにしている。
 - Tooltip の系列の印は、系列と同じ色で描く（`indicator` の形は凡例と同じ）。
+- 破線の印（`dashed`）は、幅 16px の SVG の線で描く。系列の線の `strokeDasharray` を `dash` に渡すと、印の間隔が線と同じになる（点線 `"2 3"` と破線 `"4 4"` を見分けられる）。v0.1.1 までは CSS の破線の枠で描き、幅 12px では実線と同じに見えた。
 - 装飾のためのグラデーションと 3D の表現は使わない。
 
 ### データの表し方

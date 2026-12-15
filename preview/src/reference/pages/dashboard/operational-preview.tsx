@@ -520,7 +520,7 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
         pending: w.summary.pending,
         inReview: w.summary.inReview,
         dailyTarget: w.dailyTarget,
-        businessHours: { label: hours ? `${hours.start}〜${hours.end}` : null, elapsed: w.summary.businessHoursElapsed },
+        businessHours: { label: hours ? `${hours.start}${en ? "–" : "〜"}${hours.end}` : null, elapsed: w.summary.businessHoursElapsed },
         asOfLabel: clockTime(w.meta.asOf, timeZone),
         days: w.byDay.map((d) => ({ key: d.day, label: monthDay(d.day), fullLabel: en ? dateTime(new Date(`${d.day}T00:00:00Z`).getTime(), "UTC", "en").split(" ")[0] : fullDay(d.day), values: { processed: d.processed, received: d.received }, inProgress: d.day === w.summary.day })),
         jobs: { running: w.jobs.running + w.jobs["cancel-requested"], queued: w.jobs.queued, needsReview: w.jobs.unknown + w.jobs.failed + w.jobs.partial },

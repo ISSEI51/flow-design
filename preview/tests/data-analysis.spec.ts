@@ -167,15 +167,18 @@ test.describe("Metric Overview", () => {
     const t = page.getByTestId("mo-target")
     const over = t.locator("[data-slot=metric]").filter({ hasText: "目標を超過" })
     await expect(over).toContainText("111.9%")
-    await expect(over).toContainText("目標を超えています")
+    // 状態の文（「目標を超えています」）は画面に置かず、読み上げの値にだけ含める。111.9% が同じことを示す（v0.1.2 から）
+    await expect(over).not.toContainText("目標を超えています")
     await expect(over.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100")
-    await expect(over.getByRole("progressbar")).toHaveAttribute("aria-valuetext", /111\.9%/)
+    await expect(over.getByRole("progressbar")).toHaveAttribute("aria-valuetext", /111\.9%、目標を超えています/)
     const under = t.locator("[data-slot=metric]").filter({ hasText: "目標に未達" })
     await expect(under).toContainText("期間の経過 25 / 30日")
     // 目標に届かないことだけを理由に Destructive にしない
     expect(await under.locator("[data-slot=progress-indicator]").evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe("rgb(211, 36, 36)")
     const limit = t.locator("[data-slot=metric]").filter({ hasText: "上限の目標" })
-    await expect(limit).toContainText("月の上限を超えています")
+    // 「0.3pt 超過」が示すため、「月の上限を超えています」は画面に置かない。読み上げの値は差を含む
+    await expect(limit).not.toContainText("月の上限を超えています")
+    await expect(limit.getByRole("progressbar")).toHaveAttribute("aria-valuetext", /0\.3pt 超えています/)
     // 上限は、割合の割合（120.0%）ではなく、同じ単位の差で示す
     await expect(limit).toContainText("0.3pt 超過")
     await expect(limit).not.toContainText("120.0%")
@@ -185,9 +188,13 @@ test.describe("Metric Overview", () => {
     // 目標値が 0 や負でも、達成率を作らずに達成・未達と実数の差を示す（バーは描かない）
     const zeroLimit = t.locator("[data-slot=metric]").filter({ hasText: "上限 0 件" })
     await expect(zeroLimit).toContainText("3件 超過")
-    await expect(zeroLimit).toContainText("上限を超えています")
+    await expect(zeroLimit).not.toContainText("上限を超えています")
     await expect(zeroLimit.getByRole("progressbar")).toHaveCount(0)
-    await expect(t.locator("[data-slot=metric]").filter({ hasText: "損益 0 円" })).toContainText("目標に達しました")
+    const breakEven = t.locator("[data-slot=metric]").filter({ hasText: "損益 0 円" })
+    // 達成したことは、差（「120,000円 超過」）が示す。「目標に達しました」は画面に置かず、読み上げの文（「達成（…）」）に含める
+    await expect(breakEven.locator("[data-slot=metric-target-text] > span.font-medium")).toHaveText("120,000円 超過")
+    await expect(breakEven.locator("[data-slot=metric-target-text] > .sr-only")).toContainText("達成")
+    await expect(breakEven).not.toContainText("目標に達しました")
     const loss = t.locator("[data-slot=metric]").filter({ hasText: "赤字の削減" })
     await expect(loss).toContainText("あと 700,000円")
     await expect(loss).not.toContainText("%")
@@ -356,6 +363,13 @@ test.describe("Analysis Filters", () => {
 
 // ------------------------------------------------------------------ Period Comparison
 test.describe("Period Comparison", () => {
+  test("in English, every date range uses an en dash, not 〜", async ({ page }) => {
+    // 比較期間の表示（describeRange）は、英語では「10/01/2026 – 10/25/2026」。日本語の「〜」を使わない（v0.1.2 から）
+    await page.goto("/?locale=en#/period-comparison")
+    await expect(page.getByTestId("pc-ranges").getByTestId("pc-range-previous-month").first()).toContainText(/\d{2}\/\d{2}\/\d{4} – \d{2}\/\d{2}\/\d{4}/)
+    await expect(page.locator("#root")).not.toContainText("〜")
+  })
+
   test("comparison ranges at month ends, leap days and year boundaries", async ({ page }) => {
     await page.goto("/#/period-comparison")
     const d = page.getByTestId("pc-ranges")
@@ -585,6 +599,16 @@ test.describe("Strategic dashboard", () => {
     // 任意の比較期間は URL に残る（再読み込みで同じ比較になる）
     expect(page.url()).toContain("cfrom=2025-11-01")
     expect(page.url()).toContain("cto=2025-11-10")
+  })
+
+  test("in English, the MRR bridge table names the comparison period in English, with an en dash", async ({ page }) => {
+    // 表の列の名前は「比較期間（10/01/2026〜10/25/2026）」だった（日本語の名前と「〜」）
+    await page.goto("/?locale=en#/analysis-app?page=business")
+    await expect(page.getByTestId("business-overview")).toHaveAttribute("data-status", "ready")
+    const table = page.getByTestId("business-bridge-table")
+    await expect(table.locator("th").filter({ hasText: /^Comparison period/ })).toHaveText(/^Comparison period \(\d{2}\/\d{2}\/\d{4} – \d{2}\/\d{2}\/\d{4}\)$/)
+    await expect(table).not.toContainText("比較期間")
+    await expect(page.locator("#root")).not.toContainText("〜")
   })
 
   test("while refreshing after a comparison change, the comparison label belongs to the shown result", async ({ page }) => {

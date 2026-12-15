@@ -367,14 +367,13 @@ function MetricTarget({
           <span className="sr-only">{aria}</span>
         </p>
       )}
-      {(statusText || elapsed) && (
+      {/* 達成・超過の状態の文（「目標を超えています」「月の上限を超えています」）は、画面に置かない（v0.1.2 から）。達成率（102.2%）と
+          差（「0.3pt 超過」「達成」）が同じことを示すため。読み上げの値（aria-valuetext、バーがない場合は sr-only の文）には含める */}
+      {elapsed && (
         <p className="flex flex-wrap gap-x-3 text-caption text-muted-foreground">
-          {statusText && <span>{statusText}</span>}
-          {elapsed && (
-            <span data-slot="metric-target-elapsed">
-              {en ? `Period elapsed ${elapsed.elapsedDays} / ${elapsed.totalDays} days (${percent(elapsed.ratio, locale)})` : `期間の経過 ${elapsed.elapsedDays} / ${elapsed.totalDays}日（${percent(elapsed.ratio)}）`}
-            </span>
-          )}
+          <span data-slot="metric-target-elapsed">
+            {en ? `Period elapsed ${elapsed.elapsedDays} / ${elapsed.totalDays} days (${percent(elapsed.ratio, locale)})` : `期間の経過 ${elapsed.elapsedDays} / ${elapsed.totalDays}日（${percent(elapsed.ratio)}）`}
+          </span>
         </p>
       )}
     </div>

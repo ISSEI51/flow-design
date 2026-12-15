@@ -70,6 +70,23 @@ for (const locale of ["ja", "en"] as const) {
   test(`${locale}: member filter and invite validation`, async ({ page }) => {
     await open(page, "member-management", locale)
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(english ? "Members" : "メンバー")
+    if (english) {
+      // 英語の名前は、先頭を大文字にする（"all roles"、"invite members"、"valid"、"owner" にしない）。自分は "(you)"、招待の期限は "Expires"
+      await expect(page.getByTestId("members-invite")).toHaveText("Invite members")
+      await expect(page.getByTestId("members-filter-status")).toHaveText("All statuses")
+      await expect(page.getByRole("columnheader", { name: "Name" })).toBeVisible()
+      const table = page.getByRole("table")
+      await expect(table).toContainText("Hanako Sato(you)")
+      await expect(table.getByRole("row").filter({ hasText: "Hanako Sato" })).toContainText("Owner")
+      await expect(table.getByRole("row").filter({ hasText: "Hanako Sato" })).toContainText("Active")
+      await expect(table.getByRole("row").filter({ hasText: "Ichiro Suzuki" })).toContainText("Administrator")
+      await expect(table.getByRole("row").filter({ hasText: "Misaki Tanaka" })).toContainText("Viewer")
+      await expect(table.getByRole("row").filter({ hasText: "Naoki Kobayashi" })).toContainText("Deactivated")
+      await expect(table.getByRole("row").filter({ hasText: "yuki.kato@example.com" })).toContainText("Expires 11/30/2026")
+      for (const text of ["all roles", "all states", "invite members", "valid", "owner", "administrator", "viewer", "(myself)", "Suspension of use", "deadline"]) {
+        await expect(page.getByTestId("members")).not.toContainText(text)
+      }
+    }
     await page.getByTestId("members-filter-status").click()
     await page.getByRole("option", { name: english ? "Invited" : "招待中" }).click({ scroll: "none" })
     await expect(page.getByTestId("members-count")).toHaveText(english ? "1 member" : "1件")
@@ -90,6 +107,15 @@ for (const locale of ["ja", "en"] as const) {
   test(`${locale}: role detail retains permission states`, async ({ page }) => {
     await open(page, "role-management", locale, "?route=admin.roles&roleId=rol_hq_viewer")
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(english ? "Roles" : "ロール")
+    if (english) {
+      // 件数は 1 件だけ単数形（"1 members" にしない）。見出しは複数形の "Members"、標準のロールの名前は先頭を大文字にする
+      await expect(page.getByTestId("roles-role-usage")).toContainText("Members")
+      await expect(page.getByTestId("roles-role-usage")).toContainText("1 member")
+      await expect(page.getByTestId("roles-role-usage")).not.toContainText(/\b1 (members|invitations)\b/)
+      await expect(page.getByTestId("roles-item-rol_hq_viewer")).toHaveText(/^Viewer\s*Standard · 1 member$/)
+      await expect(page.getByTestId("roles-item-rol_hq_owner")).toContainText("Owner")
+      await expect(page.getByTestId("roles-create")).toHaveText("Create role")
+    }
     const matrix = page.getByTestId("roles-matrix")
     await expect(matrix.locator('[data-permission="customers.view"]')).toHaveAttribute("data-granted", "true")
     await expect(matrix.locator('[data-permission="customers.create"]')).toHaveAttribute("data-granted", "false")
@@ -145,7 +171,7 @@ test("en: a custom role named like UI copy keeps its input in results and access
     await expect(page.getByTestId("roles-detail")).toHaveCount(0)
   }
   await expect(page.getByTestId(`roles-item-${created!.id}`)).toContainText("ロール")
-  await expect(page.getByTestId("roles-item-rol_hq_admin")).toContainText("administrator")
+  await expect(page.getByTestId("roles-item-rol_hq_admin")).toContainText("Administrator")
 
   if (isMobile) await page.getByTestId(`roles-item-${created!.id}`).click()
   await page.getByTestId("roles-edit").click()

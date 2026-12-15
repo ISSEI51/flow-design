@@ -762,8 +762,8 @@ function DataTableAppliedFilters({
   filters: AppliedFilter[]
   /** 指定すると「すべて解除」を表示する。検索と個別のフィルターも含めて解除する */
   onClearAll?: () => void
-  /** 条件のグループ、解除ボタンの文言。省略時は日本語。 */
-  labels?: Partial<{ group: string; remove: (label: string, value: string) => string; clearAll: string }>
+  /** 条件のグループ、条件の名前と値の区切り、解除ボタンの文言。省略時は日本語（区切りは全角のコロン「：」）。英語では separator に ": " を渡す。 */
+  labels?: Partial<{ group: string; separator: string; remove: (label: string, value: string) => string; clearAll: string }>
   className?: string
 }) {
   const ref = React.useRef<HTMLDivElement>(null)
@@ -804,7 +804,9 @@ function DataTableAppliedFilters({
           )}
         >
           <span className="[word-break:auto-phrase]">
-            {filter.label}：{filter.value}
+            {filter.label}
+            {labels?.separator ?? "："}
+            {filter.value}
           </span>
           <X aria-hidden="true" className="size-4" />
         </button>

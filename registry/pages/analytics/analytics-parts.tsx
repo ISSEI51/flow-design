@@ -293,7 +293,7 @@ function AnalyticsConditions<F extends AnalyticsFilterValues>({
       {hidden.length > 0 && (
         <DataTableAppliedFilters
           filters={hidden}
-          labels={en ? { group: "Applied filters", remove: (label, value) => `Remove ${label}: ${value} filter`, clearAll: "Clear all" } : undefined}
+          labels={en ? { group: "Applied filters", separator: ": ", remove: (label, value) => `Remove ${label}: ${value} filter`, clearAll: "Clear all" } : undefined}
           onClearAll={() => {
             analysis.setFilters((cur) => ({ ...cur, ...Object.fromEntries(more.map((f) => [f.key, []])) }))
             refocusMore()
@@ -317,8 +317,18 @@ function RegionSelect<V extends string>({ label, value, options, onChange, testI
         {label}
       </span>
       <Select items={options as { value: V; label: string }[]} value={value} onValueChange={(v) => onChange(v as V)}>
-        <SelectTrigger aria-labelledby={id} size="sm" className={cn("w-48 max-w-full text-ui", className)} data-testid={testId}>
-          <SelectValue />
+        {/* 幅は、最も長い選択肢に合わせる（最小 192px）。固定の幅 w-48 では、英語の "Customer churn rate" が 2 行に折り返した（P4）。
+            選択肢の名前を見えない要素として重ね（grid の同じ区画）、幅だけを決める。狭い画面では縮み、値は折り返す（overflow-hidden の
+            要素は、最小の幅に寄与しない） */}
+        <SelectTrigger aria-labelledby={id} size="sm" className={cn("w-auto min-w-48 max-w-full text-ui", className)} data-testid={testId}>
+          <span className="grid min-w-0 flex-1">
+            <SelectValue className="col-start-1 row-start-1" />
+            {options.map((o) => (
+              <span key={o.value} aria-hidden="true" data-slot="region-select-sizer" className="invisible col-start-1 row-start-1 h-0 overflow-hidden whitespace-nowrap">
+                {o.label}
+              </span>
+            ))}
+          </span>
         </SelectTrigger>
         <SelectContent>
           {options.map((o) => (
@@ -642,10 +652,11 @@ type TrendRow = {
 // 設定のキーは、グラフの系列の dataKey と同じにする（凡例と Tooltip が、このキーで名前を引く）
 const trendConfig = {
   currentLine: { label: "現在の期間", color: "var(--chart-1)", indicator: "line" },
-  partialLine: { label: "集計の途中の区間", color: "var(--chart-1)", indicator: "dashed" },
-  baselineLine: { label: "比較期間", color: "var(--border-strong)", indicator: "dashed" },
+  // 凡例の印の間隔（dash）は、下の Line の strokeDasharray と同じ（印が線と同じ見た目になる）
+  partialLine: { label: "集計の途中の区間", color: "var(--chart-1)", indicator: "dashed", dash: "2 3" },
+  baselineLine: { label: "比較期間", color: "var(--border-strong)", indicator: "dashed", dash: "4 4" },
   // 予測（Pattern では chart-3 の破線）と区別する色
-  target: { label: "目標", color: "var(--chart-4)", indicator: "dashed" },
+  target: { label: "目標", color: "var(--chart-4)", indicator: "dashed", dash: "6 4" },
 } satisfies ChartConfig
 const englishBucketReasons: Record<string, string> = {
   "現在の期間に対応する区間がありません": "No matching interval in the current period",

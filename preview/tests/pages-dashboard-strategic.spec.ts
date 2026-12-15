@@ -103,7 +103,9 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("strategic-overview")).not.toContainText("増減は示しません")
     await expect(page.getByTestId("strategic-overview").locator('[data-slot="comparison-value"]')).toHaveCount(0)
     await expect(page.getByTestId("strategic-mrr-comparison")).toBeVisible()
-    await expect(page.getByTestId("strategic-conditions").locator('[data-slot="comparison-unfair"]')).toHaveText("今日のデータは集計の途中のため、比較期間の確定した値と公平に比べられません")
+    // 理由は短い 1 行（全文「今日のデータは集計の途中のため、比較期間の確定した値と公平に比べられません」は、比較の欄の幅で 2 行に折り返した。v0.1.2 から）
+    await expect(page.getByTestId("strategic-conditions").locator('[data-slot="comparison-unfair"]')).toHaveText("増減は示しません（今日は集計の途中）")
+    expect(await lineCount(page.getByTestId("strategic-conditions").locator('[data-slot="comparison-unfair"]'))).toBe(1)
     await expect(page.getByTestId("strategic-dashboard").getByText(/集計の途中のため/)).toHaveCount(1)
     // 金額は税抜き（維持）。模擬のデータであることは、ほかの Pages と同じく検証用の操作で示す
     await expect(page.getByTestId("strategic-as-of").locator("..")).toHaveText("2026/11/25 10:00 時点の集計。金額は税抜き。")
@@ -550,7 +552,7 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
       }
     })
 
-    test(`after a failed refetch, the key metrics note states the shown result's reason in the same short form as the Analytics Pages (${locale})`, async ({ page }) => {
+    test(`after a failed load for new conditions, the key metrics show the error without a note about values that are not shown (${locale})`, async ({ page }) => {
       const en = locale === "en"
       await page.goto("about:blank")
       await page.goto(`/${en ? "?locale=en" : ""}${BASE}`)
@@ -559,12 +561,14 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
       await expect(overview).toHaveAttribute("data-status", "ready")
       const note = page.getByTestId("strategic-comparison-note")
       await expect(note).toHaveCount(0)
-      // 確定した月（先月）への取得が失敗した：表示中の結果は今月（集計の途中）のまま。条件の下には理由がないため、注記に示す。
-      // 文は、Comparison Report の見出しと Analysis Overview の注記、更新中の表示と同じ短い形（「前月比の増減は示していません（…のため）」にしない）
+      // 確定した月（先月）への取得が失敗した：領域は失敗の表示（error）だけで、指標の値を示さない。
+      // 値を示していないため、前の結果（今日は集計の途中）についての注記「増減は示しません（今日は集計の途中）。」を置かない（独立したレビューの N1）
       await page.evaluate(() => window.__fdReference!.control.failAlways("analytics.values", "unavailable"))
       await choose(page, page.getByRole("combobox", { name: en ? "Period" : "期間" }), en ? "Last month" : "先月")
       await expect(overview.getByRole("alert")).toBeVisible()
-      await expect(note).toHaveText(en ? "Not compared (today in progress)." : "増減は示しません（今日は集計の途中）。")
+      await expect(overview.getByTestId("strategic-metric-mrr")).toHaveCount(0)
+      await expect(note).toHaveCount(0)
+      await expect(overview).not.toContainText(en ? "Not compared" : "増減は示しません")
     })
   }
 
@@ -589,8 +593,12 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     // 期間の経過に " · Today in progress" を添えない（独立したレビューの R2）
     await expect(page.getByTestId("strategic-metric-revenue").locator('[data-slot="metric-target-elapsed"]')).toHaveText("Period elapsed 25 / 30 days (83.3%)")
     await expect(page.getByTestId("strategic-comparison-note")).toHaveCount(0)
-    await expect(page.getByTestId("strategic-conditions").locator('[data-slot="comparison-unfair"]')).toHaveText("Today's data is still being aggregated, so it cannot be fairly compared with the completed comparison period.")
-    await expect(page.getByTestId("strategic-trend-chart").locator("[aria-describedby]").first()).toHaveAccessibleDescription("Values by day for 11/01/2026〜11/25/2026.")
+    await expect(page.getByTestId("strategic-conditions").locator('[data-slot="comparison-unfair"]')).toHaveText("Not compared (today in progress)")
+    expect(await lineCount(page.getByTestId("strategic-conditions").locator('[data-slot="comparison-unfair"]'))).toBe(1)
+    await expect(page.getByTestId("strategic-trend-chart").locator("[aria-describedby]").first()).toHaveAccessibleDescription("Values by day for 11/01/2026 – 11/25/2026.")
+    // 推移の凡例の比較期間は、英語では en ダッシュ（「〜」を使わない）
+    await expect(page.getByTestId("strategic-trend-chart").locator("[data-slot=chart-legend]")).toContainText("10/01/2026 – 10/25/2026")
+    await expect(page.getByTestId("strategic-trend-chart").locator("[data-slot=chart-legend]")).not.toContainText("〜")
     await expectVisuallyHidden(page.getByTestId("strategic-breakdown-hint"))
     await expect(page.getByTestId("strategic-breakdown-hint")).toHaveText("Select a row to filter the trend and other breakdown.")
     await expect(page.getByTestId("strategic-breakdown-plan-list").locator('li[data-key="standard"] button')).toHaveAccessibleDescription("Select a row to filter the trend and other breakdown.")
@@ -605,6 +613,8 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("strategic-breakdown-region").getByTestId("strategic-cross-filter-note")).toHaveText("Filtered by plan: Standard.")
     // 解除の Chip の名前と、まとまりの名前も英語
     await expect(page.getByRole("group", { name: "Applied filters" }).getByRole("button", { name: "Remove Selected plan: Standard filter" })).toBeVisible()
+    // Chip の文字の区切りは、英語では ": "（全角のコロン「：」を使わない）
+    await expect(page.getByRole("group", { name: "Applied filters" }).getByRole("button", { name: "Remove Selected plan: Standard filter" })).toHaveText("Selected plan: Standard")
     // 再取得の間の表示と、前の結果の条件の接頭辞も英語（Pattern の既定の日本語を示さない）
     await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
     await choose(page, page.getByRole("combobox", { name: "Period" }), "Last month")
@@ -620,7 +630,7 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     })
     await expect(page.getByTestId("strategic-overview")).not.toHaveAttribute("aria-busy", "true")
     await openEn("route=dashboard.strategic&granularity=week")
-    await expect(page.getByTestId("strategic-trend-chart").locator("[aria-describedby]").first()).toHaveAccessibleDescription("Values by week for 11/01/2026〜11/25/2026. Each value is from the last day of its interval.")
+    await expect(page.getByTestId("strategic-trend-chart").locator("[aria-describedby]").first()).toHaveAccessibleDescription("Values by week for 11/01/2026 – 11/25/2026. Each value is from the last day of its interval.")
   })
 
   test("English: while the shown result is for another comparison, the stale line states its reason and nothing below moves", async ({ page, isMobile }) => {
@@ -730,7 +740,7 @@ test.describe("comparison reasons shown to users", { tag: "@webkit" }, () => {
     await open(page)
     // 既定の条件（今月、前月）。比較できない理由を、利用者の言葉で示す
     const conditions = page.getByTestId("strategic-conditions")
-    await expect(conditions).toContainText("今日のデータは集計の途中のため、比較期間の確定した値と公平に比べられません")
+    await expect(conditions).toContainText("増減は示しません（今日は集計の途中）")
     // 単体の検品と同じ語の一覧で、画面の文を確かめる
     // 表示していない文（aria-describedby で参照する説明など）も含めて確かめる
     await expect(conditions).not.toContainText(developerWords)

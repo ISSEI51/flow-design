@@ -913,7 +913,7 @@ function DataListBody(props: DataListProps) {
               </>
             )}
           </div>
-          {applied.length > 0 && <DataTableAppliedFilters filters={applied} onClearAll={browse.isFiltered ? () => { browse.clearAll(); searchRef.current?.focus() } : undefined} {...(locale === "en" ? { labels: { group: "Applied filters", remove: (label: string, value: string) => `Remove ${label}: ${value} filter`, clearAll: "Clear all" } } : {})} />}
+          {applied.length > 0 && <DataTableAppliedFilters filters={applied} onClearAll={browse.isFiltered ? () => { browse.clearAll(); searchRef.current?.focus() } : undefined} {...(locale === "en" ? { labels: { group: "Applied filters", separator: ": ", remove: (label: string, value: string) => `Remove ${label}: ${value} filter`, clearAll: "Clear all" } } : {})} />}
           {selection.notice && (
             <p role="status" className="text-ui text-muted-foreground" data-testid="data-list-selection-notice">
               {selection.notice}

@@ -175,8 +175,8 @@ function DashboardTrendChart({
   const firstPartial = points.findIndex((p) => p.inProgress)
   const config = {
     confirmed: { label: currentLabel, color: "var(--chart-1)", indicator: "line" },
-    ...(firstPartial >= 0 ? { partial: { label: locale === "en" ? "In progress" : "集計の途中", color: "var(--chart-1)", indicator: "dashed" } } : {}),
-    ...(baselineLabel ? { baseline: { label: baselineLabel, color: "var(--border-strong)", indicator: "dashed" } } : {}),
+    ...(firstPartial >= 0 ? { partial: { label: locale === "en" ? "In progress" : "集計の途中", color: "var(--chart-1)", indicator: "dashed", dash: "2 3" } } : {}),
+    ...(baselineLabel ? { baseline: { label: baselineLabel, color: "var(--border-strong)", indicator: "dashed", dash: "4 4" } } : {}),
   } satisfies ChartConfig
   // 描画のたびに配列を作り直さない（同じ値で、グラフの線の描き直しの動きを繰り返さない）
   const rows = React.useMemo(

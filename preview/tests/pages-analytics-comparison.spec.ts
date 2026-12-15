@@ -113,7 +113,9 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     // 詳しい理由と比較の方式（同じ経過日数）は、期間と比較の選択の下に 1 回だけ示す（開発者向けの文を示さない）。
     // 表示中の値が選んだ期間と比較の結果である間は、見出しで繰り返さない（Issue #50。strategic-dashboard と同じ規則）
     const conditions = page.getByTestId("analytics-conditions")
-    await expect(conditions.locator("[data-slot=comparison-unfair]")).toHaveText("今日のデータは集計の途中のため、比較期間の確定した値と公平に比べられません")
+    // 理由は短い 1 行（全文「今日のデータは集計の途中のため、比較期間の確定した値と公平に比べられません」は 2 行に折り返した。v0.1.2 から）
+    await expect(conditions.locator("[data-slot=comparison-unfair]")).toHaveText("増減は示しません（今日は集計の途中）")
+    expect(await lineCount(conditions.locator("[data-slot=comparison-unfair]"))).toBe(1)
     await expect(conditions.locator("[data-slot=comparison-range]")).toContainText("（同じ経過日数）")
     await expect(page.getByTestId("comparison-unfair")).toHaveCount(0)
     await expect(page.getByTestId("comparison-periods")).toHaveCount(0)
@@ -149,6 +151,20 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     const targetReasonEn = page.getByTestId("comparison-target").locator("[id$=-reason]")
     await expect(targetReasonEn).toHaveText("Select a completed month to compare.")
     expect(await lineCount(targetReasonEn)).toBe(1)
+    // 詳細の表の比較期間は、英語では en ダッシュ（「10/01/2026〜10/25/2026」の「〜」を使わない）
+    await expect(page.getByTestId("comparison-detail-table")).toContainText("10/01/2026 – 10/25/2026")
+    await expect(page.getByTestId("comparison-detail-table")).not.toContainText("〜")
+    // 指標の選択は 1 行に収める（"Customer churn / rate" と折り返さない）。幅は最も長い選択肢に合わせる
+    const metricValue = page.getByTestId("comparison-metric").locator("[data-slot=select-value]")
+    if ((await metricValue.innerText()) !== "Customer churn rate") {
+      await page.getByTestId("comparison-metric").click()
+      await page.getByRole("option", { name: "Customer churn rate", exact: true }).click({ scroll: "none" })
+    }
+    await expect(metricValue).toHaveText("Customer churn rate")
+    for (const width of [1440, 1280]) {
+      await page.setViewportSize({ width, height: 900 })
+      expect(await lineCount(metricValue), `${width}px`).toBe(1)
+    }
   })
 
   for (const locale of ["ja", "en"] as const) {

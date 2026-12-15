@@ -503,7 +503,7 @@ function BridgeContent({
           notation="compact"
           caption={__previewLocale === "en" ? "Breakdown of MRR fluctuations" : "MRR の増減の内訳"}
           currentLabel={__previewLocale === "en" ? "Current period" : "今回の期間"}
-          baselineLabel={cmp.status === "ready" ? `比較期間（${describeRange(cmp.range, __previewLocale === "en" ? "en-US" : "ja-JP")}）` : "比較なし"}
+          baselineLabel={cmp.status === "ready" ? `${__previewLocale === "en" ? "Comparison period (" : "比較期間（"}${describeRange(cmp.range, __previewLocale === "en" ? "en-US" : "ja-JP")}${__previewLocale === "en" ? ")" : "）"}` : (__previewLocale === "en" ? "No comparison" : "比較なし")}
           rows={[
             { key: "added", label: "新規の契約", current: c.added, baseline: data.baseline?.added ?? null, format: yenFormat, direction: "increase", incomparable: unfairReason(cmp) },
             { key: "expansion", label: "増額", current: c.expansion, baseline: data.baseline?.expansion ?? null, format: yenFormat, direction: "increase", incomparable: unfairReason(cmp) },
