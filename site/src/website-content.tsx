@@ -54,17 +54,17 @@ const words = {
 const layers = ["Foundation", "Components", "Patterns", "Pages"]
 const dashboardImage = (locale: Locale, theme: "light" | "dark", mobile = false) =>
   `${base}images/reference-application-dashboard${locale === "en" ? "-en" : ""}${theme === "dark" ? "-dark" : ""}${mobile ? "-mobile" : ""}.png`
-// Pixel sizes of these PNGs, so that the page reserves the right space before the lazy image loads.
-// site/tests/website.spec.ts compares them with the files.
-const dashboardSize = { ja: { desktop: [1440, 900], mobile: [390, 1200] }, en: { desktop: [1440, 901], mobile: [390, 1201] } } as const
+// Pixel sizes of these PNGs (the same in both languages and themes), so that the page reserves the right space before the lazy
+// image loads. site/tests/website.spec.ts compares them with the files.
+const dashboardSize = { desktop: [1440, 900], mobile: [390, 1200] } as const
 
 function ProductPicture({ locale, theme }: { locale: Locale; theme: "light" | "dark" }) {
   const alt = locale === "ja"
     ? "Reference Application の事業の状況。期間と地域の条件、MRR などの主要指標を表示"
     : "Reference Application business overview with date and region filters and key metrics including MRR"
   return <picture className={`product-image product-image-${theme}`}>
-    <source media="(max-width: 600px)" srcSet={dashboardImage(locale, theme, true)} width={dashboardSize[locale].mobile[0]} height={dashboardSize[locale].mobile[1]}/>
-    <img src={dashboardImage(locale, theme)} width={dashboardSize[locale].desktop[0]} height={dashboardSize[locale].desktop[1]} loading="lazy" decoding="async" alt={alt}/>
+    <source media="(max-width: 600px)" srcSet={dashboardImage(locale, theme, true)} width={dashboardSize.mobile[0]} height={dashboardSize.mobile[1]}/>
+    <img src={dashboardImage(locale, theme)} width={dashboardSize.desktop[0]} height={dashboardSize.desktop[1]} loading="lazy" decoding="async" alt={alt}/>
   </picture>
 }
 function JourneyHeading({ locale }: { locale: Locale }) {
