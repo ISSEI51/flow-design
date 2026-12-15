@@ -6,12 +6,21 @@ import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { LANES } from "./parallel-selection.mjs"
 import {
-  apiTreeEntries, buildDigest, candidateOf, classifyDifferences, compareBuilds, decideCommand, findSource, isReleaseMetadata,
-  judgeCommand, MAX_SEARCH_REQUESTS, MAX_SOURCE_RUNS, MIN_RATE_REMAINING, NOT_COMPARED, parseLsTree, proofMarkdown, rebuildSourceTree,
-  reuseNeedsProblems, runIdentityProblem, scanReleaseReferences, SearchBudgetError, searchCommand, searchRequests, SEARCH_EXPIRY_MARGIN_MS,
-  sourceVerdictProblems, summaryText,
-  treeDifferences, verifySourceRun,
+  apiTreeEntries, buildDigest, candidateOf, classifyDifferences, compareBuilds, decideCommand, findSource as findSourceAt, isReleaseMetadata,
+  judgeCommand as judgeCommandAt, MAX_SEARCH_REQUESTS, MAX_SOURCE_RUNS, MIN_RATE_REMAINING, NOT_COMPARED, parseLsTree, proofMarkdown,
+  rebuildSourceTree, RERUN_WINDOW_DAYS, reuseNeedsProblems, runIdentityProblem, scanReleaseReferences, SearchBudgetError,
+  searchCommand as searchCommandAt, searchRequests, SEARCH_EXPIRY_MARGIN_MS, sourceVerdictProblems, summaryText,
+  treeDifferences, verifySourceRun as verifySourceRunAt,
 } from "./full-reuse.mjs"
+
+// The fake runs are dated 2026-12-11 to 2026-12-13, and the search keeps the runs active in the 7 days before it. Every
+// search and judgement in this file runs at NOW unless the test gives another time, and the fake verdicts expire relative
+// to NOW, so that no result depends on the date the tests run.
+const NOW = new Date("2026-12-14T03:00:00Z")
+const findSource = (options) => findSourceAt({ now: NOW, ...options })
+const verifySourceRun = (options) => verifySourceRunAt({ now: NOW, ...options })
+const searchCommand = (options) => searchCommandAt({ ...options, deps: { now: NOW, ...options.deps } })
+const judgeCommand = (options) => judgeCommandAt({ ...options, deps: { now: NOW, ...options.deps } })
 
 const REPO = "ISSEI51/flow-design"
 const IMAGE = "20261129.29.1"
@@ -123,7 +132,7 @@ function fakeGitHub({ verdicts = {}, rawVerdicts = {}, jobs = {}, trees = {}, ru
       return jobs[match[1]] ?? { total_count: 2, jobs: [{ id: 1, name: "preview-full", status: "completed", conclusion: "success" }, { id: 2, name: "static" }] }
     if ((match = /^\/actions\/runs\/(\d+)\/artifacts/.exec(path))) {
       const item = (attempt, suffix) => ({ name: `preview-full-${match[1]}-${attempt}-${suffix}`, expired: false,
-        expires_at: expires[match[1]] ?? new Date(Date.now() + 3 * 86_400_000).toISOString() })
+        expires_at: expires[match[1]] ?? new Date(NOW.getTime() + 3 * 86_400_000).toISOString() })
       // broken: "<run>/<attempt>/<suffix>" artifacts that are listed but whose download fails.
       const names = [...Object.keys(verdicts[match[1]] ?? {}).map((attempt) => item(attempt, "verdict")),
         ...Object.keys(rawVerdicts[match[1]] ?? {}).map((attempt) => item(attempt, "raw-verdict")),
@@ -243,9 +252,11 @@ test("the search skips this run, reads the retention window newest first and sto
   const log = []
   const result = await findSource({ get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries,
     now: new Date("2026-12-14T03:00:00Z"), log: (line) => log.push(line) })
-  // The window starts exactly 7 days before the search, not at the start of that calendar day.
+  // The list starts exactly 30 days (the re-run limit) before the search, not at the start of that calendar day; the
+  // retention window (window.since) starts 7 days before it.
   // Runs of every status are listed: a run that has not completed may already have reported failed tests.
-  assert.match(listed[0], /\/runs\?per_page=100&created=%3E%3D2026-12-07T03%3A00%3A00Z$/)
+  assert.match(listed[0], /\/runs\?per_page=100&created=%3E%3D2026-11-14T03%3A00%3A00Z$/)
+  assert.deepEqual([result.window.since, result.window.listedSince, result.window.rerunDays], ["2026-12-07T03:00:00Z", "2026-11-14T03:00:00Z", RERUN_WINDOW_DAYS])
   assert.equal(result.found.source.runId, 100)
   assert.deepEqual(result.inspected.map((entry) => [entry.runId, entry.result]), [[200, "not used"], [100, "source (same-tree)"]])
   assert.match(result.inspected[0].reason, /0 preview-full job/)
@@ -263,8 +274,8 @@ test("runs that fail the checks without an API request do not use up the limit o
   const get = async (path) => path.startsWith("/actions/workflows/quality.yml/runs?") ? listOf([...newer, gh.runs[100]]) : gh.get(path)
   const result = await findSource({ get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries, now: new Date("2026-12-14T03:00:00Z") })
   assert.equal(result.found?.source.runId, 100)
-  assert.deepEqual(result.window, { since: "2026-12-07T03:00:00Z", days: 7, maxRuns: MAX_SOURCE_RUNS, total: MAX_SOURCE_RUNS + 6, pages: 1,
-    listed: MAX_SOURCE_RUNS + 6, skipped: MAX_SOURCE_RUNS + 5, inspected: 1 })
+  assert.deepEqual(result.window, { since: "2026-12-07T03:00:00Z", listedSince: "2026-11-14T03:00:00Z", days: 7, rerunDays: 30,
+    maxRuns: MAX_SOURCE_RUNS, total: MAX_SOURCE_RUNS + 6, pages: 1, listed: MAX_SOURCE_RUNS + 6, outsideWindow: 0, skipped: MAX_SOURCE_RUNS + 5, inspected: 1 })
   assert.deepEqual(result.inspected.map((entry) => entry.runId), [100])
   // No request was made for a run that failed those checks.
   assert.ok(!gh.calls.some((path) => /^\/actions\/runs\/1\d{3}\//.test(path)), gh.calls.join(" "))
@@ -373,7 +384,7 @@ test("a newer run that reported a result other than a pass for the same lane inp
   // A judge that passed after evaluating failures stops the search even when the run was refused before its verdict was
   // read (here: the verdict artifact expires within the search margin).
   ;({ result } = await search({ jobs: {}, verdicts: { 200: { 2: failed({ verdict: "pass", decision: "evaluated-failures" }) } },
-    expires: { 200: new Date(Date.now() + 3_600_000).toISOString() } }))
+    expires: { 200: new Date(NOW.getTime() + 3_600_000).toISOString() } }))
   assert.match(result.inspected[0].reason, /expires at/)
   assert.equal(result.blocked?.decision, "evaluated-failures")
   // A listed verdict that cannot be downloaded stops the search (it may list failed tests), unless a readable record of
@@ -414,6 +425,42 @@ test("the search reads runs by their latest activity, so a re-run that failed af
   const before = fakeGitHub({ verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) }, 200: { 2: pass200 } },
     runOverrides: { 100: { updated_at: "2026-12-11T14:00:00Z" }, 200: { updated_at: "2026-12-12T14:00:00Z" } } })
   assert.equal((await findSource({ get: before.get, fetchVerdict: before.fetchVerdict, candidate, candidateEntries: baseEntries })).found?.source.runId, 200)
+})
+
+test("the search lists the runs created within the re-run limit and inspects those active in the retention window", async () => {
+  // GitHub filters the list by the query's creation bound; this fake does the same.
+  const listing = (runs) => (path) => {
+    const bound = Date.parse(decodeURIComponent(/&created=([^&]+)/.exec(path)[1]).replace(/^>=/, ""))
+    return listOf(runs.filter((run) => Date.parse(run.created_at) >= bound))
+  }
+  const failed300 = { schemaVersion: 2, verdict: "fail", decision: "raw-invalid", runId: "300", attempt: "2", sha: hex("a"), tree: candidateTree,
+    failedTests: [{ project: "desktop", file: "button.spec.ts", line: 250 }] }
+  const make = () => {
+    const gh = fakeGitHub({ verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) }, 300: { 2: failed300 } },
+      jobs: { 300: { total_count: 1, jobs: [{ id: 1, name: "preview-full", status: "completed", conclusion: "failure" }] } } })
+    // Run 300: a main push created 20 days before the search and re-run (attempt 2) the day before it; its lanes failed on
+    // the tree of the candidate. Run 400: a main push created 25 days before the search, last active 9 days before it.
+    gh.runs[300] = { ...gh.runs[100], id: 300, run_attempt: 2, created_at: "2026-11-24T03:00:00Z", updated_at: "2026-12-13T03:00:00Z" }
+    gh.runs[400] = { ...gh.runs[100], id: 400, created_at: "2026-11-19T03:00:00Z", updated_at: "2026-12-05T03:00:00Z" }
+    return gh
+  }
+  let gh = make()
+  let get = async (path) => path.startsWith("/actions/workflows/quality.yml/runs?") ? listing([gh.runs[100], gh.runs[300], gh.runs[400]])(path) : gh.get(path)
+  let result = await findSource({ get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries })
+  // The re-run's failure is read, and the older pass of run 100 is not reused.
+  assert.equal(result.found, null)
+  assert.deepEqual([result.blocked?.runId, result.blocked?.attempt, result.blocked?.kind], [300, 2, "same-tree"])
+  assert.deepEqual([result.window.listed, result.window.outsideWindow], [3, 1])
+  // Run 400 is listed, but its latest activity is before the retention window: it is not inspected, and no request reads it.
+  assert.ok(!result.inspected.some((entry) => entry.runId === 400))
+  assert.ok(!gh.calls.some((path) => path.startsWith("/actions/runs/400")), gh.calls.join(" "))
+  // A run created 31 days before the search is outside the list: GitHub no longer accepts a re-run of it.
+  gh = make()
+  gh.runs[300].created_at = "2026-11-13T03:00:00Z"
+  get = async (path) => path.startsWith("/actions/workflows/quality.yml/runs?") ? listing([gh.runs[100], gh.runs[300]])(path) : gh.get(path)
+  result = await findSource({ get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries })
+  assert.equal(result.found?.source.runId, 100)
+  assert.deepEqual([result.window.listed, result.window.outsideWindow], [1, 0])
 })
 
 test("a run that has not completed is never a source, but a result other than a pass that it reported stops the search", async () => {
@@ -732,6 +779,14 @@ test("the reuse judge requires the reuse needs, this attempt's proof and a sourc
     // with the repository's own tree below.
     const failed = await judge(proof)
     assert.equal(failed.verdict, "fail")
+    // The failed judgement records the tree of the checkout, so that a later search relates this failure to its inputs.
+    assert.deepEqual([failed.tree, failed.sha, failed.repository], [candidateTree, hex("9"), REPO])
+    assert.equal(JSON.parse(readFileSync(join(dir, "verdict.json"), "utf8")).tree, candidateTree)
+    // A checkout that is not the run's commit, or has changes, gives no tree.
+    for (const state of [{ head: hex("8"), tree: candidateTree, dirty: 0 }, { head: hex("9"), tree: candidateTree, dirty: 1 }]) {
+      const unknown = await judgeCommand({ dir, env, repo: repo.dir, deps: { ...deps(proof), checkoutState: () => state } })
+      assert.deepEqual([unknown.verdict, unknown.tree], ["fail", null])
+    }
     const realTree = repo.candidate.tree
     const realEntries = parseLsTree(repo.run("ls-tree", "-r", "-z", "--full-tree", realTree))
     const realCandidate = { ...candidate, tree: realTree }

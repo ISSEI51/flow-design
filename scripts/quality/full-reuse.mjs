@@ -38,6 +38,10 @@ export const PROOF_PREFIX = "preview-reuse"
 export const PROOF_SUFFIX = "proof"
 // Quality's artifacts are kept 7 days (retention-days: 7); an older source cannot be authenticated.
 export const SOURCE_WINDOW_DAYS = 7
+// GitHub accepts a re-run of a workflow run up to 30 days after the run was created, and lists runs only by their creation
+// time. A run created before the retention window can report a new result inside it (a re-run keeps its created_at), so
+// the list covers this many days, and the search keeps the runs whose latest activity (updated_at) is inside the window.
+export const RERUN_WINDOW_DAYS = 30
 export const MAX_SOURCE_RUNS = 30
 // The search accepts a source only if its verdict artifact is kept at least this long after the search, so that the
 // preview-full judge (minutes later) and a "Re-run failed jobs" attempt of preview-full can still download it.
@@ -318,18 +322,22 @@ export async function failureOnSameInputs({ run, rejection = {}, get, fetchVerdi
 }
 
 /**
- * Search the Quality runs created in the artifact retention window for a source, by their latest activity (updated_at:
- * the last change of the run's state, which a re-run also updates), newest first. Runs that have not completed are read
+ * Search the Quality runs active in the artifact retention window (latest activity, updated_at, within SOURCE_WINDOW_DAYS;
+ * created within RERUN_WINDOW_DAYS) for a source, by their latest activity (the last change of the run's state, which a
+ * re-run also updates), newest first. Runs that have not completed are read
  * too, for failed tests of this run's inputs (failureOnSameInputs), but are never a source. The runs that fail the checks
  * without an API request (runIdentityProblem: this run, a fork, another workflow, an event other than a main push or a
  * pull request) are left out before the limit of MAX_SOURCE_RUNS, so that they do not use it up; their number is
  * recorded in window.skipped. A scoped or cancelled run still counts, because only its jobs and artifacts show that.
  */
 export async function findSource({ get, fetchVerdict, candidate, candidateEntries, now = new Date(), log = () => {} }) {
-  const since = new Date(now.getTime() - SOURCE_WINDOW_DAYS * 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z")
-  // GitHub lists runs by creation time. Every page is read, so that a run created early in the window and re-run
-  // recently is not left out; a list that cannot be read completely ends the search without a source.
-  const query = `/actions/workflows/quality.yml/runs?per_page=100&created=${encodeURIComponent(`>=${since}`)}`
+  const stamp = (days) => new Date(now.getTime() - days * 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z")
+  const since = stamp(SOURCE_WINDOW_DAYS)
+  const listedSince = stamp(RERUN_WINDOW_DAYS)
+  // GitHub lists runs by creation time. The list covers the re-run limit (RERUN_WINDOW_DAYS), and every page is read, so
+  // that a run created before the retention window and re-run inside it is not left out; a list that cannot be read
+  // completely ends the search without a source.
+  const query = `/actions/workflows/quality.yml/runs?per_page=100&created=${encodeURIComponent(`>=${listedSince}`)}`
   const byId = new Map()
   let total = null
   let pages = 0
@@ -342,22 +350,25 @@ export async function findSource({ get, fetchVerdict, candidate, candidateEntrie
     if (total === null || byId.size >= total || listing.workflow_runs.length === 0) break
   }
   if (total === null || byId.size < total) {
-    const window = { since, days: SOURCE_WINDOW_DAYS, maxRuns: MAX_SOURCE_RUNS, total, pages, listed: byId.size, skipped: 0, inspected: 0 }
+    const window = { since, listedSince, days: SOURCE_WINDOW_DAYS, rerunDays: RERUN_WINDOW_DAYS, maxRuns: MAX_SOURCE_RUNS, total, pages,
+      listed: byId.size, outsideWindow: 0, skipped: 0, inspected: 0 }
     return { found: null, inspected: [], window, stopped: `the Quality run list is incomplete: ${byId.size} of ${total ?? "an unknown number of"} runs listed in ${pages} page(s)` }
   }
   const activity = (run) => Date.parse(run?.updated_at ?? run?.created_at ?? "") || 0
-  const listed = [...byId.values()].sort((a, b) => activity(b) - activity(a) || b.id - a.id)
+  const all = [...byId.values()]
+  // A run whose latest activity is before the retention window has no record that can still be read or authenticated.
+  const listed = all.filter((run) => activity(run) >= Date.parse(since)).sort((a, b) => activity(b) - activity(a) || b.id - a.id)
   // The newest run of each event and branch; an older run of the same event and branch was superseded.
   const newest = new Map()
-  for (const run of listed) {
+  for (const run of all) {
     const key = `${run?.event}\u0000${run?.head_repository?.full_name}\u0000${run?.head_branch}`
     if (!newest.has(key) || run.id > newest.get(key)) newest.set(key, run.id)
   }
   const supersededRun = (run) => newest.get(`${run?.event}\u0000${run?.head_repository?.full_name}\u0000${run?.head_branch}`) !== run?.id
   const eligible = listed.filter((run) => runIdentityProblem(run, candidate, { completed: false }) === null)
   const runs = eligible.slice(0, MAX_SOURCE_RUNS)
-  const window = { since, days: SOURCE_WINDOW_DAYS, maxRuns: MAX_SOURCE_RUNS, total, pages, listed: listed.length,
-    skipped: listed.length - eligible.length, inspected: runs.length }
+  const window = { since, listedSince, days: SOURCE_WINDOW_DAYS, rerunDays: RERUN_WINDOW_DAYS, maxRuns: MAX_SOURCE_RUNS, total, pages,
+    listed: all.length, outsideWindow: all.length - listed.length, skipped: listed.length - eligible.length, inspected: runs.length }
   const inspected = []
   for (const run of runs) {
     let result
@@ -571,7 +582,7 @@ export function proofMarkdown(proof) {
         `| Preview build SHA-256 | ${proof.comparison.builds.source.sha256} | ${proof.comparison.builds.candidate.sha256} |`)
     }
   } else lines.push(`Not reused: ${summaryText(proof.reasons.join("; "))}. The nine lanes run in this attempt.`)
-  lines.push("", `Candidates inspected: ${proof.inspected.length} (window since ${proof.window?.since ?? "-"}).`, "")
+  lines.push("", `Candidates inspected: ${proof.inspected.length} (active since ${proof.window?.since ?? "-"}, created since ${proof.window?.listedSince ?? "-"}).`, "")
   if (proof.inspected.length) {
     lines.push("| run | attempt | event | result | reason |", "| --- | --- | --- | --- | --- |")
     for (const entry of proof.inspected) lines.push(`| ${entry.runId} | ${entry.attempt} | ${entry.event} | ${entry.result} | ${summaryText(entry.reason).replaceAll("|", "/")} |`)
@@ -710,6 +721,14 @@ export function reuseNeedsProblems(needs) {
 export async function judgeCommand({ dir, env, repo = root, deps = {} }) {
   mkdirSync(dir, { recursive: true })
   let verdict
+  // The checkout's tree, read before anything that can fail: a failed judgement records it, so that a later search
+  // (failureOnSameInputs) relates this run's result to its own lane inputs. A failed pull request run without a tree would
+  // block the reuse for every candidate until a newer run of its branch superseded it.
+  let known = null
+  try {
+    const checkout = (deps.checkoutState ?? checkoutState)(repo)
+    if (checkout.head === env.GITHUB_SHA && checkout.dirty === 0 && fullSha.test(checkout.tree ?? "")) known = checkout
+  } catch {}
   try {
     if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is missing")
     const needs = JSON.parse(env.NEEDS_JSON ?? "null")
@@ -763,7 +782,8 @@ export async function judgeCommand({ dir, env, repo = root, deps = {} }) {
       verification: "the nine lanes did not run in this run; the source run's raw-pass verdict is reused for identical lane inputs" }
   } catch (error) {
     verdict = { schemaVersion: 2, verdict: "fail", decision: "reused-full", reasons: [String(error?.message ?? error)],
-      runId: env.GITHUB_RUN_ID ?? null, attempt: env.GITHUB_RUN_ATTEMPT ?? null, sha: env.GITHUB_SHA ?? null }
+      runId: env.GITHUB_RUN_ID ?? null, attempt: env.GITHUB_RUN_ATTEMPT ?? null, repository: REPOSITORY, workflow: env.GITHUB_WORKFLOW_REF ?? null,
+      sha: env.GITHUB_SHA ?? null, tree: known?.tree ?? null }
   }
   writeJson(join(dir, "verdict.json"), verdict)
   if (verdict.verdict === "pass") summary(env, proofMarkdown({ reuse: true, source: verdict.source, candidate: { sha: verdict.sha, tree: verdict.tree,
