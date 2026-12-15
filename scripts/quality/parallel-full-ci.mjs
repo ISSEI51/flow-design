@@ -6,7 +6,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writ
 import { basename, isAbsolute, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { isDeepStrictEqual } from "node:util"
-import { artifactHeadForCheckout, checkoutOf, dirtyCount, fileHashes } from "./preview-full-ci.mjs"
+import { checkoutIdentity, checkoutOf, dirtyCount, fileHashes } from "./preview-full-ci.mjs"
 import { verifiedArtifact } from "./github-artifact.mjs"
 import { parallelReviewProblems } from "./parallel-review.mjs"
 import { LANES, hash, lanesForPlanGroups, listCurrentCheckout, listCurrentListings, listLaneCheckout, plannedGroupTests,
@@ -557,7 +557,7 @@ export async function collectRaw({ dir, env, checkout, get, token, selectionByLa
   const reasons = []
   if (checkout.head !== env.GITHUB_SHA || checkout.dirty !== 0 || !sha.test(checkout.tree ?? "") ||
       env.GITHUB_REPOSITORY !== "ISSEI51/flow-design") throw new Error("raw aggregation checkout is invalid")
-  const metadataSha = await artifactHeadForCheckout({ env, checkout, get })
+  const { metadataSha, pullRequestMerge } = await checkoutIdentity({ env, checkout, get })
   const listing = await get(`/actions/runs/${env.GITHUB_RUN_ID}/attempts/${env.GITHUB_RUN_ATTEMPT}/jobs?per_page=100`)
   const jobs = selectJobs(listing, env)
   requireCurrentLaneArtifacts(await get(`/actions/runs/${env.GITHUB_RUN_ID}/artifacts?per_page=100`), env)
@@ -585,7 +585,7 @@ export async function collectRaw({ dir, env, checkout, get, token, selectionByLa
   }
   reasons.push(...fullCoverageProblems({ laneSelections, selectionByLane }))
   if (new Set(failures.map((failure) => failure.id)).size !== failures.length) reasons.push("duplicate failure ID across lanes")
-  return { reasons, failures, summaries, artifacts, jobs, runners }
+  return { reasons, failures, summaries, artifacts, jobs, runners, pullRequestMerge }
 }
 
 /**
@@ -598,7 +598,7 @@ export async function collectScoped({ dir, env, checkout, get, token, listings, 
   const { labels, lanes } = scopedPlan(needs)
   const reasons = []
   if (needs?.static?.result !== "success") reasons.push("static prerequisite did not succeed")
-  const metadataSha = await artifactHeadForCheckout({ env, checkout, get })
+  const { metadataSha, pullRequestMerge } = await checkoutIdentity({ env, checkout, get })
   const jobs = selectScopedJobs(await get(`/actions/runs/${env.GITHUB_RUN_ID}/attempts/${env.GITHUB_RUN_ATTEMPT}/jobs?per_page=100`), env, lanes)
   requireScopedLaneArtifacts(await get(`/actions/runs/${env.GITHUB_RUN_ID}/artifacts?per_page=100`), env, lanes)
   reasons.push(...staticJobProblems(jobs, env, metadataSha))
@@ -633,7 +633,7 @@ export async function collectScoped({ dir, env, checkout, get, token, listings, 
   const laneResult = needs?.["preview-scoped-lane"]?.result
   if (laneResult !== (failures.length ? "failure" : "success")) reasons.push(`NEEDS_JSON scoped lane result differs: ${laneResult ?? "missing"}`)
   const executed = Object.values(laneSelections).reduce((sum, selected) => sum + selected.length, 0)
-  return { labels, lanes, inspected, reasons, failures, summaries, artifacts, runners,
+  return { labels, lanes, inspected, reasons, failures, summaries, artifacts, runners, pullRequestMerge,
     coverage: { plannedGroupTests: groupTests.size, executedLaneSelections: executed } }
 }
 
@@ -663,7 +663,7 @@ export async function decide({ raw, env, checkout, needs, get }) {
   if (failed && needs?.["preview-full-run1"]?.outputs?.review_eligible !== "true") reasons.push("raw aggregate did not mark the failure review eligible")
   const base = { schemaVersion: 2, verdict: "fail", decision: "raw-invalid", runId: env.GITHUB_RUN_ID,
     attempt: env.GITHUB_RUN_ATTEMPT, repository: env.GITHUB_REPOSITORY, workflow: env.GITHUB_WORKFLOW_REF,
-    sha: checkout.head, tree: checkout.tree, rawOutcome: failed ? "failure" : "success", rawReasons: raw.reasons,
+    sha: checkout.head, tree: checkout.tree, pullRequestMerge: raw.pullRequestMerge, rawOutcome: failed ? "failure" : "success", rawReasons: raw.reasons,
     lanes: raw.summaries, failedTests: raw.failures, reasons, runnerEnvironments: runnerEnvironments(raw.runners ?? []) }
   if (reasons.length) return base
   if (!failed) return { ...base, verdict: "pass", decision: "raw-pass", reasons: [] }
@@ -780,7 +780,7 @@ export async function commandMain(argv, env = process.env, deps = {}) {
       result = { schemaVersion: 2, scope: "scoped", ...scopedDecision(raw), previewGroups: raw.labels, plannedLanes: raw.lanes,
         reasons: raw.reasons, failedTests: raw.failures, lanes: raw.summaries, coverage: raw.coverage,
         runnerEnvironments: runnerEnvironments(raw.runners),
-        artifacts: raw.artifacts.map((a) => ({ lane: a.lane, id: a.id, digest: a.digest })),
+        artifacts: raw.artifacts.map((a) => ({ lane: a.lane, id: a.id, digest: a.digest })), pullRequestMerge: raw.pullRequestMerge,
         runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: checkout.head, tree: checkout.tree }
     } catch (error) {
       result = { schemaVersion: 2, scope: "scoped", verdict: "fail", decision: "error", reasons: [String(error?.message ?? error)], ...errorInputs(checkout, env) }
@@ -809,7 +809,8 @@ export async function commandMain(argv, env = process.env, deps = {}) {
       result = { schemaVersion: 2, verdict: reasons.length || raw.failures.length ? "fail" : "pass", decision: "raw",
         reviewEligible,
         reasons, failedTests: raw.failures, lanes: raw.summaries, runnerEnvironments: runnerEnvironments(raw.runners),
-        runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: checkout.head, tree: checkout.tree }
+        runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: checkout.head, tree: checkout.tree,
+        pullRequestMerge: raw.pullRequestMerge }
     } else result = await decide({ raw, env, checkout, needs: needsOf(env), get })
   } catch (error) { result = { schemaVersion: 2, verdict: "fail", decision: "error", reasons: [String(error?.message ?? error)], ...errorInputs(checkout, env) } }
   if (command === "aggregate") {
