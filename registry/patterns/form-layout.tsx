@@ -58,9 +58,6 @@ const isTextEntry = (el: Element | null) =>
   (el instanceof HTMLInputElement &&
     !["button", "checkbox", "radio", "range", "color", "file", "submit", "reset", "image", "hidden"].includes(el.type))
 
-/** 縦に積む配置で、理由の文とボタンの間（px）。文がある間だけ空ける */
-const NOTICE_GAP = 12
-
 /** 操作の領域が sticky で、スクロールの領域の下端に貼り付いているか（下端が、見えている範囲の下端にある） */
 function pinnedToBottom(bar: HTMLElement) {
   if (getComputedStyle(bar).position !== "sticky") return false
@@ -73,9 +70,12 @@ function pinnedToBottom(bar: HTMLElement) {
 }
 
 type NoticeAnchor = "start" | "end"
-/** ボタンの上と下に、理由の文が占める高さ（領域の中。上下の余白を除く） */
-function noticeSpaces(row: boolean, anchor: NoticeAnchor, notice: number, buttons: number) {
-  const extra = row ? Math.max(notice, buttons) - buttons : notice > 0.5 ? notice + NOTICE_GAP : 0
+/**
+ * ボタンの上と下に、理由の文が占める高さ（領域の中。上下の余白を除く）。gap は、縦に積む配置で文がある間の、文とボタンの間
+ * （mt-3、mb-3。0.75rem。ルートの文字の大きさに合わせて変わる）
+ */
+function noticeSpaces(row: boolean, anchor: NoticeAnchor, notice: number, buttons: number, gap: number) {
+  const extra = row ? Math.max(notice, buttons) - buttons : notice > 0.5 ? notice + gap : 0
   return anchor === "start" ? { above: 0, below: extra } : { above: extra, below: 0 }
 }
 
@@ -84,47 +84,80 @@ function noticeSpaces(row: boolean, anchor: NoticeAnchor, notice: number, button
  * - 領域が画面の下に貼り付いていない（固定しない、狭い画面、入力中、フォームの末尾まで見えている）：上端は動かず、下へ伸びる。
  *   ボタンを上端に置き、文をボタンの下（横に並べる配置では、ボタンを行の上端に揃える）に置く。
  * - 貼り付いている：下端は動かず、上へ伸びる。文をボタンの上に置き、ボタンを下端に揃える。
- * 置き方は、文の高さが変わったときだけ決め直す（スクロールでは入れ替えない）。決め直すときは、変わる前の置き方との比較で、ボタンの
- * 動きが小さい方を選ぶ。縦に積む配置では、DOM の順序で並べる（視覚の順序と DOM の順序を同じにする。order を使わない）。
+ * 文の高さが変わったときは、変わる前の置き方との比較で、ボタンの動きが小さい方を選ぶ。貼り付き方が変わったとき（スクロール、入力中の
+ * 固定の解除）は、ボタンを押していない間に、貼り付き方に合う置き方へ戻す（戻しておくと、この後で文の高さが変わってもボタンは動かない）。
+ * 押している間は、文の領域を低くしない（スクロールの範囲の末尾で、ブラウザがスクロールの位置を戻し、ボタンが動くため）。
+ * 横に並べるかは、CSS（@lg/form-actions）が決めた並び（flex-direction）を読む。縦に積む配置では、DOM の順序で並べる（視覚の順序と
+ * DOM の順序を同じにする。order を使わない）。並びを変えるときは、key で要素を移し、作り直さない（文の中の状態と読み上げの領域を保つ）。
+ * 移した要素にあったフォーカスは戻す。
  */
-function useNoticeArrangement(barRef: React.RefObject<HTMLDivElement | null>, noticeRef: React.RefObject<HTMLDivElement | null>) {
+function useNoticeArrangement(
+  barRef: React.RefObject<HTMLDivElement | null>,
+  noticeRef: React.RefObject<HTMLDivElement | null>,
+  sticky: boolean
+) {
   const [arrangement, setArrangement] = React.useState({ noticeFirst: true, anchor: "start" as NoticeAnchor, filled: false })
   const current = React.useRef(arrangement)
-  const measured = React.useRef<{ row: boolean; anchor: NoticeAnchor; notice: number; buttons: number } | null>(null)
+  const measured = React.useRef<{ row: boolean; pinned: boolean; anchor: NoticeAnchor; notice: number; buttons: number } | null>(null)
+  // ポインターを押している間（押してから、離した後の click まで）
+  const pressing = React.useRef(false)
+  // 並びを変える時点でフォーカスがあった、操作の領域の中の要素
+  const focused = React.useRef<HTMLElement | null>(null)
   const evaluate = React.useCallback(() => {
     const bar = barRef.current
     const slot = noticeRef.current
     const buttonsEl = bar?.querySelector<HTMLElement>("[data-slot=form-actions-buttons]")
-    if (!bar || !slot || !buttonsEl) return
+    const layout = buttonsEl?.parentElement
+    if (!bar || !slot || !buttonsEl || !layout) return
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
-    // 横に並べるか（@lg/form-actions と同じ 32rem。領域の幅で判断する）
-    const row = bar.clientWidth >= 32 * rem
+    // 横に並べるか。CSS（@lg/form-actions の Container Query、32rem）が決めた並びを読む。clientWidth は整数に丸めた幅のため、32rem の
+    // 前後（511.6px など）で CSS と食い違う
+    const row = getComputedStyle(layout).flexDirection === "row"
     const notice = slot.getBoundingClientRect().height
     const buttons = buttonsEl.getBoundingClientRect().height
+    const pinned = pinnedToBottom(bar)
+    const gap = 0.75 * rem
+    const natural: NoticeAnchor = pinned ? "end" : "start"
+    const cur = current.current
+    // 縦に積む配置で文をボタンの後ろへ移すと、文の要素を DOM の中で移す。フォーカスが文の中（項目へ移動するボタンなど）にある間は移さない
+    const focusInNotice = slot.contains(document.activeElement)
     const prev = measured.current
-    let anchor = current.current.anchor
-    if (!prev || prev.row !== row) anchor = pinnedToBottom(bar) ? "end" : "start"
-    else if (Math.abs(notice - prev.notice) > 0.5) {
-      const pinned = pinnedToBottom(bar)
-      const before = noticeSpaces(prev.row, prev.anchor, prev.notice, prev.buttons)
+    let anchor = cur.anchor
+    let alignedTo = pinned
+    if (!prev || prev.row !== row) {
+      anchor = natural
+      if (!row && focusInNotice && cur.noticeFirst) anchor = "end"
+    } else if (Math.abs(notice - prev.notice) > 0.5) {
+      const before = noticeSpaces(prev.row, prev.anchor, prev.notice, prev.buttons, gap)
       // 貼り付いている間は下端からの距離、そうでなければ上端からの距離が、ボタンの位置を決める
       const move = (a: NoticeAnchor) => {
-        const s = noticeSpaces(row, a, notice, buttons)
+        const s = noticeSpaces(row, a, notice, buttons, gap)
         return Math.abs(pinned ? s.below - before.below : s.above - before.above)
       }
-      const natural: NoticeAnchor = pinned ? "end" : "start"
       const other: NoticeAnchor = pinned ? "start" : "end"
       anchor = move(other) + 0.5 < move(natural) ? other : natural
-      // 縦に積む配置で並びを変えると、理由の文の要素を作り直す。フォーカスが文の中にある間は変えない（フォーカスを失わない）
-      if (!row && anchor !== prev.anchor && slot.contains(document.activeElement)) anchor = prev.anchor
+      if (!row && anchor !== prev.anchor && focusInNotice) anchor = prev.anchor
+    } else if (pinned !== prev.pinned && anchor !== natural) {
+      // 貼り付き方が変わった。文の高さが変わっていない今のうちに、貼り付き方に合う置き方へ戻す。ボタンを押している間と、縦に積む配置で
+      // フォーカスが文の中にある間は戻さず、次の機会（次のスクロールなど）に送る
+      if (pressing.current || (!row && focusInNotice)) alignedTo = prev.pinned
+      else anchor = natural
     }
-    measured.current = { row, anchor, notice, buttons }
+    measured.current = { row, pinned: alignedTo, anchor, notice, buttons }
     const next = { noticeFirst: row || anchor === "end", anchor, filled: notice > 0.5 }
-    const cur = current.current
     if (next.noticeFirst === cur.noticeFirst && next.anchor === cur.anchor && next.filled === cur.filled) return
+    if (next.noticeFirst !== cur.noticeFirst && document.activeElement instanceof HTMLElement && bar.contains(document.activeElement)) {
+      focused.current = document.activeElement
+    }
     current.current = next
     setArrangement(next)
   }, [barRef, noticeRef])
+  // 並びを変えて移した要素（ボタンか文）にフォーカスがあった場合は戻す（DOM の中で移すと、ブラウザはフォーカスを外す）。evaluate より先に行う
+  React.useLayoutEffect(() => {
+    const el = focused.current
+    focused.current = null
+    if (el && el.isConnected && document.activeElement !== el) el.focus({ preventScroll: true })
+  }, [arrangement.noticeFirst])
   // 描画のたびに（理由の文は props で変わる）、画面に出る前に確かめる
   React.useLayoutEffect(evaluate)
   // 幅の変化と、props 以外による文の高さの変化
@@ -136,14 +169,64 @@ function useNoticeArrangement(barRef: React.RefObject<HTMLDivElement | null>, no
     observer.observe(bar)
     observer.observe(slot)
     return () => observer.disconnect()
-  }, [evaluate, arrangement.noticeFirst, barRef, noticeRef])
+  }, [evaluate, barRef, noticeRef])
+  // 押している間（文書のどこかでポインターを押してから、離した後の click まで）は、理由の領域を低くしない（最小の高さを、押した時点の
+  // 高さに保つ）。スクロールの範囲の末尾まで見ている間に領域が低くなると、ブラウザがスクロールの位置を範囲に合わせて戻し、領域より上の
+  // すべて（保存のボタン、開いている一覧）が下へ動く。高くなる変化は、そのまま示す（上端の位置を変えない）
+  React.useEffect(() => {
+    const slot = noticeRef.current
+    if (!slot) return
+    let timer = 0
+    const down = () => {
+      window.clearTimeout(timer)
+      if (!pressing.current) slot.style.minHeight = `${slot.getBoundingClientRect().height}px`
+      pressing.current = true
+    }
+    const up = () => {
+      if (!pressing.current) return
+      window.clearTimeout(timer)
+      // pointerup の後に届く click を先に済ませてから戻す
+      timer = window.setTimeout(() => {
+        pressing.current = false
+        slot.style.minHeight = ""
+        evaluate()
+      }, 0)
+    }
+    document.addEventListener("pointerdown", down, true)
+    window.addEventListener("pointerup", up, true)
+    window.addEventListener("pointercancel", up, true)
+    window.addEventListener("blur", up)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener("pointerdown", down, true)
+      window.removeEventListener("pointerup", up, true)
+      window.removeEventListener("pointercancel", up, true)
+      window.removeEventListener("blur", up)
+      pressing.current = false
+      slot.style.minHeight = ""
+    }
+  }, [noticeRef, evaluate])
+  // 貼り付き方の変化（スクロールと、画面の高さの変化）
+  React.useEffect(() => {
+    const bar = barRef.current
+    if (!sticky || !bar) return
+    const container = scrollContainerOf(bar)
+    const target: HTMLElement | Window =
+      container === document.scrollingElement || container === document.documentElement || container === document.body ? window : container
+    target.addEventListener("scroll", evaluate, { passive: true })
+    window.addEventListener("resize", evaluate)
+    return () => {
+      target.removeEventListener("scroll", evaluate)
+      window.removeEventListener("resize", evaluate)
+    }
+  }, [sticky, evaluate, barRef])
   return arrangement
 }
 
 /**
  * フォームの末尾の操作ボタン。キャンセル（Secondary）を左、保存（Primary）を右に置く。
  * notice には SaveBlockerNotice などを渡し、ボタンの左に表示する。狭い領域（32rem 未満）では、ボタンの下に表示する（画面の下に
- * 貼り付いている間に文が変わった場合は、ボタンの上）。文の高さが変わっても、ボタンを動かさない（useNoticeArrangement。Item 50）。
+ * 貼り付いている間は、ボタンの上）。文の高さが変わっても、ボタンを動かさない（useNoticeArrangement。Item 50）。
  *
  * sticky：長いフォームや Sheet で、画面の下に固定する。
  * - 固定するのは画面の幅が 640px 以上のときだけ。狭い画面では、理由の文と折り返したボタンが画面の多くを覆うため、
@@ -169,7 +252,7 @@ function FormActions({
   const ref = React.useRef<HTMLDivElement>(null)
   const noticeRef = React.useRef<HTMLDivElement>(null)
   const [typing, setTyping] = React.useState(false)
-  const arrangement = useNoticeArrangement(ref, noticeRef)
+  const arrangement = useNoticeArrangement(ref, noticeRef, sticky)
 
   React.useEffect(() => {
     const el = ref.current
@@ -207,6 +290,7 @@ function FormActions({
   // 並ぶ。ボタンの高さを超えるまで、行の高さは変わらない）。縦に積む配置では、文がある間だけボタンとの間を空ける
   const noticeSlot = (
     <div
+      key="notice"
       ref={noticeRef}
       data-slot="form-actions-notice"
       data-filled={arrangement.filled || undefined}
@@ -216,6 +300,13 @@ function FormActions({
       )}
     >
       {notice}
+    </div>
+  )
+
+  // 並びを変えるときは、key で要素を移す（作り直さない）
+  const buttons = (
+    <div key="buttons" data-slot="form-actions-buttons" className="flex flex-wrap justify-end gap-2 max-sm:*:grow max-sm:*:whitespace-nowrap @lg/form-actions:ml-auto">
+      {children}
     </div>
   )
 
@@ -240,11 +331,7 @@ function FormActions({
           arrangement.anchor === "end" ? "@lg/form-actions:items-end" : "@lg/form-actions:items-start"
         )}
       >
-        {arrangement.noticeFirst ? noticeSlot : null}
-        <div data-slot="form-actions-buttons" className="flex flex-wrap justify-end gap-2 max-sm:*:grow max-sm:*:whitespace-nowrap @lg/form-actions:ml-auto">
-          {children}
-        </div>
-        {arrangement.noticeFirst ? null : noticeSlot}
+        {arrangement.noticeFirst ? [noticeSlot, buttons] : [buttons, noticeSlot]}
       </div>
     </div>
   )

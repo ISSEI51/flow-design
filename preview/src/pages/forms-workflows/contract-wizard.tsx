@@ -1,6 +1,7 @@
 import { useFormsDiscardLabels, useFormsStepperLabels, useFormsText } from "./forms-copy"
+import { useRemovalFocus } from "./customer-form"
 import { useEffect, useRef, useState } from "react"
-import { CircleAlert, LoaderCircle } from "lucide-react"
+import { CircleAlert, LoaderCircle, RotateCw } from "lucide-react"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -8,6 +9,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/c
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { FormActions, SaveBlockerNotice, focusFormControl } from "@/patterns/form-layout"
 import { FormSaveError, useFormState, type FormFields, submitOnEnter } from "@/patterns/form-state"
 import { useStepFlow, type StepDefinition, type StepFlowSnapshot } from "@/patterns/step-flow"
@@ -225,6 +227,9 @@ export function ContractWizard({
     }
   }
 
+  // 利用人数の確かめ直すボタンの ref（下の説明）。Hook のため、完了の画面を返す前に呼ぶ
+  const recheckSeats = useRemovalFocus(id("seats"))
+
   if (doneId) {
     return (
       <div data-testid={`${idPrefix}-done`} className="flex flex-col gap-6">
@@ -289,6 +294,10 @@ export function ContractWizard({
         : seatsStatus === "error"
           ? { kind: "failed", text: tr("確かめられませんでした") }
           : null
+  // 確かめられなかった場合の、確かめ直すボタン。顧客コードと同じく、入力欄の中の末尾のアイコンだけのボタンにする。以前は入力欄の右に
+  // 「もう一度確かめる」を加え、320px では行に収まらず次の行に送られ、下の開始日と「次へ」が動いた（Item 50 の独立レビュー）。
+  // 押すと（確認中になると）消える。フォーカスがある状態で消えた場合は、利用人数の入力欄へフォーカスを移す（recheckSeats。上で宣言する）
+  const recheckSeatsLabel = tr("利用人数をもう一度確かめる")
   const stepLabel = steps.find((s) => s.id === current)?.label ?? ""
   const customer = listCustomers().find((c) => c.id === form.values.customerId)
 
@@ -394,22 +403,47 @@ export function ContractWizard({
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {/* 確認中は、入力欄の中の末尾の Loading で示す。操作の行の「確認しています」は支援技術にだけ伝える（Item 43、SaveBlockerNotice）。
-                    上限と規則のエラーは、入力欄の中の末尾のエラーのアイコン（Item 50） */}
+                    上限と規則のエラーは、入力欄の中の末尾のエラーのアイコン、確かめられなかった場合は確かめ直すボタン（Item 50） */}
                 <div className="relative w-32 max-w-full">
-                  {/* フォーカスがある間は末尾の余白を固定する（WebKit のスクロール。forms.md） */}
-                  <Input {...form.inputProps("seats")} id={id("seats")} inputMode="numeric" className={cn(seatsStatus === "validating" || seatsLimit || seatsRule ? "pe-11" : undefined, "focus:pe-11")} />
+                  {/* フォーカスがある間は、末尾の余白を最も広い値（確かめ直すボタン）で固定する（WebKit のスクロール。forms.md） */}
+                  <Input
+                    {...form.inputProps("seats")}
+                    id={id("seats")}
+                    inputMode="numeric"
+                    className={cn(seatsStatus === "error" ? "pe-14" : seatsStatus === "validating" || seatsLimit || seatsRule ? "pe-11" : undefined, "focus:pe-14")}
+                  />
                   {seatsStatus === "validating" && (
                     <LoaderCircle aria-hidden="true" data-testid={`${idPrefix}-seats-checking`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin" />
                   )}
                   {seatsStatus !== "validating" && (seatsLimit || seatsRule) && (
                     <CircleAlert aria-hidden="true" data-testid={`${idPrefix}-seats-result-icon`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-destructive" />
                   )}
+                  {/* 確かめられなかった（通信の失敗、応答しない）：利用者の操作で確かめ直す。アイコンだけのボタンは、aria-label と Tooltip で
+                      名前を示す。ポインターで押す場合は、mousedown の既定の動作を止め、フォーカスを入力欄に残す */}
+                  {seatsStatus === "error" && (
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={recheckSeatsLabel}
+                            ref={recheckSeats}
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => form.revalidate("seats")}
+                            className="absolute end-1 top-1/2 -translate-y-1/2"
+                            data-testid={`${idPrefix}-seats-recheck`}
+                          >
+                            <RotateCw aria-hidden="true" />
+                          </Button>
+                        }
+                      />
+                      <TooltipContent>{recheckSeatsLabel}</TooltipContent>
+                    </Tooltip>
+                  )}
                 </div>
                 <span className="text-body text-muted-foreground">{tr("人")}</span>
-                {seatsStatus === "error" && (
-                  // 確かめられなかった（通信の失敗、応答しない）：利用者の操作で確かめ直す
-                  <Button type="button" variant="secondary" size="sm" onClick={() => form.revalidate("seats")} data-testid={`${idPrefix}-seats-recheck`}>{tr("もう一度確かめる")}</Button>
-                )}
               </div>
               {seatsServerError && <FieldError data-testid={`${idPrefix}-seats-error`}>{tr(seatsServerError)}</FieldError>}
               {(seatsLimit || seatsRule) && (

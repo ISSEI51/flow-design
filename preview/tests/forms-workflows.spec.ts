@@ -1535,8 +1535,15 @@ test.describe("Multi-step Workflow", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("ms-notice")).toContainText("利用人数を確かめられませんでした")
     await expect(next(page)).toHaveAttribute("aria-disabled", "true")
     await server(page, (s) => (s.checkMode = "success"))
-    await page.getByTestId("ms-seats-recheck").click()
+    // 確かめ直すボタンは、入力欄の中の、アイコンだけのボタン（名前は aria-label）。キーボードで押すと消え（確認中）、フォーカスは
+    // 利用人数の入力欄へ移る（<body> に落とさない）
+    const recheck = page.getByTestId("ms-seats-recheck")
+    await expect(recheck).toHaveAccessibleName("利用人数をもう一度確かめる")
+    await recheck.focus()
+    await page.keyboard.press("Enter")
     await expect(page.getByTestId("ms-seats-result")).toHaveCount(0)
+    await expect(recheck).toHaveCount(0)
+    await expect(page.locator("#ms-seats")).toBeFocused()
     await expect(page.getByTestId("ms-notice")).not.toContainText("確かめられませんでした")
   })
 
@@ -1567,10 +1574,11 @@ test.describe("Multi-step Workflow", { tag: "@webkit" }, () => {
   // Item 50：利用人数の確認の結果（確かめられなかった、プランの上限を超える）と入力の規則のエラーは、ラベルの行の末尾の短い文と入力欄の中の
   // アイコンで示し、入力欄の下に文を出し入れしない。以前は入力欄の下に 1〜2 行が入り、下の開始日の入力欄と「次へ」が 393px で 50px、
   // 1280px で 29px 動いた（確かめられなかった場合は結果が届いた時点。上限を超える場合は、以前は Blur の時点で、form-state の変更の後は
-  // 結果が届いた時点）。規則のエラーは、開始日を押した時点（mousedown の Blur）で現れる
+  // 結果が届いた時点）。規則のエラーは、開始日を押した時点（mousedown の Blur）で現れる。確かめられなかった場合の確かめ直すボタンは、
+  // 入力欄の中の末尾に置く（PR #93 のレビュー。以前は入力欄の右に加え、320px では次の行に送られた）
   test("the seats check results and rule errors do not move the start date or Next; they are shown in the label row and the input", async ({ page, isMobile }) => {
-    test.setTimeout(90_000)
-    for (const size of isMobile ? [null] : [{ width: 393, height: 852 }, { width: 1280, height: 900 }]) {
+    test.setTimeout(120_000)
+    for (const size of isMobile ? [null] : [{ width: 320, height: 640 }, { width: 393, height: 852 }, { width: 1280, height: 900 }]) {
       if (size) await page.setViewportSize(size)
       for (const [value, mode, kind, full] of [
         ["8", "fail", "failed", /^利用人数を確かめられませんでした。/],
@@ -1610,8 +1618,14 @@ test.describe("Multi-step Workflow", { tag: "@webkit" }, () => {
         const short = page.getByTestId("ms-seats-result")
         await expect(short).toHaveAttribute("data-result", kind)
         expect(await short.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5), `the short text is cut off (${at})`).toBe(true)
-        if (kind === "failed") await expect(page.getByTestId("ms-seats-recheck")).toBeVisible()
-        else await expect(page.getByTestId("ms-seats-result-icon")).toBeVisible()
+        if (kind === "failed") {
+          // 確かめ直すボタンは、入力欄の中にある
+          const [button, input] = [(await page.getByTestId("ms-seats-recheck").boundingBox())!, (await seats.boundingBox())!]
+          expect(
+            button.x >= input.x - 0.5 && button.x + button.width <= input.x + input.width + 0.5 && button.y >= input.y - 0.5 && button.y + button.height <= input.y + input.height + 0.5,
+            `the recheck button is outside the input (${at})`
+          ).toBe(true)
+        } else await expect(page.getByTestId("ms-seats-result-icon")).toBeVisible()
         await expect(seats).toHaveAttribute("aria-invalid", "true")
         await expect(seats).toHaveAccessibleDescription(full)
       }

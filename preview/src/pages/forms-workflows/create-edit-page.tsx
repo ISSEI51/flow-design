@@ -211,8 +211,8 @@ function InviteExample() {
       >
         {/* 招待できない間も、押せる状態のまま aria-disabled で伝え、押したときに理由を示す（docs/web/components/button.md）。
             Base UI の disabled（focusableWhenDisabled）は pointerdown を止めるため、押しても入力欄の Blur が起きず、形式のエラーが
-            出ない。押すと、mousedown の Blur で規則のエラーを入力欄の中に示し（配置は変えない）、送信の処理が入力欄へフォーカスを移す。
-            何も送らない（handleSubmit が同じ条件を確かめる） */}
+            出ない。押すと、mousedown の Blur で規則のエラーをラベルの行の末尾の短い文と入力欄の中のアイコンで示し（配置は変えない）、
+            送信の処理が入力欄へフォーカスを移す。何も送らない（handleSubmit が同じ条件を確かめる） */}
         <Button
           type="submit"
           loading={form.submitting}

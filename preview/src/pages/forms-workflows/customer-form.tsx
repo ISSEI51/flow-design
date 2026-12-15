@@ -640,7 +640,7 @@ export function CustomerForm({
  * （<body> に落とさない）。キーボード（Enter、Space）、支援技術の操作、フォーカスがある間に結果が変わった場合を含む。
  * ポインターで押す場合は、mousedown の既定の動作を止め、フォーカスをそれまでの場所に残す（Record Create の会社名と同じ）
  */
-function useRemovalFocus(inputId: string) {
+export function useRemovalFocus(inputId: string) {
   const node = useRef<HTMLButtonElement | null>(null)
   const hadFocus = useRef(false)
   const ref = useCallback((next: HTMLButtonElement | null) => {

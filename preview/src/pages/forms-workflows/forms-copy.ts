@@ -13,6 +13,7 @@ const english: Record<string, string> = {
   "保存する": "Save",
   "登録する": "Create",
   "もう一度確かめる": "Check again",
+  "利用人数をもう一度確かめる": "Check the number of users again",
   "メールアドレス": "Email address",
   "電話番号": "Phone number",
   "郵便番号": "Postal code",
