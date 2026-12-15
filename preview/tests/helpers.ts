@@ -168,6 +168,18 @@ export async function startTabbingAtContent(page: Page) {
   })
 }
 
+// 支援技術にだけ伝える文（sr-only）：要素は文書にあり、画面では 1px 以下の大きさに切り取られている。
+// Playwright の toBeVisible は 1px の要素も「表示されている」と判定するため、見える文でないことは大きさで確かめる
+export async function expectVisuallyHidden(l: Locator) {
+  await expect(l).toHaveCount(1)
+  await expect
+    .poll(async () => {
+      const box = await l.boundingBox()
+      return box !== null && box.width <= 1 && box.height <= 1
+    })
+    .toBe(true)
+}
+
 /**
  * 取り込みの列の対応付け（registry/patterns/import-review.tsx の ColumnMappingList）で、列 column の登録先に label を
  * 選んだことを確かめる。候補を押した後に使う。

@@ -40,10 +40,12 @@ test.describe("SSR (Pages administration)", { tag: "@webkit" }, () => {
   test("renders on the server without window or document, deterministically, without protected data", async () => {
     expect(typeof (globalThis as { window?: unknown }).window).toBe("undefined")
     expect(typeof (globalThis as { document?: unknown }).document).toBe("undefined")
-    // 画面の構造（見出し、管理する組織、操作）は描画する
-    expect(html).toContain("SSR の検品用の組織のメンバーと招待")
+    // 画面の構造（見出し、管理する組織の名前、操作）は描画する。見出しの補足は組織の名前だけ（一覧の内容を言い換えない）
+    expect(html).toMatch(/data-testid="[\w-]*members-organization"[^>]*>SSR の検品用の組織</)
     expect(html).toContain("メンバーを招待")
-    expect(html).toContain("SSR の検品用の組織のロールと、ロールごとにできる操作")
+    expect(html).toMatch(/data-testid="[\w-]*roles-organization"[^>]*>SSR の検品用の組織</)
+    expect(html).not.toContain("のメンバーと招待")
+    expect(html).not.toContain("ロールごとにできる操作")
     // 一覧とロールの内容は、サーバーでは取得しない（保護された情報を含めない）
     expect(html).not.toContain("架空 花子")
     expect(html).not.toContain("guest@example.com")

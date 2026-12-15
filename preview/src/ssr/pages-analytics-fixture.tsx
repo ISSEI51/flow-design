@@ -76,6 +76,33 @@ function Pages() {
   )
 }
 
+// Drill-down Detail の、明細の件数と指標の値の説明（期間の合計の指標で、値が明細の件数と同じ数の場合）。
+// 件数の指標は、件数と同じ値を文で繰り返さない。金額の指標は、同じ数でも値を示す（件数から値は分からない）
+const sales: AnalyticsMetricSpec<"sales"> = { id: "sales", label: "売上", format: { style: "currency", unit: "円" }, kind: "cumulative", direction: "increase", definition: "期間の売上の合計", detailUnit: "契約" }
+
+export function DrillPopulationFixture({ metric }: { metric: "count" | "sales" }) {
+  return (
+    <TooltipProvider>
+      <DrillDownDetail<Row, "name", F>
+        metric={metric === "count" ? count : sales}
+        conditions={{ range: applied.range, filters: applied.filters, member: null }}
+        filterFields={fields}
+        freshness={{ asOf: context.asOf!, timeZone: "Asia/Tokyo" }}
+        back={{ label: "解約の分析", ...link() }}
+        result={{ status: "ready", data: { rows: [{ key: "c1", name: "架空の会社", amount: 1 }], total: 30, pageIndex: 0, hiddenCount: 0, value: 30, base: null, conflict: false, search: "", size: 25 }, reload: () => {} }}
+        columns={[{ id: "name", header: "会社名", cell: (r: Row) => r.name, sortKey: "name" }]}
+        rowKey={(r) => r.key}
+        rowName={(r) => r.name}
+        search={{ value: "", onChange: () => {}, label: "会社名で検索", placeholder: "会社名で検索" }}
+        sort={{ key: null, desc: false, onChange: () => {} }}
+        page={{ index: 0, size: 25, sizeOptions: [25, 50], onChange: () => {} }}
+        open={{ key: null, onOpen: () => {}, onClose: () => {} }}
+        renderDetail={() => null}
+      />
+    </TooltipProvider>
+  )
+}
+
 export function PagesAnalyticsSsrFixture() {
   return (
     <TooltipProvider>

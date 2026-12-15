@@ -325,7 +325,7 @@ function CredentialsStep({
       description={t(description)}
       footer={
         onSignUp && !lockedEmail ? (
-          <p className="flex flex-wrap items-center justify-center gap-x-2 text-muted-foreground">{t("アカウントをお持ちでない場合")}<Button type="button" variant="link" size="sm" className="min-h-10" onClick={onSignUp} data-testid={`${testId}-sign-up`}>{t("アカウントを作成")}</Button>
+          <p className="flex justify-center">{/* 前置きの文は置かない（リンクの名前で分かる） */}<Button type="button" variant="link" size="sm" className="min-h-10" onClick={onSignUp} data-testid={`${testId}-sign-up`}>{t("アカウントを作成")}</Button>
           </p>
         ) : undefined
       }

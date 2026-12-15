@@ -60,7 +60,9 @@ export const control = (page: Page) => ({
     page.evaluate(([k, s]) => window.__fdReference!.control.hold(k, s as "before-respond"), [kind, stage] as const),
   release: (filter: Record<string, unknown> = {}) => page.evaluate((f) => window.__fdReference!.control.release(f as never), filter),
   held: (kind?: string) => page.evaluate((k) => window.__fdReference!.control.held().filter((h) => !k || h.kind === k).length, kind),
-  failNext: (kind: string, mode: string, times = 1) => page.evaluate(([k, m, t]) => window.__fdReference!.control.failNext(k as string, m as never, t as number), [kind, mode, times] as const),
+  /** reason：invalid の項目の理由（サーバーの fieldErrors。具体的な理由のある拒否） */
+  failNext: (kind: string, mode: string, times = 1, reason?: string) =>
+    page.evaluate(([k, m, t, r]) => window.__fdReference!.control.failNext(k as string, m as never, t as number, r ?? undefined), [kind, mode, times, reason ?? null] as const),
   requests: (kind: string) => page.evaluate((k) => window.__fdReference!.control.requests(k).length, kind),
   setKeyOutcome: (key: string, outcome: "failed" | "forbidden" | "conflict" | "unknown" | null) =>
     page.evaluate(([k, o]) => window.__fdReference!.control.settings.setKeyOutcome(k as string, o as never), [key, outcome] as const),
