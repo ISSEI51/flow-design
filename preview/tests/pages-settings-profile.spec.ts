@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { collectPageErrors } from "./page-errors"
 import { control, HQ, KYUSHU, openProfile, profileLoaded } from "./pages-settings-helpers"
@@ -226,6 +226,301 @@ test.describe("profile: instant save of the display preferences", { tag: "@webki
     await expect(page.getByTestId("preference-density-status")).toHaveAttribute("data-state", "saved")
     await expect(page.getByTestId("profile-name")).toHaveValue("佐藤 花子（入力中）")
     await expect(page.getByTestId("profile-status")).toHaveAttribute("data-state", "dirty")
+  })
+})
+
+// Item 43：保存の結果（通信の後に届く）が、次の設定の一覧と押している候補を動かさない。押した候補が選ばれ、保存される。
+// 以前は、結果の文（失敗、結果の不明、競合の全文と「保存されたかを確認」のボタン）が名前の下に入り、次の行が下へ動いた。
+// 一覧は trigger に付いて動くため、離した位置の別の候補が選ばれた。状態は名前の行の終わりに短い文で示し、全文は読み上げの領域で伝える。
+// - 応答は保留し（hold）、次の行の候補を押している間に解放する。一覧を開いてから 400ms（Base UI の SELECTED_DELAY）より後に離す。
+// - タッチで押し続ける操作は、Chromium の CDP（Input.dispatchTouchEvent）だけで行える。WebKit はマウスで確かめる。
+test.describe("profile: a save result does not move the next setting while its option is pressed (item 43)", { tag: "@webkit" }, () => {
+  type Pointer = "mouse" | "touch"
+  const frames = (page: Page, count: number) =>
+    page.evaluate((n) => new Promise<void>((resolve) => {
+      let i = 0
+      const step = () => (++i >= n ? resolve() : requestAnimationFrame(step))
+      requestAnimationFrame(step)
+    }), count)
+  const pointersOf = (browserName: string, isMobile: boolean): Pointer[] => (browserName === "chromium" && isMobile ? ["mouse", "touch"] : ["mouse"])
+  /** 一覧の開く動き（opacity と scale の transition）が終わるまで待つ（終わる前に測ると、候補の位置が scale の分だけ違う） */
+  const listOpened = async (page: Page) => {
+    // 閉じた一覧も Base UI が描画したまま残す（data-open がない）。開いている一覧だけを対象にする
+    const popup = page.locator("[data-slot=select-content][data-open]")
+    await expect(popup).toBeVisible()
+    await expect(popup).not.toHaveAttribute("data-starting-style")
+    await expect.poll(() => popup.evaluate((el) => el.getAnimations().length)).toBe(0)
+  }
+  const listOption = (page: Page, name: string) => page.getByRole("listbox").getByRole("option", { name, exact: true })
+  const position = async (page: Page, option: string) => {
+    const list = (await page.getByRole("listbox").boundingBox())!
+    const item = (await listOption(page, option).boundingBox())!
+    return { listY: list.y, x: item.x + item.width / 2, y: item.y + item.height / 2 }
+  }
+  async function press(page: Page, pointer: Pointer, x: number, y: number) {
+    if (pointer === "mouse") {
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      return () => page.mouse.up()
+    }
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] })
+    return async () => void (await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }))
+  }
+  /** 一覧を開き、候補を押し、押している間に保留した応答を解放して、結果が届くまで待つ。一覧と候補の位置が変わらないことを確かめて離す */
+  async function pressWhileTheResultArrives(page: Page, { pointer, trigger, option, kind, status, settled }: { pointer: Pointer; trigger: string; option: string; kind: string; status: string; settled: string }) {
+    await page.getByTestId(trigger).click()
+    await listOpened(page)
+    const openedAt = Date.now()
+    const before = await position(page, option)
+    const release = await press(page, pointer, before.x, before.y)
+    await page.evaluate(() => window.__fdReference!.control.unhold())
+    await control(page).release({ kind })
+    await expect(page.getByTestId(status)).toHaveAttribute("data-state", settled)
+    await frames(page, 2)
+    const after = await position(page, option)
+    const remaining = 450 - (Date.now() - openedAt)
+    if (remaining > 0) await page.waitForTimeout(remaining)
+    await release()
+    expect(after.listY, `the list moved when the ${settled} result arrived`).toBeCloseTo(before.listY, 0)
+    expect(after.y, `the pressed option moved when the ${settled} result arrived`).toBeCloseTo(before.y, 0)
+    await expect(page.getByTestId(trigger)).toHaveAttribute("aria-expanded", "false")
+    await expect(page.getByTestId(trigger)).toContainText(option)
+  }
+
+  // 即時保存の結果：一覧の表示の密度の保存中に、次の「ログインの後に開く画面」の候補を押す
+  const INSTANT = [
+    ["failed", "元の設定に戻しました"],
+    ["forbidden", "変更する権限がないため、保存できませんでした。"],
+    ["conflict", "ほかの場所で変更されていたため、保存しませんでした。"],
+    ["unknown", "保存できたかを確認できませんでした。"],
+  ] as const
+  for (const [outcome, full] of INSTANT) {
+    test(`instant save: a ${outcome} result of the density does not move the start-page list; the pressed start page is saved`, async ({ page, browserName, isMobile }) => {
+      for (const pointer of pointersOf(browserName, isMobile)) {
+        await openProfile(page)
+        await control(page).hold("settings.preferences.set")
+        if (outcome === "unknown") await control(page).failNext("settings.preferences.set", "network-after")
+        else await control(page).setKeyOutcome("density", outcome)
+        await choose(page, "density", "コンパクト")
+        await expect.poll(() => control(page).held("settings.preferences.set")).toBe(1)
+        await expect(page.getByTestId("preference-density-status")).toHaveAttribute("data-state", "saving")
+        await pressWhileTheResultArrives(page, { pointer, trigger: "preference-startPage", option: "顧客の一覧", kind: "settings.preferences.set", status: "preference-density-status", settled: outcome })
+        // 結果は名前の行の短い文と、読み上げの領域の全文で伝える
+        await expect(page.getByTestId("preference-density-status").getByRole("status")).toContainText(full)
+        await expect(page.getByTestId("preference-startPage-status")).toHaveAttribute("data-state", "saved")
+        expect((await prefs(page)).values.startPage).toBe("data.list")
+      }
+    })
+  }
+
+  // 明示的な保存の結果：氏名の保存中に、下の「一覧の表示の密度」の候補を押す
+  const FORM = [
+    ["failed", "rejected", "入力した内容は残っています"],
+    ["unknown", "network-after", "保存できたかを確認できませんでした。"],
+  ] as const
+  for (const [outcome, mode, full] of FORM) {
+    test(`explicit save: a ${outcome} result of the name does not move the density list; the pressed density is saved`, async ({ page, browserName, isMobile }) => {
+      for (const pointer of pointersOf(browserName, isMobile)) {
+        await openProfile(page)
+        await control(page).hold("settings.profile.update")
+        await control(page).failNext("settings.profile.update", mode)
+        await page.getByTestId("profile-name").fill("佐藤 花")
+        await page.getByTestId("profile-save").click()
+        await expect.poll(() => control(page).held("settings.profile.update")).toBe(1)
+        await pressWhileTheResultArrives(page, { pointer, trigger: "preference-density", option: "コンパクト", kind: "settings.profile.update", status: "profile-status", settled: outcome })
+        await expect(page.getByTestId("profile-status").getByRole("status")).toContainText(full)
+        await expect(page.getByTestId("preference-density-status")).toHaveAttribute("data-state", "saved")
+        expect((await prefs(page)).values.density).toBe("compact")
+      }
+    })
+  }
+
+  test("the short status sits at the end of the name line; the full text is in the status region; verify has a name and a Tooltip", async ({ page, isMobile }) => {
+    await openProfile(page)
+    await control(page).failNext("settings.preferences.set", "network-after")
+    const row = page.locator("[data-setting-id=density]")
+    const label = row.locator("[data-slot=setting-row-label]")
+    const trigger = page.getByTestId("preference-density")
+    // 行の中の位置と、行の高さ（選ぶ操作と確かめる操作は、操作を表示するためにアプリのスクロールの領域をスクロールすることがあるため、
+    // 表示領域の位置では比べない。行の高さが変わらなければ、下の行も動かない）
+    const inRow = async (l: Locator) => {
+      const [b, r] = await Promise.all([l.boundingBox(), row.boundingBox()])
+      return { x: b!.x - r!.x, y: b!.y - r!.y, width: b!.width, height: b!.height, rowHeight: r!.height }
+    }
+    const labelBefore = await inRow(label)
+    const triggerBefore = await inRow(trigger)
+    await choose(page, "density", "コンパクト")
+    const status = page.getByTestId("preference-density-status")
+    await expect(status).toHaveAttribute("data-state", "unknown")
+    await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText("保存されたか不明")
+    await expect(status.getByRole("status")).toContainText("保存できたかを確認できませんでした。")
+    // 名前と操作の位置と大きさを変えない（状態は名前の行の終わりに置く）
+    expect(await inRow(label)).toEqual(labelBefore)
+    expect(await inRow(trigger)).toEqual(triggerBefore)
+    const verify = status.getByRole("button", { name: "保存されたかを確認" })
+    // アイコンだけのボタンの名前を、ポインターを重ねると Tooltip で示す（Tooltip はタッチでは開かないため、デスクトップの project だけ）
+    if (!isMobile) {
+      await verify.hover()
+      await expect(page.locator("[data-slot=tooltip-content][data-open]")).toHaveText("保存されたかを確認")
+    }
+    await verify.click()
+    await expect(status).not.toHaveAttribute("data-state", /unknown|verifying/)
+    await expect(trigger).toContainText("コンパクト")
+    expect(await inRow(label)).toEqual(labelBefore)
+  })
+
+  // 製品の理由（describeError。バリデーションの拒否）は、見える文で失わない。状態の場所に 1 行で収まらない理由は、原因の短い文
+  // （「使えない値です」）と、全文を開くボタン（Popover。キーボードとタッチで開ける）で示す。全文は操作の説明にもする。
+  // 結果が届いても、Popover を開いても、下の行は動かない。
+  // Popover は、製品の理由が見える文より多くを伝える場合だけ置く。参照用の backend は、項目の理由（fieldErrors）を具体的な理由として
+  // 返す（failNext の reason）。全体の一般的な文（「入力した内容を受け付けられませんでした。」）は返さない（Item 43 の独立レビュー L2）
+  const REASON = "この表示の密度は、組織の設定で使えなくなりました。"
+  const NAME_REASON = "氏名に使えない文字が含まれています。"
+  const popover = (page: Page) => page.locator("[data-slot=popover-content][data-open]")
+  /** 行の高さと、次の行の位置（行からの距離）。アプリのスクロールの領域がスクロールしても変わらない値で比べる */
+  const rowsBelow = (row: Locator, next: Locator) => async () => {
+    const [r, n] = await Promise.all([row.boundingBox(), next.boundingBox()])
+    return { height: r!.height, nextOffset: n!.y - r!.y, nextHeight: n!.height }
+  }
+
+  test("instant save: an invalid result with a long reason shows a short cause; the full reason opens from it by keyboard and describes the control; the rows below do not move", async ({ page }) => {
+    await openProfile(page)
+    await control(page).failNext("settings.preferences.set", "invalid", 1, REASON)
+    const below = rowsBelow(page.locator("[data-setting-id=density]"), page.locator("[data-setting-id=startPage]"))
+    const before = await below()
+    await choose(page, "density", "コンパクト")
+    const status = page.getByTestId("preference-density-status")
+    await expect(status).toHaveAttribute("data-state", "invalid")
+    const detail = status.locator("[data-slot=setting-save-status-detail]")
+    await expect(detail).toHaveText("使えない値です")
+    await frames(page, 2)
+    expect(await below(), "the rows below moved when the invalid result arrived").toEqual(before)
+    const trigger = page.getByTestId("preference-density")
+    // 表示はサーバーの値に戻る。全文は操作の説明（フォーカスした時に読み上げる）
+    await expect(trigger).toContainText("標準")
+    await expect(trigger).toHaveAccessibleDescription(new RegExp(REASON))
+    // キーボード：操作から Shift+Tab で全文を開くボタンへ移り、Enter で開く。Escape で閉じ、フォーカスはボタンに戻る
+    await trigger.focus()
+    await page.keyboard.press("Shift+Tab")
+    await expect(detail).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect(popover(page)).toHaveText(REASON)
+    await frames(page, 2)
+    expect(await below(), "the rows below moved when the full reason opened").toEqual(before)
+    await page.keyboard.press("Escape")
+    await expect(popover(page)).toHaveCount(0)
+    await expect(detail).toBeFocused()
+  })
+
+  test("instant save: the full reason of an invalid result opens with a tap (touch devices)", async ({ page, isMobile }) => {
+    test.skip(!isMobile, "タップは、タッチの端末の project（mobile、webkit-mobile）だけで行える")
+    await openProfile(page)
+    await control(page).failNext("settings.preferences.set", "invalid", 1, REASON)
+    const below = rowsBelow(page.locator("[data-setting-id=density]"), page.locator("[data-setting-id=startPage]"))
+    const before = await below()
+    await page.getByTestId("preference-density").tap()
+    // 一覧の候補は scroll させずに押す（verification-stability.md の規則 6）
+    await page.getByRole("option", { name: "コンパクト", exact: true }).tap({ scroll: "none" })
+    const status = page.getByTestId("preference-density-status")
+    await expect(status).toHaveAttribute("data-state", "invalid")
+    const detail = status.locator("[data-slot=setting-save-status-detail]")
+    await expect(detail).toHaveText("使えない値です")
+    await detail.tap()
+    await expect(popover(page)).toHaveText(REASON)
+    await frames(page, 2)
+    expect(await below(), "the rows below moved").toEqual(before)
+  })
+
+  test("explicit save: an invalid result shows a short cause; the full reason opens from it by keyboard and describes the save button; the section below does not move", async ({ page }) => {
+    await openProfile(page)
+    await control(page).failNext("settings.profile.update", "invalid", 1, NAME_REASON)
+    await page.getByTestId("profile-name").fill("佐藤 花")
+    // 未保存の変更の状態（入力した時点で現れる）の後に測る
+    await expect(page.getByTestId("profile-status")).toHaveAttribute("data-state", "dirty")
+    const below = rowsBelow(page.getByTestId("profile-form"), page.locator("[data-setting-id=language]"))
+    const before = await below()
+    await page.getByTestId("profile-save").click()
+    const status = page.getByTestId("profile-status")
+    await expect(status).toHaveAttribute("data-state", "invalid")
+    const detail = status.locator("[data-slot=setting-save-status-detail]")
+    await expect(detail).toHaveText("使えない値です")
+    await frames(page, 2)
+    expect(await below(), "the section below moved when the invalid result arrived").toEqual(before)
+    // 入力した内容は残る。全文は、押した保存のボタンの説明
+    await expect(page.getByTestId("profile-name")).toHaveValue("佐藤 花")
+    await expect(page.getByTestId("profile-save")).toHaveAccessibleDescription(new RegExp(NAME_REASON))
+    // キーボード：保存（と、押せる場合は変更の取り消し）の次に、全文を開くボタンがある
+    await page.getByTestId("profile-save").focus()
+    for (let i = 0; i < 2 && !(await detail.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab")
+    await expect(detail).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect(popover(page)).toHaveText(NAME_REASON)
+    await frames(page, 2)
+    expect(await below(), "the section below moved when the full reason opened").toEqual(before)
+    await page.keyboard.press("Escape")
+    await expect(detail).toBeFocused()
+  })
+
+  // 幅が変わり、製品の短い理由が状態の場所に収まらなくなる時に、省略された理由を描画しない（Item 43 の独立レビュー N2）。
+  // ResizeObserver の通知の後（描画の前）の状態を、部品の後に作った ResizeObserver で読む（部品の観察は先に作られ、先に通知される）
+  test("instant save: when the width changes, a product reason that no longer fits is never drawn truncated", async ({ page }) => {
+    await openProfile(page)
+    const FITS = "この値は使えません。"
+    await control(page).failNext("settings.preferences.set", "invalid", 1, FITS.slice(0, -1))
+    await choose(page, "density", "コンパクト")
+    const status = page.getByTestId("preference-density-status")
+    await expect(status).toHaveAttribute("data-state", "invalid")
+    // 広い幅では、製品の理由をそのまま示す（全文と同じため、Popover は置かない）
+    await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText(FITS)
+    await page.evaluate(() => {
+      const w = window as unknown as { __fit: { vw: number; text: string; truncated: boolean }[] }
+      w.__fit = []
+      const slot = document.querySelector("[data-testid=preference-density-status] [data-slot=setting-save-status-short]")!
+      new ResizeObserver(() => {
+        const span = slot.querySelector(".truncate") as HTMLElement
+        w.__fit.push({ vw: window.innerWidth, text: span.textContent ?? "", truncated: span.scrollWidth > span.clientWidth })
+      }).observe(slot)
+    })
+    const viewport = page.viewportSize()!
+    for (const width of [360, 330, 300, 280, viewport.width]) {
+      await page.setViewportSize({ width, height: viewport.height })
+      await frames(page, 4)
+    }
+    const samples = await page.evaluate(() => (window as unknown as { __fit: { vw: number; text: string; truncated: boolean }[] }).__fit)
+    // 狭い幅では「使えない値です」に変わった（切り替えを通った）。どの通知の後も、省略された文はない
+    expect(samples.some((sample) => sample.text === "使えない値です"), JSON.stringify(samples)).toBe(true)
+    expect(samples.filter((sample) => sample.truncated), JSON.stringify(samples)).toEqual([])
+    await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText(FITS)
+  })
+
+  test("instant save: an invalid result with only a generic reason shows the short cause without a button; the control describes the default full text", async ({ page }) => {
+    await openProfile(page)
+    // 項目の理由のない拒否（参照用の backend の一般的な文「入力した内容を受け付けられませんでした。」だけ）
+    await control(page).failNext("settings.preferences.set", "invalid")
+    await choose(page, "density", "コンパクト")
+    const status = page.getByTestId("preference-density-status")
+    await expect(status).toHaveAttribute("data-state", "invalid")
+    await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText("使えない値です")
+    // 一般的な文は、見える文より多くを伝えないため、全文を開くボタン（Popover）を置かない
+    await expect(status.locator("[data-slot=setting-save-status-detail]")).toHaveCount(0)
+    await expect(status.getByRole("status")).toHaveText("この値は保存できなかったため、元の設定に戻しました。")
+    await expect(page.getByTestId("preference-density")).toHaveAccessibleDescription(/この値は保存できなかったため、元の設定に戻しました。/)
+  })
+
+  test("English: an invalid result shows an English short cause; without a product reason there is no button; the control describes the full text", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/pages-profile-settings")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId("preference-density")).toBeVisible()
+    await control(page).failNext("settings.preferences.set", "invalid")
+    await choose(page, "density", "Compact")
+    const status = page.getByTestId("preference-density-status")
+    await expect(status).toHaveAttribute("data-state", "invalid")
+    await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText("Invalid value")
+    await expect(status.locator("[data-slot=setting-save-status-detail]")).toHaveCount(0)
+    await expect(page.getByTestId("preference-density")).toHaveAccessibleDescription(/This value could not be saved\. The previous setting was restored\./)
+    expect(await status.locator("[data-slot=setting-save-status-short]").textContent()).not.toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/)
   })
 })
 
