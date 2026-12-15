@@ -24,9 +24,11 @@ const submit = (page: Page, prefix: string) => page.getByTestId(`${prefix}-submi
 const disabled = (page: Page, prefix: string) => expect(submit(page, prefix)).toHaveAttribute("aria-disabled", "true")
 const enabled = (page: Page, prefix: string) => expect(submit(page, prefix)).not.toHaveAttribute("aria-disabled", "true")
 const requests = (page: Page, kind: string) => page.evaluate((k) => window.__fdReference!.control.requests(k).length, kind)
+/** 地域を選ぶ。選んだ地域がトリガーに表示されたことを確かめる（押せずに一覧が閉じた場合を、ここで失敗させる） */
 async function chooseRegion(page: Page, prefix: string, label: string) {
   await page.locator(`#${prefix}-region`).click()
-  await page.getByRole("option", { name: label }).click()
+  await page.getByRole("option", { name: label }).click({ scroll: "none" })
+  await expect(page.locator(`#${prefix}-region`)).toContainText(label)
 }
 /** イベントの処理と描画が終わるまで待つ（2 フレームと 1 つのタスク。固定の時間では待たない） */
 const settle = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))))
@@ -152,7 +154,16 @@ test.describe("Record Create", () => {
     await expect(sheet).toBeVisible()
     await sheet.locator("#record-create-sheet-name").fill("株式会社シート登録")
     await sheet.locator("#record-create-sheet-region").click()
-    await page.getByRole("option", { name: "中部" }).click()
+    // 候補は scroll させずに押す。Playwright は押す操作をやり直すと、2 回目から 4 回目の試行で、候補が見えていても候補へ
+    // scrollIntoView を実行する（block は順に end、center、start。その後も 4 回ごとに繰り返す）。
+    // Sheet が scroll を止めていても、この呼び出しは背後の文書を動かし、文書の座標で置く候補の一覧も一緒に動く。一覧は次のフレームで
+    // トリガーの下へ戻るため、押してから離すまでの間にフレームが入ると、離した位置が一覧の外になり、地域が選ばれずに一覧が閉じる
+    // （Quality run 48795095397 の [mobile]）。当時は、一覧を開いている間に会社名の確認の表示が出て消え、候補が動いて、やり直しが
+    // 起きた（#66 で、確認の表示は配置を変えなくなった）。
+    await page.getByRole("option", { name: "中部" }).click({ scroll: "none" })
+    await expect(sheet.locator("#record-create-sheet-region")).toContainText("中部")
+    // 候補を選ぶ操作で、Sheet の背後の文書は動かない
+    expect(await page.evaluate(() => document.scrollingElement!.scrollTop)).toBe(0)
     // 入力がある状態のキャンセル：閉じる前に確かめる（入力を黙って捨てない）
     await sheet.getByTestId("record-create-sheet-cancel").click()
     await expect(page.getByRole("alertdialog")).toContainText("変更を破棄しますか？")

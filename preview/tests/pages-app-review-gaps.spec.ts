@@ -74,7 +74,7 @@ test.describe("Phase 4 missing integration paths", { tag: "@webkit" }, () => {
     await row(page, "高橋 健").getByRole("checkbox").check()
     await row(page, "田中 美咲").getByRole("checkbox").check()
     await page.getByTestId("members-bulk-role").click()
-    await page.getByTestId("members-bulk-role-rol_hq_member").click()
+    await page.getByTestId("members-bulk-role-rol_hq_member").click({ scroll: "none" })
     await page.getByTestId("members-bulk-confirm").getByRole("button", { name: "2人のロールを変更" }).click()
     const result = page.getByTestId("members-bulk-result")
     const check = result.getByRole("button", { name: "状態を確認" })

@@ -131,7 +131,7 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     for (const id of ["comparison-summary", "comparison-table", "analytics-conditions"]) await expect(page.getByTestId(id)).not.toContainText("渡す")
     // 比較期間が重なる比較（過去 90 日間の前月）は、黙って別の比較に変えない
     await page.locator("[data-slot=analysis-period-select]").click()
-    await page.getByRole("option", { name: "過去12か月（先月まで）", exact: true }).click()
+    await page.getByRole("option", { name: "過去12か月（先月まで）", exact: true }).click({ scroll: "none" })
     await expect(page).toHaveURL(/comparison=previous-month/)
     await expect(page.getByTestId("analytics-conditions")).toContainText("前月")
     await expect(page.getByTestId("comparison-periods-shown").filter({ hasText: "と 前月" })).toHaveCount(0)
@@ -282,7 +282,7 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     await expect(target.getByRole("switch")).toBeDisabled()
     await expect(target).toContainText("期間に 1 か月の全体を選ぶと、目標と比べられます")
     await page.locator("[data-slot=analysis-period-select]").click()
-    await page.getByRole("option", { name: "先月", exact: true }).click()
+    await page.getByRole("option", { name: "先月", exact: true }).click({ scroll: "none" })
     await target.getByRole("switch").click()
     await expect(page).toHaveURL(/target=1/)
     await expect(page.getByTestId("comparison-summary")).toHaveAttribute("data-status", "ready")

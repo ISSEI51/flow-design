@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { buttonContrast, colorContrast, css, sameColor, settledBox, settledScrollTop, startTabbingAtContent, token } from "./helpers"
+import { buttonContrast, colorContrast, css, pressedInside, pressScrollTops, recordPress, sameColor, settledBox, settledScrollTop, startTabbingAtContent, token } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Overlay（Dialog、Alert Dialog、Popover、Dropdown Menu、Sheet、Drawer）の検品。
@@ -619,13 +619,15 @@ test.describe("Dropdown Menu", { tag: "@webkit" }, () => {
     expect(await css(item, "column-gap")).toBe("8px")
     expect((await box(item.locator("svg"))).width).toBe(20)
     // ホバー：accent
-    await item.hover()
+    await item.hover({ scroll: "none" })
     await expect(item).toHaveAttribute("data-highlighted", "")
     expect(sameColor(await css(item, "background-color"), await token(page, "--accent"))).toBe(true)
     // 危険な操作：destructive の色。ハイライトしても 4.5:1 以上
     const del = menu.getByRole("menuitem", { name: "削除" })
     expect(sameColor(await css(del, "color"), await token(page, "--destructive"))).toBe(true)
-    await del.hover()
+    await del.hover({ scroll: "none" })
+    // ホバーが届かないと、ハイライトしていない面で比べてしまう
+    await expect(del).toHaveAttribute("data-highlighted", "")
     expect(await colorContrast(page, await css(del, "color"), await css(del, "background-color"))).toBeGreaterThanOrEqual(4.5)
     // 区切り線で分ける
     await expect(menu.getByRole("separator")).toHaveCount(1)
@@ -732,7 +734,7 @@ test.describe("Dropdown Menu", { tag: "@webkit" }, () => {
     const view = page.getByTestId("menu-view")
     const item = view.getByRole("menuitemcheckbox", { name: "最終更新" })
     await expect(item).toHaveAttribute("aria-checked", "false")
-    await item.click()
+    await item.click({ scroll: "none" })
     await settle(view)
     await expect(item).toHaveAttribute("aria-checked", "true")
   })
@@ -868,7 +870,15 @@ test.describe("Sheet", { tag: "@webkit" }, () => {
     await settle(sheet)
     await expect(trigger).toBeFocused()
     await trigger.click()
-    await menu.getByRole("menuitem", { name: "複製" }).click()
+    // メニューは開いている間、Sheet の背後の文書の scroll を止める。項目は scroll させずに押し、押した位置と離した位置が項目の上に
+    // あり、押す間に文書が動いていないことを確かめる（Playwright の scroll で文書が動くと、押してから離すまでの間にメニューが動き、
+    // 何も選ばれない。Issue #67。Quality run 49335842650 では、表示形式のメニューで起きた）
+    const copy = menu.getByRole("menuitem", { name: "複製" })
+    await recordPress(copy)
+    await copy.click({ scroll: "none" })
+    expect(await pressedInside(page)).toEqual([true, true])
+    const [before, ...during] = (await pressScrollTops(page))!
+    expect(during).toEqual([before, before])
     await settle(sheet)
     await expect(page.getByTestId("sheet-status")).toHaveText("「複製」を選びました")
   })
@@ -1131,7 +1141,7 @@ test.describe("keyboard highlight", { tag: "@webkit" }, () => {
     const menu = page.getByTestId("menu-actions")
     await settle(menu)
     const copy = menu.getByRole("menuitem", { name: "複製" })
-    await copy.hover()
+    await copy.hover({ scroll: "none" })
     await expect(copy).toHaveAttribute("data-highlighted", "")
     expect(sameColor(await css(copy, "background-color"), await token(page, "--accent"))).toBe(true)
     await expectNoRing(copy)
@@ -1140,7 +1150,7 @@ test.describe("keyboard highlight", { tag: "@webkit" }, () => {
     await expectItemRing(page, menu.getByRole("menuitem", { name: "CSV で書き出す" }))
     // ポインターを動かすと、枠を消して背景色だけに戻る
     const del = menu.getByRole("menuitem", { name: "削除" })
-    await del.hover()
+    await del.hover({ scroll: "none" })
     await expect(del).toBeFocused()
     await expectNoRing(del)
     // 再びキーを押すと枠が出る。危険な操作でも枠は ring の色で、文字は 4.5:1 以上
@@ -1268,7 +1278,7 @@ test.describe("keyboard highlight", { tag: "@webkit" }, () => {
 test.describe("Sheet mode and modal", { tag: "@webkit" }, () => {
   async function choose(page: Page, testId: string, name: string) {
     await page.getByTestId(testId).click()
-    await page.getByRole("option", { name, exact: true }).click()
+    await page.getByRole("option", { name, exact: true }).click({ scroll: "none" })
     await expect(page.getByRole("listbox")).toBeHidden()
   }
 
@@ -1593,7 +1603,7 @@ test.describe("toast focus with overlays", { tag: "@webkit" }, () => {
         const sheet = page.getByTestId("sheet-customer")
         await settle(sheet)
         await page.getByTestId("sheet-actions-trigger").click()
-        await page.getByTestId("sheet-actions").getByRole("menuitem", { name: "複製" }).click()
+        await page.getByTestId("sheet-actions").getByRole("menuitem", { name: "複製" }).click({ scroll: "none" })
         // メニューが閉じ、フォーカスがメニューのトリガーへ戻り終わってから次へ進む
         await expect(page.getByTestId("sheet-actions")).toHaveCount(0)
         await expect(page.getByTestId("sheet-actions-trigger")).toBeFocused()
@@ -1801,7 +1811,7 @@ test.describe("stacking with feedback components", { tag: "@webkit" }, () => {
     const sheet = page.getByTestId("sheet-customer")
     await settle(sheet)
     await page.getByTestId("sheet-actions-trigger").click()
-    await page.getByTestId("sheet-actions").getByRole("menuitem", { name: "複製" }).click()
+    await page.getByTestId("sheet-actions").getByRole("menuitem", { name: "複製" }).click({ scroll: "none" })
     await expectToastUsable(page, sheet)
   })
 
@@ -1846,7 +1856,8 @@ test.describe("stacking with feedback components", { tag: "@webkit" }, () => {
     await page.getByTestId("dialog-select-trigger").click()
     await settle(page.getByTestId("dialog-select"))
     await page.getByTestId("dialog-select-field").click()
-    await page.getByRole("option", { name: "請求管理" }).click()
+    await page.getByRole("option", { name: "請求管理" }).click({ scroll: "none" })
+    await expect(page.getByTestId("dialog-select-field")).toHaveText(/請求管理/)
     // 選択肢の一覧が閉じる動きの途中で Dialog を閉じると、Chromium が ResizeObserver の通知の持ち越しを
     // window の error として報告する（docs/web/components/overlays.md の「検品で記録している事象」）。
     // ここでは、一覧が閉じてから Escape を押す。
@@ -2071,7 +2082,7 @@ test.describe("stacking with nested overlays", { tag: "@webkit" }, () => {
     await settle(sheet)
     await page.getByTestId("sheet-actions-trigger").click()
     await settle(page.getByTestId("sheet-actions"))
-    await page.getByTestId("sheet-actions").getByRole("menuitem", { name: "削除" }).click()
+    await page.getByTestId("sheet-actions").getByRole("menuitem", { name: "削除" }).click({ scroll: "none" })
     const alert = page.getByTestId("sheet-delete-alert")
     await settle(alert)
     await expect(page.getByTestId("sheet-actions")).toBeHidden()
@@ -2118,8 +2129,19 @@ test.describe("stacking with nested overlays", { tag: "@webkit" }, () => {
     const sheet = page.getByTestId("sheet-customer")
     await settle(sheet)
     await page.getByTestId("sheet-edit").click()
+    // 一覧を開く操作と候補を選ぶ操作の間、Sheet の背後の文書が動かないことを確かめる（一覧を開く前に読む）
+    const scrollTop = () => page.evaluate(() => document.scrollingElement!.scrollTop)
+    const scrolledBefore = await scrollTop()
     await sheet.getByRole("combobox").click()
-    await page.getByRole("option", { name: "情報通信業" }).click()
+    // 候補は scroll させずに押す。Playwright は押す操作をやり直すと、2 回目から 4 回目の試行で、候補が見えていても候補へ
+    // scrollIntoView を実行する（block は順に end、center、start。その後も 4 回ごとに繰り返す）。
+    // Sheet が scroll を止めていても、この呼び出しは背後の文書を動かし、文書の座標で置く候補の一覧も一緒に動く。一覧は次のフレームで
+    // トリガーの下へ戻るため、押してから離すまでの間にフレームが入ると、離した位置が一覧の外になり、業種が変わらずに一覧が閉じる
+    // （Quality run 49190892273 の [desktop]。文書の scrollTop は 621 から 892 に変わり、破棄の確認が出なかった。Issue #67）。
+    await page.getByRole("option", { name: "情報通信業" }).click({ scroll: "none" })
+    await expect(sheet.getByRole("combobox")).toContainText("情報通信業")
+    // 一覧を開く操作と候補を選ぶ操作で、Sheet の背後の文書は動かない
+    expect(await scrollTop()).toBe(scrolledBefore)
     await expect(page.getByRole("listbox")).toBeHidden()
     await page.getByTestId("sheet-cancel").click()
     const alert = page.getByTestId("sheet-discard")

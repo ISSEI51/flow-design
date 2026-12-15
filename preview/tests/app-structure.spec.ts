@@ -214,7 +214,7 @@ test.describe("Navigation (desktop)", { tag: "@webkit" }, () => {
     expect(footer.y + footer.height).toBeGreaterThan(c.y + c.height - 2)
     await expect(page.locator("[data-slot=sidebar-footer]").getByRole("link", { name: "設定" })).toBeVisible()
     await page.locator("[data-slot=sidebar-footer]").getByRole("button", { name: /佐藤 花子/ }).click()
-    await page.getByRole("menuitem", { name: "ログアウト" }).click()
+    await page.getByRole("menuitem", { name: "ログアウト" }).click({ scroll: "none" })
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("ログイン")
   })
 
@@ -396,7 +396,7 @@ test.describe("Verification screens", { tag: "@webkit" }, () => {
     await go(page, "home")
     await expect(page.getByTestId("metric-今月の売上")).toBeVisible()
     await page.getByRole("combobox", { name: "期間" }).click()
-    await page.getByRole("option", { name: "今四半期" }).click()
+    await page.getByRole("option", { name: "今四半期" }).click({ scroll: "none" })
     await expect(page.getByTestId("metric-今四半期の売上")).toContainText("前四半期比")
   })
 
