@@ -82,9 +82,9 @@ wt name branch="":
     while printf '%s\n' "$used" | grep -qx "$off"; do off=$((off + 10)); done
     if [ "$off" -gt 390 ]; then echo "wt: no free port offset (at most 39 worktrees)" >&2; exit 1; fi
     if git show-ref --verify --quiet "refs/heads/$br"; then
-      git worktree add "$dir" "$br" >&2
+      git worktree add --quiet "$dir" "$br" >&2
     else
-      git worktree add -b "$br" "$dir" >&2
+      git worktree add --quiet -b "$br" "$dir" >&2
     fi
     if [ -f "$root/.env" ]; then
       grep -v -E '^(PORT_OFFSET|PREVIEW_PORT|PREVIEW_TEST_PORT)=|^# ---- just wt' "$root/.env" > "$dir/.env" || true
