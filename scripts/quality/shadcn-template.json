@@ -1,0 +1,6 @@
+{
+  "repository": "https://github.com/shadcn-ui/ui.git",
+  "commit": "c666d3cf934de461faf5ebfb24717cf06ab3bbd5",
+  "recorded": "2026-12-15T01:21:55Z",
+  "note": "The upstream default branch (HEAD) on the recorded date. Step 1 of Get Started (shadcn init -t vite) copies templates/vite-app from this commit in the candidate install check (SHADCN_TEMPLATE_DIR). Update the commit in a reviewed pull request; see docs/quality/ci-verification.md."
+}

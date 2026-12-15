@@ -144,6 +144,23 @@ traceは、3 laneの各1 projectだけを従来と変える。`patterns-chromium
 
 browserの導入をcacheしない。上の33 jobで、Playwrightのbrowserの取得（最初の `Downloading` から最後の `downloaded to` まで）は1 jobあたり3.2–11.9秒で、導入の全体は13.2–53.2秒（上の497.5秒の1 jobを除く）だった。残りはaptのpackageの更新と導入である。browserのcacheで減るのは取得の部分だけで、aptのpackageは減らない。cacheの復元にも時間がかかる（測っていない）。時間は、各jobのlogの `PHASE <lane> browser-install-start` と `browser-install-end`（`registry-install` と `site-browser` ではstepの境界）の時刻から求めた。
 
+### Registryの導入の検品（registry-install）
+
+`registry-install`（`scripts/quality/install-candidate.mjs`）は、公式サイトのGet Startedに書いた導入の手順を実行する。手順は、Get Startedのページ（日本語と英語）の番号付きの一覧（`<ol class="docs-steps">`）のcode blockから読む（`scripts/quality/install-steps.mjs`。site の `install-docs.spec.ts` も同じ関数で読む）。2つの言語の手順が違う場合、手順が4つでない場合、手順の形（1：`npx shadcn@<manifestのcli> init … -n <名前> …` と `cd <名前>`、2：`npx shadcn@<cli> registry add "@<namespace>=https://…/{name}.json"`、3：`npx shadcn@<cli> add @<namespace>/<item>`、4：global CSS）が違う場合は、手順を実行する前に失敗する。
+
+候補の検品（`QUALITY_INSTALL_MODE=candidate`。PRと `main` のpushのrequired check。手順はjobが `npm run site:build` でbuildしたページから読む）：
+
+- 新しいプロジェクト：手順1から3を1つのshell（`docs-steps.sh`）で表示のとおりに実行し、手順4のCSSを `src/index.css` に書く。手順2のRegistryのURLだけを、公開前の候補を配る手元のserverのURLに置き換える。
+- 手順1が写すshadcnのtemplateは、`scripts/quality/shadcn-template.json` に記録したupstreamのcommitのclone（`SHADCN_TEMPLATE_DIR`）である。shadcn CLI 4.23.1は、`SHADCN_TEMPLATE_DIR` がない場合、実行の時点の `https://github.com/shadcn-ui/ui.git` の既定のbranchをcloneする。記録しないと、jobの結果がupstreamの変更で変わる。jobの環境に `SHADCN_TEMPLATE_DIR` か `SHADCN_GITHUB_URL` があれば失敗する。
+- 記録したcommitの更新は、`git ls-remote https://github.com/shadcn-ui/ui.git HEAD` のcommitを `shadcn-template.json` に書くPRで行い、そのPRのjobとreviewを経る。templateの `package.json` の依存はversionの範囲で、lockfileはない。依存のversionは実行の時点のnpmの登録で決まる（記録で固定するのはtemplateのfileだけ）。使ったversionは `versions.json` に残す。
+- 既存のViteのプロジェクト（`npm create vite@9.4.0`、Tailwind CSS 4.3.5、`shadcn init -t vite`）と、既存のNext.jsのプロジェクト（`create-next-app@16.5.0` の `--no-src-dir`、`shadcn init -t next`）：手順2と3を実行し（`vite-steps.sh`、`next-steps.sh`）、手順4の既存のプロジェクトの指示（shadcnが生成した `:root`、`.dark`、`@theme inline` を削除し、`theme.css` をglobal CSSからの相対pathで `@import` する）を `src/index.css` と `app/globals.css` に適用する。3つのblockのどれかがない場合は失敗する。
+- 3つのプロジェクトで、86のアイテムを追加し、fileの置き場所（`src/` のないプロジェクトでは `src/` を除いたpath）、`THIRD_PARTY_NOTICES.md` のbyte、npmのtarballの出所とSRI、`npm run build`、browserでの操作を確かめる（Next.jsは、serverのHTMLとJavaScriptを止めたDOMも確かめる）。
+- `plan` は、`registry/`、`site/scripts/postbuild.mjs` に加えて、手順の元の `site/content/pages.json` と `site/scripts/docs-static.mjs` の変更でも `registry-install` を実行する。
+
+公開の後の検品（`QUALITY_INSTALL_MODE=published`。公開の後に手で実行する。`docs/web/registry-gallery/release-preparation.md`）：手順を公開のページ（`https://issei51.github.io/flow-design/<locale>/docs/get-started/`）から読み、手順1を表示のとおりに、その時点のupstreamのtemplateで実行する。手順1の前と後に `git ls-remote` でupstreamの `HEAD` のcommitと時刻を記録する（`versions.json` の `template`。前と後が同じなら、そのcommitがtemplateのcommitである）。Next.jsのプロジェクトは、手順2のURLを版を固定したURL（`/r/<版>/{name}.json`）に置き換えて登録する。
+
+artifact `registry-install-<run>` には、各commandのlog、3つのshellのscript、読んだGet Startedのページ（`get-started-<locale>.html`）、`versions.json`（templateのcommit、ページのSHA-256、手順、各段階の秒数）、browserのscreenshotを残す。
+
 ### 通常の証跡保存
 
 各laneは成功時も失敗時も、run ID・attempt・lane識別子付きのartifactとして `selection.json`、`selection.txt`、`lane-start.json`、`lane-end.json`、`events.jsonl`、`heartbeat.jsonl`、`runtime-versions.json`、`raw.log`、`log-summary.json`、`run-exit-code`、`report.json` とPlaywrightの `test-results/` を保存する。`runtime-versions.json` はbrowser導入後に実際に起動したChromium/WebKitの版と導入済みPlaywright/Viteの版を記録する。`runner-info.json` は `lane-start` の最初（browser導入とtestの前）に取得したrunnerの実行環境で、CPUの型式（`lscpu`、`/proc/cpuinfo`、Nodeの `os.cpus()` の順）、論理CPU数と `nproc`、cgroupのCPU上限（`/sys/fs/cgroup/cpu.max`）、メモリ量（`/proc/meminfo`）、OS（`/etc/os-release`、kernel）、runnerの名前・OS・arch・image（`RUNNER_*`、`ImageOS`、`ImageVersion`）、DMIのvendorと製品名（`/sys/class/dmi/id`）、hostのproviderとregionを記録する。providerとregionは、runnerがjob logの冒頭に出す「Runner Image Provisioner」の `Cloud` と `Region` を、runnerのroot（`bin/Runner.Worker` の上のdirectory）の `.setup_info` から読む。GitHub-hosted runnerでは、Quality run 48390005816、48410076678、48426530062、48434818013、48450755697の各8 lane（当時の構成。計40 lane）で、このファイルからproviderとregionを読めた。読めない項目は `null` にし、`errors` に項目名と理由を残す。取得と書き込みの失敗で `lane-start` は失敗しない。環境変数は名前を指定して読み、全体は保存しない。後段の `aggregate` と `judge` は同一attemptのGitHub artifact ID、digest、取得したZIPの実バイトを照合してから展開する。uploadの失敗、必要ファイルの欠落、digest不一致、実測版と固定依存・browser metadataの不一致は判定の失敗とする。

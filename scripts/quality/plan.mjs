@@ -53,7 +53,9 @@ export function classify(files) {
     || !/^(?:preview\/|site\/|registry\/|scripts\/|vendor\/|docs\/web\/|docs\/diagrams\/|docs\/agent-skills\/|skills\/flow-design\/|\.github\/|(?:\.agents|\.claude|\.codex)\/|README\.md$|SOURCE_IMAGE_NOTICES\.md$)/.test(file))
   const preview = full || matches(/^(preview\/|registry\/(?:pages|patterns)\/|docs\/web\/(components|patterns|pages)\/)/)
   const site = full || matches(/^(site\/|docs\/web\/|docs\/diagrams\/|README\.md$|SOURCE_IMAGE_NOTICES\.md$)/)
-  const registry = full || matches(/^(registry\/|site\/scripts\/postbuild\.mjs$)/)
+  // registry-install runs the install steps of the built Get Started page (site/content/pages.json, rendered to static HTML by
+  // site/scripts/docs-static.mjs), so a change to those steps runs it.
+  const registry = full || matches(/^(registry\/|site\/scripts\/(?:postbuild|docs-static)\.mjs$|site\/content\/pages\.json$)/)
   return { full, preview, site, registry }
 }
 

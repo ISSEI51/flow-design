@@ -2,22 +2,28 @@ import { expect, test } from "@playwright/test"
 import { readFile } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { resolve } from "node:path"
+import { stepBlocks } from "../../scripts/quality/install-steps.mjs"
 
 // Get Started must hold every step that a new project needs before an item's install command works.
 // Without the registry step, `shadcn add @flow-design/<item>` stops with "Unknown registry @flow-design".
 
 const root = fileURLToPath(new URL("../../", import.meta.url))
-const unescape = (value: string) => value.replaceAll("&quot;", '"').replaceAll("&gt;", ">").replaceAll("&lt;", "<").replaceAll("&amp;", "&")
+
+/** The code blocks of the numbered steps in the source document's 導入 section. */
+async function sourceSteps() {
+  const source = await readFile(resolve(root, "docs/web/registry-gallery/get-started.md"), "utf8")
+  const section = source.split("\n## 導入\n", 2)[1]?.split("\n## ", 1)[0] ?? ""
+  return [...section.matchAll(/^ {3}```(?:sh|css)\n([\s\S]*?)\n {3}```$/gm)].map((match) => match[1].replace(/^ {3}/gm, ""))
+}
 
 async function expectedSteps() {
   const manifest = JSON.parse(await readFile(resolve(root, "registry/releases/manifest.json"), "utf8")) as { latest: string; cli: string }
   const catalog = JSON.parse(await readFile(resolve(root, "site/dist/r/catalog.json"), "utf8")) as { namespace: string; items: { name: string; install: { command: string; namespace: string } | null }[] }
   const button = catalog.items.find((item) => item.name === "button")!
-  // The Vite project in the CI install check (scripts/quality/install-candidate.mjs) uses the same global CSS.
-  const installer = await readFile(resolve(root, "scripts/quality/install-candidate.mjs"), "utf8")
-  const match = installer.match(/writeFile\(join\(vite, "src\/index\.css"\), '(@import "tailwindcss";\\n@import "tw-animate-css";[^']*)'\)/)
-  expect(match, "scripts/quality/install-candidate.mjs no longer writes the Vite src/index.css in the expected form; update this test to read it").not.toBeNull()
-  const css = match![1].replaceAll("\\n", "\n").trimEnd()
+  // The global CSS is the source document's step 4. The registry-install job (scripts/quality/install-candidate.mjs) runs the
+  // steps that the built page shows, this CSS included, in a new project and in existing Vite and Next.js projects.
+  const css = (await sourceSteps())[3]
+  expect(css, "docs/web/registry-gallery/get-started.md has no step 4 CSS block").toMatch(/^@import "tailwindcss";$/m)
   return [
     `npx shadcn@${manifest.cli} init -t vite -b base -p nova -n my-app --no-monorepo\ncd my-app`,
     `npx shadcn@${manifest.cli} registry add "${catalog.namespace}=${button.install!.namespace}"`,
@@ -30,8 +36,8 @@ test("Get Started lists the numbered install steps, including the Registry regis
   const steps = await expectedSteps()
   for (const [locale, heading, copy] of [["ja", "導入する", "コピー"], ["en", "Install", "Copy"]] as const) {
     const html = await (await request.get(`${locale}/docs/get-started/`)).text()
-    const list = html.match(/<ol class="docs-steps">([\s\S]*?)<\/ol>/)?.[1] ?? ""
-    expect([...list.matchAll(/<pre><code>([\s\S]*?)<\/code><\/pre>/g)].map((match) => unescape(match[1])), `${locale}: static HTML`).toEqual(steps)
+    // The same reader as the registry-install job, which runs these steps.
+    expect(stepBlocks(html), `${locale}: static HTML`).toEqual(steps)
     expect(html).not.toContain("git clone")
 
     await page.goto(`${locale}/docs/get-started/`)
@@ -90,11 +96,7 @@ test("no code line runs under a copy button, and the button adds no empty band a
 })
 
 test("the source document lists the same commands as the site, with the released CLI version", async () => {
-  const steps = await expectedSteps()
-  const source = await readFile(resolve(root, "docs/web/registry-gallery/get-started.md"), "utf8")
-  const section = source.split("\n## 導入\n", 2)[1]?.split("\n## ", 1)[0] ?? ""
-  const blocks = [...section.matchAll(/^ {3}```(?:sh|css)\n([\s\S]*?)\n {3}```$/gm)].map((match) => match[1].replace(/^ {3}/gm, ""))
-  expect(blocks).toEqual(steps)
+  expect(await sourceSteps()).toEqual(await expectedSteps())
 })
 
 test("a denied Clipboard write on a step explains how to copy without naming a command", async ({ page }) => {
