@@ -1,7 +1,7 @@
 import { LocalizedDataRegionError } from "./locale"
 import { useSystemAccountText } from "./locale"
 import { T } from "./locale"
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
 import { decideAccess, unverifiedStatus, type AccessSnapshot } from "@/patterns/access"
@@ -266,6 +266,8 @@ export function FormFooter({
   extra?: ReactNode
 }) {
   const [note, setNote] = useState<string | null>(null)
+  // 保存の失敗の全文を、保存のボタンの説明にする（押した後もフォーカスはボタンにある）
+  const messageId = useId()
   const reason = form.submitBlockedReason
   // 保存できるようになったら、理由の文を消す
   useEffect(() => {
@@ -277,6 +279,7 @@ export function FormFooter({
         <Button
           type="submit"
           loading={form.saving}
+          aria-describedby={messageId}
           onClick={(e) => {
             if (reason === "unchanged" || reason === "unresolved") {
               e.preventDefault()
@@ -293,7 +296,7 @@ export function FormFooter({
         </Button>
         {extra}
       </div>
-      <SettingSaveStatus status={form.status} dirty={form.dirty} onVerify={form.verify} data-testid={`${testId}-status`} />
+      <SettingSaveStatus status={form.status} dirty={form.dirty} onVerify={form.verify} messageId={messageId} data-testid={`${testId}-status`} />
       <p role="status" className="text-ui text-muted-foreground" data-testid={`${testId}-blocked`}>
         {note ?? ""}
       </p>

@@ -90,7 +90,7 @@ def settings_save_units():
 
     # 結果
     sy = 250
-    T(d, 0, sy, cw, "変更した時点で保存し、項目の下に状態を示す", 14, MUTED)
+    T(d, 0, sy, cw, "変更した時点で保存し、名前の横に状態を示す", 14, MUTED)
     T(d, rx, sy, cw, "保存の操作で、フォームの項目をまとめて保存する", 14, MUTED)
     oy, oh, step = sy + 34, 52, 62
     left = [

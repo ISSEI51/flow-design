@@ -369,7 +369,20 @@ const blockedTexts = {
  * 保存できない間（変更がない、結果が不明か競合）も保存のボタンは無効にせず（フォーカスを失わせない）、押したときに理由を示す。
  * 結果が不明な間は、変更を取り消せない（サーバーに保存された可能性がある）。
  */
-export const englishSaveStatusTexts = { saving: "Saving…", verifying: "Checking whether the change was saved…", saved: "Saved", dirty: "Unsaved changes" }
+export const englishSaveStatusTexts = {
+  saving: "Saving…",
+  verifying: "Checking whether the change was saved…",
+  verifyingShort: "Checking…",
+  saved: "Saved",
+  dirty: "Unsaved changes",
+  failedShort: "Not saved",
+  invalidShort: "Invalid value",
+  forbiddenShort: "No permission",
+  conflictShort: "Changed elsewhere",
+  unknownShort: "Result unknown",
+  replaced: "The latest saved setting is shown.",
+  replacedShort: "Showing latest",
+}
 export const englishSaveMessages = {
   instantFailed: "Could not save. The previous setting was restored.",
   formFailed: "Could not save. Your entries are still here. Try again.",
@@ -390,6 +403,8 @@ export const englishSaveMessages = {
 
 export function SettingsFormFooter({ form, saveLabel, testId, blocked, locale = "ja" }: { form: FormLike; saveLabel: string; testId: string; blocked?: string | null; locale?: "ja" | "en" }) {
   const [note, setNote] = React.useState<string | null>(null)
+  // 保存の失敗の全文を、保存のボタンの説明にする（押した後もフォーカスはボタンにある）
+  const messageId = React.useId()
   const reason = form.submitBlockedReason
   // 保存できるようになったら、理由の文を消す（効果の中で、理由が変わったときだけ）
   const [shownFor, setShownFor] = React.useState(reason)
@@ -403,6 +418,7 @@ export function SettingsFormFooter({ form, saveLabel, testId, blocked, locale = 
         <Button
           type="submit"
           loading={form.saving}
+          aria-describedby={messageId}
           onClick={(e) => {
             if (blocked) {
               e.preventDefault()
@@ -420,7 +436,7 @@ export function SettingsFormFooter({ form, saveLabel, testId, blocked, locale = 
           {locale === "en" ? "Discard changes" : "変更を取り消す"}
         </Button>
       </div>
-      <SettingSaveStatus status={form.status} dirty={form.dirty} onVerify={form.verify} verifyLabel={locale === "en" ? "Check save result" : undefined} texts={locale === "en" ? englishSaveStatusTexts : undefined} data-testid={`${testId}-status`} />
+      <SettingSaveStatus status={form.status} dirty={form.dirty} onVerify={form.verify} verifyLabel={locale === "en" ? "Check save result" : undefined} texts={locale === "en" ? englishSaveStatusTexts : undefined} messageId={messageId} data-testid={`${testId}-status`} />
       <p role="status" className="text-ui text-muted-foreground empty:hidden" data-testid={`${testId}-blocked`}>
         {note ?? ""}
       </p>
