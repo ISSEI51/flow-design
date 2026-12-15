@@ -54,8 +54,9 @@ export function classify(files) {
   const preview = full || matches(/^(preview\/|registry\/(?:pages|patterns)\/|docs\/web\/(components|patterns|pages)\/)/)
   const site = full || matches(/^(site\/|docs\/web\/|docs\/diagrams\/|README\.md$|SOURCE_IMAGE_NOTICES\.md$)/)
   // registry-install runs the install steps of the built Get Started page (site/content/pages.json, rendered to static HTML by
-  // site/scripts/docs-static.mjs), so a change to those steps runs it.
-  const registry = full || matches(/^(registry\/|site\/scripts\/(?:postbuild|docs-static)\.mjs$|site\/content\/pages\.json$)/)
+  // site/scripts/docs-static.mjs), so a change to those steps runs it. It also compares step 4's Next.js theme.css path with
+  // the source document docs/web/registry-gallery/get-started.md.
+  const registry = full || matches(/^(registry\/|site\/scripts\/(?:postbuild|docs-static)\.mjs$|site\/content\/pages\.json$|docs\/web\/registry-gallery\/get-started\.md$)/)
   return { full, preview, site, registry }
 }
 

@@ -3,18 +3,33 @@ import { execFileSync, spawn } from "node:child_process"
 import { createHash } from "node:crypto"
 import { createServer } from "node:http"
 import { closeSync, existsSync, mkdtempSync, openSync } from "node:fs"
-import { access, mkdir, readFile, writeFile } from "node:fs/promises"
+import { access, appendFile, copyFile, mkdir, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium, expect } from "@playwright/test"
 import { verifyReleaseHttp } from "./check-release-http.mjs"
-import { existingProjectCss, stepsFromPages } from "./install-steps.mjs"
+import { checkThemeImport, existingProjectCss, markdownStepTexts, nextThemeImport, stepsFromPages } from "./install-steps.mjs"
+import { MAIN_PACKAGES, PROJECTS, UPSTREAM, guardedEnv, loadPin, recordedResponse, versionDifferences, versionsSummary, writePin } from "./shadcn-pin.mjs"
 import { registryUrl, vendoredPackages } from "../registry/validate-artifact-set.mjs"
 
 const repo = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const mode = process.env.QUALITY_INSTALL_MODE ?? "candidate"
 assert.ok(mode === "candidate" || mode === "published", "QUALITY_INSTALL_MODE must be candidate or published")
+// Template variables, REGISTRY_URL and npm's before time from the job's environment would change what the steps read.
+// Candidate mode sets them itself from the pinned set (scripts/quality/shadcn-pin/).
+for (const name of guardedEnv(process.env)) assert.fail(`${name} must not be set for the install check`)
+// QUALITY_SHADCN_RECORD=1 records a new pinned set (candidate mode, outside GitHub Actions): the upstream template HEAD,
+// the ui.shadcn.com responses that the CLI reads, npm's before time and the installed versions.
+const recording = process.env.QUALITY_SHADCN_RECORD === "1"
+assert.ok(!recording || (mode === "candidate" && process.env.GITHUB_ACTIONS !== "true"), "QUALITY_SHADCN_RECORD=1 records the pin locally in candidate mode only")
+const pinDir = join(repo, "scripts/quality/shadcn-pin")
+const isoSeconds = (date) => date.toISOString().replace(/\.\d{3}Z$/, "Z")
+const pinned = recording ? null : await loadPin(pinDir).catch((error) => {
+  if (mode === "candidate") throw error
+  console.log(`published mode: the pinned set is not compared (${error.message})`)
+  return null
+})
 const output = resolve(process.argv[2] ?? "registry/dist")
 const record = process.env.QUALITY_INSTALL_OUT ? resolve(process.env.QUALITY_INSTALL_OUT) : mkdtempSync(join(tmpdir(), "flow-quality-install-"))
 await mkdir(record, { recursive: true })
@@ -28,12 +43,14 @@ const notice = await readFile(join(repo, "registry/THIRD_PARTY_NOTICES.md"))
 // npm tarballs that the items reference by their fixed Registry URL (the same bytes the Preview installs from vendor/).
 const vendored = await vendoredPackages(repo)
 
+// Candidate mode: REGISTRY_URL (the recorded ui.shadcn.com responses, served by server()) and npm's before time.
+let pinnedEnv = {}
 function command(label, executable, args, cwd, env = {}) {
   return new Promise((done, reject) => {
     const log = join(record, `${label}.log`)
     const fd = openSync(log, "w")
     console.log(`${label}: ${executable} ${args.join(" ")} (cwd ${cwd})`)
-    const child = spawn(executable, args, { cwd, env: { ...process.env, CI: "1", NEXT_TELEMETRY_DISABLED: "1", ...env }, stdio: ["ignore", fd, fd] })
+    const child = spawn(executable, args, { cwd, env: { ...process.env, CI: "1", NEXT_TELEMETRY_DISABLED: "1", ...pinnedEnv, ...env }, stdio: ["ignore", fd, fd] })
     let spawnError
     child.on("error", (error) => { spawnError = error })
     child.on("close", async (code) => {
@@ -52,7 +69,9 @@ function command(label, executable, args, cwd, env = {}) {
 function server() {
   const packagePrefix = `${registryUrl}/${catalog.version}/`
   const app = createServer(async (req, res) => {
-    const path = new URL(req.url ?? "/", "http://localhost").pathname
+    const url = new URL(req.url ?? "/", "http://localhost")
+    const path = url.pathname
+    if (path.startsWith("/shadcn/")) { await shadcnResponse(`${path.slice("/shadcn".length)}${url.search}`, res); return }
     const local = `http://127.0.0.1:${app.address().port}/r/${catalog.version}/`
     const tarball = path.startsWith(`/r/${catalog.version}/`) ? vendored.get(path.slice(`/r/${catalog.version}/`.length)) : undefined
     if (tarball) {
@@ -78,6 +97,35 @@ function server() {
   return new Promise((resolveServer) => app.listen(0, "127.0.0.1", () => resolveServer(app)))
 }
 
+// The ui.shadcn.com requests of the shadcn CLI (REGISTRY_URL=<origin>/shadcn/r): the recorded copy, or, when recording,
+// the upstream response, which is kept. A request without a recorded copy gets HTTP 404 and fails the check.
+const shadcnRequests = []
+const unrecorded = new Set()
+const recordedResponses = new Map()
+const recordingProblems = []
+async function shadcnResponse(key, res) {
+  shadcnRequests.push(key)
+  let response
+  if (recording) {
+    const upstream = await fetch(`${UPSTREAM}${key}`)
+    response = { status: upstream.status, contentType: upstream.headers.get("content-type"), body: Buffer.from(await upstream.arrayBuffer()) }
+    const earlier = recordedResponses.get(key)
+    if (earlier && (earlier.status !== response.status || !earlier.body.equals(response.body))) recordingProblems.push(`${key} changed during the recording`)
+    if (!earlier) recordedResponses.set(key, response)
+  } else {
+    response = recordedResponse(pinned, key)
+    if (!response) {
+      unrecorded.add(key)
+      console.error(`ui.shadcn.com request without a recorded copy: ${key}`)
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" })
+      res.end(`No recorded copy of ${UPSTREAM}${key} in scripts/quality/shadcn-pin/\n`)
+      return
+    }
+  }
+  res.writeHead(response.status, { "Content-Type": response.contentType ?? "application/octet-stream", "Cache-Control": "no-store" })
+  res.end(response.body)
+}
+
 /** Every vendored npm package resolves once, from the expected URL, with the vendored SRI. */
 async function checkPackages(project, label, prefix) {
   const pkg = JSON.parse(await readFile(join(project, "package.json"), "utf8"))
@@ -90,6 +138,11 @@ async function checkPackages(project, label, prefix) {
     assert.deepEqual([locked.resolved, locked.integrity], [url, integrity], `${label}: ${name} lockfile source or SRI differs`)
     console.log(`${label}: ${name} resolved once from ${url} with ${integrity}`)
   }
+}
+
+/** Append to the job summary (GitHub Actions), if there is one. */
+async function summary(markdown) {
+  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${markdown}\n`)
 }
 
 function freePort() {
@@ -220,15 +273,30 @@ async function browserRun(label, cwd, executable, args, url, check, checkServerD
   if (checkError) throw checkError
 }
 
-async function configureRegistry(project, namespace) {
-  const path = join(project, "components.json")
-  const data = JSON.parse(await readFile(path, "utf8"))
-  data.registries = { ...data.registries, "@flow-design": namespace }
-  await writeFile(path, `${JSON.stringify(data, null, 2)}\n`)
-}
-
 /** Where the CLI writes an item file: below src/ only in a project that has src/ (not the Next.js project without it). */
 const installed = (project, target) => join(project, existsSync(join(project, "src")) ? target : target.replace(/^src\//, ""))
+/** The installed Foundation theme.css, relative to the project root (POSIX separators). */
+const themeTarget = catalog.items.find((item) => item.name === "foundation")?.files.find((file) => file.target.endsWith("/foundation/theme.css"))?.target
+assert.ok(themeTarget, "The catalog's Foundation has no theme.css")
+async function installedTheme(project) {
+  const path = installed(project, themeTarget)
+  await access(path)
+  return relative(project, path).split(sep).join("/")
+}
+
+/** The installed version of a package in a project, or null. */
+async function packageVersion(project, name) {
+  try { return JSON.parse(await readFile(join(project, "node_modules", name, "package.json"), "utf8")).version } catch { return null }
+}
+
+/** The main package versions of a project, and a copy of its package.json, package-lock.json and components.json. */
+async function projectRecord(project, label) {
+  const versions = Object.fromEntries(await Promise.all(MAIN_PACKAGES.map(async (name) => [name, await packageVersion(project, name)])))
+  const dir = join(record, "projects", label)
+  await mkdir(dir, { recursive: true })
+  for (const name of ["package.json", "package-lock.json", "components.json"]) await copyFile(join(project, name), join(dir, name))
+  return versions
+}
 
 async function checkInstall(project, label) {
   for (const item of catalog.items) for (const file of item.files) await access(installed(project, file.target))
@@ -237,10 +305,9 @@ async function checkInstall(project, label) {
   console.log(`${label}: all ${catalog.items.length} item file targets and notice SHA-256 ${createHash("sha256").update(actual).digest("hex")}`)
 }
 
-/** The shadcn template that step 1 copies in candidate mode (`SHADCN_TEMPLATE_DIR`). Updating the pin is a reviewed change. */
-async function pinnedTemplate() {
-  const pin = JSON.parse(await readFile(join(repo, "scripts/quality/shadcn-template.json"), "utf8"))
-  assert.match(pin.commit ?? "", /^[0-9a-f]{40}$/, "scripts/quality/shadcn-template.json must pin a full commit SHA")
+/** The shadcn template that step 1 copies in candidate mode (`SHADCN_TEMPLATE_DIR`): the pinned commit (scripts/quality/shadcn-pin/). */
+async function pinnedTemplate(pin) {
+  assert.match(pin.commit ?? "", /^[0-9a-f]{40}$/, "the pinned template must be a full commit SHA")
   const dir = join(record, "shadcn-template")
   await command("template-init", "git", ["init", "-q", dir], record)
   await command("template-fetch", "git", ["-C", dir, "fetch", "-q", "--depth", "1", "--filter=blob:none", pin.repository, pin.commit], record)
@@ -248,8 +315,8 @@ async function pinnedTemplate() {
   await command("template-checkout", "git", ["-C", dir, "checkout", "-q", "--detach", "FETCH_HEAD"], record)
   const head = execFileSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8" }).trim()
   assert.equal(head, pin.commit, "The template clone is not the pinned commit")
-  console.log(`template: ${pin.repository} at ${head} (pinned in scripts/quality/shadcn-template.json)`)
-  return { env: { SHADCN_TEMPLATE_DIR: join(dir, "templates") }, record: { source: "pinned", repository: pin.repository, commit: head } }
+  console.log(`template: ${pin.repository} at ${head} (${recording ? "upstream HEAD, recorded now" : "pinned in scripts/quality/shadcn-pin/pin.json"})`)
+  return { env: { SHADCN_TEMPLATE_DIR: join(dir, "templates") }, record: { source: recording ? "recorded now" : "pinned", repository: pin.repository, commit: head } }
 }
 
 /** The upstream default branch, which step 1 clones when no template directory is given (published mode). */
@@ -274,8 +341,15 @@ const fixedNamespace = `${origin}/r/${publishedVersion ?? "v0.1.0"}/{name}.json`
 const packagePrefix = mode === "candidate" ? `${origin}/r/${catalog.version}/` : `${registryUrl}/${catalog.version}/`
 const shadcn = join(repo, "node_modules/shadcn/dist/index.js")
 assert.equal(JSON.parse(await readFile(join(repo, "node_modules/shadcn/package.json"), "utf8")).version, manifest.cli, "Installed shadcn CLI differs from the released version")
-// Template variables from the job's environment would change what step 1 copies.
-for (const name of ["SHADCN_TEMPLATE_DIR", "SHADCN_GITHUB_URL"]) assert.equal(process.env[name], undefined, `${name} must not be set for the install check`)
+// The pinned set of candidate mode: the template, the npm before time and the recorded responses (served by server()).
+// When recording, the template HEAD is read first; the recording time, which is also npm's before time, follows it, and
+// every recorded response and npm resolution comes after it.
+const templatePin = mode !== "candidate" ? null : recording ? { repository: "https://github.com/shadcn-ui/ui.git", ...upstreamHead() } : pinned.pin.template
+const npmBefore = mode !== "candidate" ? null : recording ? isoSeconds(new Date()) : pinned.pin.npmBefore
+if (mode === "candidate") {
+  pinnedEnv = { REGISTRY_URL: `${origin}/shadcn/r`, npm_config_before: npmBefore }
+  console.log(`pinned set: template ${templatePin.commit}, npm before ${npmBefore}, ui.shadcn.com responses ${recording ? "recorded now" : `recorded ${pinned.pin.recorded}`} at ${origin}/shadcn/`)
+}
 const timings = {}
 async function timed(label, run) {
   const start = Date.now()
@@ -312,6 +386,11 @@ try {
     pageRecord[locale] = createHash("sha256").update(html).digest("hex")
   }
   const steps = stepsFromPages(pages, manifest.cli)
+  // The source document gives the same Next.js theme.css path as the built pages (it is not built into the site).
+  if (mode === "candidate") {
+    const markdownNext = nextThemeImport(markdownStepTexts(await readFile(join(repo, "docs/web/registry-gallery/get-started.md"), "utf8"))[3] ?? "")
+    assert.equal(markdownNext, steps.nextImport, "docs/web/registry-gallery/get-started.md gives another Next.js theme.css path than the built Get Started pages")
+  }
   assert.equal(steps.namespace, catalog.namespace, "Step 2 registers another namespace than the catalog")
   assert.equal(steps.registryUrl, "https://issei51.github.io/flow-design/r/{name}.json", "Step 2 registers another Registry URL")
   // The candidate is served locally: only the Registry URL of step 2 changes; the command is otherwise run as shown.
@@ -319,7 +398,7 @@ try {
   console.log(`steps: ${JSON.stringify(steps.blocks)}; step 2 runs with ${latestNamespace}`)
 
   // The documented new project: steps 1 to 4 as shown.
-  const template = mode === "candidate" ? await timed("template", pinnedTemplate) : null
+  const template = mode === "candidate" ? await timed("template", () => pinnedTemplate(templatePin)) : null
   const before = mode === "published" ? upstreamHead() : null
   const docsDir = join(record, "docs")
   await mkdir(docsDir, { recursive: true })
@@ -330,6 +409,7 @@ try {
   if (mode === "published") console.log(`template: upstream HEAD ${before.commit} at ${before.at}, ${after.commit} at ${after.at}`)
   const docs = join(docsDir, steps.project)
   await access(installed(docs, catalog.items.find((item) => item.name === steps.item).files[0].target))
+  checkThemeImport("docs", steps.themeImport, "src/index.css", await installedTheme(docs))
   await writeFile(join(docs, "src/index.css"), steps.css)
   await timed("docs-add", () => command("docs-add", process.execPath, [shadcn, "add", "-y", ...names.map((name) => `@flow-design/${name}`)], docs))
   await checkInstall(docs, "docs")
@@ -366,7 +446,8 @@ try {
   await timed("vite-add", () => command("vite-add", process.execPath, [shadcn, "add", "-y", ...names.map((name) => `@flow-design/${name}`)], vite))
   await checkInstall(vite, "vite")
   await checkPackages(vite, "vite", packagePrefix)
-  const viteCss = existingProjectCss(await readFile(join(vite, "src/index.css"), "utf8"), "./flow-design/foundation/theme.css")
+  const viteImport = checkThemeImport("vite", steps.themeImport, "src/index.css", await installedTheme(vite))
+  const viteCss = existingProjectCss(await readFile(join(vite, "src/index.css"), "utf8"), viteImport)
   await writeFile(join(vite, "src/index.css"), viteCss.css)
   console.log(`vite: step 4 for an existing project removed ${viteCss.removed.join(", ")} from src/index.css`)
   await writeFile(join(vite, "src/App.tsx"), await readFile(join(repo, "scripts/quality/fixtures/vite-app.tsx")))
@@ -395,7 +476,9 @@ try {
   await mkdir(join(next, "app/registry-demo"), { recursive: true })
   await writeFile(join(next, "app/registry-demo/page.tsx"), await readFile(join(repo, "scripts/quality/fixtures/next-page.tsx")))
   await writeFile(join(next, "app/registry-demo/demo-client.tsx"), await readFile(join(repo, "scripts/quality/fixtures/next-demo-client.tsx")))
-  const nextCss = existingProjectCss(await readFile(join(next, "app/globals.css"), "utf8"), "../flow-design/foundation/theme.css")
+  // The documented path for Next.js (step 4's text), checked against where the CLI installed theme.css.
+  const nextImport = checkThemeImport("next", steps.nextImport, "app/globals.css", await installedTheme(next))
+  const nextCss = existingProjectCss(await readFile(join(next, "app/globals.css"), "utf8"), nextImport)
   await writeFile(join(next, "app/globals.css"), nextCss.css)
   console.log(`next: step 4 for an existing project removed ${nextCss.removed.join(", ")} from app/globals.css`)
   assert.match(await readFile(join(next, "tsconfig.json"), "utf8"), /"strict": true/, "Next's standard strict TypeScript setting must remain enabled")
@@ -422,6 +505,15 @@ try {
     await expect(page.locator('[data-slot="page-header-title"]')).toHaveText("Registry client components")
     await expect(page.locator('[data-slot="chart"][aria-label="Monthly totals"]')).toHaveCount(1)
   }))
+  const projects = { docs: await projectRecord(docs, "docs"), vite: await projectRecord(vite, "vite"), next: await projectRecord(next, "next") }
+  const differences = pinned ? versionDifferences(pinned.pin.installed, projects) : { shadcn: [], other: [] }
+  await summary(`### registry-install (${mode}${recording ? ", recording" : ""}): main package versions\n\n${versionsSummary(projects, pinned?.pin.installed ?? null)}` +
+    (differences.shadcn.length ? `\nshadcn differs from the recorded set${mode === "candidate" ? " (a failure)" : ""}: ${differences.shadcn.join("; ")}\n` : "") +
+    (differences.other.length ? `\nOther differences from the recorded set (not a failure): ${differences.other.join("; ")}\n` : ""))
+  if (mode === "candidate" && !recording) {
+    assert.deepEqual([...unrecorded], [], "ui.shadcn.com requests without a recorded copy")
+    assert.deepEqual(differences.shadcn, [], "The installed shadcn differs from the recorded set: the ui.shadcn.com responses or npm's resolution differ from the recording")
+  }
   const versions = {
     node: process.version,
     npm: execFileSync("npm", ["--version"], { encoding: "utf8" }).trim(),
@@ -434,7 +526,10 @@ try {
     vite: JSON.parse(await readFile(join(vite, "node_modules/vite/package.json"), "utf8")).version,
     createNextApp: "16.5.0",
     next: JSON.parse(await readFile(join(next, "node_modules/next/package.json"), "utf8")).version,
-    shadcn: JSON.parse(await readFile(join(repo, "node_modules/shadcn/package.json"), "utf8")).version,
+    shadcnCli: JSON.parse(await readFile(join(repo, "node_modules/shadcn/package.json"), "utf8")).version,
+    projects,
+    pinned: mode === "candidate" ? { template: templatePin.commit, npmBefore, responses: recording ? "recorded now" : pinned.pin.recorded,
+      shadcnRequests: shadcnRequests.length, unrecorded: [...unrecorded] } : null,
     items: names.length,
     mode,
     docsNamespace: latestNamespace,
@@ -444,8 +539,18 @@ try {
   }
   await writeFile(join(record, "versions.json"), `${JSON.stringify(versions, null, 2)}\n`)
   console.log(`Fixture versions: ${JSON.stringify(versions)}`)
+  if (recording) {
+    assert.deepEqual(recordingProblems, [], "ui.shadcn.com responses changed during the recording")
+    const written = await writePin(pinDir, { template: { repository: templatePin.repository, commit: templatePin.commit },
+      templateRead: isoSeconds(new Date(templatePin.at)), recorded: npmBefore, npmBefore, installed: projects, responses: recordedResponses })
+    console.log(`pinned set recorded in ${pinDir}: ${Object.keys(written.responses).length} responses, template ${written.template.commit}`)
+  }
   console.log(`${mode} installation passed on ${process.version}; evidence: ${record}`)
 } catch (error) {
+  if (unrecorded.size) {
+    console.error(`ui.shadcn.com requests without a recorded copy: ${[...unrecorded].join(", ")}`)
+    await summary(`### registry-install: ui.shadcn.com requests without a recorded copy\n\n${[...unrecorded].map((key) => `- ${key}`).join("\n")}\n`)
+  }
   console.error(`${mode} installation failed; evidence: ${record}`)
   throw error
 } finally {

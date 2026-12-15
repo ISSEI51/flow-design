@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { existingProjectCss, parseSteps, stepBlocks, stepsFromPages } from "./install-steps.mjs"
+import { checkThemeImport, existingProjectCss, markdownStepTexts, nextThemeImport, parseSteps, relativeImport, stepBlocks, stepsFromPages, stepTexts } from "./install-steps.mjs"
 
 const css = '@import "tailwindcss";\n@import "tw-animate-css";\n@import "shadcn/tailwind.css";\n@import "./flow-design/foundation/theme.css";'
 const blocks = [
@@ -10,7 +10,11 @@ const blocks = [
   css,
 ]
 const escape = (value) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
-const page = (codes) => `<main><h2>Install</h2><ol class="docs-steps">${codes.map((code, i) => `<li><p>Step ${i + 1}</p><pre><code>${escape(code)}</code></pre></li>`).join("")}</ol><pre><code>not a step</code></pre></main>`
+// Step 4's text gives the theme.css path for Next.js app/globals.css, as the built page renders it (code spans, React text
+// separators).
+const nextText = (path) => `Load the Foundation <!-- -->(from Next.js <code>app/globals.css</code>: <code>${escape(path)}</code>).`
+const texts = (next = "../flow-design/foundation/theme.css") => ["Step 1 with <code>components.json</code>", "Step 2", "Step 3", nextText(next)]
+const page = (codes, stepText = texts()) => `<main><h2>Install</h2><ol class="docs-steps">${codes.map((code, i) => `<li><p>${stepText[i] ?? `Step ${i + 1}`}</p><pre><code>${escape(code)}</code></pre></li>`).join("")}</ol><pre><code>not a step</code></pre></main>`
 
 test("the steps are the code blocks of the one numbered list, unescaped", () => {
   assert.deepEqual(stepBlocks(page(blocks)), blocks)
@@ -22,7 +26,41 @@ test("the four documented steps are read into the commands the job runs", () => 
   const steps = parseSteps(blocks, "4.23.1")
   assert.deepEqual([steps.project, steps.namespace, steps.registryUrl, steps.item], ["my-app", "@flow-design", "https://issei51.github.io/flow-design/r/{name}.json", "button"])
   assert.equal(steps.css, `${css}\n`)
-  assert.deepEqual(stepsFromPages({ ja: page(blocks), en: page(blocks) }, "4.23.1").blocks, blocks)
+  assert.equal(steps.themeImport, "./flow-design/foundation/theme.css")
+  const fromPages = stepsFromPages({ ja: page(blocks), en: page(blocks) }, "4.23.1")
+  assert.deepEqual(fromPages.blocks, blocks)
+  assert.equal(fromPages.nextImport, "../flow-design/foundation/theme.css")
+})
+
+test("the step texts are read with code spans in backticks, from the page and from the source document", () => {
+  assert.deepEqual(stepTexts(page(blocks)), ["Step 1 with `components.json`", "Step 2", "Step 3",
+    "Load the Foundation (from Next.js `app/globals.css`: `../flow-design/foundation/theme.css`)."])
+  const markdown = "# Get Started\n\n## 導入\n\n1. 作る。\n\n   ```sh\n   npx shadcn\n   ```\n\n2. 登録する。\n\n## 製品への接続\n\n1. not a step\n"
+  assert.deepEqual(markdownStepTexts(markdown), ["作る。", "登録する。"])
+  assert.deepEqual(markdownStepTexts("# no install section\n"), [])
+})
+
+test("step 4 gives one theme.css path for Next.js app/globals.css", () => {
+  assert.equal(nextThemeImport("（Next.js の `app/globals.css` からは `../flow-design/foundation/theme.css`）"), "../flow-design/foundation/theme.css")
+  assert.throws(() => nextThemeImport("import `theme.css` with a relative path"), /found \[\]/)
+  assert.throws(() => nextThemeImport("`app/globals.css`: `../flow-design/foundation/tokens.css`"), /one theme\.css path/)
+  assert.throws(() => nextThemeImport("`app/globals.css`: `../a/flow-design/foundation/theme.css`; `app/globals.css`: `./flow-design/foundation/theme.css`"), /found \[/)
+  // A page without the Next.js path, or with different paths in the two languages, stops the job.
+  assert.throws(() => stepsFromPages({ ja: page(blocks, ["a", "b", "c", "d"]), en: page(blocks) }, "4.23.1"), /one theme\.css path/)
+  assert.throws(() => stepsFromPages({ ja: page(blocks, texts("./flow-design/foundation/theme.css")), en: page(blocks) }, "4.23.1"),
+    /different Next\.js theme\.css paths: \.\/flow-design\/foundation\/theme\.css, \.\.\/flow-design\/foundation\/theme\.css/)
+})
+
+test("the documented import must be the path from the global CSS file to the installed theme.css", () => {
+  assert.equal(relativeImport("src/index.css", "src/flow-design/foundation/theme.css"), "./flow-design/foundation/theme.css")
+  assert.equal(relativeImport("app/globals.css", "flow-design/foundation/theme.css"), "../flow-design/foundation/theme.css")
+  assert.equal(relativeImport("globals.css", "flow-design/foundation/theme.css"), "./flow-design/foundation/theme.css")
+  assert.equal(checkThemeImport("next", "../flow-design/foundation/theme.css", "app/globals.css", "flow-design/foundation/theme.css"), "../flow-design/foundation/theme.css")
+  // The review's mutant (independent review of PR #91, M3): the Next.js path written as in a Vite project. The job installs
+  // theme.css at flow-design/foundation/theme.css in the Next.js project (no src/), so the import from app/globals.css is ../.
+  assert.throws(() => checkThemeImport("next", "./flow-design/foundation/theme.css", "app/globals.css", "flow-design/foundation/theme.css"),
+    /next: Get Started imports "\.\/flow-design\/foundation\/theme\.css" in app\/globals\.css, but theme\.css is installed at flow-design\/foundation\/theme\.css, so the import is "\.\.\/flow-design\/foundation\/theme\.css"/)
+  assert.throws(() => checkThemeImport("vite", "../flow-design/foundation/theme.css", "src/index.css", "src/flow-design/foundation/theme.css"), /so the import is "\.\/flow-design/)
 })
 
 test("a step in another form stops the job before it runs any step", () => {
@@ -40,6 +78,11 @@ test("a step in another form stops the job before it runs any step", () => {
     ["two items", changed(2, "npx shadcn@4.23.1 add @flow-design/button @flow-design/input"), /step 3/],
     ["a command in step 4", changed(3, `${css}\nnpm run dev`), /step 4/],
     ["no Tailwind import in step 4", changed(3, '@import "./flow-design/foundation/theme.css";'), /step 4/],
+    // Independent review of PR #91, M10: without shadcn/tailwind.css the build still passes, with Tailwind's own variants.
+    ["no shadcn/tailwind.css import in step 4", changed(3, css.replace('@import "shadcn/tailwind.css";\n', "")), /step 4 must import "shadcn\/tailwind\.css"/],
+    ["shadcn/tailwind.css only in a comment", changed(3, css.replace('@import "shadcn/tailwind.css";', '/* @import "shadcn/tailwind.css"; */')), /shadcn\/tailwind\.css/],
+    ["no theme.css import in step 4", changed(3, css.replace('\n@import "./flow-design/foundation/theme.css";', "")), /theme\.css once; found \[\]/],
+    ["two theme.css imports in step 4", changed(3, `${css}\n@import "../flow-design/foundation/theme.css";`), /theme\.css once/],
   ]) assert.throws(() => parseSteps(value, "4.23.1"), problem, name)
   // The Japanese and English pages must list the same steps.
   assert.throws(() => stepsFromPages({ ja: page(blocks), en: page(changed(2, "npx shadcn@4.23.1 add @flow-design/input")) }, "4.23.1"), /different install steps/)

@@ -205,6 +205,9 @@ test("actual pull request path fixtures select site and Skill checks without los
   // The Get Started install steps come from pages.json through docs-static.mjs; registry-install runs them.
   assert.deepEqual(classify(["site/content/pages.json"]), { full: false, preview: false, site: true, registry: true })
   assert.deepEqual(classify(["site/scripts/docs-static.mjs"]), { full: false, preview: false, site: true, registry: true })
+  // registry-install compares step 4's Next.js theme.css path with the source document of Get Started.
+  assert.deepEqual(classify(["docs/web/registry-gallery/get-started.md"]), { full: false, preview: false, site: true, registry: true })
+  assert.deepEqual(classify(["docs/web/registry-gallery/distribution.md"]), { full: false, preview: false, site: true, registry: false })
   assert.deepEqual(classify(["site/src/docs.tsx"]), { full: false, preview: false, site: true, registry: false })
   assert.deepEqual(classify(["site/public/brand/GitHub_Invertocat_Black.svg"]), { full: false, preview: false, site: true, registry: false })
   assert.equal(classify(["site/src/preview-contract.ts"]).full, true)
