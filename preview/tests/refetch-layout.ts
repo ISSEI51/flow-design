@@ -48,12 +48,29 @@ export function expectSamePosition(actual: number, expected: number, what: strin
   expect(Math.abs(actual - expected), `${what}: ${expected} → ${actual}`).toBeLessThan(1)
 }
 
+/** 領域の内容の位置（領域の上端から、ページの見出しから）。expectRefetchKeepsPosition の result に渡す */
+export type ContentPosition = { offset: number; fromHeading: number }
+
+/**
+ * 条件を URL で直接開いた場合の、領域の内容の位置。新しい結果が、見出しや注記に自身の行（比較期間、方式、理由）を持つ場合に、
+ * 再取得の後の位置を、この位置と比べる（再取得の表示が、行を残していないことを確かめる）
+ */
+export async function directPosition(page: Page, region: Locator, url: string): Promise<ContentPosition> {
+  await page.goto("about:blank")
+  await page.goto(url)
+  await page.waitForFunction(() => window.__fdReference !== undefined)
+  await expect(region).toHaveAttribute("data-status", "ready")
+  return { offset: await contentOffset(region), fromHeading: await contentFromHeading(region) }
+}
+
 /**
  * 指標の値の取得（analytics.values）を止めた間に条件を変え（change）、更新中の表示の文（「表示中：…」）が expected であることと、
  * 下の内容の位置が、条件を変えた時点から、更新中の表示が出ている間も、結果が届いた後も動かないことを確かめる。
- * 位置は、領域の上端からと、ページの見出し（h1）から測る。広い画面（1440px と 1280px）で使う（390px の折り返しは item 45 で扱う）
+ * 位置は、領域の上端からと、ページの見出し（h1）から測る。広い画面（1440px と 1280px）で使う（390px の折り返しは item 45 で扱う）。
+ * result：新しい結果が、見出しや注記に自身の行を持つ場合の、その条件を直接開いた場合の位置（directPosition）。
+ * 渡した場合は、結果が届いた後の位置をこの位置と比べる（行は新しい結果のもので、更新中の表示によるものではない）
  */
-export async function expectRefetchKeepsPosition(page: Page, region: Locator, change: () => Promise<void>, expected: string, what: string) {
+export async function expectRefetchKeepsPosition(page: Page, region: Locator, change: () => Promise<void>, expected: string, what: string, result?: ContentPosition) {
   await expect(region).toHaveAttribute("data-status", "ready")
   const offset = await contentOffset(region)
   await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
@@ -72,8 +89,8 @@ export async function expectRefetchKeepsPosition(page: Page, region: Locator, ch
   })
   await expect(region).toHaveAttribute("data-status", "ready")
   await expect(region.locator("[data-slot=analysis-region-stale]")).not.toHaveAttribute("data-visible")
-  expectSamePosition(await contentOffset(region), offset, `${what}: the content under the region heading after the result`)
-  expectSamePosition(await contentFromHeading(region), started, `${what}: the content when the result arrives`)
+  expectSamePosition(await contentOffset(region), result?.offset ?? offset, `${what}: the content under the region heading after the result`)
+  expectSamePosition(await contentFromHeading(region), result?.fromHeading ?? started, `${what}: the content when the result arrives`)
 }
 
 /**
