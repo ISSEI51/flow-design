@@ -601,6 +601,19 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("strategic-as-of").locator("..")).toHaveText("Data as of 11/25/2026 10:00. Amounts exclude tax.")
     // 期間の経過に " · Today in progress" を添えない（独立したレビューの R2）
     await expect(page.getByTestId("strategic-metric-revenue").locator('[data-slot="metric-target-elapsed"]')).toHaveText("Period elapsed 25 / 30 days (83.3%)")
+    // 目標と上限の名前は、目標と値だけ（" compared with" を添えない）。値は名前と同じ行に収まる（"Nov limit 1.5% compared with / 1.0pt remaining" と折り返さない）
+    for (const [id, label, value] of [
+      ["mrr", /^Nov target ~?¥[\d.]+M$/, /^\d+\.\d%$/],
+      ["revenue", /^Nov target ~?¥[\d.]+M$/, /^\d+\.\d%$/],
+      ["customer-churn-rate", /^Nov limit [\d.]+%$/, /^[\d.]+pt (remaining|above)$/],
+    ] as const) {
+      const target = page.getByTestId(`strategic-metric-${id}`).locator('[data-slot="metric-target"]')
+      await expect(target.locator('[data-slot="progress-label"]'), id).toHaveText(label)
+      await expect(target.locator('[data-slot="progress-value"]'), id).toHaveText(value)
+      const labelBox = (await target.locator('[data-slot="progress-label"]').boundingBox())!
+      const valueBox = (await target.locator('[data-slot="progress-value"]').boundingBox())!
+      expect(Math.abs(labelBox.y - valueBox.y), `${id}: the value is on the label's line`).toBeLessThan(4)
+    }
     await expect(page.getByTestId("strategic-comparison-note")).toHaveCount(0)
     await expect(page.getByTestId("strategic-conditions").locator('[data-slot="comparison-unfair"]')).toHaveText("Not compared (today in progress)")
     expect(await lineCount(page.getByTestId("strategic-conditions").locator('[data-slot="comparison-unfair"]'))).toBe(1)

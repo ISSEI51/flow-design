@@ -576,7 +576,8 @@ export const englishCopy: Record<string, string> = {
   "顧客と契約": "contract with customer",
   "顧客を登録": "Register customer",
   "（なし）": "(none)",
-  "（自分）": "(you)",
+  // 名前の後に置く（「佐藤 花子（自分）」）。英語は空白で区切る（"Hanako Sato (you)"）
+  "（自分）": " (you)",
   "（達成）": "(achieved)",
   "」には「": "\"for\"",
   "あかつき": "Akatsuki",

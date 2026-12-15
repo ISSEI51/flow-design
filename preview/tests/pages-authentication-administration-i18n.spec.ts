@@ -76,7 +76,7 @@ for (const locale of ["ja", "en"] as const) {
       await expect(page.getByTestId("members-filter-status")).toHaveText("All statuses")
       await expect(page.getByRole("columnheader", { name: "Name" })).toBeVisible()
       const table = page.getByRole("table")
-      await expect(table).toContainText("Hanako Sato(you)")
+      await expect(table).toContainText("Hanako Sato (you)")
       await expect(table.getByRole("row").filter({ hasText: "Hanako Sato" })).toContainText("Owner")
       await expect(table.getByRole("row").filter({ hasText: "Hanako Sato" })).toContainText("Active")
       await expect(table.getByRole("row").filter({ hasText: "Ichiro Suzuki" })).toContainText("Administrator")
@@ -104,7 +104,7 @@ for (const locale of ["ja", "en"] as const) {
     await expect(page.getByTestId("members-invite-email-error")).toContainText(english ? "Enter a valid email address" : "メールアドレスの形式")
   })
 
-  test(`${locale}: role detail retains permission states`, async ({ page }) => {
+  test(`${locale}: role detail retains permission states`, async ({ page, isMobile }) => {
     await open(page, "role-management", locale, "?route=admin.roles&roleId=rol_hq_viewer")
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(english ? "Roles" : "ロール")
     if (english) {
@@ -112,15 +112,19 @@ for (const locale of ["ja", "en"] as const) {
       await expect(page.getByTestId("roles-role-usage")).toContainText("Members")
       await expect(page.getByTestId("roles-role-usage")).toContainText("1 member")
       await expect(page.getByTestId("roles-role-usage")).not.toContainText(/\b1 (members|invitations)\b/)
-      await expect(page.getByTestId("roles-item-rol_hq_viewer")).toHaveText(/^Viewer\s*Standard · 1 member$/)
-      await expect(page.getByTestId("roles-item-rol_hq_owner")).toContainText("Owner")
-      await expect(page.getByTestId("roles-create")).toHaveText("Create role")
     }
     const matrix = page.getByTestId("roles-matrix")
     await expect(matrix.locator('[data-permission="customers.view"]')).toHaveAttribute("data-granted", "true")
     await expect(matrix.locator('[data-permission="customers.create"]')).toHaveAttribute("data-granted", "false")
     await expect(matrix).toContainText(english ? "Allowed" : "できる")
     await expect(matrix.locator('[data-permission="roles.manage"]')).toContainText(english ? "Create, edit, and delete roles" : "ロールを作成・変更・削除")
+    if (english) {
+      // 一覧の件数と名前。狭い画面では、詳細を開いている間は一覧がないため、一覧へ戻って確かめる
+      if (isMobile) await page.getByTestId("roles-back").click()
+      await expect(page.getByTestId("roles-item-rol_hq_viewer")).toHaveText(/^Viewer\s*Standard · 1 member$/)
+      await expect(page.getByTestId("roles-item-rol_hq_owner")).toContainText("Owner")
+      await expect(page.getByTestId("roles-create")).toHaveText("Create role")
+    }
   })
 }
 

@@ -341,7 +341,9 @@ function MetricTarget({
         : p.met
           ? `${name} ${targetText} まで、あと ${gapText(p.remaining)}`
           : `${name} ${targetText} を ${gapText(p.remaining)} 超えています`
-  const labelSuffix = en ? (ratioText !== null ? " compared with" : "") : p.kind === "achievement" ? (ratioText !== null ? "に対して" : "") : p.met ? "まで" : "を"
+  // 英語の名前は、目標と値だけにする（"Nov target ¥95.3M" と "102.2%"）。" compared with" を添えると、指標の幅で値が次の行に
+  // 折り返し、上限では「上限と比べて残り」と意味が通らなかった（"Nov limit 1.5% compared with / 1.0pt remaining"。v0.1.2 から）
+  const labelSuffix = en ? "" : p.kind === "achievement" ? (ratioText !== null ? "に対して" : "") : p.met ? "まで" : "を"
   return (
     <div data-slot="metric-target" data-kind={p.kind} data-met={p.met || undefined} className={cn("flex min-w-0 flex-col gap-1.5", className)}>
       {p.barValue !== null ? (
