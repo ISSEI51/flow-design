@@ -28,7 +28,7 @@ def settings_scope():
     ]
     for i, (name, subs, fill, stroke) in enumerate(scopes):
         state(d, i * (bw + gap), y, bw, 132, name, subs, fill=fill, stroke=stroke)
-    T(d, 0, y + 148, W, "設定の画面のカテゴリの一覧と見出しに、対象（佐藤 花子さん、本社営業部）を示す。すべての設定を 1 つの画面に集めない。", 14, MUTED)
+    T(d, 0, y + 148, W, "設定の画面のカテゴリの一覧のグループの名前に、対象（佐藤 花子さん、本社営業部）を示す。すべての設定を 1 つの画面に集めない。", 14, MUTED)
 
     # 値の決まり方
     y2 = 250

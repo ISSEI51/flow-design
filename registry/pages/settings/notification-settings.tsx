@@ -7,7 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldDescription, FieldGroup, FieldItem, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Section, SectionDescription, SectionHeader, SectionHeading, SectionTitle } from "@/patterns/section-layout"
-import { planReset, resolveDeliveryChannel, resolveDependent, type DevicePermission } from "@/patterns/setting-resolve"
+import { planReset, resolveDependent, type DevicePermission } from "@/patterns/setting-resolve"
 import {
   useInstantSettings,
   useSettingsForm,
@@ -79,8 +79,9 @@ export type NotificationSettingsProps = {
   locale?: "ja" | "en"
   navigation: SettingsNavigation
   context?: React.ReactNode
-  userName: string
-  /** 対象の組織の名前（通知の設定は、組織ごとに持つ） */
+  /** 利用者の名前。画面には表示しない（個人の設定であることは、ナビゲーションの区分で示す）。以前の版との互換のために受け取る */
+  userName?: string
+  /** 対象の組織の名前（通知の設定は、組織ごとに持つ。対象の文で示す） */
   workspaceName: string
   /** 保存の単位のスコープ（利用者と組織） */
   scopeKey: string
@@ -94,7 +95,7 @@ export type NotificationSettingsProps = {
   saveChannels: (values: Partial<ChannelValues>, context: SaveManyContext<ChannelValues>) => Promise<PartialSaveResult<ChannelValues>>
   saveSchedule: (values: NotificationSchedule, context: SaveContext) => Promise<MaybeVersioned<NotificationSchedule>>
   verifySchedule: (context: { signal: AbortSignal }) => Promise<MaybeVersioned<NotificationSchedule>>
-  /** 端末の通知の許可（製品が読み取る。渡さない場合は、許可の状態を示さない） */
+  /** 端末の通知の許可（製品が読み取る）。許可されていない場合と、端末が対応していない場合だけ示す。渡さない場合は示さない */
   devicePermission?: DevicePermission
   /** 配信と既読の関係の説明（「メールで届いても、通知は既読になりません。」など。既読の扱いは製品が決める） */
   readNote?: string
@@ -144,7 +145,8 @@ export function NotificationSettings(props: NotificationSettingsProps) {
       title={en ? "Notifications" : "通知"}
       locale={props.locale}
       context={props.context}
-      scopeText={en ? `Scope: ${props.userName} (notifications in ${props.workspaceName}; applies only to you)` : `対象：${props.userName}さん（${props.workspaceName}での通知。あなただけに適用されます）`}
+      // 個人の設定であることは、ナビゲーションの区分で示す。示すのは、組織ごとに分かれること（どの組織の通知か）だけにする
+      scopeText={en ? `Applies to notifications in ${props.workspaceName}.` : `${props.workspaceName}での通知に適用されます。`}
       data-testid="notification-settings"
     >
       {settings.status === "ready" ? (
@@ -235,16 +237,8 @@ function ChannelSection({ record, types, channels, scopeKey, saveChannel, verify
     setResetNote((en ? englishTexts : texts)[outcome] ?? "")
   }
 
-  // 端末の通知の許可がないため届かないプッシュ通知（個人の設定は変えない）
+  // 端末の通知の許可が必要な受け取り方（個人の設定は変えない）
   const permissionChannels = channels.filter((c) => c.requiresDevicePermission)
-  const undelivered =
-    devicePermission === undefined
-      ? []
-      : types.flatMap((t) =>
-          permissionChannels
-            .filter((c) => resolveDeliveryChannel({ userEnabled: cellOf(t.id, c.id).checked, permission: devicePermission }).blockedBy === "permission")
-            .map((c) => en ? `${t.label} via ${c.label}` : `${t.label}の${c.label}`)
-        )
 
   const rowNote = (type: string) => {
     // 個人の設定が、標準と異なる項目と、固定の間も保持している個人の値を示す
@@ -267,7 +261,9 @@ function ChannelSection({ record, types, channels, scopeKey, saveChannel, verify
         <SectionHeading>
           <SectionTitle>{en ? "Notification types and channels" : "通知の種類と受け取り方"}</SectionTitle>
           <SectionDescription>
-            {en ? "Changes are saved immediately. Unchanged settings follow the organization default, or the product default if none is set. " : "変更はすぐに保存されます。変えていない項目は、組織の標準（組織が決めていない項目は製品の標準）に従います。"}{readNote}
+            {/* 保存の方法（この節は即時保存、次の節は明示的な保存）だけを示す。標準に従う項目と選んだ項目の違いは、各行の表示と「標準に戻す」の件数で示す */}
+            {en ? "Changes are saved immediately." : "変更はすぐに保存されます。"}
+            {readNote && (en ? ` ${readNote}` : readNote)}
           </SectionDescription>
         </SectionHeading>
       </SectionHeader>
@@ -294,14 +290,14 @@ function ChannelSection({ record, types, channels, scopeKey, saveChannel, verify
         onVerify={(key) => s.verify(key)}
         rowNote={rowNote}
       />
-      {devicePermission !== undefined && permissionChannels.length > 0 && (
+      {/* 端末の許可は、届かない場合だけ示す（許可されている場合は、判断と操作が変わらないため示さない）。
+          設定がオンのまま保存されていることは、スイッチで分かるため書かない。どの通知が届かないかは、許可がないこととスイッチで分かるため書かない。
+          端末の許可を変える場所（回復の方法）は示す */}
+      {devicePermission !== undefined && devicePermission !== "granted" && permissionChannels.length > 0 && (
         <p className="text-ui text-muted-foreground" data-testid="notification-device-permission" data-permission={devicePermission}>
-          {devicePermission === "granted"
-            ? en ? `${permissionChannels.map((c) => c.label).join(", ")} is allowed on this device.` : `この端末では、${permissionChannels.map((c) => c.label).join("、")}が許可されています。`
-            : devicePermission === "unsupported"
+          {devicePermission === "unsupported"
               ? en ? `${permissionChannels.map((c) => c.label).join(", ")} is not supported on this device.` : `この端末は、${permissionChannels.map((c) => c.label).join("、")}に対応していません。`
               : en ? `${permissionChannels.map((c) => c.label).join(", ")} is not allowed on this device. Change permission in your browser or operating system settings.` : `この端末では、${permissionChannels.map((c) => c.label).join("、")}が許可されていません。端末の許可は、ブラウザや OS の設定で変えます。`}
-          {undelivered.length > 0 && (en ? ` ${undelivered.join(", ")} will not arrive on this device until allowed. Your choices remain saved.` : `${undelivered.join("、")}は、許可されるまでこの端末には届きません（設定はオンのまま保存されています）。`)}
         </p>
       )}
       <div className="flex flex-col gap-2" data-testid="notification-reset">
@@ -324,7 +320,7 @@ function ChannelSection({ record, types, channels, scopeKey, saveChannel, verify
             ? en ? "Verify pending save results before restoring defaults." : "保存の結果を確認していない項目があるため、標準に戻せません。"
             : plan.changes.length === 0
               ? en ? "All settings already use the defaults." : "すべての項目が標準の設定です。"
-              : en ? `Restore ${plan.changes.length} ${plan.changes.length === 1 ? "choice" : "choices"} to the defaults. Delivery schedule settings will not change.` : `あなたが選んだ ${plan.changes.length} 件を標準に戻します。受け取る量の設定は変わりません。`}
+              : en ? `Restore ${plan.changes.length} ${plan.changes.length === 1 ? "choice" : "choices"} to the defaults.` : `あなたが選んだ ${plan.changes.length} 件を標準に戻します。`}
         </p>
         <p role="status" className="text-ui text-muted-foreground empty:hidden" data-testid="notification-reset-status">
           {resetNote}
@@ -357,8 +353,9 @@ function ScheduleSection({ record, scopeKey, saveSchedule, verifySchedule, timeO
   // 送らない入力（開始と終了が同じ時刻）は、移動の確認の「保存して移動」でも送らない
   useSettingsFormUnsaved({ label: en ? "Delivery schedule" : "受け取る量の設定", form, values: form.values, canSave: !sameTime })
   const crosses = quiet.start > quiet.end
-  // 使っていないことは、チェックボックスの状態で示す。説明は、保存した時刻が残ること（再び使うときの値）だけにする
-  const dependent = resolveDependent({ parentEnabled: quiet.enabled, value: quiet, inactiveReason: en ? "Saved times are retained." : "時刻は保存したまま残ります。" })
+  // 使っていないことは、チェックボックスの状態で示す。オフの間も時刻の選択は表示したままのため、時刻が残ることは文で示さない
+  const dependent = resolveDependent({ parentEnabled: quiet.enabled, value: quiet, inactiveReason: "" })
+  const quietNoteId = dependent.active ? `${id}-quiet-note` : undefined
   const times = (current: string) => withCurrentTime(timeOptions, current)
   return (
     <Section data-setting-section="schedule">
@@ -404,16 +401,17 @@ function ScheduleSection({ record, scopeKey, saveSchedule, verifySchedule, timeO
                   id={`${id}-quiet`}
                   checked={quiet.enabled}
                   onCheckedChange={(on) => form.setValue("quietHours", { ...quiet, enabled: on === true })}
-                  aria-describedby={`${id}-quiet-note`}
+                  aria-describedby={quietNoteId}
                   data-testid="schedule-quiet"
                 />
                 <FieldLabel htmlFor={`${id}-quiet`}>{text.quietLabel}</FieldLabel>
               </FieldItem>
-              <FieldDescription id={`${id}-quiet-note`} className="-mt-2 ps-8" data-testid="schedule-quiet-summary">
-                {dependent.active
-                  ? en ? `From ${quiet.start} to ${crosses ? "the next day at " : ""}${quiet.end} in ${zone}, ${text.quietEffect} ${text.quietNote}` : `${zone} の ${quiet.start}〜${crosses ? "翌日の " : ""}${quiet.end} は、${text.quietEffect}${text.quietNote}`
-                  : dependent.inactiveReason}
-              </FieldDescription>
+              {dependent.active && (
+                <FieldDescription id={quietNoteId} className="-mt-2 ps-8" data-testid="schedule-quiet-summary">
+                  {/* タイムゾーンは、節の説明（「時刻の判定には、組織のタイムゾーンを使います：…」）で 1 回だけ示す */}
+                  {en ? `From ${quiet.start} to ${crosses ? "the next day at " : ""}${quiet.end}, ${text.quietEffect} ${text.quietNote}` : `${quiet.start}〜${crosses ? "翌日の " : ""}${quiet.end} は、${text.quietEffect}${text.quietNote}`}
+                </FieldDescription>
+              )}
             </Field>
             <div className="flex flex-wrap items-end gap-4 ps-8">
               {(["start", "end"] as const).map((edge) => (
@@ -422,7 +420,7 @@ function ScheduleSection({ record, scopeKey, saveSchedule, verifySchedule, timeO
                   <Select items={times(quiet[edge]).map((t) => ({ value: t, label: t }))} value={quiet[edge]} onValueChange={(v) => v && form.setValue("quietHours", { ...quiet, [edge]: String(v) })}>
                     <SelectTrigger
                       aria-labelledby={`${id}-quiet-${edge}`}
-                      aria-describedby={sameTime ? `${id}-quiet-note ${id}-same-time` : `${id}-quiet-note`}
+                      aria-describedby={[quietNoteId, sameTime ? `${id}-same-time` : undefined].filter(Boolean).join(" ") || undefined}
                       aria-invalid={sameTime || undefined}
                       className="w-32"
                       data-testid={`schedule-quiet-${edge}`}
