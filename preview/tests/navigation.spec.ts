@@ -282,7 +282,7 @@ test.describe("Sidebar (desktop)", { tag: "@webkit" }, () => {
     await animationsDone(menu)
     expect((await box(menu)).x).toBeGreaterThanOrEqual((await box(container(f))).x + 64)
     await expect(page.locator("[data-slot=tooltip-content]")).toHaveCount(0)
-    await menu.getByRole("menuitem", { name: "更新が近い契約" }).click()
+    await menu.getByRole("menuitem", { name: "更新が近い契約" }).click({ scroll: "none" })
     await expect(menu).toBeHidden()
     await expect(f.getByTestId("frame-title")).toHaveText("更新が近い契約")
     // 子が現在位置のとき、折りたたみ時は親を現在位置の面で示す

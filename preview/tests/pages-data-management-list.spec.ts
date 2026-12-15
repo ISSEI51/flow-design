@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { expect, test, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
-import { animationsDone } from "./helpers"
+import { animationsDone, pressedInside, recordPress } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Data Management：Data List（#/pages-data-list）の検品。
@@ -85,7 +85,13 @@ test.describe("Data List: conditions, URL and pages", () => {
     test.skip(info.project.name.includes("mobile"), "ページ番号の並びの検品（デスクトップ）")
     await open(page, "#/pages-data-list?route=data.list&page=37")
     await page.getByRole("combobox", { name: "表示件数" }).click()
-    await page.getByRole("option", { name: "25件" }).click()
+    // 選んである件数をもう一度選んでも、表示は変わらない。押した位置と離した位置が、その時点の候補の枠の中にあったことを
+    // 確かめる（位置がずれて押せなかった場合と区別する。helpers.ts の recordPress）
+    const same = page.getByRole("option", { name: "25件" })
+    await expect(same).toHaveAttribute("aria-selected", "true")
+    await recordPress(same)
+    await same.click({ scroll: "none" })
+    expect(await pressedInside(page)).toEqual([true, true])
     await page.locator("body").click({ position: { x: 5, y: 5 } })
     const ids = await page.evaluate(() => window.__fdReference!.control.data().customers.filter((c) => c.workspaceId === "ws_hq" && c.status === "active").slice(0, 40).map((c) => c.id))
     await page.evaluate((list) => list.forEach((id) => window.__fdReference!.control.deleteCustomer(id)), ids)
@@ -111,7 +117,7 @@ test.describe("Data List: conditions, URL and pages", () => {
     const firstOnPage4 = await rowNames(page).first().textContent()
     // ページの件数の変更：表示していた先頭の行を含むページへ移る（keep-position）
     await page.getByRole("combobox", { name: "表示件数" }).click()
-    await page.getByRole("option", { name: "50件" }).click()
+    await page.getByRole("option", { name: "50件" }).click({ scroll: "none" })
     await expect.poll(() => hashOf(page)).toContain("size=50")
     await expect.poll(() => hashOf(page)).toContain("page=1")
     await expect(rowNames(page).filter({ hasText: firstOnPage4! })).toHaveCount(1)
@@ -126,7 +132,7 @@ test.describe("Data List: conditions, URL and pages", () => {
   test("a visible filter is not repeated as a chip; hidden conditions are chips that can be removed", { tag: "@webkit" }, async ({ page }) => {
     await open(page)
     await page.getByTestId("data-list-filter-standing").click()
-    await page.getByRole("option", { name: "契約中", exact: true }).click()
+    await page.getByRole("option", { name: "契約中", exact: true }).click({ scroll: "none" })
     await expect.poll(() => hashOf(page)).toContain("standing=active")
     await expect(page.locator("[data-slot=data-table-applied-filters]")).toHaveCount(0)
     // Select の一覧の開閉の動きと、外側の Overlay の開閉の動きを重ねない（利用者の操作の順序。
@@ -137,7 +143,7 @@ test.describe("Data List: conditions, URL and pages", () => {
     await page.getByRole("checkbox", { name: "九州・沖縄" }).click()
     // 単一選択（表示する顧客）は Select（Popover の中でも、選んだ後に Popover を閉じない）
     await page.getByTestId("data-list-filter-status").click()
-    await page.getByRole("option", { name: "すべて" }).click()
+    await page.getByRole("option", { name: "すべて" }).click({ scroll: "none" })
     await expect(page.getByRole("listbox")).toBeHidden()
     await expect(page.getByTestId("data-list-more-apply")).toBeVisible()
     await page.getByTestId("data-list-more-apply").click()
@@ -177,7 +183,7 @@ test.describe("Data List: conditions, URL and pages", () => {
     await page.getByRole("checkbox", { name: "担当者" }).click()
     await page.getByRole("checkbox", { name: "メールアドレス" }).click()
     await page.getByTestId("data-list-density").click()
-    await page.getByRole("option", { name: "狭い" }).click()
+    await page.getByRole("option", { name: "狭い" }).click({ scroll: "none" })
     await expect(page.getByRole("listbox")).toBeHidden()
     await page.keyboard.press("Escape")
     const header = page.locator("[data-slot=data-table] thead")
@@ -361,7 +367,7 @@ test.describe("Data List: selection and bulk actions", () => {
     await animationsDone(dialog)
     await expect(dialog.getByRole("combobox", { name: "新しい担当者" })).toBeVisible()
     await page.getByTestId("data-list-bulk-owner-choice").click()
-    await page.getByRole("option", { name: "高橋 健" }).click()
+    await page.getByRole("option", { name: "高橋 健" }).click({ scroll: "none" })
     await expect(page.getByRole("listbox")).toBeHidden()
     // 選んだ後も確認の Dialog は閉じない
     await expect(dialog).toBeVisible()
@@ -395,7 +401,7 @@ test.describe("Data List: selection and bulk actions", () => {
     await expect(choice).toContainText("担当者を選ぶ")
     await expect(dialog.getByRole("button", { name: "1件の担当者を変更" })).toHaveAttribute("aria-disabled", "true")
     await choice.click()
-    await page.getByRole("option", { name: "未設定にする" }).click()
+    await page.getByRole("option", { name: "未設定にする" }).click({ scroll: "none" })
     await expect(page.getByRole("listbox")).toBeHidden()
     await dialog.getByRole("button", { name: "1件の担当者を未設定にする" }).click()
     await expect(page.getByText("1件の顧客の担当者の変更が完了しました")).toBeVisible()
@@ -433,7 +439,7 @@ test.describe("Data List: selection and bulk actions", () => {
     await expect(choice).toBeEnabled()
     await expect(run).toHaveAccessibleDescription(/新しい担当者を選んでください/)
     await choice.click()
-    await page.getByRole("option", { name: "佐藤 花子" }).click()
+    await page.getByRole("option", { name: "佐藤 花子" }).click({ scroll: "none" })
     await expect(page.getByRole("listbox")).toBeHidden()
     await dialog.getByRole("button", { name: "1件の担当者を佐藤 花子に変更" }).click()
     await expect(page.getByText("1件の顧客の担当者の変更が完了しました")).toBeVisible()
@@ -456,7 +462,7 @@ test.describe("Data List: selection and bulk actions", () => {
     await expect(choice).toBeEnabled()
     await choice.click()
     await expect(page.getByRole("option")).toHaveText(["未設定にする"])
-    await page.getByRole("option", { name: "未設定にする" }).click()
+    await page.getByRole("option", { name: "未設定にする" }).click({ scroll: "none" })
     await expect(page.getByRole("listbox")).toBeHidden()
     await dialog.getByRole("button", { name: "1件の担当者を未設定にする" }).click()
     await expect(page.getByText("1件の顧客の担当者の変更が完了しました")).toBeVisible()
@@ -491,11 +497,11 @@ test.describe("Data List: export", () => {
     expect(across.lines).toHaveLength(4)
     await page.getByRole("button", { name: "選択を解除" }).click()
     await page.getByTestId("data-list-filter-standing").click()
-    await page.getByRole("option", { name: "契約なし", exact: true }).click()
+    await page.getByRole("option", { name: "契約なし", exact: true }).click({ scroll: "none" })
     await expect(page.getByTestId("data-list-count")).not.toHaveText("937件")
     const total = Number((await page.getByTestId("data-list-count").textContent())!.replace(/[^0-9]/g, ""))
     await page.getByTestId("data-list-export").click()
-    const results = await csv(page, () => page.getByTestId("data-list-export-results").click())
+    const results = await csv(page, () => page.getByTestId("data-list-export-results").click({ scroll: "none" }))
     expect(results.lines).toHaveLength(total + 1)
     expect(results.lines.slice(1).every((l) => l.split(",")[1] === "契約なし")).toBe(true)
   })
@@ -506,7 +512,7 @@ test.describe("Data List: export", () => {
     await page.getByRole("checkbox", { name: "メールアドレス" }).click()
     await page.keyboard.press("Escape")
     await page.getByTestId("data-list-export").click()
-    await page.getByTestId("data-list-export-page").click()
+    await page.getByTestId("data-list-export-page").click({ scroll: "none" })
     const dialog = page.getByRole("alertdialog")
     await expect(dialog).toContainText("個人情報を含む表示中のページ（25件）をダウンロードしますか？")
     await expect(dialog).toContainText("「メールアドレス」を含みます")
@@ -645,7 +651,7 @@ test.describe("Data List: mobile", () => {
     const drawer = page.getByTestId("data-list-filters")
     await animationsDone(drawer)
     await drawer.getByTestId("data-list-filter-status").click()
-    await page.getByRole("option", { name: "すべて" }).click()
+    await page.getByRole("option", { name: "すべて" }).click({ scroll: "none" })
     await expect(page.getByRole("listbox")).toBeHidden()
     await expect(drawer).toBeVisible()
     await expect(drawer.getByTestId("data-list-filter-status")).toContainText("すべて")

@@ -11,7 +11,7 @@ const heldRaw = (page: Page) => pi<{ seq: number; kind: string; ws: string | nul
 
 async function switchWorkspace(page: Page, name: string) {
   await page.getByTestId("workspace-switcher").click()
-  await page.getByRole("option", { name }).click()
+  await page.getByRole("option", { name }).click({ scroll: "none" })
 }
 
 /** 編集の画面で入力し、保存していない変更を作る */

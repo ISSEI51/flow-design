@@ -348,7 +348,7 @@ const count = (scope: Locator, id: string) => scope.getByTestId(`${id}-count`)
 
 async function chooseFilter(page: Page, scope: Locator, testId: string, option: string) {
   await scope.getByTestId(testId).click()
-  await page.getByRole("option", { name: option, exact: true }).click()
+  await page.getByRole("option", { name: option, exact: true }).click({ scroll: "none" })
 }
 
 test.describe("Data Table: client", { tag: "@webkit" }, () => {
@@ -447,7 +447,7 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     const c = client(page)
     await c.locator("th", { hasText: "更新日" }).getByRole("button").click()
     await c.getByRole("combobox", { name: "表示件数" }).click()
-    await page.getByRole("option", { name: "100件" }).click()
+    await page.getByRole("option", { name: "100件" }).click({ scroll: "none" })
     const dates = (await bodyRows(c).locator("td:nth-child(8)").allTextContents()).filter((t) => !t.includes("—"))
     expect(dates).toEqual([...dates].sort())
     // 最後のページの末尾が欠損（未定）。100 件ずつでは 6 ページのため、最初と最後への移動は表示しない
@@ -646,7 +646,7 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     const company = (await row.locator("td").nth(1).textContent())!.trim()
     // 行の中の操作（Dropdown Menu）。メニューの項目は Portal に描かれる
     await row.getByRole("button", { name: `${company}の操作` }).click()
-    await page.getByRole("menuitem", { name: "メールを作成" }).click()
+    await page.getByRole("menuitem", { name: "メールを作成" }).click({ scroll: "none" })
     await expect(page.getByText(`${company}宛てのメールを作成します`)).toBeVisible()
     await expect(page.getByTestId("customer-detail")).toHaveCount(0)
     // メニューが閉じ、フォーカスが操作のボタンに戻ってから次へ進む
@@ -777,7 +777,7 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     }
     // 表示件数を 100 件にすると、51 件目を含む 1 ページ目に移る
     await c.getByRole("combobox", { name: "表示件数" }).click()
-    await page.getByRole("option", { name: "100件" }).click()
+    await page.getByRole("option", { name: "100件" }).click({ scroll: "none" })
     await expect(range).toContainText(`1–100 / ${fmt(customers.length)}件`)
     // 絞り込むと最初のページに戻る
     await c.getByRole("button", { name: "次へ" }).click()
@@ -1231,7 +1231,7 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
     const active = page.getByRole("option", { name: "契約中", exact: true })
     await expect(active).toBeVisible()
     await page.clock.pauseAt(t0 + 180_000)
-    await active.click()
+    await active.click({ scroll: "none" })
     await expect.poll(lastQuery).toEqual({ status: "active", search: "" })
     // 絞り込みの応答を返す前：表示は並べ替えの後の行のまま、再取得中の操作を受け付けない
     await Promise.all([expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(ascFirst), ...lockChecks(s, true)])
@@ -1375,7 +1375,7 @@ test.describe("Pagination", { tag: "@webkit" }, () => {
     await expect(last.locator("[data-slot=pagination-range]")).toContainText("551–580 / 580件")
     await expect(last.getByRole("button", { name: "次へ" })).toBeDisabled()
     await last.getByRole("combobox", { name: "表示件数" }).click()
-    await page.getByRole("option", { name: "25件" }).click()
+    await page.getByRole("option", { name: "25件" }).click({ scroll: "none" })
     await expect(page.getByTestId("pagination-last-state")).toHaveText("page=23 pageSize=25")
     await expect(last.locator("[data-slot=pagination-range]")).toContainText("551–575 / 580件")
   })

@@ -106,7 +106,7 @@ test("Japanese period comparison query finds the pattern", async ({ page }) => {
   await expect(page.getByRole("option")).toHaveCount(1)
   const result = page.getByRole("option", { name: /Period Comparison/ })
   await expect(result).toBeVisible()
-  await result.click()
+  await result.click({ scroll: "none" })
   await expect(page).toHaveURL(/\/ja\/docs\/patterns\/period-comparison\/$/)
 })
 

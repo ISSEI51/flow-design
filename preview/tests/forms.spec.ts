@@ -456,7 +456,7 @@ test.describe("customer form", { tag: "@webkit" }, () => {
     await expect(page.getByRole("textbox", { name: "会社名", exact: true })).toBeFocused()
     // 選び直すと再検証される
     await page.getByRole("combobox", { name: "契約プラン" }).click()
-    await page.getByRole("option", { name: /^月額/ }).click()
+    await page.getByRole("option", { name: /^月額/ }).click({ scroll: "none" })
     await expect(summary).toContainText("（7 件）")
   })
 
@@ -465,12 +465,12 @@ test.describe("customer form", { tag: "@webkit" }, () => {
     await page.getByRole("textbox", { name: "会社名", exact: true }).fill("山田商事株式会社")
     await page.getByRole("textbox", { name: "会社名（フリガナ）" }).fill("ヤマダショウジ")
     await page.getByRole("combobox", { name: "業種" }).click()
-    await page.getByRole("option", { name: "製造業" }).click()
+    await page.getByRole("option", { name: "製造業" }).click({ scroll: "none" })
     await page.getByRole("spinbutton", { name: /従業員数/ }).fill("120")
     await page.getByRole("textbox", { name: "担当者名" }).fill("山田 花子")
     await page.getByRole("textbox", { name: "メールアドレス" }).fill("hanako@example.com")
     await page.getByRole("combobox", { name: "契約プラン" }).click()
-    await page.getByRole("option", { name: /^年額/ }).click()
+    await page.getByRole("option", { name: /^年額/ }).click({ scroll: "none" })
     await page.getByRole("checkbox", { name: "メール" }).click()
     await page.getByRole("checkbox", { name: "郵送" }).click()
     await page.getByTestId("note").fill("請求書は経理部宛て")
