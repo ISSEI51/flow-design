@@ -420,7 +420,8 @@ test.describe("profile: a save result does not move the next setting while its o
     const below = rowsBelow(page.locator("[data-setting-id=density]"), page.locator("[data-setting-id=startPage]"))
     const before = await below()
     await page.getByTestId("preference-density").tap()
-    await page.getByRole("option", { name: "コンパクト", exact: true }).tap()
+    // 一覧の候補は scroll させずに押す（verification-stability.md の規則 6）
+    await page.getByRole("option", { name: "コンパクト", exact: true }).tap({ scroll: "none" })
     const status = page.getByTestId("preference-density-status")
     await expect(status).toHaveAttribute("data-state", "invalid")
     const detail = status.locator("[data-slot=setting-save-status-detail]")

@@ -995,7 +995,8 @@ test.describe("a company-name rule error that appears on blur does not move the 
     expect(after.x).toBeCloseTo(before.x, 0)
     await expect(page.getByTestId(`${prefix}-name-result`)).toHaveText(COPY[rule].short)
     await expect(region).toHaveAttribute("aria-expanded", "true")
-    await listOption(page, choice).click()
+    // 一覧の候補は scroll させずに押す（verification-stability.md の規則 6）
+    await listOption(page, choice).click({ scroll: "none" })
     await expect(region).toHaveAttribute("aria-expanded", "false")
     await expect(region).toContainText(choice)
     // エラーの全文は入力欄の説明で伝え、入力欄の下に文を加えない
