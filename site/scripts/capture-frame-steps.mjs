@@ -31,7 +31,8 @@ export async function prepareGalleryItem(frame, id) {
 
 /**
  * The Reference Application as the Home PNGs show it: signed in on the Strategic Dashboard, with the getting-started completion
- * notice closed (as in the earlier Home captures), scrolled to the top, and with the fonts loaded.
+ * notice closed (as in the earlier Home captures) and the header's "Getting started" button enabled again, scrolled to the top,
+ * and with the fonts loaded.
  * Returns the closed notice's heading and the state of the header's "Getting started" button when the steps end.
  */
 export async function prepareHomeFrame(frame, locale) {
@@ -46,6 +47,12 @@ export async function prepareHomeFrame(frame, locale) {
     await notice.waitFor({ state: "hidden", timeout: 5_000 })
   }
   await frame.locator('[aria-busy="true"]').first().waitFor({ state: "hidden", timeout: 10_000 })
+  // Closing the notice saves the checklist's visibility. While that save runs (220-270 ms in the PR #94 review), the header's
+  // "Getting started" button is disabled (data-disabled) at opacity 0.5, and 7 of the 8 Home PNGs of 2026-12-15 showed that state.
+  await frame.waitForFunction(() => {
+    const button = document.querySelector('[data-testid="getting-started-reopen"]')
+    return button !== null && !button.hasAttribute("data-disabled") && getComputedStyle(button).opacity === "1"
+  }, null, { timeout: 10_000, polling: 50 })
   await frame.evaluate(async () => {
     window.scrollTo(0, 0)
     for (const element of document.querySelectorAll("*")) if (element.scrollTop) element.scrollTop = 0

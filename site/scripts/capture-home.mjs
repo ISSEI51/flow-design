@@ -204,6 +204,7 @@ try {
       if (frameState.innerWidth !== target.width || frameState.innerHeight !== target.height) throw new Error(`Preview viewport ${frameState.innerWidth} × ${frameState.innerHeight}`)
       Object.assign(entry.frame, { url: requestPolicy(frame.url(), origin).url, ...frameState })
       const { closedNotice, reopen } = await prepareHomeFrame(frame, target.locale)
+      if (!reopen || reopen.disabled || reopen.opacity !== "1") throw new Error(`The "Getting started" button is not enabled: ${JSON.stringify(reopen)}`)
       const mrr = frame.getByTestId("strategic-metric-mrr").locator("data")
       const heading = (await frame.locator("h1:visible").first().innerText({ timeout: 10_000 })).trim()
       const signInVisible = await frame.getByTestId("sign-in").isVisible()
