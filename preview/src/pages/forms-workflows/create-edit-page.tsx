@@ -1,13 +1,14 @@
 import { FormsAppLink } from "./forms-app-link"
 import { useFormsDiscardLabels, useFormsText } from "./forms-copy"
-import { useState } from "react"
-import { LoaderCircle } from "lucide-react"
+import { useLayoutEffect, useRef, useState } from "react"
+import { CircleAlert, LoaderCircle } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { useToast } from "@/components/ui/toast"
+import { cn } from "@/lib/utils"
 import { FormActions, SaveBlockerNotice, focusFormControl } from "@/patterns/form-layout"
 import { useFormState, type FormFields, submitOnEnter } from "@/patterns/form-state"
 import { DiscardChangesAlert } from "@/patterns/unsaved-changes"
@@ -107,11 +108,14 @@ function MemberDialog() {
 // 招待済みなら保存を拒否する（invalid）。そのため、入力中の確認ができなくても、招待を止めない。
 // 権限や前提の条件の確認には使わない（確認の API の障害の間に、確かめていない保存を通すことになる）。
 type InviteValues = { email: string }
+const INVITE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const inviteFields = (tr: (text: string) => string): FormFields<InviteValues> => ({
   email: {
     label: tr("メールアドレス"),
     required: true,
-    validate: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? null : tr("メールアドレスの形式が正しくありません（例：yamada@example.com）")),
+    // 既定の文（form-state の「{label}を入力してください」）は日本語の文型のため、英語の画面では使わない
+    requiredMessage: tr("メールアドレスを入力してください"),
+    validate: (v) => (INVITE_EMAIL.test(v.trim()) ? null : tr("メールアドレスの形式が正しくありません（例：yamada@example.com）")),
     normalize: (v) => v.trim().toLowerCase(),
     validateAsync: (v, _all, { signal }) => checkInvitedEmail(v, { signal }),
     asyncFailure: "allow",
@@ -131,29 +135,72 @@ function InviteExample() {
     },
   })
   const status = form.asyncStatus("email")
+  // 確認の結果（招待済み、確かめられなかった）は、入力欄の中の末尾に短い文で示し、配置を変えない（Item 43）。入力欄の下に文を
+  // 出し入れすると、下の「招待する」が動き、押している間に動くと押した操作が失われる。ラベルが長く、ラベルの行には収まらないため、
+  // 入力欄の中に置く。短い文の幅だけ、入力欄の末尾の余白を広げる（入力欄の大きさは変えない）。全文は読み上げの領域と入力欄の説明で伝える
+  const emailError = form.error("email")
+  const emailAsync = form.asyncMessage("email")
+  // 入力の規則のエラー（未入力、形式）も、同じ場所に短い文で示す。Blur で出るため、「招待する」を押した瞬間（mousedown）に出る
+  // （「招待する」は押せない間も押せる状態のままにする。下の Button を参照）。入力欄の下に出すと、押している「招待する」が動き、
+  // 離した位置がボタンの外になって押した操作が失われる（Item 43）。短い文は直し方を書く（形式のエラーは、正しい形式の例）。
+  // 規則のエラーかは、値で決める（サーバーのエラーは、形式の正しい値に返るため、入力欄の下に示す）
+  const emailValue = form.values.email.trim()
+  const emailRule = emailError === null ? null : emailValue === "" ? ("required" as const) : !INVITE_EMAIL.test(emailValue) ? ("format" as const) : null
+  const result =
+    status === "invalid" && emailError !== null && emailError === emailAsync
+      ? { kind: "duplicate" as const, short: tr("招待済み"), full: tr(emailError) }
+      : status === "unverified"
+        ? { kind: "unverified" as const, short: tr("招待するときに確認"), full: tr(emailAsync ?? "") }
+        : emailRule
+          ? { kind: "rule" as const, short: tr(emailRule === "required" ? "入力してください" : "形式：name@example.com"), full: tr(emailError!) }
+          : null
+  const resultRef = useRef<HTMLSpanElement>(null)
+  const [resultWidth, setResultWidth] = useState(0)
+  useLayoutEffect(() => {
+    setResultWidth(resultRef.current ? Math.ceil(resultRef.current.getBoundingClientRect().width) : 0)
+  }, [result?.short])
+  // 入力欄の下に示すのは、サーバーのエラー（招待の時に返る）だけ
+  const fieldError = result?.kind === "duplicate" || result?.kind === "rule" ? null : emailError
   return (
     <form noValidate onSubmit={(e) => void save(e)} onKeyDown={(e) => submitOnEnter(e, save)} className="flex max-w-[40rem] flex-col gap-4" data-testid="invite-form">
-      <Field invalid={!!form.error("email")}>
+      <Field invalid={!!emailError}>
         <FieldLabel>{tr("招待する担当者のメールアドレス")}</FieldLabel>
-        {/*
-          確認中は入力欄の中の末尾に示し、入力欄の下に文を出し入れしない（下の要素を動かさない。#66）。
-          確認の結果（招待済みのエラー、確かめられなかった文）は、この例では入力欄の下に出し入れするため、配置が変わる
-          （#66 の対策の範囲外）。結果も配置を変えずに示す方法は、Record Create の会社名（registry/pages/data-management/customer-form.tsx）を参照
-        */}
+        {/* 確認中は入力欄の中の末尾の Loading、結果は入力欄の中の末尾の短い文（#66、Item 43） */}
         <div className="relative">
-          <Input {...form.inputProps("email")} id="invite-email" type="email" autoComplete="off" className={status === "validating" ? "pe-11" : undefined} />
+          <Input
+            {...form.inputProps("email")}
+            id="invite-email"
+            type="email"
+            autoComplete="off"
+            className={status === "validating" ? "pe-11" : undefined}
+            style={result && resultWidth ? { paddingInlineEnd: resultWidth + 24 } : undefined}
+          />
           {status === "validating" && (
             <LoaderCircle aria-hidden="true" data-testid="invite-email-checking" className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin" />
           )}
+          {result && (
+            <span
+              ref={resultRef}
+              aria-hidden="true"
+              data-testid="invite-email-result"
+              data-result={result.kind}
+              className={cn("pointer-events-none absolute end-4 top-1/2 flex -translate-y-1/2 items-center gap-2 text-ui whitespace-nowrap", result.kind === "unverified" ? "text-muted-foreground" : "text-destructive")}
+            >
+              {result.short}
+              {result.kind !== "unverified" && <CircleAlert aria-hidden="true" className="size-5 shrink-0" />}
+            </span>
+          )}
         </div>
-        {form.error("email") ? (
-          <FieldError>{tr(form.error("email")!)}</FieldError>
-        ) : status === "unverified" ? (
-          <FieldDescription data-testid="invite-email-unverified">{tr(form.asyncMessage("email") ?? "")}</FieldDescription>
-        ) : null}
-        {/* 支援技術には、場所を取らない読み上げの領域で伝える（常に置き、文だけを変える） */}
+        {fieldError && <FieldError data-testid="invite-email-error">{tr(fieldError)}</FieldError>}
+        {/* 規則のエラーの全文は、場所を取らない入力欄の説明にする（Record Create の会社名と同じ） */}
+        {result?.kind === "rule" && (
+          <FieldError className="sr-only" data-testid="invite-email-rule-error">
+            {result.full}
+          </FieldError>
+        )}
+        {/* 支援技術には、場所を取らない読み上げの領域で伝える（常に置き、文だけを変える）。入力欄の説明にもなる */}
         <FieldDescription role="status" className="sr-only" data-testid="invite-email-check-status">
-          {status === "validating" ? tr("招待済みかを確かめています") : null}
+          {status === "validating" ? tr("招待済みかを確かめています") : result?.kind === "rule" ? "" : result?.full}
         </FieldDescription>
       </Field>
       {form.formError && (
@@ -172,7 +219,20 @@ function InviteExample() {
           />
         }
       >
-        <Button type="submit" loading={form.submitting} disabled={!form.canSubmit} focusableWhenDisabled aria-describedby="invite-notice" data-testid="invite-submit">{tr("招待する")}</Button>
+        {/* 招待できない間も、押せる状態のまま aria-disabled で伝え、押したときに理由を示す（docs/web/components/button.md）。
+            Base UI の disabled（focusableWhenDisabled）は pointerdown を止めるため、押しても入力欄の Blur が起きず、形式のエラーが
+            出ない。押すと、mousedown の Blur で規則のエラーを入力欄の中に示し（配置は変えない）、送信の処理が入力欄へフォーカスを移す。
+            何も送らない（handleSubmit が同じ条件を確かめる） */}
+        <Button
+          type="submit"
+          loading={form.submitting}
+          aria-disabled={!form.canSubmit || undefined}
+          className="aria-disabled:not-data-loading:cursor-not-allowed aria-disabled:not-data-loading:opacity-50"
+          aria-describedby="invite-notice"
+          data-testid="invite-submit"
+        >
+          {tr("招待する")}
+        </Button>
       </FormActions>
     </form>
   )
