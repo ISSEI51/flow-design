@@ -281,7 +281,9 @@ function MetricTarget({
   label?: string
   /**
    * 期間の経過。達成率と区別して、別の文で示す。途中の期間の値を期間の全体の目標（月の上限など）と比べる場合は、必ず渡す
-   * （月の初めほど、目標から遠く、上限の内に見えるため）
+   * （月の初めほど、目標から遠く、上限の内に見えるため）。
+   * todayInProgress は示さない（v0.1.2 から）。今日が集計の途中であることは、期間の選択の「（途中の期間）」と、比較の理由が示す。
+   * 「・今日は途中」を添えると、指標の幅で最後の 1 文字だけが次の行に折り返した（1440px の Strategic Dashboard）
    */
   elapsed?: { elapsedDays: number; totalDays: number; ratio: number; todayInProgress?: boolean }
   className?: string
@@ -370,7 +372,7 @@ function MetricTarget({
           {statusText && <span>{statusText}</span>}
           {elapsed && (
             <span data-slot="metric-target-elapsed">
-              {en ? `Period elapsed ${elapsed.elapsedDays} / ${elapsed.totalDays} days (${percent(elapsed.ratio, locale)})${elapsed.todayInProgress ? " · Today in progress" : ""}` : `期間の経過 ${elapsed.elapsedDays} / ${elapsed.totalDays}日（${percent(elapsed.ratio)}）${elapsed.todayInProgress ? "・今日は途中" : ""}`}
+              {en ? `Period elapsed ${elapsed.elapsedDays} / ${elapsed.totalDays} days (${percent(elapsed.ratio, locale)})` : `期間の経過 ${elapsed.elapsedDays} / ${elapsed.totalDays}日（${percent(elapsed.ratio)}）`}
             </span>
           )}
         </p>

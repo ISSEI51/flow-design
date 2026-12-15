@@ -139,8 +139,11 @@ export type SettingsPageProps = {
   categoryId: string
   /** カテゴリの名前（見出し。24px / 600） */
   title: string
-  /** 対象と適用範囲の文（「対象：本社営業部（組織の設定。すべてのメンバーに適用されます）」） */
-  scopeText: React.ReactNode
+  /**
+   * 適用範囲の文。ナビゲーションの区分（「個人の設定」「組織の設定」）から分からない範囲がある場合だけ渡す
+   * （「本社営業部での通知に適用されます」）。省略すると置かない
+   */
+  scopeText?: React.ReactNode
   /** Page Header の補足（利用者と組織の名前） */
   context?: React.ReactNode
   /** カテゴリの見出しの下、内容の前に置く知らせ（権限の変更など） */
@@ -238,10 +241,10 @@ export function SettingsPage({ navigation, categoryId, title, scopeText, context
                   <SectionTitle tabIndex={-1} data-settings-heading="" className="text-section outline-none focus-visible:focus-ring">
                     {title}
                   </SectionTitle>
-                  <SectionDescription data-testid="settings-scope">{scopeText}</SectionDescription>
+                  {scopeText && <SectionDescription data-testid="settings-scope">{scopeText}</SectionDescription>}
                 </SectionHeading>
               </SectionHeader>
-              {/* 対象の文に続けて示す（権限の変更、変更できない理由） */}
+              {/* 見出しに続けて示す（権限の変更、変更できない理由） */}
               {notice && <div className="mt-2">{notice}</div>}
             </div>
             {children}

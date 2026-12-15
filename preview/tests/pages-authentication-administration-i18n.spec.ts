@@ -17,6 +17,8 @@ for (const locale of ["ja", "en"] as const) {
     await open(page, "sign-in", locale)
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(english ? "Sign in" : "ログイン")
     await expect(page.getByRole("link", { name: english ? "Skip to main content" : "メインコンテンツへ移動" })).toHaveCount(1)
+    // 登録へのリンクには、前置きの文を置かない（リンクの名前で分かる）
+    await expect(page.getByTestId("sign-in-sign-up").locator("xpath=..")).toHaveText(english ? "Create an account" : "アカウントを作成")
     await page.getByTestId("sign-in-submit").click()
     await expect(page.getByTestId("sign-in-form")).toContainText(english ? "Please enter your email address" : "メールアドレスを入力してください")
     await expect(page.getByTestId("sign-in-email")).toBeFocused()
@@ -27,6 +29,8 @@ for (const locale of ["ja", "en"] as const) {
   test(`${locale}: sign-up validation and navigation to sign-in`, async ({ page }) => {
     await open(page, "sign-up", locale)
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(english ? "Create an account" : "アカウントを作成")
+    // ログインへのリンクには、前置きの文を置かない（リンクの名前で分かる）
+    await expect(page.getByTestId("sign-up-sign-in").locator("xpath=..")).toHaveText(english ? "Sign in" : "ログイン")
     await page.getByTestId("sign-up-submit").click()
     await expect(page.getByTestId("sign-up-form")).toContainText(english ? "Please enter your name" : "氏名を入力してください")
     await page.getByTestId("sign-up-sign-in").click()

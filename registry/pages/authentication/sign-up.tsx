@@ -398,7 +398,7 @@ function FormStep({
       description={t(invited ? `${invited.roleName}として招待されています。アカウントを作成すると、組織に参加します。` : undefined)}
       footer={
         onSignIn ? (
-          <p className="flex flex-wrap items-center justify-center gap-x-2 text-muted-foreground">{t("アカウントをお持ちの場合")}<Button type="button" variant="link" size="sm" className="min-h-10" onClick={onSignIn} data-testid={`${testId}-sign-in`}>{t("ログイン")}</Button>
+          <p className="flex justify-center">{/* 前置きの文は置かない（リンクの名前で分かる） */}<Button type="button" variant="link" size="sm" className="min-h-10" onClick={onSignIn} data-testid={`${testId}-sign-in`}>{t("ログイン")}</Button>
           </p>
         ) : undefined
       }

@@ -62,7 +62,7 @@ Analytics（03）も、推移と内訳のグラフを持つ可能性がある。
 | 集計の時点と、古いデータの区別 | 「10:00 時点の集計」。データの変更で同じ条件のまま取得し直す。再取得の間は表示中の結果の条件を示す。再取得の失敗は前の結果と warning | strategic「a failed refresh」「while refetching」「aggregation time」、operational「a daily target of 0 … a failed refresh」 |
 | 異常 → 状況 → 進捗 → 処理対象 → 詳細。重大な障害と結果不明を優先 | 対応が必要な事項を先頭に、重大を先に並べる | operational「puts issues first」 |
 | 実績件数と、処理中・待機中・要確認のジョブの件数を区別する | 「システムの処理」として別に示す | operational「puts issues first」 |
-| 目標、実際の進捗、業務時間の経過を分ける。比例を仮定する場合は明記 | 3 つを別の文。目安に「仮定であり、目標ではありません」 | operational「puts issues first」 |
+| 目標、実際の進捗、業務時間の経過を分ける。比例を仮定する場合は明記 | 3 つを別の文。進捗と経過を同じ％で示し、比例を仮定した目安は示さない | operational「puts issues first」 |
 | 部分的な障害で、関係のない業務を維持 | 障害の機能の領域だけに示す | operational「a partial outage」 |
 | 未確認の接続を正常としない | 確認するまで「分かりません」。確認するまで変更の操作を止める。切断は重大な事項。システムの処理の状況を取得できない間も「ありません」と示さない | operational「an unconfirmed connection」「while the connection is not confirmed」「when the job list cannot be fetched」 |
 | キャンセルの要求 ≠ 停止、結果不明 ≠ 失敗 | `cancel-requested`、結果不明は照会だけ | operational「an unknown job」「new jobs are held」 |
