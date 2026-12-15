@@ -102,6 +102,105 @@ test("no code line runs under a copy button, and the button adds no empty band a
   }
 })
 
+// Boxes of the visible characters in a code block, with their offsets in its text content. Whitespace is left out: a space
+// at a wrap point hangs past the end of the line and is not drawn. The boxes keep their position when a scrolling pre
+// clips the text, so they show where the text ends.
+const glyphBoxes = (element: Element) => {
+  const range = document.createRange()
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  const boxes: { index: number; left: number; right: number; top: number }[] = []
+  let offset = 0
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.textContent!
+    for (let index = 0; index < text.length; index++) {
+      if (/\s/.test(text[index])) continue
+      range.setStart(node, index)
+      range.setEnd(node, index + 1)
+      const rect = range.getBoundingClientRect()
+      boxes.push({ index: offset + index, left: rect.left, right: rect.right, top: rect.top })
+    }
+    offset += text.length
+  }
+  return boxes
+}
+
+// The first character of each displayed line, from top to bottom.
+const lineStarts = (boxes: { index: number; left: number; top: number }[]) => {
+  const lines = new Map<number, { index: number; left: number }>()
+  for (const box of boxes) if (!lines.has(Math.round(box.top))) lines.set(Math.round(box.top), { index: box.index, left: box.left })
+  return [...lines.entries()].sort(([a], [b]) => a - b).map(([, line]) => line)
+}
+
+test("every install command stays in view without scrolling, with a gap before the copy button", async ({ page }) => {
+  for (const viewport of [{ width: 390, height: 844 }, { width: 834, height: 1112 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(viewport)
+    for (const [path, commands, count] of [
+      ["ja/docs/get-started/", "ol.docs-steps .docs-code", 4],
+      ["en/docs/get-started/", "ol.docs-steps .docs-code", 4],
+      ["ja/docs/components/button/", "section[aria-labelledby='docs-installation'] .docs-code", 1],
+      ["en/docs/components/button/", "section[aria-labelledby='docs-installation'] .docs-code", 1],
+    ] as const) {
+      await page.goto(path)
+      await expect(page.locator(commands)).toHaveCount(count)
+      const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
+      for (const [index, block] of (await page.locator(".docs-code").all()).entries()) {
+        const where = `${path} code block ${index + 1} at ${viewport.width}px`
+        const [pre, buttonLeft, command] = await Promise.all([
+          block.locator("pre").evaluate((element) => ({ scrollWidth: element.scrollWidth, clientWidth: element.clientWidth, right: element.getBoundingClientRect().right })),
+          block.locator("button").evaluate((element) => element.getBoundingClientRect().left),
+          block.evaluate((element, selector) => element.matches(selector), commands),
+        ])
+        // Usage code still scrolls. Every code area ends .75rem before the copy button, so clipped text does not touch it.
+        expect(buttonLeft - pre.right, where).toBeGreaterThanOrEqual(0.75 * rem - 0.5)
+        if (!command) continue
+        // A command never scrolls: its end is always in view, also where the scrollbar is hidden until scrolling.
+        expect(pre.scrollWidth, where).toBeLessThanOrEqual(pre.clientWidth)
+        const textRight = Math.max(...(await block.locator("pre").evaluate(glyphBoxes)).map((box) => box.right))
+        expect(buttonLeft - textRight, where).toBeGreaterThanOrEqual(0.75 * rem - 0.5)
+      }
+    }
+  }
+})
+
+test("a wrapped command continues two characters in from the start of its line", async ({ page }) => {
+  const [first] = await expectedSteps()
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const locale of ["ja", "en"]) {
+    await page.goto(`${locale}/docs/get-started/`)
+    const codes = page.locator("ol.docs-steps .docs-code pre code")
+    await expect(codes).toHaveCount(4)
+    // Step 2, the Registry registration, is longer than the code area at 390 px, so it takes more than one line.
+    const boxes = await codes.nth(1).evaluate(glyphBoxes)
+    const character = boxes[0].right - boxes[0].left
+    const lines = lineStarts(boxes)
+    expect(lines.length, locale).toBeGreaterThan(1)
+    for (const line of lines.slice(1)) expect(Math.abs(line.left - lines[0].left - 2 * character), locale).toBeLessThanOrEqual(1)
+    // Step 1 has two commands. The second one starts a line at the left edge, not indented as a continuation.
+    const firstLines = lineStarts(await codes.nth(0).evaluate(glyphBoxes))
+    const secondCommand = firstLines.find((line) => line.index === first.indexOf("\n") + 1)
+    expect(secondCommand, locale).toBeDefined()
+    expect(Math.abs(secondCommand!.left - firstLines[0].left), locale).toBeLessThanOrEqual(0.5)
+  }
+})
+
+test("code in Docs uses the site's mono font stack", async ({ page }) => {
+  for (const locale of ["ja", "en"]) {
+    await page.goto(`${locale}/docs/get-started/`)
+    await expect(page.locator("ol.docs-steps pre code")).toHaveCount(4)
+    const fonts = await page.evaluate(() => {
+      // A code element outside Docs gets the site's base style (Tailwind's --font-mono).
+      const reference = document.body.appendChild(document.createElement("code"))
+      const site = getComputedStyle(reference).fontFamily
+      reference.remove()
+      return { site, inline: getComputedStyle(document.querySelector("ol.docs-steps p code")!).fontFamily, block: getComputedStyle(document.querySelector("ol.docs-steps pre code")!).fontFamily }
+    })
+    // Without Menlo and Monaco, macOS browsers show Latin code in Courier.
+    expect(fonts.site, locale).toContain("Menlo")
+    expect(fonts.inline, locale).toBe(fonts.site)
+    expect(fonts.block, locale).toBe(fonts.site)
+  }
+})
+
 test("the source document lists the same commands as the site, with the released CLI version", async () => {
   expect(await sourceSteps()).toEqual(await expectedSteps())
 })
