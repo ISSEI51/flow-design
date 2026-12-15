@@ -8,7 +8,7 @@ import { LANES } from "./parallel-selection.mjs"
 import {
   apiTreeEntries, buildDigest, candidateOf, classifyDifferences, compareBuilds, decideCommand, findSource as findSourceAt, isReleaseMetadata,
   judgeCommand as judgeCommandAt, MAX_SEARCH_REQUESTS, MAX_SOURCE_RUNS, MIN_RATE_REMAINING, NOT_COMPARED, parseLsTree, proofMarkdown,
-  rebuildSourceTree, RERUN_WINDOW_DAYS, reuseNeedsProblems, runIdentityProblem, scanReleaseReferences, SearchBudgetError,
+  failureAfterSource, rebuildSourceTree, RERUN_WINDOW_DAYS, reuseNeedsProblems, runIdentityProblem, scanReleaseReferences, SearchBudgetError,
   searchCommand as searchCommandAt, searchRequests, SEARCH_EXPIRY_MARGIN_MS, sourceVerdictProblems, summaryText,
   treeDifferences, verifySourceRun as verifySourceRunAt,
 } from "./full-reuse.mjs"
@@ -328,7 +328,7 @@ test("runs that fail the checks without an API request do not use up the limit o
   const result = await findSource({ get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries, now: new Date("2026-12-14T03:00:00Z") })
   assert.equal(result.found?.source.runId, 100)
   assert.deepEqual(result.window, { since: "2026-12-07T03:00:00Z", listedSince: "2026-11-14T03:00:00Z", days: 7, rerunDays: 30,
-    maxRuns: MAX_SOURCE_RUNS, total: MAX_SOURCE_RUNS + 6, pages: 1, listed: MAX_SOURCE_RUNS + 6, outsideWindow: 0, skipped: MAX_SOURCE_RUNS + 5, inspected: 1,
+    maxRuns: MAX_SOURCE_RUNS, total: MAX_SOURCE_RUNS + 6, pages: 1, readings: 1, listed: MAX_SOURCE_RUNS + 6, outsideWindow: 0, skipped: MAX_SOURCE_RUNS + 5, inspected: 1,
     afterSource: 0 })
   assert.deepEqual(result.inspected.map((entry) => entry.runId), [100])
   // No request was made for a run that failed those checks.
@@ -366,6 +366,43 @@ test("the search reads every page of the run list and stops without a source whe
   assert.equal(result.found, null)
   assert.match(result.stopped, /run list is incomplete: 151 of 152 runs listed in 3 page\(s\)/)
   assert.deepEqual(result.inspected, [])
+})
+
+// GitHub pages the run list by offset. A run created between the reads of pages 1 and 2 moves the last run of page 1 onto
+// page 2 and is itself on neither page, so the first reading lists one run less than the total. The list is read once
+// more from the first page, past the request cache of searchRequests; a second incomplete reading stops the search.
+test("a run created between two page reads is found by a second reading of the run list from its first page", async () => {
+  const gh = fakeGitHub({ verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) } } })
+  const older = [...Array.from({ length: 150 }, (_, i) => ({ ...gh.runs[200], id: 2000 + i, created_at: "2026-12-13T00:00:00Z",
+    updated_at: "2026-12-13T00:00:00Z" })), gh.runs[100]]
+  gh.runs[100].updated_at = "2026-12-13T12:00:00Z"
+  const created = { ...gh.runs[200], id: 3000, created_at: "2026-12-14T02:00:00Z", updated_at: "2026-12-14T02:00:00Z" }
+  const run = ({ createAfterRead = 1, createAgainAfterRead = null } = {}) => {
+    let list = [...older]
+    const reads = []
+    const get = async (path) => {
+      if (!path.startsWith("/actions/workflows/quality.yml/runs?")) return /\/runs\/[23]\d{3}\//.test(path)
+        ? gh.get(path.replace(/\/runs\/[23]\d{3}\//, "/runs/200/")) : gh.get(path)
+      const page = Number(/&page=(\d+)$/.exec(path)?.[1] ?? 1)
+      const response = { total_count: list.length, workflow_runs: list.slice((page - 1) * 100, page * 100) }
+      reads.push(path)
+      if (reads.length === createAfterRead) list = [created, ...list]
+      if (reads.length === createAgainAfterRead) list = [{ ...created, id: 3001 }, ...list]
+      return response
+    }
+    return { reads, get: searchRequests(get).get }
+  }
+  const once = run()
+  const result = await findSource({ get: once.get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries })
+  assert.deepEqual([result.window.readings, result.window.total, result.window.listed], [2, 152, 152])
+  assert.equal(result.found?.source.runId, 100)
+  // First reading: pages 1, 2, 3 (page 3 is empty); second reading: pages 1 and 2, sent again although cached.
+  assert.deepEqual(once.reads.map((path) => Number(/&page=(\d+)$/.exec(path)?.[1] ?? 1)), [1, 2, 3, 1, 2])
+  // A run created during each reading: the search stops without a source.
+  const twice = run({ createAgainAfterRead: 4 })
+  const stopped = await findSource({ get: twice.get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries })
+  assert.equal(stopped.found, null)
+  assert.match(stopped.stopped, /run list is incomplete: 152 of 153 runs listed in 3 page\(s\), read 2 times/)
 })
 
 test("a newer run that reported a result other than a pass for the same lane inputs stops the search; a run without such a record does not", async () => {
@@ -997,6 +1034,80 @@ test("the reuse judge requires the reuse needs, this attempt's proof and a sourc
   } finally { rmSync(repo.dir, { recursive: true, force: true }) }
 }))
 
+// The search checks the runs active after the source's verdict only up to its own time. The judge checks them again:
+// preview-full runs minutes later in the same attempt, or days later after "Re-run failed jobs" (the needs keep
+// proof_attempt 1). A run that reported a failure for these lane inputs after the source's verdict stops the reuse; a run
+// whose latest activity is before that verdict, and this run's own earlier judgement, do not.
+test("the reuse judge stops the reuse when a run active after the source's verdict reported a failure for these lane inputs", async () => withDir(async (dir) => {
+  const needs = { plan: { result: "success", outputs: { full: "true", date_only: "" } }, static: { result: "success" },
+    "preview-full-reuse": { result: "success", outputs: { reuse: "true", proof_attempt: "1" } },
+    "preview-full-run1": { result: "skipped" }, "preview-full-review": { result: "skipped" } }
+  const repo = gitRepo()
+  try {
+    const tree = repo.candidate.tree
+    const entries = parseLsTree(repo.run("ls-tree", "-r", "-z", "--full-tree", tree))
+    // Run 100 (main push) is the source; run 200 (pull request) is created after its verdict (2026-12-11T13:00:00Z).
+    const verdicts = { 100: { 1: rawPassVerdict({ runId: "100", tree }) } }
+    const gh = fakeGitHub({ verdicts, runOverrides: { 100: { head_commit: { tree_id: tree } } } })
+    const get = async (path) => path === `/commits/${hex("a")}` ? { sha: hex("a"), commit: { tree: { sha: tree } }, parents: [] } : gh.get(path)
+    const base = { ...candidate, tree }
+    const source = await verifySourceRun({ run: gh.runs[100], get, fetchVerdict: gh.fetchVerdict, candidate: base, candidateEntries: entries })
+    assert.equal(source.ok, true, source.reason)
+    mkdirSync(dir, { recursive: true })
+    const summaryFile = join(dir, "summary.md")
+    const judge = (runId, attempt = "1", getRuns = get) => {
+      const proof = { schema: 1, reuse: true, kind: "same-tree", reasons: [], candidate: { ...base, runId, attempt: "1" }, source: source.source,
+        comparison: { kind: "same-tree", differences: [], builds: null }, inspected: [{ runId: 100, attempt: 1, event: "push", result: "source (same-tree)" }],
+        window: { since: "2026-12-07T03:00:00Z", listedSince: "2026-11-14T03:00:00Z" } }
+      const env = { GITHUB_TOKEN: "t", NEEDS_JSON: JSON.stringify(needs), GITHUB_REPOSITORY: REPO, GITHUB_SHA: hex("9"), GITHUB_RUN_ID: runId,
+        GITHUB_RUN_ATTEMPT: attempt, GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main", ImageVersion: IMAGE, GITHUB_STEP_SUMMARY: summaryFile }
+      writeFileSync(summaryFile, "")
+      return judgeCommand({ dir, env, repo: repo.dir, deps: { get: getRuns, fetchVerdict: gh.fetchVerdict, artifactHeadForCheckout: async () => hex("9"),
+        checkoutState: () => ({ head: hex("9"), tree, dirty: 0 }),
+        fetchProof: async () => ({ id: 77, name: `preview-reuse-${runId}-1-proof`, digest: `sha256:${"7".repeat(64)}`, content: JSON.stringify(proof) }) } })
+    }
+    // Run 200 reported failed tests of the same tree after the source's verdict (attempt 2). This run's preview-full is
+    // judged again in its attempt 2 ("Re-run failed jobs").
+    verdicts[200] = { 2: { schemaVersion: 2, verdict: "fail", decision: "raw-invalid", runId: "200", attempt: "2", sha: hex("e"), tree,
+      failedTests: [{ project: "desktop", file: "overlays.spec.ts", line: 2114 }], reasons: [], rawReasons: [] } }
+    const failed = await judge("900", "2")
+    assert.equal(failed.verdict, "fail")
+    assert.match(failed.reasons.join(" "), /run 200 was active after the verdict of source run 100 and reported a result other than a pass for these lane inputs \(verdict of attempt 2: fail\/raw-invalid, 1 failed test\(s\), same-tree\)/)
+    // Without that record: the judge passes and records the runs it checked again (100 and 200) and the search's runs.
+    const record = verdicts[200]
+    delete verdicts[200]
+    const passed = await judge("900")
+    assert.equal(passed.verdict, "pass", JSON.stringify(passed.reasons))
+    assert.deepEqual([passed.afterSource.since, passed.afterSource.runsChecked], ["2026-12-11T13:00:00Z", 2])
+    assert.deepEqual(passed.search.inspected.map((entry) => entry.runId), [100])
+    // The job summary shows the runs the search inspected (from the proof) and the judge's own check.
+    const shown = readFileSync(summaryFile, "utf8")
+    assert.match(shown, /Candidates inspected: 1 \(active since 2026-12-07T03:00:00Z, created since 2026-11-14T03:00:00Z\)\./)
+    assert.match(shown, /\| 100 \| 1 \| push \| source \(same-tree\) \|/)
+    assert.match(shown, /The judge checked again 2 run\(s\) active since the source's verdict \(2026-12-11T13:00:00Z\)/)
+    // A run list that is not complete in two readings: the runs after the source cannot be checked, and the judge fails.
+    const incomplete = await judge("900", "1", async (path, options) => !path.startsWith("/actions/workflows/quality.yml/runs?") ? get(path, options)
+      : /&page=\d+$/.test(path) ? { total_count: 3, workflow_runs: [] } : { ...(await get(path, options)), total_count: 3 })
+    assert.equal(incomplete.verdict, "fail")
+    assert.match(incomplete.reasons.join(" "), /runs active after the source's verdict cannot be checked: the Quality run list is incomplete: 2 of 3 runs listed in 2 page\(s\), read 2 times/)
+    // A source without the creation time of its verdict artifact is refused (verifySourceRun refuses it before the judge
+    // reaches this check).
+    await assert.rejects(failureAfterSource({ get, fetchVerdict: gh.fetchVerdict, candidate: base, candidateEntries: entries,
+      source: { ...source.source, verdictArtifact: { ...source.source.verdictArtifact, createdAt: undefined } } }), /has no creation time/)
+    verdicts[200] = record
+    // The same record of a run whose latest activity is before the source's verdict does not stop the reuse.
+    Object.assign(gh.runs[200], { created_at: "2026-12-10T13:00:00Z", updated_at: "2026-12-10T13:00:00Z" })
+    const before = await judge("900")
+    assert.equal(before.verdict, "pass", JSON.stringify(before.reasons))
+    assert.equal(before.afterSource.runsChecked, 1)
+    // This run's own earlier judgement (run 200 judged again after "Re-run failed jobs") is not another result.
+    Object.assign(gh.runs[200], { created_at: "2026-12-12T13:00:00Z", updated_at: "2026-12-13T13:00:00Z" })
+    const own = await judge("200", "3")
+    assert.equal(own.verdict, "pass", JSON.stringify(own.reasons))
+    assert.equal(own.afterSource.runsChecked, 1)
+  } finally { rmSync(repo.dir, { recursive: true, force: true }) }
+}))
+
 const workflow = readFileSync(new URL("../../.github/workflows/quality.yml", import.meta.url), "utf8")
 const jobBlock = (name) => {
   const match = new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  [a-z0-9-]+:\\n|^  # |(?![\\s\\S]))`, "m").exec(workflow)
@@ -1011,6 +1122,10 @@ test("Quality skips the nine lanes only when the reuse job decided a reuse with 
   assert.match(reuse, /reuse: \$\{\{ steps\.ready\.outputs\.reuse \|\| 'false' \}\}/)
   for (const id of ["search", "install", "builds", "decide", "upload"]) assert.match(reuse, new RegExp(`id: ${id}\\n(?:.*\\n)*?\\s+continue-on-error: true`), id)
   assert.match(reuse, /id: install\n\s+if: steps\.search\.outputs\.kind == 'release-metadata'/)
+  // npm ci runs only for release metadata: an npm cache would make the post step of setup-node save a cache directory
+  // that does not exist on a cache miss without npm ci, and so could fail the job after ready set reuse=true.
+  assert.match(reuse, /uses: actions\/setup-node@[0-9a-f]{40} # v[\d.]+\n\s+with:\n\s+node-version-file: \.node-version\n\s+- name: Search /)
+  assert.doesNotMatch(reuse, /^\s+cache:/m, "the reuse job does not use the npm cache of setup-node")
   assert.match(reuse, /name: preview-reuse-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}-proof/)
   assert.match(reuse, /id: ready\n\s+if: steps\.decide\.outputs\.reuse == 'true' && steps\.upload\.outcome == 'success'/)
   // Only a successful reuse job with reuse=true skips the lanes; a failed or cancelled reuse job leaves them to run.

@@ -346,6 +346,73 @@ export async function failureOnSameInputs({ run, rejection = {}, get, fetchVerdi
   return { runId: run.id, attempt: null, record: null, verdict: null, decision: null, tree, kind, unreadable }
 }
 
+const windowStart = (now, days) => new Date(now.getTime() - days * 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z")
+// The latest activity of a run: the last change of its state, which a re-run also updates.
+const activity = (run) => Date.parse(run?.updated_at ?? run?.created_at ?? "") || 0
+const newestFirst = (a, b) => activity(b) - activity(a) || b.id - a.id
+
+/** Whether a run is superseded: a newer run of the same event and branch is in the list. */
+function supersededIn(runs) {
+  const key = (run) => `${run?.event}\u0000${run?.head_repository?.full_name}\u0000${run?.head_branch}`
+  const newest = new Map()
+  for (const run of runs) if (!newest.has(key(run)) || run.id > newest.get(key(run))) newest.set(key(run), run.id)
+  return (run) => newest.get(key(run)) !== run?.id
+}
+
+/**
+ * The Quality runs created within RERUN_WINDOW_DAYS before now: every page of GitHub's list, which is read so that a run
+ * created before the retention window and re-run inside it is not left out. GitHub pages the list by offset, so a run
+ * created between two page reads moves one run onto the next page and leaves the newest run on none. A list that is not
+ * complete is therefore read once more from the first page (with { fresh: true }, past the cache of searchRequests).
+ * Returns { runs, total, pages, readings, listedSince }, with stopped (and no runs) when the second reading is not
+ * complete either.
+ */
+export async function listQualityRuns({ get, now = new Date() }) {
+  const listedSince = windowStart(now, RERUN_WINDOW_DAYS)
+  const query = `/actions/workflows/quality.yml/runs?per_page=100&created=${encodeURIComponent(`>=${listedSince}`)}`
+  let last = null
+  for (let readings = 1; readings <= 2; readings += 1) {
+    const byId = new Map()
+    let total = null
+    let pages = 0
+    while (pages < MAX_LIST_PAGES) {
+      pages += 1
+      const listing = await get(pages === 1 ? query : `${query}&page=${pages}`, { fresh: readings > 1 })
+      if (!Array.isArray(listing?.workflow_runs)) throw new Error("Quality run list is missing")
+      total = Number.isInteger(listing.total_count) ? listing.total_count : null
+      for (const run of listing.workflow_runs) if (positive(run?.id)) byId.set(run.id, run)
+      if (total === null || byId.size >= total || listing.workflow_runs.length === 0) break
+    }
+    last = { listedSince, total, pages, readings, listed: byId.size }
+    if (total !== null && byId.size >= total) return { ...last, runs: [...byId.values()] }
+  }
+  return { ...last, stopped: `the Quality run list is incomplete: ${last.listed} of ${last.total ?? "an unknown number of"} runs listed in ` +
+    `${last.pages} page(s), read ${last.readings} times` }
+}
+
+/**
+ * The reuse judge's repeat of the search's check after the source (findSource, afterSource): a run whose latest activity
+ * is at or after the upload of the source's verdict and that reported a result other than a pass for these lane inputs
+ * (failureOnSameInputs) stops the reuse. The search checks these runs only up to its own time, and preview-full runs
+ * later: minutes later in the same attempt, or days later after "Re-run failed jobs". The source run is checked too (a
+ * later attempt of it can have failed); this run is left out (runIdentityProblem), since an earlier attempt's judgement
+ * of it is not another result. A list that is not complete throws. Returns { checked, failure }.
+ */
+export async function failureAfterSource({ get, fetchVerdict, candidate, candidateEntries, source, now = new Date() }) {
+  const uploaded = Date.parse(source?.verdictArtifact?.createdAt ?? "")
+  if (!Number.isFinite(uploaded)) throw new Error("the source's verdict artifact has no creation time")
+  const list = await listQualityRuns({ get, now })
+  if (list.stopped) throw new Error(`runs active after the source's verdict cannot be checked: ${list.stopped}`)
+  const supersededRun = supersededIn(list.runs)
+  const runs = list.runs.filter((run) => activity(run) >= uploaded && runIdentityProblem(run, candidate, { completed: false }) === null)
+    .sort(newestFirst)
+  for (const run of runs) {
+    const failure = await failureOnSameInputs({ run, get, fetchVerdict, candidate, candidateEntries, superseded: supersededRun(run) })
+    if (failure) return { checked: runs.length, failure }
+  }
+  return { checked: runs.length, failure: null }
+}
+
 /**
  * Search the Quality runs active in the artifact retention window (latest activity, updated_at, within SOURCE_WINDOW_DAYS;
  * created within RERUN_WINDOW_DAYS) for a source, by their latest activity (the last change of the run's state, which a
@@ -356,43 +423,21 @@ export async function failureOnSameInputs({ run, rejection = {}, get, fetchVerdi
  * recorded in window.skipped. A scoped or cancelled run still counts, because only its jobs and artifacts show that.
  */
 export async function findSource({ get, fetchVerdict, candidate, candidateEntries, now = new Date(), log = () => {} }) {
-  const stamp = (days) => new Date(now.getTime() - days * 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z")
-  const since = stamp(SOURCE_WINDOW_DAYS)
-  const listedSince = stamp(RERUN_WINDOW_DAYS)
-  // GitHub lists runs by creation time. The list covers the re-run limit (RERUN_WINDOW_DAYS), and every page is read, so
-  // that a run created before the retention window and re-run inside it is not left out; a list that cannot be read
-  // completely ends the search without a source.
-  const query = `/actions/workflows/quality.yml/runs?per_page=100&created=${encodeURIComponent(`>=${listedSince}`)}`
-  const byId = new Map()
-  let total = null
-  let pages = 0
-  while (pages < MAX_LIST_PAGES) {
-    pages += 1
-    const listing = await get(pages === 1 ? query : `${query}&page=${pages}`)
-    if (!Array.isArray(listing?.workflow_runs)) throw new Error("Quality run list is missing")
-    total = Number.isInteger(listing.total_count) ? listing.total_count : null
-    for (const run of listing.workflow_runs) if (positive(run?.id)) byId.set(run.id, run)
-    if (total === null || byId.size >= total || listing.workflow_runs.length === 0) break
+  const since = windowStart(now, SOURCE_WINDOW_DAYS)
+  const list = await listQualityRuns({ get, now })
+  const { listedSince, total, pages, readings } = list
+  if (list.stopped) {
+    const window = { since, listedSince, days: SOURCE_WINDOW_DAYS, rerunDays: RERUN_WINDOW_DAYS, maxRuns: MAX_SOURCE_RUNS, total, pages, readings,
+      listed: list.listed, outsideWindow: 0, skipped: 0, inspected: 0 }
+    return { found: null, inspected: [], window, stopped: list.stopped }
   }
-  if (total === null || byId.size < total) {
-    const window = { since, listedSince, days: SOURCE_WINDOW_DAYS, rerunDays: RERUN_WINDOW_DAYS, maxRuns: MAX_SOURCE_RUNS, total, pages,
-      listed: byId.size, outsideWindow: 0, skipped: 0, inspected: 0 }
-    return { found: null, inspected: [], window, stopped: `the Quality run list is incomplete: ${byId.size} of ${total ?? "an unknown number of"} runs listed in ${pages} page(s)` }
-  }
-  const activity = (run) => Date.parse(run?.updated_at ?? run?.created_at ?? "") || 0
-  const all = [...byId.values()]
+  const all = list.runs
   // A run whose latest activity is before the retention window has no record that can still be read or authenticated.
-  const listed = all.filter((run) => activity(run) >= Date.parse(since)).sort((a, b) => activity(b) - activity(a) || b.id - a.id)
-  // The newest run of each event and branch; an older run of the same event and branch was superseded.
-  const newest = new Map()
-  for (const run of all) {
-    const key = `${run?.event}\u0000${run?.head_repository?.full_name}\u0000${run?.head_branch}`
-    if (!newest.has(key) || run.id > newest.get(key)) newest.set(key, run.id)
-  }
-  const supersededRun = (run) => newest.get(`${run?.event}\u0000${run?.head_repository?.full_name}\u0000${run?.head_branch}`) !== run?.id
+  const listed = all.filter((run) => activity(run) >= Date.parse(since)).sort(newestFirst)
+  const supersededRun = supersededIn(all)
   const eligible = listed.filter((run) => runIdentityProblem(run, candidate, { completed: false }) === null)
   const runs = eligible.slice(0, MAX_SOURCE_RUNS)
-  const window = { since, listedSince, days: SOURCE_WINDOW_DAYS, rerunDays: RERUN_WINDOW_DAYS, maxRuns: MAX_SOURCE_RUNS, total, pages,
+  const window = { since, listedSince, days: SOURCE_WINDOW_DAYS, rerunDays: RERUN_WINDOW_DAYS, maxRuns: MAX_SOURCE_RUNS, total, pages, readings,
     listed: all.length, outsideWindow: all.length - listed.length, skipped: listed.length - eligible.length, inspected: runs.length }
   const inspected = []
   for (const [index, run] of runs.entries()) {
@@ -588,8 +633,9 @@ export function searchRequests(get, limit = MAX_SEARCH_REQUESTS) {
   const cache = new Map()
   return {
     budget,
-    get: async (path) => {
-      if (!cache.has(path)) { spend(); cache.set(path, get(path)) }
+    // { fresh: true } sends the GET again although it is cached (the second reading of the run list).
+    get: async (path, { fresh = false } = {}) => {
+      if (fresh || !cache.has(path)) { spend(); cache.set(path, get(path)) }
       return structuredClone(await cache.get(path))
     },
     counted: (fetchArtifact) => async (args) => { spend(); return fetchArtifact(args) },
@@ -819,6 +865,14 @@ export async function judgeCommand({ dir, env, repo = root, deps = {} }) {
         source.verdict.tree !== proof.source.verdict?.tree || source.verdict.sha !== proof.source.verdict?.sha || checked.comparison.kind !== proof.kind ||
         JSON.stringify(checked.comparison.differences) !== JSON.stringify(proof.comparison?.differences))
       throw new Error("source verdict, tree or differences differ from the proof")
+    // The search's check of the runs active after the source's verdict, repeated now with its own request budget.
+    const recheck = searchRequests(get)
+    const after = await failureAfterSource({ get: recheck.get, fetchVerdict: recheck.counted(fetchVerdict), candidate, candidateEntries,
+      source, now: deps.now ?? new Date() })
+    if (after.failure) throw new Error(`run ${after.failure.runId} was active after the verdict of source run ${source.runId} and ` +
+      (after.failure.unreadable ? `has a verdict or raw verdict that could not be read (${after.failure.unreadable.join("; ")})`
+        : `reported a result other than a pass for these lane inputs (${after.failure.record} of attempt ${after.failure.attempt}: ` +
+          `${after.failure.verdict}/${after.failure.decision}, ${after.failure.failedTests ?? "no"} failed test(s), ${after.failure.kind})`))
     const comparison = { kind: checked.comparison.kind, differences: checked.comparison.differences }
     if (comparison.kind === "release-metadata") {
       const rebuilt = await rebuildSourceTree({ repo, candidateTree: candidate.tree, differences: comparison.differences, get, dir })
@@ -836,6 +890,8 @@ export async function judgeCommand({ dir, env, repo = root, deps = {} }) {
       proofArtifact: { id: proofArtifact.id, name: proofArtifact.name, digest: proofArtifact.digest, attempt: Number(proofAttempt) },
       source, comparison, conditions: { imageVersion: { source: source.imageVersion, candidate: proof.candidate.image.version,
         judge: env.ImageVersion || null }, notCompared: [...NOT_COMPARED] },
+      afterSource: { since: source.verdictArtifact.createdAt, runsChecked: after.checked, requests: recheck.budget.used },
+      search: { inspected: Array.isArray(proof.inspected) ? proof.inspected : [], window: proof.window ?? null },
       verification: "the nine lanes did not run in this run; the source run's raw-pass verdict is reused for identical lane inputs" }
   } catch (error) {
     verdict = { schemaVersion: 2, verdict: "fail", decision: "reused-full", reasons: [String(error?.message ?? error)],
@@ -844,7 +900,9 @@ export async function judgeCommand({ dir, env, repo = root, deps = {} }) {
   }
   writeJson(join(dir, "verdict.json"), verdict)
   if (verdict.verdict === "pass") summary(env, proofMarkdown({ reuse: true, source: verdict.source, candidate: { sha: verdict.sha, tree: verdict.tree,
-    image: { version: verdict.conditions.imageVersion.candidate } }, comparison: verdict.comparison, inspected: [], window: null }))
+    image: { version: verdict.conditions.imageVersion.candidate } }, comparison: verdict.comparison, ...verdict.search }) +
+    `\nThe judge checked again ${verdict.afterSource.runsChecked} run(s) active since the source's verdict (${verdict.afterSource.since}): ` +
+    "none reported a result other than a pass for these lane inputs.\n")
   else summary(env, `## Full Preview result reuse\n\nThe reuse judge failed: ${summaryText(verdict.reasons.join("; "))}\n`)
   console.log(JSON.stringify(verdict, null, 2))
   return verdict

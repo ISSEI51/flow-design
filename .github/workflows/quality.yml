@@ -255,10 +255,11 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      # No npm cache: npm ci runs only for release metadata. On a cache miss without npm ci, the post step of setup-node
+      # can try to save a cache directory that does not exist and fail the job (not confirmed on GitHub).
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-          cache: npm
       - name: Search earlier full results for identical lane inputs
         id: search
         continue-on-error: true
