@@ -1694,7 +1694,11 @@ test.describe("Chart", { tag: "@webkit" }, () => {
     await page.mouse.move(b.x + b.width * 0.6, b.y + b.height / 2)
     const tip = multi.locator("[data-slot=chart-tooltip]")
     await expect(tip).toBeVisible()
-    const indicators = await tip.locator("[data-slot=chart-indicator]").evaluateAll((els) => els.map((e) => getComputedStyle(e).borderTopColor))
+    // 破線の印は SVG の線で描く（v0.1.2 から）。色は、線の印は線の stroke、ほかの印は枠の色から読む
+    const indicators = await tip.locator("[data-slot=chart-indicator]").evaluateAll((els) => els.map((e) => {
+      const line = e.querySelector("line")
+      return line ? getComputedStyle(line).stroke : getComputedStyle(e).borderTopColor
+    }))
     const strokes = await multi.locator(".recharts-line-curve").evaluateAll((els) => els.map((e) => getComputedStyle(e).stroke))
     expect(indicators).toHaveLength(3)
     for (let i = 0; i < 3; i++) expect(await sameRgb(page, indicators[i], strokes[i])).toBe(true)
