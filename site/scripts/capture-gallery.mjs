@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path"
 import { chromium } from "@playwright/test"
 
 import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, digestDirectory, galleryBlankShare, galleryCardImage, galleryFrameCandidates, galleryFrameCut, galleryFrameHeight, galleryImageHeight, jpegDimensions, pngDimensions, requestPolicy, sha256 } from "./gallery-capture-evidence.mjs"
+import { demoAccounts, prepareGalleryItem } from "./capture-frame-steps.mjs"
 
 const items = JSON.parse(await readFile("site/content/pages.json", "utf8")).filter((page) => page.gallery)
 const locale = process.argv[2] === "en" ? "en" : "ja"
@@ -14,8 +15,6 @@ const targets = items.filter((item) => (locale === "ja" || item.gallery.previewI
 const port = Number(process.env.GALLERY_CAPTURE_PORT ?? 5199)
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`Invalid GALLERY_CAPTURE_PORT: ${process.env.GALLERY_CAPTURE_PORT}`)
 const origin = `http://127.0.0.1:${port}`
-const demoPassword = "flow-demo-2026"
-const demoAccounts = { flowBusiness: "hanako.sato@example.com", initialSetup: "aoi.nakamura@example.com" }
 const settingsCategories = { "pages-profile-settings": "profile", "pages-organization-settings": "organization", "pages-notification-settings": "notifications" }
 const head = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim()
 const trackedChanges = () => execFileSync("git", ["status", "--porcelain", "--untracked-files=no"], { encoding: "utf8" }).trim().split("\n").filter(Boolean)
@@ -35,7 +34,7 @@ await mkdir(staged, { recursive: true })
 await Promise.all([writeFile(stdoutPath, ""), writeFile(networkPath, ""), writeFile(vitePath, ""), writeFile(buildLogPath, "")])
 
 const sources = {}
-for (const path of ["site/content/pages.json", "site/scripts/capture-gallery.mjs", "site/scripts/gallery-capture-evidence.mjs", "preview/src/reference/fixture.ts", "preview/src/reference/pages/catalog.ts"]) {
+for (const path of ["site/content/pages.json", "site/scripts/capture-gallery.mjs", "site/scripts/capture-frame-steps.mjs", "site/scripts/gallery-capture-evidence.mjs", "preview/src/reference/fixture.ts", "preview/src/reference/pages/catalog.ts"]) {
   sources[path] = sha256(await readFile(path))
 }
 const englishFeaturePath = "site/public/images/reference-application-dashboard-en.png"
@@ -397,23 +396,8 @@ try {
       entry.frameUrl = requestPolicy(frame.url(), origin).url
       const frameLocale = await frame.locator("html").getAttribute("lang")
       if (frameLocale !== locale) throw new Error(`Preview locale mismatch for ${id}: expected ${locale}, received ${frameLocale}`)
-      if (id === "reference-app") {
-        await frame.waitForFunction(() => window.__fdReference !== undefined)
-        await frame.getByTestId("sign-in-email").fill(demoAccounts.flowBusiness)
-        await frame.getByTestId("sign-in-password").fill(demoPassword)
-        await frame.getByTestId("sign-in-submit").click()
-        await frame.getByTestId("app-shell").waitFor({ state: "visible", timeout: 10_000 })
-        await frame.getByTestId("strategic-metric-mrr").locator("data").waitFor({ state: "visible", timeout: 10_000 })
-      }
-      if (id === "pages-initial-setup") {
-        // The published preview starts signed out. Use its normal form and the existing no-workspace account.
-        await frame.waitForFunction(() => window.__fdReference !== undefined)
-        await frame.getByTestId("sign-in-email").fill(demoAccounts.initialSetup)
-        await frame.getByTestId("sign-in-password").fill(demoPassword)
-        await frame.getByTestId("sign-in-submit").click()
-        await frame.getByTestId("initial-setup").waitFor({ state: "visible", timeout: 10_000 })
-        await frame.getByTestId("initial-setup-name").waitFor({ state: "visible", timeout: 10_000 })
-      }
+      // Sign-in for the Reference Application and Initial Setup (capture-frame-steps.mjs)
+      await prepareGalleryItem(frame, id)
       await frame.locator('[aria-busy="true"]').first().waitFor({ state: "hidden", timeout: 10_000 })
       // Pending checks end before the capture: no save blocker notice reads 「…を確認しています」 / "Checking …" for 1.5 s in a row
       // (Record Edit checks the loaded company name when it opens, after a 400 ms pause), so a listing image does not show that

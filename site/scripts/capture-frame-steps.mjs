@@ -1,0 +1,60 @@
+// Steps that the capture scripts take inside the managed preview frame before a screenshot: capture-gallery.mjs (the Gallery
+// listing images) and capture-home.mjs (the Home PNGs). They are kept here so that site/tests/capture-frame-steps.spec.ts runs
+// the same steps against the built site. `frame` is a Playwright Frame of the managed preview iframe.
+
+export const demoPassword = "flow-demo-2026"
+export const demoAccounts = { flowBusiness: "hanako.sato@example.com", initialSetup: "aoi.nakamura@example.com" }
+
+// The published preview starts signed out. The capture signs in through its normal form.
+async function signIn(frame, email) {
+  await frame.waitForFunction(() => window.__fdReference !== undefined)
+  await frame.getByTestId("sign-in-email").fill(email)
+  await frame.getByTestId("sign-in-password").fill(demoPassword)
+  await frame.getByTestId("sign-in-submit").click()
+}
+
+/** The state of the Page that a Gallery listing image shows, for the items that do not show the Page's first screen as it opens. */
+export async function prepareGalleryItem(frame, id) {
+  if (id === "reference-app") {
+    await signIn(frame, demoAccounts.flowBusiness)
+    await frame.getByTestId("app-shell").waitFor({ state: "visible", timeout: 10_000 })
+    await frame.getByTestId("strategic-metric-mrr").locator("data").waitFor({ state: "visible", timeout: 10_000 })
+  }
+  if (id === "pages-initial-setup") {
+    // The existing no-workspace account.
+    await signIn(frame, demoAccounts.initialSetup)
+    await frame.getByTestId("initial-setup").waitFor({ state: "visible", timeout: 10_000 })
+    await frame.getByTestId("initial-setup-name").waitFor({ state: "visible", timeout: 10_000 })
+  }
+  return null
+}
+
+/**
+ * The Reference Application as the Home PNGs show it: signed in on the Strategic Dashboard, with the getting-started completion
+ * notice closed (as in the earlier Home captures), scrolled to the top, and with the fonts loaded.
+ * Returns the closed notice's heading and the state of the header's "Getting started" button when the steps end.
+ */
+export async function prepareHomeFrame(frame, locale) {
+  await signIn(frame, demoAccounts.flowBusiness)
+  await frame.getByTestId("app-shell").waitFor({ state: "visible", timeout: 10_000 })
+  await frame.getByTestId("strategic-metric-mrr").locator("data").waitFor({ state: "visible", timeout: 10_000 })
+  const notice = frame.getByRole("heading", { name: locale === "ja" ? /準備が完了しました$/ : / complete$/ })
+  let closedNotice = null
+  if (await notice.isVisible()) {
+    closedNotice = (await notice.innerText()).trim()
+    await notice.locator("xpath=ancestor::div[2]").getByRole("button", { name: locale === "ja" ? "閉じる" : "Close", exact: true }).click()
+    await notice.waitFor({ state: "hidden", timeout: 5_000 })
+  }
+  await frame.locator('[aria-busy="true"]').first().waitFor({ state: "hidden", timeout: 10_000 })
+  await frame.evaluate(async () => {
+    window.scrollTo(0, 0)
+    for (const element of document.querySelectorAll("*")) if (element.scrollTop) element.scrollTop = 0
+    await document.fonts.ready
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+  })
+  const reopen = await frame.evaluate(() => {
+    const button = document.querySelector('[data-testid="getting-started-reopen"]')
+    return button ? { disabled: button.hasAttribute("data-disabled"), opacity: getComputedStyle(button).opacity } : null
+  })
+  return { closedNotice, reopen }
+}
