@@ -252,7 +252,7 @@ Natural Motion
 | 8 | Agent Skills | 未着手 |
 | 9 | Benchmarks | 未着手 |
 
-公開前後の検品と配信手順は [v0.1.0 公開準備](docs/web/registry-gallery/release-preparation.md) に記録している。
+Registry の版の公開前後の検品と配信手順は [Registry 公開準備](docs/web/registry-gallery/release-preparation.md)、公開済みの Registry を変更せずに公式サイトだけを更新する手順は [公式サイト単独更新](docs/web/registry-gallery/site-update.md) に記録している。
 
 Registry は、Design Tokens、Components、Patterns、Pages の 4 つの層で構成する。Pages は第 4 層で、Components と Patterns を組み合わせた業務の画面の参照の実装である。全体は 30 種類で、初期の 20 種類（Dashboard 2、Data Management 4、Analytics 3、Workflows 2、Settings 3、Authentication & Onboarding 4、Administration 2）を先に作る。初期の 20 種類は、共有する業務モデル、模擬のバックエンド、画面の移動の契約、検品の方式（共通の基盤）の上に実装し、Reference Applicationで接続した（[Pages](docs/web/pages/overview.md)、[Pages の共通の契約](docs/web/pages/reference-contract.md)、[Pages Integration Review](docs/web/pages/integration-review.md)）。残りの 10 種類は将来の対象である。
 

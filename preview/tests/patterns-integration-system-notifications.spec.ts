@@ -89,7 +89,7 @@ test.describe("Patterns integration: system states, settings and notifications",
     await openApp(page)
     await pi(page, "setService", "analysis", "outage")
     await page.getByTestId("analysis-region").click()
-    await page.getByRole("option", { name: "大阪", exact: true }).click()
+    await page.getByRole("option", { name: "大阪", exact: true }).click({ scroll: "none" })
     await expect(page.getByTestId("analysis-metrics").getByRole("alert")).toContainText("主要な指標を取得できませんでした")
     await expect(banner(page)).toContainText("分析を表示できません")
     await sidebarGo(page, "顧客")

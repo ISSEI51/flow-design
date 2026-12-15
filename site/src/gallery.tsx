@@ -35,6 +35,9 @@ const categoryNames: Record<string, { ja: string; en: string }> = {
 }
 const imageUrl = (item: SitePage, locale: Locale) => `/flow-design/${locale === "en" && item.gallery?.imageEn ? item.gallery.imageEn : `gallery-images/${item.gallery?.previewId}.jpg`}`
 const app = galleryPages.find((item) => item.gallery?.previewId === "reference-app")!
+// The body of each single Page only repeats its heading. The Reference Application body says what connects the 20 pages.
+// site/scripts/postbuild.mjs applies the same rule to the static HTML.
+const showsBody = (page: SitePage) => page.gallery?.previewId === "reference-app"
 const referenceImageUrl = (locale: Locale, theme: SiteTheme) => `/flow-design/images/reference-application-dashboard${locale === "en" ? "-en" : ""}${theme === "dark" ? "-dark" : ""}.png`
 
 export function GalleryIndex({ locale, theme }: { locale: Locale; theme: SiteTheme }) {
@@ -118,17 +121,17 @@ export function GalleryDetail({ locale, page, theme: siteTheme }: { locale: Loca
     event.preventDefault()
     element.scrollTo({ left, behavior: "instant" })
   }
-  // The toolbar shows the viewport size and scale once. The status explains only a state that needs an action.
-  const readyText = scaled
-    ? locale === "ja" ? "画面全体が収まるように縮小しています。「実寸」を選ぶと 100% で操作できます。" : "Scaled down so that the whole viewport fits. Choose Actual size to use it at 100%."
-    : scrolls ? locale === "ja" ? "実寸で表示しています。右側は横にスクロールして確認します。キーボードでは画面の表示領域にフォーカスし、左右の矢印キー、Home、End で移動します。" : "Shown at actual size. Scroll sideways to see the right side. With a keyboard, focus the screen area and use the Left and Right Arrow keys, Home, or End."
+  // The toolbar shows the viewport size, the scale, and the Actual size control, so a scaled stage needs no status text.
+  // At actual size the stage can scroll sideways without a visible scrollbar, and its keyboard keys are not visible.
+  const readyText = scrolls
+    ? locale === "ja" ? "右側は横にスクロールして確認します。キーボードでは画面の表示領域にフォーカスし、左右の矢印キー、Home、End で移動します。" : "Scroll sideways to see the right side. With a keyboard, focus the screen area and use the Left and Right Arrow keys, Home, or End."
     : ""
   const allPatterns = item.patternSources
   const docsPage = pages.find((candidate) => candidate.docs?.layer === "page" && candidate.source === page.source)
   const installationPage = item.previewId === "reference-app" ? pages.find((candidate) => candidate.id === "docs-get-started") : docsPage
   return <div ref={detail} className={`gallery-detail${full ? " gallery-fullscreen" : ""}`}>
-    <div className="gallery-detail-top"><a href={pageUrl(locale, "gallery")}><ArrowLeft size={17} aria-hidden="true" />{locale === "ja" ? "Galleryに戻る" : "Back to Gallery"}</a><span>{item.previewId === "reference-app" ? "Reference Application" : categoryNames[item.category][locale]}</span></div>
-    {!full && <header className="gallery-detail-heading"><h1>{page[locale].heading}</h1><p>{page[locale].body}</p></header>}
+    <div className="gallery-detail-top"><a href={pageUrl(locale, "gallery")}><ArrowLeft size={17} aria-hidden="true" />{locale === "ja" ? "Gallery に戻る" : "Back to Gallery"}</a><span>{item.previewId === "reference-app" ? "Reference Application" : categoryNames[item.category][locale]}</span></div>
+    {!full && <header className="gallery-detail-heading"><h1>{page[locale].heading}</h1>{showsBody(page) && <p>{page[locale].body}</p>}</header>}
     <div className="gallery-toolbar">
       <div className="gallery-viewport">
         <div className="gallery-segment" role="group" aria-label={locale === "ja" ? "画面幅" : "Viewport"}>{(["desktop", "tablet", "mobile"] as const).map((key) => <button type="button" key={key} aria-pressed={device === key} onClick={() => setDevice(key)}>{deviceNames[key]}</button>)}</div>
@@ -139,6 +142,6 @@ export function GalleryDetail({ locale, page, theme: siteTheme }: { locale: Loca
     </div>
     <div ref={stage} className="gallery-stage" role="region" aria-label={locale === "ja" ? "操作可能な画面" : "Interactive screen"} tabIndex={scrolls ? 0 : undefined} onKeyDown={scrolls ? onStageKeyDown : undefined}><div className="gallery-stage-inner" style={frameStyle}><Suspense fallback={<p className="gallery-loading">{locale === "ja" ? "画面を読み込んでいます…" : "Loading screen…"}</p>}><ManagedPreview ref={preview} id={item.previewId} locale={locale} theme={theme} brand={brand} width={activeWidth} onStatus={setStatus} /></Suspense></div></div>
     <p className="gallery-status" role="status">{status === "loading" ? locale === "ja" ? "画面を読み込んでいます…" : "Loading screen…" : status === "error" ? locale === "ja" ? "画面を読み込めませんでした。初期化をお試しください。" : "The screen could not load. Try Reset." : readyText}</p>
-    {!full && <div className="gallery-detail-notes"><section><h2>{locale === "ja" ? "設計の要点" : "Design notes"}</h2><p>{item.note[locale]}</p><a href={pageUrl(locale, installationPage?.id ?? "docs")}>{locale === "ja" ? "Docsで導入方法を見る" : "Read installation in Docs"}<ArrowRight size={16} aria-hidden="true" /></a><a href={`https://github.com/ISSEI51/flow-design/blob/main/${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "Pageの設計資料" : "Page design reference"}<ArrowUpRight size={16} aria-hidden="true" /></a></section><section><h2>{locale === "ja" ? "使用するPatterns" : "Patterns used"}</h2>{allPatterns.length ? <ul>{allPatterns.map((source) => { const pattern = pages.find((candidate) => candidate.docs?.layer === "pattern" && candidate.source === source); return <li key={source}><a href={pattern ? pageUrl(locale, pattern.id) : `https://github.com/ISSEI51/flow-design/blob/main/${source}`} target={pattern ? undefined : "_blank"} rel={pattern ? undefined : "noreferrer"}>{pattern?.[locale].heading ?? source.split("/").at(-1)?.replace(".md", "").replaceAll("-", " ")}{pattern ? <ArrowRight size={15} aria-hidden="true" /> : <ArrowUpRight size={15} aria-hidden="true" />}</a></li> })}</ul> : <a href={pageUrl(locale, "docs")}>{locale === "ja" ? "DocsでPatternsを見る" : "Explore Patterns in Docs"}<ArrowRight size={16} aria-hidden="true" /></a>}</section></div>}
+    {!full && <div className="gallery-detail-notes"><section><h2>{locale === "ja" ? "設計の要点" : "Design notes"}</h2><p>{item.note[locale]}</p><a href={pageUrl(locale, installationPage?.id ?? "docs")}>{locale === "ja" ? "Docs で導入方法を見る" : "Read installation in Docs"}<ArrowRight size={16} aria-hidden="true" /></a><a href={`https://github.com/ISSEI51/flow-design/blob/main/${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "Page の設計資料" : "Page design reference"}<ArrowUpRight size={16} aria-hidden="true" /></a></section><section><h2>{locale === "ja" ? "使用する Patterns" : "Patterns used"}</h2>{allPatterns.length ? <ul>{allPatterns.map((source) => { const pattern = pages.find((candidate) => candidate.docs?.layer === "pattern" && candidate.source === source); return <li key={source}><a href={pattern ? pageUrl(locale, pattern.id) : `https://github.com/ISSEI51/flow-design/blob/main/${source}`} target={pattern ? undefined : "_blank"} rel={pattern ? undefined : "noreferrer"}>{pattern?.[locale].heading ?? source.split("/").at(-1)?.replace(".md", "").replaceAll("-", " ")}{pattern ? <ArrowRight size={15} aria-hidden="true" /> : <ArrowUpRight size={15} aria-hidden="true" />}</a></li> })}</ul> : <a href={pageUrl(locale, "docs")}>{locale === "ja" ? "Docs で Patterns を見る" : "Explore Patterns in Docs"}<ArrowRight size={16} aria-hidden="true" /></a>}</section></div>}
   </div>
 }

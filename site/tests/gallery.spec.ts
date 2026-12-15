@@ -2,6 +2,8 @@ import { expect, test, type Page } from "@playwright/test"
 import { mkdir } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 
+import { revealOption } from "./reveal-option"
+
 const screenshotDir = fileURLToPath(new URL("../screenshots/", import.meta.url))
 
 test("Gallery filters 20 existing Pages and keeps the feature visible", async ({ page }) => {
@@ -39,7 +41,7 @@ test("localized Gallery detail offers responsive and full screen controls", asyn
   await expect(page).toHaveURL(/fullscreen=1/)
   await page.getByRole("button", { name: "閉じる" }).click()
   await expect(page).not.toHaveURL(/fullscreen=1/)
-  const docsLink = page.getByRole("link", { name: /Docsで導入方法を見る/ })
+  const docsLink = page.getByRole("link", { name: /Docs で導入方法を見る/ })
   await expect(docsLink).toHaveAttribute("href", "/flow-design/ja/docs/pages/strategic-dashboard/")
   await docsLink.click()
   await expect(page).toHaveURL("/flow-design/ja/docs/pages/strategic-dashboard/")
@@ -134,11 +136,14 @@ test("English Reference Application uses the same signed-in dashboard and locali
   await expect(frame.locator('[data-slot="analysis-period-select"]')).toContainText("This month")
   await frame.locator('[data-slot="analysis-period-select"]').click()
   await expect(frame.getByRole("option", { name: "Last month" })).toBeVisible()
-  await frame.getByRole("option", { name: "Last month" }).click()
+  // Options in the preview frame are shown with revealOption and pressed without scrolling (Issue #67; rule 6)
+  await revealOption(frame.getByRole("option", { name: "Last month" }))
+  await frame.getByRole("option", { name: "Last month" }).click({ scroll: "none" })
   await expect(frame.locator('[data-slot="analysis-period-select"]')).toContainText("Last month")
   await frame.getByTestId("strategic-plan-filter").click()
   await expect(frame.getByRole("option", { name: "Standard" })).toBeVisible()
-  await frame.getByRole("option", { name: "Standard" }).click()
+  await revealOption(frame.getByRole("option", { name: "Standard" }))
+  await frame.getByRole("option", { name: "Standard" }).click({ scroll: "none" })
   await expect(frame.getByTestId("strategic-plan-filter")).toContainText("Standard")
   await customersLink.click()
   await expect(frame.getByRole("heading", { name: "Customers", exact: true })).toBeVisible()
@@ -193,14 +198,18 @@ test("English dashboard explains invalid comparison and date input in English", 
   const frame = page.frameLocator(".managed-preview iframe")
   await expect(frame.getByRole("heading", { name: "Business overview" })).toBeVisible()
   await frame.locator('[data-slot="comparison-select"] [role="combobox"]').click()
-  await frame.getByRole("option", { name: "Custom range" }).click()
+  // The frame extends past the page viewport; revealOption scrolls the page, not the frame's document (Issue #67; rule 6)
+  await revealOption(frame.getByRole("option", { name: "Custom range" }))
+  await frame.getByRole("option", { name: "Custom range" }).click({ scroll: "none" })
   await expect(frame.locator('[data-slot="comparison-unavailable"]')).toHaveText("Select a comparison period.")
   const periodTrigger = frame.locator('[data-slot="analysis-period-select"]')
   await periodTrigger.click()
   await expect(periodTrigger).toHaveAttribute("aria-expanded", "true")
   const periodListId = await periodTrigger.getAttribute("aria-controls")
   expect(periodListId).toBeTruthy()
-  await frame.locator(`[id="${periodListId}"]`).getByRole("option", { name: "Custom range" }).click()
+  const customPeriod = frame.locator(`[id="${periodListId}"]`).getByRole("option", { name: "Custom range" })
+  await revealOption(customPeriod)
+  await customPeriod.click({ scroll: "none" })
   await expect(frame.getByRole("button", { name: "Choose a period from the calendar" })).toBeVisible()
   await frame.getByRole("textbox", { name: "Start date" }).fill("02/30/2026")
   await frame.getByRole("textbox", { name: "Start date" }).press("Tab")
@@ -309,13 +318,14 @@ test("Gallery Desktop keeps a 1440 px viewport, fits it in the stage, and scroll
   const percent = Math.floor(box.frameWidth / 1440 * 100)
   expect(percent).toBeLessThan(100)
   await expect(page.locator(".gallery-viewport-size")).toHaveText(`1440 × ${viewport.height} px · ${percent}%`)
-  await expect(page.locator(".gallery-status")).toHaveText("Scaled down so that the whole viewport fits. Choose Actual size to use it at 100%.")
+  await expect(page.locator(".gallery-status")).toHaveText("")
 
   const zoom = page.getByRole("button", { name: "Actual size" })
   await expect(zoom).toHaveAttribute("aria-pressed", "false")
   await zoom.click()
   await expect(zoom).toHaveAttribute("aria-pressed", "true")
   await expect(page.locator(".gallery-viewport-size")).toHaveText(/^1440 × \d+ px · 100%$/)
+  await expect(page.locator(".gallery-status")).toHaveText("Scroll sideways to see the right side. With a keyboard, focus the screen area and use the Left and Right Arrow keys, Home, or End.")
   box = await stageGeometry(page)
   expect(box.frameWidth).toBe(1440)
   expect(box.stageScrollX).toBeGreaterThan(0)
@@ -368,7 +378,7 @@ test("Gallery Mobile is interactive at 100% on 320 and 390 px windows and Deskto
     expect(box.frameRight).toBeLessThanOrEqual(width + 0.5)
     expect(box.stageScrollX).toBe(0)
     expect(box.pageScrollX).toBe(0)
-    await expect(page.locator(".gallery-status")).toHaveText("画面全体が収まるように縮小しています。「実寸」を選ぶと 100% で操作できます。")
+    await expect(page.locator(".gallery-status")).toHaveText("")
   }
 })
 

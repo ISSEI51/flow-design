@@ -677,7 +677,7 @@ test.describe("Account app: scope boundaries", () => {
     await (await accountMenu(page)).click()
     const logout = page.getByRole("menuitem", { name: "ログアウト" })
     expect(await logout.evaluate((el) => getComputedStyle(el).color)).not.toBe(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--destructive")))
-    await logout.click()
+    await logout.click({ scroll: "none" })
     await expect(page.getByRole("dialog")).toHaveCount(0)
     await expect(page.getByText("ログアウトしました。")).toBeVisible()
     await signIn(page, tanaka)
@@ -693,7 +693,7 @@ test.describe("Account app: scope boundaries", () => {
     await go(page, "page=settings&ws=hq&cat=profile")
     await page.getByTestId("set-profile-title").fill("未保存")
     await (await accountMenu(page)).click()
-    await page.getByRole("menuitem", { name: "ログアウト" }).click()
+    await page.getByRole("menuitem", { name: "ログアウト" }).click({ scroll: "none" })
     await expect(unsavedDialog(page)).toBeVisible()
     await unsavedDialog(page).getByRole("button", { name: "変更を破棄" }).click()
     await expect(page.getByText("ログアウトしました。")).toBeVisible()
@@ -831,6 +831,9 @@ type SetServer = {
   outcome: Record<string, string>
   personalOf: (u: string) => { profile: { title: string } }
   orgOf: (w: string) => { info: { name: string }; security: { requireMfa: boolean } }
+  /** 応答の保留（settings-server.ts の hold）と解放（release。解放した要求の件数を返す） */
+  hold: Record<string, boolean>
+  release: (kind: string, options?: { which?: "first" | "last" | "all" | number }) => number
 }
 const setServer = <T,>(page: Page, fn: (s: SetServer) => T) => page.evaluate(`(${fn.toString()})(window.__fdSaSettingsServer)`) as Promise<Awaited<T>>
 const orgInfoRequests = (page: Page) => setServer(page, (s) => s.requests.filter((r) => r.kind === "form" && r.key === "info").length)
@@ -965,7 +968,7 @@ test.describe("Account app: settings, permissions and navigation (integration re
     expect(await westOrgRequests(page)).toBe(1)
     // 同じワークスペースで権限が変わり（ロールの変更）、組織の設定を取得し直す。その応答を保留する
     await setServer(page, (s) => {
-      ;(s as unknown as { hold: Record<string, boolean> }).hold.get = true
+      s.hold.get = true
     })
     await page.evaluate(() => {
       ;(window as unknown as { __fdSaPermissionServer: PermServer }).__fdSaPermissionServer.simulate.setRole("u-sato", "west", "viewer")
@@ -977,12 +980,12 @@ test.describe("Account app: settings, permissions and navigation (integration re
     await expect(display).toHaveCount(0)
     // 応答を解放すると、組織の標準でフォームを示す
     await setServer(page, (s) => {
-      const server = s as unknown as { hold: Record<string, boolean>; release: (kind: string, o?: { which?: "all" }) => number }
-      server.hold.get = false
-      server.release("get", { which: "all" })
+      s.hold.get = false
+      s.release("get", { which: "all" })
     })
     await expect(display).toContainText("組織（西日本営業部）の標準の言語を使っています。")
     await expect(page.getByTestId("set-display-loading")).toHaveCount(0)
+    await settle(page)
     expect(await westOrgRequests(page)).toBe(2)
   })
 
@@ -1118,7 +1121,7 @@ test.describe("Account app: settings, permissions and navigation (integration re
     await expect(page.getByTestId("set-policy-status")).toHaveText(/保存しました/)
     expect(await setServer(page, (s) => s.orgOf("hq").security.requireMfa)).toBe(false)
     await (await accountMenu(page)).click()
-    await page.getByRole("menuitem", { name: "ログアウト" }).click()
+    await page.getByRole("menuitem", { name: "ログアウト" }).click({ scroll: "none" })
     await expect(page.getByText("ログアウトしました。")).toBeVisible()
     // 保存したポリシー（多要素認証を必須にしない）で判定する：確認コードの画面を出さない
     await signIn(page, sato, { mfa: false })
@@ -1173,7 +1176,7 @@ test.describe("Account app: settings, permissions and navigation (integration re
     await signInAs(page, sato)
     await go(page, "page=settings&ws=hq&cat=display")
     await page.getByTestId("set-timezone").click()
-    await page.getByRole("option", { name: "アメリカ（ロサンゼルス）", exact: true }).click()
+    await page.getByRole("option", { name: "アメリカ（ロサンゼルス）", exact: true }).click({ scroll: "none" })
     await expect(page.getByTestId("set-timezone-status").getByRole("status")).toHaveText("保存しました")
     await go(page, "page=settings&ws=hq&cat=notifications")
     await expect(page.getByTestId("ntf-settings")).toBeVisible()

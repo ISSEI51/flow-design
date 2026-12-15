@@ -5,7 +5,8 @@ import { installReauthFailureProbe, sanitizeReauthFailure } from "./reauth-failu
 
 // テストだけの診断（製品のコードには含まれない）。正式の Linux の WebKit の検品で、対象の test が失敗した場合の記録を保存する。
 // この注釈の spec の行番号は、診断を加えた時点のものである。main ced20d7 の spec では、:455・:464・:478・:534・:547・:548・:565 は
-// それぞれ 10 行後ろ（:465・:474・:488・:544・:557・:558・:575）、:410 は :428 にある。判定は題名と宣言の行からの差で行い、行番号には依らない
+// それぞれ 10 行後ろ（:465・:474・:488・:544・:557・:558・:575）、:410 は :428 にある。判定は題名と宣言の行からの差で行い、行番号には依らない。
+// その後の変更（課題 40 など）で行は移っている。現在の spec の test は、題名の定数（PROFILE_*_TITLE）で探す
 // 対象：Linux の pages-settings-profile.spec.ts の次の 2 件だけ（題名の完全一致）。webkit project では 2 件、webkit-mobile project では :478 だけ
 // （下の isProfileStatusQueryTarget）。ページの中の記録と、保存の条件は、2 件と 2 つの project で同じ。
 //   - :478「a status query sent before the change is executed …」
@@ -54,8 +55,11 @@ export const PROFILE_STATUS_QUERY_LIMIT_MS = 1500
 export const PROFILE_STATUS_QUERY_ENTRIES = 12
 /** :534 の最後の照会に到達するため、先頭12件とは別に保持する末尾の上限。 */
 export const PROFILE_STATUS_QUERY_TAIL = 8
-/** :534 の最後の断言（宣言行 + 31、元の :565）。 */
-export const RESENT_FINAL_FAILED_OFFSET = 31
+/**
+ * :534 の最後の断言（宣言行 + 26。元の :565 は宣言行 + 31）。本社営業部への切り替えを書き下した 6 行
+ * （選択の変更と文脈の文の確認）を、取得の完了まで待つ switchWorkspaceElsewhere の 1 行に替えた（課題 40）
+ */
+export const RESENT_FINAL_FAILED_OFFSET = 26
 const SPEC_FILE = "pages-settings-profile.spec.ts"
 
 type Row = Record<string, unknown>
@@ -181,13 +185,15 @@ function pressProbe(limits: number | { entries: number; tail: number }) {
       const last = lastPoint
       const x = last?.clientX
       const y = last?.clientY
-      // hit test をしなかった場合（イベントがない、座標が有限でない）は pointKind を null にし、non-element（結果が要素でない）と分ける
+      // hit test をしなかった場合（イベントがない、座標が有限でない）は pointKind を null にし、non-element（結果が要素でない）と分ける。
+      // 照会のボタンが文書にない場合は no-button にする（outside-button はボタンがあり、その外の要素だった場合だけ。PR #64 のレビューの N1）
       const tested = typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y)
       const point = tested ? document.elementFromPoint(x, y) : null
       const kind = (element: EventTarget | null) => {
         if (!(element instanceof Element)) return "non-element"
+        if (!button) return "no-button"
         if (element === button) return "button"
-        return button?.contains(element) ? "button-descendant" : "outside-button"
+        return button.contains(element) ? "button-descendant" : "outside-button"
       }
       return {
         lastEventSeq: last?.seq ?? null,
@@ -288,7 +294,7 @@ const types = new Set(["pointerdown", "mouseup", "click"])
 const phases = new Set(["capture", "bubble"])
 const focuses = new Set(["verify-button", "body", "other", "none"])
 const navigationTypes = new Set(["navigate", "reload", "back_forward", "prerender"])
-const targetKinds = new Set(["button", "button-descendant", "outside-button", "non-element"])
+const targetKinds = new Set(["button", "button-descendant", "outside-button", "no-button", "non-element"])
 const integer = (v: unknown) => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : null)
 const boolean = (v: unknown) => (typeof v === "boolean" ? v : null)
 const member = (v: unknown, set: Set<string>) => (typeof v === "string" && set.has(v) ? v : null)
@@ -371,7 +377,9 @@ export function sanitizeProfileStatusQuery(raw: unknown, context: ProfileStatusQ
   const doc = object(added.document)
   const safe = {
     kind: "profile-status-query-diagnostic",
-    // 2：押下の記録の clientX・clientY と、added.postFailure を加えた
+    // 2：:455 と :478（webkit-mobile の :478 を含む）の記録に、押下の記録の clientX・clientY と added.postFailure を加えた。
+    // version はこの関数の値全体の版で、:534 の記録（tail の形）も 2 になる。:534 の記録は version 1 と同じ内容で、
+    // clientX・clientY と postFailure を持たない。読む側は key の有無で区別する（PR #64 のレビューの N2）
     version: 2,
     platform: typeof context.platform === "string" ? (platforms.has(context.platform) ? context.platform : "other") : null,
     read: { ok: boolean(context.read?.ok), reason: member(context.read?.reason, reasons), ms: duration(context.read?.ms) },
