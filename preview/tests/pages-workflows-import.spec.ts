@@ -14,6 +14,7 @@ collectPageErrors(test)
 declare global {
   interface Window {
     __fdReference?: ReferenceBackend
+    __importAlertLog?: { alert: Element | null; button: Element | null; inserted: string[]; focusout: number }
   }
 }
 
@@ -45,7 +46,7 @@ async function openRecheck(page: Page) {
   await page.waitForFunction(() => window.__importRecheck !== undefined)
 }
 const set = (page: Page, status: "checking" | "granted" | "refreshing" | "restricted" | "error" | "forbidden") => page.evaluate((s) => window.__importRecheck!.set(s), status)
-const setJob = (page: Page, status: "ready" | "loading" | "error") => page.evaluate((s) => window.__importRecheck!.job(s), status)
+const setJob = (page: Page, status: "ready" | "running" | "loading" | "error") => page.evaluate((s) => window.__importRecheck!.job(s), status)
 // 2 フレームの後に、フォーカスのある要素（本文は "body"）。ブラウザが、なくなった要素と隠した要素からフォーカスを外すのを待つ
 const focusedAfterFrames = (page: Page) =>
   page.evaluate(
@@ -61,6 +62,47 @@ const focusedAfterFrames = (page: Page) =>
   )
 const recheckResult = (page: Page) => page.locator('[data-slot="import-result"]')
 
+// 結果が不明の Alert と「確認」の記録を始める：今の要素、その後に DOM に入った role="alert" の要素、「確認」の focusout の回数
+const startAlertLog = (page: Page) =>
+  page.evaluate(() => {
+    const log = { alert: document.querySelector('[data-testid="import-start-unknown"]'), button: document.getElementById("import-check-start"), inserted: [] as string[], focusout: 0 }
+    window.__importAlertLog = log
+    new MutationObserver((records) => {
+      for (const record of records)
+        for (const node of record.addedNodes)
+          if (node instanceof Element)
+            for (const element of [node, ...node.querySelectorAll("[role=alert]")])
+              if (element.matches("[role=alert]")) log.inserted.push(element.getAttribute("data-testid") ?? element.getAttribute("data-slot") ?? element.tagName)
+    }).observe(document.body, { childList: true, subtree: true })
+    log.button?.addEventListener("focusout", () => log.focusout++)
+  })
+const readAlertLog = (page: Page) =>
+  page.evaluate(() => {
+    const log = window.__importAlertLog!
+    return {
+      sameAlert: log.alert !== null && log.alert === document.querySelector('[data-testid="import-start-unknown"]'),
+      sameButton: log.button !== null && log.button === document.getElementById("import-check-start"),
+      inserted: log.inserted,
+      focusout: log.focusout,
+    }
+  })
+// Chromium だけ：結果が不明の Alert の DOM のノード（backendNodeId）と、それがアクセシビリティツリーに、無視されないノードとしてあるか
+// （CDP の Accessibility.getFullAXTree）。隠した要素はツリーから外れ、再び示すと、支援技術には新しい Alert として届く
+async function alertAxNode(page: Page) {
+  const cdp = await page.context().newCDPSession(page)
+  try {
+    const { root } = await cdp.send("DOM.getDocument", { depth: 0 })
+    const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: '[data-testid="import-start-unknown"]' })
+    if (!nodeId) return { backendNodeId: null, inTree: false }
+    const { node } = await cdp.send("DOM.describeNode", { nodeId })
+    const { nodes } = await cdp.send("Accessibility.getFullAXTree")
+    const ax = nodes.find((n) => n.backendDOMNodeId === node.backendNodeId)
+    return { backendNodeId: node.backendNodeId, inTree: ax !== undefined && !ax.ignored && ax.role?.value === "alert" }
+  } finally {
+    await cdp.detach()
+  }
+}
+
 test.describe("import: focus across the authorization check", { tag: "@webkit" }, () => {
   test.beforeEach(async ({ page }) => {
     await openRecheck(page)
@@ -70,10 +112,14 @@ test.describe("import: focus across the authorization check", { tag: "@webkit" }
     await expect(page.getByTestId("import-check-start")).toBeFocused()
   })
 
-  test("access returns to checking: the steps are hidden; when access is granted again, focus returns to 確認 and Enter checks the retry", async ({ page }) => {
+  test("access returns to checking: the steps are hidden, and the unknown-start alert stays shown with focus on 確認; after the check, Enter checks the retry", async ({ page }) => {
     await set(page, "checking")
     await expect(page.getByRole("status").filter({ hasText: "権限を確認しています" })).toBeVisible()
-    await expect(page.getByTestId("import-standalone")).toBeHidden()
+    await expect(page.getByTestId("import-heading")).toBeHidden()
+    await expect(recheckResult(page)).toHaveCount(0)
+    // 確認中も、結果が不明の Alert と「確認」は示したまま（手順のほかの要素だけを隠す）。フォーカスは「確認」から外れない
+    await expect(page.getByRole("alert").filter({ hasText: "再処理を始められたかを確認できていません" })).toBeVisible()
+    await expect(page.getByTestId("import-check-start")).toBeFocused()
     await set(page, "granted")
     await expect(page.getByTestId("import-check-start")).toBeFocused()
     await page.keyboard.press("Enter")
@@ -97,7 +143,7 @@ test.describe("import: focus across the authorization check", { tag: "@webkit" }
   test("access returns to checking: focus on an element that is not rebuilt (the heading) returns to it when access is granted again", async ({ page }) => {
     await page.getByTestId("import-heading").focus()
     await set(page, "checking")
-    await expect(page.getByTestId("import-standalone")).toBeHidden()
+    await expect(page.getByTestId("import-heading")).toBeHidden()
     // 記録だけ：隠した後の 2 フレーム目のフォーカス（ブラウザが隠した要素からフォーカスを外したか）。
     // 判定の対象にしないため、annotation ではなく添付にする（実行時の annotation は RUNTIME_DIAGNOSTICS への登録が必要）
     const whileHidden = await page.evaluate(() => new Promise<string>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.activeElement === document.body ? "body" : (document.activeElement?.getAttribute("data-testid") ?? String(document.activeElement?.tagName)))))))
@@ -108,7 +154,7 @@ test.describe("import: focus across the authorization check", { tag: "@webkit" }
 
   test("focus the user moved during the check is not taken back", async ({ page }) => {
     await set(page, "checking")
-    await expect(page.getByTestId("import-standalone")).toBeHidden()
+    await expect(page.getByTestId("import-heading")).toBeHidden()
     await page.getByTestId("recheck-outside").focus()
     await set(page, "granted")
     await expect(page.getByTestId("import-check-start")).toBeVisible()
@@ -129,26 +175,71 @@ test.describe("import: focus across the authorization check", { tag: "@webkit" }
     })
   }
 
-  test("the result is fetched again after the re-check and the fetch fails: no element takes focus", async ({ page }) => {
+  test("the result is fetched again after the re-check and the fetch fails: the unknown-start alert and 確認 stay below the error, and focus stays on 確認", async ({ page }) => {
+    await startAlertLog(page)
     await set(page, "refreshing")
     await setJob(page, "loading")
     await set(page, "granted")
-    await expect(page.getByTestId("import-check-start")).toHaveCount(0)
+    await expect(page.getByText("取り込みの状態を取得しています")).toBeAttached()
+    await expect(page.getByTestId("import-check-start")).toBeFocused()
     await setJob(page, "error")
     await expect(page.getByTestId("import-job-error")).toBeVisible()
-    expect(await focusedAfterFrames(page)).toBe("body")
-    await expect(page.getByTestId("import-check-start")).toHaveCount(0)
+    await expect(page.getByTestId("import-start-unknown")).toBeVisible()
+    expect(await focusedAfterFrames(page)).toBe("import-check-start")
+    // DOM に入る role="alert" は、取得の失敗の Alert だけ
+    expect(await readAlertLog(page)).toEqual({ sameAlert: true, sameButton: true, inserted: ["import-job-error"], focusout: 0 })
   })
 
   test("the result is fetched again after the re-check: focus the user moved while it loads is not taken", async ({ page }) => {
     await set(page, "refreshing")
     await setJob(page, "loading")
     await set(page, "granted")
-    await expect(page.getByTestId("import-check-start")).toHaveCount(0)
+    await expect(page.getByText("取り込みの状態を取得しています")).toBeAttached()
+    await expect(page.getByTestId("import-check-start")).toBeVisible()
     await page.getByTestId("recheck-outside").focus()
     await setJob(page, "ready")
-    await expect(page.getByTestId("import-check-start")).toBeVisible()
+    await expect(recheckResult(page)).toBeVisible()
     await expect(page.getByTestId("recheck-outside")).toBeFocused()
+  })
+
+  // 結果が不明の Alert と「確認」は、再確認と結果の取得し直しの前後で同じ要素のまま残す（製品の課題 16 の独立した検品の F3、PR #85 の検品の R1）。
+  // 作り直すと、role="alert" の要素をもう一度入れる（支援技術が同じ警告をもう一度読み上げる）。もう一度入るのは、再び示した結果の Alert だけ。
+  // refetch：再確認の後に、結果を取得し直す（JobArea が読み込み中を示す）。参照の実装の再確認は、いつもこの経路になる（認可の版が進むため）
+  for (const via of ["refreshing", "checking", "refetch"] as const) {
+    const label = via === "refreshing" ? "access stays granted with verified false" : via === "checking" ? "access returns to checking" : "the result is fetched again after the re-check"
+    test(`${label}: the unknown-start alert and 確認 stay the same elements, focus stays on 確認, and only the result alert is inserted again`, async ({ page }) => {
+      await startAlertLog(page)
+      await set(page, via === "checking" ? "checking" : "refreshing")
+      await expect(recheckResult(page)).toHaveCount(0)
+      if (via === "refetch") {
+        await setJob(page, "loading")
+        await set(page, "granted")
+        await expect(page.getByText("取り込みの状態を取得しています")).toBeAttached()
+        await expect(page.getByTestId("import-start-unknown")).toBeVisible()
+        await setJob(page, "ready")
+      } else await set(page, "granted")
+      await expect(recheckResult(page)).toBeVisible()
+      await expect(page.getByTestId("import-check-start")).toBeFocused()
+      expect(await readAlertLog(page)).toEqual({ sameAlert: true, sameButton: true, inserted: ["import-result"], focusout: 0 })
+    })
+  }
+
+  // 確認中（checking）は手順を隠すが、結果が不明の Alert は隠さない。アクセシビリティツリーから外れず、同じノードのまま残る（PR #85 の検品の R2）。
+  // WebKit のツリーは Playwright から読めないため、role での検索（隠した要素を含めない）で確かめる
+  test("access returns to checking: the unknown-start alert stays in the accessibility tree as the same node during the check", async ({ page, browserName }) => {
+    const unknownAlert = page.getByRole("alert").filter({ hasText: "再処理を始められたかを確認できていません" })
+    const before = browserName === "chromium" ? await alertAxNode(page) : null
+    await set(page, "checking")
+    await expect(page.getByTestId("import-heading")).toBeHidden()
+    await expect(unknownAlert).toBeVisible()
+    if (before) {
+      expect(before.inTree).toBe(true)
+      expect(await alertAxNode(page)).toEqual(before)
+    }
+    await set(page, "granted")
+    await expect(recheckResult(page)).toBeVisible()
+    await expect(unknownAlert).toBeVisible()
+    if (before) expect(await alertAxNode(page)).toEqual(before)
   })
 })
 
@@ -179,6 +270,22 @@ test.describe("import: focus on the result step's other controls across the auth
         await expect(recheckResult(page)).toBeVisible()
         await expect(locate(page), name).toBeFocused()
       }
+    })
+  }
+
+  // 実行中のジョブの JobStatusItem の「取り込みをキャンセル」。data-testid がなく、操作を囲む data-slot と表示名で見分ける
+  // （製品の課題 16 の差分の独立した検品の N3）
+  for (const via of ["refreshing", "checking"] as const) {
+    test(`access ${via === "refreshing" ? "stays granted with verified false" : "returns to checking"}: focus on 取り込みをキャンセル of a running job falls to the page during the check, and returns to it after the check`, async ({ page }) => {
+      await setJob(page, "running")
+      const cancel = page.getByRole("button", { name: "取り込みをキャンセル", exact: true })
+      await cancel.focus()
+      await expect(cancel).toBeFocused()
+      await set(page, via)
+      await expect(cancel).toHaveCount(0)
+      expect(await focusedAfterFrames(page)).toBe("body")
+      await set(page, "granted")
+      await expect(cancel).toBeFocused()
     })
   }
 
@@ -1035,7 +1142,7 @@ test.describe("import", { tag: "@webkit" }, () => {
       // ほかのメンバーのロールの変更でも、組織の認可の版は進む（この利用者の権限は変わらない）
       ctl.setRolePermissions("rol_hq_viewer", ["customers.view"])
     })
-    // 再確認の間：結果を示さない。結果の手順は表示を切り替え、「確認」を作り直す。フォーカスは作り直した「確認」にある
+    // 再確認の間：結果を示さない。結果が不明の Alert と「確認」は、同じ要素のまま残る。フォーカスは「確認」にある
     await expect(result).toHaveCount(0)
     await expect(page.getByTestId("import-failed")).toHaveCount(0)
     await expect(page.getByTestId("import-check-start")).toBeFocused()
@@ -1044,7 +1151,7 @@ test.describe("import", { tag: "@webkit" }, () => {
       ctl.unhold("access.get")
       await ctl.release({ kind: "access.get" })
     })
-    // 再確認の後：認可の版が進むため、結果も取得し直す（取得している間は「確認」もない）。その応答を受け取るまで待つ
+    // 再確認の後：認可の版が進むため、結果も取得し直す（取得している間も「確認」は残る）。その応答を受け取るまで待つ
     await expect
       .poll(() =>
         page.evaluate((n) => {
@@ -1061,6 +1168,71 @@ test.describe("import", { tag: "@webkit" }, () => {
     await expect(page.getByText("失敗した行の再処理（1 回目）")).toBeVisible()
     await expect(page.getByTestId("import-heading")).toBeFocused()
     expect(await c.requests("imports.retry")).toBe(1)
+  })
+
+  // 参照の実装の再確認は、認可の版を進めるため、結果をいつも取得し直す（JobArea が読み込み中を示す）。結果が不明の Alert と「確認」は、
+  // 再確認の間も、結果を取得し直す間も、同じ要素のまま残る。DOM にもう一度入る role="alert" は、再び示した結果の Alert だけ
+  // （PR #85 の独立した検品の R1、R3。Chromium では、アクセシビリティツリーの同じノードのまま残ることも確かめる）
+  test("while the authorization is re-checked and the result is fetched again, the unknown-start alert and 確認 stay the same elements, and only the result alert is inserted again", async ({ page, browserName }) => {
+    await open(page)
+    const c = control(page)
+    await toConfirm(page)
+    await page.evaluate(() => window.__fdReference!.control.imports.rowOutcomes.set(3, "failed"))
+    await page.getByTestId("import-run").click()
+    await c.advance(2)
+    const result = page.locator('[data-slot="import-result"]')
+    await page.evaluate(() => window.__fdReference!.control.failNext("imports.retry", "network-after"))
+    await result.getByRole("button", { name: "失敗した 1件だけを再処理" }).click()
+    await expect(page.getByTestId("import-check-start")).toBeFocused()
+    const unknownAlert = page.getByRole("alert").filter({ hasText: "再処理を始められたかを確認できていません" })
+    const ax = browserName === "chromium" ? [await alertAxNode(page)] : null
+    await startAlertLog(page)
+    const fetched = { access: await c.requests("access.get"), imports: await c.requests("imports.get") }
+    await page.evaluate(() => {
+      const ctl = window.__fdReference!.control
+      ctl.hold("access.get")
+      // 結果の取得し直しの応答も保留し、読み込み中の間の Alert を確かめる
+      ctl.hold("imports.get")
+      ctl.setRolePermissions("rol_hq_viewer", ["customers.view"])
+    })
+    // 再確認の間
+    await expect(result).toHaveCount(0)
+    await expect(unknownAlert).toBeVisible()
+    if (ax) ax.push(await alertAxNode(page))
+    // 再確認の応答を返す。認可の版が進んだため、結果を取得し直す（その応答は保留したまま）
+    await page.evaluate(async () => {
+      const ctl = window.__fdReference!.control
+      ctl.unhold("access.get")
+      await ctl.release({ kind: "access.get" })
+    })
+    await expect.poll(() => page.evaluate((n) => window.__fdReference!.control.requests("imports.get").length > n, fetched.imports)).toBe(true)
+    await expect(page.getByText("取り込みの状態を取得しています")).toBeAttached()
+    await expect(unknownAlert).toBeVisible()
+    await expect(page.getByTestId("import-check-start")).toBeFocused()
+    if (ax) ax.push(await alertAxNode(page))
+    await page.evaluate(async () => {
+      const ctl = window.__fdReference!.control
+      ctl.unhold("imports.get")
+      await ctl.release({ kind: "imports.get" })
+    })
+    await expect
+      .poll(() =>
+        page.evaluate((n) => {
+          const ctl = window.__fdReference!.control
+          const access = ctl.requests("access.get")
+          const imports = ctl.requests("imports.get")
+          return { access: access.length > n.access, imports: imports.length > n.imports, pending: [...access, ...imports].filter((r) => !r.settled).length }
+        }, fetched)
+      )
+      .toEqual({ access: true, imports: true, pending: 0 })
+    await expect(result).toBeVisible()
+    await expect(page.getByTestId("import-check-start")).toBeFocused()
+    expect(await readAlertLog(page)).toEqual({ sameAlert: true, sameButton: true, inserted: ["import-result"], focusout: 0 })
+    if (ax) {
+      ax.push(await alertAxNode(page))
+      expect(ax[0].inTree).toBe(true)
+      expect(ax).toEqual([ax[0], ax[0], ax[0], ax[0]])
+    }
   })
 
   test("while the authorization is re-checked, keyboard focus on 失敗した 1件だけを再処理 falls to the page; after the re-check and the result is fetched again, it returns to the button and Enter retries", async ({ page }) => {
