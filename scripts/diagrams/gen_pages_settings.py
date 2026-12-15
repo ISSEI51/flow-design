@@ -165,7 +165,7 @@ def inheritance():
             edge(d, [(x + BW + 6, 32 + BH / 2), (x + BW + GAP - 6, 32 + BH / 2)])
     W = len(layers) * (BW + GAP) - GAP
     ry = 32 + BH + 60
-    state(d, 0, ry, W, hh(2), "Switch に示す値（実際に適用される値）と、その出所", ["固定の項目は readOnly にし、理由を示す。個人の値が標準と異なる項目は「あなたが選んだ設定です（標準：…）」と示す", "「標準に戻す」は、個人の設定を外す（範囲の項目だけ。固定の項目は送らない）"])
+    state(d, 0, ry, W, hh(2), "Switch に示す値（実際に適用される値）と、その出所", ["固定の項目は readOnly にし、理由を示す。値は Switch だけが示す。標準と異なる項目の数は「標準に戻す」の件数で示す", "「標準に戻す」は、個人の設定を外す（範囲の項目だけ。固定の項目は送らない）"])
     for k in range(len(layers)):
         cx = k * (BW + GAP) + BW / 2
         edge(d, [(cx, 32 + BH + 6), (cx, ry - 6)], dashed=True)

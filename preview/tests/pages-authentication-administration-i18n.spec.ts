@@ -59,6 +59,8 @@ for (const locale of ["ja", "en"] as const) {
       ? "This step is optional. You can change these later in organization settings."
       : "任意の手順です。あとで組織の設定で変更できます。")
     await expect(page.getByTestId("initial-setup")).toContainText(english ? "Japan time (Tokyo)" : "日本時間（東京）")
+    // 項目の名前は、英語では大文字で始める（v0.1.1 までは "time zone"）
+    await expect(page.getByTestId("initial-setup").locator("[data-slot=field-label]").first()).toHaveText(english ? "Time zone" : "タイムゾーン")
     await expect(page.getByTestId("initial-setup")).toContainText(english ? "April" : "4 月")
     await page.getByTestId("initial-setup-create").click()
     await expect(page).toHaveURL(/route=dashboard\.strategic/)
@@ -127,6 +129,20 @@ for (const locale of ["ja", "en"] as const) {
     }
   })
 }
+
+test("en: the role actions and the role name field start with a capital letter (Change role, Delete role, Role name)", async ({ page }) => {
+  // 操作と項目の名前は、英語では大文字で始める。"Create role" と "Invite members" の隣に、"change role"、"delete role"、"role name" が並んだ（v0.1.1 まで）
+  await open(page, "member-management", "en")
+  await page.getByRole("button", { name: "Actions for Misaki Tanaka" }).click()
+  await expect(page.getByTestId("members-menu-role")).toHaveText("Change role")
+  // 使っているメンバーがいるロール。移行先を選ぶまでは、実行のボタンは "Delete role"
+  await open(page, "role-management", "en", "?route=admin.roles&roleId=rol_hq_lead")
+  await page.getByTestId("roles-delete").click()
+  await expect(page.getByTestId("roles-delete-dialog").getByRole("button", { name: "Delete role", exact: true })).toBeVisible()
+  await open(page, "role-management", "en", "?route=admin.roles")
+  await page.getByTestId("roles-create").click()
+  await expect(page.locator('label[for="roles-editor-name"]')).toHaveText("Role name")
+})
 
 test("en: member deactivation and reactivation resolve unknown results without resending", async ({ page }) => {
   await open(page, "member-management", "en")

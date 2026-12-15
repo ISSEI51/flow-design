@@ -165,6 +165,10 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
       await page.setViewportSize({ width, height: 900 })
       expect(await lineCount(metricValue), `${width}px`).toBe(1)
     }
+    // 最小の幅（192px）は、領域がそれより狭い場合は領域の幅まで縮む（min-w-48 では、160px の領域から 32px はみ出した）
+    const trigger = page.getByTestId("comparison-metric")
+    await trigger.evaluate((el) => { (el.parentElement as HTMLElement).style.width = "160px" })
+    expect(Math.round((await trigger.boundingBox())!.width), "the trigger in a 160px region").toBeLessThanOrEqual(160)
   })
 
   for (const locale of ["ja", "en"] as const) {

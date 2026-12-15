@@ -129,10 +129,13 @@ test("English Reference Application uses the same signed-in dashboard and locali
   await expect(frame.getByRole("heading", { name: "Key metrics" })).toBeVisible()
   await expect(frame.getByText("MRR (monthly recurring revenue)")).toBeVisible()
   await expect(frame.getByTestId("strategic-metric-mrr")).toContainText("¥")
-  await expect(frame.getByTestId("strategic-metric-mrr")).toContainText("Target exceeded")
+  // 達成・超過の状態の文は画面に置かず、読み上げの値（aria-valuetext）にだけ含める（v0.1.2 から）
+  await expect(frame.getByTestId("strategic-metric-mrr").getByRole("progressbar")).toHaveAttribute("aria-valuetext", /, Target exceeded$/)
+  await expect(frame.getByTestId("strategic-metric-mrr")).not.toContainText("Target exceeded")
   await expect(frame.locator('[data-slot="analysis-period-applied"]')).toContainText(/\d{2}\/\d{2}\/\d{4} – /)
   await expect(frame.locator('[data-slot="comparison-range"]')).toContainText("same elapsed days")
-  await expect(frame.locator('[data-slot="comparison-range"]')).toContainText("Today's data is still being aggregated")
+  // 公平に比べられない理由は、比較の選択の下に短い 1 行で示す（v0.1.2 から。v0.1.1 までは 2 行に折り返す全文）
+  await expect(frame.locator('[data-slot="comparison-range"]')).toContainText("Not compared (today in progress)")
   await expect(frame.locator('[data-slot="analysis-period-select"]')).toContainText("This month")
   await frame.locator('[data-slot="analysis-period-select"]').click()
   await expect(frame.getByRole("option", { name: "Last month" })).toBeVisible()
@@ -189,7 +192,8 @@ test("English Reference Application keeps a custom role name through its managed
   await expect(frame.getByText('Role "ロール" has been registered')).toBeVisible()
   await expect(frame.getByTestId("roles-detail").locator('p[class*="max-w-"]')).toHaveText("ロール")
   await expect(frame.getByTestId("roles-matrix").getByRole("table")).toHaveAccessibleName("Permissions granted by ロール")
-  await expect(frame.getByTestId("roles-item-rol_hq_admin")).toContainText("administrator")
+  // 標準のロールの名前は、英語では大文字で始める（v0.1.1 までは "administrator"）
+  await expect(frame.getByTestId("roles-item-rol_hq_admin")).toContainText("Administrator")
 })
 
 test("English dashboard explains invalid comparison and date input in English", async ({ page }) => {

@@ -370,6 +370,25 @@ test.describe("Period Comparison", () => {
     await expect(page.locator("#root")).not.toContainText("〜")
   })
 
+  test("each dashed legend marker has the dash pattern of its line (Period Comparison and retention trend)", async ({ page }) => {
+    // 凡例の印は、系列の線と同じ stroke-dasharray（途中の区間 "2 3"、前年と前月 "4 4"）。ChartConfig の dash を渡さないと、
+    // 印は既定の "6 4" になり、線と違った（v0.1.2 から）
+    const pairs = () => page.evaluate(() => [...document.querySelectorAll("[data-slot=chart-indicator][data-kind=dashed] line")].map((marker) => {
+      const stroke = marker.getAttribute("stroke")
+      const line = marker.closest("[data-chart]")?.querySelector(`path.recharts-line-curve[stroke="${stroke}"]`)
+      return { stroke, marker: marker.getAttribute("stroke-dasharray"), line: line?.getAttribute("stroke-dasharray") ?? null }
+    }).filter((p) => p.line !== null))
+    for (const [goto, strokes] of [
+      [() => page.goto("/#/period-comparison"), ["var(--color-baseline)"]],
+      [() => openApp(page, "page=retention"), ["var(--color-partialPct)"]],
+    ] as const) {
+      await goto()
+      // 線が描かれるまで待つ（データの読み込みの後）
+      await expect.poll(async () => (await pairs()).map((p) => p.stroke)).toEqual(expect.arrayContaining([...strokes]))
+      for (const p of await pairs()) expect(p.marker, `${page.url()} ${p.stroke}`).toBe(p.line)
+    }
+  })
+
   test("comparison ranges at month ends, leap days and year boundaries", async ({ page }) => {
     await page.goto("/#/period-comparison")
     const d = page.getByTestId("pc-ranges")

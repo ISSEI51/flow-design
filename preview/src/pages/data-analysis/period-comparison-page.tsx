@@ -307,7 +307,8 @@ function CasesDemo() {
 // ---------------------------------------------------------------- 比較のグラフ
 const overlayConfig = {
   current: { label: "今月（11/1〜11/25）", color: "var(--chart-1)", indicator: "line" },
-  baseline: { label: "前月（10/1〜10/31）", color: "var(--border-strong)", indicator: "dashed" },
+  // 凡例の印の間隔（dash）は、比較期間の Line の strokeDasharray と同じ
+  baseline: { label: "前月（10/1〜10/31）", color: "var(--border-strong)", indicator: "dashed", dash: "4 4" },
 } satisfies ChartConfig
 
 function OverlayChart() {

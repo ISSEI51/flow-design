@@ -315,7 +315,10 @@ function MetricTarget({
     // 丸めると 0 になる小さな差を「0.0pt」と示さない
     return gap !== 0 && Number(pt.toFixed(digits)) === 0 ? (en ? `<${(1 / 10 ** digits).toFixed(digits)}pt` : `${(1 / 10 ** digits).toFixed(digits)}pt未満`) : `${pt.toFixed(digits)}pt`
   }
-  const ratioText = p.ratio === null ? null : percent(p.ratio, locale)
+  // 丸めると 100.0% になる達成率（目標 100件 に対して 99.96件 と 100.04件）は、未達と達成が同じ表示になる。状態の文を画面に
+  // 置かないため（v0.1.2 から）、その場合は達成率を示さず、差（「あと 0.04件」「0.04件 超過」）を示す。目標とちょうど同じ値は 100.0%
+  const roundedRatio = p.ratio === null ? null : percent(p.ratio, locale)
+  const ratioText = roundedRatio !== null && p.remaining !== 0 && roundedRatio === percent(1, locale) ? null : roundedRatio
   const gapPhrase = en
     ? p.kind === "achievement" ? (p.met ? (p.remaining === 0 ? "Met" : `${gapText(p.remaining)} above`) : `${gapText(p.remaining)} remaining`) : p.met ? `${gapText(p.remaining)} remaining` : `${gapText(p.remaining)} above`
     : p.kind === "achievement" ? (p.met ? (p.remaining === 0 ? "達成" : `${gapText(p.remaining)} 超過`) : `あと ${gapText(p.remaining)}`) : p.met ? `あと ${gapText(p.remaining)}` : `${gapText(p.remaining)} 超過`

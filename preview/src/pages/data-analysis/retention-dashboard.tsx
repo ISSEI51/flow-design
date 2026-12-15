@@ -126,10 +126,11 @@ function baseRange(c: ComparisonRange) {
   return c.status === "ready" ? c.range : null
 }
 
+// 凡例の印の間隔（dash）は、下の Line の strokeDasharray と同じにする（印が線と同じ見た目になる）
 const trendConfig = {
   ratePct: { label: "解約率（確定した区間）", color: "var(--chart-1)", indicator: "line" },
-  partialPct: { label: "途中の区間", color: "var(--chart-1)", indicator: "dashed" },
-  previousYearPct: { label: "前年", color: "var(--border-strong)", indicator: "dashed" },
+  partialPct: { label: "途中の区間", color: "var(--chart-1)", indicator: "dashed", dash: "2 3" },
+  previousYearPct: { label: "前年", color: "var(--border-strong)", indicator: "dashed", dash: "4 4" },
 } satisfies ChartConfig
 
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`
