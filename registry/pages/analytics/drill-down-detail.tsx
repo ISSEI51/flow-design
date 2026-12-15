@@ -124,10 +124,12 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
   const neighbors = getRecordNeighbors({ ids: rows.map(rowKey), activeId: open.key, offset: (data?.pageIndex ?? 0) * (data?.size ?? page.size), total: data?.total ?? null })
   const filters = filterText(conditions.filters, filterFields, locale)
   // 集計の時刻は、期間が集計の時刻の日付まで続く場合だけ示す
-  const time = shownFreshness(conditions.range, freshness)
-  // 最初の結果が届く前（と、最初の取得に失敗した後）に、集計の時刻の文の場所を確保する。読み込み中は同じ大きさの Skeleton、
-  // 失敗の後は文を見せずに場所だけを残す（結果の時刻として読まれないようにする）
-  const pendingTime = !data && !time && context ? shownFreshness(conditions.range, pendingFreshness(conditions.range, context)) : null
+  // 再取得の間は、表示中の結果の時刻を示さない（表示中の結果の条件は、領域の「更新中」で示す）
+  const refreshing = result.status === "refreshing"
+  const time = refreshing ? null : shownFreshness(conditions.range, freshness)
+  // 最初の結果が届く前（と、最初の取得に失敗した後）と再取得の間に、集計の時刻の文の場所を確保する。最初の読み込みの間は同じ大きさの Skeleton、
+  // 失敗の後と再取得の間は文を見せずに場所だけを残す（結果の時刻として読まれないようにする。結果が届くと、新しい時刻の文が同じ場所に戻る）
+  const pendingTime = (!data || refreshing) && !time && context ? shownFreshness(conditions.range, pendingFreshness(conditions.range, context)) : null
   const member = conditions.member ? `${conditions.member.dimensionLabel} ${conditions.member.labels.join(en ? ", " : "、")}` : null
 
 
@@ -195,8 +197,8 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
               {/* 1 行が何にあたるかは、一覧の見出し（「顧客の一覧」）で分かるため、見出しの下では繰り返さない */}
               {time ? (
                 <FreshnessText time={time} locale={locale} />
-              ) : pendingTime && result.status === "error" ? (
-                <div aria-hidden="true" className="invisible w-fit max-w-full" data-testid="drill-freshness-failed">
+              ) : pendingTime && (result.status === "error" || refreshing) ? (
+                <div aria-hidden="true" className="invisible w-fit max-w-full" data-testid={refreshing ? "drill-freshness-refreshing" : "drill-freshness-failed"}>
                   <FreshnessText time={pendingTime} locale={locale} />
                 </div>
               ) : pendingTime ? (

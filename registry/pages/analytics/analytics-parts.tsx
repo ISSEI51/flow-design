@@ -95,6 +95,7 @@ function AppliedConditionsText<F extends AnalyticsFilterValues>({
   applied,
   requested,
   failed = false,
+  refreshing = false,
   fields,
   freshness,
   pendingFreshness = null,
@@ -108,6 +109,12 @@ function AppliedConditionsText<F extends AnalyticsFilterValues>({
   requested?: AppliedConditions<F>
   /** applied の取得に失敗し、表示する結果がない。読み込み中の表示（Skeleton）をやめ、文を見せずに同じ大きさの場所を残す */
   failed?: boolean
+  /**
+   * 再取得の間（表示中の結果は、前の取得の結果）。文を見せずに、要求した条件で大きさを決めた場所を残す。
+   * 表示中の結果の条件は、領域の「更新中」（staleLabel）で示す。集計の時刻は結果と一緒に届き、製品は再取得の間に前の結果の時刻を
+   * 渡さない場合がある。文の行を消すと、下の操作が動き、結果が届いた後に戻る
+   */
+  refreshing?: boolean
   fields: readonly AnalyticsFilterField[]
   freshness: Freshness | null
   /**
@@ -118,16 +125,16 @@ function AppliedConditionsText<F extends AnalyticsFilterValues>({
   showRange?: boolean
   locale?: "ja" | "en"
 }) {
-  if (!applied?.range) {
-    const expected = freshness ?? pendingFreshness
+  if (!applied?.range || refreshing) {
+    const expected = refreshing ? pendingFreshness : (freshness ?? pendingFreshness)
     // 文がない場合は、Skeleton も置かない（空の要素で、並びの間隔を増やさない）
     if (!requested?.range || !(showRange || filterText(requested.filters, fields, locale) || shownFreshness(requested.range, expected))) return null
     // 見えない文には、テストの識別子を付けない（取得の後の文と区別する）
     const { "data-testid": _testId, ...rest } = props as typeof props & { "data-testid"?: string }
     const placeholder = <AppliedConditionsText applied={requested} fields={fields} freshness={expected} showRange={showRange} locale={locale} className={className} {...rest} />
-    if (failed) {
+    if (failed || refreshing) {
       return (
-        <div aria-hidden="true" className="invisible w-fit max-w-full" data-testid={_testId ? `${_testId}-failed` : undefined}>
+        <div aria-hidden="true" className="invisible w-fit max-w-full" data-testid={_testId ? `${_testId}-${refreshing ? "refreshing" : "failed"}` : undefined}>
           {placeholder}
         </div>
       )

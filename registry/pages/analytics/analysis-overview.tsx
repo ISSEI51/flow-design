@@ -203,7 +203,7 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
             <PageHeaderTitle>{title}</PageHeaderTitle>
             {description && <PageHeaderDescription>{description}</PageHeaderDescription>}
             {/* 期間は、ページの条件（期間の選択の下）に示すため、見出しでは繰り返さない。適用中の絞り込みと、集計の途中の期間の時刻だけを示す */}
-            <AppliedConditionsText applied={summary.data?.applied} requested={requested} failed={summary.status === "error"} fields={filterFields} freshness={freshness} pendingFreshness={requested ? pendingFreshness(requested.range, context) : null} showRange={false} locale={locale} data-testid="overview-applied" />
+            <AppliedConditionsText applied={summary.data?.applied} requested={requested} failed={summary.status === "error"} refreshing={summary.status === "refreshing"} fields={filterFields} freshness={freshness} pendingFreshness={requested ? pendingFreshness(requested.range, context) : null} showRange={false} locale={locale} data-testid="overview-applied" />
           </PageHeaderContent>
         </PageHeader>
 

@@ -203,7 +203,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
             {description && <PageHeaderDescription>{description}</PageHeaderDescription>}
             {shownComparison ? <PeriodsLine shown={shownComparison} locale={locale} /> : <PeriodsLine shown={requestedComparison} pending={summary.status === "error" ? "failed" : "loading"} locale={locale} />}
             {/* 期間は、期間の選択の下に示す（見出しでは繰り返さない） */}
-            <AppliedConditionsText applied={summary.data?.applied} requested={requested} failed={summary.status === "error"} fields={filterFields} freshness={freshness} pendingFreshness={requested ? pendingFreshness(requested.range, context) : null} showRange={false} className="text-caption" data-testid="comparison-applied" locale={locale} />
+            <AppliedConditionsText applied={summary.data?.applied} requested={requested} failed={summary.status === "error"} refreshing={summary.status === "refreshing"} fields={filterFields} freshness={freshness} pendingFreshness={requested ? pendingFreshness(requested.range, context) : null} showRange={false} className="text-caption" data-testid="comparison-applied" locale={locale} />
           </PageHeaderContent>
         </PageHeader>
 

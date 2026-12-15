@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
 import { collectPageErrors } from "./page-errors"
+import { expectSamePosition } from "./refetch-layout"
 
 // item 45（v0.1.2）：読み込み中に見えて押せる操作が、読み込みの後に動かないこと。
 //
@@ -142,6 +143,8 @@ async function heldStable(page: Page) {
 const CUSTOM_COMPARISON = "/#/pages-comparison-report?route=analytics.comparison&period=this-month&comparison=custom&compareFrom=2026-09-01&compareTo=2026-09-30"
 /** Analysis Overview を、今日を含む期間（今月）で開く条件。見出しの条件の文に、集計の時刻がある（既定の条件では、見出しの条件の文がない） */
 const OVERVIEW_THIS_MONTH = "/#/pages-analysis-overview?route=analytics.overview&period=this-month&comparison=previous-month"
+/** Comparison Report を、今日を含む期間（今月）と前月で開く条件。見出しの条件の文に、集計の時刻がある */
+const COMPARISON_THIS_MONTH = "/#/pages-comparison-report?route=analytics.comparison&period=this-month&comparison=previous-month"
 /** Drill-down Detail を、今日を含む期間（2026/11/01〜2026/11/25）で開く条件。見出しに集計の時刻がある */
 const DRILL_THIS_MONTH = "/#/pages-drill-down-detail?route=analytics.drill-down&metric=churned-customers&from=2026-11-01&to=2026-11-25"
 
@@ -691,6 +694,93 @@ test.describe("refreshing with filters changes no region's height at any width @
     })
   }
 })
+
+// 今日を含む期間の結果は、見出しに集計の時刻（「… 時点の集計」）を示す。時刻は結果と一緒に届き、Reference Application は、
+// 再取得の間（表示中の結果が前の取得の結果の間）に時刻を渡さない。修正の前は、再取得の間に時刻の文の行が消えて、期間と比較の選択
+// （Analysis Overview 29px、Comparison Report 26px）と明細の検索欄（Drill-down Detail 22px）が上へ動き、結果が届くと戻った
+// （flow-design-evidence/item45-loading-layout/freshness-refresh-probe）。再取得の間は、文を見せず（読み上げない）、要求した条件で
+// 大きさを決めた場所を残す。結果が届くと、新しい時刻の文が同じ場所に戻る
+test.describe("refreshing a period that includes today keeps the data-time line's place @webkit", () => {
+  const TIME = "時点の集計"
+  const screens = [
+    { name: "Analysis Overview", url: OVERVIEW_THIS_MONTH, region: "overview-summary", kind: "analytics.values", line: "overview-applied", reserved: "overview-applied-refreshing", control: "analytics-conditions" },
+    { name: "Comparison Report", url: COMPARISON_THIS_MONTH, region: "comparison-summary", kind: "analytics.values", line: "comparison-applied", reserved: "comparison-applied-refreshing", control: "analytics-conditions" },
+    { name: "Drill-down Detail", url: DRILL_THIS_MONTH, region: "drill-results", kind: "analytics.details", line: null, reserved: "drill-freshness-refreshing", control: "drill-search" },
+  ] as const
+  type Screen = (typeof screens)[number]
+  // 時刻の文。Drill-down Detail は、条件の文の下の段落（見えない場所の中の文は、条件の要素の直下にない）
+  const timeLine = (page: Page, s: Screen) => (s.line ? page.getByTestId(s.line) : page.getByTestId("drill-conditions").locator(":scope > p", { hasText: TIME }))
+  // 操作の位置。ページの見出し（h1）から測る（スクロールに左右されない）
+  const position = async (page: Page, s: Screen) => (await page.getByTestId(s.control).first().boundingBox())!.y - (await page.locator("h1").first().boundingBox())!.y
+  const open = async (page: Page, s: Screen) => {
+    await page.goto(s.url)
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId(s.region)).toHaveAttribute("data-status", "ready")
+    await expect(page.locator("[aria-busy=true]")).toHaveCount(0)
+    await expect(timeLine(page, s)).toContainText(TIME)
+  }
+  const hold = (page: Page, s: Screen) => page.evaluate((kind) => window.__fdReference!.control.hold(kind), s.kind)
+  const release = (page: Page, s: Screen) =>
+    page.evaluate(async (kind) => {
+      const c = window.__fdReference!.control
+      c.unhold(kind)
+      await c.release({ kind })
+    }, s.kind)
+  // 再取得の間：時刻の文は見せず（aria-hidden。前の結果の時刻を読み上げない）、同じ大きさの場所を残す。
+  // 結果が届いた後：時刻の文が、読み上げられる状態で戻る（新しい結果の時刻）
+  const expectReservedWhileRefreshing = async (page: Page, s: Screen) => {
+    await expect(timeLine(page, s)).toHaveCount(0)
+    await expect(page.getByTestId(s.reserved)).toBeAttached()
+    await expect(page.getByTestId(s.reserved)).toBeHidden()
+    await expect(page.getByTestId(s.reserved)).toHaveAttribute("aria-hidden", "true")
+  }
+  const expectTimeBack = async (page: Page, s: Screen) => {
+    await expect(page.getByTestId(s.region)).toHaveAttribute("data-status", "ready")
+    await expect(timeLine(page, s)).toBeVisible()
+    await expect(timeLine(page, s)).toContainText(TIME)
+    expect(await timeLine(page, s).evaluate((el) => el.closest("[aria-hidden=true]") === null), "時刻の文が、読み上げられない").toBe(true)
+    await expect(page.getByTestId(s.reserved)).toHaveCount(0)
+  }
+
+  for (const s of screens) {
+    test(`${s.name}: a refresh without a condition change keeps the data-time line's place; the time returns with the result`, async ({ page }) => {
+      await open(page, s)
+      const before = await position(page, s)
+      await hold(page, s)
+      // ほかの利用者のデータの変更で、同じ条件の再取得が始まる
+      await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0002", { note: "item 45" }))
+      await expect(page.getByTestId(s.region)).toHaveAttribute("data-status", "refreshing")
+      expectSamePosition(await position(page, s), before, "再取得が始まった後の操作")
+      await expectReservedWhileRefreshing(page, s)
+      await release(page, s)
+      await expectTimeBack(page, s)
+      expectSamePosition(await position(page, s), before, "結果が届いた後の操作")
+    })
+
+    test(`${s.name}: a refresh after a condition change keeps the data-time line's place until the result; the time returns with the result`, async ({ page }) => {
+      await open(page, s)
+      await hold(page, s)
+      // 条件を変える：Analysis Overview と Comparison Report はプランの絞り込み、Drill-down Detail は明細の検索
+      if (s.name === "Drill-down Detail") {
+        await page.getByTestId("drill-search").fill("株")
+      } else {
+        await page.getByTestId("analytics-filter-plans-trigger").click()
+        const popover = page.getByTestId("analytics-filter-plans-popover")
+        await popover.getByRole("checkbox").first().click()
+        await popover.getByRole("button", { name: "適用する" }).click()
+        await expect(popover).toBeHidden()
+      }
+      await expect(page.getByTestId(s.region)).toHaveAttribute("data-status", "refreshing")
+      // 条件を変えた時点の位置（見出しの条件の文は、要求した条件に合わせてこの時点で変わる）。結果が届いても、ここから動かない
+      const started = await position(page, s)
+      await expectReservedWhileRefreshing(page, s)
+      await release(page, s)
+      await expectTimeBack(page, s)
+      expectSamePosition(await position(page, s), started, "結果が届いた後の操作")
+    })
+  }
+})
+
 
 // 読み込みと権限の確認の間だけの理由は、見える行に置かない（終わると消え、下の操作を動かすため）。理由を見せない間は、止めた操作の中に
 // 読み込みの表示（loading、aria-busy）を置く。確定した理由（権限がない、取得の失敗）は、見える行に示す
