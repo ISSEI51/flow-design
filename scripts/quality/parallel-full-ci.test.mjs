@@ -1832,7 +1832,7 @@ test("aggregate, judge and scoped-judge record the tested merge commit of a pull
   const temp = mkdtempSync(join(tmpdir(), "parallel-judge-merge-"))
   const needs = { plan: { result: "success" }, static: { result: "success" },
     "preview-full-run1": { result: "success", outputs: { review_eligible: "false" } } }
-  const record = (currentMerge) => ({ mergeCommit: SHA, tree: TREE, testedBase: PR.testedBase, head: PR.head, eventBase: PR.base,
+  const record = (currentMerge) => ({ mergeCommit: SHA, tree: TREE, testedBase: PR.testedBase, head: PR.head, prBase: PR.base,
     currentMergeCommit: currentMerge, superseded: currentMerge !== SHA })
   const replaced = "5".repeat(40)
   const lanes = lanesForPlanGroups(["Components"])

@@ -28,7 +28,7 @@ import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { verifiedArtifact } from "./github-artifact.mjs"
 import { LANES } from "./parallel-selection.mjs"
-import { artifactHeadForCheckout } from "./preview-full-ci.mjs"
+import { checkoutIdentity } from "./preview-full-ci.mjs"
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 export const REPOSITORY = "ISSEI51/flow-design"
@@ -850,7 +850,10 @@ export async function judgeCommand({ dir, env, repo = root, deps = {} }) {
     const checkout = (deps.checkoutState ?? checkoutState)(repo)
     const candidate = candidateOf(env, checkout)
     const get = deps.get ?? getJson(env.GITHUB_TOKEN)
-    const metadataSha = await (deps.artifactHeadForCheckout ?? artifactHeadForCheckout)({ env, checkout, get })
+    // The same identity check as the other judges; a superseded merge commit of this run is accepted and recorded
+    // (pullRequestMerge), as in preview-full's verdict.
+    const identity = await (deps.checkoutIdentity ?? checkoutIdentity)({ env, checkout, get })
+    const metadataSha = identity.metadataSha
     const proofArtifact = await (deps.fetchProof ?? ((args) => verifiedArtifact(args)))({ repository: REPOSITORY, token: env.GITHUB_TOKEN, get,
       runId: env.GITHUB_RUN_ID, attempt: proofAttempt, sha: env.GITHUB_SHA, metadataSha, prefix: PROOF_PREFIX, suffix: PROOF_SUFFIX, file: "proof.json" })
     const proof = JSON.parse(proofArtifact.content)
@@ -898,6 +901,7 @@ export async function judgeCommand({ dir, env, repo = root, deps = {} }) {
     }
     verdict = { schemaVersion: 2, verdict: "pass", decision: "reused-full", reasons: [], runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT,
       repository: REPOSITORY, workflow: env.GITHUB_WORKFLOW_REF ?? null, sha: candidate.sha, tree: candidate.tree,
+      pullRequestMerge: identity.pullRequestMerge,
       proofArtifact: { id: proofArtifact.id, name: proofArtifact.name, digest: proofArtifact.digest, attempt: Number(proofAttempt) },
       source, comparison, conditions: { imageVersion: { source: source.imageVersion, candidate: proof.candidate.image.version,
         judge: env.ImageVersion || null }, notCompared: [...NOT_COMPARED] },

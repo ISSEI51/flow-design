@@ -85,7 +85,7 @@ function rawPassVerdict({ runId = "48793556411", attempt = "1", sha = hex("a"), 
 
 /** The pullRequestMerge record a judge writes for a pull request run (preview-full-ci.mjs checkoutIdentity). */
 function mergeRecord(verdict, change = {}) {
-  return { mergeCommit: verdict.sha, tree: verdict.tree, testedBase: hex("5"), head: hex("c"), eventBase: hex("5"),
+  return { mergeCommit: verdict.sha, tree: verdict.tree, testedBase: hex("5"), head: hex("c"), prBase: hex("5"),
     currentMergeCommit: verdict.sha, superseded: false, ...change }
 }
 
@@ -996,7 +996,7 @@ test("the reuse judge requires the reuse needs, this attempt's proof and a sourc
     GITHUB_RUN_ATTEMPT: "1", GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main", ImageVersion: IMAGE }
   const repo = gitRepo()
   try {
-    const deps = (proofValue) => ({ get: gh.get, fetchVerdict: gh.fetchVerdict, artifactHeadForCheckout: async () => hex("9"),
+    const deps = (proofValue) => ({ get: gh.get, fetchVerdict: gh.fetchVerdict, checkoutIdentity: async () => ({ metadataSha: hex("9"), pullRequestMerge: null }),
       checkoutState: () => ({ head: hex("9"), tree: candidateTree, dirty: 0 }),
       fetchProof: async (args) => {
         assert.equal(args.prefix, "preview-reuse")
@@ -1033,6 +1033,17 @@ test("the reuse judge requires the reuse needs, this attempt's proof and a sourc
     assert.equal(passed.source.runId, 100)
     assert.equal(passed.proofArtifact.id, 77)
     assert.equal(JSON.parse(readFileSync(join(dir, "verdict.json"), "utf8")).decision, "reused-full")
+    // The judge records the checkout identity's pullRequestMerge, as preview-full does: null for a main push, and the
+    // tested merge commit, marked superseded when the PR's merge commit was replaced, for a pull request run.
+    assert.equal(passed.pullRequestMerge, null)
+    const superseded = { mergeCommit: hex("9"), tree: realTree, testedBase: hex("5"), head: hex("c"), prBase: hex("5"), currentMergeCommit: hex("d"), superseded: true }
+    let identityArgs
+    const recorded = await judgeCommand({ dir, env, repo: repo.dir, deps: { ...realDeps(realProof),
+      checkoutIdentity: async (args) => { identityArgs = args; return { metadataSha: hex("c"), pullRequestMerge: superseded } } } })
+    assert.equal(recorded.verdict, "pass", JSON.stringify(recorded.reasons))
+    assert.deepEqual(recorded.pullRequestMerge, superseded)
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, "verdict.json"), "utf8")).pullRequestMerge, superseded)
+    assert.deepEqual([identityArgs.env, identityArgs.checkout.tree], [env, realTree])
     for (const [name, change, reason] of [
       ["proof for another tree", (p) => { p.candidate.tree = hex("4") }, /does not decide a reuse for this run/],
       ["proof for another attempt", (p) => { p.candidate.attempt = "2" }, /does not decide a reuse for this run/],
@@ -1094,7 +1105,7 @@ test("the reuse judge stops the reuse when a run active after the source's verdi
       const env = { GITHUB_TOKEN: "t", NEEDS_JSON: JSON.stringify(needs), GITHUB_REPOSITORY: REPO, GITHUB_SHA: hex("9"), GITHUB_RUN_ID: runId,
         GITHUB_RUN_ATTEMPT: attempt, GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main", ImageVersion: IMAGE, GITHUB_STEP_SUMMARY: summaryFile }
       writeFileSync(summaryFile, "")
-      return judgeCommand({ dir, env, repo: repo.dir, deps: { get: getRuns, ...fetchDeps, artifactHeadForCheckout: async () => hex("9"),
+      return judgeCommand({ dir, env, repo: repo.dir, deps: { get: getRuns, ...fetchDeps, checkoutIdentity: async () => ({ metadataSha: hex("9"), pullRequestMerge: null }),
         checkoutState: () => ({ head: hex("9"), tree, dirty: 0 }),
         fetchProof: async () => ({ id: 77, name: `preview-reuse-${runId}-1-proof`, digest: `sha256:${"7".repeat(64)}`, content: JSON.stringify(proof) }) } })
     }
