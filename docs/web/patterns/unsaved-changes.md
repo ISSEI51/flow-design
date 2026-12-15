@@ -21,7 +21,7 @@
 | ルーターとの接続 | `useNavigationGuard()` | `confirmNavigation(proceed, { onCancel })`、`cancelNavigation()`、`releaseAll()`、`hasUnsavedChanges`、`saving`、`pending` |
 | 移動の確認 | Alert Dialog（`data-slot="unsaved-changes-dialog"`） | 「変更を破棄しますか？」。「編集を続ける」「変更を破棄」、必要な場合だけ「保存して移動」 |
 | 保存を待つ確認 | 同じ Alert Dialog（`data-phase="waiting"`） | 「保存しています」「保存が終わると移動します。」「移動をやめる」 |
-| Overlay を閉じるときの確認 | `DiscardChangesAlert` | Dialog、Sheet、Drawer の `onDiscardRequest` から開く。`onSave` を渡すと「保存して閉じる」を加える。`unknown` で、保存の結果が不明な場合の文にする |
+| Overlay を閉じるときの確認 | `DiscardChangesAlert` | Dialog、Sheet、Drawer の `onDiscardRequest` から開く。`onSave` を渡すと「保存して閉じる」を加える（`onSave` は保存の結果を待ってから閉じる。下の「Overlay を閉じる操作」）。`unknown` で、保存の結果が不明な場合の文にする |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../diagrams/unsaved-navigation-dark.svg">
@@ -163,6 +163,7 @@ Registry は特定のルーターに依存しない。実際の移動の阻止�
 
 - Overlay の中のフォームをページの移動から守るために `useUnsavedChanges` にも登録してよい（例：連絡先の編集の Sheet は `dirty: open && form.isDirty`）。閉じる操作は Overlay の確認だけが扱い、Provider の確認と二重にしない。
 - `DiscardChangesAlert` は親の Overlay の中に置く。Escape はこの確認だけを閉じ、入力は残る。
+- 「保存して閉じる」の `onSave` は、保存の結果を待ってから Overlay を閉じる（`useAutosave` は `await flush()` の後。「保存して移動」と同じ）。結果を待たずに閉じると、保存に失敗した場合に Overlay と入力を残せない。また、`useAutosave` を使う部品をアンマウントする commit が `flush()` の判定（次の microtask）より前に実行されると、`flush()` は保存を送らない（[create-and-edit.md](create-and-edit.md) の `flush()` の判定）。
 
 ### 再読み込みとタブを閉じる操作
 

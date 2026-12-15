@@ -135,6 +135,7 @@ Link は、周りの文章と色だけで区別しないように、常に下線
 | フォーカス | キーボードで移動したときだけ `focus-ring` を表示する |
 | 無効 | `disabled`。透明度 50%、ポインターは `not-allowed`。フォーカスできない |
 | Focusable Disabled | `disabled` と `focusableWhenDisabled`。見た目は無効と同じ（透明度 50%、ポインターは `not-allowed`）。`aria-disabled="true"` を付け、フォーカスできる。押せない。キーボードで移動したときは `focus-ring` を表示する |
+| 押せる無効（`aria-disabled` だけ） | `aria-disabled="true"` だけを付け、`disabled` と `focusableWhenDisabled` は使わない。見た目は無効と同じ（透明度 50%、ポインターは `not-allowed`。クラスで指定する）。フォーカスでき、押せる。押すと、製品の処理が実行せずに理由を示す。例：[Create & Edit](../patterns/create-and-edit.md#アクセシビリティ) の例の「招待する」 |
 | 処理中 | `loading`。ラベルを透明にし、同じ位置にスピナーを表示する。押せないが、フォーカスは保つ |
 
 無効にする場合は、押せない理由を近くの文字で示す。理由を示せない場合は、押せる状態のままにして、押したときに理由を示す方がよい。

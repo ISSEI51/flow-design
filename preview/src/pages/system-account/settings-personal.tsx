@@ -391,10 +391,12 @@ function QuietHoursForm(props: SettingsSectionProps & { record: PersonalRecord }
   const t = useSystemAccountText()
   const locale = usePreviewLocale()
   const s = useDisplaySettings(props)
+  // 時刻が使われていないことは、すぐ上の親の Switch（オフ）で示し、文で繰り返さない。
+  // 親の操作が子の近くにない場合（別の節や別の画面）だけ、inactiveReason に理由と実際の動作の文を渡して示す
   const child = resolveDependent({
     parentEnabled: s.values.quietEnabled,
     value: { start: s.values.quietStart, end: s.values.quietEnd },
-    inactiveReason: "「通知を止める時間帯」がオフのため、この時刻は使われていません。値は保持しています。",
+    inactiveReason: "",
   })
   const mandatory = mandatoryNotifications.map((m) => locale === "en"
     ? `Security notifications (${t(channelLabels[m.channel])})`
@@ -432,22 +434,13 @@ function QuietHoursForm(props: SettingsSectionProps & { record: PersonalRecord }
           <Switch checked={s.values.quietEnabled} readOnly={!s.canChange("quietEnabled")} onCheckedChange={(v) => s.change("quietEnabled", v)} data-testid="set-quiet-switch" />
         </SettingRow>
         <div className="flex flex-col gap-6 border-s border-border ps-4" data-testid="set-quiet-children" data-active={child.active || undefined}>
-          <SettingRow
-            label={t("開始")}
-            description={child.active ? undefined : locale === "en" ? "Quiet hours are off, so this time is not in use. Your selection is saved." : child.inactiveReason}
-            status={status(s, "quietStart", "set-quiet-start-status")}
-          >
+          <SettingRow label={t("開始")} status={status(s, "quietStart", "set-quiet-start-status")}>
             {hourSelect("quietStart", "set-quiet-start")}
           </SettingRow>
           <SettingRow label={t("終了")} status={status(s, "quietEnd", "set-quiet-end-status")}>
             {hourSelect("quietEnd", "set-quiet-end")}
           </SettingRow>
         </div>
-        <p className="text-ui" data-testid="set-quiet-effective">
-          <T>現在の動作：</T>{locale === "en"
-            ? child.active ? `Notifications are paused from ${child.stored.start} to ${child.stored.end}.` : "Notifications are not paused."
-            : child.active ? `${child.stored.start}〜${child.stored.end} の通知を止めています。` : "通知を止めていません。"}
-        </p>
       </div>
     </Section>
   )

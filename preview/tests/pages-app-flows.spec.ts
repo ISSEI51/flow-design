@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
+import { expectMappingChosen, revealOption } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { expectRoute, hashOf, openAccountMenu, openApp, openAppAs, openFromSidebar, signInWithForm } from "./pages-app-helpers"
 
@@ -33,8 +34,9 @@ const shownMrr = (page: Page) => page.getByTestId("strategic-metric-mrr").locato
 
 async function chooseRegion(page: Page, prefix: string, label: string) {
   await page.locator(`#${prefix}-region`).click()
-  await page.getByRole("option", { name: label }).click()
+  await page.getByRole("option", { name: label }).click({ scroll: "none" })
   await expect(page.getByRole("listbox")).toHaveCount(0)
+  await expect(page.locator(`#${prefix}-region`)).toContainText(label)
 }
 
 test.describe("onboarding", { tag: "@webkit" }, () => {
@@ -216,8 +218,12 @@ test.describe("import", { tag: "@webkit" }, () => {
     await page.getByTestId("import-next").click()
     for (const [column, label] of [["col-6", "メモ"], ["col-7", "取り込まない"]] as const) {
       await page.getByTestId(`mapping-${column}`).click()
-      await page.getByRole("listbox").getByRole("option", { name: label, exact: true }).click()
+      // 登録先の一覧は、狭い画面では枠の中で scroll する。押す候補を、文書を動かさずに枠の中に表示する（helpers.ts の revealOption）
+      const option = page.getByRole("listbox").getByRole("option", { name: label, exact: true })
+      await revealOption(option)
+      await option.click({ scroll: "none" })
       await expect(page.getByRole("listbox")).toHaveCount(0)
+      await expectMappingChosen(page, column, label)
     }
     await page.getByTestId("import-next").click()
     await expect(page.getByTestId("import-heading")).toHaveText("データの検証")
@@ -396,11 +402,11 @@ test.describe("unknown results across screens", { tag: "@webkit" }, () => {
 
     // A → B → A：別の組織には示さない。戻ると、同じ要求を追跡している
     await openAccountMenu(page)
-    await page.getByTestId("app-workspace-ws_kyushu").click()
+    await page.getByTestId("app-workspace-ws_kyushu").click({ scroll: "none" })
     await expect(page.getByTestId("app-shell")).toHaveAttribute("data-workspace", "ws_kyushu")
     await expect(page.locator("[data-testid^=ops-application-unknown-]")).toHaveCount(0)
     await openAccountMenu(page)
-    await page.getByTestId("app-workspace-ws_hq").click()
+    await page.getByTestId("app-workspace-ws_hq").click({ scroll: "none" })
     await expect(page.getByTestId("app-shell")).toHaveAttribute("data-workspace", "ws_hq")
     await expect(unknown).toBeVisible()
     await expect(page.getByTestId(`ops-approve-${id}`)).toHaveCount(0)

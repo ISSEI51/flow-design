@@ -41,6 +41,27 @@ function releasedEntries() {
     })
 }
 
+// The released CLI version, as in site/src/docs.tsx. The install steps are not rendered before the first release.
+function releasedCli() {
+  let manifest
+  try { manifest = JSON.parse(readFileSync("registry/releases/manifest.json", "utf8")) }
+  catch (error) { if (error?.code === "ENOENT") return null; throw error }
+  return manifest.latest && manifest.cli ? manifest.cli : null
+}
+
+// As in site/src/docs.tsx, backticks in step text mark code.
+const inlineCode = (html) => html.replace(/`([^`]+)`/g, "<code>$1</code>")
+
+function renderInstallSteps(page, locale, escape) {
+  const cli = releasedCli()
+  const steps = page[locale].steps
+  if (!steps?.length) return ""
+  const body = cli
+    ? `<ol class="docs-steps">${steps.map((step) => `<li><p>${inlineCode(escape(step.text))}</p><pre><code>${escape(step.code.replaceAll("{cli}", cli))}</code></pre></li>`).join("")}</ol>`
+    : `<p>${locale === "ja" ? "導入手順は、Registry の版を公開してから表示します。" : "The install steps appear after a Registry version is released."}</p>`
+  return `<section aria-labelledby="static-install"><h2 id="static-install">${locale === "ja" ? "導入する" : "Install"}</h2>${body}</section>`
+}
+
 function renderChangelog(locale, escape) {
   const releases = releasedEntries()
   if (!releases.length) return `<section aria-labelledby="static-releases"><h2 id="static-releases">${locale === "ja" ? "正式リリース" : "Formal releases"}</h2><p>${escape(locale === "ja" ? "Registry & Gallery の正式なリリースはありません。" : "There are no formal Registry & Gallery releases.")}</p></section>`
@@ -54,8 +75,9 @@ export function renderDocsStatic(page, locale, pages, url, escape) {
   if (page.id === "changelog") return renderChangelog(locale, escape)
   if (page.id === "docs-agent-skills") return renderAgentSkills(locale, pages, url, escape)
   if (page.id === "docs-get-started") {
+    // Same order as GeneralPage in site/src/docs.tsx: the install steps, then the Agent Skills link.
     const agentSkills = pages.find((candidate) => candidate.id === "docs-agent-skills")
-    return agentSkills ? `<p><a href="${url(locale, agentSkills)}">Agent Skills →</a></p>` : ""
+    return renderInstallSteps(page, locale, escape) + (agentSkills ? `<p><a href="${url(locale, agentSkills)}">Agent Skills →</a></p>` : "")
   }
   const themeBuilder = pages.find((candidate) => candidate.id === "theme-builder")
   const themeBuilderHref = themeBuilder ? escape(url(locale, themeBuilder)) : null

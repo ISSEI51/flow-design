@@ -42,7 +42,7 @@ Page は、hook の結果を props で受け取る。`analysis`（`useAnalysisQu
 | `AnalyticsConditions` | ページ全体の条件：期間（`AnalysisPeriodFilter`）、比較（`ComparisonSelect`）、よく使う絞り込み（Popover）、その他の条件（Popover と解除できる Chip）、条件を外した知らせ（`notice`。`role="status"`） |
 | `FilterPopover` | 絞り込みの Popover。開くたびに適用中の条件から始め、「適用する」でまとめて反映する（`useFilterDraft`）。選べない項目は、フォーカスできる無効のボタンと理由（`aria-describedby`） |
 | `AppliedConditionsText` | 実際に集計した期間、条件、集計済みの時刻（期間を別に示す画面は `showRange={false}`）。絞り込みは制限がある場合だけ示し、「絞り込みなし」と書かない（条件の操作に「すべて」と見えている）。集計済みの時刻は `shownFreshness` で、表示中の結果の期間が集計の時刻の日付（組織のタイムゾーン）まで続く場合だけ示す。再取得の間や失敗で前の結果を示す表示（`staleLabel`）は変えない |
-| `TrendChart` | 推移の折れ線（現在、集計の途中の区間、期間の一部だけを含む区間、比較期間、目標を、線の種類、点、凡例、ラベルで区別）と、同じ値の表（比べられない区間の理由、区間ごとの明細へのリンク）。縦軸は、率と件数は 0 から、時点の値（`zeroBased={false}`）は値の範囲。目盛りは切りのよい値で、文字の幅に合わせて軸の幅を決める |
+| `TrendChart` | 推移の折れ線（現在、集計の途中の区間、比較期間、目標を、線の種類、点、凡例、ラベルで区別。期間の一部だけを含む区間は線の上で区別しないため、ある場合だけグラフの上に「期間の境界で切られた区間は、期間の一部だけの値です。」を示し、Tooltip と表で区間を示す）と、同じ値の表（比べられない区間の理由、区間ごとの明細へのリンク）。縦軸は、率と件数は 0 から、時点の値（`zeroBased={false}`）は値の範囲。目盛りは切りのよい値で、文字の幅に合わせて軸の幅を決める |
 | `BreakdownBars` | 内訳の横棒。すべての行の棒の全長をそろえる（明細へのリンクは棒の下）。行の選択（Cross-filtering。`aria-pressed`、補足は `aria-describedby`）と、明細へのリンク（Drill-down）を別の要素にする |
 | `DetailTable` | 明細の表。Registry の Data Table（`DataTable`、`DataTableColumnHeader`、`DataTableRowTrigger`、`DataTablePagination`）を、並べ替えとページ送りを製品が行う方式（manual）で使う |
 | `ValueText` | 値。欠損は `TableNoValue`（「—」と、読み上げの「データなし」） |
@@ -98,6 +98,8 @@ URL に入れるもの：期間、比較、比較期間、比較の方式（受�
 ```sh
 PREVIEW_TEST_PORT=5483 npx playwright test -c preview/playwright.config.ts tests/pages-analytics --workers=3
 ```
+
+- `pages-analytics-overview.spec.ts` の検証用の操作（枠の `VerificationPanel` の details）は、推移、内訳、明細の取得が終わってから開き、開いたことを確かめる（`openVerify`。主要な指標は、応答を保留する検品があるため待たない）。取得中の表示と取得した内容は高さが違い、押下の途中（mousedown の後、mouseup の前）で明細の取得が終わると、details が下へ動き、click は summary に届かない。macOS で明細の応答を保留して測ると、details は 107〜391px 動き（画面の大きさと実行で異なる）、8 回のうち 7 回は開かなかった（動かなかった 1 回だけ開いた）。Profile Settings（課題 40、[settings.md](settings.md)）と同じ仕組み。
 
 ## 独自に判断した事項
 

@@ -17,6 +17,8 @@ for (const locale of ["ja", "en"] as const) {
     await open(page, "sign-in", locale)
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(english ? "Sign in" : "ログイン")
     await expect(page.getByRole("link", { name: english ? "Skip to main content" : "メインコンテンツへ移動" })).toHaveCount(1)
+    // 登録へのリンクには、前置きの文を置かない（リンクの名前で分かる）
+    await expect(page.getByTestId("sign-in-sign-up").locator("xpath=..")).toHaveText(english ? "Create an account" : "アカウントを作成")
     await page.getByTestId("sign-in-submit").click()
     await expect(page.getByTestId("sign-in-form")).toContainText(english ? "Please enter your email address" : "メールアドレスを入力してください")
     await expect(page.getByTestId("sign-in-email")).toBeFocused()
@@ -27,6 +29,8 @@ for (const locale of ["ja", "en"] as const) {
   test(`${locale}: sign-up validation and navigation to sign-in`, async ({ page }) => {
     await open(page, "sign-up", locale)
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(english ? "Create an account" : "アカウントを作成")
+    // ログインへのリンクには、前置きの文を置かない（リンクの名前で分かる）
+    await expect(page.getByTestId("sign-up-sign-in").locator("xpath=..")).toHaveText(english ? "Sign in" : "ログイン")
     await page.getByTestId("sign-up-submit").click()
     await expect(page.getByTestId("sign-up-form")).toContainText(english ? "Please enter your name" : "氏名を入力してください")
     await page.getByTestId("sign-up-sign-in").click()
@@ -67,7 +71,7 @@ for (const locale of ["ja", "en"] as const) {
     await open(page, "member-management", locale)
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(english ? "Members" : "メンバー")
     await page.getByTestId("members-filter-status").click()
-    await page.getByRole("option", { name: english ? "Invited" : "招待中" }).click()
+    await page.getByRole("option", { name: english ? "Invited" : "招待中" }).click({ scroll: "none" })
     await expect(page.getByTestId("members-count")).toHaveText(english ? "1 member" : "1件")
     await expect(page).toHaveURL(/statuses=invited/)
     await page.evaluate(() => window.__fdReference!.control.setConnection(false))
@@ -103,7 +107,7 @@ test("en: member deactivation and reactivation resolve unknown results without r
   ] as const) {
     await page.evaluate((operation) => window.__fdReference!.control.failNext(`members.${operation}`, "network-after"), kind)
     await actions.click()
-    await page.getByTestId(menu).click()
+    await page.getByTestId(menu).click({ scroll: "none" })
     await page.getByTestId("members-confirm").getByRole("button", { name: kind === "deactivate" ? "Deactivate" : "Reactivate", exact: true }).click()
     await expect(page.getByTestId("members-unknown")).toContainText(`Cannot confirm whether the ${result} of 田中 美咲 was completed`)
     await page.getByTestId("members-confirm").getByRole("button", { name: "Close" }).click()
@@ -163,6 +167,6 @@ test("en: a custom role named like UI copy keeps its input in results and access
   await page.getByTestId("roles-delete").click()
   const dialog = page.getByTestId("roles-delete-dialog")
   await dialog.getByTestId("roles-reassign").click()
-  await page.getByRole("option", { name: "ロール", exact: true }).click()
+  await page.getByRole("option", { name: "ロール", exact: true }).click({ scroll: "none" })
   await expect(dialog.getByRole("button", { name: "Migrate to ロール and remove role" })).toBeVisible()
 })

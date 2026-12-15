@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 import { escapeCsvCell, exportFileName, exportScopeLabel, defaultExportScope } from "../../registry/patterns/export"
 import { autoMapColumns, createImportColumns, getMappingIssues, importOutcome } from "../../registry/patterns/import-mapping"
 import type { HeldFilter, HoldKind } from "../src/data/forms-workflows/server"
+import { expectMappingChosen, revealOption } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / Forms & Workflows（Form Layout、Create & Edit、Unsaved Changes、Confirmation、Multi-step Workflow、Import & Export）の検品。
@@ -49,7 +50,10 @@ async function openApp(page: Page, query: string) {
 async function choose(page: Page, trigger: Locator, label: string | RegExp) {
   await expect(page.getByRole("listbox")).toHaveCount(0)
   await trigger.click()
-  await page.getByRole("listbox").getByRole("option", { name: label, exact: typeof label === "string" }).click()
+  // 一覧は、狭い画面では枠の中で scroll する。押す候補を、文書を動かさずに枠の中に表示する（helpers.ts の revealOption）
+  const option = page.getByRole("listbox").getByRole("option", { name: label, exact: typeof label === "string" })
+  await revealOption(option)
+  await option.click({ scroll: "none" })
   await expect(page.getByRole("listbox")).toHaveCount(0)
 }
 
@@ -229,11 +233,11 @@ test.describe("Create & Edit: validation and the save button", { tag: "@webkit" 
     await code.fill("C-0001")
     // 入力が止まってから（400ms）確かめ始める。結果が届くまで保存できない（応答を保留している間に確かめる）
     await expect.poll(() => heldCount(page, { kind: "check", key: "C-0001" })).toBe(1)
-    // 確認中は入力欄の中に示し、項目の説明の文は変えない（下の要素を動かさない。#66）。文は読み上げの領域で伝える
+    // 確認中は入力欄の中に示し、項目の説明の文は変えない（下の要素を動かさない。#66、Item 43）。文は読み上げの領域で伝える
     await expect(page.getByTestId("ce-code-checking")).toBeVisible()
-    await expect(page.getByTestId("ce-code-check-status")).toHaveText("登録済みのコードと重ならないかを確かめています")
+    await expect(page.getByTestId("ce-code-status")).toHaveText("登録済みのコードと重ならないかを確かめています")
     await expect(page.locator("#ce-code")).toHaveAccessibleDescription(/登録済みのコードと重ならないかを確かめています/)
-    await expect(page.getByTestId("ce-code-status")).toHaveText("C-0123 の形。ほかの顧客と同じコードは使えません")
+    await expect(page.getByTestId("ce-code-hint")).toHaveText("C-0123 の形。ほかの顧客と同じコードは使えません")
     await disabled(submit)
     // 確認の途中で値を変える。古い値（C-0001）の結果を使わない
     await code.fill("C-0098")
@@ -246,10 +250,14 @@ test.describe("Create & Edit: validation and the save button", { tag: "@webkit" 
     await expect(page.getByTestId("ce-code-status")).toHaveText("このコードは使えます")
     await expect(page.getByTestId("ce-code-error")).toHaveCount(0)
     await enabled(submit)
-    // 登録済みのコードは、入力を終えるとエラーになる
+    // 登録済みのコードは、入力を終えるとエラーになる（ラベルの行の短い文と入力欄の中のアイコン。全文は読み上げの領域）
     await code.fill("C-0002")
     await code.blur()
-    await expect(page.getByTestId("ce-code-error")).toContainText("登録済み", { timeout: 5000 })
+    await expect(page.getByTestId("ce-code-result")).toHaveText("登録済みのコードです", { timeout: 5000 })
+    await expect(page.getByTestId("ce-code-result-icon")).toBeVisible()
+    await expect(page.getByTestId("ce-code-status")).toHaveText("顧客コード「C-0002」は登録済みです。別のコードを入力してください")
+    await expect(code).toHaveAttribute("aria-invalid", "true")
+    await expect(page.getByTestId("ce-code-error")).toHaveCount(0)
     await disabled(submit)
     expect((await requests(page, "check-code")).map((r) => (r.payload as { code: string }).code)).toContain("C-0001")
   })
@@ -423,8 +431,15 @@ test.describe("Create & Edit: asyncFailure allow", { tag: "@webkit" }, () => {
     // 応答しない確認：期限（3000ms）まで確認中が続く
     await page.getByRole("group", { name: "入力中の確認（模擬のサーバー）" }).getByRole("radio", { name: "応答しない" }).check()
     const submit = demo.getByTestId("invite-submit")
-    const before = (await submit.boundingBox())!.y
+    const notice = demo.locator("#invite-notice")
+    await expect(notice).toContainText("あと 1 項目を入力すると招待できます")
     await demo.locator("#invite-email").fill("checking@example.com")
+    // 入力と同じ描画で、項目は確認待ち（pending。確認中として扱う）になり、未入力の理由が消える。確認中は画面に行を出さない
+    // （支援技術にだけ伝える。Item 43 の残り 3）。ボタンの上に理由を置く狭い幅では、ボタンは利用者の入力そのものと同時に動く
+    // （以前は確認中の行が同じ高さで入れ替わり、確認が終わった時に動いた）。確認が始まる時（要求を送る時）と確認中の間は動かない
+    await expect(notice).toHaveText("メールアドレスを確認しています")
+    expect(await notice.evaluate((el) => [...el.querySelectorAll("p")].filter((p) => p.getBoundingClientRect().height > 1).length), "a visible line in the notice while checking").toBe(0)
+    const before = (await submit.boundingBox())!.y
     // 確認が始まった（validateAsync を呼んだ）後、描画が終わってから位置を測る
     await expect.poll(async () => (await requests(page, "check-invited-email")).length).toBeGreaterThan(0)
     await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
@@ -442,9 +457,12 @@ test.describe("Create & Edit: asyncFailure allow", { tag: "@webkit" }, () => {
     const checkMode = page.getByRole("group", { name: "入力中の確認（模擬のサーバー）" })
     await checkMode.getByRole("radio", { name: "通信の失敗" }).check()
     await demo.locator("#invite-email").fill("yamada@example.com")
-    const unverified = demo.getByTestId("invite-email-unverified")
+    // 確かめられなかったことは、入力欄の中の短い文で示し、全文は読み上げの領域で伝える（下の招待のボタンを動かさない。Item 43）
+    await expect(demo.getByTestId("invite-email-result")).toHaveText("招待するときに確認")
+    const unverified = demo.getByTestId("invite-email-check-status")
     await expect(unverified).toHaveText("メールアドレスをいまは確かめられませんでした。保存するときに確かめます")
     await expect(unverified).not.toContainText("もう一度確かめてください")
+    await expect(demo.locator("#invite-email")).toHaveAccessibleDescription(/保存するときに確かめます/)
     const submit = demo.getByTestId("invite-submit")
     await enabled(submit)
     await submit.click()
@@ -457,6 +475,305 @@ test.describe("Create & Edit: asyncFailure allow", { tag: "@webkit" }, () => {
     await enabled(submit)
     await submit.click()
     await expect(page.locator("[data-slot=toast]", { hasText: "tanaka@example.com に招待を送りました" })).toBeVisible()
+  })
+})
+
+// Item 43：非同期の状態（顧客コードの確認の結果、郵便番号からの住所の補完、招待のメールアドレスの確認の結果）が届いても、
+// 開いている一覧と押している候補、押しているボタンが動かない。押した候補が選ばれて保存され、押したボタンの操作が行われる。
+// 以前は結果の文が入力欄の下に出入りし、下のプランの Select と一覧、「招待する」が動いた。
+// - 顧客コードの確認の応答は保留し（hold）、押している間に解放する。住所の補完と招待の確認は、応答の時間を長くして押している間に届ける。
+// - 一覧を開いてから 400ms（Base UI の SELECTED_DELAY）より後に離す。
+// - タッチで押し続ける操作は、Chromium の CDP（Input.dispatchTouchEvent）だけで行える。WebKit はマウスで確かめる。
+test.describe("Create & Edit: async states do not move a pressed control (item 43)", { tag: "@webkit" }, () => {
+  type Pointer = "mouse" | "touch"
+  const frames = (page: Page, count: number) =>
+    page.evaluate((n) => new Promise<void>((resolve) => {
+      let i = 0
+      const step = () => (++i >= n ? resolve() : requestAnimationFrame(step))
+      requestAnimationFrame(step)
+    }), count)
+  const pointersOf = (browserName: string, isMobile: boolean): Pointer[] => (browserName === "chromium" && isMobile ? ["mouse", "touch"] : ["mouse"])
+  async function press(page: Page, pointer: Pointer, x: number, y: number) {
+    if (pointer === "mouse") {
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      return () => page.mouse.up()
+    }
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] })
+    return async () => void (await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }))
+  }
+  const listOpened = async (page: Page) => {
+    // 閉じた一覧も Base UI が描画したまま残す（data-open がない）。開いている一覧だけを対象にする
+    const popup = page.locator("[data-slot=select-content][data-open]")
+    await expect(popup).toBeVisible()
+    await expect(popup).not.toHaveAttribute("data-starting-style")
+    await expect.poll(() => popup.evaluate((el) => el.getAnimations().length)).toBe(0)
+  }
+  const STANDARD = /^スタンダード/
+  const position = async (page: Page) => {
+    const list = (await page.getByRole("listbox").boundingBox())!
+    const item = (await page.getByRole("listbox").getByRole("option", { name: STANDARD }).boundingBox())!
+    return { listY: list.y, x: item.x + item.width / 2, y: item.y + item.height / 2 }
+  }
+  /** プランの一覧を開いてスタンダードを押し、押している間に arrive（結果を届ける）を行う。一覧と候補が動かないことを確かめて離す */
+  async function pressPlanWhile(page: Page, pointer: Pointer, arrive: () => Promise<void>, what: string) {
+    const trigger = page.getByTestId("ce-plan")
+    await trigger.click()
+    await listOpened(page)
+    const openedAt = Date.now()
+    const before = await position(page)
+    const release = await press(page, pointer, before.x, before.y)
+    await arrive()
+    await frames(page, 2)
+    const after = await position(page)
+    const remaining = 450 - (Date.now() - openedAt)
+    if (remaining > 0) await page.waitForTimeout(remaining)
+    await release()
+    expect(after.listY, `the plan list moved when ${what}`).toBeCloseTo(before.listY, 0)
+    expect(after.y, `the pressed plan moved when ${what}`).toBeCloseTo(before.y, 0)
+    await expect(trigger).toHaveAttribute("aria-expanded", "false")
+    await expect(trigger).toContainText(STANDARD)
+  }
+  /** 保存し、送ったプランがスタンダードであること */
+  async function savedPlan(page: Page) {
+    await enabled(submitOf(page, "ce"))
+    await submitOf(page, "ce").click()
+    await expect(page.locator("[data-slot=toast]", { hasText: "株式会社テストを登録しました" })).toBeVisible()
+    const sent = await requests(page, "create-customer")
+    return (sent.at(-1)!.payload as { values: { plan?: string } }).values.plan
+  }
+
+  const CODE = [
+    ["valid", "C-0098", "使えます"],
+    ["duplicate", "C-0002", "登録済みのコードです"],
+    ["failed", "C-0097", "確かめられませんでした"],
+  ] as const
+  for (const [result, code, short] of CODE) {
+    test(`customer code: a ${result} result that arrives while a plan is pressed does not move the list; the pressed plan is saved`, async ({ page, browserName, isMobile }) => {
+      for (const pointer of pointersOf(browserName, isMobile)) {
+        await page.goto("about:blank")
+        await page.goto("/#/create-edit")
+        await fast(page)
+        await fillCustomer(page, "ce", { skip: "plan" })
+        await expect(page.getByTestId("ce-code-status")).toHaveText("このコードは使えます")
+        await hold(page, "check")
+        if (result === "failed") await server(page, (s) => (s.checkMode = "fail"))
+        await page.locator("#ce-code").fill(code)
+        await expect.poll(() => heldCount(page, { kind: "check", key: code })).toBe(1)
+        await expect(page.getByTestId("ce-code-checking")).toBeVisible()
+        // 結果が届いたこと（確認中の Loading が消える）を待ってから位置を測る。新しい表示（ラベルの行の短い文）は、位置の確認の後に
+        // 確かめる（修正の前の画面でも、位置の確認まで進み、動いたことで失敗する。独立レビュー L3）
+        await pressPlanWhile(page, pointer, async () => {
+          await hold(page, "check", false)
+          expect(await release(page, { kind: "check", key: code })).toBe(1)
+          await expect(page.getByTestId("ce-code-checking")).toHaveCount(0)
+        }, `the ${result} result arrived`)
+        await expect(page.getByTestId("ce-code-result")).toHaveText(short)
+        // 保存できるコードに直して保存する（登録済み、確かめられなかった場合）
+        if (result !== "valid") {
+          await server(page, (s) => (s.checkMode = "success"))
+          await page.locator("#ce-code").fill("C-0901")
+          await expect(page.getByTestId("ce-code-result")).toHaveText("使えます")
+        }
+        expect(await savedPlan(page)).toBe("standard")
+      }
+    })
+  }
+
+  for (const [result, zip, short] of [["filled", "5300001", "郵便番号から入力しました"], ["none", "5999999", "住所が見つかりませんでした"]] as const) {
+    test(`postal code: the lookup result (${result}) that arrives while a plan is pressed does not move the list; the pressed plan is saved`, async ({ page, browserName, isMobile }) => {
+      for (const pointer of pointersOf(browserName, isMobile)) {
+        await page.goto("about:blank")
+        await page.goto("/#/create-edit")
+        await fast(page)
+        await fillCustomer(page, "ce", { skip: "plan" })
+        await expect(page.getByTestId("ce-code-status")).toHaveText("このコードは使えます")
+        await server(page, (s) => (s.latency.autofill = 2500))
+        await page.locator("#ce-zip").fill(zip)
+        await expect.poll(async () => (await requests(page, "lookup-zip")).length).toBeGreaterThan(0)
+        // 探している状態（読み上げの領域の文は修正の前からある）。入力欄の中の Loading は同じ描画で現れるため、待たずに読む。
+        // 新しい表示は、位置の確認の後に確かめる（修正の前の画面でも、位置の確認まで進む。独立レビュー L3）
+        await expect(page.getByTestId("ce-zip-status")).toHaveText("郵便番号から住所を探しています")
+        const loadingShown = await page.getByTestId("ce-zip-loading").isVisible()
+        await pressPlanWhile(page, pointer, async () => {
+          await expect(page.getByTestId("ce-zip-status")).not.toHaveText("郵便番号から住所を探しています", { timeout: 10_000 })
+        }, `the postal-code lookup ended (${result})`)
+        expect(loadingShown, "the Loading inside the address input while the lookup runs").toBe(true)
+        await expect(page.getByTestId("ce-zip-result")).toHaveText(short)
+        expect(await savedPlan(page)).toBe("standard")
+      }
+    })
+  }
+
+  // 住所を探している間に住所の入力欄へフォーカスを移しても、探し終わったときに末尾の余白を変えない（WebKit は、フォーカスのある
+  // 入力欄の余白が変わると、その入力欄へスクロールする。forms.md）
+  test("postal code: an address input that has focus keeps its end padding when the lookup ends", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/#/create-edit")
+    await fast(page)
+    await server(page, (s) => (s.latency.autofill = 2500))
+    await page.locator("#ce-zip").fill("1000001")
+    await expect(page.getByTestId("ce-zip-loading")).toBeVisible()
+    const address = page.locator("#ce-address")
+    await address.focus()
+    const padding = () => address.evaluate((el) => getComputedStyle(el).paddingInlineEnd)
+    const loading = await padding()
+    await expect(page.getByTestId("ce-zip-loading")).toHaveCount(0, { timeout: 10_000 })
+    await expect(address).toBeFocused()
+    expect(await padding(), "the end padding changed when the lookup ended").toBe(loading)
+  })
+
+  /**
+   * 招待する を、画面に入れてから押す（画面の外の位置を押すと、ボタンではなく html を押す。独立レビュー M3）。
+   * 押す位置はボタンの高さの 85%（下の端の近く。ボタンが 21px 上へ動くと、離す位置がボタンの外になる）。押す位置がボタンであることを確かめる
+   */
+  async function pressInvite(page: Page, pointer: Pointer) {
+    const button = page.getByTestId("invite-demo").getByTestId("invite-submit")
+    await button.scrollIntoViewIfNeeded()
+    await frames(page, 2)
+    const before = (await button.boundingBox())!
+    const x = before.x + before.width / 2
+    const y = before.y + before.height * 0.85
+    expect(await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.closest("[data-testid=invite-submit]") !== null, [x, y] as const), "the press point is on 招待する").toBe(true)
+    return { before, release: await press(page, pointer, x, y) }
+  }
+
+  // 招待の確認の結果は入力欄の中に示し、メールアドレスの項目の高さを変えない（以前は入力欄の下に 1 行が入り、押している 招待する が
+  // 29px 下へ動いて、招待が送られなかった）。確認中は入力欄の中の Loading だけで示し、ボタンの近くの「保存できない理由」
+  // （SaveBlockerNotice）に行を出さない。以前は、理由がボタンの上にある配置（FormActions の @lg 未満、393px）で、確認中の 1 行が
+  // 消えるとボタンが 21px 上へ動き、ボタンの下側を押していた操作が失われた（Item 43 の残り 3）。どちらの配置でもボタンは動かない
+  test("invite email: a check that ends while 招待する is pressed near its lower edge does not move the field or the button; the invite is sent", async ({ page, browserName, isMobile }) => {
+    for (const pointer of pointersOf(browserName, isMobile)) {
+      await page.goto("about:blank")
+      await page.goto("/#/create-edit")
+      await fast(page)
+      const demo = page.getByTestId("invite-demo")
+      // 確かめられない確認（招待は止めない）。押している間に、確認が終わる
+      await page.getByRole("group", { name: "入力中の確認（模擬のサーバー）" }).getByRole("radio", { name: "通信の失敗" }).check()
+      await server(page, (s) => (s.latency.check = 2500))
+      const button = demo.getByTestId("invite-submit")
+      const email = `press-${pointer}@example.com`
+      await demo.locator("#invite-email").fill(email)
+      await expect.poll(async () => (await requests(page, "check-invited-email")).length).toBeGreaterThan(0)
+      await expect(demo.getByTestId("invite-email-checking")).toBeVisible()
+      const field = demo.locator("[data-slot=field]", { has: page.locator("#invite-email") })
+      const { before, release } = await pressInvite(page, pointer)
+      const fieldBefore = (await field.boundingBox())!
+      // 確認が終わる（Loading が消える。修正の前からある要素）のを待ってから測る。新しい表示は、位置の確認の後に確かめる（独立レビュー L3）
+      await expect(demo.getByTestId("invite-email-checking")).toHaveCount(0, { timeout: 10_000 })
+      await frames(page, 2)
+      const during = (await button.boundingBox())!
+      const fieldDuring = (await field.boundingBox())!
+      await release()
+      expect(during.y, "the invite button moved when the check ended").toBeCloseTo(before.y, 0)
+      expect(during.x).toBeCloseTo(before.x, 0)
+      expect(fieldDuring.height, "the email field changed its height when the check ended").toBeCloseTo(fieldBefore.height, 0)
+      expect(fieldDuring.y).toBeCloseTo(fieldBefore.y, 0)
+      await expect(page.locator("[data-slot=toast]", { hasText: `${email} に招待を送りました` })).toBeVisible()
+      expect((await requests(page, "invite-member")).map((r) => (r.payload as { email: string }).email)).toContain(email)
+      await expect(demo.getByTestId("invite-email-result")).toHaveCount(0)
+    }
+  })
+
+  // 招待のメールアドレスの規則のエラー（形式）は、Blur で出る（招待する を押した mousedown。タッチでは離した後）。入力欄の中の末尾に
+  // 直し方の短い文（正しい形式の例）で示し、全文は入力欄の説明にする。以前は入力欄の下に 1 行が入り、メールアドレスの項目が 29px
+  // 高くなって、押している 招待する が動いた。招待する は押せない間も押せる状態（aria-disabled）のため、押すと Blur が起き、
+  // 送信の処理が理由を示して入力欄へフォーカスを移す。以前は disabled（focusableWhenDisabled）で pointerdown が止められ、押しても
+  // エラーが出なかった（独立レビュー M3）
+  const FORMAT = {
+    ja: { short: "形式：name@example.com", full: "メールアドレスの形式が正しくありません（例：yamada@example.com）", notice: "1 項目に修正が必要です" },
+    en: { short: "Format: name@example.com", full: "Enter a valid email address, such as yamada@example.com", notice: "1 field needs correction" },
+  } as const
+  for (const locale of ["ja", "en"] as const) {
+    test(`invite email (${locale}): pressing 招待する with an invalid address shows the format error without moving the field or the button; focus returns to the address; nothing is sent`, async ({ page, browserName, isMobile }) => {
+      for (const pointer of pointersOf(browserName, isMobile)) {
+        await page.goto("about:blank")
+        await page.goto(locale === "en" ? "/?locale=en#/create-edit" : "/#/create-edit")
+        await fast(page)
+        const demo = page.getByTestId("invite-demo")
+        const input = demo.locator("#invite-email")
+        const button = demo.getByTestId("invite-submit")
+        await input.fill(`press-${pointer}@example`)
+        await expect(input).toBeFocused()
+        await expect(input).not.toHaveAttribute("aria-invalid", "true")
+        // 招待できない間も押せる状態のまま、押せないことを aria-disabled で伝える
+        await expect(button).toHaveAttribute("aria-disabled", "true")
+        // Base UI の disabled（data-disabled）は pointerdown を取り消すため、押しても Blur が起きない。使わない
+        await expect(button).not.toHaveAttribute("data-disabled")
+        const field = demo.locator("[data-slot=field]", { has: page.locator("#invite-email") })
+        const { before, release } = await pressInvite(page, pointer)
+        const fieldBefore = (await field.boundingBox())!
+        const scrollBefore = await page.evaluate(() => window.scrollY)
+        if (pointer === "mouse") {
+          // マウスでは、押した時点（mousedown）で Blur が起き、エラーが出る
+          await expect(input).toHaveAttribute("aria-invalid", "true")
+          await frames(page, 2)
+          const during = (await button.boundingBox())!
+          const fieldDuring = (await field.boundingBox())!
+          await release()
+          expect(during.y, "the invite button moved while it was pressed").toBeCloseTo(before.y, 0)
+          expect(fieldDuring.height, "the email field grew when the format error appeared").toBeCloseTo(fieldBefore.height, 0)
+        } else {
+          // タッチでは、離した後に Blur が起きる
+          await release()
+          await expect(input).toHaveAttribute("aria-invalid", "true")
+        }
+        await frames(page, 2)
+        // 押した操作が終わった後、送信の処理は入力欄へフォーカスを移し、入力欄を画面の中央へスクロールする（focusFormControl）。
+        // そのため、離した後はページの中の位置（文書の座標）で比べる。押している間は、上で画面の座標で比べている
+        const scrollAfter = await page.evaluate(() => window.scrollY)
+        const after = (await button.boundingBox())!
+        const fieldAfter = (await field.boundingBox())!
+        expect(after.y + scrollAfter, "the invite button moved in the page when the format error appeared").toBeCloseTo(before.y + scrollBefore, 0)
+        expect(fieldAfter.height, "the email field grew when the format error appeared").toBeCloseTo(fieldBefore.height, 0)
+        expect(fieldAfter.y + scrollAfter).toBeCloseTo(fieldBefore.y + scrollBefore, 0)
+        // 押した操作は、送らずに理由を示し、入力欄へフォーカスを移す
+        await expect(input).toBeFocused()
+        await expect(demo.locator("#invite-notice")).toHaveText(FORMAT[locale].notice)
+        expect(await requests(page, "invite-member")).toHaveLength(0)
+        // 短い文（直し方）は入力欄の中に 1 行で収まり、全文は入力欄の説明。英語の画面に日本語の文を混ぜない
+        const result = demo.getByTestId("invite-email-result")
+        await expect(result).toHaveText(FORMAT[locale].short)
+        const fit = await result.evaluate((el) => {
+          const r = el.getBoundingClientRect()
+          const i = el.parentElement!.querySelector("input")!.getBoundingClientRect()
+          return { inside: r.left >= i.left && r.right <= i.right, oneLine: r.height <= parseFloat(getComputedStyle(el).lineHeight) + 0.5 }
+        })
+        expect(fit, "the short format text fits inside the input on one line").toEqual({ inside: true, oneLine: true })
+        await expect(input).toHaveAccessibleDescription(new RegExp(FORMAT[locale].full.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+        if (locale === "en") expect(await input.evaluate((el) => (el.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" "))).not.toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/)
+      }
+    })
+  }
+
+  // 英語の画面の招待の確認の結果（確かめられなかった）は、招待の時に確かめることを文で示す（独立レビュー N3）
+  test("English: an invite email that could not be checked says it is checked when you invite", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/create-edit")
+    await fast(page)
+    await server(page, (s) => (s.checkMode = "fail"))
+    const demo = page.getByTestId("invite-demo")
+    await demo.locator("#invite-email").fill("unverified@example.com")
+    await expect(demo.getByTestId("invite-email-result")).toHaveText("Checked when you invite")
+    expect(await demo.getByTestId("invite-email-result").evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true)
+  })
+
+  // 英語の画面の未入力のエラー（顧客コード、会社名、メールアドレス）に、form-state の既定の文を使わない。既定の文は英訳でも
+  // 冠詞を欠く（「Enter customer code」「Enter email address」。独立レビュー L4、N3）
+  test("English: the required errors of the customer code, the company name and the email are English sentences", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/create-edit")
+    await fast(page)
+    for (const [id, full] of [["#ce-code", "Enter a customer code"], ["#ce-company", "Enter a company name"], ["#ce-email", "Enter an email address"]] as const) {
+      const input = page.locator(id)
+      await input.fill("x")
+      await input.fill("")
+      await input.blur()
+      await expect(input).toHaveAttribute("aria-invalid", "true")
+      await expect(input).toHaveAccessibleDescription(new RegExp(full))
+      expect(await input.evaluate((el) => (el.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" "))).not.toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/)
+    }
   })
 })
 
@@ -836,7 +1153,7 @@ test.describe("Unsaved Changes", { tag: "@webkit" }, () => {
     await page.keyboard.type("1")
     if (isMobile) await page.getByRole("button", { name: "メニュー" }).first().click()
     await page.locator("[data-slot=sidebar]").getByRole("button", { name: /佐藤/ }).click()
-    await page.getByRole("menuitem", { name: "ログアウト" }).click()
+    await page.getByRole("menuitem", { name: "ログアウト" }).click({ scroll: "none" })
     const dialog = page.getByRole("alertdialog")
     await expect(dialog).toBeVisible()
     await dialog.getByRole("button", { name: "編集を続ける" }).click()
@@ -1102,6 +1419,27 @@ test.describe("Multi-step Workflow", { tag: "@webkit" }, () => {
     await expect(page.getByRole("alertdialog")).toHaveCount(0)
   })
 
+  // Item 43：確認中は入力欄の中の Loading で示し、次へ の近く（SaveBlockerNotice）に行を出さない（結果が届いて行が消えると、
+  // 理由がボタンの上にある狭い配置でボタンが動くため）。「利用人数を確認しています」は支援技術にだけ伝える
+  test("while the seats are checked, a Loading is shown inside the input and no checking line is drawn near Next; the end padding stays while the input has focus", async ({ page }) => {
+    await toTerms(page)
+    await choose(page, page.locator("#ms-plan"), /^ライト/)
+    await server(page, (s) => (s.latency.check = 2500))
+    const seats = page.locator("#ms-seats")
+    await seats.fill("8")
+    await expect(page.getByTestId("ms-seats-checking")).toBeVisible()
+    const drawn = () => page.getByTestId("ms-notice").evaluate((el) => [...el.querySelectorAll("p")].filter((p) => p.getBoundingClientRect().height > 1 && /確認しています/.test(p.textContent ?? "")).length)
+    expect(await drawn()).toBe(0)
+    await expect(seats).toBeFocused()
+    const padding = () => seats.evaluate((el) => getComputedStyle(el).paddingInlineEnd)
+    const checking = await padding()
+    await expect(page.getByTestId("ms-seats-checking")).toHaveCount(0, { timeout: 10_000 })
+    // フォーカスがある間は、確認が終わっても末尾の余白を変えない（WebKit は、フォーカスのある入力欄の余白が変わると、その入力欄へ
+    // スクロールする。forms.md）
+    await expect(seats).toBeFocused()
+    expect(await padding(), "the end padding changed when the check ended").toBe(checking)
+  })
+
   test("a failed seats check blocks the step and can be checked again", async ({ page }) => {
     await toTerms(page)
     await server(page, (s) => (s.checkMode = "fail"))
@@ -1147,7 +1485,9 @@ test.describe("Import & Export", () => {
   async function resolveMapping(page: Page) {
     // 同じ見出しの 2 つの列（電話番号）は曖昧なため、利用者が選ぶ
     await choose(page, page.getByTestId("mapping-col-2"), "電話番号")
+    await expectMappingChosen(page, "col-2", "電話番号")
     await choose(page, page.getByTestId("mapping-col-3"), "取り込まない")
+    await expectMappingChosen(page, "col-3", "取り込まない")
   }
 
   test.beforeEach(async ({ page }) => {

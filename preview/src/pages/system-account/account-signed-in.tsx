@@ -751,14 +751,14 @@ function CustomerLinks({ scope, revision, go, limit, title }: PageBodyProps & { 
 
 function SettingsPage({ userId, route, permissions, access, monitor, notificationsApi: connectedNotificationsApi, go }: PageBodyProps) {
   const t = useSystemAccountText()
-  const locale = usePreviewLocale()
   const ws = route.ws
   // 設定の保存を接続の監視とつなぐ。接続を確認できない間（オフラインなど）は、即時保存と明示的な保存を送らない（SYS-3）
   const connectedSettingsApi = useConnectedApi(settingsApi, monitor, settingsMutations)
   const settingsScope = useMemo(() => ({ userId, workspaceId: ws, permissions }), [userId, ws, permissions])
   const [browserPermission, setBrowserPermission] = useState<BrowserPermission>("default")
   return (
-    <PageFrame title={t("設定")} description={locale === "en" ? `Personal settings for ${t(users[userId].name)} and settings for ${t(orgNameOf(ws))}` : `${users[userId].name}さんの個人の設定と、${orgNameOf(ws)}の設定`}>
+    // 対象（個人の設定の利用者、組織の設定のワークスペース）は、カテゴリの一覧のグループの名前で示し、Page Header で繰り返さない（settings.md）
+    <PageFrame title={t("設定")}>
       <SettingsArea
         scope={settingsScope}
         api={connectedSettingsApi}

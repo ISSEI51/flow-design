@@ -343,7 +343,7 @@
     "入力を残し「確認する」": "Keep input and show “Check”",
     "即時保存": "Immediate save",
     "同じ項目の連続した変更では、最後の要求の応答だけを反映する。古い応答で新しい値を上書きしない。": "For consecutive changes to the same field, apply only the latest request's response. Do not overwrite the new value with an old response.",
-    "変更した時点で保存し、項目の下に状態を示す": "Save on change and show status below the field",
+    "変更した時点で保存し、名前の横に状態を示す": "Save on change and show status beside the name",
     "失敗": "Failed",
     "役職": "Job title",
     "戻さない。「確認する」": "Do not restore. Show “Check”",

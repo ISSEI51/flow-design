@@ -69,7 +69,7 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
     await page.evaluate(() => window.__fdReference!.control.failNext("members.reactivate", "network-after"))
     const row = page.getByTestId("members-list").getByRole("row").filter({ hasText: "小林 直樹" })
     await row.getByRole("button", { name: "小林 直樹の操作" }).click()
-    await page.getByRole("menuitem", { name: "利用を再開" }).click()
+    await page.getByRole("menuitem", { name: "利用を再開" }).click({ scroll: "none" })
     await page.getByTestId("members-confirm").getByRole("button", { name: "利用を再開" }).click()
     await page.getByTestId("members-confirm").getByRole("button", { name: "閉じる" }).click()
     await expect(page.getByTestId("members-confirm")).toBeHidden()
