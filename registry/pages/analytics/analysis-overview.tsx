@@ -202,7 +202,7 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
           <PageHeaderContent>
             <PageHeaderTitle>{title}</PageHeaderTitle>
             {description && <PageHeaderDescription>{description}</PageHeaderDescription>}
-            <AppliedConditionsText applied={summary.data?.applied} requested={requested} fields={filterFields} freshness={freshness} locale={locale} data-testid="overview-applied" />
+            <AppliedConditionsText applied={summary.data?.applied} requested={requested} failed={summary.status === "error"} fields={filterFields} freshness={freshness} locale={locale} data-testid="overview-applied" />
           </PageHeaderContent>
         </PageHeader>
 

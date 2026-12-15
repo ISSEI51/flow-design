@@ -510,7 +510,14 @@ function DataListBody(props: DataListProps) {
   const [exportRequest, setExportRequest] = React.useState<{ target: ExportTarget; scope: ExportScope; count: number | null; columns: ExportColumn[] } | null>(null)
   const [exportBusy, setExportBusy] = React.useState(false)
   const [exportStatus, setExportStatus] = React.useState("")
-  const exportBlocked = locked ? t("一覧を取得し終えるまで、エクスポートできません") : total === 0 ? t("エクスポートする顧客がありません") : exporting.reason
+  // 取得中でも、権限か接続でエクスポートできない場合は、その理由を示す（取得し終えても使えないため、取得中の理由にしない）
+  const exportBlocked = locked
+    ? exporting.allowed
+      ? t("一覧を取得し終えるまで、エクスポートできません")
+      : exporting.reason
+    : total === 0
+      ? t("エクスポートする顧客がありません")
+      : exporting.reason
   const exportGuard = useScopeGuard(scopeKey)
   const download = async (request: NonNullable<typeof exportRequest>) => {
     const latest = permitLatest(props, "export")
@@ -681,7 +688,7 @@ function DataListBody(props: DataListProps) {
   // エクスポートの aria-describedby から読めるよう、配置に加わらない読み上げ用の文として置き、エクスポートのボタンに読み込みの表示（loading、aria-busy）を置く。
   // 取得と再取得の失敗では、理由を見える行に示す（確定した状態）。
   // 権限の確認中の理由は、ここにはない（確認中は一覧と操作を表示しない。viewAccessOf）
-  const exportPending = locked && !data.refreshFailed && data.status !== "error"
+  const exportPending = locked && exporting.allowed && !data.refreshFailed && data.status !== "error"
   const pendingReason = exportPending ? exportBlocked : null
   const reasons = uniqueReasons(exportBlocked, edit.reason, archiving.reason)
   const shownReasons = reasons.filter((r) => r !== pendingReason)

@@ -28,7 +28,7 @@ import {
 import { useToast } from "@/components/ui/toast"
 import { cn } from "@/lib/utils"
 import { useAccess } from "@/patterns/access"
-import { AppShell, AppShellBody, AppShellHeader, AppShellMain } from "@/patterns/app-shell"
+import { AppShell, AppShellBody, AppShellHeader, AppShellMain, useAppShell } from "@/patterns/app-shell"
 import { useBrowseData } from "@/patterns/browse-data"
 import { SidebarNav, SidebarNavItem, type NavGroup, type NavLinkItem } from "@/patterns/sidebar-nav"
 import { SystemBanner } from "@/patterns/system-banner"
@@ -112,8 +112,13 @@ const homeRoutes = new Set<string>(["dashboard.strategic", "data.list", "setting
  * ページの位置が決まるまで（上に置く要素を取得している間）の、ページの読み込み中の状態。ページは描画したまま（取得は並行して進める）、
  * inert で押せずフォーカスも受けない状態にし、押せる要素を同じ大きさの Skeleton の見た目にする（文字とアイコンを隠す。
  * ページの Skeleton と見出しは、そのまま示す）。pending でない間は、配置に加わらない（display: contents）
+ * inert の間は h1 もフォーカスを受けないため、移動の後のフォーカスは main に置かれる。pending が終わったら h1 へ移す（focusHeading）
  */
 function LayoutPending({ pending, children }: { pending: boolean; children: ReactNode }) {
+  const { focusHeading } = useAppShell()
+  useEffect(() => {
+    if (!pending) focusHeading()
+  }, [pending, focusHeading])
   return (
     <div
       data-layout-pending={pending || undefined}

@@ -179,7 +179,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
             {description && <PageHeaderDescription>{description}</PageHeaderDescription>}
             <PeriodsLine summary={summary} analysis={analysis} context={context} metrics={metrics} locale={locale} />
             {/* 期間は上の行で示す（繰り返さない） */}
-            <AppliedConditionsText applied={summary.data?.applied} requested={analysis.period.status === "ready" ? { range: { from: toDateString(analysis.period.range.from), to: toDateString(analysis.period.range.to) }, filters: analysis.query.filters } : undefined} fields={filterFields} freshness={freshness} showRange={false} className="text-caption" data-testid="comparison-applied" locale={locale} />
+            <AppliedConditionsText applied={summary.data?.applied} requested={analysis.period.status === "ready" ? { range: { from: toDateString(analysis.period.range.from), to: toDateString(analysis.period.range.to) }, filters: analysis.query.filters } : undefined} failed={summary.status === "error"} fields={filterFields} freshness={freshness} showRange={false} className="text-caption" data-testid="comparison-applied" locale={locale} />
           </PageHeaderContent>
         </PageHeader>
 
@@ -314,11 +314,17 @@ function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summar
     const comparisonOf = (kind: AnalyticsMetricSpec["kind"]) => comparisonFor(kind, analysis, context)
     const first = metrics.find((m) => m.kind !== "point") ?? metrics[0]
     const hasPoint = metrics.some((m) => m.kind === "point")
-    return (
-      <Skeleton className="w-fit max-w-full rounded-sm">
-        <PeriodsText range={requestedRange} cmp={first ? comparisonOf(first.kind) : { status: "none" }} point={hasPoint ? comparisonOf("point") : undefined} context={context} locale={locale} />
-      </Skeleton>
-    )
+    const placeholder = <PeriodsText range={requestedRange} cmp={first ? comparisonOf(first.kind) : { status: "none" }} point={hasPoint ? comparisonOf("point") : undefined} context={context} locale={locale} />
+    // 最初の取得に失敗した場合は、Skeleton を残さない。表示する結果がないため、期間の文も見せない（結果の期間として読まれないようにする）。
+    // 同じ大きさの場所だけを残し、下の条件の操作と、領域の失敗の文と再試行を動かさない
+    if (summary.status === "error") {
+      return (
+        <div aria-hidden="true" className="invisible w-fit max-w-full" data-testid="comparison-periods-failed">
+          {placeholder}
+        </div>
+      )
+    }
+    return <Skeleton className="w-fit max-w-full rounded-sm">{placeholder}</Skeleton>
   }
   // 見出しの比較期間は、累積の指標と率の比較期間（時点の指標の「同じ時点」は、次の行で示す）
   // 表示中のデータの比較期間だけを使う（再取得の間に、現在の条件の比較期間を混ぜない）

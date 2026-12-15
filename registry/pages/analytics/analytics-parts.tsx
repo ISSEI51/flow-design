@@ -87,11 +87,14 @@ function ValueText({ value, format, missingLabel = "データなし" }: { value:
  * 絞り込みは、制限がある場合だけ示す（条件の操作に「すべて」と見えているため、「絞り込みなし」と重ねない）。
  * 時刻は、期間が集計の時刻の日付まで続く場合だけ示す（shownFreshness）
  * 取得の前（applied がない間）は、requested（要求した条件）の文を見えない状態で置いた Skeleton を示す。
- * 同じ大きさの場所を先に確保し、取得の後に下の条件の操作を動かさない
+ * 同じ大きさの場所を先に確保し、取得の後に下の条件の操作を動かさない。
+ * 最初の取得に失敗した場合（failed）は、Skeleton を残さない（読み込み中に見せ続けない）。表示する結果がないため、文も見せない
+ * （結果の条件として読まれないようにする）。同じ大きさの場所だけを残し、下の条件の操作と、領域の失敗の文と再試行を動かさない
  */
 function AppliedConditionsText<F extends AnalyticsFilterValues>({
   applied,
   requested,
+  failed = false,
   fields,
   freshness,
   showRange = true,
@@ -102,6 +105,8 @@ function AppliedConditionsText<F extends AnalyticsFilterValues>({
   applied: AppliedConditions<F> | undefined
   /** 要求した条件。applied がない間（最初の取得の前）に、同じ大きさの Skeleton を示すために使う */
   requested?: AppliedConditions<F>
+  /** applied の取得に失敗し、表示する結果がない。読み込み中の表示（Skeleton）をやめ、文を見せずに同じ大きさの場所を残す */
+  failed?: boolean
   fields: readonly AnalyticsFilterField[]
   freshness: Freshness | null
   showRange?: boolean
@@ -113,9 +118,17 @@ function AppliedConditionsText<F extends AnalyticsFilterValues>({
     if (!hasText(requested)) return null
     // 見えない文には、テストの識別子を付けない（取得の後の文と区別する）
     const { "data-testid": _testId, ...rest } = props as typeof props & { "data-testid"?: string }
+    const placeholder = <AppliedConditionsText applied={requested} fields={fields} freshness={freshness} showRange={showRange} locale={locale} className={className} {...rest} />
+    if (failed) {
+      return (
+        <div aria-hidden="true" className="invisible w-fit max-w-full" data-testid={_testId ? `${_testId}-failed` : undefined}>
+          {placeholder}
+        </div>
+      )
+    }
     return (
       <Skeleton className="w-fit max-w-full rounded-sm" data-testid={_testId ? `${_testId}-pending` : undefined}>
-        <AppliedConditionsText applied={requested} fields={fields} freshness={freshness} showRange={showRange} locale={locale} className={className} {...rest} />
+        {placeholder}
       </Skeleton>
     )
   }

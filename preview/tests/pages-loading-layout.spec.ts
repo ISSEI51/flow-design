@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
 import { collectPageErrors } from "./page-errors"
@@ -38,14 +38,20 @@ const READ_KINDS = [
 ]
 
 // 模擬のバックエンドが window に置かれた時点で（ページの最初の取得より前に）、要求を保留し、失敗を予約する
-function controlOnCreate(setup: { hold?: string[]; failNext?: [string, string][]; hiddenChecklists?: string[] }) {
+function controlOnCreate(setup: { hold?: string[]; failNext?: [string, string][]; failAlways?: [string, string][]; hiddenChecklists?: string[]; removePermissions?: [string, string][] }) {
   let value: unknown
   Object.defineProperty(window, "__fdReference", {
     configurable: true,
     get: () => value,
     set: (
       v: {
-        control: { hold: (kind: string) => void; failNext: (kind: string, mode: string) => void; data: () => { checklists: Record<string, { visibility: string; version: number }> } }
+        control: {
+          hold: (kind: string) => void
+          failNext: (kind: string, mode: string) => void
+          failAlways: (kind: string, mode: string) => void
+          setRolePermissions: (roleId: string, permissions: string[]) => void
+          data: () => { checklists: Record<string, { visibility: string; version: number }>; roles: { id: string; permissions: string[] }[] }
+        }
       } & { __held?: boolean }
     ) => {
       value = v
@@ -53,8 +59,14 @@ function controlOnCreate(setup: { hold?: string[]; failNext?: [string, string][]
         v.__held = true
         for (const k of setup.hold ?? []) v.control.hold(k)
         for (const [k, mode] of setup.failNext ?? []) v.control.failNext(k, mode)
+        for (const [k, mode] of setup.failAlways ?? []) v.control.failAlways(k, mode)
         // 利用開始の準備の Checklist を閉じた状態にする（鍵は「利用者@組織」）
         for (const key of setup.hiddenChecklists ?? []) v.control.data().checklists[key] = { visibility: "hidden", version: 1 }
+        // ロールから権限を外す（[ロール, 権限]）
+        for (const [roleId, permission] of setup.removePermissions ?? []) {
+          const role = v.control.data().roles.find((r) => r.id === roleId)
+          if (role) v.control.setRolePermissions(roleId, role.permissions.filter((p) => p !== permission))
+        }
       }
     },
   })
@@ -258,9 +270,140 @@ test.describe("loading does not move pressable controls @webkit", () => {
     await expect.poll(() => plan.evaluate((el) => getComputedStyle(el).color)).not.toBe("rgba(0, 0, 0, 0)")
   })
 
+  // 読み込み中のページは inert で、h1 もフォーカスを受けない。移動の後のフォーカスは main に置き、押せる状態になったら h1 へ移す。
+  // 修正の前は、h1 へのフォーカスが失敗し（inert）、押したサイドバーのリンクに残った
+  test("Reference Application: moving to the home while its Getting Started state is unknown moves focus to the h1 once the page can be pressed", async ({ page }, info) => {
+    test.skip(info.project.name.includes("mobile"), "サイドバーのリンクは、デスクトップの配置で押す（モバイルはメニューの Sheet の中。移動の後のフォーカスの処理は同じ）")
+    await page.addInitScript(controlOnCreate, { hold: ["onboarding.checklist"] })
+    await page.goto("/#/reference-app?route=data.list")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await signInSato(page)
+    await expect(page.getByTestId("data-list")).toBeVisible()
+    await expect.poll(async () => (await held(page)).some((h) => h.kind === "onboarding.checklist")).toBe(true)
+    await page.getByRole("link", { name: "ホーム" }).click()
+    const main = page.getByTestId("app-main")
+    await expect(page.locator("[data-layout-pending]")).toHaveAttribute("inert", "")
+    await expect(main).toBeFocused()
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("onboarding.checklist")
+      await c.release({ kind: "onboarding.checklist" })
+    })
+    await expect(main).not.toHaveAttribute("aria-busy", "true")
+    await expect(page.getByRole("heading", { level: 1, name: "事業の状況" })).toBeFocused()
+  })
+
+  // 利用開始の準備の状態が一度決まった後に、権限を確かめ直す（認可の版が進む）間は、ページを読み込み中に戻さない（押せる状態とフォーカスを保つ）。
+  // Checklist は、最後に表示した高さの Skeleton で場所を確保する（下の操作を動かさない）。
+  // 修正の前は、確かめ直す間ページ全体が inert になり、フォーカスが外れた
+  test("Reference Application, home: a permission re-check after the Getting Started state is known keeps the page pressable and focused, and moves nothing", async ({ page }) => {
+    await page.goto("/#/reference-app?route=dashboard.strategic")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await signInSato(page)
+    await expect(page.getByTestId("getting-started")).toBeVisible()
+    await quiet(page)
+    const plan = page.getByTestId("strategic-plan-filter")
+    await plan.focus()
+    await expect(plan).toBeFocused()
+    const before = await pressable(page)
+    const card = (await page.getByTestId("getting-started").boundingBox())!
+    const planBox = (await plan.boundingBox())!
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.hold("onboarding.checklist")
+      const role = c.data().roles.find((r) => r.id === "rol_hq_owner")!
+      c.setRolePermissions("rol_hq_owner", [...role.permissions])
+    })
+    await expect.poll(async () => (await held(page)).some((h) => h.kind === "onboarding.checklist")).toBe(true)
+    const main = page.getByTestId("app-main")
+    await expect(main).not.toHaveAttribute("aria-busy", "true")
+    await expect(page.locator("[data-layout-pending]")).toHaveCount(0)
+    const pending = page.getByTestId("getting-started-pending")
+    await expect(pending).toBeVisible()
+    expect(Math.abs((await pending.boundingBox())!.height - card.height)).toBeLessThanOrEqual(1)
+    expect(Math.abs((await plan.boundingBox())!.y - planBox.y)).toBeLessThanOrEqual(1)
+    await expect(plan).toBeFocused()
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("onboarding.checklist")
+      await c.release({ kind: "onboarding.checklist" })
+    })
+    await expect(page.getByTestId("getting-started")).toBeVisible()
+    await quiet(page)
+    await expect(plan).toBeFocused()
+    expect(movedBetween(before, await pressable(page)), "権限を確かめ直した後に、操作が動いた").toEqual([])
+  })
+
+  // 最初の取得に失敗した場合は、見出しの条件の文と比較の期間の行の Skeleton を残さない（読み込み中に見せ続けない）。表示する結果がないため、
+  // 文も見せない（結果の条件として読まれないようにする）。同じ大きさの場所を残し、下の条件の操作と、領域の失敗の文と再試行を動かさない。
+  // 修正の前は、主要な指標（比較の値）の取得に失敗した後も、Skeleton が残った
+  // 失敗は、主要な指標（比較の値）のすべての要求に起こす（failAlways）。最初の取得の要求は中止されて、もう一度送られる。failNext の 1 回の
+  // 失敗は、中止された要求が使い、2 回目の取得が結果を表示した（flow-design-evidence/item45-loading-layout/probe-fail の要求の記録）
+  const expectSame = (a: { y: number } | null, b: { y: number } | null, what: string) => expect(Math.abs(b!.y - a!.y), what).toBeLessThanOrEqual(1)
+
+  test("Analysis Overview: after the first summary request fails, no Skeleton is left in the header, no result conditions are shown, and nothing moves", async ({ page }) => {
+    await page.addInitScript(controlOnCreate, { hold: ["analytics.values"], failAlways: [["analytics.values", "unavailable"] as [string, string]] })
+    await page.goto("/#/pages-analysis-overview")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId("overview-applied-pending")).toBeAttached()
+    const conditions = page.getByTestId("analytics-conditions")
+    const region = page.getByTestId("overview-summary")
+    const before = [await conditions.boundingBox(), await region.boundingBox()]
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("analytics.values")
+      await c.release({ kind: "analytics.values" })
+    })
+    await expect(region.getByText("主要な指標を取得できませんでした")).toBeVisible()
+    await expect(region.getByRole("button", { name: "再試行" })).toBeVisible()
+    await expect(page.getByTestId("overview-applied-pending")).toHaveCount(0)
+    await expect(page.locator("[data-slot=page-header] [data-slot=skeleton]")).toHaveCount(0)
+    // 結果の条件の文は示さない（場所だけを残す）
+    await expect(page.getByTestId("overview-applied")).toHaveCount(0)
+    await expect(page.getByTestId("overview-applied-failed")).toBeAttached()
+    await expect(page.getByTestId("overview-applied-failed")).toBeHidden()
+    expectSame(before[0], await conditions.boundingBox(), "条件の操作が動いた")
+    expectSame(before[1], await region.boundingBox(), "失敗の文と再試行の領域が動いた")
+  })
+
+  test("Comparison Report: after the first comparison request fails, no Skeleton is left in the header, no result periods are shown, and nothing moves", async ({ page }) => {
+    await page.addInitScript(controlOnCreate, { hold: ["analytics.values"], failAlways: [["analytics.values", "unavailable"] as [string, string]] })
+    await page.goto("/#/pages-comparison-report")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.locator("[data-slot=page-header] [data-slot=skeleton]").first()).toBeAttached()
+    const conditions = page.getByTestId("analytics-conditions")
+    const region = page.getByTestId("comparison-summary")
+    const before = [await conditions.boundingBox(), await region.boundingBox()]
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("analytics.values")
+      await c.release({ kind: "analytics.values" })
+    })
+    await expect(region.getByText("比較の値を取得できませんでした")).toBeVisible()
+    await expect(region.getByRole("button", { name: "再試行" })).toBeVisible()
+    await expect(page.locator("[data-slot=page-header] [data-slot=skeleton]")).toHaveCount(0)
+    // 結果の期間の行は示さない（場所だけを残す）
+    await expect(page.getByTestId("comparison-periods")).toHaveCount(0)
+    await expect(page.getByTestId("comparison-periods-failed")).toBeAttached()
+    await expect(page.getByTestId("comparison-periods-failed")).toBeHidden()
+    expectSame(before[0], await conditions.boundingBox(), "条件の操作が動いた")
+    expectSame(before[1], await region.boundingBox(), "失敗の文と再試行の領域が動いた")
+  })
+
+  // Reference Application の模擬の時計は、実時間に合わせて進む（followRealTime）。進むと、模擬のジョブが完了し、行の進行の表示と取り消しのボタンが
+  // 消えて、下の行の操作が 20px 上へ動く（読み込みの配置ではなく、データの変化。CI の desktop で 1 回起きた）。
+  // pages-app-flows.spec.ts と同じく、ページの Date.now を止めて模擬の時計を止め、読み込みの配置だけを確かめる
   test("Reference Application, Operational Dashboard: controls stay where they were first shown", async ({ page }) => {
-    await expectNoMoves(page, "/#/reference-app?route=dashboard.operational", (p) => p.evaluate(() => window.__fdReference!.control.signInAs("usr_sato" as never)))
+    await page.clock.setFixedTime(new Date("2026-11-25T10:00:00+09:00"))
+    const mockNow = () => page.evaluate(() => window.__fdReference!.clock.now())
+    let started = 0
+    await expectNoMoves(page, "/#/reference-app?route=dashboard.operational", async (p) => {
+      started = await mockNow()
+      await p.evaluate(() => window.__fdReference!.control.signInAs("usr_sato" as never))
+    })
     await expect(page.getByTestId("ops-refresh")).toBeVisible()
+    // 確かめている間に、模擬の時計が進んでいない（ジョブの状態が変わっていない）
+    expect(await mockNow()).toBe(started)
   })
 })
 
@@ -323,6 +466,153 @@ test.describe("refreshing does not move pressable controls @webkit", () => {
     await quiet(page)
     expect(movedBetween(before, await pressable(page)), "再取得の後に、操作が動いた").toEqual([])
   })
+
+  // 再取得が終わると「更新中」は見えなくなり、フォーカスを受けられない。「更新中」か Popover にフォーカスがある場合は、領域の見出しへ移す。
+  // 修正の前は、フォーカスが body へ移った
+  test("AnalysisRegion: when the refresh ends with focus on 更新中 or in its Popover, focus moves to the region heading", async ({ page }) => {
+    await page.goto("/#/pages-operational-dashboard")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId("ops-job-list")).toBeVisible()
+    await quiet(page)
+    const jobs = page.getByTestId("ops-jobs")
+    const trigger = jobs.locator("[data-slot=analysis-region-stale-trigger]")
+    const heading = jobs.locator("[data-slot=section-title]").first()
+    const staleShown = jobs.locator("[data-slot=analysis-region-stale][data-visible]")
+    const refreshHeld = async () => {
+      await page.evaluate(() => {
+        const c = window.__fdReference!.control
+        for (const kind of ["analytics.operations", "applications.list", "jobs.list"]) c.hold(kind)
+      })
+      await page.getByTestId("ops-refresh").click()
+      await expect(staleShown).toHaveCount(1)
+    }
+    const releaseHeld = () =>
+      page.evaluate(async () => {
+        const c = window.__fdReference!.control
+        c.unhold()
+        await c.release({})
+      })
+
+    // 「更新中」にフォーカスがある
+    await refreshHeld()
+    await trigger.focus()
+    await expect(trigger).toBeFocused()
+    await releaseHeld()
+    await expect(staleShown).toHaveCount(0)
+    await expect(heading).toBeFocused()
+
+    // Popover の中にフォーカスがある
+    await quiet(page)
+    await refreshHeld()
+    await trigger.click()
+    const detail = page.locator("[data-slot=analysis-region-stale-detail]")
+    await expect(detail).toBeVisible()
+    await expect.poll(() => page.evaluate(() => document.activeElement?.closest("[data-slot=analysis-region-stale-detail]") != null)).toBe(true)
+    await releaseHeld()
+    await expect(detail).toHaveCount(0)
+    await expect(heading).toBeFocused()
+  })
+})
+
+// 表示中の結果の条件（staleLabel）は、長さにかかわらず見出しの行に置かない。幅 1280px（desktop、webkit）と端末の幅（mobile、webkit-mobile）で、
+// 絞り込みを含む長い条件（日本語と英語）でも、更新中の表示で、領域の高さと操作の位置が変わらない。
+// 変更の前は、条件の文が見出しの行に加わり、1280px でも、プランを 2 つ選んだ Comparison Report で見出しの下へ折り返して内容が 30px 動き、
+// プランを選んだ Strategic Dashboard で左の列が狭くなって内容が 18px 動いた（PR #72 の確認の L1）
+test.describe("refreshing with filters changes no region's height at any width @webkit", () => {
+  test.describe.configure({ timeout: 60_000 })
+
+  const regionHeights = (page: Page) =>
+    page.locator("[data-slot=analysis-region]").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height * 10) / 10))
+  const expectSameHeights = (before: number[], after: number[]) => {
+    expect(after.length, "領域の数が変わった").toBe(before.length)
+    before.forEach((h, i) => expect(Math.abs(after[i] - h), `${i + 1} 番目の領域の高さが変わった`).toBeLessThanOrEqual(1))
+  }
+  const holdReads = (page: Page, except: string[] = []) =>
+    page.evaluate((kinds) => {
+      const c = window.__fdReference!.control
+      for (const k of kinds) c.hold(k)
+    }, READ_KINDS.filter((k) => !except.includes(k)))
+  // ほかの利用者の変更（顧客のメモ）。集計の値は変わらず、同じ条件のまま取得し直す
+  const changeData = (page: Page) => page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0002", { note: "item 45" }))
+  const releaseAll = (page: Page) =>
+    page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold()
+      await c.release({})
+    })
+  // 再取得中のすべての領域が「更新中」を示すまで待つ（200ms の後）
+  const staleOnEveryRefreshingRegion = (page: Page) =>
+    expect
+      .poll(async () => {
+        const refreshing = await page.locator("[data-slot=analysis-region][data-status=refreshing]").count()
+        const shown = await page.locator("[data-slot=analysis-region][data-status=refreshing] [data-slot=analysis-region-stale][data-visible]").count()
+        return refreshing > 0 && shown === refreshing
+      }, { timeout: 10_000 })
+      .toBe(true)
+  // 表示中の結果の条件の文。見出しの行に置かない（支援技術のための文で、高さを持たない）
+  const expectNotInRow = async (label: Locator) => expect(await label.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThanOrEqual(1)
+
+  for (const locale of ["ja", "en"] as const) {
+    const en = locale === "en"
+
+    test(`Comparison Report (${locale}) with 2 plans: a refresh changes no region's height and moves nothing`, async ({ page }) => {
+      await page.goto(`/${en ? "?locale=en" : ""}#/pages-comparison-report`)
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      await expect(page.getByTestId("comparison-summary")).toHaveAttribute("data-status", "ready")
+      await page.getByTestId("analytics-filter-plans-trigger").click()
+      const popover = page.getByTestId("analytics-filter-plans-popover")
+      const plans = (await popover.locator("label").allTextContents()).map((t) => t.trim()).slice(0, 2)
+      await popover.getByRole("checkbox").nth(0).click()
+      await popover.getByRole("checkbox").nth(1).click()
+      await popover.getByRole("button", { name: en ? "Apply" : "適用する" }).click()
+      await expect(popover).toHaveCount(0)
+      await quiet(page)
+      const before = await pressable(page)
+      const heights = await regionHeights(page)
+      // 集計の文脈（analytics.context と、選択肢の analytics.breakdown）は保留しない。新しいデータの版で、領域が取得し直す（保留する）
+      await holdReads(page, ["analytics.context", "analytics.breakdown"])
+      await changeData(page)
+      await staleOnEveryRefreshingRegion(page)
+      expectSameHeights(heights, await regionHeights(page))
+      expect(movedBetween(before, await pressable(page)), "更新中の表示で、操作が動いた").toEqual([])
+      const label = page.getByTestId("comparison-summary").locator("[data-slot=analysis-region-stale] [id^=analysis-region-stale-]")
+      await expect(label).toHaveText(en ? /^Showing: / : /^表示中：/)
+      for (const plan of plans) await expect(label).toContainText(plan)
+      await expectNotInRow(label)
+      await releaseAll(page)
+      await quiet(page)
+      expectSameHeights(heights, await regionHeights(page))
+      expect(movedBetween(before, await pressable(page)), "再取得の後に、操作が動いた").toEqual([])
+    })
+
+    test(`Strategic Dashboard (${locale}) with a plan: a refresh changes no region's height and moves nothing`, async ({ page }) => {
+      await page.goto(`/${en ? "?locale=en" : ""}#/pages-strategic-dashboard`)
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      await quiet(page)
+      const filter = page.getByTestId("strategic-plan-filter")
+      await filter.click()
+      const option = page.getByRole("listbox").getByRole("option").nth(1)
+      const plan = ((await option.textContent()) ?? "").trim()
+      await option.click()
+      await expect(page.getByRole("listbox")).toHaveCount(0)
+      await expect(filter).toContainText(plan)
+      await quiet(page)
+      const before = await pressable(page)
+      const heights = await regionHeights(page)
+      await holdReads(page)
+      await changeData(page)
+      await staleOnEveryRefreshingRegion(page)
+      expectSameHeights(heights, await regionHeights(page))
+      expect(movedBetween(before, await pressable(page)), "更新中の表示で、操作が動いた").toEqual([])
+      const label = page.locator("[data-slot=analysis-region][data-status=refreshing] [data-slot=analysis-region-stale] [id^=analysis-region-stale-]").first()
+      await expect(label).toContainText(plan)
+      await expectNotInRow(label)
+      await releaseAll(page)
+      await quiet(page)
+      expectSameHeights(heights, await regionHeights(page))
+      expect(movedBetween(before, await pressable(page)), "再取得の後に、操作が動いた").toEqual([])
+    })
+  }
 })
 
 // 読み込みと権限の確認の間だけの理由は、見える行に置かない（終わると消え、下の操作を動かすため）。理由を見せない間は、止めた操作の中に
@@ -397,6 +687,27 @@ test.describe("a reason that lasts only while loading is for assistive technolog
     await expect(exportButton).not.toHaveAttribute("aria-busy", "true")
     await expect(exportButton).toBeEnabled()
     await expect(pending).toHaveCount(0)
+  })
+
+  // 権限でエクスポートできない場合は、取得し終えても使えない。取得中も権限の理由を示し、読み込みの表示を置かない。
+  // 修正の前は、取得中のエクスポートに読み込みの表示（aria-busy）を置き、理由を「一覧を取得し終えるまで」にした
+  test("Data List: without the export permission, Export shows the permission reason during loading, with no busy state", async ({ page }) => {
+    await page.addInitScript(controlOnCreate, { hold: ["customers.list"], removePermissions: [["rol_hq_owner", "customers.export"] as [string, string]] })
+    await page.goto("/#/pages-data-list")
+    await expect.poll(async () => (await held(page)).some((h) => h.kind === "customers.list")).toBe(true)
+    const exportButton = page.getByTestId("data-list-export")
+    await expect(exportButton).toHaveAttribute("aria-disabled", "true")
+    await expect(exportButton).not.toHaveAttribute("aria-busy", "true")
+    await expect(page.getByTestId("data-list-pending-reason")).toHaveCount(0)
+    const describedBy = await exportButton.getAttribute("aria-describedby")
+    expect(describedBy).toBeTruthy()
+    const reason = page.locator(`[id="${describedBy}"]`)
+    await expect(reason).toContainText("権限")
+    await expect(reason).not.toContainText("一覧を取得し終えるまで")
+    await releaseAll(page, "customers.list")
+    await expect(page.getByTestId("data-list").locator("[data-fetch-status=ready]").first()).toBeAttached()
+    await expect(exportButton).toHaveAttribute("aria-describedby", describedBy!)
+    await expect(exportButton).not.toHaveAttribute("aria-busy", "true")
   })
 
   test("Data List: when the list cannot be loaded, the Export reason is a visible line", async ({ page }) => {

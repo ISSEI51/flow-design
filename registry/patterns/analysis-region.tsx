@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils"
 //   操作の制限など安全性に必要な処理は、製品が status（useBrowseData の canOperate）ですぐに行う。
 //   表示中の結果の条件（staleLabel）は、「更新中」を押して開く Popover で全文を示し、領域の aria-describedby で関連付ける。
 //   見出しの行には並べない（狭い画面で折り返して見出しが高くなり、下の操作が動くため）。title 属性だけに頼らない。
+//   「更新中」か Popover にフォーカスがある間に再取得が終わったら、フォーカスを領域の見出しへ移す（見えなくなる要素に残さない）。
 // - 上の領域が読み込み中の間は、下の領域を deferred にする（revealOrder）。操作は同じ大きさの Skeleton にし、内容は出さない。
 //   読み込みが終わって上の領域の高さが変わっても、押せる操作が動かない（押した場所に別の操作が来ない）。
 
@@ -83,6 +84,22 @@ function AnalysisRegion({
   // 条件の Popover。再取得が終わったら閉じる（次の再取得で、開いたまま現れない。内容が変わった後の文を残さない）
   const [open, setOpen] = React.useState(false)
   if (open && !staleShown) setOpen(false)
+  // 再取得が終わると「更新中」は見えなくなり、フォーカスを受けられない（ブラウザはフォーカスを body へ移す）。
+  // 「更新中」か Popover にフォーカスがある場合は、領域の見出しへ移す（同じ領域の、見えている要素）
+  const titleRef = React.useRef<HTMLHeadingElement>(null)
+  const staleRowRef = React.useRef<HTMLParagraphElement>(null)
+  const staleShownRef = React.useRef(staleShown)
+  const focusableTitle = React.useCallback(() => {
+    const heading = titleRef.current
+    if (heading && !heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1")
+    return heading
+  }, [])
+  React.useLayoutEffect(() => {
+    staleShownRef.current = staleShown
+    if (stale) return
+    const active = document.activeElement
+    if (active && staleRowRef.current?.contains(active)) focusableTitle()?.focus({ preventScroll: true })
+  }, [stale, staleShown, focusableTitle])
   const describedBy = [props["aria-describedby"], staleShown ? staleId : null].filter(Boolean).join(" ") || undefined
   return (
     <Section
@@ -95,7 +112,7 @@ function AnalysisRegion({
     >
       <SectionHeader>
         <SectionHeading>
-          <SectionTitle>{title}</SectionTitle>
+          <SectionTitle ref={titleRef}>{title}</SectionTitle>
           {description && <SectionDescription>{description}</SectionDescription>}
           {conditions}
         </SectionHeading>
@@ -107,6 +124,7 @@ function AnalysisRegion({
             title 属性だけに頼らない
           */}
           <p
+            ref={staleRowRef}
             data-slot="analysis-region-stale"
             data-visible={stale || undefined}
             className={cn("flex min-w-0 max-w-full items-center text-caption text-muted-foreground", !stale && "invisible")}
@@ -125,7 +143,12 @@ function AnalysisRegion({
                     {refreshLabel}
                   </DataRefreshIndicator>
                 </PopoverTrigger>
-                <PopoverContent align="end" data-slot="analysis-region-stale-detail">
+                <PopoverContent
+                  align="end"
+                  // Escape や外側を押して閉じた場合は「更新中」へ戻す。再取得が終わって閉じた場合は、見出しへ移す
+                  finalFocus={() => (staleShownRef.current ? true : focusableTitle())}
+                  data-slot="analysis-region-stale-detail"
+                >
                   <p className="text-ui [overflow-wrap:anywhere] [word-break:auto-phrase]">
                     {stalePrefix}{staleLabel}
                   </p>
