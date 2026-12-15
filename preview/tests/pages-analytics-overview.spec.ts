@@ -112,7 +112,7 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     // 表示中の値の比較の日が、条件の下の比較期間の最終日と異なるため、比較の日を示す
     await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
     await page.locator("[data-slot=comparison-select]").getByRole("combobox").click()
-    await page.getByRole("option", { name: "前四半期", exact: true }).click()
+    await page.getByRole("option", { name: "前四半期", exact: true }).click({ scroll: "none" })
     await expect(range).toContainText("2026/06/30")
     await expect(mrr).toContainText("比較：2025/09/30時点")
     await page.evaluate(async () => {
@@ -385,7 +385,7 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     const offset = await contentOffset(summary)
     await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
     await page.locator("[data-slot=analysis-period-select]").click()
-    await page.getByRole("option", { name: "先月", exact: true }).click()
+    await page.getByRole("option", { name: "先月", exact: true }).click({ scroll: "none" })
     await expect(conditionsUnfair).toHaveCount(0)
     // 選択を変えた時点の位置（選択の下の理由は、この時点でなくなる）。再取得の間と、結果が届いた後は、ここから動かない
     await expect(summary).toHaveAttribute("data-status", "refreshing")
@@ -436,7 +436,7 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
           summary,
           async () => {
             await page.locator("[data-slot=analysis-period-select]").click()
-            await page.getByRole("option", { name: en ? "This month" : "今月", exact: true }).click()
+            await page.getByRole("option", { name: en ? "This month" : "今月", exact: true }).click({ scroll: "none" })
           },
           en
             ? "Showing: 10/01/2026 – 10/31/2026 · No filters · Totals and rates not compared (different number of days)"

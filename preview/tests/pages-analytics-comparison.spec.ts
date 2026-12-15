@@ -89,7 +89,7 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     // 表示中の値の期間は更新中の表示の先頭にあり、比較期間をその後に添える。見出しに行を足さない（期間を繰り返さない）
     await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
     await page.locator("[data-slot=analysis-period-select]").click()
-    await page.getByRole("option", { name: "今月", exact: true }).click()
+    await page.getByRole("option", { name: "今月", exact: true }).click({ scroll: "none" })
     await expect(page.locator("[data-slot=analysis-period-applied]")).toContainText("2026/11/01〜2026/11/25")
     await waitForStaleLine(summary)
     await expect(staleText(summary)).toHaveText("表示中：2026/10/01〜2026/10/31 ・ 絞り込みなし ・ 前月 2026/09/01〜2026/09/30")
@@ -173,7 +173,7 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
       // 見出しには行を足さない：期間と比較の選択と、主要な差の内容の位置は動かない（状態は配置を変えずに示す）
       await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
       await page.locator("[data-slot=analysis-period-select]").click()
-      await page.getByRole("option", { name: en ? "Last month" : "先月", exact: true }).click()
+      await page.getByRole("option", { name: en ? "Last month" : "先月", exact: true }).click({ scroll: "none" })
       await expect(page.locator("[data-slot=analysis-period-applied]")).toContainText(en ? "10/01/2026 – 10/31/2026" : "2026/10/01〜2026/10/31")
       await expect(conditionsUnfair).toHaveCount(0)
       // 選択を変えた時点の位置。ページの見出しの下の行（「…時点」）と選択の下の理由は、選択に合わせてこの時点で変わる。
@@ -234,7 +234,7 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
           summary,
           async () => {
             await page.locator("[data-slot=analysis-period-select]").click()
-            await page.getByRole("option", { name: en ? "This month" : "今月", exact: true }).click()
+            await page.getByRole("option", { name: en ? "This month" : "今月", exact: true }).click({ scroll: "none" })
           },
           en
             ? "Showing: 10/01/2026 – 10/31/2026 · No filters · vs. 09/01/2026 – 09/30/2026 · Totals and rates not compared (different number of days)"

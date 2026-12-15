@@ -505,7 +505,7 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     // 表示中の結果（前月と比べた今月、今日は集計の途中）の理由と異なる。表示中の結果の理由を注記に残す
     await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
     await cmp.getByRole("combobox").click()
-    await page.getByRole("option", { name: "期間を指定", exact: true }).click()
+    await page.getByRole("option", { name: "期間を指定", exact: true }).click({ scroll: "none" })
     await cmp.getByLabel("比較の開始日").fill("2026/09/01")
     await cmp.getByLabel("比較の開始日").press("Enter")
     await cmp.getByLabel("比較の終了日").fill("2026/09/30")
