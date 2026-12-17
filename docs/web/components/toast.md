@@ -46,6 +46,8 @@
 
 複数の通知は 8px の間隔で縦に並べ、新しい通知を下に置く。
 
+通知の並びは、画面の下に置く配置だけに対応する。`Toaster` の `className` で上や中央に移すことはできない。通知は Viewport の下端から上へ並べ（`ToastItem` の `bottom-0` と `translateY`）、通知の並びの高さ（`--toast-stack-height`）は画面の下端から求めるため、上に移すと通知は画面の外に出て、高さは上限の値になる（上に `top-4 bottom-auto` を付けると、393×659 で通知の上端は −50px、`--toast-stack-height` は 595px（画面の高さ − 4rem）だった。PR #103 の delta review）。
+
 ### 表示上限
 
 同時に表示するのは 3 件まで（`ToastProvider` の `limit`）。上限に達したとき、`useToast` は次のように扱う。自動で消えない通知（失敗、操作つき）を、成功などの一時的な通知で隠さないためである。

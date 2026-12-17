@@ -107,6 +107,7 @@ function Toaster({ className, "aria-label": label = "通知", closeLabel = "通�
 //   content より浅い通知を observe したためと推測している。
 const STACK_HEIGHT_VAR = "--toast-stack-height"
 const STACK_HEIGHT_ATTR = "data-stack-height"
+// Toaster の class（上の sm:inset-x-auto、sm:right-6、sm:w-90）の sm: の breakpoint と同じ値にする（Tailwind の既定は 40rem）。
 const WIDE_QUERY = "(min-width: 40rem)"
 
 function publishStackHeight() {
