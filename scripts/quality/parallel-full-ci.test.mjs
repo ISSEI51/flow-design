@@ -1760,6 +1760,40 @@ test("aggregate and judge fail when the attempt has an extra artifact that match
   } finally { rmSync(temp, { recursive: true, force: true }) }
 })
 
+// A judge that stops with an error records the commit and tree it tested, when its checkout is a clean checkout of
+// github.sha: the reuse search (full-reuse.mjs) compares an error of a run (for example a lane that timed out) with its own
+// inputs by this tree, and a record without a tree is of unknown inputs. Here every GitHub request fails after the checkout.
+test("an error verdict of aggregate, judge and scoped-judge records the tested tree only for a clean checkout of github.sha", async (t) => {
+  t.mock.method(console, "log", () => {})
+  t.mock.method(console, "error", () => {})
+  const temp = mkdtempSync(join(tmpdir(), "parallel-judge-error-tree-"))
+  const run = judgeRun()
+  const lanes = lanesForPlanGroups(["Components"])
+  const fullNeeds = JSON.stringify({ plan: { result: "success" }, static: { result: "success" },
+    "preview-full-run1": { result: "success", outputs: { review_eligible: "false" } } })
+  const scopedNeedsJson = JSON.stringify(scopedNeeds({ preview_groups: "Components", scoped_lanes: JSON.stringify(lanes) }))
+  try {
+    for (const [name, change, expected] of [
+      ["clean checkout of github.sha", {}, [SHA, TREE]],
+      ["dirty checkout", { dirty: 1 }, [undefined, undefined]],
+      ["checkout of another commit", { head: "c".repeat(40) }, [undefined, undefined]],
+      ["tree that is not a full SHA", { tree: "b".repeat(39) }, [undefined, undefined]],
+    ]) {
+      const deps = { ...run.deps, checkoutOf: () => ({ ...run.deps.checkoutOf(), ...change }), get: async () => { throw new Error("HTTP 502") } }
+      for (const [command, file, needs] of [["aggregate", "raw-verdict.json", fullNeeds], ["judge", "verdict.json", fullNeeds],
+        ["scoped-judge", "verdict.json", scopedNeedsJson]]) {
+        const dir = join(temp, `${command}-${name.replaceAll(" ", "-")}`)
+        assert.equal(await commandMain([command, dir], { ...env, GITHUB_TOKEN: "token", NEEDS_JSON: needs }, deps), 1, `${command} ${name}`)
+        const verdict = JSON.parse(readFileSync(join(dir, file), "utf8"))
+        assert.deepEqual([verdict.verdict, verdict.decision, verdict.sha, verdict.tree], ["fail", "error", ...expected], `${command} ${name}`)
+      }
+    }
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+    run.cleanup()
+  }
+})
+
 test("the scoped judge passes on the raw evidence alone with a planned lane without runner-info.json", async (t) => {
   const lanes = lanesForPlanGroups(["Components"])
   const run = judgeRun({ scope: LANE_SCOPES.scoped, lanes, runnerInfos: { "components-webkit": undefined } })
@@ -1798,7 +1832,7 @@ test("aggregate, judge and scoped-judge record the tested merge commit of a pull
   const temp = mkdtempSync(join(tmpdir(), "parallel-judge-merge-"))
   const needs = { plan: { result: "success" }, static: { result: "success" },
     "preview-full-run1": { result: "success", outputs: { review_eligible: "false" } } }
-  const record = (currentMerge) => ({ mergeCommit: SHA, tree: TREE, testedBase: PR.testedBase, head: PR.head, eventBase: PR.base,
+  const record = (currentMerge) => ({ mergeCommit: SHA, tree: TREE, testedBase: PR.testedBase, head: PR.head, prBase: PR.base,
     currentMergeCommit: currentMerge, superseded: currentMerge !== SHA })
   const replaced = "5".repeat(40)
   const lanes = lanesForPlanGroups(["Components"])

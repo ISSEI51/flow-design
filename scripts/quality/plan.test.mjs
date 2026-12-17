@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import test from "node:test"
-import { LANES_BY_PREVIEW_GROUP, classify, classifyPreviewGroups, classifySkills, dateOnlyPlan, resolveRange, scopedLanes } from "./plan.mjs"
+import { LANES_BY_PREVIEW_GROUP, classify, classifyPreviewGroups, classifySkills, dateOnlyPlan, planFromRange, resolveRange, scopedLanes } from "./plan.mjs"
 import { LANES, PLAN_GROUPS, lanesForPlanGroups } from "./parallel-selection.mjs"
 
 test("date-only plan is unavailable outside the first main push attempt", () => {
@@ -13,6 +13,37 @@ test("date-only plan is unavailable outside the first main push attempt", () => 
   }
   assert.equal(dateOnlyPlan({ files: ["registry/releases/manifest.json"], event: "push", attempt: 1 }), true)
   assert.equal(dateOnlyPlan({ files: ["registry/releases/manifest.json", "README.md"], event: "push", attempt: 1 }), false)
+})
+
+// The v0.1.1 publication-date change (PR #65: dfc0563 and b29cfd8, pushed to main as 71450a7) changed only the
+// release manifest and the release notes. The plan selects every check (full, site, registry, all four Preview groups)
+// and is not a date-only candidate, on the pull request and on the main push. Whether the nine lanes then run or an
+// earlier full result is reused is decided by preview-full-reuse (scripts/quality/full-reuse.mjs), not by the plan.
+test("the release date and notes change selects every check and is not a date-only candidate", () => {
+  const files = ["registry/releases/manifest.json", "registry/releases/v0.1.1-release-notes.md"]
+  assert.deepEqual(classify(files), { full: true, preview: true, site: true, registry: true })
+  assert.deepEqual(classifyPreviewGroups(files), ["Components", "Patterns", "Pages", "SSR"])
+  assert.deepEqual(classifySkills(files), { skills: false, skillsFixtures: false })
+  const base = "30c18285a95e57201466aca35444d57afd82e1aa"
+  for (const [event, head, source, attempt] of [
+    ["pull_request", "e90af9c92a5055b7f542bd53b603d0c146c88bfb", "merge-first-parent", 1],
+    ["push", "71450a721da79e70b43154c321a6428b0f9d9eb3", "push-before", 1],
+    ["push", "71450a721da79e70b43154c321a6428b0f9d9eb3", "push-before", 2],
+  ]) {
+    const plan = planFromRange({ event, base, head, source, reason: null }, files, { attempt })
+    assert.equal(plan.full, true, `${event} ${attempt}`)
+    assert.equal(plan.site, true)
+    assert.equal(plan.registry, true)
+    assert.deepEqual(plan.previewGroups, ["Components", "Patterns", "Pages", "SSR"])
+    assert.deepEqual(plan.scopedLanes, [])
+    assert.equal(plan.dateCandidate, false, `${event} attempt ${attempt}`)
+  }
+  // Each file alone also selects every check; only the manifest alone, on attempt 1 of a main push, is a date candidate.
+  for (const file of files) assert.equal(classify([file]).full, true, file)
+  const manifestOnly = planFromRange({ event: "push", base, head: base, source: "push-before", reason: null }, [files[0]], { attempt: 1 })
+  assert.equal(manifestOnly.dateCandidate, true)
+  const notesOnly = planFromRange({ event: "push", base, head: base, source: "push-before", reason: null }, [files[1]], { attempt: 1 })
+  assert.equal(notesOnly.dateCandidate, false)
 })
 
 test("checkout without node_modules plans ordinary PR/main and a date candidate", () => {
