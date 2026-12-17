@@ -981,6 +981,128 @@ test.describe("the company-name check does not move an open Select list (#66)", 
       el.dispatchEvent(new Event("input", { bubbles: true }))
     }, name)
   /**
+   * Item 50 diagnostic (branch diag/pr93-webkit-scroll only, not for main). From just before the press to the measurement, records
+   * in the page: every scroll event, every DOM mutation (batch), programmatic scroll and focus calls with their stacks, pointerdown /
+   * pointerup / input, and the geometry at each of them and at every animation frame. The record is printed as one "DIAG50 " line.
+   */
+  const startDiag = (page: Page, prefix: string) =>
+    page.evaluate((p) => {
+      const w = window as unknown as { __fdDiag?: { log: unknown[]; stop: () => void } }
+      const se = document.scrollingElement as HTMLElement
+      const t0 = performance.now()
+      const log: unknown[] = []
+      const r3 = (n: number) => Math.round(n * 1000) / 1000
+      const describe = (n: Node | null | undefined): string => {
+        if (!n) return "null"
+        if (!(n instanceof Element)) return n.nodeName
+        const slot = n.getAttribute("data-slot")
+        const testId = n.getAttribute("data-testid")
+        return `${n.tagName.toLowerCase()}${n.id ? "#" + n.id : ""}${slot ? "[" + slot + "]" : ""}${testId ? "{" + testId + "}" : ""}`
+      }
+      const top = (sel: string) => {
+        const el = document.querySelector(sel)
+        return el ? r3(el.getBoundingClientRect().top) : null
+      }
+      const height = (sel: string) => {
+        const el = document.querySelector(sel)
+        return el ? r3(el.getBoundingClientRect().height) : null
+      }
+      const geo = () => {
+        const slot = document.querySelector<HTMLElement>("[data-slot=form-actions-notice]")
+        const vv = window.visualViewport
+        return {
+          st: se.scrollTop,
+          sh: se.scrollHeight,
+          ch: se.clientHeight,
+          save: top(`[data-testid=${p}-submit]`),
+          saveH: height(`[data-testid=${p}-submit]`),
+          slotTop: top("[data-slot=form-actions-notice]"),
+          slotH: height("[data-slot=form-actions-notice]"),
+          slotMin: slot?.style.minHeight ?? null,
+          noticeH: height(`#${p}-notice`),
+          nameTop: top(`#${p}-name`),
+          regionTop: top(`#${p}-region`),
+          barTop: top("[data-slot=form-actions]"),
+          barH: height("[data-slot=form-actions]"),
+          docH: r3(document.documentElement.getBoundingClientRect().height),
+          bodyH: r3(document.body.getBoundingClientRect().height),
+          vv: vv ? [r3(vv.offsetTop), r3(vv.pageTop), r3(vv.height), r3(vv.scale)] : null,
+          active: describe(document.activeElement),
+        }
+      }
+      const push = (kind: string, extra: Record<string, unknown> = {}) => log.push({ t: r3(performance.now() - t0), kind, ...extra, ...geo() })
+      const stack = () => (new Error().stack ?? "").split("\n").slice(2, 9).map((s) => s.trim()).join(" | ")
+      const restore: (() => void)[] = []
+      const wrap = (obj: object, name: string) => {
+        const target = obj as Record<string, unknown>
+        const original = target[name]
+        if (typeof original !== "function") return
+        target[name] = function (this: unknown, ...args: unknown[]) {
+          push("call", { fn: name, target: this === window ? "window" : describe(this as Node), args: JSON.stringify(args).slice(0, 200), stack: stack() })
+          return (original as (...a: unknown[]) => unknown).apply(this, args)
+        }
+        restore.push(() => {
+          target[name] = original
+        })
+      }
+      for (const name of ["scrollIntoView", "scrollIntoViewIfNeeded", "scrollTo", "scrollBy", "scroll"]) wrap(Element.prototype, name)
+      for (const name of ["scrollTo", "scrollBy", "scroll"]) wrap(window, name)
+      wrap(HTMLElement.prototype, "focus")
+      for (const prop of ["scrollTop", "scrollLeft"] as const) {
+        const d = Object.getOwnPropertyDescriptor(Element.prototype, prop)!
+        Object.defineProperty(Element.prototype, prop, {
+          configurable: true,
+          get: d.get,
+          set(this: Element, v: number) {
+            push("set", { prop, target: describe(this), v, stack: stack() })
+            d.set!.call(this, v)
+          },
+        })
+        restore.push(() => Object.defineProperty(Element.prototype, prop, d))
+      }
+      const onScroll = (e: Event) => push("scroll", { target: e.target === document ? "document" : describe(e.target as Node) })
+      const onEvent = (e: Event) => push(e.type, { target: describe(e.target as Node) })
+      window.addEventListener("scroll", onScroll, { capture: true, passive: true })
+      for (const type of ["pointerdown", "pointerup", "input", "focusin", "focusout"]) window.addEventListener(type, onEvent, true)
+      const observer = new MutationObserver((records) =>
+        push("mutations", {
+          n: records.length,
+          recs: records.slice(0, 40).map((m) => `${m.type}:${describe(m.target)}${m.attributeName ? "@" + m.attributeName : ""}${m.addedNodes.length ? "+" + m.addedNodes.length : ""}${m.removedNodes.length ? "-" + m.removedNodes.length : ""}`),
+        })
+      )
+      observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true })
+      let stopped = false
+      const frame = () => {
+        if (stopped) return
+        push("frame")
+        requestAnimationFrame(frame)
+      }
+      push("start", { ua: navigator.userAgent, dpr: window.devicePixelRatio, inner: [window.innerWidth, window.innerHeight] })
+      requestAnimationFrame(frame)
+      w.__fdDiag = {
+        log,
+        stop: () => {
+          stopped = true
+          observer.disconnect()
+          window.removeEventListener("scroll", onScroll, { capture: true })
+          for (const type of ["pointerdown", "pointerup", "input", "focusin", "focusout"]) window.removeEventListener(type, onEvent, true)
+          for (const r of restore.reverse()) r()
+          push("stop")
+        },
+      }
+    }, prefix)
+  const stopDiag = async (page: Page, label: string) => {
+    const log = await page.evaluate(() => {
+      const w = window as unknown as { __fdDiag?: { log: unknown[]; stop: () => void } }
+      if (!w.__fdDiag) return null
+      w.__fdDiag.stop()
+      const out = w.__fdDiag.log
+      delete w.__fdDiag
+      return out
+    })
+    console.log(`DIAG50 ${JSON.stringify({ label, title: test.info().title, project: test.info().project.name, repeat: test.info().repeatEachIndex, log })}`)
+  }
+  /**
    * 保存のボタンを高さの 85% の位置で押している間に、理由の文の高さが変わる。
    * - shorter：未入力だった会社名に値が入り、確認中になる。理由は読み上げだけになり、画面の文（「あと 1 項目を入力すると登録できます」と
    *   項目へ移動するボタン）がなくなる。押している間に入力欄の値を変えるため、会社名の欄を scroll anchoring の対象から外す
@@ -1007,6 +1129,7 @@ test.describe("the company-name check does not move an open Select list (#66)", 
       await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
       await page.locator(`#${prefix}-name`).evaluate((el) => el.closest<HTMLElement>("[data-slot=field]")!.style.setProperty("overflow-anchor", "none"))
     }
+    await startDiag(page, prefix)
     await page.mouse.move(x, y)
     await page.mouse.down()
     if (change === "shorter") {
@@ -1019,6 +1142,7 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     await frames(page, 2)
     const during = (await save.boundingBox())!
     const under = await testIdAt(page, x, y)
+    await stopDiag(page, `press ${change} ${at}`)
     await page.mouse.up()
     await settle(page)
     expect(during.y, `Save moved when the notice changed (${at})`).toBeCloseTo(before.y, 0)
@@ -1125,6 +1249,68 @@ test.describe("the company-name check does not move an open Select list (#66)", 
       expect(await barPinned(page), "the action bar is at its place at the end of the form").toBe(false)
       expect(await scrollRemaining(page), "the page is scrolled to the end of the scroll range").toBeLessThan(1)
       await pressSaveWhileTheNoticeChanges(page, prefix, "shorter", placement)
+    })
+  }
+
+  // Item 50 diagnostic variants (branch diag/pr93-webkit-scroll only, not for main). They run only with FD_DIAG_VARIANTS=1 (the "alone"
+  // job). Same flow as the narrow end-of-scroll test above; during the press one change is made instead of the company-name change:
+  // value-only: the input's value is set without an input event (React state, the notice and FormActions do not change);
+  // notice-dom: the notice's P gets the sr-only class and its UL display: none, directly (the input does not change);
+  // anchor-none: the test's change (company name with an input event), with overflow-anchor: none on html before the scroll;
+  // probe: a 7 px block is inserted before the company-name field (with scroll anchoring the scroll position follows the block).
+  for (const variant of ["value-only", "notice-dom", "anchor-none", "probe"] as const) {
+    test(`diag item50: end of scroll range, narrow, variant ${variant}`, { tag: "@webkit" }, async ({ page, isMobile }) => {
+      test.skip(!process.env.FD_DIAG_VARIANTS, "diagnostic variants run only in the alone job of diag/pr93-webkit-scroll")
+      const prefix = "record-create"
+      if (!isMobile) await page.setViewportSize({ width: 393, height: 852 })
+      await page.goto("about:blank")
+      await open(page, "#/pages-record-create")
+      await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+      await chooseRegion(page, prefix, "中部")
+      await regionListClosed(page)
+      if (variant === "anchor-none") await page.evaluate(() => document.documentElement.style.setProperty("overflow-anchor", "none"))
+      await scrollFormTo(page, "end")
+      await frames(page, 2)
+      expect(await barPinned(page)).toBe(false)
+      expect(await scrollRemaining(page)).toBeLessThan(1)
+      const notice = page.locator(`#${prefix}-notice`)
+      await expect(notice).toContainText("あと 1 項目")
+      const save = submit(page, prefix)
+      await recordClicks(page)
+      const before = (await save.boundingBox())!
+      const x = before.x + before.width / 2
+      const y = before.y + before.height * 0.85
+      expect(await testIdAt(page, x, y)).toBe(`${prefix}-submit`)
+      await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
+      await page.locator(`#${prefix}-name`).evaluate((el) => el.closest<HTMLElement>("[data-slot=field]")!.style.setProperty("overflow-anchor", "none"))
+      await startDiag(page, prefix)
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      if (variant === "value-only") {
+        await page.locator(`#${prefix}-name`).evaluate((el: HTMLInputElement) => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, "株式会社理由の高さの変化shorter")
+        })
+      } else if (variant === "notice-dom") {
+        await notice.evaluate((el) => {
+          el.querySelector("p")!.className = "sr-only"
+          el.querySelector<HTMLElement>("ul")!.style.display = "none"
+        })
+      } else if (variant === "anchor-none") {
+        await setNameDirectly(page, prefix, "株式会社理由の高さの変化shorter")
+        await expect(notice).not.toContainText("あと 1 項目")
+      } else {
+        await page.locator(`#${prefix}-name`).evaluate((el) => {
+          const block = document.createElement("div")
+          block.style.height = "7px"
+          el.closest("[data-slot=field]")!.before(block)
+        })
+      }
+      await frames(page, 2)
+      const during = (await save.boundingBox())!
+      await stopDiag(page, `variant ${variant}`)
+      await page.mouse.up()
+      console.log(`DIAG50V ${JSON.stringify({ variant, project: test.info().project.name, repeat: test.info().repeatEachIndex, before: before.y, during: during.y, moved: during.y - before.y })}`)
+      await page.evaluate(() => window.__fdReference!.control.unhold("customers.check-name"))
     })
   }
 
