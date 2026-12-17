@@ -298,6 +298,15 @@ test.describe("loading does not move pressable controls @webkit", () => {
     expect(count).toBeGreaterThan(0)
     await expect(page.getByText("プロフィールを取得できませんでした")).toBeVisible()
     await expect(page.getByTestId("password-open")).toBeVisible()
+    // 場所を保つ読み込みの間の部品（押せない入力欄）は見せない（差分のレビューの N7、D12）。エラーの枠は、その場所の高さまで伸ばし、
+    // 残る余白を枠の外に空けない（文は足さない。差分のレビューの N3。修正の前は、エラーの下に 103〜124px の空いた場所があった）
+    const failedSection = page.getByTestId("settings-error").first()
+    await expect(failedSection.locator(":scope > [inert]")).toBeHidden()
+    await expect(failedSection.getByRole("textbox")).toHaveCount(0)
+    const sectionBox = (await failedSection.boundingBox())!
+    const alertBox = (await failedSection.getByRole("alert").boundingBox())!
+    expect(Math.abs(alertBox.y - sectionBox.y), "エラーの枠が、場所の上にない").toBeLessThanOrEqual(1)
+    expect(Math.abs(alertBox.height - sectionBox.height), `エラーの枠の下に、空いた場所がある: ${alertBox.height} / ${sectionBox.height}`).toBeLessThanOrEqual(1)
   })
 
   // 地域の絞り込みは、地域が 2 つ以上ある組織だけに置く。置くかは選択肢の取得の後に決まるため、「プラン」の後（行の最後）に置き、
@@ -491,11 +500,20 @@ test.describe("loading does not move pressable controls @webkit", () => {
   // 失敗は、主要な指標（比較の値）のすべての要求に起こす（failAlways）。最初の取得の要求は中止されて、もう一度送られる。failNext の 1 回の
   // 失敗は、中止された要求が使い、2 回目の取得が結果を表示した（flow-design-evidence/item45-loading-layout/probe-fail の要求の記録）
   const expectSame = (a: { y: number } | null, b: { y: number } | null, what: string) => expect(Math.abs(b!.y - a!.y), what).toBeLessThanOrEqual(1)
-  // 取得していないことを示す文：見えて、読み上げられる（aria-hidden の中にない）。結果の時刻（「時点の集計」）は、見出しに見えない
-  const expectUnloadedText = async (page: Page, text: Locator, expected: string | RegExp) => {
+  // 取得していないことを示す文：見えて、読み上げられる（aria-hidden の中にない）。結果の時刻（「時点の集計」）は、見出しに見えない。
+  // 見出しの条件の文（AppliedConditionsText）は、見える短い文（aria-hidden）と、支援技術に伝える全文（full。省略時は expected と同じ）に分かれる
+  const expectUnloadedText = async (page: Page, text: Locator, expected: string | RegExp, full?: string | RegExp) => {
     await expect(text).toBeVisible()
-    await expect(text).toHaveText(expected)
-    expect(await text.evaluate((el) => el.closest("[aria-hidden=true]") === null), "取得していないことを示す文が、読み上げられない").toBe(true)
+    const short = text.locator("[data-slot=applied-conditions-unloaded-short]")
+    const read = (await short.count()) > 0 ? text.locator("[data-slot=applied-conditions-unloaded-full]") : text
+    if ((await short.count()) > 0) {
+      await expect(short).toBeVisible()
+      await expect(short).toHaveText(expected)
+      await expect(read).toHaveText(full ?? expected)
+    } else {
+      await expect(text).toHaveText(expected)
+    }
+    expect(await read.evaluate((el) => el.closest("[aria-hidden=true]") === null), "取得していないことを示す文が、読み上げられない").toBe(true)
     expect(await page.locator("[data-slot=page-header]").first().innerText()).not.toMatch(/時点の集計|Data as of/)
   }
 
@@ -552,9 +570,9 @@ test.describe("loading does not move pressable controls @webkit", () => {
     })
   }
 
-  // 過去の期間で絞り込みが多い場合、失敗の後の文（「要求した条件：…」）は、読み込みの間の文より「要求した条件：」の分だけ長い。文は読み込みの間の
-  // 場所に重ね、場所を広げない（収まらない部分は見せず、読み上げでは全文を読む）。修正の前は、mobile と webkit-mobile で文が 1 行増え（36px から
-  // 54px）、条件の操作が 18px 下へ動いた（flow-design-evidence/item45-loading-layout/r2-h3long）
+  // 過去の期間で絞り込みが多い場合も、失敗の後の文は、読み込みの間の場所に収まる 1 行の短い文にし、場所を広げない（全文は読み上げる）。
+  // 全文を重ねた版では、mobile と webkit-mobile で文が 1 行増え（36px から 54px）、条件の操作が 18px 下へ動いた
+  // （flow-design-evidence/item45-loading-layout/r2-h3long）。その次の版は、場所より長い部分を印なく見せなかった（差分のレビューの N2）
   const MANY_FILTERS = "&plans=light,standard,enterprise&regions=hokkaido-tohoku,kanto,chubu,kinki,chugoku-shikoku&terms=monthly,annual"
   test("Comparison Report with many filters on a past period: after the first comparison request fails, the requested conditions keep the line's place and nothing moves", async ({ page }) => {
     await page.addInitScript(controlOnCreate, { hold: ["analytics.values"], failAlways: [["analytics.values", "unavailable"] as [string, string]] })
@@ -577,8 +595,92 @@ test.describe("loading does not move pressable controls @webkit", () => {
     expectSame(before[1], await region.boundingBox(), "失敗の文と再試行の領域が動いた")
     const failed = page.getByTestId("comparison-applied-failed")
     expect(Math.abs((await failed.boundingBox())!.height - pendingHeight), "失敗の後の文の場所が、読み込みの間と異なる").toBeLessThanOrEqual(1)
-    // 文は全文を持つ（見えない部分も読み上げる）
-    await expectUnloadedText(page, failed.locator("[data-slot=applied-conditions-unloaded]"), "要求した条件：プラン：ライト、スタンダード、エンタープライズ ・ 地域：北海道・東北、関東、中部、近畿、中国・四国 ・ 契約期間：月契約、1年契約")
+    // 見える文は短い形。全文は読み上げる
+    await expectUnloadedText(page, failed.locator("[data-slot=applied-conditions-unloaded]"), "要求した条件：ライト ほか 9 件", "要求した条件：プラン：ライト、スタンダード、エンタープライズ ・ 地域：北海道・東北、関東、中部、近畿、中国・四国 ・ 契約期間：月契約、1年契約")
+  })
+
+  // 最初の取得に失敗した後の要求した条件の文は、どの幅でも 1 行に収まる短い形にする（最初の値と、ほかの値の件数）。全文は読み上げる。
+  // 修正の前は、全文を場所に重ね、場所より長い部分を印なく見せなかった。390px では絞り込みが 2 つでも「…地域：」で切れた（差分のレビューの N2）
+  const UNLOADED_CASES = [
+    { name: "0 filters", query: "", ja: "集計の時刻：未取得", en: "Data time: not loaded", fullJa: "集計の時刻：未取得", fullEn: "Data time: not loaded" },
+    { name: "1 filter", query: "&plans=light", ja: "要求した条件：ライト", en: "Requested: Light", fullJa: "要求した条件：プラン：ライト　集計の時刻：未取得", fullEn: "Requested: Plan: Light. Data time: not loaded" },
+    { name: "2 filters", query: "&plans=light,standard&regions=kanto,kinki", ja: "要求した条件：ライト ほか 3 件", en: "Requested: Light and 3 more", fullJa: "要求した条件：プラン：ライト、スタンダード ・ 地域：関東、近畿　集計の時刻：未取得", fullEn: "Requested: Plan: Light, Standard · Region: Kanto, Kinki. Data time: not loaded" },
+    { name: "3 filters", query: MANY_FILTERS, ja: "要求した条件：ライト ほか 9 件", en: "Requested: Light and 9 more", fullJa: /^要求した条件：プラン：ライト、スタンダード、エンタープライズ ・ 地域：北海道・東北、関東、中部、近畿、中国・四国 ・ 契約期間：.+　集計の時刻：未取得$/, fullEn: /^Requested: Plan: Light, Standard, Enterprise · Region: Hokkaido \/ Tohoku, Kanto, Chubu, Kinki, Chugoku \/ Shikoku · .+\. Data time: not loaded$/ },
+  ] as const
+  // 文の場所の中に、見える文が 1 行で収まり、値が切れていない（省略記号がない）
+  const unloadedGeometry = (holder: Locator) =>
+    holder.evaluate((h) => {
+      const text = h.querySelector<HTMLElement>("[data-slot=applied-conditions-unloaded]")!
+      const short = h.querySelector<HTMLElement>("[data-slot=applied-conditions-unloaded-short]")!
+      const hb = h.getBoundingClientRect()
+      const sb = short.getBoundingClientRect()
+      return {
+        lineHeight: parseFloat(getComputedStyle(text).lineHeight),
+        holder: { bottom: hb.bottom, right: hb.right, height: hb.height },
+        short: { bottom: sb.bottom, right: sb.right, height: sb.height },
+        overflowX: text.scrollWidth - text.clientWidth,
+        overflowY: text.scrollHeight - text.clientHeight,
+        cut: [...short.querySelectorAll<HTMLElement>("span")].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent),
+      }
+    })
+  for (const p of [
+    { name: "Analysis Overview", base: "/#/pages-analysis-overview?route=analytics.overview&period=this-month&comparison=previous-month", line: "overview-applied", region: "overview-summary" },
+    { name: "Comparison Report", base: "/#/pages-comparison-report?route=analytics.comparison&period=this-month&comparison=previous-month", line: "comparison-applied", region: "comparison-summary" },
+  ]) {
+    for (const locale of ["ja", "en"] as const) {
+      test(`${p.name} (${locale}) at 390 px with 0 to 3 filters: after the first request fails, the requested conditions are one short line within the line's place, and all of them are read`, async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 })
+        await page.addInitScript(controlOnCreate, { hold: ["analytics.values"], failAlways: [["analytics.values", "unavailable"] as [string, string]] })
+        for (const c of UNLOADED_CASES) {
+          const url = `${p.base}${c.query}`
+          await page.goto("about:blank")
+          await page.goto(locale === "en" ? url.replace("/#/", "/?locale=en#/") : url)
+          await page.waitForFunction(() => window.__fdReference !== undefined)
+          await expect(page.getByTestId(`${p.line}-pending`)).toBeAttached()
+          const conditions = page.getByTestId("analytics-conditions")
+          const before = await conditions.boundingBox()
+          await page.evaluate(async () => {
+            const ctl = window.__fdReference!.control
+            ctl.unhold("analytics.values")
+            await ctl.release({ kind: "analytics.values" })
+          })
+          await expect(page.getByTestId(p.region).getByRole("alert")).toBeVisible()
+          const holder = page.getByTestId(`${p.line}-failed`)
+          await expectUnloadedText(page, holder.locator("[data-slot=applied-conditions-unloaded]"), locale === "en" ? c.en : c.ja, locale === "en" ? c.fullEn : c.fullJa)
+          const g = await unloadedGeometry(holder)
+          expect(g.short.height, `${c.name}: 見える文が 1 行でない`).toBeLessThanOrEqual(g.lineHeight + 1)
+          expect(g.short.bottom, `${c.name}: 見える文が場所の下にはみ出した`).toBeLessThanOrEqual(g.holder.bottom + 0.5)
+          expect(g.short.right, `${c.name}: 見える文が場所の右にはみ出した`).toBeLessThanOrEqual(g.holder.right + 0.5)
+          expect(g.overflowX, `${c.name}: 文が場所より広い`).toBeLessThanOrEqual(1)
+          expect(g.overflowY, `${c.name}: 文が場所より高い`).toBeLessThanOrEqual(1)
+          expect(g.cut, `${c.name}: 値が省略された`).toEqual([])
+          expectSame(before, await conditions.boundingBox(), `${c.name}: 条件の操作が動いた`)
+        }
+      })
+    }
+  }
+
+  // 最初の値が行の幅より長い場合は、値だけを省略記号で切り、「ほか N 件」は見せる。文は場所の外に出ない（切れたことが見える）
+  test("Analysis Overview at 260 px: after the first request fails, a first value longer than the line is cut with an ellipsis, and the count stays visible", async ({ page }) => {
+    await page.setViewportSize({ width: 260, height: 800 })
+    await page.addInitScript(controlOnCreate, { hold: ["analytics.values"], failAlways: [["analytics.values", "unavailable"] as [string, string]] })
+    await page.goto("/#/pages-analysis-overview?route=analytics.overview&period=last-month&comparison=previous-month&plans=enterprise&regions=hokkaido-tohoku,kanto,chubu,kinki,chugoku-shikoku&terms=monthly,annual")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId("overview-applied-pending")).toBeAttached()
+    await page.evaluate(async () => {
+      const ctl = window.__fdReference!.control
+      ctl.unhold("analytics.values")
+      await ctl.release({ kind: "analytics.values" })
+    })
+    const holder = page.getByTestId("overview-applied-failed")
+    await expectUnloadedText(page, holder.locator("[data-slot=applied-conditions-unloaded]"), "要求した条件：エンタープライズ ほか 7 件", /^要求した条件：プラン：エンタープライズ ・ 地域：北海道・東北、関東、中部、近畿、中国・四国 ・ 契約期間：.+$/)
+    const g = await unloadedGeometry(holder)
+    expect(g.cut, "最初の値が、省略記号で切れていない").toEqual(["エンタープライズ"])
+    expect(await holder.locator("[data-slot=applied-conditions-unloaded-short] > span").last().evaluate((el) => getComputedStyle(el).textOverflow), "件数の文").not.toBe("ellipsis")
+    expect(await holder.locator("[data-slot=applied-conditions-unloaded-short] > span").nth(1).evaluate((el) => getComputedStyle(el).textOverflow)).toBe("ellipsis")
+    expect(g.short.height, "見える文が 1 行でない").toBeLessThanOrEqual(g.lineHeight + 1)
+    expect(g.short.right, "見える文が場所の右にはみ出した").toBeLessThanOrEqual(g.holder.right + 0.5)
+    expect(g.overflowX, "文が場所より広い").toBeLessThanOrEqual(1)
   })
 
   test("Drill-down Detail: after the first request fails, no Skeleton is left in the header, the data time is shown as not loaded, and nothing moves", async ({ page }) => {
@@ -657,16 +759,28 @@ test.describe("a region's error is shown while a region above loads; its retry w
       const reason = page.locator(`[id="${reasonId}"]`)
       await expect(reason).toHaveText("上の領域の読み込みの後に再試行できます")
       await expect(reason).not.toHaveAttribute("data-visible")
+      // 押す前は、理由を画面に見せない（説明として支援技術に伝えるだけ。差分のレビューの N7、D04）
+      await expect(reason, "押す前に、理由が見えている").toBeHidden()
+      await expect(retry).toHaveAccessibleDescription("上の領域の読み込みの後に再試行できます")
       // 押すと、実行せずに理由を示す（理由は再試行の後に置き、再試行は動かない）。
       // aria-disabled のボタンは、locator.click が押せるまで待つため、ポインターで押す
       const sent = await requestsOf(page, c.fail)
       await retry.scrollIntoViewIfNeeded()
       const retryBox = (await retry.boundingBox())!
+      const alertHeight = (await alert.boundingBox())!.height
       await page.mouse.click(retryBox.x + retryBox.width / 2, retryBox.y + retryBox.height / 2)
       await expect(reason).toHaveAttribute("data-visible", "true")
       await expect(reason).toBeVisible()
       expect(Math.abs((await retry.boundingBox())!.y - retryBox.y), "理由を示して、再試行が動いた").toBeLessThanOrEqual(1)
+      // 理由を示しても、エラーの高さは変わらない（理由の場所は押す前から確保している。差分のレビューの N5。修正の前は、390px で理由が
+      // 次の行になり、エラーが 26px 高くなった）
+      expect(Math.abs((await alert.boundingBox())!.height - alertHeight), "理由を示して、エラーの高さが変わった").toBeLessThanOrEqual(1)
       await expect(alert).toContainText(c.error)
+      // 上の領域の読み込みが終わっても、失敗の文と再試行は動かない（上の領域は、読み込みの間も読み込みの後と同じ高さ。差分のレビューの N1。
+      // 修正の前は、上の領域の読み込みが終わると、失敗の文と再試行が 91〜1103px 下へ動いた）
+      const top = (l: Locator) => l.evaluate((el) => el.getBoundingClientRect().top + window.scrollY)
+      const alertTop = await top(alert)
+      const retryTop = await top(retry)
       // 上の領域の読み込みが終わると、再試行を押せる。理由は閉じる。押せない間に押した回数だけ、要求は送っていない
       await page.evaluate(async (kind) => {
         const ctl = window.__fdReference!.control
@@ -674,6 +788,9 @@ test.describe("a region's error is shown while a region above loads; its retry w
         await ctl.release({ kind })
       }, c.hold)
       await expect(retry).not.toHaveAttribute("aria-disabled")
+      await quiet(page)
+      expect(Math.abs((await top(alert)) - alertTop), `上の領域の読み込みの後に、失敗の文が動いた: ${alertTop} → ${await top(alert)}`).toBeLessThanOrEqual(1)
+      expect(Math.abs((await top(retry)) - retryTop), `上の領域の読み込みの後に、再試行が動いた: ${retryTop} → ${await top(retry)}`).toBeLessThanOrEqual(1)
       await expect(retry).not.toHaveAttribute("aria-describedby")
       await expect(page.locator("[data-slot=data-region-error-retry-reason]")).toHaveCount(0)
       expect(await requestsOf(page, c.fail), "押せない間の再試行で、要求を送った").toBe(sent)
@@ -977,6 +1094,49 @@ test.describe("refreshing a period that includes today keeps the data-time line'
     await expect(page.getByTestId(s.reserved)).toHaveCount(0)
   }
 
+  // 条件を変えて、見出しの条件の文の形（行の数）が変わる場合は、変えた時点で要求した条件の大きさにする。200ms の間、前の文を残すと、
+  // 再取得の途中で場所の大きさが変わり、下の操作が、利用者の操作の 200ms 後に動く（差分のレビューの N9、D15）。
+  // 390px で、絞り込みのない状態から 3 つのプランを選ぶ（時刻だけの 1 行が、2 行になる）。条件の操作の位置を、描画ごとに記録する
+  test("Analysis Overview at 390 px: a filter change that adds a line to the header conditions resizes it at once, so the controls below do not move during the refresh", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const s = screens[0]
+    await open(page, s)
+    await quiet(page)
+    await hold(page, s)
+    await page.getByTestId("analytics-filter-plans-trigger").click()
+    const popover = page.getByTestId("analytics-filter-plans-popover")
+    for (let i = 0; i < 3; i++) await popover.getByRole("checkbox").nth(i).click()
+    // 「適用する」を押す前から、描画ごとに条件の操作の位置と領域の状態を記録する
+    await page.evaluate(() => {
+      const w = window as unknown as { __tops: { top: number; status: string | null; stale: boolean }[] }
+      w.__tops = []
+      const tick = () => {
+        const el = document.querySelector("[data-testid=analytics-conditions]")
+        const region = document.querySelector("[data-testid=overview-summary]")
+        w.__tops.push({
+          top: Math.round(((el?.getBoundingClientRect().top ?? 0) + window.scrollY) * 10) / 10,
+          status: region?.getAttribute("data-status") ?? null,
+          stale: Boolean(region?.querySelector("[data-slot=analysis-region-stale][data-visible]")),
+        })
+        if (w.__tops.length < 900) requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    })
+    await popover.getByRole("button", { name: "適用する" }).click()
+    await expect(popover).toBeHidden()
+    await staleShown(page, s)
+    await page.waitForTimeout(300)
+    const tops = await page.evaluate(() => (window as unknown as { __tops: { top: number; status: string | null; stale: boolean }[] }).__tops)
+    const during = tops.filter((e) => e.status === "refreshing")
+    expect(during.length, "再取得の間の描画を記録していない").toBeGreaterThan(0)
+    expect(during.some((e) => e.stale), "「更新中」を示した後の描画を記録していない").toBe(true)
+    // 見出しの行が 2 行になったこと（確かめたい状態になっている）
+    expect(during[0].top - tops[0].top, "条件を変えても、見出しの条件の文の行の数が変わらない").toBeGreaterThan(10)
+    expect([...new Set(during.map((e) => e.top))], "再取得の間に、条件の操作が動いた").toEqual([during[0].top])
+    await release(page, s)
+    await expect(page.getByTestId(s.region)).toHaveAttribute("data-status", "ready")
+  })
+
   // 時刻の文を見せないのは、「更新中」と同じ 200ms の後（独立したレビューの M3）。短い再取得で、文を消して戻さない（ちらつかせない）。
   // 見出しと領域の状態を、DOM の変更ごと（描画の確定ごと）に記録し、時刻の文が「更新中」より前に見えなくならないことを確かめる。
   // 再取得の開始からの時間では確かめない：開始を記録する時刻は、描画の確定より 50〜100ms 遅れることがあった（r2-diag1：
@@ -1108,6 +1268,32 @@ test.describe("changing the comparison keeps the conditions controls in place wh
       expect(labelText, "「更新中」の説明に、表示中の結果の行の文がない").toContain(shownText)
     })
   }
+
+  // 条件を変えない再取得（ほかの利用者の変更）では、見出しの下の行は、表示中の結果の行のまま見せる（行は変わらない。差分のレビューの N9、D14）。
+  // 行を要求した条件の大きさの見えない場所にするのは、要求した比較の行が、表示中の結果の行と異なる場合だけ
+  test("Comparison Report: a refresh without a condition change keeps the line under the title visible with the shown result's text", async ({ page }) => {
+    await page.goto(CUSTOM_COMPARISON)
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    const summary = page.getByTestId("comparison-summary")
+    await expect(summary).toHaveAttribute("data-status", "ready")
+    const shownLine = page.getByTestId("comparison-periods")
+    await expect(shownLine).toBeVisible()
+    const shownText = (await shownLine.innerText()).replace(/\s+/g, " ").trim()
+    await quiet(page)
+    await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
+    await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0002", { note: "item 45" }))
+    await expect(summary).toHaveAttribute("data-status", "refreshing")
+    await expect(summary.locator("[data-slot=analysis-region-stale][data-visible]")).toHaveCount(1)
+    await expect(shownLine, "条件を変えない再取得で、見出しの下の行を見せなくなった").toBeVisible()
+    expect((await shownLine.innerText()).replace(/\s+/g, " ").trim()).toBe(shownText)
+    await expect(page.getByTestId("comparison-periods-refreshing")).toHaveCount(0)
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold()
+      await c.release({})
+    })
+    await expect(summary).toHaveAttribute("data-status", "ready")
+  })
 })
 
 // 読み込みと権限の確認の間だけの理由は、見える行に置かない（終わると消え、下の操作を動かすため）。理由を見せない間は、止めた操作の中に

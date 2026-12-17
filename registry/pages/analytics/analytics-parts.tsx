@@ -90,7 +90,8 @@ function ValueText({ value, format, missingLabel = "データなし" }: { value:
  * 取得の前（applied がない間）は、requested（要求した条件）の文を見えない状態で置いた Skeleton を示す。
  * 同じ大きさの場所を先に確保し、取得の後に下の条件の操作を動かさない。
  * 最初の取得に失敗した場合（failed）は、Skeleton を残さず、要求した条件を文で示す（v0.1.2）。表示する結果がないため、
- * 結果の条件として読まれない語にする（「要求した条件：…」「集計の時刻：未取得」）。場所は要求した条件の文で確保したまま（短い文は、同じ場所に収まる）。
+ * 結果の条件として読まれない語にする（「要求した条件：…」「集計の時刻：未取得」）。場所は要求した条件の文で確保したまま、見える文は
+ * 1 行に収まる短い形にする（最初の値と件数：「要求した条件：ライト ほか 3 件」）。全文は支援技術に伝える。
  * 再取得の間は、200ms 後から文を見せない（「更新中」と同じ遅れ。短い再取得で、文を消して戻さない）
  */
 function AppliedConditionsText<F extends AnalyticsFilterValues>({
@@ -154,20 +155,40 @@ function AppliedConditionsText<F extends AnalyticsFilterValues>({
       )
     }
     if (failed) {
-      // 要求した条件の文。結果の時刻はないため、時刻を示す場所には「未取得」を示す。
+      // 要求した条件を、1 行に収まる短い形で示す（最初の値と、ほかの値の件数：「要求した条件：ライト ほか 3 件」）。
+      // 全文（すべての値と「集計の時刻：未取得」）は、支援技術に伝える。見える短い文は、読み上げで繰り返さない（aria-hidden）。
       // 場所の大きさは、見えない文（要求した条件の結果として求めた文。最初の読み込みの間の Skeleton と同じ）で決め、文はその上に重ねる。
-      // 過去の期間で絞り込みが多い場合は、文が「要求した条件：」の分だけ長い。場所を広げず、収まらない部分は見せない（読み上げでは全文を読む）
+      // 文がある場合、場所は 1 行以上の高さと、行の幅を持つため、1 行の文は収まる。最初の値が行の幅より長い場合は、値だけを
+      // 省略記号で切る（「ほか N 件」は切らない）。絞り込みがない場合は、結果の時刻がないことだけを示す（「集計の時刻：未取得」）
       const filters = filterText(requested.filters, fields, locale)
-      const items = [showRange ? `${en ? "Period: " : "期間："}${rangeText(requested.range, locale)}` : null, filters].filter(Boolean)
+      const range = showRange ? `${en ? "Period: " : "期間："}${rangeText(requested.range, locale)}` : null
+      const values = fields.flatMap((f) => (requested.filters[f.key] ?? []).map((v) => f.options.find((o) => o.value === v)?.label ?? v))
+      const first = range ?? values[0] ?? null
+      const rest = range ? values.length : Math.max(0, values.length - 1)
       const time = shownFreshness(requested.range, expected)
+      const prefix = en ? "Requested: " : "要求した条件："
+      const timeText = en ? "Data time: not loaded" : "集計の時刻：未取得"
+      const full = [first !== null ? `${prefix}${[range, filters].filter(Boolean).join(en ? " · " : "　")}` : null, time ? timeText : null].filter(Boolean).join(en ? ". " : "　")
       return (
         <div className="relative min-w-0" data-testid={_testId ? `${_testId}-failed` : undefined}>
           <div aria-hidden="true" className="invisible w-fit max-w-full">
             {placeholder}
           </div>
-          <p className={cn("absolute inset-0 flex min-w-0 flex-wrap content-start gap-x-4 gap-y-1 overflow-hidden text-ui text-muted-foreground", className)} data-slot="applied-conditions-unloaded">
-            {items.length > 0 && <span>{en ? "Requested: " : "要求した条件："}{items.join(en ? " · " : "　")}</span>}
-            {time && <span>{en ? "Data time: not loaded" : "集計の時刻：未取得"}</span>}
+          <p className={cn("absolute inset-0 flex min-w-0 items-start whitespace-nowrap text-ui text-muted-foreground", className)} data-slot="applied-conditions-unloaded">
+            <span aria-hidden="true" className="flex min-w-0" data-slot="applied-conditions-unloaded-short">
+              {first !== null ? (
+                <>
+                  <span className="shrink-0">{prefix}</span>
+                  <span className="min-w-0 truncate">{first}</span>
+                  {rest > 0 && <span className="shrink-0">{en ? ` and ${rest} more` : ` ほか ${rest} 件`}</span>}
+                </>
+              ) : (
+                <span className="min-w-0 truncate">{timeText}</span>
+              )}
+            </span>
+            <span className="sr-only" data-slot="applied-conditions-unloaded-full">
+              {full}
+            </span>
           </p>
         </div>
       )

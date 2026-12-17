@@ -125,9 +125,12 @@ function DataRegionError({
               {retryLabel}
             </Button>
           )}
-          {/* 理由は、ボタンの後に置く（現れても、ボタンを動かさない）。押す前は場所を取らない */}
+          {/*
+            理由は、ボタンの後に置く（現れても、ボタンを動かさない）。押す前から理由の場所を確保し、見せない（invisible。説明として支援技術に伝える）。
+            狭い画面で理由が次の行になる場合も、押して示したときにエラーの高さを変えない（下の領域を動かさない）
+          */}
           {blocked && (
-            <span id={reasonId} data-slot="data-region-error-retry-reason" data-visible={reasonShown || undefined} className={reasonShown ? "self-center text-caption text-muted-foreground" : "sr-only"}>
+            <span id={reasonId} data-slot="data-region-error-retry-reason" data-visible={reasonShown || undefined} className={cn("self-center text-caption text-muted-foreground", !reasonShown && "invisible")}>
               {retryBlocked}
             </span>
           )}

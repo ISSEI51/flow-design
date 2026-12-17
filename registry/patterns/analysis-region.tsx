@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils"
 //   見出しの行には並べない（狭い画面で折り返して見出しが高くなり、下の操作が動くため）。title 属性だけに頼らない。
 //   「更新中」か Popover にフォーカスがある間に再取得が終わったら、フォーカスを領域の見出しへ移す（見えなくなる要素に残さない）。
 // - 上の領域が読み込み中の間は、下の領域を deferred にする（revealOrder）。操作は同じ大きさの Skeleton にし、内容は出さない。
+//   内容がある場合は、見えない状態で置いて同じ大きさの Skeleton を重ね、領域の高さを、内容を示した後と同じにする（v0.1.2）。
 //   読み込みが終わって上の領域の高さが変わっても、押せる操作が動かない（押した場所に別の操作が来ない）。
 //   deferred の領域の取得の失敗は、待たずに示す。再試行は、位置が決まるまで押せる無効（aria-disabled）にし、押すと理由を示す（v0.1.2）。
 
@@ -180,10 +181,23 @@ function AnalysisRegion({
           {children}
         </LoadingReveal>
       )}
-      {/* deferred の間は、取得済みの内容も出さない（押せる操作を、位置が決まる前に置かない）。読み込み中であることを Skeleton で示す */}
+      {/*
+        deferred の間は、取得済みの内容も出さない（押せる操作を、位置が決まる前に置かない）。読み込み中であることを Skeleton で示す。
+        内容（取得済みの内容か、製品の読み込み中の場所）がある場合は、見えない状態で置き（inert、aria-hidden）、同じ大きさの Skeleton を重ねる。
+        位置が決まって内容を示しても、領域の高さは変わらない（下の領域のエラーと再試行を動かさない。v0.1.2）
+      */}
       {deferred && !failed && (
-        <LoadingReveal loading data-region-content="">
-          <Skeleton className="h-40 w-full" />
+        <LoadingReveal loading data-region-content="" data-deferred="">
+          {children ? (
+            <div className="grid min-w-0">
+              <div aria-hidden="true" inert className="invisible col-start-1 row-start-1 min-w-0">
+                {children}
+              </div>
+              <Skeleton className="col-start-1 row-start-1 size-full" />
+            </div>
+          ) : (
+            <Skeleton className="h-40 w-full" />
+          )}
         </LoadingReveal>
       )}
     </Section>
