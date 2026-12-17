@@ -713,7 +713,10 @@ function TrendChart({
     progressIndex >= 0 ? en ? "The period containing today is still being aggregated (dashed line and hollow point)." : "今日を含む区間は、集計の途中の値です（点線と白抜きの点）。" : "",
     // 色の名前は書かない（テーマで変わる）。線の種類とラベルで示す
     target ? en ? `The horizontal dashed line marks ${target.label} (${fmt(target.value, format)}).` : `横の破線とラベルは${target.label}（${fmt(target.value, format)}）です。` : "",
-  ].join("")
+  ]
+    .filter(Boolean)
+    // 英語の文の間には空白を入れる（以前は "…(dashed line and hollow point).The horizontal…" だった）
+    .join(en ? " " : "")
   // 期間の境界で切られた区間は、確定した区間と同じ線で描くため、グラフの上では区別できない（Tooltip と表でだけ分かる）。
   // 件数や合計の指標では、値の低い区間が実際の減少に見えるため、ある場合は見える文で示す
   // どの区間かは、Tooltip と表の「（期間の一部）」で分かるため、文では繰り返さない
@@ -803,6 +806,8 @@ function TrendChart({
       {(description || lineNotes) && (
         <p id={descId} className="sr-only">
           {description}
+          {/* 英語の文の間の空白（以前は、指標の定義の文と線の読み方の文が "….The period containing today…" とつながっていた） */}
+          {en && description && lineNotes ? " " : null}
           {lineNotes}
         </p>
       )}
