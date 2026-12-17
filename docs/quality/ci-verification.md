@@ -91,14 +91,13 @@ Chromiumの5 laneを2にし、`pages-chromium` を2つのrunnerに分けた根�
 
 jobの数と同時実行は次のとおりである（GitHub Actionsのjobの依存からの計算）。
 
-- 全件のrun（`full=true`）のjobは、`plan`、`static`、`registry-install`、`site-browser`、9 laneの `preview-full-run1 (<lane>)`、`preview-full-run1`、`preview-full`、`quality-summary` の16件で、分ける前より1件多い。raw失敗のreviewが可能な場合の `preview-full-review`、planが選んだ場合の `skills-package` と `skills-fixtures` がこれに加わる。
+- 全件のrun（`full=true`）のjobは、`plan`、`static`、`registry-install`、`site-browser`、9 laneの `preview-full-run1 (<lane>)`、`preview-full-run1`、`preview-full`、`quality-summary` の16件で、分ける前より1件多い。2026-12-14からは、これに `preview-full-reuse`（下の「全件の結果の再利用」）が加わって17件になる。前の全件の結果を再利用するrunでは、9 laneと `preview-full-run1` がskippedになり、実行するjobは `plan`、`static`、`registry-install`、`site-browser`、`preview-full-reuse`、`preview-full`、`quality-summary` の7件である。raw失敗のreviewが可能な場合の `preview-full-review`、planが選んだ場合の `skills-package` と `skills-fixtures` がこれに加わる。
 - 同時に動くjobの最大は、9 laneと `site-browser`、`registry-install` の11件（分ける前は10件）である。2本の全件のrunが、両方の `site-browser` と `registry-install` も含めて同時に動くと22件（分ける前は20件）になる。片方のrunの `site-browser` と `registry-install` が終わった後に重なった場合は20件である。`skills-package` と `skills-fixtures` は `plan` だけを待つため、`static` より長く動いた場合はlaneと重なり、1本のrunで最大13件になる。
 - accountのplanはFreeである（2026-12-11の時点）。GitHub-hosted runnerのstandard runnerの同時実行の上限は、Freeではaccountの全repositoryのjobの合計で20 jobである。1本の全件のrunの最大（11件、`skills-package` と `skills-fixtures` を含めて13件）は上限に達しない。2本の全件のrunが同時に始まって22件になると、2件のjobがqueuedで待ち、そのjobのrunは待った時間だけ長くなる（推測：待ちは動いているjobのどれかが終わるまで続く。最も短いjobの `registry-install` は、run 48604521668と48576827780で142秒と148秒だった）。3本の全件のrunのlaneが重なると、laneだけで27件になり、7件以上のlaneが他のlaneのどれかが終わるまで待つ（計算）。他のrepositoryのjobも同じ上限に数える。
 
 測っていないことは次のとおりである（2026-12-14に、下の実測で更新した）。
 
 - PR #55のtestでのworkers 2の失敗率。診断runのtestはee7c1f8のもので、PR #55の変更を含まない。上の失敗の数はee7c1f8のtestの値である。
-- EPYC 7763のrunnerでのQualityの `pages-chromium-1` のjobの所要。下の実測の8 jobは、EPYC 7763に当たっていない。同じ選択をEPYC 7763で実行した診断のrunの時間は、下の「完全なtraceの所要」にある。
 
 分けた前の測定と計算の記録（2026-12-11）は次のとおりである。
 
@@ -109,7 +108,8 @@ jobの数と同時実行は次のとおりである（GitHub Actionsのjobの依
 - 事実: `pages-chromium-1` は8 jobで1,027–1,264秒だった（Xeon 6975P-C 4 job、EPYC 9V74 3 job、EPYC 9V45 1 job）。
 - 事実: `pages-chromium-2` は9 jobで1,057–1,529秒だった（Xeon 6975P-C 4 job、EPYC 7763 2 job、Xeon Platinum 8573C、EPYC 9V74、EPYC 9V45 各1 job）。EPYC 7763の2 jobは1,500秒（run 49190892273）と1,529秒（run 48754040873）で、9 jobの中で最も長かった。
 - 事実: 上の時刻の後に終わったrun 49216543993の `pages-chromium-1`（job 151409873359、EPYC 9V45、2026-12-14T05:24:15Zに終了）は993秒で、上の8 jobの最小（1,027秒）より短かった。
-- どちらも、上の計算（shard 1は956–1,608秒、shard 2は972–1,623秒）の範囲の中である。
+- 事実: EPYC 7763での `pages-chromium-1` は、変更範囲限定のrun 49215379183（PR #68）の `preview-scoped (pages-chromium-1)` のjob 151405405611で1,518秒だった（Playwrightの実行1,427秒、557 testが合格、125 testがskipped）。変更範囲限定のlaneは、全件の同じlaneと同じ選択（682 test）、workers 2、traceで実行する。上の8 jobには全件のrunのjobだけを数えたため、このjobは含まない。
+- どれも、上の計算（shard 1は956–1,608秒、shard 2は972–1,623秒）の範囲の中である。
 
 traceは、3 laneの各1 projectだけを従来と変える。`patterns-chromium-desktop` laneの `desktop` project（desktop Chromium）、`patterns-webkit` laneと `pages-webkit` laneの `webkit` project（desktop WebKit）である。`scripts/verify/parallel-lane.sh` はこの3 laneに限って `PREVIEW_TRACE_PROFILE` を設定し（`patterns-chromium-desktop` は `chromium-desktop-noscreencast`、`patterns-webkit` と `pages-webkit` は `webkit-desktop-noscreencast`）、CLIの `--trace` を渡さない（CLIの `--trace` はprojectごとのtraceを文字列のmodeで置き換えるため）。`preview/playwright.config.ts` は値ごとに対象のprojectを1つだけ決め、そのprojectのtraceから画面フレーム（screencast）を外し、`retain-on-failure`、操作、DOMのスナップショット、ソース、添付を残し、失敗時の独立したPNG（`screenshot: "only-on-failure"`）を保存する。同じlaneの `webkit-mobile`、他の6 lane、Previewのlane以外のjob、ローカル実行は従来の完全なtrace（`--trace=retain-on-failure`）のままとする。profileはlaneの名前に対応し、全件と変更範囲限定の別を問わない。変更範囲限定の検品（`preview-scoped-lane`）も同じ `parallel-lane.sh` を使うため、`patterns-chromium-desktop`、`patterns-webkit`、`pages-webkit` laneは全件の同じ名前のlaneと同じprofileで実行し、判定器も同じ値で照合する。configは未知の値（空文字を含む）で読み込みに失敗し、`parallel-lane.sh` は呼び出し側から引き継いだ値を拒否する。判定はlaneごとに、記録の `command.trace`、`report.json` の `config.argv`（3 laneは `--trace` を含まず、他のlaneは `--trace=retain-on-failure` で終わる）と `config.metadata.previewTraceProfile`（3 laneだけに存在し、laneに対応する固定の値と一致する。別のlaneの値は拒否する）を照合する。テストID、timeout、workers、選択、期待値、retry、skipはこの設定で変えない。根拠はUbuntuでの限定実験だけである。fce0cc5の時点の `data-browsing.spec.ts:1412 [webkit]`（幅ごとに分割する前の1 test。run 48255405963は1 workerで各条件2回、run 48257265630は3 workerの同時3反復を各条件1回）では、画面フレームなしの合格は28.02–28.59秒で、30秒の期限までの余裕は2秒未満（1.41–1.98秒）だった。run 48279724570では、run 48263142177で期限を超えた fce0cc5の時点の `data-browsing.spec.ts:1412 [desktop]`（幅ごとに分割する前の1 test）、`pages-administration-screenshots.spec.ts:37 [webkit]`、`pages-authentication-layout.spec.ts:53 [webkit]` を、3 workerの同時3反復で各条件1回実行した。30秒までの残りは、完全なtraceで2.7–4.4秒、画面フレームなしで6.2–12.2秒だった。いずれも同じtestの同時実行であり、正式laneの負荷（別のtestと同時）とは異なる。profileは09aac78で `patterns-webkit` laneに採用し、f748dcbで3 laneに広げた。2026-12-10T09:04Zの時点で、checkoutがf748dcbを含むQualityの全件のrunは9件（48317807164、48326783209、48352859081、48373273440、48390005816、48410076678、48426530062、48434818013、48450755697）で、どれも3 laneをprofileで実行した（各laneの記録の `command.trace`）。これらのrunの `report.json` にはprofileでの各testの所要が残るが、laneの全件の選択を同じrunnerでprofileと完全なtraceの両方で実行して比べたrunはない（上の限定実験で比べたのは1–3 testである）。WebKitの3 laneをworkers 2で実行したQualityの全件のrun（`patterns-webkit` と `pages-webkit` はprofileを使う）は、同じ時点でrun 48450755697の1件だけである。画面フレームを外したprojectの失敗では、traceに画面の時系列が残らない。失敗の時点の画面は独立したPNG 1枚で、途中の画面の変化はDOMのスナップショットからだけ確認できる。
 
@@ -121,10 +121,10 @@ traceは、3 laneの各1 projectだけを従来と変える。`patterns-chromium
 | on→off | EPYC 7763 | 完全なtrace 1,429秒 | off 973秒 |
 
 - 事実: 4回とも終了コード0で、557 testが合格し、125 testがskippedだった。失敗はなく、残ったtraceもなかった（`test-results` は4回とも296 KB）。
-- 事実: 実行の時間の比（off/完全なtrace）は、2 jobとも0.68だった。両方のmodeで合格した557 testの所要の合計の比は0.675と0.678だった。testごとの比は、中央値0.680と0.683、10パーセンタイル0.552と0.555、90パーセンタイル0.845と0.828で、testごとに異なる。パーセンタイルは、557 testの比を小さい順に並べ、0から数えた順位 p×556 を四捨五入した位置の値である（所要が0 msのtestは除く規則だが、該当は0件）。線形補間では、10パーセンタイルは0.551と0.555、90パーセンタイルは0.847と0.829になる。
+- 事実: 実行の時間の比（off/完全なtrace）は、2 jobとも0.68だった。両方のmodeで合格した557 testの所要の合計の比は0.675と0.678だった。testごとの比は、中央値0.680と0.683、10パーセンタイル0.552と0.555、90パーセンタイル0.845と0.828で、testごとに異なる。パーセンタイルは、557 testの比を小さい順に並べ、0から数えた順位 p×556 を四捨五入した位置の値である（所要が0 msのtestは除く規則だが、該当は0件）。線形補間では、10パーセンタイルは0.551と0.554、90パーセンタイルは0.847と0.829になる。
 - 事実: 順序を逆にした2つのjobで、同じmodeの時間の差は2–6秒だった。2つのjobはCPUが異なる（Xeon Platinum 8370CとEPYC 7763）ため、この差は順序の影響とCPUの影響を分けていない。
 - 計算: この選択では、完全なtraceで実行の時間が約1.47倍（1,435/975、1,429/973）になる。
-- 事実: 診断のjobの実行以外のstep（checkout、`npm ci`、browserの導入、`lane-start`、upload）は、jobの時間（2,500秒と2,493秒）から2回の実行の時間を引いて、90秒と91秒だった。Qualityの `pages-chromium-1` のjobは、この2つのCPUでは測っていない（上の8 job）。推測: この2つのCPUでのQualityのjobは、約1,520秒（1,429秒と91秒の和）以上になる。分けた時点の計算の最大は1,608秒である。
+- 事実: 診断のjobの実行以外のstep（checkout、`npm ci`、browserの導入、`lane-start`、upload）は、jobの時間（2,500秒と2,493秒）から2回の実行の時間を引いて、90秒と91秒だった。EPYC 7763でのQualityの `pages-chromium-1` のjobは、上の変更範囲限定のjob 151405405611で1,518秒だった。そのPlaywrightの実行（1,427秒）は、この診断のEPYC 7763の完全なtraceの実行（1,429秒）と2秒違う。Xeon Platinum 8370CでのQualityの `pages-chromium-1` のjobは測っていない。
 - traceは変えない。理由: 完全なtraceは、失敗の時点までの操作、DOMのスナップショット、画面の時系列を残す失敗の証跡であり、`--trace=off` では失敗したtestのtraceが残らない。失敗したtestを再実行してtraceを取る方式は、retry 0の規則と合わず、最初の失敗のtraceも残らない。
 - 所有者の判断が必要な選択肢: (a) 他のChromiumのlaneのprojectにも、画面フレームのないprofile（`chromium-desktop-noscreencast` と同じ方式）を使う。完全なtraceに対する短縮の量はこの選択では測っていない。失敗のtraceから画面の時系列がなくなる。(b) laneの選択を分ける数を増やす。runnerの数とjobの同時実行の数が増える。
 
@@ -132,7 +132,7 @@ traceは、3 laneの各1 projectだけを従来と変える。`patterns-chromium
 
 実行時のannotationは次のとおりに判定する。testが実行中に加えるannotation（`test.info().annotations.push(...)` など）は、Playwrightの `--list` の選択には含まれない。判定器（`inspectLane`）は、列挙のannotationが実行結果のannotationの先頭に同じ順序のまま残っていることを確かめ、それより後に加わったannotationは、`scripts/quality/parallel-full-ci.mjs` の `RUNTIME_DIAGNOSTICS` に登録したtypeで、そのtypeのtestが書く形のdescriptionである場合だけ受け入れる（typeは文字列の完全一致で照合する）。登録していないtype、登録したtypeでも形の違うdescription、列挙のannotationの変更・削除・並べ替えは、`test annotations changed` で判定の失敗とする。skipとfixmeは、この登録ではなく実行時のskipの出所の確認で判定する。`preview/tests` に実行時のannotationのtypeを加えるPRは、同じPRで `RUNTIME_DIAGNOSTICS` にそのtypeを登録し、そのtestが書くdescriptionだけを受け入れることをunit testで確かめる。staticのjobが実行するunit test（`scripts/quality/parallel-full-ci.test.mjs` の「every runtime annotation type that preview/tests appends is registered」）は、`preview/tests` と `preview/playwright.config.ts` のsourceから `.annotations` への追加を集める。登録のないtypeがある場合と、typeを文字列のliteralまでたどれない場合（literal、`const`、条件式、同じfileの関数の引数で、その関数をexportせず、呼び出しにだけ使い、そのすべての呼び出しがliteralを渡す場合以外）は失敗するので、`.annotations` への `push` と `unshift` で加えるtypeの登録の漏れは、browserのlaneの前に止まる。このunit testは、`.annotations` を経由しない加え方（`const { annotations } = test.info()`、`test.info()["annotations"]`）、Playwrightが実行時に加えるannotation（`test.slow()`、`test.fail()`）、同じ名前の別の変数（blockの中の `let`、分割代入の引数、`catch` の引数）を指すtypeの名前を確かめない。これらで加えた登録のないtypeは、全件のrunの判定で `test annotations changed` になる。登録しないままでは、testがすべて合格しても全件のrunは判定で失敗する。run 48730528889（2026-12-11、PR #53のhead ba3e37f）では、PR #59の `intl-calls` とPR #60の `select-open`、`select-reopened`、`select-closing` の20件が、この理由で判定の失敗になった。
 
-正式判定の入力と結果は、同一のQuality workflow、run ID、attempt、`github.sha`、checkout SHA/tree、lane識別子に結び付ける。PRの `head_sha` と検品したmerge refの `github.sha` は別のSHAになり得るため、後者を実際のcheckoutと照合する。PRのrunでは、merge commit（`github.sha`）が2つの親を持つcommitであり、第2親がPRのhead SHA、treeがcheckoutのtreeと一致することを確かめる。照合時点のPRのheadがrunのeventのheadと違う場合は受け入れない。PRの照合時点の `merge_commit_sha` との一致は求めない（GitHubがmerge commitを作り直した場合の段落を参照）。第1親はPRの `base.sha` と比べない（base branchが進んだ後も古いtipのまま残ることがあり、run 48326783209 では `base.sha` が09aac78、第1親が1a28c90だった）。代わりに、GitHubの `GET /git/ref/heads/<base.ref>` と `GET /compare/<older>...<newer>` で、`base.sha` が第1親の祖先または同一であり、第1親が照合時点のbase branchのtipの祖先または同一であることを確かめる。`base.ref` が英数字、`.`、`_`、`-`、`/` 以外の文字、`..`、`.` で始まる部分のいずれかを含む場合は、API のパスに入れず、判定をエラーにする。判定に必要なartifact、job、結果がskip・cancel・欠落・重複・破損している場合や、別run/attempt/SHAから持ち込まれた場合は成功にしない。判定スクリプトが出すraw outcomeと最終verdictを区別して保管する。
+正式判定の入力と結果は、同一のQuality workflow、run ID、attempt、`github.sha`、checkout SHA/tree、lane識別子に結び付ける。PRの `head_sha` と検品したmerge refの `github.sha` は別のSHAになり得るため、後者を実際のcheckoutと照合する。PRのrunでは、merge commit（`github.sha`）が2つの親を持つcommitであり、第2親がPRのhead SHA、treeがcheckoutのtreeと一致することを確かめる。照合時点のPRのheadがrunのeventのheadと違う場合は受け入れない。PRの照合時点の `merge_commit_sha` との一致は求めない（GitHubがmerge commitを作り直した場合の段落を参照）。第1親はPRの `base.sha` と比べない（base branchが進んだ後も古いtipのまま残ることがあり、run 48326783209 では `base.sha` が09aac78、第1親が1a28c90だった）。代わりに、GitHubの `GET /git/ref/heads/<base.ref>` と `GET /compare/<older>...<newer>` で、`base.sha` が第1親の祖先または同一であり、第1親が照合時点のbase branchのtipの祖先または同一であることを確かめる。`base.ref` が英数字、`.`、`_`、`-`、`/` 以外の文字、`..`、`.` で始まる部分のいずれかを含む場合は、API のパスに入れず、判定をエラーにする。判定に必要なartifact、job、結果がskip・cancel・欠落・重複・破損している場合や、別run/attempt/SHAから持ち込まれた場合は成功にしない（例外は、下の「全件の結果の再利用」の条件をすべて満たし、`preview-full-reuse` が証明を残した場合だけである）。判定スクリプトが出すraw outcomeと最終verdictを区別して保管する。
 
 ### browserの導入
 
@@ -156,8 +156,8 @@ browserの導入をcacheしない。上の33 jobで、Playwrightのbrowserの取
   - template：手順1が写すshadcnのtemplateの、upstream（`https://github.com/shadcn-ui/ui.git`）のcommit。jobはそのcommitをcloneし、`SHADCN_TEMPLATE_DIR` で渡す。shadcn CLI 4.23.1は、`SHADCN_TEMPLATE_DIR` がない場合、実行の時点の既定のbranchをcloneする。
   - `https://ui.shadcn.com` の応答：shadcn CLI 4.23.1は、initの応答（`/init?…`。導入する依存に `shadcn@latest` を含む）、style、color、item（`/r/…`）を `REGISTRY_URL`（既定は `https://ui.shadcn.com/r`）から読む。jobは `REGISTRY_URL` を手元のserverの `/shadcn/r` にし、記録した応答（status、Content-Type、body）を返す。記録にない要求にはHTTP 404を返し、jobは失敗する（`ui.shadcn.com requests without a recorded copy`）。
   - npmの `before`（`npm_config_before`）：記録の時刻。npmは、versionの範囲とdist-tag（`latest` など）を、この時刻より前に公開されたversionに解決する。templateの `package.json` の依存はversionの範囲で、lockfileはない。
-- 固定しないもの：npmのpackageの文書とtarballは、実行の時点のnpmの登録（`https://registry.npmjs.org`）から取得する。解決したversionが登録から取り消される（unpublish）と、jobは失敗する。`npx shadcn@4.23.1`、`npm create vite@9.4.0`、`create-next-app@16.5.0` のpackageも同じである。`before` の時刻より後に公開されたversionを必要とする変更（たとえば、アイテムの依存を新しいversionに上げる変更）では、npmが解決できずjobが失敗する。その場合は記録を更新する。
-- `pin.json` は、templateが完全なcommitであること、npmの `before` とtemplateを読んだ時刻が記録の時刻より後でないこと、記録の時刻が未来でないこと、応答があること、各bodyのSHA-256がfile名と同じであること、3つのプロジェクトのshadcnのversionがあることを、手順を実行する前に確かめ、違えば失敗する。jobの環境に `SHADCN_TEMPLATE_DIR`、`SHADCN_GITHUB_URL`、`REGISTRY_URL`、`npm_config_before`、`NPM_CONFIG_BEFORE` のどれかがあれば失敗する。
+- 固定しないもの：npmのpackageの文書とtarballは、実行の時点のnpmの登録（`https://registry.npmjs.org`）から取得する。解決したversionが登録から取り消される（unpublish）と、jobは失敗する。`npx shadcn@4.23.1`、`npm create vite@9.4.0`、`create-next-app@16.5.0` のpackageも同じである。`before` の時刻より後に公開されたversionを必要とする変更（たとえば、アイテムの依存を新しいversionに上げる変更）では、npmが解決できずjobが失敗する。その場合は記録を更新する。Next.jsのプロジェクトの `npm run build`（`next build`）は、`create-next-app@16.5.0` が作る `app/layout.tsx` が `next/font/google` から読み込むfont（GeistとGeist Mono）のCSS（`https://fonts.googleapis.com/css2?…`）と、そのCSSが示すfont fileを、実行の時点のGoogle Fontsから取得する。next 16.5.0は、production buildで取得に失敗すると例外を投げるため、Google Fontsに接続できない場合はjobが失敗する。jobはfontのbyteを確かめない。
+- `pin.json` は、templateが完全なcommitであること、npmの `before` とtemplateを読んだ時刻が記録の時刻より後でないこと、記録の時刻が未来でないこと、応答があること、各bodyのSHA-256がfile名と同じであること、3つのプロジェクトのshadcnのversionがあることを、手順を実行する前に確かめ、違えば失敗する。templateをcloneした後、そのcommitのcommitterの時刻が、記録がtemplateを読んだ時刻（`templateRead`）より後なら失敗する（commitだけを後のcommitに変えた記録を止める。前のcommitに変えた記録は検出せず、記録の更新のreviewで確かめる）。jobの環境に `SHADCN_TEMPLATE_DIR`、`SHADCN_GITHUB_URL`、`REGISTRY_URL`、`npm_config_before`、`NPM_CONFIG_BEFORE` のどれかがあれば失敗する。
 - 3つのプロジェクトの `shadcn`、`vite`、`tailwindcss`、`react`、`typescript` の導入されたversionを、`pin.json` の `installed`（記録の時に導入されたversion）と比べる。shadcnが違えば失敗する（initの応答は `shadcn@latest` を導入するため、違いは応答かnpmの解決が記録と違うことを示す）。他の違いは失敗にせず、job summaryの表と1行に出す。
 - 記録の更新：手元で `QUALITY_SHADCN_RECORD=1 npm run quality:install-candidate` を実行する（GitHub Actionsの中では失敗する）。upstreamの `HEAD` を `git ls-remote` で読み、その後の時刻を記録の時刻とnpmの `before` にし、CLIが読んだ `https://ui.shadcn.com` の応答を中継して記録し、導入されたversionを記録して、`scripts/quality/shadcn-pin/` を書き直す。記録の間に同じ要求の応答が変わると失敗する。更新は書き直した1組を含むPRで行い、そのPRのjobとreviewを経る。
 - 既存のViteのプロジェクト（`npm create vite@9.4.0`、Tailwind CSS 4.3.5、`shadcn init -t vite`）と、既存のNext.jsのプロジェクト（`create-next-app@16.5.0` の `--no-src-dir`、`shadcn init -t next`）：手順2と3を実行し（`vite-steps.sh`、`next-steps.sh`）、手順4の既存のプロジェクトの指示（shadcnが生成した `:root`、`.dark`、`@theme inline` を削除し、`theme.css` をglobal CSSからの相対pathで `@import` する）を `src/index.css` と `app/globals.css` に適用する。3つのblockのどれかがない場合は失敗する。
@@ -195,9 +195,66 @@ artifact `registry-install-<run>` には、各commandのlog、3つのshellのscr
 
 変更範囲限定の検品を再実行するときは、GitHub Actionsの「Re-run all jobs」を使う。判定器は、自分と同じattemptのjob一覧（`/actions/runs/<run>/attempts/<attempt>/jobs`）にある `preview-scoped (<lane>)` jobと、同じattempt番号の名前のartifact（`preview-scoped-<run>-<attempt>-<lane>`）だけを照合する。「Re-run failed jobs」では、前のattemptで成功したlaneのjobは再実行されない。そのため、そのlaneについては、新しいattemptの名前のartifactがない、またはlane jobの照合でattemptが一致しない（job一覧にそのlaneのjobがない場合を含む）。どちらの場合も判定器は例外で中断し、`verdict.json` に `decision: "error"` を記録して失敗する。GitHubが「Re-run failed jobs」のattemptのjob一覧に再実行しなかったjobをどう載せるかによって、どちらの照合で中断するかは変わるが、失敗になることは変わらない。この挙動はコードから判断したもので、GitHub上では確認していない。
 
-PRのrunの途中でbase branchが進むと、GitHubはPRのmerge commit（`merge_commit_sha`）を新しいtipの上に作り直す。PRがbase branchと衝突するようになった場合は `merge_commit_sha` が `null` になる（PR #91は、main 2ecec6faの後に `mergeable` がfalse、`merge_commit_sha` が `null` だった）。runの再実行は元のeventと同じ `GITHUB_SHA` と `GITHUB_REF` を使い（GitHubの文書「Re-running workflows and jobs」）、判定のjobは `ref: ${{ github.sha }}` でcheckoutするので、判定器が照合するのは作り直される前のmerge commitである。範囲限定の判定（`preview-scoped`）、raw集約（`preview-full-run1`）、正式の判定（`preview-full`）は、runの `github.sha` がPRの照合時点の `merge_commit_sha` と違っても（`null` を含む）、ほかの照合がすべて通れば、そのrunのmerge commitを受け入れる（`preview-full-ci.mjs` の `checkoutIdentity`）。ほかの照合は、`github.sha` が2つの親を持つcommitであること、第2親がrunのeventのPRのhead SHAであること、treeがcheckoutのtreeと一致すること、第1親がPRの `base.sha` またはその子孫で、照合時点のbase branchのtipの祖先またはtipであること、run・attempt・lane・artifactの照合（従来どおり）である。それぞれ別の理由で `decision: "error"` になる（`second parent <sha> is not the PR head <sha>`、`tree <sha> differs from the checkout tree <sha>`、`is not in base branch`、`is not the PR base <sha> or a descendant of it`）。照合時点のPRのheadがrunのeventのheadと違う場合（runの途中でPRのheadにpushした場合）は、従来どおり受け入れない（`PR head <sha> is not the run's head <sha>: the PR head moved after the run started`。runの `pull_requests` のheadが進んでいれば、その前の `GitHub run does not identify this PR head and base` で止まる）。この変更の前は、`merge_commit_sha` が一致しない場合はすべて `PR merge checkout differs from the GitHub head, base or tree` で `decision: "error"` になり、再実行でも通らなかった（PR #91のrun 49449137442の `preview-full`）。判定の記録（`preview-full` と `preview-scoped` の `verdict.json`、`preview-full-run1` の `raw-verdict.json`）は、`pullRequestMerge` に、検品したmerge commit（`mergeCommit`。`sha` と同じ）、そのtree（`tree`）、第1親（`testedBase`。検品したbase）、第2親（`head`）、eventのPRのbase（`eventBase`）、照合時点のPRの `merge_commit_sha`（`currentMergeCommit`。40桁のSHAでない場合は `null`）、両者が違うか（`superseded`）を記録する。main pushのrunでは `null`、判定器が例外で中断した記録（`decision: "error"`）にはこのfieldがない。`superseded` が `true` の記録は、`testedBase` の上のPRのheadを検品した結果であり、PRの現在のmerge commitを検品した結果ではない。必須のcheckと `quality-summary` の意味は変わらない（`preview-full` のsuccessは、`pullRequestMerge` に記録したmerge commitを検品した結果である）。`superseded` が `true` の結果の全件の結果の再利用（PR #68の `full-reuse.mjs`。この変更の時点のmainにはない）は、同じtreeのrunにだけ行う。失敗したtestを保護されたEnvironmentの審査で合格にする経路（`parallel-review.mjs` の `parallelReviewProblems`）は変えていない。この経路は従来どおりPRの照合時点の `merge_commit_sha` との一致を求めるため、`superseded` のrunの失敗は審査で合格にならない（mainの `linux-full-failure-review` にはprotection ruleがなく、現在はどのrawの失敗も `preview-full` を失敗にする）。GitHubがmerge commitを作り直す時点は確認していない。
+PRのrunの途中でbase branchが進むと、GitHubはPRのmerge commit（`merge_commit_sha`）を新しいtipの上に作り直す（作り直す時点は確認していない）。PRがbase branchと衝突するようになると `merge_commit_sha` は `null` になる。runの再実行は元のeventと同じ `GITHUB_SHA` を使い、判定のjobは `ref: ${{ github.sha }}` でcheckoutするので、判定器が照合するのは作り直される前のmerge commitである。`preview-scoped`、`preview-full-run1`、`preview-full` は、runの `github.sha` がPRの照合時点の `merge_commit_sha` と違っても（`null` を含む）、上の段落のほかの照合がすべて通れば、そのrunのmerge commitを受け入れる（`preview-full-ci.mjs` の `checkoutIdentity`）。判定の記録（`verdict.json`、`raw-verdict.json`）の `pullRequestMerge` には、検品したmerge commit（`mergeCommit`）、そのtree（`tree`）、第1親（`testedBase`）、第2親（`head`）、判定器が読んだ時点のPRの `base.sha`（`prBase`。runの `pull_requests` は読んだ時点で計算されるため、eventの時点のbaseとは限らない）、照合時点の `merge_commit_sha`（`currentMergeCommit`。40桁のSHAでなければ `null`）、`superseded` を記録する。main pushのrunでは `null` で、判定器が例外で中断した記録にはこのfieldがない。`superseded: true` は、検品したmerge commitがPRの現在のmerge commitであることを判定器が確かめられなかったことを示す（`merge_commit_sha` が違う場合と、`null` の場合。GitHubがmerge commitを計算している間の一時的な `null` を含む）。`superseded: true` の結果は、同じtreeのrunにだけ再利用する（下の「全件の結果の再利用」）。保護されたEnvironmentの審査の経路（`parallel-review.mjs` の `parallelReviewProblems`）は照合時点の `merge_commit_sha` との一致を求めるため、`superseded` のrunの失敗は審査で合格にならない。
 
 `aggregate` は9 laneの原票を検査し、`raw-verdict.json` に `schemaVersion: 2`、`decision: "raw"`、`verdict`、`reviewEligible`、`failedTests`、`lanes`、run ID・attempt・SHA・tree、`pullRequestMerge` を記録する。`aggregate`、`judge`、`scoped-judge` は、laneごとの `runner-info.json` の値（CPUの型式、論理CPU数、`nproc`、メモリ量、provider、region、runnerの名前、image）を `runnerEnvironments.lanes` に並べ、laneの間で2つ以上の値がある項目を `runnerEnvironments.differs`、値のないlaneを `runnerEnvironments.unknown` に記録し、同じ一覧を表にしてjob summaryに出す。表の「not captured」列は記録のあるlaneの `errors` の項目名、「record problems」列はlaneの `problems` で、記録のあるlaneの形式の不一致もここに出る。job summaryへの追記に失敗した場合はその旨を出力し、終了コードと判定は変えない。この一覧は合否の判定に使わない（`usedForVerdict: false`）。`runner-info.json` の欠落、JSONでない内容、形式の不一致は一覧の `problems` に記録し、判定の理由にはしない。`judge` は再取得した原票とGitHubのjob・承認記録を評価し、`verdict.json` に `decision: "raw-pass"`、`"evaluated-failures"`、`"raw-invalid"`、`"review-rejected"` または `"error"` を記録する。`rawOutcome` と最終 `verdict` は別の値であり得る。再実行のartifactは新しいattemptの証跡である。古いattemptのファイルを新しいattemptへ混ぜない。token、認証header、cookie、全環境変数、機密を含むtraceを無確認でartifactに載せない。
+
+### 全件の結果の再利用（preview-full-reuse）
+
+2026-12-14の所有者の規則により、内容と検品の条件が同一であることを証明できるcommitでは、全件の9 laneを実行せず、前に受理された全件の結果を再利用する。再利用には同一である証拠が必要であり、振る舞いを変え得るものはもう一度検品し、検品の範囲は減らさない。
+
+`plan` が `full=true` を選び、`date_only` でない場合、job `preview-full-reuse` が `static` と並行して元（source）を探す（`scripts/quality/full-reuse.mjs` の `search`、`builds`、`decide`）。出力 `reuse` が `true` の場合は、9 lane、`preview-full-run1`、`preview-full-review` がskippedになり、`preview-full` が再利用を判定する（`full-reuse.mjs judge`、`decision: "reused-full"`）。再利用するのは全件の9 laneだけで、`static`、`site-browser`、`registry-install`、`skills-package`、`skills-fixtures`、`preview-scoped` は毎回実行する。Pagesの公開の条件（`publication-gate.mjs`）は変わらない。
+
+元にするのは、次をすべて満たすQualityのrunである。検索は、30日以内（GitHubがrunの再実行を受け付ける期間）に作成されたrunを一覧し、そのうち最後の状態の変化（`updated_at`）が7日以内（artifactの保存期間）のrunを新しい順に最大30件調べ、最初に満たしたrunを元にする。
+
+- このrepositoryの `.github/workflows/quality.yml` のrunで、forkのPRではない。このrunが `main` へのpushなら、元は `main` へのpushのrunに限る。このrunがPRのrunなら、PRのrunも元にできる（下の信頼の境界）。
+- 状態がcompletedで、最新のattemptの `preview-full` jobがsuccessである。
+- その判定（artifact `preview-full-<run>-<attempt>-verdict`。GitHubのartifact IDとZIPのSHA-256で認証する）が `verdict: "pass"`、`decision: "raw-pass"` で、9 laneのすべてのtestが合格している。`evaluated-failures` と `reused-full` は元にしない。
+- 判定が記録する9 laneのartifact（`preview-full-<run>-<attempt>-<lane>`）が、元のrunのartifactの一覧に1件ずつ、判定と同じIDとdigestで、保存期限の内にある。
+- 判定のattemptより後のattemptに、laneかraw集約（`raw-verdict`）のartifactがない。そのattemptの判定が削除された場合に、前のattemptの合格を使わないためである。
+- 判定の `pullRequestMerge` が、PRのrunでは `null` でなく、pushのrunでは `null` か記録なしである。
+- 判定のartifactの保存期限が、検索の時刻から6時間以上先である。
+
+比べるものは次のとおりである。1つでも一致しなければ再利用しない。
+
+| 比べるもの | same-tree | release-metadata |
+| --- | --- | --- |
+| Git tree（製品のコード、試験、lockfile、Playwrightのconfig、台帳、workflow、CIのscript） | 元の判定のtreeとこのrunのtreeが同じobject ID | 違うpathが `registry/releases/manifest.json` と `registry/releases/v<版>-release-notes.md` だけ（`git ls-tree -r` とGitHubの `GET /git/trees/<tree>?recursive=1` の、path、mode、object IDを比べる） |
+| 判定のcommit | `GET /commits/<sha>` のtreeが判定のtree。pushではrunのhead、PRではrunのheadを第2親とするmerge commit | 同じ |
+| 元のtreeの再構成 | 不要 | このrunのtreeの違うpathを元のblob（`git hash-object` でobject IDを確かめる）に置き換えたtreeが、元のtreeと同じobject ID |
+| laneの入力の参照の検査 | 不要 | laneが実行するか読むfile（`PREVIEW_INPUT_PATHSPECS`）に、releaseのpathを指す文字列（`RELEASE_REFERENCE_PATTERN`）が0件 |
+| Previewのproduction build | 不要 | このrunのtreeと元のblobを書き戻した作業treeで、fileごとのSHA-256の一覧が一致 |
+| runner image | 元の9 laneの `ImageVersion` が1つで、このrunの `preview-full-reuse` のrunnerと同じ | 同じ |
+| 作り直されたPRのmerge commit（判定の `pullRequestMerge.superseded` が `true`） | 再利用する | 再利用しない |
+
+staticの `full-reuse.test.mjs` は、このrepositoryのlaneの入力で参照の検査の件数が0件であることを確かめる。laneの入力にreleaseのpathを指す文字列を加える変更は、staticで失敗する。
+
+次の場合は再利用せず、9 laneを実行する。
+
+- このrunのattemptが2以上である（「Re-run all jobs」を含む）。
+- 元の条件か比べるもののどれかが成り立たず、元が見つからない。
+- 元の判定のartifactの作成の時刻より後に状態が変わったrun（元のrun自身を含み、このrunを除く）が、同じlaneの入力（同じtree、またはrelease metadataだけが違うtree）で合格以外の結果を報告している。合格以外は、失敗したtest、`evaluated-failures`、`raw-invalid`、`error` である。結果は各runの最新の `preview-full` の判定、最新のraw集約（判定がない、読めない、合格でなくtreeがない、またはraw集約より古い場合）、最新の `preview-scoped` の判定で読む。合格しなかった再利用の判定（`reused-full`）はlaneを実行していないため数えない。treeが分からない記録（記録にtreeのないPRのrun）は止める。ただし、取り消され、同じeventとbranchのより新しいrunで置き換えられたrunは止めない。一覧にある記録を取得できない、またはJSONとして読めない場合も止める。
+- 検索がGitHubのAPIの誤り、runの一覧の不足（2回読んでも `total_count` に届かない）、artifactの一覧の不足（1つのrunで100件を超える）、要求の上限（1回の検索で150件。同じGETは1回だけ送り、artifactのdownloadも数える）で止まる。検索の前に `GET /rate_limit` で読んだ残りが300件未満の場合は、他のrunの判定器の要求を残すため検索しない。
+- `preview-full-reuse` のstepが失敗するか、制限時間（検索6分、`npm ci` 5分、buildの比較5分、判断2分、proofのupload 2分）で終わる。各stepとjobは `continue-on-error` で、9 laneを省くのは、jobがsuccessで出力 `reuse` が `true` の場合だけである。9 laneは `static` と `preview-full-reuse` の両方を待つため、`preview-full-reuse` が `static` より長い場合はその差だけ開始が遅れる（上限はjobの制限時間25分から `static` の所要を引いた時間）。
+
+`preview-full` の判定器は、このattemptのproof（artifact `preview-reuse-<run>-<attempt>-proof`）をartifact IDとZIPのSHA-256で認証し、proofのrun、attempt、SHA、treeが現在のcheckoutと一致することを確かめる。次に、proofに記録した元のattempt（`GET /actions/runs/<run>/attempts/<attempt>`）で、元の条件（判定のartifactの保存期限は、過ぎていないことだけを求める）と比べるものをもう一度確かめ、proofの値と一致することを求める。元の判定のartifactの作成の時刻より後に状態が変わったrunの確認も、検索とは別の150件の要求の上限で、もう一度行う。release-metadataでは、元のtreeの再構成と参照の検査ももう一度行い、buildの比較は認証したproofの値を使う。どれかが成り立たなければ `verdict: "fail"` を記録し、`preview-full` は失敗する。合格の場合は、元のrunとattempt、判定のartifact、9 lane、比較、image、確認したrunの数（`afterSource`）、proofの検索の内容を `verdict.json` とjob summaryに記録する。`quality-summary` は、再利用したrunでは9 lane、`preview-full-run1`、`preview-full-review` のskippedと `preview-full` のsuccessを求め、`preview-full-reuse` の出力 `source_run` と `source_attempt`（元のrunと、その判定のattempt）を `fullResultSource` に記録する。
+
+再利用の判定器が失敗した場合の回復は、「Re-run all jobs」である。attempt 2以降は再利用しないため、9 laneを実行する。判定器の失敗の理由とjob summaryは、この回復の方法で終わる。「Re-run failed jobs」は `preview-full` だけを同じproofで再実行して同じ判定を繰り返し、原因がなくなっていれば（APIの一時的な誤りなど）合格し、続いていれば（同じ入力の合格以外の結果、要求の上限、元の判定の保存期限切れなど）同じく失敗する。
+
+比べないものは次の4つで、判定の `conditions.notCompared` にも記録する。aptのpackageの版とrunnerのhardwareは、1つのrunのlaneの間でも異なり、9 laneを実行する場合もそろえていない。再利用した結果は、このrunより最大7日前の実行の結果である。
+
+- `playwright install --with-deps` が入れるaptのpackageの版
+- runの日時
+- runnerのCPU、メモリ、region
+- release-metadataの場合、Viteのdev serverだけが実行するcodeと、laneのcodeが計算したpathやdirectoryの一覧で読むfile。laneはdev serverを検品し、buildの比較はproduction buildだけを比べる。これらを調べるのは参照の検査（文字列の検索）だけである。
+
+信頼の境界は次のとおりである。
+
+- `main` へのpushの元は、GitHubがrunの記録に持つhead（`head_sha`）が判定のcommitと一致することで、元のrunが検品したcommitに結び付く。
+- PRのrunの元は、元のrunの判定のartifactにだけ結び付く。GitHubのrunの記録はPRのheadを持つが、runが検品したmerge commitを持たないためである。照合するのは、GitHubが発行した判定とlaneのartifactのIDとdigest、判定のcommitがrunのheadを第2親とするcommitであること、そのcommitのtreeが判定のtreeであること（`GET /commits`）である。このrepositoryのbranchでworkflowを変えたPRのrunは、任意のtreeについて合格の判定をuploadでき、そのtreeとrunのheadを親に持つcommitをpushできる。これを行えるのは、このrepositoryへの書き込みの権限を持つ人だけである（forkのPRのrunは元にしない）。そのため、`main` へのpushのrunはPRのrunを元にしない。
+- artifactの削除には、repositoryのActionsへの書き込みの権限が要る。後のattemptの判定だけが削除された場合は、そのattemptのlaneかraw集約のartifactで検出する。後のattemptのartifactがすべて削除された場合は検出しない。
+
+日付だけの変更の継承（`date-only-ci.mjs`）の基点は従来の1 runnerの記録（artifact `preview-full-<run>-<attempt>-run1`）を求めるため、9 laneのrunも再利用したrunも基点にならない。測定の値（検索の要求の数、所要、runの数）と変更の経緯は、PR #68の本文に記録する。
 
 ### 失敗と限定再現
 
@@ -224,7 +281,7 @@ PREVIEW_TEST_PORT=<空きポート> PLAYWRIGHT_JSON_OUTPUT_FILE=<出力先>/repo
 
 ## 証跡の再利用と旧全件反復の終了
 
-同一SHAだけでは証跡の再利用を認めない。再利用を検討するときは、対象となるソースと生成物のdigest、lockfile、Playwright/config、台帳と選択ID集合、browser binaryとproject、skip/retry/timeout、対象のsite/Registry/Skills依存、run/attemptに結び付いた原票を照合する。変更が検品対象へ到達しないことをファイル・依存関係と生成物で示せる場合だけ範囲を限定する。正式判定のlane原票、失敗の個別評価、Environment承認は同一run/attemptのものを用い、別runからの継承はしない。証明できない場合は必要な検品を新しい候補で実行する。
+同一SHAだけでは証跡の再利用を認めない。全件の9 laneの結果の再利用は、上の「全件の結果の再利用（preview-full-reuse）」の条件で、元のrun/attemptに結び付いた認証済みの判定と、treeの比較、release metadataの場合の再構成・参照の検査・生成物の比較を記録した場合だけ行う。treeが同じであれば、ソース、lockfile、Playwright/config、台帳と選択ID集合、browserの版（lockfileのPlaywrightで決まる）、project、skip/retry/timeoutはすべて同じである。それ以外の検品（`static`、`site-browser`、`registry-install`、Skills、変更範囲限定の検品）は再利用しない。失敗の個別評価とEnvironmentの承認は同一run/attemptのものを用い、別runからの継承はしない。証明できない場合は必要な検品を新しい候補で実行する。
 
 既存のv0.1.0公開日だけの例外は[公開判断の条件](../web/registry-gallery/quality-release.md#publication-decision-for-verification-findings)に従う別の経路であり、この文書の範囲選択だけで成立しない。既存の正式証拠を参照する場合も、固定基点、直接子、変更が日付だけであること、生成物差分、対象run/attemptを例外の判定コードで証明する。
 

@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 
 const names = ["plan", "static", "site-browser", "registry-install", "preview-scoped-lane", "preview-scoped",
-  "preview-full-lane", "preview-full-run1", "preview-full-review", "preview-full",
+  "preview-full-reuse", "preview-full-lane", "preview-full-run1", "preview-full-review", "preview-full",
   "skills-package", "skills-fixtures"]
 function needs(flags = {}) {
   const value = Object.fromEntries(names.map((name) => [name, { result: "skipped", outputs: {} }]))
@@ -66,6 +66,7 @@ test("full scope cannot omit preview, site, or registry", () => {
 test("the protected review path preserves a raw failure", () => {
   const value = needs({ full: "true", preview: "true", site: "true", registry: "true" })
   for (const name of ["site-browser", "registry-install", "preview-full"]) value[name].result = "success"
+  value["preview-full-reuse"] = { result: "success", outputs: { reuse: "false" } }
   for (const name of ["preview-full-lane", "preview-full-run1"]) value[name].result = "failure"
   value["preview-full-run1"].outputs.review_eligible = "true"
   value["preview-full-review"].result = "success"
@@ -78,6 +79,76 @@ test("date-only full scope skips browser lanes but requires the final verdict", 
   const value = needs({ full: "true", preview: "true", site: "true", registry: "true", date_only: "true" })
   for (const name of ["site-browser", "registry-install", "preview-full"]) value[name].result = "success"
   assert.equal(run(value, { GITHUB_EVENT_NAME: "push" }).code, 0)
+})
+
+function fullRun(reuse) {
+  const value = needs({ full: "true", preview: "true", site: "true", registry: "true" })
+  for (const name of ["site-browser", "registry-install", "preview-full"]) value[name].result = "success"
+  value["preview-full-reuse"] = { result: "success", outputs: reuse === "true" ? { reuse, proof_attempt: "1", source_run: "49198518588", source_attempt: "2" } : { reuse } }
+  if (reuse === "false") for (const name of ["preview-full-lane", "preview-full-run1"]) value[name].result = "success"
+  return value
+}
+
+test("a full run that reuses an earlier full result requires the reuse job, the final verdict and skipped lanes", () => {
+  const reused = run(fullRun("true"), { GITHUB_EVENT_NAME: "push" })
+  assert.equal(reused.code, 0, JSON.stringify(reused.verdict.problems))
+  assert.equal(reused.verdict.fullResultReused, true)
+  assert.deepEqual(reused.verdict.fullResultSource, { runId: "49198518588", attempt: "2" })
+  const executed = run(fullRun("false"))
+  assert.equal(executed.code, 0, JSON.stringify(executed.verdict.problems))
+  assert.equal(executed.verdict.fullResultReused, false)
+  assert.equal(executed.verdict.fullResultSource, null)
+  for (const [name, change, problem] of [
+    ["the lanes ran although the result was reused", (v) => { v["preview-full-lane"].result = "success" }, /preview-full-lane: expected skipped/],
+    ["the raw aggregate ran although the result was reused", (v) => { v["preview-full-run1"].result = "success" }, /preview-full-run1: expected skipped/],
+    ["the reuse judge failed", (v) => { v["preview-full"].result = "failure" }, /preview-full: expected success/],
+    ["the reuse job failed after it set reuse=true, so nothing is reused and the lanes are required",
+      (v) => { v["preview-full-reuse"].result = "failure" }, /preview-full-lane: expected success or failure, got skipped/],
+    ["the reuse job was skipped in a full run", (v) => { v["preview-full-reuse"].result = "skipped" },
+      /preview-full-reuse: expected success, failure, or cancelled, got skipped/],
+    ["the reuse output is missing", (v) => { v["preview-full-reuse"].outputs = {} }, /preview-full-reuse.outputs.reuse: expected true or false, got missing/],
+    ["the reuse output is unknown", (v) => { v["preview-full-reuse"].outputs.reuse = "yes" }, /preview-full-reuse.outputs.reuse/],
+    ["the reuse job is missing from needs", (v) => { delete v["preview-full-reuse"] }, /missing job: preview-full-reuse/],
+    ["the source run of the reuse is missing", (v) => { delete v["preview-full-reuse"].outputs.source_run },
+      /preview-full-reuse.outputs.source_run: expected a positive integer, got missing/],
+    ["the source run of the reuse is empty", (v) => { v["preview-full-reuse"].outputs.source_run = "" },
+      /preview-full-reuse.outputs.source_run: expected a positive integer, got missing/],
+    ["the source attempt of the reuse is not a number", (v) => { v["preview-full-reuse"].outputs.source_attempt = "two" },
+      /preview-full-reuse.outputs.source_attempt: expected a positive integer, got two/],
+  ]) {
+    const value = fullRun("true")
+    change(value)
+    const result = run(value, { GITHUB_EVENT_NAME: "push" })
+    assert.equal(result.code, 1, name)
+    assert.match(result.verdict.problems.join("\n"), problem, name)
+  }
+  const notReused = fullRun("false")
+  for (const name of ["preview-full-lane", "preview-full-run1"]) notReused[name].result = "skipped"
+  assert.equal(run(notReused).code, 1, "without reuse the nine lanes and the raw aggregate must run")
+})
+
+test("a failed or cancelled reuse job reuses nothing; the run passes only with the nine lanes", () => {
+  for (const [result, outputs] of [["failure", { reuse: "false" }], ["failure", {}], ["cancelled", {}]]) {
+    const value = fullRun("false")
+    value["preview-full-reuse"] = { result, outputs }
+    const executed = run(value)
+    assert.equal(executed.code, 0, `${result}: ${JSON.stringify(executed.verdict.problems)}`)
+    assert.equal(executed.verdict.fullResultReused, false)
+    assert.equal(executed.verdict.results["preview-full-reuse"], result)
+    for (const name of ["preview-full-lane", "preview-full-run1"]) value[name].result = "skipped"
+    assert.match(run(value).verdict.problems.join(" "), /preview-full-lane: expected success or failure, got skipped/, result)
+  }
+})
+
+test("the reuse job is skipped outside an ordinary full run", () => {
+  const siteOnly = needs({ site: "true" })
+  siteOnly["site-browser"].result = "success"
+  siteOnly["preview-full-reuse"].result = "success"
+  assert.match(run(siteOnly).verdict.problems.join(" "), /preview-full-reuse: expected skipped/)
+  const dateOnly = needs({ full: "true", preview: "true", site: "true", registry: "true", date_only: "true" })
+  for (const name of ["site-browser", "registry-install", "preview-full"]) dateOnly[name].result = "success"
+  dateOnly["preview-full-reuse"] = { result: "success", outputs: { reuse: "true" } }
+  assert.match(run(dateOnly, { GITHUB_EVENT_NAME: "push" }).verdict.problems.join(" "), /preview-full-reuse: expected skipped/)
 })
 
 const planned = JSON.stringify(["patterns-chromium-desktop", "patterns-chromium-mobile", "patterns-webkit",
@@ -149,6 +220,7 @@ test("outside a scoped run, the scoped lanes and judge must be skipped and the p
       const value = needs(flags)
       if (flags.full) {
         for (const name of ["site-browser", "registry-install", "preview-full", "preview-full-lane", "preview-full-run1"]) value[name].result = "success"
+        value["preview-full-reuse"] = { result: "success", outputs: { reuse: "false" } }
       }
       return value
     }
