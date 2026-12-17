@@ -1,6 +1,7 @@
 // The pinned inputs of the candidate install check (registry-install, QUALITY_INSTALL_MODE=candidate), one set recorded
 // together and updated in one reviewed change (docs/quality/ci-verification.md, "Registryの導入の検品"):
-// - template: the shadcn-ui/ui commit whose templates/ step 1 copies (SHADCN_TEMPLATE_DIR);
+// - template: the shadcn-ui/ui commit whose templates/ step 1 copies (SHADCN_TEMPLATE_DIR), and the git tree of that
+//   templates/ directory (the files the job gives to the CLI);
 // - responses: a copy of every https://ui.shadcn.com response that the shadcn CLI read in the recording run (the init
 //   response, styles, colors and items), served to the CLI through REGISTRY_URL;
 // - npmBefore: npm's `before` time (npm_config_before), so that npm resolves every version range and dist-tag
@@ -36,6 +37,7 @@ export const guardedEnv = (env) => GUARDED_ENV.filter((name) => env[name] !== un
 export function pinProblems(pin, { now = new Date() } = {}) {
   const problems = []
   if (pin?.template?.repository !== TEMPLATE_REPOSITORY || !sha.test(pin?.template?.commit ?? "")) problems.push("template must be a full commit of shadcn-ui/ui")
+  if (!sha.test(pin?.template?.tree ?? "")) problems.push("template.tree must be the full SHA of the commit's templates/ tree")
   if (pin?.source !== UPSTREAM) problems.push(`source must be ${UPSTREAM}`)
   for (const name of ["recorded", "npmBefore", "templateRead"]) if (!iso.test(pin?.[name] ?? "")) problems.push(`${name} must be an ISO time in seconds (UTC)`)
   if (!problems.length) {
@@ -67,11 +69,27 @@ export function committerTime(dir, commit) {
 /**
  * The template commit must not be committed after the time the recording read the template (`templateRead`): such a commit
  * cannot be the one that the recording read. This refuses a pin edit that changes only the commit to a later one. A commit
- * earlier than the read is not detected here; the review of the pin update covers it.
+ * earlier than the read is not detected here; templateTreeProblem refuses it when its templates/ tree differs.
  */
 export function templateTimeProblem({ commit, committed, templateRead }) {
   return Date.parse(committed) > Date.parse(templateRead)
     ? `the template commit ${commit} was committed at ${committed}, after the recording read the template at ${templateRead}` : null
+}
+
+/** The git tree of the templates/ directory at a commit in a local git directory: what step 1 copies (SHADCN_TEMPLATE_DIR). */
+export function templateTree(dir, commit) {
+  const value = execFileSync("git", ["-C", dir, "rev-parse", "--verify", "--quiet", `${commit}:templates`], { encoding: "utf8" }).trim()
+  if (!sha.test(value)) throw new Error(`git gave no templates/ tree for ${commit}: ${JSON.stringify(value)}`)
+  return value
+}
+
+/**
+ * The cloned templates/ tree must be the recorded one (`template.tree`). This refuses a pin edit that changes only the
+ * commit, to a later or an earlier commit whose templates/ differ (PR #102 review, Minor 1). An edit that changes the commit
+ * and the tree together is not detected here; the review of the pin update covers it.
+ */
+export function templateTreeProblem({ commit, tree, recordedTree }) {
+  return tree === recordedTree ? null : `the templates/ tree of the template commit ${commit} is ${tree}, not the recorded ${recordedTree}`
 }
 
 /** Read and check the pin and its response bodies (each body's SHA-256 is its file name and is compared again). */

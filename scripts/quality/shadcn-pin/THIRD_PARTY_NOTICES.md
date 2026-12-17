@@ -1,6 +1,6 @@
 # Third-party notice for the recorded shadcn/ui responses
 
-The `*.body` files in this directory are verbatim copies of HTTP response bodies from https://ui.shadcn.com, written by `QUALITY_SHADCN_RECORD=1 npm run quality:install-candidate` (`pin.json` lists them; docs/quality/ci-verification.md, "Registryの導入の検品"). They include shadcn/ui source and data, for example the Button component of the base-nova and new-york styles. shadcn/ui is available at https://github.com/shadcn-ui/ui and is licensed under the MIT License. Retain this notice and the following license text when distributing these files.
+The `*.body` files in this directory are verbatim copies of HTTP response bodies from https://ui.shadcn.com, written by `QUALITY_SHADCN_RECORD=1 npm run quality:install-candidate` (`pin.json` lists them; docs/quality/ci-verification.md, "Registryの導入の検品"). They include shadcn/ui source and data, for example the Button component of the base-nova and new-york styles. shadcn/ui is available at https://github.com/shadcn-ui/ui and is licensed under the MIT License. Other content in these bodies, for example the scripts of the HTML 404 page of https://ui.shadcn.com, remains under its own license. Retain this notice and the following license text when distributing these files.
 
 MIT License
 
