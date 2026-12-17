@@ -577,7 +577,27 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
       await expect(overview.getByRole("alert")).toBeVisible()
       await expect(overview.getByTestId("strategic-metric-mrr")).toHaveCount(0)
       await expect(note).toHaveCount(0)
-      await expect(overview).not.toContainText(en ? "Not compared" : "増減は示しません")
+      await expect(overview).not.toContainText(en ? "No change shown" : "増減は示しません")
+    })
+
+    test(`a failed load names the region that failed, without a fixed sentence about the other regions; retry keeps its name (${locale})`, async ({ page }) => {
+      const en = locale === "en"
+      await page.goto("about:blank")
+      await page.goto(`/${en ? "?locale=en" : ""}${BASE}`)
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      const overview = page.getByTestId("strategic-overview")
+      await expect(overview).toHaveAttribute("data-status", "ready")
+      await page.evaluate(() => window.__fdReference!.control.failAlways("analytics.values", "unavailable"))
+      await choose(page, page.getByRole("combobox", { name: en ? "Period" : "期間" }), en ? "Last month" : "先月")
+      const alert = overview.getByRole("alert")
+      await expect(alert).toBeVisible()
+      // 見出しが何を取得できなかったかを示す。v0.1.1 の説明の文（「ほかの領域は表示しています。この領域だけを取得し直せます。」）は置かない（独立レビュー F6）
+      await expect(alert).toContainText(en ? "Could not load Key metrics" : "主要な指標を取得できませんでした")
+      await expect(overview).not.toContainText(en ? "Other sections remain available" : "ほかの領域は表示しています")
+      await expect(overview).not.toContainText(en ? "You can retry this section" : "この領域だけを取得し直せます")
+      await expect(overview.getByRole("button", { name: en ? "Try again" : "再試行", exact: true })).toBeVisible()
+      // ほかの領域（推移）は、失敗の表示にならない
+      await expect(page.getByTestId("strategic-trend").getByRole("alert")).toHaveCount(0)
     })
   }
 
@@ -615,7 +635,7 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
       expect(Math.abs(labelBox.y - valueBox.y), `${id}: the value is on the label's line`).toBeLessThan(4)
     }
     await expect(page.getByTestId("strategic-comparison-note")).toHaveCount(0)
-    await expect(page.getByTestId("strategic-conditions").locator('[data-slot="comparison-unfair"]')).toHaveText("Not compared (today in progress)")
+    await expect(page.getByTestId("strategic-conditions").locator('[data-slot="comparison-unfair"]')).toHaveText("No change shown (today in progress)")
     expect(await lineCount(page.getByTestId("strategic-conditions").locator('[data-slot="comparison-unfair"]'))).toBe(1)
     await expect(page.getByTestId("strategic-trend-chart").locator("[aria-describedby]").first()).toHaveAccessibleDescription("Values by day for 11/01/2026 – 11/25/2026.")
     // 推移の凡例の比較期間は、英語では en ダッシュ（「〜」を使わない）
@@ -666,9 +686,9 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
     await choose(page, page.getByRole("combobox", { name: "Period" }), "Last month")
     await waitForStaleLine(overview)
-    await expect(page.getByTestId("strategic-comparison-stale")).toHaveText("Not compared (today in progress)")
+    await expect(page.getByTestId("strategic-comparison-stale")).toHaveText("No change shown (today in progress)")
     // 範囲の区切りは、期間の選択と同じ " – "（「〜」を使わない）
-    await expect(staleText(overview)).toHaveText("Showing: Results for 11/01/2026 – 11/25/2026 (previous filters) · Not compared (today in progress)")
+    await expect(staleText(overview)).toHaveText("Showing: Results for 11/01/2026 – 11/25/2026 (previous filters) · No change shown (today in progress)")
     await expect(page.getByTestId("strategic-comparison-note")).toHaveCount(0)
     if (!isMobile) expectSamePosition(await contentOffset(overview), offset, "the key metrics under their heading")
     await page.evaluate(async () => {

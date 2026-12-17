@@ -233,7 +233,8 @@ function Indicator({ kind, color, dash, className }: { kind: "dot" | "line" | "d
       className={cn(
         "shrink-0 border-(--color-border) bg-(--color-bg)",
         kind === "dot" && "size-2.5 rounded-[2px]",
-        kind === "line" && "h-0.5 w-3 rounded-full",
+        // 線の印は、破線の印と同じ幅 16px（凡例で実線と破線の印の幅をそろえる。v0.1.1 までは 12px）
+        kind === "line" && "h-0.5 w-4 rounded-full",
         className
       )}
       style={{ "--color-bg": color, "--color-border": color } as React.CSSProperties}

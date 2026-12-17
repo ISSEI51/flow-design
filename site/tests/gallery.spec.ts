@@ -135,7 +135,7 @@ test("English Reference Application uses the same signed-in dashboard and locali
   await expect(frame.locator('[data-slot="analysis-period-applied"]')).toContainText(/\d{2}\/\d{2}\/\d{4} – /)
   await expect(frame.locator('[data-slot="comparison-range"]')).toContainText("same elapsed days")
   // 公平に比べられない理由は、比較の選択の下に短い 1 行で示す（v0.1.2 から。v0.1.1 までは 2 行に折り返す全文）
-  await expect(frame.locator('[data-slot="comparison-range"]')).toContainText("Not compared (today in progress)")
+  await expect(frame.locator('[data-slot="comparison-range"]')).toContainText("No change shown (today in progress)")
   await expect(frame.locator('[data-slot="analysis-period-select"]')).toContainText("This month")
   await frame.locator('[data-slot="analysis-period-select"]').click()
   await expect(frame.getByRole("option", { name: "Last month" })).toBeVisible()

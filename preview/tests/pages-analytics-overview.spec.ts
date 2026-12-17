@@ -440,7 +440,7 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
             await page.getByRole("option", { name: en ? "This month" : "今月", exact: true }).click({ scroll: "none" })
           },
           en
-            ? "Showing: 10/01/2026 – 10/31/2026 · No filters · Totals and rates not compared (different number of days)"
+            ? "Showing: 10/01/2026 – 10/31/2026 · No filters · No change shown for totals and rates (different number of days)"
             : "表示中：2026/10/01〜2026/10/31 ・ 絞り込みなし ・ 期間の合計と率の増減は示しません（日数が異なる）",
           `the key metrics at ${width}px`,
           result
@@ -475,6 +475,17 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
       await page.setViewportSize({ width, height: 900 })
       expect(await lineCount(metricValue), `${width}px`).toBe(1)
     }
+  })
+
+  test("English: the breakdown detail separates the comparison value and the base with \" · \", not the Japanese middle dot", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/pages-analysis-overview?route=analytics.overview&metric=customer-churn-rate")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId("overview-breakdown")).toHaveAttribute("data-status", "ready")
+    // v0.1.1 は "Same period last year 2.0% ・ Base 50"（日本語の「・」。独立レビュー S1）
+    const detail = page.getByTestId("overview-breakdown-bars").locator("li [id$=-detail]").first()
+    await expect(detail).toHaveText(/^.+ \d.* · Base \d.*$/)
+    await expect(page.getByTestId("overview-breakdown-bars")).not.toContainText("・")
   })
 
   test("the legend marks the in-progress interval with the same dotted pattern as its line, not as a solid bar (N2)", async ({ page }) => {

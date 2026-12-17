@@ -544,7 +544,8 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
           title: a.companyName,
           detail: en ? `${planDisplayName(a.planId, locale)} · ${a.assigneeName ? `Assigned to ${a.assigneeName}` : "Unassigned"}` : `${planName(a.planId)}・${a.assigneeName ? `担当 ${a.assigneeName}` : "担当なし"}`,
           statusLabel: en ? ({ received: "Received", "in-review": "In review", approved: "Approved", rejected: "Rejected" } as Record<typeof a.status, string>)[a.status] : applicationStatusLabels[a.status],
-          receivedLabel: en ? `Received ${dateTime(a.receivedAt, timeZone, locale)}` : `${dateTime(a.receivedAt, timeZone)} 受付`,
+          // 受け付けた日時。状態の「受付」/ "Received" と同じ語にしない（「受付・… 受付」と重なった。v0.1.2 から）
+          receivedLabel: en ? `Submitted ${dateTime(a.receivedAt, timeZone, locale)}` : `${dateTime(a.receivedAt, timeZone)} 申込`,
           processedLabel,
           operation: processedLabel ? null : (rowOps[a.id] ?? null),
           link: a.customerId ? { label: en ? `View ${a.companyName} details` : `${a.companyName}の詳細`, ...linkTo(destination("data.detail", { customerId: a.customerId })) } : undefined,

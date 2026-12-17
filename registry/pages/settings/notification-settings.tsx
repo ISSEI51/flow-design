@@ -121,7 +121,10 @@ export type ScheduleText = {
   digestNote: string
   /** 控える時間の設定の名前 */
   quietLabel: string
-  /** 控える時間に起きること（「通知を控えます。」） */
+  /**
+   * 控える時間に起きること（「通知を控えます。」/ "Notifications are paused."）。英語の画面では、文の終わりの句点の前に
+   * 時刻を入れて示す（"Notifications are paused from 22:00 to 07:00 the next day."）
+   */
   quietEffect: string
   /** 控える時間の補足（控えない通知など） */
   quietNote: string
@@ -408,8 +411,10 @@ function ScheduleSection({ record, scopeKey, saveSchedule, verifySchedule, timeO
               </FieldItem>
               {dependent.active && (
                 <FieldDescription id={quietNoteId} className="-mt-2 ps-8" data-testid="schedule-quiet-summary">
-                  {/* タイムゾーンは、節の説明（「時刻の判定には、組織のタイムゾーンを使います：…」）で 1 回だけ示す */}
-                  {en ? `From ${quiet.start} to ${crosses ? "the next day at " : ""}${quiet.end}, ${text.quietEffect} ${text.quietNote}` : `${quiet.start}〜${crosses ? "翌日の " : ""}${quiet.end} は、${text.quietEffect}${text.quietNote}`}
+                  {/* タイムゾーンは、節の説明（「時刻の判定には、組織のタイムゾーンを使います：…」）で 1 回だけ示す。
+                      英語は、起きること（quietEffect の文）の終わりの句点の前に時刻を入れる（"Notifications are paused from 22:00 to 07:00 the next day."）。
+                      v0.1.1 までは "From 22:00 to the next day at 07:00, Notifications are paused." で、カンマの後が大文字になった */}
+                  {en ? `${text.quietEffect.trim().replace(/\.$/, "")} from ${quiet.start} to ${quiet.end}${crosses ? " the next day" : ""}.${text.quietNote ? ` ${text.quietNote}` : ""}` : `${quiet.start}〜${crosses ? "翌日の " : ""}${quiet.end} は、${text.quietEffect}${text.quietNote}`}
                 </FieldDescription>
               )}
             </Field>

@@ -209,7 +209,7 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
       await waitForStaleLine(summary)
       await expect(staleText(summary)).toHaveText(
         en
-          ? "Showing: 11/01/2026 – 11/25/2026 · No filters · vs. 10/01/2026 – 10/25/2026 (same elapsed days) · Not compared (today in progress)"
+          ? "Showing: 11/01/2026 – 11/25/2026 · No filters · vs. 10/01/2026 – 10/25/2026 (same elapsed days) · No change shown (today in progress)"
           : "表示中：2026/11/01〜2026/11/25 ・ 絞り込みなし ・ 前月 2026/10/01〜2026/10/25（同じ経過日数） ・ 増減は示しません（今日は集計の途中）"
       )
       // 範囲の区切りは、選択と同じ（英語は " – "。「〜」を使わない）
@@ -263,7 +263,7 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
             await page.getByRole("option", { name: en ? "This month" : "今月", exact: true }).click({ scroll: "none" })
           },
           en
-            ? "Showing: 10/01/2026 – 10/31/2026 · No filters · vs. 09/01/2026 – 09/30/2026 · Totals and rates not compared (different number of days)"
+            ? "Showing: 10/01/2026 – 10/31/2026 · No filters · vs. 09/01/2026 – 09/30/2026 · No change shown for totals and rates (different number of days)"
             : "表示中：2026/10/01〜2026/10/31 ・ 絞り込みなし ・ 期間を指定 2026/09/01〜2026/09/30 ・ 期間の合計と率の増減は示しません（日数が異なる）",
           `the key differences at ${width}px`,
           result
@@ -290,16 +290,16 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     expect(unfairReason(inProgress)).toMatch(/^今日のデータは集計の途中/)
     const today = { cumulative: inProgress, point: inProgress }
     expect(unfairNote(today, true, "ja")).toBe("増減は示しません（今日は集計の途中）。")
-    expect(unfairNote(today, true, "en")).toBe("Not compared (today in progress).")
+    expect(unfairNote(today, true, "en")).toBe("No change shown (today in progress).")
     expect(staleUnfairNote(today, true, "ja")).toBe("増減は示しません（今日は集計の途中）")
-    expect(staleUnfairNote(today, true, "en")).toBe("Not compared (today in progress)")
+    expect(staleUnfairNote(today, true, "en")).toBe("No change shown (today in progress)")
     // 先月（31 日間）を 9/1〜9/30（30 日間）と比べた結果：期間の合計と率だけが、日数が異なるため公平でない（独立したレビューの M1）
     const custom = comparisonRange({ period: lastMonth, mode: "custom", custom: { from: makeDate(2026, 9, 1)!, to: makeDate(2026, 9, 30)! }, context })
     expect(unfairReason(custom)).toMatch(/^比較期間と分析の対象の日数が異なります/)
     const days = { cumulative: custom, point: { status: "none" as const } }
     expect(unfairNote(days, false, "ja")).toBe("期間の合計と率の増減は示しません（日数が異なる）。")
-    expect(unfairNote(days, false, "en")).toBe("Totals and rates not compared (different number of days).")
-    expect(staleUnfairNote(days, false, "en")).toBe("Totals and rates not compared (different number of days)")
+    expect(unfairNote(days, false, "en")).toBe("No change shown for totals and rates (different number of days).")
+    expect(staleUnfairNote(days, false, "en")).toBe("No change shown for totals and rates (different number of days)")
   })
 
   test("targets: only for a whole month; missing is not zero; a zero target is compared", async ({ page }) => {

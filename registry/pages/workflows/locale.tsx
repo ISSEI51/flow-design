@@ -177,7 +177,7 @@ const english: Record<string, string> = {
   "契約期間を選び直してください": "Please reselect the contract period.",
   "開始日": "start date",
   "開始日を入力してください": "Please enter a start date",
-  "日付の形式が正しくありません": "date format is incorrect",
+  "日付の形式が正しくありません": "Date format is incorrect",
   "開始日は": "The start date is",
   "から": "From",
   "までの日付を入力してください": "Please enter a date by",

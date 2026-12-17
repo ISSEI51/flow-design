@@ -48,10 +48,14 @@ type DashboardLink = { href: string; onClick?: (event: React.MouseEvent<HTMLAnch
 /** ラベル付きの移動先。linkLabel は、移動のリンクの名前（label が事項の文の場合。同じ名前のリンクを並べないために、対象を含める） */
 type DashboardAction = { id: string; label: string; description?: string; link: DashboardLink; linkLabel?: string }
 
-/** 領域の取得の失敗の表示（AnalysisRegion の error）。前の結果がある再取得の失敗は warning にして、前の結果を残す */
+/**
+ * 領域の取得の失敗の表示（AnalysisRegion の error）。前の結果がある再取得の失敗は warning にして、前の結果を残す。
+ * 取得の失敗には説明の文を置かない。見出しが何を取得できなかったかを示し、再試行のボタンは失敗した領域の中にあり、ほかの領域は画面に見えている
+ * （v0.1.1 までは「ほかの領域は表示しています。この領域だけを取得し直せます。」を示していた）
+ */
 function regionErrorOf<T>(region: DashboardRegionData<T>, name: string, locale: "ja" | "en" = "ja") {
   if (region.status === "error") {
-    return { title: locale === "en" ? `Could not load ${name}` : `${name}を取得できませんでした`, description: locale === "en" ? "Other sections remain available. You can retry this section." : "ほかの領域は表示しています。この領域だけを取得し直せます。", onRetry: region.onRetry }
+    return { title: locale === "en" ? `Could not load ${name}` : `${name}を取得できませんでした`, onRetry: region.onRetry }
   }
   if (region.refreshFailed) {
     return { title: locale === "en" ? `Could not refresh ${name}` : `${name}を更新できませんでした`, description: locale === "en" ? "Previously loaded results are shown." : "前に取得した結果を表示しています。", onRetry: region.onRetry, variant: "warning" as const }

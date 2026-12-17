@@ -84,6 +84,7 @@ type QueueRow = {
   title: string
   detail: string
   statusLabel: string
+  /** 受け付けた日時（例：「2026/11/25 09:00 申込」/ "Submitted 11/25/2026 09:00"）。状態（statusLabel。「受付」など）と同じ語を繰り返さない */
   receivedLabel: string
   /** この画面を開いた後に処理された（自分、またはほかの利用者が）。処理の操作を置かない */
   processedLabel?: string | null
@@ -543,10 +544,11 @@ function OperationalDashboard({
                         <div className="flex min-w-0 flex-col gap-1">
                           <p className="text-ui font-medium [word-break:auto-phrase]" data-focus-target="" tabIndex={-1}>
                             <span className={i.severity === "critical" ? "text-destructive" : "text-warning"}>{i.severity === "critical" ? tr("重大", "Critical") : tr("注意", "Warning")}</span>
+                            {/* 区切りは、英語では " · " と、読み上げの ": "（日本語の「・」「：」を英語の文に混ぜない。v0.1.2 から） */}
                             <span className="mx-2 text-muted-foreground" aria-hidden="true">
-                              ・
+                              {en ? "·" : "・"}
                             </span>
-                            <span className="sr-only">：</span>
+                            <span className="sr-only">{en ? ": " : "："}</span>
                             {i.title}
                           </p>
                           {i.description && (
@@ -840,7 +842,7 @@ function QueueItem({
           {r.title}
         </p>
         <p className="text-caption text-muted-foreground [word-break:auto-phrase]">
-          {r.statusLabel}・{r.receivedLabel}・{r.detail}
+          {[r.statusLabel, r.receivedLabel, r.detail].join(en ? " · " : "・")}
         </p>
         {r.link && (
           <DrillDownLink origin={`application-${r.id}`} href={r.link.href} onClick={r.link.onClick} className="self-start text-caption">

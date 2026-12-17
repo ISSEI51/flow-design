@@ -271,4 +271,17 @@ test.describe("notifications in English", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("notification-matrix-lock-security.email")).toHaveCount(0)
     await expect(page.getByTestId("notification-matrix-lock-security.in-app")).toHaveText(`In app: ${productReason}`)
   })
+
+  test("the quiet hours summary is one sentence with the times; no capital letter follows a comma", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/pages-notification-settings")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId("schedule-quiet")).not.toBeChecked()
+    await page.getByTestId("schedule-quiet").click()
+    // v0.1.1 は "From 22:00 to the next day at 07:00, Email and push notifications are paused. …"（カンマの後が大文字。F2）
+    const summary = "Email and push notifications are paused from 22:00 to 07:00 the next day. In-app and security notifications still arrive during this time."
+    await expect(page.getByTestId("schedule-quiet-summary")).toHaveText(summary)
+    await expect(page.getByTestId("schedule-quiet-summary")).not.toContainText(/, [A-Z]/)
+    await expect(page.getByTestId("schedule-quiet")).toHaveAccessibleDescription(summary)
+  })
 })

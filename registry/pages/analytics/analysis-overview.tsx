@@ -488,7 +488,7 @@ function BreakdownContent<M extends string, F extends AnalyticsFilterValues, D e
           spec.baseLabel && g.base !== undefined && g.base !== null ? en ? `Base ${fmt(g.base, spec.baseFormat ?? {})}` : `分母 ${fmt(g.base, spec.baseFormat ?? {})}` : null,
         ]
           .filter(Boolean)
-          .join(" ・ "),
+          .join(en ? " · " : " ・ "),
         drill: range ? link({ metric: data.metric, range, filters: data.applied.filters, member: { dimension: data.dimension, keys: g.members } }) : null,
         drillLabel: en ? `${g.label} details` : `${g.label}の明細`,
       }))}

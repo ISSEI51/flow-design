@@ -1704,6 +1704,16 @@ test.describe("Chart", { tag: "@webkit" }, () => {
     for (let i = 0; i < 3; i++) expect(await sameRgb(page, indicators[i], strokes[i])).toBe(true)
   })
 
+  test("the solid and dashed legend markers have the same width", async ({ page }) => {
+    await open(page, "chart")
+    const legend = page.getByTestId("chart-line").locator("[data-slot=chart-legend]")
+    const width = (kind: string) => legend.locator(`[data-slot=chart-indicator][data-kind=${kind}]`).evaluate((e) => e.getBoundingClientRect().width)
+    await expect(legend.locator("[data-slot=chart-indicator]")).toHaveCount(2)
+    // 実線の印は 12px、破線の印は 16px で、凡例の文字の位置がそろわなかった（v0.1.1。独立レビューの指摘）
+    expect(await width("line")).toBe(16)
+    expect(await width("dashed")).toBe(16)
+  })
+
   test("hidden area and width changes: the chart follows its container", async ({ page, isMobile }) => {
     await open(page, "chart")
     const hidden = page.getByTestId("chart-hidden")

@@ -91,14 +91,16 @@ const japaneseInvalidComparison: Record<Extract<ComparisonRange, { status: "inva
 }
 /**
  * 比較の選択の下に示す、公平でない理由の文。集計が済んでいない理由（今日を含む、対象の終わりまで未集計）は、短い 1 行にする
- * （「増減は示しません（今日は集計の途中）」/ "Not compared (today in progress)"）。公平でない比較は、増減の代わりに理由を示すため
+ * （「増減は示しません（今日は集計の途中）」/ "No change shown (today in progress)"）。公平でない比較は、増減の代わりに理由を示すため
  * （data-analysis.md）、結果（増減を示さない）と理由を 1 つの語句にする。全文（「今日のデータは集計の途中のため、比較期間の確定した値と
  * 公平に比べられません」）は、条件の欄で 2 行に折り返し、読む量が多かった（v0.1.2 から）。comparison.reason の値は変えない。
- * ほかの理由（日数の違いなど）は、数を含む文のまま示す
+ * ほかの理由（日数の違いなど）は、数を含む文のまま示す。
+ * 英語は日本語と同じ意味の "No change shown"（比較の値は示し、増減だけを示さない）。"Not compared" は、指標の "Not comparable" と
+ * 読み分けにくく、比較の値を示していることと合わなかった（独立したレビューの N-b）
  */
 function unfairReasonText(reason: string, en: boolean): string {
-  if (reason.startsWith("今日のデータは集計の途中")) return en ? "Not compared (today in progress)" : "増減は示しません（今日は集計の途中）"
-  if (reason.startsWith("分析の対象の終わりまで集計が済んでいない")) return en ? "Not compared (aggregation not finished)" : "増減は示しません（集計が済んでいない）"
+  if (reason.startsWith("今日のデータは集計の途中")) return en ? "No change shown (today in progress)" : "増減は示しません（今日は集計の途中）"
+  if (reason.startsWith("分析の対象の終わりまで集計が済んでいない")) return en ? "No change shown (aggregation not finished)" : "増減は示しません（集計が済んでいない）"
   return en ? englishComparisonExplanation(reason, "reason") : reason
 }
 function englishComparisonExplanation(value: string, kind: "reason" | "note"): string {

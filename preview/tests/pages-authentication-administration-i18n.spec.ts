@@ -19,6 +19,9 @@ for (const locale of ["ja", "en"] as const) {
     await expect(page.getByRole("link", { name: english ? "Skip to main content" : "メインコンテンツへ移動" })).toHaveCount(1)
     // 登録へのリンクには、前置きの文を置かない（リンクの名前で分かる）
     await expect(page.getByTestId("sign-in-sign-up").locator("xpath=..")).toHaveText(english ? "Create an account" : "アカウントを作成")
+    // 項目の名前は、英語では大文字で始める（v0.1.1 は "password"。独立レビュー M2）
+    await expect(page.getByLabel(english ? "Password" : "パスワード", { exact: true })).toBeVisible()
+    await expect(page.getByTestId("sign-in-form").locator("[data-slot=field-label]").filter({ hasText: /^password$/ })).toHaveCount(0)
     await page.getByTestId("sign-in-submit").click()
     await expect(page.getByTestId("sign-in-form")).toContainText(english ? "Please enter your email address" : "メールアドレスを入力してください")
     await expect(page.getByTestId("sign-in-email")).toBeFocused()
@@ -51,6 +54,8 @@ for (const locale of ["ja", "en"] as const) {
     await open(page, "initial-setup", locale)
     await submitSignIn(page, NAKAMURA)
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(english ? "Create organization" : "組織を作成")
+    // 操作の名前は動詞の "Log out"（v0.1.1 は名詞の "Logout"。F5）
+    await expect(page.getByTestId("initial-setup-sign-out")).toHaveText(english ? "Log out" : "ログアウト")
     await page.getByTestId("initial-setup-name").fill("Example Studio")
     await page.getByTestId("initial-setup-next").click()
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(english ? "Region and fiscal year" : "地域と会計年度")
@@ -215,4 +220,21 @@ test("en: a custom role named like UI copy keeps its input in results and access
   await dialog.getByTestId("roles-reassign").click()
   await page.getByRole("option", { name: "ロール", exact: true }).click({ scroll: "none" })
   await expect(dialog.getByRole("button", { name: "Migrate to ロール and remove role" })).toBeVisible()
+})
+
+// エラーと「見つからない」の見出しは、ほかの EN の文と同じく先頭を大文字にする（v0.1.1 は "member not found"、"role not found"、"remove the spaces"。F1）
+test("en: not-found titles and the email space error start with a capital letter", async ({ page }) => {
+  await open(page, "sign-in", "en")
+  await page.getByTestId("sign-in-email").fill("sa to@example.com")
+  await page.getByTestId("sign-in-submit").click()
+  await expect(page.getByTestId("sign-in-form")).toContainText("Remove the spaces")
+
+  // ハッシュだけが違う URL への goto は状態を保つため、いったん about:blank に移る
+  await page.goto("about:blank")
+  await open(page, "member-management", "en", "?route=admin.members&open=mem_missing")
+  await expect(page.getByRole("dialog").getByRole("heading", { name: "Member not found", exact: true })).toBeVisible()
+
+  await page.goto("about:blank")
+  await open(page, "role-management", "en", "?route=admin.roles&roleId=rol_missing")
+  await expect(page.getByRole("heading", { level: 2, name: "Role not found", exact: true })).toBeVisible()
 })
