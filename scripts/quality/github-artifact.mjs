@@ -24,7 +24,7 @@ export function selectArtifact(listing, { name, runId, sha, metadataSha = sha })
 export async function verifiedArtifact({ repository, token, get, fetchImpl = fetch, runId, attempt, sha, metadataSha = sha, prefix = "preview-full", suffix, extractTo, file }) {
   requireValue(repository === "ISSEI51/flow-design" && integer(Number(runId)) && integer(Number(attempt)) &&
     /^[a-f0-9]{40}$/.test(sha ?? "") && /^[a-f0-9]{40}$/.test(metadataSha ?? "") && token &&
-    (prefix === "preview-full" || prefix === "preview-scoped"),
+    (prefix === "preview-full" || prefix === "preview-scoped" || prefix === "preview-reuse"),
   "artifact request identity or token is missing")
   const name = `${prefix}-${runId}-${attempt}-${suffix}`
   const item = selectArtifact(await get(`/actions/runs/${runId}/artifacts?per_page=100`), { name, runId, sha, metadataSha })

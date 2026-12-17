@@ -22,7 +22,7 @@ try {
 
 const expectedJobs = [
   "plan", "static", "site-browser", "registry-install", "preview-scoped-lane", "preview-scoped",
-  "preview-full-lane", "preview-full-run1", "preview-full-review", "preview-full",
+  "preview-full-reuse", "preview-full-lane", "preview-full-run1", "preview-full-review", "preview-full",
   "skills-package", "skills-fixtures",
 ]
 for (const name of expectedJobs) {
@@ -99,9 +99,40 @@ if (preview && !full) {
 requireResult("skills-package", skills ? "success" : "skipped")
 requireResult("skills-fixtures", skillsFixtures ? "success" : "skipped")
 
+// preview-full-reuse runs for every full scope except date_only. It succeeds whether or not it reuses; its output
+// reuse is "true" only with an uploaded proof, and then the nine lanes, the raw aggregate and the review are skipped
+// and preview-full judges the reuse (scripts/quality/full-reuse.mjs). Only a successful job with reuse "true" skips
+// the lanes: if the job itself fails or is cancelled (checkout, setup-node, a lost runner), nothing is reused and the
+// nine lanes are required below, as in a run without the reuse job.
+const reuseJob = result("preview-full-reuse")
+const reuseValue = needs["preview-full-reuse"]?.outputs?.reuse
+let reuse = false
+let reusedFrom = null
+if (full && !dateOnly) {
+  if (reuseJob === "success") {
+    if (reuseValue !== "true" && reuseValue !== "false") {
+      problems.push(`preview-full-reuse.outputs.reuse: expected true or false, got ${reuseValue ?? "missing"}`)
+    }
+    reuse = reuseValue === "true"
+    if (reuse) {
+      // The source run and the attempt of its verdict, as decided by the reuse job; preview-full's verdict checks them.
+      const outputs = needs["preview-full-reuse"].outputs
+      for (const name of ["source_run", "source_attempt"]) {
+        if (!/^[1-9][0-9]*$/.test(outputs?.[name] ?? "")) {
+          problems.push(`preview-full-reuse.outputs.${name}: expected a positive integer, got ${outputs?.[name] || "missing"}`)
+        }
+      }
+      reusedFrom = { runId: outputs?.source_run ?? null, attempt: outputs?.source_attempt ?? null }
+    }
+  } else if (reuseJob !== "failure" && reuseJob !== "cancelled") {
+    problems.push(`preview-full-reuse: expected success, failure, or cancelled, got ${reuseJob ?? "missing"}`)
+  }
+} else {
+  requireResult("preview-full-reuse", "skipped")
+}
 if (full) {
   requireResult("preview-full", "success")
-  if (dateOnly) {
+  if (dateOnly || reuse) {
     requireResult("preview-full-lane", "skipped")
     requireResult("preview-full-run1", "skipped")
     requireResult("preview-full-review", "skipped")
@@ -135,6 +166,8 @@ const verdict = {
   runAttempt: process.env.GITHUB_RUN_ATTEMPT ?? null,
   sha: process.env.GITHUB_SHA ?? null,
   verdict: problems.length ? "fail" : "pass",
+  fullResultReused: reuse,
+  fullResultSource: reusedFrom,
   problems,
   results: Object.fromEntries(expectedJobs.map((name) => [name, result(name) ?? null])),
 }

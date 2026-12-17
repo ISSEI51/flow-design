@@ -54,8 +54,11 @@ test("a new, removed or re-conditioned quality.yml job, or a job-level env, stop
   const conditioned = parseWorkflow(workflowText.replace("    if: needs.plan.outputs.site == 'true'\n", "    if: needs.plan.outputs.site == 'true' || needs.plan.outputs.registry == 'true'\n"))
   assert.equal(checkCorrespondence(conditioned).length, 1)
   assert.match(checkCorrespondence(conditioned)[0], /^quality\.yml job site-browser condition changed/)
-  const fullCondition = parseWorkflow(workflowText.replace("needs.plan.outputs.full == 'true' && needs.plan.outputs.date_only != 'true' }}", "needs.plan.outputs.full == 'true' }}"))
+  const fullCondition = parseWorkflow(workflowText.replace("needs.plan.outputs.date_only != 'true' && !(needs.preview-full-reuse", "!(needs.preview-full-reuse"))
   assert.match(checkCorrespondence(fullCondition)[0], /^quality\.yml job preview-full-lane condition changed/)
+  const reuseCondition = parseWorkflow(workflowText.replace("  preview-full-reuse:\n    needs: plan\n    if: ${{ needs.plan.outputs.full == 'true' && needs.plan.outputs.date_only != 'true' }}\n",
+    "  preview-full-reuse:\n    needs: plan\n    if: ${{ needs.plan.outputs.full == 'true' }}\n"))
+  assert.deepEqual(checkCorrespondence(reuseCondition).map((problem) => problem.split(":")[0]), ["quality.yml job preview-full-reuse condition changed"])
   const withEnv = parseWorkflow(workflowText.replace("  static:\n    needs: plan\n", "  static:\n    needs: plan\n    env:\n      FOO: bar\n"))
   assert.deepEqual(checkCorrespondence(withEnv), ["quality.yml job static uses env, which local-ci does not apply"])
 })

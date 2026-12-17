@@ -38,6 +38,8 @@
 //     preview-full に対応する。これらの job は GitHub の artifact と API を判定に使うため、手元では実行できない。
 //     手元では、全件の検品の正式な入口 scripts/verify/full-pair.sh（7 段階を 2 回、排他ロックを取る）を実行する。
 //     plan が scoped の lane だけを選んだ場合も、全件を実行する。date-only の判定（GitHub の認証が要る）は行わない。
+//     CI の preview-full-reuse（前の run の受理された全件の結果の再利用。GitHub の run と artifact を読む）も行わず、
+//     手元では常に全件を実行する。
 //     始める前に、ロックを持つ見込みの時間を notice の行で出す。
 //   - 出力: 標準出力に JSON の行（start、notice、job ごとに 1 行、summary）。記録は <リポジトリ>/.just/ci/<時刻>-<HEAD>/ に
 //     summary.json、plan.json、<job>/job.log、<job>/steps.jsonl、<job>/runner-temp/ を残す。
@@ -68,10 +70,11 @@ export const LOCAL_JOBS = [
   { job: "skills-fixtures", workflow: ["skills-fixtures"], mode: "steps",
     conditions: { "skills-fixtures": "needs.plan.outputs.skills_fixtures == 'true'" }, select: (plan) => plan.skillsFixtures },
   { job: "preview", mode: "full-pair",
-    workflow: ["preview-scoped-lane", "preview-scoped", "preview-full-lane", "preview-full-run1", "preview-full-review", "preview-full"],
+    workflow: ["preview-scoped-lane", "preview-scoped", "preview-full-reuse", "preview-full-lane", "preview-full-run1", "preview-full-review", "preview-full"],
     conditions: {
       "preview-scoped-lane": "${{ needs.plan.outputs.preview == 'true' && needs.plan.outputs.full != 'true' && needs.plan.outputs.scoped_lanes != '[]' }}",
-      "preview-full-lane": "${{ needs.plan.outputs.full == 'true' && needs.plan.outputs.date_only != 'true' }}",
+      "preview-full-reuse": "${{ needs.plan.outputs.full == 'true' && needs.plan.outputs.date_only != 'true' }}",
+      "preview-full-lane": "${{ !cancelled() && needs.plan.result == 'success' && needs.static.result == 'success' && needs.plan.outputs.full == 'true' && needs.plan.outputs.date_only != 'true' && !(needs.preview-full-reuse.result == 'success' && needs.preview-full-reuse.outputs.reuse == 'true') }}",
     },
     select: (plan) => plan.full || (plan.preview && plan.scopedLanes.length > 0) },
   { job: "quality-summary", workflow: ["quality-summary"], mode: "summary" },
