@@ -738,12 +738,15 @@ test.describe("a region's error is shown while a region above loads; its retry w
   // once：上の領域の高さが応答で決まる（応答に含まれる指標の並び、件数で変わる一覧）。動くのは 1 回だけで、再試行はそれまで押せない（dashboard-layout.md の例外）。
   // keep：位置が決まる前に取得を終えた deferred の領域。位置が決まって内容を示しても、高さが変わらない。
   // failAfterGate：分析の画面の入口（絞り込みの選択肢）も同じ種類の要求を送る。入口の要求は成功させ、領域の要求だけを失敗させる。
-  // width：画面の幅。412px では指標が 1 列になり、比較の文は折り返さない（模擬のデータ）。1280px では値の幅で折り返す
+  // width：画面の幅。412px では指標が 1 列になり、比較の文は折り返さない（模擬のデータ）。1280px では指標が 4〜5 列になり、比較の文は
+  // 折り返す。比較の行の場所は、読み込みの後と同じ部品（評価、比較期間の名前と値）を持つため、同じ行数になる。値の幅で行数が変わる場合だけ動く（once）
   const cases: { name: string; url: string; region: string; fail: string; hold: string; error: string; move: "none" | "once"; keep?: string; failAfterGate?: boolean; width?: number }[] = [
     { name: "Analysis Overview at 412 px: the trend fails while the summary loads", url: "/#/pages-analysis-overview", region: "overview-trend", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none", width: 412 },
     { name: "Analysis Overview: the breakdown fails while the trend loads (12 months, chart)", url: "/#/pages-analysis-overview?route=analytics.overview&period=last-12-months", region: "overview-breakdown", fail: "analytics.breakdown", hold: "analytics.series", error: "内訳を取得できませんでした", move: "none", failAfterGate: true },
     { name: "Comparison Report at 412 px: the trend fails while the key differences load", url: "/#/pages-comparison-report", region: "comparison-series", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none", width: 412 },
     { name: "Comparison Report: the segment differences fail while the trend loads", url: "/#/pages-comparison-report", region: "comparison-breakdown", fail: "analytics.breakdown", hold: "analytics.series", error: "分類別の差を取得できませんでした", move: "none", failAfterGate: true },
+    { name: "Comparison Report at 1280 px: the trend fails while the key differences load (the comparison lines wrap like the loaded lines)", url: "/#/pages-comparison-report", region: "comparison-series", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none", width: 1280 },
+    { name: "Analysis Overview at 1280 px, this month: the trend fails while the summary loads (point metrics compare the same point in time)", url: "/#/pages-analysis-overview?route=analytics.overview&period=this-month&comparison=previous-month", region: "overview-trend", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none", width: 1280 },
     { name: "Strategic Dashboard: the bridge fails while the trend loads", url: "/#/pages-strategic-dashboard", region: "strategic-bridge", fail: "analytics.bridge", hold: "analytics.series", error: "取得できませんでした", move: "none" },
     { name: "Analysis Overview at 1280 px: the trend fails while the summary loads (the comparison text wraps by the values' width)", url: "/#/pages-analysis-overview", region: "overview-trend", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "once", width: 1280 },
     { name: "Strategic Dashboard: the trend fails while the key metrics load (the metric list comes with the response)", url: "/#/pages-strategic-dashboard", region: "strategic-trend", fail: "analytics.series", hold: "analytics.values", error: "取得できませんでした", move: "once" },
