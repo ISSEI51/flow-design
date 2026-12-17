@@ -983,7 +983,10 @@ test.describe("the company-name check does not move an open Select list (#66)", 
   /**
    * 保存のボタンを高さの 85% の位置で押している間に、理由の文の高さが変わる。
    * - shorter：未入力だった会社名に値が入り、確認中になる。理由は読み上げだけになり、画面の文（「あと 1 項目を入力すると登録できます」と
-   *   項目へ移動するボタン）がなくなる。
+   *   項目へ移動するボタン）がなくなる。押している間に入力欄の値を変えるため、会社名の欄を scroll anchoring の対象から外す
+   *   （overflow-anchor: none）：外さなかった版では、CI の WebKit（Linux、webkit-mobile）で、画面の上端で一部だけが見えている会社名の
+   *   入力欄に値が入ると、スクロールの位置が 1px 戻り（213 から 212）、保存のボタンが 1px 下へ動いた。理由の領域の高さは変わっていない。
+   *   Chromium で測った同じ仕組み（下の taller）によると推測。利用者は、保存のボタンを押している間に入力欄の値を変えられない
    * - taller：呼ぶ側が、押す前に会社名を入れ、失敗させる確認を止めておく（地域は未入力。理由は「あと 1 項目」）。押している間に確認が
    *   失敗し、理由は「未入力の項目が 1 つあります。会社名を確かめられませんでした」と 2 つの項目へ移動するボタンに変わる。押している間に
    *   入力欄の値を変えない：値を変えた版では、Chromium（desktop、mobile）だけで、値を入れたフレームにスクロールの位置が 3px 戻り、
@@ -1000,7 +1003,10 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     const x = before.x + before.width / 2
     const y = before.y + before.height * 0.85
     expect(await testIdAt(page, x, y)).toBe(`${prefix}-submit`)
-    if (change === "shorter") await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
+    if (change === "shorter") {
+      await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
+      await page.locator(`#${prefix}-name`).evaluate((el) => el.closest<HTMLElement>("[data-slot=field]")!.style.setProperty("overflow-anchor", "none"))
+    }
     await page.mouse.move(x, y)
     await page.mouse.down()
     if (change === "shorter") {
