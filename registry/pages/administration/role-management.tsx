@@ -956,7 +956,9 @@ function RoleEditor<P extends string, F extends string, R extends string>({
           {t(nameError && <FieldError>{t(nameError)}</FieldError>)}
         </Field>
         <Field invalid={!!descriptionError}>
-          <FieldLabel htmlFor={`${idPrefix}-editor-description`}>{t("説明")}<FieldOptionalMark />
+          <FieldLabel htmlFor={`${idPrefix}-editor-description`}>
+            {/* 英語では "Optional" を渡す（FieldOptionalMark の既定の「任意」は日本語。Pages の FieldOptionalMark は、英語ではすべて "Optional"） */}
+            {t("説明")} <FieldOptionalMark>{locale === "en" ? "Optional" : "任意"}</FieldOptionalMark>
           </FieldLabel>
           <Textarea {...form.inputProps("description")} id={`${idPrefix}-editor-description`} rows={2} data-testid={`${idPrefix}-editor-description`} />
           <FieldDescription>{t("どのような業務の人に付与するロールかを書きます。")}</FieldDescription>

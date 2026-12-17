@@ -1,3 +1,7 @@
+import { readdirSync, readFileSync } from "node:fs"
+import { join, relative } from "node:path"
+import { fileURLToPath } from "node:url"
+
 import { expect, test, type Page } from "@playwright/test"
 
 import { collectPageErrors } from "./page-errors"
@@ -237,4 +241,60 @@ test("en: not-found titles and the email space error start with a capital letter
   await page.goto("about:blank")
   await open(page, "role-management", "en", "?route=admin.roles&roleId=rol_missing")
   await expect(page.getByRole("heading", { level: 2, name: "Role not found", exact: true })).toBeVisible()
+})
+
+/** registry/pages の各ファイルの FieldOptionalMark（JSX の要素）の数（"ファイル: 数"。数が 0 のファイルは含めない） */
+function optionalMarkUses() {
+  const root = fileURLToPath(new URL("../../", import.meta.url))
+  const uses: string[] = []
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name)
+      if (entry.isDirectory()) walk(path)
+      else if (/\.tsx?$/.test(entry.name)) {
+        const count = readFileSync(path, "utf8").match(/<FieldOptionalMark\b/g)?.length ?? 0
+        if (count > 0) uses.push(`${relative(root, path).split("\\").join("/")}: ${count}`)
+      }
+    }
+  }
+  walk(join(root, "registry/pages"))
+  return uses.sort()
+}
+
+// 任意の項目の表示（FieldOptionalMark）は、英語ではすべて "Optional"（Preview のフォームと同じ）。FieldOptionalMark の既定は日本語の
+// 「任意」なので、Pages は英語の文字を渡す（以前は、契約の登録の「追加の席数」とロールの編集の「説明」に、英語でも「任意」が出ていた。
+// ロールの編集の「説明」は "explanation"）。registry/pages の FieldOptionalMark をすべて数え、この試験が開く場所と一致することも確かめる
+// （FieldOptionalMark を使う場所を増やしたら、この試験で開く場所も増やす）
+test("en: every optional mark in Pages reads \"Optional\" (contract registration, role editor)", async ({ page }) => {
+  expect(optionalMarkUses(), "FieldOptionalMark in registry/pages (each must be opened below)").toEqual([
+    "registry/pages/administration/role-management.tsx: 1",
+    "registry/pages/workflows/multi-step-registration.tsx: 1",
+  ])
+
+  // 契約の登録（顧客から開くと、契約の内容の手順から始まる）：追加の席数
+  await page.goto("/?locale=en#/pages-contract-registration?route=workflow.contract-registration&customerId=cus_0002")
+  await page.waitForFunction(() => window.__fdReference !== undefined)
+  const registration = page.getByTestId("registration")
+  await expect(page.getByTestId("registration-heading")).toBeVisible()
+  const seatsLabel = registration.locator("[data-slot=field-label]").filter({ has: page.locator("[data-slot=field-optional]") })
+  await expect(seatsLabel).toHaveCount(1)
+  await expect(seatsLabel).toHaveText("Additional seats Optional")
+  await expect(seatsLabel.locator("[data-slot=field-optional]")).toHaveText("Optional")
+  await expect(page.getByTestId("registration-extraSeats")).toHaveAccessibleName("Additional seats Optional")
+  await expect(registration).not.toContainText("任意")
+
+  // ロールの編集（作成）：説明。見出しの下の文は、示している表示（"Optional"）を引用する
+  await page.goto("about:blank")
+  await open(page, "role-management", "en")
+  await page.getByTestId("roles-create").click()
+  const editor = page.getByTestId("roles-editor")
+  await expect(editor).toBeVisible()
+  await expect(editor).toContainText('Items not marked "Optional" are required.')
+  const descriptionLabel = editor.locator("[data-slot=field-label]").filter({ has: page.locator("[data-slot=field-optional]") })
+  await expect(descriptionLabel).toHaveCount(1)
+  await expect(descriptionLabel).toHaveText("Description Optional")
+  await expect(descriptionLabel.locator("[data-slot=field-optional]")).toHaveText("Optional")
+  await expect(page.getByTestId("roles-editor-description")).toHaveAccessibleName("Description Optional")
+  await expect(editor).not.toContainText("任意")
+  await expect(editor).not.toContainText(/explanation/i)
 })
