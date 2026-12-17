@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { colorContrast, css, pressedInside, recordPress, revealOption, sameColor, token } from "./helpers"
+import { colorContrast, css, openedOverlay, pressedInside, recordPress, revealOption, sameColor, token } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // ページで捕捉されなかった例外があれば、テストを失敗にする。
@@ -556,6 +556,74 @@ test.describe("Combobox", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("combobox-basic-content")).toBeVisible()
     expect(await css(page.getByTestId("combobox-basic").locator("[data-slot=combobox-icon]"), "transform")).toBe("none")
     expect(await css(page.getByTestId("combobox-basic-content"), "scale")).toBe("none")
+  })
+})
+
+// ---------------------------------------------------------------- Combobox の基準と ComboboxTrigger の ref
+// preview/src/ssr/combobox-anchor-harness.tsx を開く（画面には置かない。StrictMode で描画する）。
+async function openAnchorHarness(page: Page) {
+  await page.route("**/ssr.html", async (route) => {
+    const res = await route.fetch()
+    const body = (await res.text()).replace("/src/ssr/client.tsx", "/src/ssr/combobox-anchor-harness.tsx")
+    await route.fulfill({ response: res, body })
+  })
+  await page.goto("/ssr.html")
+  await page.waitForFunction(() => (window as unknown as { __anchorHarnessReady?: boolean }).__anchorHarnessReady === true)
+}
+
+const harnessLog = (page: Page) =>
+  page.evaluate(() => [...(window as unknown as { __anchorHarness: { log: string[] } }).__anchorHarness.log])
+
+test.describe("Combobox anchor and trigger ref", { tag: "@webkit" }, () => {
+  // ComboboxTrigger を使わない構成では、ComboboxContent は anchor を指定せず、Base UI の既定の基準（検索欄がメニューの外に
+  // ある場合は InputGroup）を使う。トリガーがないときも anchor の関数を渡すと、関数が null を返し、メニューは既定の基準ではなく
+  // Input に揃う（PR #106 のレビュー）。
+  test("without ComboboxTrigger, the menu aligns to the input group (Base UI's default anchor)", async ({ page }) => {
+    await openAnchorHarness(page)
+    const group = page.getByTestId("anchor-group")
+    const input = page.getByTestId("anchor-input")
+    const g = await box(group)
+    const i = await box(input)
+    // 前提：Input の左端は InputGroup より 40px 以上右にあり、幅は 40px 以上狭い。どちらに揃ったかを区別できる
+    expect(i.x - g.x).toBeGreaterThan(40)
+    expect(g.width - i.width).toBeGreaterThan(40)
+    await input.focus()
+    await input.press("ArrowDown")
+    const menu = page.getByTestId("anchor-content")
+    await openedOverlay(menu)
+    const m = await box(menu)
+    expect(Math.abs(m.x - g.x)).toBeLessThanOrEqual(1)
+    expect(Math.abs(m.width - g.width)).toBeLessThanOrEqual(1)
+  })
+
+  // ComboboxTrigger に渡した ref は、描画し直しても付け直さない。外すときは、ref が返した後始末の関数（React 19）を呼び、
+  // null では呼ばない（React が ref を直接扱う場合と同じ）。描画のたびに新しい関数を ref に渡すと、React が描画のたびに ref を
+  // 外して付け直し、後始末の関数を呼ばずに null を渡す（PR #106 のレビュー）。
+  test("a callback ref on ComboboxTrigger stays attached across re-renders, and its cleanup runs on unmount", async ({ page }) => {
+    await openAnchorHarness(page)
+    const trigger = page.getByTestId("ref-trigger")
+    await expect(trigger).toBeVisible()
+    const mounted = await harnessLog(page)
+    // StrictMode の開発版の描画は、付けた後に 1 回外して付け直す（attach、cleanup、attach）
+    expect(mounted.at(-1)).toBe("attach")
+    expect(mounted).not.toContain("null")
+    const rerender = page.getByTestId("ref-rerender")
+    for (let n = 1; n <= 3; n++) {
+      await rerender.click()
+      await expect(rerender).toContainText(`（${n}）`)
+    }
+    expect(await harnessLog(page)).toEqual(mounted)
+    // 描画し直した後も、Combobox へのトリガーの登録が残る（メニューの幅はトリガーのレイアウトの幅）
+    await trigger.click()
+    const menu = page.getByTestId("ref-content")
+    await openedOverlay(menu)
+    const layoutWidth = await trigger.evaluate((el) => (el as HTMLElement).offsetWidth)
+    expect(Math.abs((await box(menu)).width - layoutWidth)).toBeLessThanOrEqual(1)
+    await page.keyboard.press("Escape")
+    await expect(menu).toBeHidden()
+    await page.getByTestId("ref-unmount").click()
+    await expect(trigger).toHaveCount(0)
+    expect(await harnessLog(page)).toEqual([...mounted, "cleanup"])
   })
 })
 
