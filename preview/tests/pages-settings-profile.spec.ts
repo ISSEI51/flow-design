@@ -1311,16 +1311,34 @@ test.describe("profile: decision functions of the test-only diagnostic of the st
     recorded.base.statusQueryCount = 3
     const query = (seq: number) => ({ seq, kind: "operations.status", scope: "personal", executed: true, settled: true, aborted: false, failure: null, sameOperation: true })
     recorded.base.requests.push(query(14), query(15))
-    // 最後の読み取り（最後の読み取りと base.ui は同じ 1 回の読み取り）：password-status とボタンは押下の時点と別の要素で、
-    // 画面は post-unknown（押下と bubble の時点と違う値にする）
-    recorded.added.final.statusId = 3
-    recorded.base.ui.statusId = 3
-    recorded.added.final.buttonId = 5
-    recorded.base.ui.buttonId = 5
+    // 最後の読み取り（最後の読み取りと base.ui は同じ 1 回の読み取り）：ボタンと password-status は、どちらも押下の時点と別の要素で、
+    // 画面は post-unknown（押下と bubble の時点と違う値にする）。要素の連番は初めて見た順に付き、1 回の読み取りはボタンを先に見る
+    // （reauth-failure-diagnostic.ts の ui()）。押下の 1 と 2 の後に作り直された 2 つは、ボタンが 3、password-status が 4 になる
+    recorded.added.final.buttonId = 3
+    recorded.base.ui.buttonId = 3
+    recorded.added.final.statusId = 4
+    recorded.base.ui.statusId = 4
     recorded.added.final.category = "post-unknown"
     recorded.base.ui.category = "post-unknown"
     return { stored, ci, recorded }
   }
+  type ResentRecord = Awaited<ReturnType<typeof resentRecords>>["recorded"]
+  // CI の記録の、対象の断言でない行での失敗（CI の記録の test と、理由の一覧の test が使う）
+  const failedElsewhere = (ci: ResentRecord) => ({ ...ci, test: { ...ci.test, offset: RESENT_NOT_FOUND_FAILED_OFFSET + 1 } })
+  // [内容, 変更, 理由]。recorded の記録の条件を 1 つだけ崩すと、判定保留で、理由はその 1 つ（最後の行は、click がないため 3 つ）。
+  // recorded の test と、理由の一覧の test が使う
+  const recordedBreaks: [string, (r: ResentRecord) => void, string[]][] = [
+    ["離す操作と click がボタンの外", (r) => { for (const e of r.added.entries.slice(1)) e.inButton = false }, ["different-target"]],
+    ["test の結果が timedOut", (r) => { r.test.status = "timedOut" }, ["test-status"]],
+    ["失敗が 2 件", (r) => { r.test.errors = 2 }, ["error-count"]],
+    ["journal がある", (r) => { r.base.journal = { state: "applied", scopeMatches: true, userMatches: true, kindMatches: true } }, ["precondition-journal"]],
+    ["照会 Q1 が実行されていない", (r) => { r.base.requests[2].executed = false }, ["q1-state"]],
+    ["click の bubble の時点で保留が 0 件", (r) => { r.added.entries[3].heldStatus = 0 }, ["held-count-changed"]],
+    ["click の capture はボタンの中、bubble は外", (r) => { r.added.entries[3].inButton = false }, ["target-contradiction"]],
+    ["押下の時点の画面が post-unknown", (r) => { r.added.entries[0].category = "post-unknown" }, ["precondition-screen"]],
+    ["click の capture の時点で照会が 2 件", (r) => { r.added.entries[2].statusQueries = 2 }, ["query-before-click"]],
+    ["押下と離す操作がボタンの外で、click の記録がない", (r) => { r.added.entries = r.added.entries.slice(0, 2); for (const e of r.added.entries) e.inButton = false }, ["click-not-recorded", "different-target", "second-recorder-mismatch"]],
+  ]
 
   test("the resent observation gives the stored result for the CI record", async ({}, info) => {
     test.skip(info.project.name !== "desktop", "判定の関数だけを確かめるため、1 つの project で実行する")
@@ -1329,7 +1347,7 @@ test.describe("profile: decision functions of the test-only diagnostic of the st
     expect(stored).toEqual({ table: "resent-query-press", version: 2, result: "pending", reasons: ["different-target", "second-recorder-count"] })
     expect(observeResentQueryPress(ci)).toEqual(stored)
     // 対象の断言でない行での失敗も、理由に加わる
-    expect(observeResentQueryPress({ ...ci, test: { ...ci.test, offset: RESENT_NOT_FOUND_FAILED_OFFSET + 1 } }).reasons).toEqual(["failed-elsewhere", ...stored.reasons])
+    expect(observeResentQueryPress(failedElsewhere(ci)).reasons).toEqual(["failed-elsewhere", ...stored.reasons])
   })
 
   test("the resent observation is recorded only when every condition holds", async ({}, info) => {
@@ -1337,32 +1355,27 @@ test.describe("profile: decision functions of the test-only diagnostic of the st
     const { recorded } = await resentRecords(info.file)
     // 値は、各記録の時点の件数（bubble の時点は capture の時点と、最後は bubble の時点と違う）、画面の分類（押下、bubble、最後で
     // すべて違う）、要素の連番の比較（ボタンと password-status は最後に別の要素）
-    expect(observeResentQueryPress(recorded)).toEqual({
+    const value = {
       table: "resent-query-press", version: 2, result: "recorded", reasons: [],
       queries: { atPress: 1, atRelease: 1, atClickCapture: 1, atClickBubble: 2, atEnd: 3 },
       held: { atPress: 1, atEnd: 1 },
       screen: { atPress: "initial-unknown", atClickBubble: "verifying", atEnd: "post-unknown" },
       elements: { button: "different", status: "different" },
-    })
-    // [内容, 変更, 理由]。recorded の記録の条件を 1 つだけ崩すと、判定保留で、理由はその 1 つ（最後の行は、click がないため 3 つ）
-    const cases: [string, (r: typeof recorded) => void, string[]][] = [
-      ["離す操作と click がボタンの外", (r) => { for (const e of r.added.entries.slice(1)) e.inButton = false }, ["different-target"]],
-      ["test の結果が timedOut", (r) => { r.test.status = "timedOut" }, ["test-status"]],
-      ["失敗が 2 件", (r) => { r.test.errors = 2 }, ["error-count"]],
-      ["journal がある", (r) => { r.base.journal = { state: "applied", scopeMatches: true, userMatches: true, kindMatches: true } }, ["precondition-journal"]],
-      ["照会 Q1 が実行されていない", (r) => { r.base.requests[2].executed = false }, ["q1-state"]],
-      ["click の bubble の時点で保留が 0 件", (r) => { r.added.entries[3].heldStatus = 0 }, ["held-count-changed"]],
-      ["click の capture はボタンの中、bubble は外", (r) => { r.added.entries[3].inButton = false }, ["target-contradiction"]],
-      ["押下の時点の画面が post-unknown", (r) => { r.added.entries[0].category = "post-unknown" }, ["precondition-screen"]],
-      ["click の capture の時点で照会が 2 件", (r) => { r.added.entries[2].statusQueries = 2 }, ["query-before-click"]],
-      ["押下と離す操作がボタンの外で、click の記録がない", (r) => { r.added.entries = r.added.entries.slice(0, 2); for (const e of r.added.entries) e.inButton = false }, ["click-not-recorded", "different-target", "second-recorder-mismatch"]],
-    ]
-    for (const [name, change, reasons] of cases) expect({ name, value: observeResentQueryPress(edited(recorded, change)) }).toEqual({ name, value: { table: "resent-query-press", version: 2, result: "pending", reasons } })
+    }
+    expect(observeResentQueryPress(recorded)).toEqual(value)
+    // 要素の比較のほかの向き（PR #105 のレビューの S1）。最後の読み取り（final と base.ui）だけを変えた写しで、ほかの値は同じ。
+    // 最後の読み取りで、ボタンと password-status が押下の時点と同じ要素（連番 1 と 2）
+    expect(observeResentQueryPress(edited(recorded, (r) => { r.added.final.buttonId = 1; r.base.ui.buttonId = 1; r.added.final.statusId = 2; r.base.ui.statusId = 2 })))
+      .toEqual({ ...value, elements: { button: "same", status: "same" } })
+    // 最後の読み取りでボタンがない（querySelector が null を返し、連番も null になる）。password-status は作り直された要素のまま
+    expect(observeResentQueryPress(edited(recorded, (r) => { r.added.final.buttonPresent = false; r.added.final.buttonId = null; r.base.ui.buttonId = null })))
+      .toEqual({ ...value, elements: { button: "absent-at-end", status: "different" } })
+    for (const [name, change, reasons] of recordedBreaks) expect({ name, value: observeResentQueryPress(edited(recorded, change)) }).toEqual({ name, value: { table: "resent-query-press", version: 2, result: "pending", reasons } })
   })
 
   test("each remaining pending reason of the resent observation is reached by one break of the recorded copy", async ({}, info) => {
     test.skip(info.project.name !== "desktop", "判定の関数だけを確かめるため、1 つの project で実行する")
-    const { recorded } = await resentRecords(info.file)
+    const { ci, recorded } = await resentRecords(info.file)
     const query = (seq: number) => ({ seq, kind: "operations.status", scope: "personal", executed: true, settled: true, aborted: false, failure: null, sameOperation: true })
     // [内容, 変更, 理由]。上の 2 つの test が届かない 37 の理由（PR #98 の差分のレビューの 3 と S1。変更はレビューの tools/witness-resent.mts）。
     // 31 は、理由がその 1 つだけで、その確認を除くと recorded になる（たとえば、別の操作を指す照会や、押下の間に作り直されたボタンの
@@ -1406,8 +1419,9 @@ test.describe("profile: decision functions of the test-only diagnostic of the st
       ["信頼されない mouseup", (r) => { r.added.entries[1].trusted = false }, ["untrusted-event"]],
       ["押下の座標が有限でない", (r) => { r.added.entries[0].finite = false }, ["coordinates-not-finite"]],
       ["押下の時点でボタンがない", (r) => { r.added.entries[0].buttonPresent = false }, ["button-absent"]],
-      ["click の bubble の時点で別のボタン", (r) => { r.added.entries[3].buttonId = 2; r.base.events[1].buttonId = 2 }, ["button-element-changed"]],
-      ["click の bubble の時点で別の password-status", (r) => { r.added.entries[3].statusId = 4; r.base.events[1].statusId = 4 }, ["status-element-changed"]],
+      // 作り直された要素の連番は、押下の 1 と 2 の次の 3
+      ["click の bubble の時点で別のボタン", (r) => { r.added.entries[3].buttonId = 3; r.base.events[1].buttonId = 3 }, ["button-element-changed"]],
+      ["click の bubble の時点で別の password-status", (r) => { r.added.entries[3].statusId = 3; r.base.events[1].statusId = 3 }, ["status-element-changed"]],
       // 各記録の時点の照会の件数
       ["押下の時点で照会が 0 件", (r) => { for (const e of r.added.entries.slice(0, 3)) e.statusQueries = 0 }, ["precondition-q1-at-press"]],
       ["最後の照会の件数が 1 件", (r) => { r.added.final.statusQueries = 1; r.base.statusQueryCount = 1; r.base.requests.splice(3) }, ["query-count-decreased"]],
@@ -1416,9 +1430,10 @@ test.describe("profile: decision functions of the test-only diagnostic of the st
       ["base の最後の画面が changed", (r) => { r.base.ui.category = "changed" }, ["final-read-inconsistent"]],
     ]
     for (const [name, change, reasons] of cases) expect({ name, value: observeResentQueryPress(edited(recorded, change)) }).toEqual({ name, value: { table: "resent-query-press", version: 2, result: "pending", reasons } })
-    // 3 つの test で、判定保留の 50 の理由のすべてに届く（上の test の 11 と、CI の記録の test の failed-elsewhere と second-recorder-count）
-    const reached = new Set([...cases.flatMap(([, , reasons]) => reasons), "different-target", "test-status", "error-count", "precondition-journal", "q1-state", "held-count-changed",
-      "target-contradiction", "precondition-screen", "query-before-click", "click-not-recorded", "second-recorder-mismatch", "failed-elsewhere", "second-recorder-count"])
+    // 3 つの test で、判定保留の 50 の理由のすべてに届く。届く理由は、この test の cases と recordedBreaks（上の test）の理由と、
+    // CI の記録の test の 2 つの記録（CI の記録と failedElsewhere）の理由から求める
+    const reached = new Set([...cases, ...recordedBreaks].flatMap(([, , reasons]) => reasons))
+    for (const record of [ci, failedElsewhere(ci)]) for (const reason of observeResentQueryPress(record).reasons) reached.add(reason)
     expect([...RESENT_PENDING_REASONS].filter((reason) => !reached.has(reason))).toEqual([])
   })
 })
