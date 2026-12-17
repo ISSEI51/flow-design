@@ -240,11 +240,73 @@ async function expectMenuFitsTrigger(page: Page, trigger: Locator, menuSelector:
   expect(gap).toBeLessThanOrEqual(16)
 }
 
-/** 親が scale 中でも、Select の anchor 幅はトリガーのレイアウト幅を使う。 */
-async function expectSelectAnchorUsesLayoutWidth(trigger: Locator, menu: Locator) {
+/** 親が scale 中でも、メニュー（Select、Combobox、Multi Select）の anchor 幅はトリガーのレイアウト幅を使う。 */
+async function expectAnchorUsesLayoutWidth(trigger: Locator, menu: Locator) {
   const layoutWidth = await trigger.evaluate((el) => (el as HTMLElement).offsetWidth)
   const anchorWidth = await menu.evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue("--anchor-width")))
   expect(Math.abs(anchorWidth - layoutWidth)).toBeLessThanOrEqual(1)
+}
+
+type UntrackedEndSeek = {
+  time: number
+  duration: number
+  scale: string
+  width: number
+  finalWidth: number
+  /** その位置の表示上の幅を --anchor-width に使った場合に、動きの後に残る幅の差（device pixel に合わせた幅の差） */
+  snappedWidthError: number
+}
+
+/**
+ * prepareOpeningPause で止めた外側の開く動きを、動きの終わりの直前の、次の位置に置き直す。
+ * 利用者が、外側が開き終わる直前にメニューを開いた場合と同じ状態になる。
+ * - その位置から動きの終わりまでの、トリガーの表示上の位置と大きさの変化を、Floating UI の autoUpdate が受け取らない。
+ *   autoUpdate（@floating-ui/dom 1.8.0 の observeMove）の IntersectionObserver は、最後に計測した時点のトリガーの位置を
+ *   px の整数に切り捨てた範囲を、交差の割合のしきい値で監視する。その範囲に収まる変化では通知が来ず、計算し直さないことがある。変化は外側の scale（transform）に
+ *   よるため、ResizeObserver も通知しない
+ * - そのような位置のうち、トリガーの表示上の幅（Base UI が --anchor-width に使う、device pixel に合わせた幅）と動きの後の
+ *   幅の差が最も大きい位置
+ * 表示上の幅を --anchor-width に使う実装では、動きの後もメニューの幅がこの差だけ狭いまま残る（CI の Quality run
+ * 49293212430、50021256175 の Multi Select inside a Dialog [desktop]：430px のトリガーに 428px のメニュー）。
+ * 差が 1px を超える位置があるかは、外側とトリガーの位置と大きさによる（2026-12-17 の macOS の計測：Multi Select は desktop と
+ * webkit で 2px、mobile で 0.76px、webkit-mobile で 0.67px）。差が 1px 以下の画面でも、同じ順序で開き、動きの後の幅を確かめる。
+ * 動きを止めたまま各位置へ動かして測る（描画の更新を挟まない）。動きの終わりの直前（0.25ms 前）の位置は、常に条件を満たす。
+ */
+async function seekOpeningIntoUntrackedEnd(trigger: Locator) {
+  const chosen = await trigger.evaluate((el): UntrackedEndSeek | null => {
+    const capture = window.__fdOpeningCapture
+    const outer = capture?.element
+    const scale = capture?.scale
+    const duration = scale?.effect?.getComputedTiming().duration
+    if (!outer || !scale || typeof duration !== "number") return null
+    const paused = outer.getAnimations().filter((a) => a.playState === "paused")
+    const seek = (time: number) => {
+      for (const a of paused) a.currentTime = time
+      return el.getBoundingClientRect()
+    }
+    const root = document.documentElement
+    const dpr = devicePixelRatio
+    const snapped = (r: DOMRect) => (Math.round(r.right * dpr) - Math.round(r.left * dpr)) / dpr
+    const final = seek(duration)
+    let best: { time: number; width: number; error: number } | null = null
+    for (let time = duration - 0.25; time > 0; time -= 0.25) {
+      const r = seek(time)
+      const untracked = final.left >= Math.floor(r.left) && final.top >= Math.floor(r.top)
+        && root.clientWidth - final.right >= Math.floor(root.clientWidth - r.right)
+        && root.clientHeight - final.bottom >= Math.floor(root.clientHeight - r.bottom)
+      if (!untracked) break
+      const error = snapped(final) - snapped(r)
+      if (!best || error > best.error) best = { time, width: r.width, error }
+    }
+    if (!best) return null
+    seek(best.time)
+    return {
+      time: best.time, duration, scale: getComputedStyle(outer).scale,
+      width: best.width, finalWidth: final.width, snappedWidthError: best.error,
+    }
+  })
+  await test.info().attach("overlay-opening-seek.json", { body: JSON.stringify(chosen, null, 2), contentType: "application/json" })
+  expect(chosen, "the opening transition must have a position just before its end").not.toBeNull()
 }
 
 test.describe("opening a menu while the outer overlay is still opening", { tag: "@webkit" }, () => {
@@ -261,7 +323,9 @@ test.describe("opening a menu while the outer overlay is still opening", { tag: 
     await expectOpeningPaused(dialog)
     const account = page.getByTestId("combobox-dialog-account")
     await account.click()
-    await expect(page.locator("[data-slot=combobox-content][data-open]")).toBeVisible()
+    const menu = page.locator("[data-slot=combobox-content][data-open]")
+    await expect(menu).toBeVisible()
+    await expectAnchorUsesLayoutWidth(account, menu)
     await resumeOpening(dialog)
     await openedOverlay(dialog)
     await expectMenuFitsTrigger(page, account, "[data-slot=combobox-content][data-open]", dialog)
@@ -280,7 +344,9 @@ test.describe("opening a menu while the outer overlay is still opening", { tag: 
     await expectOpeningPaused(dialog)
     const regions = page.getByTestId("combobox-dialog-regions")
     await regions.locator("[data-slot=multi-select-trigger]").click()
-    await expect(page.locator("[data-slot=combobox-content][data-open]")).toBeVisible()
+    const menu = page.locator("[data-slot=combobox-content][data-open]")
+    await expect(menu).toBeVisible()
+    await expectAnchorUsesLayoutWidth(regions.locator("[data-slot=multi-select-trigger]"), menu)
     await resumeOpening(dialog)
     await openedOverlay(dialog)
     await expectMenuFitsTrigger(page, regions.locator("[data-slot=multi-select-trigger]"), "[data-slot=combobox-content][data-open]", dialog)
@@ -303,7 +369,7 @@ test.describe("opening a menu while the outer overlay is still opening", { tag: 
     await select.click()
     const menu = page.locator("[data-slot=select-content][data-open]")
     await expect(menu).toBeVisible()
-    await expectSelectAnchorUsesLayoutWidth(select, menu)
+    await expectAnchorUsesLayoutWidth(select, menu)
     await resumeOpening(dialog)
     await openedOverlay(dialog)
     await expectMenuFitsTrigger(page, select, "[data-slot=select-content][data-open]", dialog)
@@ -349,7 +415,7 @@ test.describe("opening a menu while the outer overlay is still opening", { tag: 
     await select.click()
     const menu = page.locator("[data-slot=select-content][data-open]")
     await expect(menu).toBeVisible()
-    await expectSelectAnchorUsesLayoutWidth(select, menu)
+    await expectAnchorUsesLayoutWidth(select, menu)
     await resumeOpening(dialog)
     await openedOverlay(dialog)
     await expectMenuFitsTrigger(page, select, "[data-slot=select-content][data-open]", dialog)
@@ -357,6 +423,40 @@ test.describe("opening a menu while the outer overlay is still opening", { tag: 
     await expect(page.getByRole("listbox")).toBeHidden()
     await expect(dialog.getByRole("button", { name: "1件の担当者を高橋 健に変更" })).toBeVisible()
   })
+})
+
+// 外側（Dialog）が開き終わる直前にメニューを開く順序。動きの終わりの変化を Floating UI が受け取らない位置で開き、
+// 動きが終わった後に、メニューの幅がトリガーの幅と一致することを確かめる（seekOpeningIntoUntrackedEnd を参照）。
+// CI で 2 回観測した失敗（Multi Select inside a Dialog [desktop] の幅の差 2px）と同じ状態を、毎回同じ位置で作る。
+// メニューの幅をトリガーの表示上の幅から取る実装（修正前）では、2026-12-17 の macOS の計測で Multi Select [desktop]、[webkit]、
+// Combobox [webkit]、[webkit-mobile] が 2px の差で失敗した。Combobox [desktop]、[mobile] は、動きの後に IntersectionObserver の
+// 通知が来て計算し直された。Multi Select [mobile]、[webkit-mobile] は、条件を満たす位置での差が 1px 以下（0.76px、0.67px）。
+test.describe("opening a menu just before the outer overlay finishes opening", { tag: "@webkit" }, () => {
+  const cases = [
+    { name: "Combobox in a Dialog", field: (page: Page) => page.getByTestId("combobox-dialog-account") },
+    {
+      name: "Multi Select in a Dialog",
+      field: (page: Page) => page.getByTestId("combobox-dialog-regions").locator("[data-slot=multi-select-trigger]"),
+    },
+  ]
+  for (const { name, field: fieldOf } of cases) {
+    test(name, async ({ page }) => {
+      await page.goto("/#/combobox")
+      await page.getByRole("heading", { level: 1 }).waitFor()
+      await prepareOpeningPause(page, "[data-slot=dialog-content]")
+      await page.getByTestId("combobox-dialog-trigger").click()
+      const dialog = page.getByRole("dialog", { name: "配送の条件を編集" })
+      await expectOpeningPaused(dialog)
+      const field = fieldOf(page)
+      await seekOpeningIntoUntrackedEnd(field)
+      await field.click()
+      const menu = page.locator("[data-slot=combobox-content][data-open]")
+      await openedOverlay(menu)
+      await resumeOpening(dialog)
+      await openedOverlay(dialog)
+      await expectMenuFitsTrigger(page, field, "[data-slot=combobox-content][data-open]", dialog)
+    })
+  }
 })
 
 declare global {

@@ -19,6 +19,10 @@ import { cn } from "@/lib/utils"
 // 検索欄は aria-controls と aria-activedescendant で選択肢の一覧（role="listbox"）を操作する。
 // 定義は docs/web/components/combobox.md を参照。
 
+// 欄のトリガーの要素。ComboboxContent が、メニューの位置と幅の基準（anchor）に使う。
+// Combobox と ComboboxTrigger が設定する。Multi Select は、自身のトリガーの ref をこの context で渡す。
+const ComboboxTriggerRefContext = React.createContext<React.RefObject<HTMLElement | null> | null>(null)
+
 /**
  * Base UI の Combobox.Root。filter を指定しないときは、項目の label と keywords の部分一致で絞り込む
  * （大文字と小文字、全角と半角、カタカナとひらがなを区別しない）。
@@ -27,8 +31,13 @@ import { cn } from "@/lib/utils"
 function Combobox<Value, Multiple extends boolean | undefined = false>(
   props: ComboboxPrimitive.Root.Props<Value, Multiple>
 ) {
+  const triggerRef = React.useRef<HTMLElement | null>(null)
   // 読み取り専用のときは開かない。値は欄で確認できる。
-  return <ComboboxPrimitive.Root filter={searchItemFilter} {...props} open={props.readOnly ? false : props.open} />
+  return (
+    <ComboboxTriggerRefContext.Provider value={triggerRef}>
+      <ComboboxPrimitive.Root filter={searchItemFilter} {...props} open={props.readOnly ? false : props.open} />
+    </ComboboxTriggerRefContext.Provider>
+  )
 }
 
 // キー操作のハイライト（docs/web/components/overlays.md の「キー操作のハイライト」）。
@@ -64,9 +73,19 @@ const triggerClassName = cn(
   "[&_svg]:pointer-events-none [&_svg]:shrink-0"
 )
 
-function ComboboxTrigger({ className, children, ...props }: ComboboxPrimitive.Trigger.Props) {
+function ComboboxTrigger({ className, children, ref, ...props }: ComboboxPrimitive.Trigger.Props) {
+  const triggerRef = React.useContext(ComboboxTriggerRefContext)
   return (
-    <ComboboxPrimitive.Trigger data-slot="combobox-trigger" className={cn(triggerClassName, className)} {...props}>
+    <ComboboxPrimitive.Trigger
+      ref={(node) => {
+        if (triggerRef) triggerRef.current = node
+        if (typeof ref === "function") ref(node)
+        else if (ref) ref.current = node
+      }}
+      data-slot="combobox-trigger"
+      className={cn(triggerClassName, className)}
+      {...props}
+    >
       {children}
       <ComboboxPrimitive.Icon
         data-slot="combobox-icon"
@@ -101,9 +120,30 @@ function ComboboxContent({
   ...props
 }: ComboboxPrimitive.Popup.Props &
   Pick<ComboboxPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset">) {
+  // メニューの基準（anchor）。位置はトリガーの表示上の座標、幅はトリガーのレイアウトの幅（offsetWidth）から読む（SelectContent と同じ）。
+  // 理由：外側の Overlay（Dialog など）の拡大の動き（scale）の途中で開くと、トリガーの表示上の幅は一時的に狭い。Floating UI の
+  // autoUpdate は、この動き（transform）による大きさの変化を ResizeObserver では受け取らない。IntersectionObserver は、前回の計測の
+  // 位置を px の整数に切り捨てた範囲を、交差の割合のしきい値で監視するため、その範囲に収まる変化（各辺 1px 未満）では通知が来ず、
+  // 計算し直さないことがある。そのため、--anchor-width が動きの途中の幅のまま残る場合がある（430px のトリガーに 428px のメニュー。
+  // 2026-12-14 と 2026-12-17 の CI で観測。検索欄に入力して一覧の高さが変わるまで残った）。レイアウトの幅は scale の影響を受けない
+  // ため、動きの途中でも後でもトリガーの幅と一致する。位置は表示上の座標のままのため、同じ条件で 1px 未満ずれることがある（Select と同じ）。
+  // Combobox（ComboboxTrigger）と Multi Select は ComboboxTriggerRefContext でトリガーを渡す。渡されない場合は Base UI の既定の基準を使う。
+  const triggerRef = React.useContext(ComboboxTriggerRefContext)
+  const anchor = React.useCallback(() => {
+    const trigger = triggerRef?.current
+    if (!trigger) return null
+    return {
+      contextElement: trigger,
+      getBoundingClientRect() {
+        const rect = trigger.getBoundingClientRect()
+        return new DOMRect(rect.x, rect.y, trigger.offsetWidth, rect.height)
+      },
+    }
+  }, [triggerRef])
   return (
     <ComboboxPrimitive.Portal>
       <ComboboxPrimitive.Positioner
+        anchor={triggerRef ? anchor : undefined}
         side={side}
         sideOffset={sideOffset}
         align={align}
@@ -387,6 +427,7 @@ export {
   ComboboxSeparator,
   ComboboxStatus,
   ComboboxTrigger,
+  ComboboxTriggerRefContext,
   ComboboxValue,
   keyHighlight as comboboxKeyHighlight,
   pointerHandlers as comboboxPointerHandlers,
