@@ -4541,7 +4541,7 @@
           "code": "npx shadcn@{cli} add @flow-design/button"
         },
         {
-          "text": "グローバル CSS で Foundation を読み込みます。新しいプロジェクトでは `src/index.css` を次の内容にします。既存のプロジェクトでは、shadcn が生成した `:root`、`.dark`、`@theme inline` を削除し、`theme.css` をグローバル CSS からの相対パスで `@import` します。Foundation はライトテーマだけです。",
+          "text": "グローバル CSS で Foundation を読み込みます。新しいプロジェクトでは `src/index.css` を次の内容にします。既存のプロジェクトでは、shadcn が生成した `:root`、`.dark`、`@theme inline` を削除し、`theme.css` をグローバル CSS からの相対パスで `@import` します（Next.js の `app/globals.css` からは `../flow-design/foundation/theme.css`）。Foundation はライトテーマだけです。",
           "code": "@import \"tailwindcss\";\n@import \"tw-animate-css\";\n@import \"shadcn/tailwind.css\";\n@import \"./flow-design/foundation/theme.css\";"
         }
       ],
@@ -4572,7 +4572,7 @@
           "code": "npx shadcn@{cli} add @flow-design/button"
         },
         {
-          "text": "Load the Foundation in your global CSS. In a new project, replace `src/index.css` with the following. In an existing project, delete the `:root`, `.dark`, and `@theme inline` blocks that shadcn generated, and import `theme.css` with a path relative to your global CSS file. The Foundation has a light theme only.",
+          "text": "Load the Foundation in your global CSS. In a new project, replace `src/index.css` with the following. In an existing project, delete the `:root`, `.dark`, and `@theme inline` blocks that shadcn generated, and import `theme.css` with a path relative to your global CSS file (from Next.js `app/globals.css`: `../flow-design/foundation/theme.css`). The Foundation has a light theme only.",
           "code": "@import \"tailwindcss\";\n@import \"tw-animate-css\";\n@import \"shadcn/tailwind.css\";\n@import \"./flow-design/foundation/theme.css\";"
         }
       ],
