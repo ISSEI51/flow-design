@@ -115,7 +115,8 @@ if (full && !dateOnly) {
     }
     reuse = reuseValue === "true"
     if (reuse) {
-      // The source run and the attempt of its verdict, as decided by the reuse job; preview-full's verdict checks them.
+      // The source run and the attempt of its verdict, as decided by the reuse job. full-reuse.mjs decide copies them from the
+      // same proof that preview-full authenticates; neither preview-full nor this summary compares them with the proof again.
       const outputs = needs["preview-full-reuse"].outputs
       for (const name of ["source_run", "source_attempt"]) {
         if (!/^[1-9][0-9]*$/.test(outputs?.[name] ?? "")) {
