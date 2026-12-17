@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / System & Account / Onboarding の検品（資料のページ #/onboarding の例）。
@@ -45,6 +46,7 @@ const remount = (page: Page) => checklistDemo(page).getByTestId("onb-remount").c
 async function registerCustomer(root: Locator, name: string) {
   await root.getByTestId("onb-create").click()
   const sheet = root.page().getByTestId("onb-create-sheet")
+  await openedOverlay(sheet)
   await sheet.getByTestId("onb-create-name").fill(name)
   await sheet.getByRole("button", { name: /^(登録する|サンプルに追加)$/ }).click()
   await expect(sheet).toBeHidden()
@@ -307,6 +309,7 @@ test.describe("Onboarding: checklist", () => {
     // 作業のボタンを押して登録の Sheet を開き、登録せずに閉じる → 完了にならない
     await item(demo, "first-customer").getByRole("button", { name: "顧客を登録" }).click()
     const sheet = page.getByTestId("onb-create-sheet")
+    await openedOverlay(sheet)
     await expect(sheet).toBeVisible()
     await sheet.getByRole("button", { name: "キャンセル" }).click()
     await expect(sheet).toBeHidden()
@@ -740,6 +743,7 @@ test.describe("Onboarding: an unknown result is confirmed, not repeated", () => 
     await server(page, (s) => (s.outcomeNext["add-customer"] = "unknown"))
     await demo.getByTestId("onb-create").click()
     const sheet = page.getByTestId("onb-create-sheet")
+    await openedOverlay(sheet)
     await sheet.getByTestId("onb-create-name").fill("株式会社かくにん")
     await sheet.getByTestId("onb-create-submit").click()
     await expect(sheet.getByTestId("onb-create-result")).toHaveText(UNKNOWN)

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Data Management：Record Create と Record Edit の検品。
@@ -151,6 +152,7 @@ test.describe("Record Create", () => {
     await expect(page.locator("[data-fetch-status]")).toHaveAttribute("data-fetch-status", "ready")
     await page.getByTestId("data-list-create").click()
     const sheet = page.getByTestId("record-create-sheet")
+    await openedOverlay(sheet)
     await expect(sheet).toBeVisible()
     await sheet.locator("#record-create-sheet-name").fill("株式会社シート登録")
     await sheet.locator("#record-create-sheet-region").click()
@@ -495,6 +497,7 @@ test.describe("the company-name check does not move an open Select list (#66)", 
       await expect(page.locator("[data-fetch-status]")).toHaveAttribute("data-fetch-status", "ready")
       await page.getByTestId("data-list-create").click()
       const sheet = page.getByTestId("record-create-sheet")
+      await openedOverlay(sheet)
       await expect(sheet).toBeVisible()
       await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
       await sheet.locator(`#${prefix}-region`).click()

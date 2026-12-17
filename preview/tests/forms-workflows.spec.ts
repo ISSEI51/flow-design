@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 import { escapeCsvCell, exportFileName, exportScopeLabel, defaultExportScope } from "../../registry/patterns/export"
 import { autoMapColumns, createImportColumns, getMappingIssues, importOutcome } from "../../registry/patterns/import-mapping"
 import type { HeldFilter, HoldKind } from "../src/data/forms-workflows/server"
-import { closeToasts, coveredPoint, expectMappingChosen, pressedOnTarget, recordPress, revealOption, toastsOver, toastsSettled } from "./helpers"
+import { closeToasts, coveredPoint, expectMappingChosen, openedOverlay, pressedOnTarget, recordPress, revealOption, toastsOver, toastsSettled } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / Forms & Workflows（Form Layout、Create & Edit、Unsaved Changes、Confirmation、Multi-step Workflow、Import & Export）の検品。
@@ -891,6 +891,7 @@ test.describe("Create & Edit in the app", () => {
     await openApp(page, "page=customer&id=cu-1")
     await page.getByTestId("contact-edit").click()
     const sheet = page.getByTestId("contact-sheet")
+    await openedOverlay(sheet)
     await page.locator("#contact-email").fill("new@example.com")
     // 外側のクリックでは閉じない
     await page.mouse.click(10, 10)
@@ -922,6 +923,7 @@ test.describe("Unsaved Changes", { tag: "@webkit" }, () => {
 
   async function goSidebar(page: Page, name: string, isMobile: boolean) {
     if (isMobile) await page.getByRole("button", { name: "メニュー" }).first().click()
+    if (isMobile) await openedOverlay(page.locator("[data-slot=sidebar][data-mobile=true]"))
     await sidebarLink(page, name).click()
   }
 
@@ -1182,6 +1184,7 @@ test.describe("Unsaved Changes", { tag: "@webkit" }, () => {
     await page.locator("#edit-phone").click()
     await page.keyboard.type("1")
     if (isMobile) await page.getByRole("button", { name: "メニュー" }).first().click()
+    if (isMobile) await openedOverlay(page.locator("[data-slot=sidebar][data-mobile=true]"))
     await page.locator("[data-slot=sidebar]").getByRole("button", { name: /佐藤/ }).click()
     await page.getByRole("menuitem", { name: "ログアウト" }).click({ scroll: "none" })
     const dialog = page.getByRole("alertdialog")
@@ -1528,6 +1531,7 @@ test.describe("Multi-step Workflow", { tag: "@webkit" }, () => {
     await openApp(page, "page=contract-new")
     await choose(page, page.locator("#contract-contractType"), "新規の契約")
     if (isMobile) await page.getByRole("button", { name: "メニュー" }).first().click()
+    if (isMobile) await openedOverlay(page.locator("[data-slot=sidebar][data-mobile=true]"))
     await page.locator("[data-slot=sidebar]").getByRole("link", { name: "顧客", exact: true }).click()
     const dialog = page.getByRole("alertdialog")
     await expect(dialog).toContainText("「契約の登録」の変更は保存されていません")
@@ -1535,6 +1539,7 @@ test.describe("Multi-step Workflow", { tag: "@webkit" }, () => {
     await page.getByRole("button", { name: "下書きを保存" }).click()
     await expect(page.getByText(/に下書きを保存しました/)).toBeVisible()
     if (isMobile) await page.getByRole("button", { name: "メニュー" }).first().click()
+    if (isMobile) await openedOverlay(page.locator("[data-slot=sidebar][data-mobile=true]"))
     await page.locator("[data-slot=sidebar]").getByRole("link", { name: "顧客", exact: true }).click()
     await expect(page.getByTestId("forms-customers")).toBeVisible()
     await expect(page.getByRole("alertdialog")).toHaveCount(0)

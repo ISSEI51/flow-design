@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test"
 import { escapeCsvCell } from "../../registry/patterns/export"
 import { importOutcome, reconcileImportResult, sanitizeMapping, createImportColumns } from "../../registry/patterns/import-mapping"
 import type { HeldFilter } from "../src/data/forms-workflows/server"
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Forms & Workflows v0.1 の境界の条件の検品（#/forms-checks）。
@@ -880,6 +881,7 @@ test.describe("Data Browsing integration", { tag: "@webkit" }, () => {
     await page.getByRole("menuitem", { name: "編集" }).click({ scroll: "none" })
     await expect(page.getByTestId("forms-customer-edit")).toBeVisible()
     if (isMobile) await page.getByRole("button", { name: "メニュー" }).first().click()
+    if (isMobile) await openedOverlay(page.locator("[data-slot=sidebar][data-mobile=true]"))
     await page.locator("[data-slot=sidebar]").getByRole("link", { name: "顧客", exact: true }).click()
     await expect(page.getByTestId("forms-customers")).toBeVisible()
     await expect(listRows(page)).toHaveCount(5)

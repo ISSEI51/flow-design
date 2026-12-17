@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { animationsDone, colorContrast, css, sameColor, startTabbingAtContent, token } from "./helpers"
+import { animationsDone, colorContrast, css, openedOverlay, sameColor, startTabbingAtContent, token } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // 捕捉されなかった例外と、製品のコードから出たコンソールのエラーを失敗にする（page-errors.ts）。
@@ -537,6 +537,7 @@ test.describe("Sidebar (mobile)", { tag: "@webkit" }, () => {
     await expect(trigger).toBeFocused()
     // 移動したら閉じる
     await trigger.click()
+    await openedOverlay(page.getByRole("dialog", { name: "メニュー" }))
     await page.getByRole("dialog", { name: "メニュー" }).getByRole("link", { name: "設定" }).click()
     await expect(page.getByRole("dialog")).toBeHidden()
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("設定")
@@ -1167,6 +1168,7 @@ test.describe("Sidebar accessibility", { tag: "@webkit" }, () => {
     const trigger = page.locator("[data-slot=sidebar-trigger]")
     await trigger.click()
     const dialog = page.getByRole("dialog", { name: "メニュー" })
+    await openedOverlay(dialog)
     // 2 階層目もモバイルで使える
     await dialog.getByRole("button", { name: "レポート", exact: true }).click()
     await dialog.getByRole("link", { name: "売上のレポート" }).click()

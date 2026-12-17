@@ -810,6 +810,7 @@ test.describe("Sheet", { tag: "@webkit" }, () => {
     await open(page, "sheet")
     await page.getByTestId("sheet-row-C-0012").click()
     const sheet = page.getByTestId("sheet-customer")
+    await settle(sheet)
     const row2 = page.getByTestId("sheet-row-C-0015")
     // 閲覧（スクロールできる間）に、背景の行を画面の中に入れる
     if (!isMobile) await pointInView(page, row2)
@@ -861,6 +862,7 @@ test.describe("Sheet", { tag: "@webkit" }, () => {
     await open(page, "sheet")
     await page.getByTestId("sheet-row-C-0012").click()
     const sheet = page.getByTestId("sheet-customer")
+    await settle(sheet)
     const trigger = page.getByTestId("sheet-actions-trigger")
     await trigger.click()
     const menu = page.getByTestId("sheet-actions")
@@ -995,6 +997,7 @@ test.describe("Drawer", { tag: "@webkit" }, () => {
     await expect(popup).toBeHidden()
     await expect(trigger).toBeFocused()
     await trigger.click()
+    await settle(popup)
     await popup.getByRole("button", { name: "リンクをコピー" }).click()
     await expect(popup).toBeHidden()
     await expect(page.getByTestId("drawer-share-status")).toHaveText("リンクをコピーしました")
@@ -2259,6 +2262,7 @@ test.describe("screenshots", () => {
     await shot("dropdown-menu-view")
     await open(page, "sheet")
     await page.getByTestId("sheet-row-C-0012").click()
+    await settle(page.getByTestId("sheet-customer"))
     await shot("sheet-view")
     // モバイルでは Sheet が画面全体を覆うため、閉じてから別の顧客を選ぶ
     if (info.project.name.includes("mobile")) {
@@ -2266,6 +2270,7 @@ test.describe("screenshots", () => {
       await expect(page.getByTestId("sheet-customer")).toBeHidden()
     }
     await page.getByTestId("sheet-row-C-0021").click()
+    await settle(page.getByTestId("sheet-customer"))
     await shot("sheet-view-switched")
     await page.getByTestId("sheet-edit").click()
     await page.getByTestId("sheet-field-name").fill("北海道グリーンファーム株式会社")

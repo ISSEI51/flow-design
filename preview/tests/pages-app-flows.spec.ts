@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
-import { expectMappingChosen, revealOption } from "./helpers"
+import { expectMappingChosen, openedOverlay, revealOption } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { expectRoute, hashOf, openAccountMenu, openApp, openAppAs, openFromSidebar, signInWithForm } from "./pages-app-helpers"
 
@@ -91,6 +91,7 @@ test.describe("data management", { tag: "@webkit" }, () => {
     const scrollBefore = await mainScrollTop(page)
     expect(scrollBefore).toBeGreaterThan(0)
     await trigger.click()
+    await openedOverlay(page.getByTestId("data-list-sheet"))
     await page.getByTestId("data-list-sheet-open").click()
     await expect(page.getByTestId("record-detail-title")).toHaveText(name)
     await page.getByTestId("record-detail-edit").click()
@@ -182,6 +183,7 @@ test.describe("analysis", { tag: "@webkit" }, () => {
     const first = rows.first()
     const name = (await first.locator("td").first().textContent())!
     await first.getByRole("button", { name: `${name}の詳細を開く` }).click()
+    await openedOverlay(page.getByTestId("drill-sheet"))
     await page.getByTestId("drill-sheet").getByTestId("drill-open-customer").click()
     // Reference Application では、実際の顧客の詳細へ移る
     await expectRoute(page, "data.detail")
