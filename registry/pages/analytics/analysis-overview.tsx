@@ -445,10 +445,7 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
                       data-testid={`overview-comparison-${m.id}`}
                     />
                   ) : pendingCmp ? (
-                    // 比較の行の場所（1 行）。比較の名前と同じ文字の大きさで、高さを読み込みの後の比較の行とそろえる
-                    <Skeleton className="w-fit max-w-full rounded-sm text-ui" data-slot="metric-comparison-pending">
-                      {comparisonShort(pendingCmp.mode, locale)} +0.0%
-                    </Skeleton>
+                    <ComparisonPlaceholder label={comparisonShort(pendingCmp.mode, locale)} locale={locale} />
                   ) : undefined
                 }
                 // 時点の指標の比較の日は、比較の条件の下に示している比較期間（analysis.comparison）の最終日と異なる場合だけ示す（同じ場合は、
@@ -492,6 +489,19 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
         </div>
       )}
     </AnalysisRegion>
+  )
+}
+
+/**
+ * 読み込み中の、指標の比較の行の場所（1 行）。読み込みの後と同じ部品（ComparisonValue：矢印と増減の文字）を見えない状態で置く。
+ * Skeleton を flex にして、部品を Metric の列の中と同じ配置（flex の子）にする（1 行の高さは、文字の行の高さより高い）。
+ * 値の幅による折り返しは、読み込みの前に分からない（dashboard-layout.md の例外）
+ */
+function ComparisonPlaceholder({ label, locale = "ja" }: { label: string; locale?: "ja" | "en" }) {
+  return (
+    <Skeleton className="flex w-fit max-w-full rounded-sm" data-slot="metric-comparison-pending">
+      <ComparisonValue result={compareValues({ current: { status: "ready", value: 2 }, baseline: { status: "ready", value: 1 }, kind: "amount" })} label={label} kind="amount" format={{ locale: locale === "en" ? "en-US" : undefined }} />
+    </Skeleton>
   )
 }
 
