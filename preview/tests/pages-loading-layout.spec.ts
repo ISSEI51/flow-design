@@ -735,7 +735,8 @@ test.describe("loading does not move pressable controls @webkit", () => {
 test.describe("a region's error is shown while a region above loads; its retry waits until the region's place is known @webkit", () => {
   // move：上の領域の読み込みが終わったときの、失敗の文と再試行の動き（差分のレビューの N1）。
   // none：上の領域の高さは要求で決まり、読み込み中の場所が読み込みの後と同じ大きさ（Chart の高さ、数値の表を開く行、指標の比較の行と Link の行）。動かない。
-  // once：上の領域の高さが応答で決まる（応答に含まれる指標の並び、件数で変わる一覧）。動くのは 1 回だけで、再試行はそれまで押せない（dashboard-layout.md の例外）。
+  // once：上の領域の高さが応答で決まる（応答に含まれる指標の並び、件数で変わる一覧）。保留した上の領域の読み込みで動くのは 1 回だけで、再試行はそれまで
+  // 押せない（dashboard-layout.md の例外。応答で決まる部分を持つ上の領域ごとに 1 回動く。保留していない取得は、記録の前に終えている）。
   // keep：位置が決まる前に取得を終えた deferred の領域。位置が決まって内容を示しても、高さが変わらない。
   // failAfterGate：分析の画面の入口（絞り込みの選択肢）も同じ種類の要求を送る。入口の要求は成功させ、領域の要求だけを失敗させる。
   // width：画面の幅。412px では指標が 1 列になり、比較の文は折り返さない（模擬のデータ）。1280px では指標が 4〜5 列になり、比較の文は
@@ -856,7 +857,7 @@ test.describe("a region's error is shown while a region above loads; its retry w
         expect(Math.abs(final.retryTop - retryTop), `上の領域の読み込みの後に、再試行が動いた: ${retryTop} → ${final.retryTop}`).toBeLessThanOrEqual(1)
         expect(moves, "失敗の文か再試行が、途中で動いた").toEqual([])
       } else {
-        // 応答で決まる高さ：動くのは 1 回だけ（上の確認により、再試行を押せるようになる前）
+        // 応答で決まる高さ：保留した上の領域の読み込みで、動くのは 1 回だけ（上の確認により、再試行を押せるようになる前）
         expect(moves.length, `失敗の文と再試行の動きが 1 回でない: ${JSON.stringify(moves)}`).toBe(1)
       }
       if (c.keep) {
