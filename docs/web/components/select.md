@@ -64,7 +64,7 @@
 - `name` を指定すると、隠れた入力欄でフォームとして送信される。
 - 動きを減らす設定では、大きさの変化とアイコンの回転を止め、透明度だけで開閉する。
 - shadcn/ui は、開いたメニューを欄に重ねる（`alignItemWithTrigger`）を既定にしている。Flow Design は欄の下に開くことを既定にしている。開閉の動きと位置がいつも同じになるため。
-- メニューの表示上の幅は、欄（トリガー）の表示上の幅に合わせる。位置は、欄の表示上の座標を基準にする。`SelectContent` は `Select.Positioner` の公開 `anchor` API に VirtualElement を渡し、`--anchor-width` の元になる幅を次のように決める。Combobox と Multi Select も同じ計算をする（[combobox.md](combobox.md) の 5 章）。Portal、位置補正、最小幅、選択とキーボード操作は Base UI の Positioner に委ねる。API: [Base UI Select — Positioner](https://base-ui.com/react/components/select#positioner)。
+- メニューの表示上の幅は、欄（トリガー）の表示上の幅に合わせる。位置は、欄の表示上の座標を基準にする。`SelectContent` は `Select.Positioner` の公開 `anchor` API に VirtualElement を渡し、`--anchor-width` の元になる幅を次のように決める。欄の要素は、`SelectTrigger` が描画されている間だけ `Select` に登録する。登録がない場合（Base UI の `Select.Trigger` を直接使う構成など）は `anchor` を指定せず、Base UI の既定の基準（`Select.Trigger`）を使う。Combobox と Multi Select も同じ計算をする（[combobox.md](combobox.md) の 5 章）。Portal、位置補正、最小幅、選択とキーボード操作は Base UI の Positioner に委ねる。API: [Base UI Select — Positioner](https://base-ui.com/react/components/select#positioner)。
   - 通常は、欄の表示上の幅（`getBoundingClientRect().width`）を、メニューにかかる CSS の `zoom`（html や body の `zoom`）で割った値。欄を囲む要素の `zoom` と、`scale` などの `transform` は、欄の表示上の幅に含まれ、メニュー（Portal で body の中に置く）にはかからない。
   - 欄か欄を囲む要素に `transform`、`scale`、`rotate`、`translate` の動き（CSS の transition と animation、Web Animations。止めた動きを含む）がある間は、欄のレイアウトの幅（`transform` を含まない小数の幅）に欄の `zoom` を掛け、メニューの `zoom` で割った値（動きが終わった後の幅）。Dialog などの開く動き（拡大）の途中に開いても、一時的に狭い幅が `--anchor-width` に残らない（理由は [combobox.md](combobox.md) の 5 章）。
   - `zoom` の値は、要素と祖先の `zoom` の計算値の積から求める（`Element.currentCSSZoom` と同じ値。Safari は 26.4 より前に `currentCSSZoom` がない）。

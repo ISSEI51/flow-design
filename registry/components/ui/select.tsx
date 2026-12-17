@@ -12,7 +12,11 @@ import { cn } from "@/lib/utils"
 // 追加のアニメーション用パッケージを使わない。
 // 定義は docs/web/components/select.md を参照。
 
+// 欄のトリガー（SelectTrigger）の要素。SelectContent が、メニューの位置と幅の基準（anchor）に使う。SelectTrigger が描画されている
+// 間だけ設定する。null の場合（Base UI の Select.Trigger を直接使う構成など）は、Base UI の既定の基準（Select.Trigger）を使う。
 const SelectTriggerRefContext = React.createContext<React.RefObject<HTMLButtonElement | null> | null>(null)
+// SelectTrigger が、自身の要素を Select に登録する関数（外したときは null を渡す）。
+const SelectTriggerRegisterContext = React.createContext<((node: HTMLButtonElement | null) => void) | null>(null)
 // 開いているか（閉じる動きの途中は false）。SelectContent が、閉じる途中に位置の追跡を止めるために使う。
 // Base UI の Root（useControlled）と同じ規則で決める：制御されるかは最初の描画で決め、制御される場合は open の値、
 // されない場合は内部の state を使う。内部の state は、onOpenChange を呼んだ後、取り消されていなければ変える。
@@ -25,22 +29,30 @@ function Select<Value, Multiple extends boolean | undefined = false>({
   ...props
 }: SelectPrimitive.Root.Props<Value, Multiple>) {
   const triggerRef = React.useRef<HTMLButtonElement | null>(null)
+  // SelectTrigger が描画されているか（Combobox と同じ）
+  const [hasTrigger, setHasTrigger] = React.useState(false)
+  const registerTrigger = React.useCallback((node: HTMLButtonElement | null) => {
+    triggerRef.current = node
+    setHasTrigger(node !== null)
+  }, [])
   const [isControlled] = React.useState(open !== undefined)
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen)
   return (
-    <SelectTriggerRefContext.Provider value={triggerRef}>
-      <SelectOpenContext.Provider value={isControlled && open !== undefined ? open : uncontrolledOpen}>
-        <SelectPrimitive.Root
-          {...props}
-          open={open}
-          defaultOpen={defaultOpen}
-          onOpenChange={(next, eventDetails) => {
-            onOpenChange?.(next, eventDetails)
-            if (!eventDetails.isCanceled && !isControlled) setUncontrolledOpen(next)
-          }}
-        />
-      </SelectOpenContext.Provider>
-    </SelectTriggerRefContext.Provider>
+    <SelectTriggerRegisterContext.Provider value={registerTrigger}>
+      <SelectTriggerRefContext.Provider value={hasTrigger ? triggerRef : null}>
+        <SelectOpenContext.Provider value={isControlled && open !== undefined ? open : uncontrolledOpen}>
+          <SelectPrimitive.Root
+            {...props}
+            open={open}
+            defaultOpen={defaultOpen}
+            onOpenChange={(next, eventDetails) => {
+              onOpenChange?.(next, eventDetails)
+              if (!eventDetails.isCanceled && !isControlled) setUncontrolledOpen(next)
+            }}
+          />
+        </SelectOpenContext.Provider>
+      </SelectTriggerRefContext.Provider>
+    </SelectTriggerRegisterContext.Provider>
   )
 }
 
@@ -65,14 +77,14 @@ function SelectTrigger({
   ref,
   ...props
 }: SelectPrimitive.Trigger.Props & { size?: "sm" | "default" }) {
-  const triggerRef = React.useContext(SelectTriggerRefContext)
-  // 渡された ref と SelectContent が読むトリガーの ref を、1 つの ref にまとめる（ComboboxTrigger と同じ）。描画のたびに関数を
+  const registerTrigger = React.useContext(SelectTriggerRegisterContext)
+  // 渡された ref と Select への登録を、1 つの ref にまとめる（ComboboxTrigger と同じ）。描画のたびに関数を
   // 作り直さない（作り直すと、React が描画のたびに ref を外して付け直す）。後始末の関数を返すため、React は外すときに null で
   // 呼ばず、この関数を呼ぶ。渡された ref が後始末の関数を返した場合（React 19）はそれを呼び、返さなかった場合は null を渡す
   // （React が ref を直接扱う場合と同じ）。
   const mergedRef = React.useCallback(
     (node: HTMLButtonElement | null) => {
-      if (triggerRef) triggerRef.current = node
+      registerTrigger?.(node)
       let cleanup: (() => void) | undefined
       if (typeof ref === "function") {
         const result = ref(node)
@@ -81,13 +93,13 @@ function SelectTrigger({
         ref.current = node
       }
       return () => {
-        if (triggerRef) triggerRef.current = null
+        registerTrigger?.(null)
         if (cleanup) cleanup()
         else if (typeof ref === "function") ref(null)
         else if (ref) ref.current = null
       }
     },
-    [triggerRef, ref]
+    [registerTrigger, ref]
   )
   return (
     <SelectPrimitive.Trigger

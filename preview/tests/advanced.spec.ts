@@ -644,6 +644,25 @@ test.describe("Combobox anchor and trigger ref", { tag: "@webkit" }, () => {
 })
 
 test.describe("Select trigger ref", { tag: "@webkit" }, () => {
+  // SelectTrigger を使わず、Base UI の Select.Trigger を直接使う構成では、SelectContent は anchor を指定せず、Base UI の既定の
+  // 基準（Select.Trigger）を使う。SelectTrigger が登録されていないときも基準の VirtualElement を渡すと、トリガーの矩形がなく、
+  // メニューは幅 0 の基準（最小幅）で画面の左上に開いた（登録を足す前の版の手元の確認）。
+  test("without SelectTrigger, the menu aligns to Base UI's Select.Trigger (Base UI's default anchor)", async ({ page }) => {
+    await openAnchorHarness(page)
+    const trigger = page.getByTestId("primitive-select-trigger")
+    await trigger.click()
+    const menu = page.getByTestId("primitive-select-content")
+    await openedOverlay(menu)
+    const t = await box(trigger)
+    const m = await box(menu)
+    expect(Math.abs(m.x - t.x), `menu x ${m.x}, trigger x ${t.x}`).toBeLessThanOrEqual(1)
+    expect(Math.abs(m.width - t.width), `menu ${m.width}px, trigger ${t.width}px`).toBeLessThanOrEqual(1)
+    // トリガーの上か下に接している（間隔は sideOffset の範囲）
+    const gap = m.y >= t.y + t.height ? m.y - (t.y + t.height) : t.y - (m.y + m.height)
+    expect(gap).toBeGreaterThanOrEqual(0)
+    expect(gap).toBeLessThanOrEqual(16)
+  })
+
   test("a callback ref on SelectTrigger stays attached across re-renders, and its cleanup runs on unmount", async ({ page }) => {
     await expectCallbackRefKept(page, "select")
   })

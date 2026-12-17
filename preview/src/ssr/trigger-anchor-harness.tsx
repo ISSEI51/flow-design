@@ -1,6 +1,7 @@
 import { StrictMode, useCallback, useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox"
+import { Select as SelectPrimitive } from "@base-ui/react/select"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -20,6 +21,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 // このファイルに置き換えて開く。StrictMode で描画する。
 // - ComboboxTrigger を使わず、検索欄（Base UI の Combobox.Input）を InputGroup に入れてメニューの外に置く構成。
 //   InputGroup の左に 48px の余白があり、Input は InputGroup より狭い。メニューは Base UI の既定の基準（InputGroup）に揃う
+// - SelectTrigger を使わず、Base UI の Select.Trigger を直接使う構成。メニューは Base UI の既定の基準（Select.Trigger）に揃う
 // - ComboboxTrigger と SelectTrigger に、後始末の関数を返す ref（React 19）を渡す構成。呼ばれた順を
 //   window.__anchorHarness.logs の combobox と select に記録する。「描画し直す」で親を描画し直し、「外す」でメニューの部品を外す。
 //   トリガーを囲む要素（ref-<種類>-frame）は、検品が transform の動きを付けるために使う
@@ -60,6 +62,27 @@ function InputOutsidePopup() {
         <CityItems />
       </ComboboxContent>
     </Combobox>
+  )
+}
+
+function SelectWithPrimitiveTrigger() {
+  return (
+    <Select items={cities.map((city) => ({ value: city, label: city }))}>
+      <SelectPrimitive.Trigger
+        data-testid="primitive-select-trigger"
+        aria-label="都市（Base UI の Select.Trigger）"
+        className="flex w-72 items-center justify-between rounded-md border border-input bg-background px-4 py-2 text-body"
+      >
+        <SelectValue placeholder="選択してください" />
+      </SelectPrimitive.Trigger>
+      <SelectContent data-testid="primitive-select-content">
+        {cities.map((city) => (
+          <SelectItem key={city} value={city}>
+            {city}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
 }
 
@@ -125,6 +148,7 @@ function Harness() {
     <main className="flex flex-col gap-10 p-4">
       <h1>Trigger anchor harness</h1>
       <InputOutsidePopup />
+      <SelectWithPrimitiveTrigger />
       <TriggerWithCallbackRef kind="combobox" />
       <TriggerWithCallbackRef kind="select" />
     </main>
