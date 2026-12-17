@@ -25,8 +25,9 @@
 #     （2026-12-14 11:41Z に 11 個が待ち、1 つは 2 時間 22 分待つ間に、後から来たものが先に取った）。
 #   - 待つ間は、<ロックのファイル>.queue/ に番号の札（t-<12 桁の番号>）を置き、札のファイルを flock(2)（LOCK_EX）で持つ。
 #     番号は <ロックのファイル>.queue/counter を flock で排他して 1 ずつ増やす。counter の flock を持つのは、札を作る間
-#     （数ミリ秒）だけである。counter の flock は待機の上限の中でだけ待ち、待つ間は 30 秒ごとに記録の行
-#     （lock ticket counter busy）を書き、上限を超えたら終了コード 75 で終わる（PR #89 のレビューの L-2）。札は、flock を持った一時ファイルを
+#     （数ミリ秒）だけである。counter の flock は待機の上限の中でだけ待ち、1 秒以上待ったら記録の行
+#     （lock ticket counter busy）を書き、その後は 30 秒ごとに書く。上限を超えたら終了コード 75 で終わる（PR #89 のレビューの
+#     L-2）。同時に起動した lock.pl が札を作る間の 1 秒未満の待ちは記録しない（PR #99 のレビューの nit）。札は、flock を持った一時ファイルを
 #     link(2) で番号の名前に付けて作る（ほかのプロセスが、flock のない札を見ることはない。同じ名前があれば番号を進める）。
 #   - ロックの取得を試みるのは、自分より小さい番号の生きている札がない（先頭の）プロセスだけである。先頭は 0.2 秒ごと、
 #     それ以外は 1 秒ごとに確かめる。取得したら、自分の札を消す。
@@ -121,8 +122,9 @@ sub take_ticket {
   mkdir $queue, 0755 or $! == EEXIST or die "cannot create $queue: $!\n";
   sysopen(my $c, "$queue/counter", O_RDWR | O_CREAT, 0644) or die "cannot open $queue/counter: $!\n";
   # ほかの lock.pl が counter の flock を持つのは、札を作る数ミリ秒だけである。そのプロセスが止まった場合に備え、
-  # 待機の上限を当て、待つ間を 30 秒ごとに記録する
-  my $next_note = 0;
+  # 待機の上限を当て、1 秒以上待ったら記録し、その後は 30 秒ごとに記録する（同時に起動した lock.pl の間の、札を作る数ミリ秒の
+  # 待ちは記録しない）
+  my $next_note = 1;
   until (flock($c, LOCK_EX | LOCK_NB)) {
     my $waited = time - $start;
     if ($waited >= $timeout) {
