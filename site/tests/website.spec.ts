@@ -84,7 +84,8 @@ test("Home keeps the application capture's box height while the image loads", as
   for (const [locale, theme, width] of [["ja", "light", 390], ["en", "dark", 390], ["en", "light", 1440]] as const) {
     held = new Promise<void>((done) => { release = done })
     await page.setViewportSize({ width, height: 844 })
-    await page.goto(`${locale}/`)
+    // The image response is held, and WebKit delays the load event for it; the steps below wait for their own elements.
+    await page.goto(`${locale}/`, { waitUntil: "domcontentloaded" })
     const button = page.getByRole("button", { name: locale === "ja" ? "ダークモード" : "Dark mode", exact: true })
     if (await button.getAttribute("aria-pressed") !== String(theme === "dark")) await button.click()
     const image = page.locator(`.product-image-${theme} img`)
