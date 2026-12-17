@@ -15,6 +15,7 @@
 //
 // 方式:
 //   - quality.yml の job の一覧を読み、下の LOCAL_JOBS の対応と比べる。対応のない job、選択の条件（if:）の変更、
+//     plan の outputs の変更（PLAN_OUTPUTS）、preview の 7 つの job の行の変更（PREVIEW_JOBS_DIGEST）、
 //     手元で実行できない書き方（${{ runner.temp }} 以外の式、手順の if:、job の env:、最上位の env: と defaults: など）が
 //     あれば、実行せずに終了コード 2 で終わる（quality.yml が変わったのに、このスクリプトが古い対応で実行することを防ぐ）。
 //     選んだ job のすべての手順を、どの job も始める前に確かめる。
@@ -49,6 +50,7 @@
 //     手順のプロセスと checkout（一時ディレクトリの flow-design-ci-*）が残る。git worktree list で確かめ、プロセスを終わらせてから
 //     git worktree remove --force <path> で消す。
 import { execFileSync, spawn } from "node:child_process"
+import { createHash } from "node:crypto"
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, closeSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
@@ -81,13 +83,33 @@ export const LOCAL_JOBS = [
 ]
 const RUNNABLE = LOCAL_JOBS.filter((entry) => entry.select).map((entry) => entry.job)
 
+// quality.yml の plan の outputs（完全一致。値の変更、追加、削除は終了コード 2）。選択の条件（LOCAL_JOBS の conditions）が
+// 使う 7 つは、plan.mjs（id: scope の手順）の同じ名前の出力でなければならない。手元の選択は plan.mjs の JSON の同じ値を
+// 使うため、別の出力を割り当てると CI だけが別の job を実行する（PR #100 の差分のレビューの L3）。ほかの 3 つは preview の
+// job が使う（手元では full-pair.sh が代わり、使わない）。
+export const SELECTION_OUTPUTS = ["full", "preview", "scoped_lanes", "site", "registry", "skills", "skills_fixtures"]
+export const PLAN_OUTPUTS = {
+  ...Object.fromEntries(SELECTION_OUTPUTS.map((name) => [name, `\${{ steps.scope.outputs.${name} }}`])),
+  preview_groups: "${{ steps.scope.outputs.preview_groups }}",
+  date_only: "${{ steps.date_ready.outputs.date_only }}",
+  base_sha: "${{ steps.scope.outputs.base_sha }}",
+}
+// 手元の preview（scripts/verify/full-pair.sh）が代わる quality.yml の 7 つの job の行の sha256（previewJobsDigest）。
+// job の行（if:、needs:、strategy: の matrix、env:、outputs:、手順のすべて。空行と、注釈だけの行は除く）が変われば終了コード 2。
+// full-pair.sh が変わった job と同じ内容を実行することを確かめてから、この値を更新する（PR #100 の差分のレビューの L3）。
+export const PREVIEW_JOBS_DIGEST = "97a2e52b9dfbc43b310f30e7d09588f9110427ff694d1d9caa4924cbbae844cf"
+export function previewJobsDigest(jobs) {
+  const ids = LOCAL_JOBS.find((entry) => entry.mode === "full-pair").workflow
+  return createHash("sha256").update(JSON.stringify(ids.map((id) => [id, jobs.get(id)?.source ?? null]))).digest("hex")
+}
+
 // preview（full-pair.sh）が共有のロックを持つ見込みの時間。手元の機械での測定はない。根拠は、1 台の GitHub の runner で
-// 全件を 1 回実行した preview-full-run1 の 16 回（2026-12-08〜2026-12-11）の所要で、full-pair.sh はそれを 2 回実行する。
+// 全件を 1 回実行した preview-full-run1 の 16 回（開始は 2026-12-07T20:46Z〜2026-12-11T06:59Z、UTC）の所要で、full-pair.sh はそれを 2 回実行する。
 export const PREVIEW_HOLD = {
   runs: 2,
   minutesPerRunOnCiRunner: [166, 274],
   expectedHoldMinutes: [332, 548],
-  basis: "preview-full-run1 (one full run on one GitHub-hosted runner), 16 runs from 2026-12-08 to 2026-12-11; not measured on a local machine",
+  basis: "preview-full-run1 (one full run on one GitHub-hosted runner), 16 runs started from 2026-12-07T20:46Z to 2026-12-11T06:59Z (UTC); not measured on a local machine",
 }
 const PREVIEW_OPT_IN = `preview runs scripts/verify/full-pair.sh, which holds the shared lock for two full runs (about ${PREVIEW_HOLD.expectedHoldMinutes.join(" to ")} minutes); ` +
   "run it with just ci --with-preview, or name it in the job list"
@@ -125,7 +147,8 @@ export function nodeProblems(nodeVersionFile, { running, onPath }) {
 const nodeOnPath = () => { try { return execFileSync("node", ["--version"], { encoding: "utf8" }).trim() } catch { return null } }
 
 // package-lock.json（lock）の各 package の version と、root の node_modules に入っている version を比べる（範囲ではなく完全一致）。
-// 入っていない optional の package（別の OS 用など）は問題にしない。lock にない最上位の package（npm ci なら消える）は問題にする。
+// 入っていない optional または devOptional の package（別の OS 用など）は問題にしない。lock にない最上位の package（npm ci なら消える）は
+// 問題にする。読めない node_modules のディレクトリ（中身を消された一時ディレクトリの worktree など）も、例外ではなく問題の行にする。
 export function nodeModulesProblems(lock, root) {
   const problems = []
   const packages = lock?.packages ?? {}
@@ -138,8 +161,14 @@ export function nodeModulesProblems(lock, root) {
     } else if (version !== entry.version) problems.push(`${key}: ${version} is installed (package-lock.json has ${entry.version})`)
   }
   const top = join(root, "node_modules")
-  const names = existsSync(top) ? readdirSync(top).filter((name) => !name.startsWith(".")).flatMap((name) =>
-    name.startsWith("@") ? readdirSync(join(top, name)).filter((sub) => !sub.startsWith(".")).map((sub) => `${name}/${sub}`) : [name]) : []
+  const list = (dir, label) => {
+    try { return readdirSync(dir).filter((name) => !name.startsWith(".")) } catch (error) {
+      problems.push(`${label}: cannot be read (${error.code ?? error.message})`)
+      return []
+    }
+  }
+  const names = existsSync(top) ? list(top, "node_modules").flatMap((name) =>
+    name.startsWith("@") ? list(join(top, name), `node_modules/${name}`).map((sub) => `${name}/${sub}`) : [name]) : []
   for (const name of names) if (!packages[`node_modules/${name}`]) problems.push(`node_modules/${name}: not in package-lock.json`)
   return problems
 }
@@ -152,8 +181,8 @@ const indentOf = (line) => line.length - line.trimStart().length
 // 引用符のない値は、YAML と同じく " #" 以降を注釈として除く（uses: の "# v7.0.1" など）。
 const scalar = (value) => /^(['"]).*\1$/.test(value) ? value.slice(1, -1) : value.replace(/\s+#.*$/, "")
 
-// quality.yml の書き方の範囲（job、job の if:、steps の項目と、その env: と with:、ブロックの文字列 |）だけを読む。
-// 範囲外の行があれば、行番号を付けて例外にする。
+// quality.yml の書き方の範囲（job、job の if:、outputs:、steps の項目と、その env: と with:、ブロックの文字列 |）だけを読む。
+// 範囲外の行があれば、行番号を付けて例外にする。job の source は、job の行（空行と、注釈だけの行を除き、行末の空白を除く）。
 export function parseWorkflow(text) {
   const lines = text.split("\n")
   const start = lines.indexOf("jobs:")
@@ -189,19 +218,24 @@ export function parseWorkflow(text) {
   for (let index = start + 1; index < lines.length; index++) {
     const line = lines[index]
     if (block) {
-      if (line.trim() === "" || indentOf(line) > block.indent) { block.lines.push(line); continue }
+      if (line.trim() === "" || indentOf(line) > block.indent) {
+        block.lines.push(line)
+        if (line.trim()) job.source.push(line.trimEnd())
+        continue
+      }
       finishBlock()
     }
     if (line.trim() === "" || line.trimStart().startsWith("#")) continue
     if (indentOf(line) === 0) break
     let match
     if ((match = /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(line))) {
-      job = { id: match[1], line: index + 1, if: null, keys: [], steps: [] }
+      job = { id: match[1], line: index + 1, if: null, keys: [], steps: [], outputs: {}, source: [line.trimEnd()] }
       jobs.set(job.id, job)
       section = null; step = null; map = null
       continue
     }
     if (!job) unsupported(index)
+    job.source.push(line.trimEnd())
     if ((match = /^ {4}([A-Za-z0-9_-]+):(?:\s+(.*))?$/.exec(line))) {
       job.keys.push(match[1])
       if (match[1] === "if") job.if = match[2].trim()
@@ -209,6 +243,7 @@ export function parseWorkflow(text) {
       step = null; map = null
       continue
     }
+    if (section === "outputs" && (match = /^ {6}([A-Za-z0-9_-]+):\s+(.*)$/.exec(line))) { job.outputs[match[1]] = scalar(match[2].trim()); continue }
     if (section !== "steps") continue
     if ((match = /^ {6}- (.*)$/.exec(line))) {
       step = { line: index + 1 }
@@ -240,6 +275,20 @@ export function checkCorrespondence(jobs) {
       const extra = (job?.keys ?? []).filter((key) => !["needs", "if", "runs-on", "timeout-minutes", "steps", "permissions"].includes(key))
       if (extra.length) problems.push(`quality.yml job ${entry.workflow[0]} uses ${extra.join(", ")}, which local-ci does not apply`)
     }
+    if (entry.mode === "full-pair" && entry.workflow.every((id) => jobs.has(id))) {
+      const digest = previewJobsDigest(jobs)
+      if (digest !== PREVIEW_JOBS_DIGEST) {
+        problems.push(`quality.yml preview jobs changed (digest ${digest}, local-ci expects ${PREVIEW_JOBS_DIGEST}): ` +
+          `check that scripts/verify/full-pair.sh still runs what they run, then update PREVIEW_JOBS_DIGEST in ${relativeSelf()}`)
+      }
+    }
+  }
+  if (jobs.has("plan")) {
+    const outputs = jobs.get("plan").outputs
+    for (const [name, expected] of Object.entries(PLAN_OUTPUTS)) {
+      if (outputs[name] !== expected) problems.push(`quality.yml plan output ${name} is ${JSON.stringify(outputs[name] ?? null)} (local-ci expects ${JSON.stringify(expected)})`)
+    }
+    for (const name of Object.keys(outputs)) if (!(name in PLAN_OUTPUTS)) problems.push(`quality.yml plan output ${name} is not known to local-ci`)
   }
   return problems
 }

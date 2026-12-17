@@ -37,16 +37,19 @@ test-one target *args:
         ;;
       preview/tests/* | site/tests/*)
         # site の spec は、npm run site:test と site:test:dev と同じく、先に site を build する（ロックの外で）。
-        # preview-dev.spec.ts は開発サーバーの設定（site/playwright.dev.config.ts）だけが選ぶ。
+        # preview-dev.spec.ts は開発サーバーの設定（site/playwright.dev.config.ts）だけが選ぶ。preview-protocol.spec.ts は
+        # 両方の設定が選ぶため、CI（site:test と site:test:dev）と同じく両方で実行する（quality:site は site:build を含む）。
         case "$target" in
-          site/tests/preview-dev.spec.ts*) npm run site:build >&2; config=site/playwright.dev.config.ts ;;
-          site/tests/*) npm run quality:site >&2; config=site/playwright.config.ts ;;
-          *) config=preview/playwright.config.ts ;;
+          site/tests/preview-dev.spec.ts*) npm run site:build >&2; configs="site/playwright.dev.config.ts" ;;
+          site/tests/preview-protocol.spec.ts*) npm run quality:site >&2; configs="site/playwright.config.ts site/playwright.dev.config.ts" ;;
+          site/tests/*) npm run quality:site >&2; configs="site/playwright.config.ts" ;;
+          *) configs="preview/playwright.config.ts" ;;
         esac
         lock="$(git rev-parse --path-format=absolute --git-common-dir)/flow-design-verify.lock"
         mkdir -p .just
+        # 1 回のロックの中で、設定ごとに順に実行し、最初に失敗した設定の終了コードで終わる
         exec /usr/bin/perl scripts/verify/lock.pl "$lock" "${FLOW_VERIFY_LOCK_TIMEOUT:-10800}" .just/lock-events.log -- \
-          npx playwright test -c "$config" "$target" "$@"
+          bash -c 'configs=$1; shift; for config in $configs; do npx playwright test -c "$config" "$@" || exit; done' test-one "$configs" "$target" "$@"
         ;;
       *)
         echo "test-one: give a *.test.mjs file, or a spec under preview/tests/ or site/tests/ (with :line if needed)" >&2

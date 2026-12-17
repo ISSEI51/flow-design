@@ -1,12 +1,12 @@
 import assert from "node:assert/strict"
 import { execFileSync, spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
-import { checkCorrespondence, jobStatuses, LOCAL_JOBS, localStep, nodeModulesProblems, nodeProblems, parseWorkflow, PREVIEW_HOLD, selectJobs, SKIPPED_ACTIONS, stepPlans,
-  topLevelProblems, unitTestCommands, WORKFLOW } from "./local-ci.mjs"
+import { checkCorrespondence, jobStatuses, LOCAL_JOBS, localStep, nodeModulesProblems, nodeProblems, parseWorkflow, PLAN_OUTPUTS, PREVIEW_HOLD, PREVIEW_JOBS_DIGEST,
+  previewJobsDigest, selectJobs, SELECTION_OUTPUTS, SKIPPED_ACTIONS, stepPlans, topLevelProblems, unitTestCommands, WORKFLOW } from "./local-ci.mjs"
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
 const script = fileURLToPath(new URL("./local-ci.mjs", import.meta.url))
@@ -14,6 +14,19 @@ const workflowText = readFileSync(join(root, WORKFLOW), "utf8")
 const jobs = parseWorkflow(workflowText)
 const plan = (overrides = {}) => ({ full: false, preview: false, site: false, registry: false, skills: false, skillsFixtures: false,
   scopedLanes: [], ...overrides })
+// 問題の行の種類（job と内容の説明の前まで。digest の値は除く）
+const kinds = (problems) => problems.map((problem) => problem.split(/:| \(digest /)[0])
+// quality.yml の 1 つの job の行（次の job の行の前まで）だけを書き換えた全文
+function editJob(id, edit) {
+  const start = workflowText.indexOf(`\n  ${id}:\n`) + 1
+  assert.ok(start > 0, `job ${id}`)
+  const next = /\n {2}[A-Za-z0-9_-]+:\n|\n[^\s#]/.exec(workflowText.slice(start))
+  const end = next ? start + next.index + 1 : workflowText.length
+  const body = workflowText.slice(start, end)
+  const changed = edit(body)
+  assert.notEqual(changed, body, `the edit changed job ${id}`)
+  return workflowText.slice(0, start) + changed + workflowText.slice(end)
+}
 
 test("every quality.yml job has a local counterpart and the selection conditions are the ones local-ci mirrors", () => {
   assert.deepEqual(checkCorrespondence(jobs), [])
@@ -54,13 +67,62 @@ test("a new, removed or re-conditioned quality.yml job, or a job-level env, stop
   const conditioned = parseWorkflow(workflowText.replace("    if: needs.plan.outputs.site == 'true'\n", "    if: needs.plan.outputs.site == 'true' || needs.plan.outputs.registry == 'true'\n"))
   assert.equal(checkCorrespondence(conditioned).length, 1)
   assert.match(checkCorrespondence(conditioned)[0], /^quality\.yml job site-browser condition changed/)
+  // preview の job の条件の変更は、条件の行と、preview の job の digest の行になる
   const fullCondition = parseWorkflow(workflowText.replace("needs.plan.outputs.date_only != 'true' && !(needs.preview-full-reuse", "!(needs.preview-full-reuse"))
-  assert.match(checkCorrespondence(fullCondition)[0], /^quality\.yml job preview-full-lane condition changed/)
+  assert.deepEqual(kinds(checkCorrespondence(fullCondition)), ["quality.yml job preview-full-lane condition changed", "quality.yml preview jobs changed"])
   const reuseCondition = parseWorkflow(workflowText.replace("  preview-full-reuse:\n    needs: plan\n    if: ${{ needs.plan.outputs.full == 'true' && needs.plan.outputs.date_only != 'true' }}\n",
     "  preview-full-reuse:\n    needs: plan\n    if: ${{ needs.plan.outputs.full == 'true' }}\n"))
-  assert.deepEqual(checkCorrespondence(reuseCondition).map((problem) => problem.split(":")[0]), ["quality.yml job preview-full-reuse condition changed"])
+  assert.deepEqual(kinds(checkCorrespondence(reuseCondition)), ["quality.yml job preview-full-reuse condition changed", "quality.yml preview jobs changed"])
   const withEnv = parseWorkflow(workflowText.replace("  static:\n    needs: plan\n", "  static:\n    needs: plan\n    env:\n      FOO: bar\n"))
   assert.deepEqual(checkCorrespondence(withEnv), ["quality.yml job static uses env, which local-ci does not apply"])
+})
+
+test("the plan job's outputs must be the plan.mjs outputs local-ci selects with; any other mapping stops local-ci", () => {
+  assert.deepEqual(jobs.get("plan").outputs, PLAN_OUTPUTS)
+  // 選択の条件が使う plan の出力は、7 つすべてが SELECTION_OUTPUTS にある
+  const used = new Set(LOCAL_JOBS.flatMap((entry) => Object.values(entry.conditions ?? {})).flatMap((condition) =>
+    [...(condition ?? "").matchAll(/needs\.plan\.outputs\.([a-z_]+)/g)].map((match) => match[1])))
+  assert.deepEqual([...used].filter((name) => name !== "date_only").sort(), [...SELECTION_OUTPUTS].sort())
+  // L3 の再現: skills_fixtures に skills の出力を割り当てると、CI は skills の変更で skills-fixtures を実行し、手元は実行しない
+  const swapped = parseWorkflow(editJob("plan", (body) => body.replace("skills_fixtures: ${{ steps.scope.outputs.skills_fixtures }}", "skills_fixtures: ${{ steps.scope.outputs.skills }}")))
+  assert.deepEqual(checkCorrespondence(swapped), ['quality.yml plan output skills_fixtures is "${{ steps.scope.outputs.skills }}" (local-ci expects "${{ steps.scope.outputs.skills_fixtures }}")'])
+  for (const name of Object.keys(PLAN_OUTPUTS)) {
+    const other = name === "full" ? "preview" : "full"
+    const changed = parseWorkflow(editJob("plan", (body) => body.replace(new RegExp(`\n {6}${name}: .*\n`), `\n      ${name}: \${{ steps.scope.outputs.${other} }}\n`)))
+    assert.deepEqual(checkCorrespondence(changed), [`quality.yml plan output ${name} is "\${{ steps.scope.outputs.${other} }}" (local-ci expects "${PLAN_OUTPUTS[name]}")`], name)
+    const removed = parseWorkflow(editJob("plan", (body) => body.replace(new RegExp(`\n {6}${name}: .*\n`), "\n")))
+    assert.deepEqual(checkCorrespondence(removed), [`quality.yml plan output ${name} is null (local-ci expects ${JSON.stringify(PLAN_OUTPUTS[name])})`], name)
+  }
+  const added = parseWorkflow(editJob("plan", (body) => body.replace("    outputs:\n", "    outputs:\n      lint: ${{ steps.scope.outputs.lint }}\n")))
+  assert.deepEqual(checkCorrespondence(added), ["quality.yml plan output lint is not known to local-ci"])
+})
+
+test("any change to the lines of the 7 preview jobs stops local-ci until PREVIEW_JOBS_DIGEST is updated; comments and blank lines do not", () => {
+  assert.equal(previewJobsDigest(jobs), PREVIEW_JOBS_DIGEST)
+  const preview = LOCAL_JOBS.find((entry) => entry.mode === "full-pair").workflow
+  const changes = {
+    "a new step in preview-full-lane": editJob("preview-full-lane", (body) => body.replace("\n    steps:\n", "\n    steps:\n      - run: npm run extra-check\n")),
+    "a changed run in preview-full-reuse": editJob("preview-full-reuse", (body) => body.replace(/\n( +run: )(.*)\n/, "\n$1$2 --extra\n")),
+    "a changed line inside a run block of preview-full-lane": editJob("preview-full-lane", (body) => body.replace("          set -o pipefail\n", "          set -o pipefail\n          export EXTRA=1\n")),
+    "a removed matrix lane in preview-full-lane": editJob("preview-full-lane", (body) => body.replace("          - ssr\n", "")),
+    "the preview-full condition": editJob("preview-full", (body) => body.replace(/\n {4}if: .*\n/, "\n    if: ${{ always() }}\n")),
+    "preview-full-review's needs": editJob("preview-full-review", (body) => body.replace(/\n {4}needs: .*\n/, "\n    needs: [plan, preview-full-run1]\n")),
+    "a job-level env in preview-scoped": editJob("preview-scoped", (body) => body.replace("\n    steps:\n", "\n    env:\n      EXTRA: \"1\"\n    steps:\n")),
+  }
+  for (const [what, text] of Object.entries(changes)) {
+    const problems = checkCorrespondence(parseWorkflow(text))
+    assert.deepEqual(kinds(problems), ["quality.yml preview jobs changed"], what)
+    assert.match(problems[0], /^quality\.yml preview jobs changed \(digest [0-9a-f]{64}, local-ci expects [0-9a-f]{64}\): check that scripts\/verify\/full-pair\.sh still runs what they run, then update PREVIEW_JOBS_DIGEST in scripts\/verify\/local-ci\.mjs$/)
+  }
+  // 注釈だけの行、空行、行末の空白、preview でない job の変更は、digest を変えない
+  const unchanged = {
+    "a comment line": editJob("preview-full-lane", (body) => body.replace("\n    steps:\n", "\n    # a note\n    steps:\n")),
+    "a blank line": editJob("preview-full", (body) => body.replace("\n    steps:\n", "\n\n    steps:\n")),
+    "trailing spaces": editJob("preview-scoped-lane", (body) => body.replace("\n    steps:\n", "\n    steps:   \n")),
+    "a change in static": editJob("static", (body) => body.replace("\n    steps:\n", "\n    steps:\n      - run: npm run extra-check\n")),
+  }
+  for (const [what, text] of Object.entries(unchanged)) assert.equal(previewJobsDigest(parseWorkflow(text)), PREVIEW_JOBS_DIGEST, what)
+  assert.equal(preview.length, 7)
 })
 
 test("local steps: npm ci and GitHub actions are skipped, apt pruning only off Linux, runner.temp is the job's directory", () => {
@@ -182,7 +244,7 @@ test("local-ci refuses another Node.js than .node-version, for itself and for th
   assert.deepEqual(nodeProblems("26.14.0", { running: "v26.14.0", onPath: null }).problems, ["the node on PATH, which the job steps run, is missing; .node-version requires v26.14.0"])
 })
 
-test("node_modules must hold the exact versions of package-lock.json; a missing optional package is allowed", () => {
+test("node_modules must hold the exact versions of package-lock.json; a missing optional or devOptional package is allowed", () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "local-ci-modules-")))
   try {
     const put = (path, version) => { mkdirSync(join(dir, path), { recursive: true }); writeFileSync(join(dir, path, "package.json"), JSON.stringify({ version })) }
@@ -194,6 +256,8 @@ test("node_modules must hold the exact versions of package-lock.json; a missing 
     put("node_modules/x", "1.0.0")
     mkdirSync(join(dir, "node_modules/.bin"))
     writeFileSync(join(dir, "node_modules/.package-lock.json"), "{}")
+    // 中身を消されたディレクトリの代わり（PR #100 の差分のレビューの nit 4：例外で終わった）
+    symlinkSync(join(dir, "gone"), join(dir, "node_modules/@gone"))
     const lock = { packages: {
       "": { name: "root" },
       "node_modules/a": { version: "1.0.0" },
@@ -201,6 +265,7 @@ test("node_modules must hold the exact versions of package-lock.json; a missing 
       "node_modules/b": { version: "2.0.0" },
       "node_modules/@s/z": { version: "1.0.0" },
       "node_modules/c": { version: "1.0.0", optional: true, os: ["linux"] },
+      "node_modules/f": { version: "1.0.0", devOptional: true },
       "node_modules/d": { version: "1.0.0" },
       "node_modules/l": { resolved: "packages/l", link: true },
     } }
@@ -208,6 +273,7 @@ test("node_modules must hold the exact versions of package-lock.json; a missing 
     assert.deepEqual(nodeModulesProblems(lock, dir), [
       "node_modules/b: 2.0.1 is installed (package-lock.json has 2.0.0)",
       "node_modules/d: missing (package-lock.json has 1.0.0)",
+      "node_modules/@gone: cannot be read (ENOENT)",
       "node_modules/@s/y: not in package-lock.json",
       "node_modules/x: not in package-lock.json",
     ])
@@ -215,7 +281,9 @@ test("node_modules must hold the exact versions of package-lock.json; a missing 
     rmSync(dir, { recursive: true, force: true })
   }
   // The repository's own node_modules after npm ci (CI) or an up-to-date install matches its package-lock.json.
-  assert.deepEqual(nodeModulesProblems(JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8")), root), [])
+  // just test checks this first and exits 2; node --test run directly fails here instead (PR #100 delta review nit 3).
+  assert.deepEqual(nodeModulesProblems(JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8")), root), [],
+    "this working tree's node_modules differs from package-lock.json; run npm ci, then run the test again")
 })
 
 test("every step of every selected job is checked before any job starts", () => {
