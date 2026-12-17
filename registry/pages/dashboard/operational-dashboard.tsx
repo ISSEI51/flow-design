@@ -82,7 +82,12 @@ type QueueRow = {
   /** 対象の版。却下の確認を開いた時点の版で送る（確認の間の変更を、利用者が見ていない変更として拒否させる） */
   version?: number
   title: string
-  detail: string
+  /**
+   * 状態（statusLabel）と日時（receivedLabel）の後に示す説明（プラン、担当者など）。配列で渡すと、部分の間に区切り（「・」/ " · "）を入れる。
+   * 行の説明は、状態、日時、説明の部分の間で折り返し、部分の途中では折り返さない（部分が 1 行より長い場合だけ、途中で折り返す）。
+   * 人の名前は、ほかの語と分けた部分に入れる（「担当 伊藤 大輔」/ "Assigned to 伊藤 大輔"）。名前の途中で改行しない
+   */
+  detail: string | readonly string[]
   statusLabel: string
   /** 受け付けた日時（例：「2026/11/25 09:00 申込」/ "Submitted 11/25/2026 09:00"）。状態（statusLabel。「受付」など）と同じ語を繰り返さない */
   receivedLabel: string
@@ -806,6 +811,22 @@ function OperationalDashboard({
   )
 }
 
+/**
+ * 行の説明（状態、日時、説明の部分）。部分ごとに inline-block にし、部分の間だけで折り返す（狭い画面で、日時や人の名前の途中で改行しない）。
+ * 区切りは前の部分の終わりに付ける（行の始めに区切りを置かない）。文字の内容は、区切りでつないだ文と同じ（読み上げも同じ）
+ */
+function QueueCaption({ parts, en }: { parts: readonly string[]; en: boolean }) {
+  return parts.map((part, i) => (
+    <React.Fragment key={i}>
+      {en && i > 0 ? " " : null}
+      <span className="inline-block max-w-full">
+        {part}
+        {i < parts.length - 1 ? (en ? " ·" : "・") : null}
+      </span>
+    </React.Fragment>
+  ))
+}
+
 function QueueItem({
   row: r,
   item,
@@ -842,7 +863,7 @@ function QueueItem({
           {r.title}
         </p>
         <p className="text-caption text-muted-foreground [word-break:auto-phrase]">
-          {[r.statusLabel, r.receivedLabel, r.detail].join(en ? " · " : "・")}
+          <QueueCaption parts={[r.statusLabel, r.receivedLabel, ...(typeof r.detail === "string" ? [r.detail] : r.detail)]} en={en} />
         </p>
         {r.link && (
           <DrillDownLink origin={`application-${r.id}`} href={r.link.href} onClick={r.link.onClick} className="self-start text-caption">

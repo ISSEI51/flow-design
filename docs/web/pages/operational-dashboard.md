@@ -51,7 +51,7 @@
 | --- | --- |
 | `OperationalRegion<T>` | `DashboardRegionData<T>` に `unavailable`（その領域が使う機能の障害）を加えたもの。障害の間は、その領域の内容を示さず、障害を示す |
 | `OperationalWorkload` | 業務の実績（`processed`）と、ジョブの件数（`jobs`）を別の項目で持つ。`dailyTarget` の `null` は目標なし（0 ではない） |
-| `QueueRow` | `version`（却下の確認を開いた時点の版として送る）、`processedLabel`（この画面を開いた後に処理された。行を消さずに結果を示す）、`operation`（`saving`、`unknown`、`checking`、`failed`、`notice`。`notice` は確定した結果の知らせで、処理の操作を戻す） |
+| `QueueRow` | `detail`（状態と日時の後の説明。プラン、担当者など。配列で渡すと、部分の間に区切りを入れる。行の説明は状態、日時、説明の部分の間で折り返し、部分の途中では折り返さない（部分が 1 行より長い場合を除く）。人の名前は、名前の途中で改行しないよう、ほかの語と分けた部分にする（「担当 伊藤 大輔」/ "Assigned to 伊藤 大輔"））、`receivedLabel`（受け付けた日時。状態と同じ語を繰り返さない）、`version`（却下の確認を開いた時点の版として送る）、`processedLabel`（この画面を開いた後に処理された。行を消さずに結果を示す）、`operation`（`saving`、`unknown`、`checking`、`failed`、`notice`。`notice` は確定した結果の知らせで、処理の操作を戻す） |
 | `OperationalJob` | `state` は示す状態（`displayJobState` の結果）。`onCancel` はキャンセルできる場合だけ渡す（要求している間は渡さない）。`check` は結果が不明の状態の確認。`message` は、示したときのジョブの状態のままの間だけ渡す |
 | `OperationalJobs.held` | 一覧に加えていない（保留中の）処理。一覧には示さず、対応が必要な事項の判定に含める |
 | `OperationalLabels` | 領域の題名、処理の対象の名前（「申込」）、システムの処理の説明（`systemNote`。既定では置かない）、日ごとの件数のグラフの名前。製品の業務に合わせて替える（既定は申込の例） |

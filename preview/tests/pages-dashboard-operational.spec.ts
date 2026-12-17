@@ -643,6 +643,57 @@ test.describe("Operational Dashboard in English", { tag: "@webkit" }, () => {
     await expect(queue).not.toContainText(/Received\s*[·・]\s*Received/)
   })
 
+  test("the assignee's name in an application line stays on one line on narrow screens (ja, en)", async ({ page }) => {
+    // 行の説明は、部分（状態、日時、プラン、担当者）の間で折り返す。PR #96 の 646351f は、英語の 390px で
+    // "… · Assigned to 伊" / "藤 大輔" と名前の途中で改行した（独立したレビューの N4）。日本語も 320px で、名前「伊藤 大輔」が 2 行になった。
+    // すべての言語と幅を確かめてから、名前の途中で改行した行をまとめて示す
+    const broken: string[] = []
+    for (const [locale, prefix] of [["ja", "担当 "], ["en", "Assigned to "]] as const) {
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 900 })
+        await page.goto("about:blank")
+        await page.goto(`/${locale === "en" ? "?locale=en" : ""}${BASE}`)
+        await page.waitForFunction(() => window.__fdReference !== undefined)
+        // 行の説明は、行の 2 つ目の段落（1 つ目は会社名。separators の検品と同じ選び方）
+        const captions = page.getByTestId("ops-queue-list").locator("[data-application-id] > div > p:nth-of-type(2)")
+        await expect(captions.first()).toBeVisible()
+        // 名前の文字ごとの矩形を、上端でまとめる（上端の差が文字の高さの半分より小さい矩形は同じ行）
+        const names = await captions.evaluateAll((els, prefix) => els.flatMap((el) => {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const text = node.textContent ?? ""
+            const at = text.indexOf(prefix)
+            if (at < 0) continue
+            const start = at + prefix.length
+            const name = text.slice(start).replace(/\s*[·・]$/, "")
+            const tops: { top: number; height: number }[] = []
+            for (let i = start; i < start + name.length; i++) {
+              if (text[i] === " ") continue
+              const range = document.createRange()
+              range.setStart(node, i)
+              range.setEnd(node, i + 1)
+              const rect = range.getBoundingClientRect()
+              tops.push({ top: rect.top, height: rect.height })
+            }
+            tops.sort((a, b) => a.top - b.top)
+            let lines = 0
+            let last = -Infinity
+            for (const t of tops) {
+              if (t.top - last >= t.height / 2) lines += 1
+              last = t.top
+            }
+            return [{ name, lines }]
+          }
+          return []
+        }), prefix)
+        expect(names.length, `${locale} ${width}px: captions with an assignee`).toBeGreaterThan(0)
+        for (const n of names) if (n.lines !== 1) broken.push(`${locale} ${width}px: ${n.name} on ${n.lines} lines`)
+        expect(await noHorizontalScroll(page), `${locale} ${width}px: no horizontal page scroll`).toBe(true)
+      }
+    }
+    expect(broken, "names broken across lines").toEqual([])
+  })
+
   test("a region that could not be fetched offers retry with an English name", async ({ page }) => {
     await page.goto("about:blank")
     await page.goto(`/?locale=en${BASE}`)

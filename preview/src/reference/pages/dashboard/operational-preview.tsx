@@ -542,7 +542,8 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
           id: a.id,
           version: a.version,
           title: a.companyName,
-          detail: en ? `${planDisplayName(a.planId, locale)} · ${a.assigneeName ? `Assigned to ${a.assigneeName}` : "Unassigned"}` : `${planName(a.planId)}・${a.assigneeName ? `担当 ${a.assigneeName}` : "担当なし"}`,
+          // 担当者は別の部分にする（名前の途中で改行しない。QueueRow.detail）
+          detail: en ? [planDisplayName(a.planId, locale), a.assigneeName ? `Assigned to ${a.assigneeName}` : "Unassigned"] : [planName(a.planId), a.assigneeName ? `担当 ${a.assigneeName}` : "担当なし"],
           statusLabel: en ? ({ received: "Received", "in-review": "In review", approved: "Approved", rejected: "Rejected" } as Record<typeof a.status, string>)[a.status] : applicationStatusLabels[a.status],
           // 受け付けた日時。状態の「受付」/ "Received" と同じ語にしない（「受付・… 受付」と重なった。v0.1.2 から）
           receivedLabel: en ? `Submitted ${dateTime(a.receivedAt, timeZone, locale)}` : `${dateTime(a.receivedAt, timeZone)} 申込`,
