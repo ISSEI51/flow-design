@@ -136,7 +136,8 @@ function RecordEditBody(props: RecordEditProps) {
   // 知らせは保護された情報を含まないため、認可の確認中も表示を保つ（確認のたびに入れ替えて、読み上げとフォーカスを繰り返さない）
   const missing = viewAccess !== "denied" && lostKind === "missing"
   const refused = viewAccess !== "denied" && lostKind === "refused"
-  // 通信の一時的な失敗：入力を残し、フォームの上に理由と再試行を示す
+  // 通信の一時的な失敗：入力を残し、保存のボタンの近くの理由（FormActions の notice の先頭）に、理由と再試行を示す（Item 50。以前は
+  // フォームの上に示し、現れると、押している欄と開いている一覧が動いた）
   const temporaryFailure = viewing && !lostKind && first !== null && detail.status === "error"
   const showName = viewing && first !== null && !lostKind
   // フォームを外したときは、知らせの見出しへフォーカスを移す（入力欄にあったフォーカスを <body> に落とさない）
