@@ -336,6 +336,46 @@ test.describe("loading does not move pressable controls @webkit", () => {
     await expect(page.getByTestId("strategic-overview")).toHaveAttribute("data-status", "ready")
   })
 
+  // 地域が 2 つ以上ある組織では、地域の選択肢を取得している間、地域の絞り込みと同じ大きさの Skeleton が行の最後の場所を持つ。
+  // 選択肢が届くと、絞り込みがその場所に入り、下の領域は動かない。絞り込みは行の最後にあるため、Skeleton がなくても押せる操作は動かず、
+  // 押せる操作だけを比べるテストでは Skeleton の有無が分からない（独立したレビューの mutant M20 が、修正の後に残った）
+  test("Strategic Dashboard, when the region options arrive last: the region filter takes the place of its Skeleton and the regions below do not move", async ({ page }) => {
+    await page.addInitScript(controlOnCreate, { hold: READ_KINDS })
+    await page.goto("/#/pages-strategic-dashboard")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await heldStable(page)
+    // 地域の選択肢（analytics.breakdown）のほかを、1 種類ずつ解放する
+    for (let step = 0; step < 40; step++) {
+      const next = (await held(page)).map((h) => h.kind).find((k) => k !== "analytics.breakdown")
+      if (!next) break
+      await page.evaluate(async (kind) => {
+        const c = window.__fdReference!.control
+        c.unhold(kind)
+        await c.release({ kind })
+      }, next)
+      await expect.poll(() => unsettled(page).then(async (n) => n - (await held(page)).length), { timeout: 10_000 }).toBe(0)
+    }
+    expect((await held(page)).map((h) => h.kind)).toContain("analytics.breakdown")
+    const pendingFilter = page.getByTestId("strategic-region-filter-pending")
+    await expect(pendingFilter).toBeAttached()
+    const overview = page.getByTestId("strategic-overview")
+    const before = { filter: (await pendingFilter.boundingBox())!, overview: (await overview.boundingBox())! }
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold()
+      await c.release({ kind: "analytics.breakdown" })
+    })
+    const filter = page.getByTestId("strategic-region-filter")
+    await expect(filter).toBeVisible()
+    await expect(pendingFilter).toHaveCount(0)
+    await quiet(page)
+    const after = { filter: (await filter.boundingBox())!, overview: (await overview.boundingBox())! }
+    for (const k of ["x", "y", "width", "height"] as const) {
+      expect(Math.abs(after.filter[k] - before.filter[k]), `地域の絞り込みの ${k} が、Skeleton と異なる: ${before.filter[k]} → ${after.filter[k]}`).toBeLessThanOrEqual(1)
+    }
+    expect(Math.abs(after.overview.y - before.overview.y), `下の領域（主な指標）が動いた: ${before.overview.y} → ${after.overview.y}`).toBeLessThanOrEqual(1)
+  })
+
   // ホームの上の利用開始の準備（Checklist）は、置くかが取得の後に決まる。決まるまでは、ページを押せない読み込み中の状態にする（app-shell.tsx の LayoutPending）。
   // 修正の前は、Checklist（「利用開始の準備が完了しました」）が入ると、期間、比較、プランが 1280px で 109px、393px で 127px 下へ動いた
   const signInSato = (p: Page) => p.evaluate(() => window.__fdReference!.control.signInAs("usr_sato" as never))
