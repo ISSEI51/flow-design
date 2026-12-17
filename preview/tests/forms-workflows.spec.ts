@@ -1306,7 +1306,9 @@ test.describe("Confirmation", { tag: "@webkit" }, () => {
   // trace では、押す間に通知の data-expanded（ポインターの出入りで付け外しされる）が外れて付き直した。ポインターが押す間に通知に
   // 入ったと推測しているが、イベントごとの対象は記録になく、ローカルでは再現していない。
   // この test は、通知に覆われていた位置を page.mouse で押す（Playwright の確認とスクロールを通さず、利用者が見えている位置を
-  // 押すのと同じ）。通知を閉じずに押すと（修正の前の手順）、押下が通知に届き（pressedOnTarget が [false, false]）、戻らない。
+  // 押すのと同じ）。この test から閉じる手順（closeToasts）を除くと、押下が通知に届き（pressedOnTarget が [false, false]）、戻らない。
+  // PR #97 までの test は restore.click() で押していた。Playwright の locator の操作は、止まった通知の重なりを見つけるとスクロールして
+  // やり直すため、閉じる手順がなくても通ることがある。
   test("undo at 393×659: the toasts cover the archived list until they are closed; a press where a toast was reaches the button", async ({ page }) => {
     await page.setViewportSize({ width: 393, height: 659 })
     const { ex, restore } = await undoOneAndFailTheOther(page)
@@ -1329,7 +1331,8 @@ test.describe("Confirmation", { tag: "@webkit" }, () => {
   })
 
   // 通知の表示中に、キーボードでフォーカスを移した要素が通知の並びの下に隠れない（WCAG 2.2 の 2.4.11。independent review の
-  // 指摘 1）。Toaster が通知の並びの高さを --toast-stack-height に設定し、foundation が文書の scroll-padding-bottom に使う。
+  // 指摘 1）。Toaster が通知の並びの高さを --toast-stack-height に設定し（40rem 未満の画面）、foundation が文書の
+  // scroll-padding-bottom に使う。
   // 修正の前は、フォーカスを移しても文書はスクロールせず、ボタンは通知の下に残った（WebKit では 27 か所のどこも見えなかった）。
   test("undo at 393×659: keyboard focus on the archived list's 元に戻す is scrolled above the toasts without a layout change", async ({ page, browserName }) => {
     await page.setViewportSize({ width: 393, height: 659 })

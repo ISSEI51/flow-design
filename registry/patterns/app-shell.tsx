@@ -378,7 +378,9 @@ function MinimalShell({
         id={mainId}
         tabIndex={-1}
         data-slot="minimal-shell-main"
-        className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain pr-(--app-safe-right) pb-(--app-safe-bottom) pl-(--app-safe-left) outline-none"
+        // 通知（Toast）の並びの下にフォーカスした要素が隠れないよう、スクロールの余白を取る。main は画面の下端まであるため、
+        // <html> の --toast-scroll-padding（通知の並びの高さ。theme.css、toast.tsx）を受け継いで使う。
+        className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain scroll-pb-(--toast-scroll-padding,0px) pr-(--app-safe-right) pb-(--app-safe-bottom) pl-(--app-safe-left) outline-none"
       >
         <div className="my-auto w-full">{children}</div>
       </main>

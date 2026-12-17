@@ -479,8 +479,8 @@ test.describe("Page Header and Page Layout: sticky, text size", { tag: "@webkit"
   })
 
   // 通知（Toast）の表示中に、AppShellMain の中でキーボードでフォーカスを移した要素が、通知の並びの下に隠れない（WCAG 2.2 の
-  // 2.4.11）。AppShellMain は、Toaster が <html> に設定する --toast-stack-height から、main 自身の余白（--toast-scroll-padding）を
-  // 求めて scroll-padding-bottom に使う（app-shell.tsx）。
+  // 2.4.11）。AppShellMain は、Toaster が <html> に設定する --toast-stack-height（40rem 未満の画面）から、main 自身の余白
+  // （--toast-scroll-padding）を求めて scroll-padding-bottom に使う（app-shell.tsx）。
   // 修正の前は、フォーカスを移しても AppShellMain はスクロールせず、ボタンは通知の下に残った。
   const toastRows = (m: Locator) => m.getByRole("button", { name: /^開く \d+$/ })
 
@@ -557,6 +557,51 @@ test.describe("Page Header and Page Layout: sticky, text size", { tag: "@webkit"
     expect(padding.belowMain).toBe(0)
     expect(Math.abs(padding.padding - padding.fromMainBottom)).toBeLessThan(1.5)
     expect(padding.padding).toBe(await page.evaluate(() => parseFloat(document.documentElement.style.getPropertyValue("--toast-stack-height"))))
+  })
+
+  // 回帰の検品（PR #103 の independent review の指摘 3）。MinimalShell の main は、画面の下端までの縦のスクロールの領域で、
+  // <html> の --toast-scroll-padding を受け継いで scroll-padding-bottom に使う。修正の前は main に scroll-padding がなく、
+  // フォーカスした行のボタンは通知の下に残った（393×480 で、3 か所のフォーカスの位置のうち 1〜3 か所で全体が隠れた）。
+  test("toasts: keyboard focus in MinimalShell's main is scrolled above the toast stack without a layout change", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 480 })
+    await openCheck(page, "case=toast-minimal")
+    const m = page.locator("[data-slot=minimal-shell-main]")
+    await page.getByTestId("show-toasts").click()
+    await expect(page.locator("[data-slot=toast]")).toHaveCount(2)
+    await toastsSettled(page)
+    // 通知の並びに覆われた最初の行のボタンを探す（前提：そのようなボタンがある）
+    const rows = toastRows(m)
+    let index = -1
+    for (let i = 0; i < (await rows.count()); i++) {
+      if ((await toastsOver(rows.nth(i))) > 0) {
+        index = i
+        break
+      }
+    }
+    expect(index, "通知の並びに覆われた行のボタン").toBeGreaterThan(0)
+    const target = rows.nth(index)
+    // main の内容の中での位置
+    const layout = () => target.evaluate((el) => {
+      const main = el.closest("[data-slot=minimal-shell-main]")!
+      return Math.round(el.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop)
+    })
+    const before = await layout()
+    const scrolled = await m.evaluate((el) => el.scrollTop)
+    // 直前の行のボタンにスクロールせずにフォーカスを置き、Tab で移る
+    await rows.nth(index - 1).evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+    await page.keyboard.press(tabKey(page))
+    await expect(target).toBeFocused()
+    // フォーカスの移動と同時にスクロールする。通知を 2 件表示したまま、通知はボタンに重ならない
+    await expect(page.locator("[data-slot=toast]")).toHaveCount(2)
+    expect(await toastsOver(target)).toBe(0)
+    // スクロールしたのは MinimalShell の main（文書ではない）。配置は変わらない
+    expect(await m.evaluate((el) => el.scrollTop)).toBeGreaterThan(scrolled)
+    expect(await page.evaluate(() => document.scrollingElement!.scrollTop)).toBe(0)
+    expect(await layout()).toBe(before)
+    // main の下端は画面の下端にあるため、余白は <html> の --toast-stack-height と同じ
+    expect(await m.evaluate((el) => parseFloat(getComputedStyle(el).scrollPaddingBottom))).toBe(
+      await page.evaluate(() => parseFloat(document.documentElement.style.getPropertyValue("--toast-stack-height")))
+    )
   })
 
   // 回帰の検品（PR #103 の自動の review）。Bottom Navigation があると、main の下端は画面の下端より上にある。余白は main の下端から
@@ -647,6 +692,27 @@ test.describe("Page Header and Page Layout: sticky, text size", { tag: "@webkit"
       }
     })
     expect(Math.abs(value.value - value.expected)).toBeLessThan(1.5)
+  })
+
+  // 回帰の検品（PR #103 の independent review の指摘 8）。Toaster の ref に、cleanup の関数を返す callback ref（React 19）を
+  // 渡す。Toaster は、内部の ref とまとめた callback ref で、外すときに渡された ref の cleanup を呼ぶ（null では呼ばない）。
+  // 修正の前は、まとめた ref が cleanup を返さず、React はまとめた ref を null で呼び、渡された ref も null で呼ばれた。
+  test("toasts: a Toaster's callback ref gets its cleanup called, not null, when the Toaster unmounts", async ({ page }) => {
+    await openCheck(page, "case=toast-nested")
+    const calls = () => page.evaluate(() => (window as unknown as { __toasterRef?: string[] }).__toasterRef ?? [])
+    expect(await calls()).toEqual([])
+    await page.getByTestId("mount-toaster").click()
+    await expect(page.locator("[data-slot=toaster]")).toHaveCount(2)
+    // プレビューは StrictMode で動くため、表示のときに React が ref を付け、外し、付け直す（attach、cleanup、attach）
+    const mounted = await calls()
+    expect(mounted.at(-1)).toBe("attach")
+    expect(mounted).not.toContain("null")
+    await page.getByTestId("unmount-toaster").click()
+    await expect(page.locator("[data-slot=toaster]")).toHaveCount(1)
+    const unmounted = await calls()
+    expect(unmounted.slice(0, mounted.length)).toEqual(mounted)
+    expect(unmounted.slice(mounted.length)).toEqual(["cleanup"])
+    expect(unmounted).not.toContain("null")
   })
 
   test("browser text size: rem widths and padding grow, the page never scrolls sideways", async ({ page, isMobile }) => {

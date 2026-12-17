@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sidebar, SidebarContent, SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
 import { Textarea } from "@/components/ui/textarea"
 import { ToastProvider, Toaster, useToast } from "@/components/ui/toast"
-import { AppShell, AppShellBody, AppShellHeader, AppShellMain, useAppShell } from "@/patterns/app-shell"
+import { AppShell, AppShellBody, AppShellHeader, AppShellMain, MinimalShell, useAppShell } from "@/patterns/app-shell"
 import { BottomNav, BottomNavItem } from "@/patterns/bottom-nav"
 import { PageLayout } from "@/patterns/page-layout"
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
@@ -26,7 +26,9 @@ import { SidebarNav, type NavGroup, type RenderLink } from "@/patterns/sidebar-n
 //   sticky    Sticky の Page Header の高さの変化と、Sticky をやめた後の scroll-padding-top
 //   toast     通知（Toast）の表示中に、AppShellMain の中でキーボードのフォーカスを移す（scroll-padding-bottom）。
 //             nav=1 で Header と Bottom Navigation を加える。n は通知の件数（既定 2、最大 3）
-//   toast-nested  ページの中の ToastProvider と Toaster（アプリの Toaster と同時に表示する。後から表示する）
+//   toast-nested  ページの中の ToastProvider と Toaster（アプリの Toaster と同時に表示する。後から表示する、外す）。
+//             ページの Toaster の callback ref の呼び出しを window.__toasterRef に記録する
+//   toast-minimal 通知の表示中に、MinimalShell の main の中でキーボードのフォーカスを移す。n は通知の件数（既定 2、最大 3）
 
 function readParams() {
   return new URLSearchParams(window.location.hash.split("?")[1] ?? "")
@@ -53,6 +55,7 @@ export function StructureChecks() {
   if (c === "sticky") return <StickyCheck />
   if (c === "toast") return <ToastCheck params={params} />
   if (c === "toast-nested") return <ToastNestedCheck />
+  if (c === "toast-minimal") return <ToastMinimalCheck params={params} />
   return <FocusCheck params={params} />
 }
 
@@ -537,13 +540,17 @@ const failures = [
   { title: "支払いの予定を保存できませんでした", description: "入力した日付を確かめてください。" },
 ]
 
-function ToastCheck({ params }: { params: URLSearchParams }) {
+function useShowFailures(params: URLSearchParams) {
   const { toast } = useToast()
-  const nav = params.get("nav") === "1"
   const count = Math.min(failures.length, Number(params.get("n") ?? 2))
-  const show = () => {
+  return () => {
     for (const f of failures.slice(0, count)) toast({ variant: "destructive", ...f })
   }
+}
+
+function ToastCheck({ params }: { params: URLSearchParams }) {
+  const nav = params.get("nav") === "1"
+  const show = useShowFailures(params)
   return (
     <AppShell keyboardShortcut={false}>
       <AppShellBody>
@@ -590,8 +597,45 @@ function InvoiceRows() {
   )
 }
 
+// MinimalShell の main（画面の下端までのスクロールの領域）の下部の行を、通知の並びで覆う。
+function ToastMinimalCheck({ params }: { params: URLSearchParams }) {
+  const show = useShowFailures(params)
+  return (
+    <MinimalShell header={<span className="text-ui font-semibold">請求の確認</span>}>
+      <PageLayout width="standard">
+        <PageHeader>
+          <PageHeaderContent>
+            <PageHeaderTitle>11 月の請求の確認</PageHeaderTitle>
+          </PageHeaderContent>
+          <PageHeaderActions>
+            <Button variant="secondary" onClick={show} data-testid="show-toasts">
+              通知を表示
+            </Button>
+          </PageHeaderActions>
+        </PageHeader>
+        <InvoiceRows />
+      </PageLayout>
+    </MinimalShell>
+  )
+}
+
+// ページの Toaster の callback ref。React 19 の callback ref は cleanup の関数を返せる。返した場合、React は要素を外すときに
+// null で呼ばず、cleanup を呼ぶ。呼び出しを window.__toasterRef に記録する（"attach"、"null"、"cleanup"）。
+function toasterRef(el: HTMLDivElement | null) {
+  const w = window as unknown as { __toasterRef?: string[] }
+  const log = (w.__toasterRef ??= [])
+  if (!el) {
+    log.push("null")
+    return
+  }
+  log.push("attach")
+  return () => {
+    log.push("cleanup")
+  }
+}
+
 // ページの中に、もう 1 つの ToastProvider と Toaster を置く（アプリの Toaster は通知なしで表示したまま）。
-// ページの Toaster は「Toaster を表示」で後から表示する。表示する前に通知を追加できる。
+// ページの Toaster は「Toaster を表示」で後から表示する。表示する前に通知を追加できる。「Toaster を外す」で外す。
 function ToastNestedCheck() {
   const [mounted, setMounted] = useState(false)
   return (
@@ -609,6 +653,9 @@ function ToastNestedCheck() {
                   <Button variant="secondary" onClick={() => setMounted(true)} disabled={mounted} data-testid="mount-toaster">
                     Toaster を表示
                   </Button>
+                  <Button variant="secondary" onClick={() => setMounted(false)} disabled={!mounted} data-testid="unmount-toaster">
+                    Toaster を外す
+                  </Button>
                 </PageHeaderActions>
               </PageHeader>
               <InvoiceRows />
@@ -616,7 +663,7 @@ function ToastNestedCheck() {
           </AppShellMain>
         </AppShellBody>
       </AppShell>
-      {mounted && <Toaster aria-label="ページの通知" />}
+      {mounted && <Toaster aria-label="ページの通知" ref={toasterRef} />}
     </ToastProvider>
   )
 }
