@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { UBUNTU_URI, deb822Stanzas, isUbuntuUri, moveAside, planSources, prune, sourceUris } from "./apt-sources.mjs"
+import { UBUNTU_URI, aptDisabled, deb822Stanzas, isUbuntuUri, moveAside, planSources, prune, sourceUris } from "./apt-sources.mjs"
 
 // The two sources of the GitHub ubuntu-24.04 image as its apt-get update lists them (run 48795095397, pages-chromium-1:
 // "Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist", "Err:6 https://packages.microsoft.com/ubuntu/24.04/prod noble InRelease 403").
@@ -53,9 +53,34 @@ test("deb822 fields continue on indented lines, and apt does not read a stanza w
   // A folded non-Ubuntu URI moves the file; a disabled Ubuntu stanza is not an Ubuntu source that remains.
   const root = aptRoot({ "ubuntu.sources": UBUNTU_SOURCES, "folded.sources": folded, "off.sources": disabled.replace("URIs: http://archive.ubuntu.com/ubuntu\nEnabled: yes", "URIs: http://archive.ubuntu.com/ubuntu\nEnabled: No") })
   try {
-    assert.deepEqual(prune(root).remove.map((entry) => entry.path.replace(root, "")), ["/etc/apt/sources.list.d/folded.sources"])
+    const result = prune(root)
+    assert.deepEqual(result.remove.map((entry) => entry.path.replace(root, "")), ["/etc/apt/sources.list.d/folded.sources"])
+    // The 2 Ubuntu URIs of ubuntu.sources remain; the Ubuntu stanza of off.sources (Enabled: No) is not read (PR #95
+    // review, nit C: counting it gives 3).
+    assert.equal(result.ubuntuUris, 2)
   } finally { rmSync(root, { recursive: true, force: true }) }
   const none = aptRoot({ "ubuntu.sources": UBUNTU_SOURCES.replaceAll("Signed-By:", "Enabled: no\nSigned-By:"), "microsoft-prod.list": MICROSOFT_LIST })
+  try {
+    assert.throws(() => prune(none), /no Ubuntu archive source would remain/)
+  } finally { rmSync(none, { recursive: true, force: true }) }
+})
+
+test("a stanza is disabled for every Enabled value that apt's StringToBool reads as false (PR #95 review, nit A)", () => {
+  // apt-pkg/sourcelist.cc skips a stanza whose Enabled value is not empty and StringToBool gives false
+  // (apt-pkg/contrib/strutl.cc: an integer 0 of strtol with base 0 that is the whole value, or no, false, without, off,
+  // disable without case). Any other value is read: 1, the true words, and values that StringToBool does not know.
+  for (const value of ["no", "No", "NO", "false", "False", "without", "off", "OFF", "disable", "Disable", "0", "00", "0x0", "0X0", "+0", "-0", " no "])
+    assert.equal(aptDisabled(value), true, JSON.stringify(value))
+  for (const value of [undefined, "", "yes", "1", "true", "on", "with", "enable", "2", "0x", "00x0", "0.0", "nope", "disabled"])
+    assert.equal(aptDisabled(value), false, JSON.stringify(value))
+  const stanzas = (enabled) => `Types: deb\nURIs: https://packages.microsoft.com/ubuntu/24.04/prod\nEnabled: ${enabled}\n\nTypes: deb\nURIs: http://archive.ubuntu.com/ubuntu\n`
+  for (const enabled of ["false", "Off", "0", "without", "disable"])
+    assert.deepEqual(sourceUris(stanzas(enabled), "sources"), ["http://archive.ubuntu.com/ubuntu"], enabled)
+  assert.deepEqual(sourceUris(stanzas("yes"), "sources"), ["https://packages.microsoft.com/ubuntu/24.04/prod", "http://archive.ubuntu.com/ubuntu"])
+  // A value that starts on the next line after a space is the same value to apt.
+  assert.deepEqual(sourceUris("Types: deb\nURIs: https://packages.microsoft.com/ubuntu/24.04/prod\nEnabled:\n false\n", "sources"), [])
+  // An Ubuntu stanza disabled with "false" is not an Ubuntu source that remains.
+  const none = aptRoot({ "ubuntu.sources": UBUNTU_SOURCES.replaceAll("Signed-By:", "Enabled: false\nSigned-By:"), "microsoft-prod.list": MICROSOFT_LIST })
   try {
     assert.throws(() => prune(none), /no Ubuntu archive source would remain/)
   } finally { rmSync(none, { recursive: true, force: true }) }
@@ -87,6 +112,30 @@ test("below the real root a process that is not root moves a source with sudo; b
     moveAside(join(root, "etc/apt/sources.list.d/microsoft-prod.list"), join(dir, "microsoft-prod.list"), { root, unused: dir, uid: 1001, run })
     assert.deepEqual(calls, [])
     assert.equal(readFileSync(join(dir, "microsoft-prod.list"), "utf8"), MICROSOFT_LIST)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test("prune moves each source through moveAside, which uses sudo below the system root (PR #95 review, nit D)", () => {
+  // systemRoot makes the temporary directory the system root for moveAside, so the sudo branch that the GitHub runner
+  // takes (root /, a user that is not root) is reached through prune. run records the commands and does not move.
+  const root = aptRoot({ "ubuntu.sources": UBUNTU_SOURCES, "microsoft-prod.list": MICROSOFT_LIST })
+  try {
+    const calls = []
+    const result = prune(root, { uid: 1001, run: (...args) => { calls.push(args) }, systemRoot: root })
+    const unused = join(root, "etc/apt/sources.list.d.unused")
+    const from = join(root, "etc/apt/sources.list.d/microsoft-prod.list")
+    assert.deepEqual(calls, [
+      ["sudo", ["mkdir", "-p", unused], { stdio: "inherit" }],
+      ["sudo", ["mv", "--", from, join(unused, "microsoft-prod.list")], { stdio: "inherit" }],
+    ])
+    assert.deepEqual(result.remove.map((entry) => entry.movedTo), [join(unused, "microsoft-prod.list")])
+    assert.ok(existsSync(from), "the recorded sudo commands did not run")
+    // As root (uid 0) the file is renamed directly, without sudo.
+    calls.length = 0
+    prune(root, { uid: 0, run: (...args) => { calls.push(args) }, systemRoot: root })
+    assert.deepEqual(calls, [])
+    assert.equal(existsSync(from), false)
+    assert.equal(readFileSync(join(unused, "microsoft-prod.list"), "utf8"), MICROSOFT_LIST)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
@@ -160,6 +209,24 @@ test("the command changes nothing without /etc/apt and reports a failure with ex
 const APT_INSTALL = /playwright install(?:-deps\b|\b[^\n]*--with-deps\b)/g
 const PRUNE = "node scripts/verify/apt-sources.mjs prune"
 
+/**
+ * The shell command lines of a part of a workflow: the value of a one-line `run:`, and the lines of a `run: |` or
+ * `run: >` block (the lines indented more than the `run` key). YAML comments, other keys (`name:`, `if:`) and shell
+ * comment lines are not commands.
+ */
+function commandLines(text) {
+  const lines = text.split("\n")
+  const commands = []
+  for (let i = 0; i < lines.length; i++) {
+    const match = /^(\s*(?:- )?)run:[ \t]*(.*)$/.exec(lines[i])
+    if (!match) continue
+    if (!/^[|>][-+]?[ \t]*$/.test(match[2])) { commands.push(match[2]); continue }
+    const key = match[1].length
+    for (; i + 1 < lines.length && (!lines[i + 1].trim() || lines[i + 1].search(/\S/) > key); i++) commands.push(lines[i + 1])
+  }
+  return commands.map((line) => line.trim()).filter((line) => line && !line.startsWith("#"))
+}
+
 /** Installs in a workflow without the prune command before them in the same job. */
 function workflowProblems(text, name) {
   const problems = []
@@ -168,7 +235,8 @@ function workflowProblems(text, name) {
     const job = jobs.at(-1)
     const line = text.slice(0, install.index).split("\n").length
     if (!job) { problems.push(`${name}:${line} is not inside a job`); continue }
-    if (!text.slice(job.index, install.index).includes(PRUNE)) problems.push(`${name}:${line} (${job[0].trim()}) installs without ${PRUNE} before it`)
+    if (!commandLines(text.slice(job.index, install.index)).some((command) => command.startsWith(PRUNE)))
+      problems.push(`${name}:${line} (${job[0].trim()}) installs without ${PRUNE} before it`)
   }
   return problems
 }
@@ -183,6 +251,17 @@ test("the browser install check finds an install in any workflow and in a run bl
   assert.equal(workflowProblems(other, "x.yml").length, 1)
   // An install without system packages does not use apt.
   assert.deepEqual(workflowProblems("jobs:\n  a:\n    steps:\n      - run: npx playwright install chromium\n", "x.yml"), [])
+  // The prune command counts only as a command: a line of a run block, or a one-line run (PR #95 review, nit B).
+  const install = "      - run: |\n          npx playwright install --with-deps webkit\n"
+  assert.deepEqual(workflowProblems(`jobs:\n  a:\n    steps:\n      - run: |\n          npm ci\n          ${PRUNE}\n${install}`, "x.yml"), [])
+  assert.deepEqual(workflowProblems(`jobs:\n  a:\n    steps:\n      - name: prune\n        run: >-\n          ${PRUNE}\n        env:\n          CI: "true"\n${install}`, "x.yml"), [])
+  for (const [what, before] of [
+    ["a YAML comment", `      # - run: ${PRUNE}\n`],
+    ["a shell comment in a run block", `      - run: |\n          # ${PRUNE}\n          npm ci\n`],
+    ["a step name", `      - name: ${PRUNE}\n        run: npm ci\n`],
+    ["an if: condition", `      - if: \${{ !contains('${PRUNE}', 'x') }}\n        run: npm ci\n`],
+    ["an env value", `      - run: npm ci\n        env:\n          NOTE: ${PRUNE}\n`],
+  ]) assert.deepEqual(workflowProblems(`jobs:\n  a:\n    steps:\n${before}${install}`, "x.yml").length, 1, what)
 })
 
 test("every browser install in the workflows removes the unused apt sources first", () => {

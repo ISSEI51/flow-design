@@ -10,7 +10,7 @@
 // 同時に使っても、2 つが同時に持たないこと。
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { after, test } from "node:test"
@@ -115,19 +115,27 @@ test("a holder keeps the lock until its command exits, however long the waiters 
   assert.match(ev.find((e) => e.startsWith("lock released")), / exit=0$/)
 })
 
-test("after a release, the next waiter in arrival order takes the lock within 0.5 s", LIMIT, async (t) => {
+test("after a release, the next waiter in arrival order starts its command within 0.5 s in at least 7 of 8 hand-overs", LIMIT, async (t) => {
   const dir = workdir()
-  // 前のものが持つ間（1.2 秒）に、次の札のプロセスが先頭になる（先頭でない間は 1 秒ごとに確かめる）。先頭は 0.2 秒ごとに
-  // 確かめるため、8 回の受け渡しのすべてが 0.5 秒未満になる。1 秒ごとに確かめる場合、1 回が 0.5 秒未満になる確率は約半分で、
-  // 8 回すべてが 0.5 秒未満になる確率は約 0.5 %（計算）
+  // 前のものが持つ間（1.2 秒以上）に、次の札のプロセスが先頭になる。先頭は 0.2 秒ごとに確かめるため、前のコマンドの終了から
+  // 次のコマンドの開始までは 0.5 秒未満になる（PR #99 のレビュー：正しい lock.pl で 10 回とも最大 0.283 秒）。マシンの
+  // 一時的な遅れの 1 回分として、8 回のうち 1 回までは 0.5 秒以上を許す。
+  // 持つ時間は待つプロセスごとに変える（1.2 秒に k/8 秒を足す。k は 0〜7 を並べ替えた順）。先頭も 1 秒ごとにしか確かめない
+  // lock.pl では、受け渡しの間隔が 1 秒の周期の中の別々の位置に分かれ、0.5 秒以上が 2 回以上になる（PR #99 のレビューの F-1：
+  // 4 通りの起動の間隔で 9 回とも失敗し、毎回 4 回か 5 回が 0.5 秒以上）。持つ時間が同じだと、間隔は周期の同じ位置に
+  // 集まり、起動の間隔によっては 8 回すべてが 0.5 秒未満になって、この誤りを見逃した（同じレビューで、起動の間隔を 0.3 秒
+  // 延ばすと 2 回とも成功した）。
+  // 時刻は shell の組み込みコマンド「:」が作るファイルの更新時刻で取る。perl の起動にかかる時間を間隔に含めない
   const names = ["W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8"]
-  const { holder, started } = await queueBehindHolder(dir, names.map((n) => ({ command: `${STAMP(n)}; sleep 1.2; ${STAMP(`${n}-end`)}` })), `${HOLD}; ${STAMP("H-end")}`)
+  const hold = (i) => (1.2 + ((i * 5) % 8) / 8).toFixed(3)
+  const { holder, started } = await queueBehindHolder(dir, names.map((n, i) => ({ command: `: > s-${n}; sleep ${hold(i)}; : > e-${n}` })), `${HOLD}; : > e-H`)
   writeFileSync(join(dir, "release"), "")
   for (const r of [holder, ...started]) assert.equal((await r.done).code, 0)
-  const s = stamps(dir)
-  const gaps = ["H", ...names.slice(0, -1)].map((prev, i) => Number((s[names[i]] - s[`${prev}-end`]).toFixed(3)))
+  const at = (f) => statSync(join(dir, f)).mtimeMs / 1000
+  const gaps = ["H", ...names.slice(0, -1)].map((prev, i) => Number((at(`s-${names[i]}`) - at(`e-${prev}`)).toFixed(3)))
   t.diagnostic(`seconds from the end of the previous command to the start of the next: ${gaps.join(", ")}`)
-  for (const g of gaps) assert.ok(g > 0 && g < 0.5, `gaps ${gaps.join(", ")}`)
+  assert.ok(gaps.every((g) => g > 0), `gaps ${gaps.join(", ")}`)
+  assert.ok(gaps.filter((g) => g >= 0.5).length <= 1, `gaps ${gaps.join(", ")}`)
 })
 
 test("a waiter's record names the holder's pid, the command's process group, start time and command", LIMIT, async () => {
@@ -169,31 +177,53 @@ test("when the holder's lock.pl is killed, the record still names the command's 
   assert.deepEqual(lines(join(dir, "order")), ["W1"])
 })
 
-test("a waiter whose ticket counter is locked by another process waits under its time limit and records it", LIMIT, async () => {
-  const dir = workdir()
+// 札を作る途中で止まった lock.pl の代わりに、counter の flock を release-counter が置かれるまで持つ（最大 60 秒）
+async function holdCounter(dir) {
   mkdirSync(join(dir, "verify.lock.queue"))
-  // 札を作る途中で止まった lock.pl の代わりに、counter の flock を release-counter が置かれるまで持つ
   const counterHolder = spawn("perl", ["-MFcntl=:flock", "-e",
     'open(my $c, ">>", $ARGV[0]) or die; flock($c, LOCK_EX) or die; open(my $h, ">", $ARGV[1]) or die; close $h; ' +
     'my $i = 0; until (-e $ARGV[2] || $i++ > 1200) { select(undef, undef, undef, 0.05) }',
     join(dir, "verify.lock.queue", "counter"), join(dir, "counter-held"), join(dir, "release-counter")], { stdio: "ignore" })
   procs.push(counterHolder)
   await waitFor("the counter holder", () => existsSync(join(dir, "counter-held")))
-  const busy = () => events(dir).filter((e) => /^lock ticket counter busy \d+s: .*\/verify\.lock\.queue\/counter is locked by another lock\.pl$/.test(e)).length
-  // 上限 1 秒: counter を待つ間に上限に達し、コマンドを実行せずに 75 で終わる
-  const limited = start(dir, "echo W1 >> order", { timeout: 1 })
-  const r = await Promise.race([limited.done, new Promise((res) => setTimeout(() => res("still waiting"), 6000))])
+}
+const counterBusy = (dir) => events(dir).filter((e) => /^lock ticket counter busy \d+s: .*\/verify\.lock\.queue\/counter is locked by another lock\.pl$/.test(e))
+
+test("a waiter whose ticket counter is locked by another process waits under its time limit and records it", LIMIT, async () => {
+  const dir = workdir()
+  await holdCounter(dir)
+  const busy = () => counterBusy(dir).length
+  // 上限 2 秒: 1 秒待った時点で記録し、上限に達したらコマンドを実行せずに 75 で終わる
+  const limited = start(dir, "echo W1 >> order", { timeout: 2 })
+  const r = await Promise.race([limited.done, new Promise((res) => setTimeout(() => res("still waiting"), 7000))])
   assert.notEqual(r, "still waiting", "the wait limit did not apply while the counter was locked")
   assert.equal(r.code, 75)
-  assert.match(r.stderr, /timed out after 1s waiting for the ticket counter /)
-  assert.equal(busy(), 1)
-  assert.ok(events(dir).some((e) => /^lock timeout after 1s waiting for the ticket counter /.test(e)))
+  assert.match(r.stderr, /timed out after 2s waiting for the ticket counter /)
+  assert.deepEqual(counterBusy(dir).map((e) => e.split(":")[0]), ["lock ticket counter busy 1s"])
+  assert.ok(events(dir).some((e) => /^lock timeout after 2s waiting for the ticket counter /.test(e)))
   // 上限の前に counter が空けば、札を取り、コマンドを実行する
   const waiter = start(dir, "echo W2 >> order", { timeout: 30 })
   await waitFor("the second waiter's record", () => busy() === 2)
   writeFileSync(join(dir, "release-counter"), "")
   assert.equal((await waiter.done).code, 0)
   assert.deepEqual(lines(join(dir, "order")), ["W2"])
+  assert.deepEqual(tickets(dir), [])
+})
+
+test("a waiter that finds the ticket counter locked for less than 1 s writes no busy line", LIMIT, async () => {
+  // 同時に起動した lock.pl の間では、counter の flock を数ミリ秒待つことがある。止まったプロセスを待つのではないため記録しない
+  // （PR #99 のレビューの nit：同時に起動した 10 個が、1 回に 4〜5 行の「busy 0s」を書いた）
+  const dir = workdir()
+  await holdCounter(dir)
+  const waiter = start(dir, "if [ -e release-counter ]; then echo after >> order; else echo before >> order; fi", { timeout: 30 })
+  // lock.pl はロックのファイルを開いた直後に counter を試す。そこから 0.3 秒後に counter を空ける
+  await waitFor("the waiter's lock file", () => existsSync(join(dir, "verify.lock")))
+  await new Promise((r) => setTimeout(r, 300))
+  writeFileSync(join(dir, "release-counter"), "")
+  assert.equal((await waiter.done).code, 0)
+  // コマンドは counter が空いた後に動いた（counter を待った）
+  assert.deepEqual(lines(join(dir, "order")), ["after"])
+  assert.deepEqual(counterBusy(dir), [])
   assert.deepEqual(tickets(dir), [])
 })
 

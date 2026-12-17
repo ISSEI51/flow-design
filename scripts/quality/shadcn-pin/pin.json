@@ -3,7 +3,8 @@
   "source": "https://ui.shadcn.com",
   "template": {
     "repository": "https://github.com/shadcn-ui/ui.git",
-    "commit": "c666d3cf934de461faf5ebfb24717cf06ab3bbd5"
+    "commit": "c666d3cf934de461faf5ebfb24717cf06ab3bbd5",
+    "tree": "b2020499b7b600fee3cb1919755309475537a31f"
   },
   "templateRead": "2026-12-15T06:45:15Z",
   "recorded": "2026-12-15T06:45:15Z",
