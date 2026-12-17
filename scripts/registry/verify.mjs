@@ -82,5 +82,18 @@ for (const [file, { name }] of vendored) {
     }
   }
 }
+// Select と Combobox（Multi Select を含む）のメニューの基準（anchor）の関数は、select.tsx と combobox.tsx に同じ内容で置く
+// （どちらの Registry item も、もう一方に依存しないため。docs/web/components/select.md の 5 章）。2 つが同じことを確かめる。
+async function menuAnchorHelpers(file) {
+  const source = await readFile(join(root, file), "utf8")
+  const start = source.indexOf("// ---- メニューの基準（anchor）。")
+  const last = source.indexOf("\nfunction layoutWidth(", start)
+  const end = source.indexOf("\n}\n", last)
+  if (start < 0 || last < 0 || end < 0) throw new Error(`${file}: the menu anchor helpers were not found`)
+  return source.slice(start, end + 3)
+}
+const menuAnchorFiles = ["registry/components/ui/select.tsx", "registry/components/ui/combobox.tsx"]
+const [selectAnchor, comboboxAnchor] = await Promise.all(menuAnchorFiles.map(menuAnchorHelpers))
+if (selectAnchor !== comboboxAnchor) throw new Error(`The menu anchor helpers differ between ${menuAnchorFiles.join(" and ")}`)
 const vendoredSummary = [...vendoredUses].map(([name, count]) => `${name} by ${count} items`).join(", ") || "none"
-console.log(`Verified ${items.length} shadcn items, ${paths.size} unique files and targets; 39 Components, 27 Patterns, 20 Pages; notice SHA-256 ${noticeHash}; vendored npm tarballs: ${vendoredSummary}`)
+console.log(`Verified ${items.length} shadcn items, ${paths.size} unique files and targets; 39 Components, 27 Patterns, 20 Pages; notice SHA-256 ${noticeHash}; vendored npm tarballs: ${vendoredSummary}; menu anchor helpers identical (${selectAnchor.split("\n").length} lines)`)

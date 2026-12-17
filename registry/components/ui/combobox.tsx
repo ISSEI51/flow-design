@@ -143,13 +143,25 @@ function ComboboxValue({ className, ...props }: ComboboxPrimitive.Value.Props & 
 // 終わりの移動が小さい（各辺 1px 未満）と通知が来ず、メニューが動きの途中の位置のまま残る（計算し直さない実装では、
 // Dialog が開き終わる直前に開いたメニューが、横に最大 1.14px ずれたまま残った）。Base UI は、anchor が関数でない場合、
 // 値が変わると Floating UI に渡し直す。Floating UI は、監視を開始し直すときに位置を 1 回計算する。
+// remeasure が false の間（Select の閉じる動きの途中など、位置を変えない間）に動きが終わった場合は、作り直さない。
 // triggerRef が null の場合は undefined を返す（Base UI の既定の基準を使う）。
-function useMenuAnchor(triggerRef: React.RefObject<HTMLElement | null> | null, positionerRef: React.RefObject<HTMLElement | null>) {
+function useMenuAnchor(
+  triggerRef: React.RefObject<HTMLElement | null> | null,
+  positionerRef: React.RefObject<HTMLElement | null>,
+  remeasure: boolean
+) {
   // 基準を作り直した回数。useMemo の依存にだけ使う
   const [generation, setGeneration] = React.useState(0)
+  // 動きが終わったときの処理が、その時点の remeasure を読む
+  const remeasureRef = React.useRef(remeasure)
+  React.useLayoutEffect(() => {
+    remeasureRef.current = remeasure
+  }, [remeasure])
   return React.useMemo(() => {
     if (!triggerRef) return undefined
-    const remeasure = () => setGeneration((n) => n + 1)
+    const onAnimationEnd = () => {
+      if (remeasureRef.current) setGeneration((n) => n + 1)
+    }
     const watched = new WeakSet<Animation>()
     let last: DOMRect | undefined
     return {
@@ -165,7 +177,7 @@ function useMenuAnchor(triggerRef: React.RefObject<HTMLElement | null> | null, p
         for (const animation of animations) {
           if (watched.has(animation)) continue
           watched.add(animation)
-          animation.finished.then(remeasure, remeasure)
+          animation.finished.then(onAnimationEnd, onAnimationEnd)
         }
         last = new DOMRect(rect.x, rect.y, menuAnchorWidth(trigger, rect, animations.length > 0, positionerRef.current), rect.height)
         return last
@@ -198,13 +210,15 @@ function effectiveZoom(element: Element) {
 }
 
 // 要素自身か祖先の、transform（transform、scale、rotate、translate）の動き（CSS の transition と animation、Web Animations）。
-// 止めた動き（paused）を含み、終わった動き（finished）は含まない
+// 止めた動き（paused）を含み、終わった動き（finished）は含まない。終わらない動き（繰り返しが無限の動き、スクロールに連動する
+// 動きなど、文書の時間で進まない動き）は含まない：終わった後の幅と、計算し直す時点がないため、表示上の幅を使う
 const TRANSFORM_PROPERTIES = ["transform", "scale", "rotate", "translate"]
 function transformAnimations(element: Element) {
-  return element.ownerDocument.getAnimations().filter((animation) => {
-    if (animation.playState === "finished") return false
+  const ownerDocument = element.ownerDocument
+  return ownerDocument.getAnimations().filter((animation) => {
+    if (animation.playState === "finished" || animation.timeline !== ownerDocument.timeline) return false
     const effect = animation.effect
-    if (!effect || !("getKeyframes" in effect)) return false
+    if (!effect || !("getKeyframes" in effect) || effect.getComputedTiming().endTime === Infinity) return false
     const keyframeEffect = effect as KeyframeEffect
     if (keyframeEffect.pseudoElement || !keyframeEffect.target?.contains(element)) return false
     const properties =
@@ -253,7 +267,7 @@ function ComboboxContent({
   // （検索欄がメニューの外にある場合は InputGroup、なければ Input）を使う。
   const triggerRef = React.useContext(ComboboxTriggerRefContext)
   const positionerRef = React.useRef<HTMLDivElement | null>(null)
-  const anchor = useMenuAnchor(triggerRef, positionerRef)
+  const anchor = useMenuAnchor(triggerRef, positionerRef, true)
   return (
     <ComboboxPrimitive.Portal>
       <ComboboxPrimitive.Positioner

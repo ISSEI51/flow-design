@@ -593,6 +593,65 @@ test.describe("menu position after the outer animation ends with a sub-pixel mov
         .toBeLessThanOrEqual(0.5)
     })
   }
+
+  // Select の閉じる動きの途中は、外側の動きが終わっても、メニューの位置を計算し直さない（SelectContent の
+  // disableAnchorTracking と同じ理由。docs/web/components/select.md の 5 章）。欄を囲む要素の、24px 下から始まる動きを始めで
+  // 止めて開き、閉じる動き（10 秒にのばす）の途中で外側の動きを終わらせる。bea21ed8 は、動きの終わりに位置を計算し直し、
+  // 閉じる途中のメニューが欄に合わせて上に移った（PR #109 のレビュー）
+  test("Select: a closing menu stays in place when the outer animation ends", async ({ page }) => {
+    const target = menuTargets[0]
+    await page.goto(target.page)
+    await page.getByRole("heading", { level: 1 }).waitFor()
+    const trigger = page.locator(target.trigger)
+    await trigger.evaluate((el) => {
+      const field = el.closest("[data-slot=field]")
+      if (!(field instanceof HTMLElement)) throw new Error("no field")
+      const animation = field.animate([{ translate: "0 24px" }, { translate: "0 0" }], { duration: 10000 })
+      animation.pause()
+      window.__fdOuterMove = animation
+    })
+    await trigger.click()
+    await openedOverlay(page.locator(target.menu))
+    const popup = page.getByTestId("select-industry-content")
+    await popup.evaluate((el) => (el as HTMLElement).style.setProperty("--duration-normal", "10s"))
+    const positioner = popup.locator("xpath=..")
+    const open = (await positioner.boundingBox())!
+    await page.keyboard.press("Escape")
+    await expect(popup).toHaveAttribute("data-ending-style", "")
+    const triggerBefore = (await trigger.boundingBox())!
+    await page.evaluate(() => window.__fdOuterMove!.finish())
+    expect(triggerBefore.y - (await trigger.boundingBox())!.y, "the field moved 24px up").toBeCloseTo(24, 0)
+    await page.evaluate(async () => {
+      for (let i = 0; i < 10; i++) await new Promise((r) => requestAnimationFrame(r))
+    })
+    await expect(popup, "the menu is still closing").toHaveAttribute("data-ending-style", "")
+    const closing = (await positioner.boundingBox())!
+    expect(Math.abs(closing.y - open.y), `menu y while open ${open.y}, while closing ${closing.y}`).toBeLessThanOrEqual(0.5)
+  })
+})
+
+// ---------------------------------------------------------------- 終わらない動き（item 36 の続き）
+// 繰り返しが無限の動きは、外側の動きとして扱わず、表示上の幅を使う（終わった後の幅と、計算し直す時点がないため）。
+// bea21ed8 は、動きの間としてレイアウトの幅を使い、scale 0.9 が続く欄より、メニューが欄の幅の約 1 割広かった（PR #109 のレビュー）
+test.describe("menu width with a never-ending animation around the field", { tag: "@webkit" }, () => {
+  for (const target of menuTargets) {
+    test(`${target.name}: an infinite scale animation on the field`, async ({ page }) => {
+      await page.goto(target.page)
+      await page.getByRole("heading", { level: 1 }).waitFor()
+      const trigger = page.locator(target.trigger)
+      await trigger.evaluate((el) => {
+        const field = el.closest("[data-slot=field]")
+        if (!(field instanceof HTMLElement)) throw new Error("no field")
+        field.animate([{ scale: "0.9" }, { scale: "0.9" }], { duration: 1000, iterations: Infinity })
+      })
+      await trigger.click()
+      const menu = page.locator(target.menu)
+      await openedOverlay(menu)
+      const { t, m, expectedWidth } = await menuGeometry(trigger, menu)
+      expect(Math.abs(m.width - expectedWidth), `menu ${m.width}px, trigger ${t.width}px`).toBeLessThanOrEqual(1)
+      expect(Math.abs(m.x - t.x), `menu x ${m.x}, trigger x ${t.x}`).toBeLessThanOrEqual(1)
+    })
+  }
 })
 
 declare global {
@@ -600,5 +659,6 @@ declare global {
     __fdReference?: ReferenceBackend
     __fdOpeningCapture?: OpeningCapture
     __fdSubpixelMove?: Animation
+    __fdOuterMove?: Animation
   }
 }
