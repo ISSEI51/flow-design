@@ -974,11 +974,21 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     }
   }
 
+  /** 会社名に値を直接入れる（入力欄へフォーカスを移さず、スクロールもしない） */
+  const setNameDirectly = (page: Page, prefix: string, name: string) =>
+    page.locator(`#${prefix}-name`).evaluate((el: HTMLInputElement, value) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value)
+      el.dispatchEvent(new Event("input", { bubbles: true }))
+    }, name)
   /**
-   * 保存のボタンを高さの 85% の位置で押している間に、未入力だった会社名に値が入る。入力欄へスクロールしないよう、値を直接入れる。
-   * - shorter：確認中になる。理由は読み上げだけになり、画面の文（「あと 1 項目を入力すると登録できます」と項目へ移動するボタン）が
-   *   なくなる。
-   * - taller：確認が失敗する。理由は「会社名を確かめられませんでした。確かめ直すと登録できます」（361px の領域で 2 行）に変わる。
+   * 保存のボタンを高さの 85% の位置で押している間に、理由の文の高さが変わる。
+   * - shorter：未入力だった会社名に値が入り、確認中になる。理由は読み上げだけになり、画面の文（「あと 1 項目を入力すると登録できます」と
+   *   項目へ移動するボタン）がなくなる。
+   * - taller：呼ぶ側が、押す前に会社名を入れ、失敗させる確認を止めておく（地域は未入力。理由は「あと 1 項目」）。押している間に確認が
+   *   失敗し、理由は「未入力の項目が 1 つあります。会社名を確かめられませんでした」と 2 つの項目へ移動するボタンに変わる。押している間に
+   *   入力欄の値を変えない：値を変えた版では、Chromium（desktop、mobile）だけで、値を入れたフレームにスクロールの位置が 3px 戻り、
+   *   保存のボタンを含むフォームの全体が下へ動いた（すべての要素を overflow-anchor: none にすると 0px。Chromium の scroll anchoring。
+   *   会社名の入力欄は、このとき画面の上端で一部だけが見えている）
    * 押している間に保存のボタンが動かないこと、離した位置がボタンの上にあり、click がボタンに届くことを確かめる
    */
   const pressSaveWhileTheNoticeChanges = async (page: Page, prefix: string, change: "shorter" | "taller", at: string) => {
@@ -990,18 +1000,13 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     const x = before.x + before.width / 2
     const y = before.y + before.height * 0.85
     expect(await testIdAt(page, x, y)).toBe(`${prefix}-submit`)
-    const name = `株式会社理由の高さの変化${change}`
-    if (change === "taller") await page.evaluate(() => window.__fdReference!.control.failNext("customers.check-name", "unavailable"))
-    await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
+    if (change === "shorter") await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
     await page.mouse.move(x, y)
     await page.mouse.down()
-    await page.locator(`#${prefix}-name`).evaluate((el: HTMLInputElement, value) => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value)
-      el.dispatchEvent(new Event("input", { bubbles: true }))
-    }, name)
-    await expect(notice).not.toContainText("あと 1 項目")
-    if (change === "taller") {
-      await checkStarted(page, name)
+    if (change === "shorter") {
+      await setNameDirectly(page, prefix, "株式会社理由の高さの変化shorter")
+      await expect(notice).not.toContainText("あと 1 項目")
+    } else {
       expect(await releaseCheck(page)).toBe(1)
       await expect(notice).toContainText("会社名を確かめられませんでした")
     }
@@ -1015,11 +1020,7 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     expect(await recordedClicks(page), `the click did not reach Save (${at})`).toEqual([`${prefix}-submit`])
     await page.evaluate(() => window.__fdReference!.control.unhold("customers.check-name"))
   }
-  /**
-   * 地域の一覧が閉じ、ページのスクロールの固定（Base UI の data-base-ui-scroll-locked）が解けるまで待つ。一覧が閉じる途中に押し始めた
-   * 検品では、Chromium（desktop、mobile）で、押している間にフォームの全体と保存のボタンが 3px 下へ動いた（webkit は 0px。理由の領域と
-   * 会社名のラベルの行の高さは変わらなかった。固定が解けることによると推測）
-   */
+  /** 地域の一覧が閉じ、ページのスクロールの固定（Base UI の data-base-ui-scroll-locked）が解けるまで待つ（この後でページをスクロールする） */
   const regionListClosed = async (page: Page) => {
     await expect(page.getByRole("listbox")).toHaveCount(0)
     await expect(page.locator("html")).not.toHaveAttribute("data-base-ui-scroll-locked")
@@ -1050,8 +1051,12 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     await page.goto("about:blank")
     await open(page, "#/pages-record-create")
     await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
-    await chooseRegion(page, prefix, "中部")
-    await regionListClosed(page)
+    // 会社名を入れ、失敗させる確認を止めておく（押している間に結果を返す）。地域は未入力のままにする
+    const name = "株式会社理由の高さの変化"
+    await page.evaluate(() => window.__fdReference!.control.failNext("customers.check-name", "unavailable"))
+    await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
+    await setNameDirectly(page, prefix, name)
+    await checkStarted(page, name)
     await page.evaluate(() => {
       document.querySelector<HTMLElement>("[data-slot=form-actions]")!.style.width = "361px"
       const after = document.createElement("div")
@@ -1061,7 +1066,7 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     await scrollFormTo(page, "top")
     await frames(page, 2)
     expect(await barPinned(page), "the action bar is pinned to the bottom").toBe(true)
-    // 未入力の会社名を挙げる理由（項目へ移動するボタンを含む）が、ボタンの上にある
+    // 未入力の地域を挙げる理由（項目へ移動するボタンを含む）が、ボタンの上にある
     await expect(page.locator(`#${prefix}-notice`)).toContainText("あと 1 項目")
     await expect(page.locator("[data-slot=form-actions] [data-anchor]")).toHaveAttribute("data-anchor", "end")
     // 操作ボタンの行の本来の位置（固定しない場合）の下端が、画面の下端の 100px 上に来るまでスクロールする
