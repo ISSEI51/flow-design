@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { hold, listReady, openApp, pi, release, requests, row, sidebarGo, signIn, users } from "./patterns-integration-helpers"
 
@@ -83,6 +84,7 @@ test.describe("Patterns integration: authentication, authorization and scope", (
     await expect(page.getByTestId("export-dialog")).toHaveCount(0)
 
     await row(page, "株式会社アオバ商事").getByRole("button", { name: "株式会社アオバ商事", exact: true }).click()
+    await openedOverlay(page.getByTestId("customer-sheet"))
     await page.getByTestId("customer-sheet").getByRole("button", { name: "詳細ページを開く" }).click()
     await expect(page.getByTestId("detail-delete")).toHaveAttribute("aria-disabled", "true")
     await expect(page.getByTestId("detail-edit")).toHaveAttribute("aria-disabled", "true")

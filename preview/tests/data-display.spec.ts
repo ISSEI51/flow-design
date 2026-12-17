@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { customers, queryCustomers, type CustomerQuery } from "../src/data/data-display/customers"
-import { colorContrast, css, sameColor, settledBox, token } from "./helpers"
+import { colorContrast, css, openedOverlay, sameColor, settledBox, token } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // ページで捕捉されなかった例外とコンソールのエラーがあれば、テストを失敗にする（page-errors.ts）。
@@ -668,6 +668,7 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     // 行の空いている所を押すと開く
     await row.locator("td").nth(4).click()
     const detail = page.getByTestId("customer-detail")
+    await openedOverlay(detail)
     await expect(detail).toBeVisible()
     await expect(page.getByRole("dialog", { name: company, exact: true })).toBeVisible()
     // 開くとフォーカスを Sheet に移す
@@ -684,6 +685,7 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     }
     // Sheet に重ならない左側の列を押す
     await other.locator("td").nth(2).click()
+    await openedOverlay(detail)
     await expect(other).toHaveAttribute("data-active", "true")
     await expect(row).not.toHaveAttribute("data-active")
     // 閉じると、開いた行のボタンにフォーカスが戻る

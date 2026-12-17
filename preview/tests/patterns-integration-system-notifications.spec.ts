@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { hold, listReady, openApp, pi, release, requests, setConfig, sidebarGo, users } from "./patterns-integration-helpers"
 
@@ -15,6 +16,7 @@ async function openCenter(page: Page) {
   await page.getByTestId("notifications-trigger").click()
   await expect(center(page)).toBeVisible()
   await expect(center(page).locator("[data-row-focus]").first()).toBeVisible()
+  await openedOverlay(center(page))
 }
 
 test.describe("Patterns integration: system states, settings and notifications", () => {
@@ -95,6 +97,7 @@ test.describe("Patterns integration: system states, settings and notifications",
     await sidebarGo(page, "顧客")
     await listReady(page)
     await page.getByRole("row").filter({ hasText: "株式会社アオバ商事" }).getByRole("button", { name: "株式会社アオバ商事", exact: true }).click()
+    await openedOverlay(page.getByTestId("customer-sheet"))
     await page.getByTestId("customer-sheet").getByRole("button", { name: "編集" }).click()
     await editForm(page).getByLabel("社内のメモ").fill("障害中の保存")
     await page.getByTestId("edit-submit").click()

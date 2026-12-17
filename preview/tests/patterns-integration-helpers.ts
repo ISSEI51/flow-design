@@ -1,5 +1,7 @@
 import { expect, type Page } from "@playwright/test"
 
+import { openedOverlay } from "./helpers"
+
 // Patterns の横断の検証画面（#/patterns-integration）の検品の共通の操作。
 // 模擬のサーバーは window.__fdPi（preview/src/data/patterns-integration/server.ts の piControl）。
 // 時間で待たない：応答の保留と解放（hold、release）、要求の件数、画面の状態で待つ。
@@ -95,6 +97,7 @@ export async function listReady(page: Page) {
 export async function sidebarGo(page: Page, name: string) {
   const isMobile = await page.evaluate(() => window.innerWidth < 768)
   if (isMobile) await page.getByRole("banner").getByRole("button", { name: "メニュー" }).click()
+  if (isMobile) await openedOverlay(page.locator("[data-slot=sidebar][data-mobile=true]"))
   await page.getByRole("navigation", { name: "メインメニュー" }).getByRole("link", { name, exact: true }).click()
 }
 

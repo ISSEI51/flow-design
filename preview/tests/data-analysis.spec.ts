@@ -5,7 +5,7 @@ import { comparisonRange, fullPeriodOf, resolvePeriod } from "../../registry/pat
 import { formatMetricValue } from "../../registry/patterns/metric-format"
 import { churnedAccountList, overviewData, retentionSummary } from "../src/data/data-analysis/analysis-model"
 import { ANALYSIS_TODAY, defaultAnalysisFilters, type AnalysisFilters } from "../src/data/data-analysis/subscriptions"
-import { revealOption } from "./helpers"
+import { openedOverlay, revealOption } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / Data Analysis（Metric Overview、Dashboard Layout、Analysis Filters、Period Comparison、Drill-down）の検品。
@@ -853,6 +853,7 @@ test.describe("Analytical dashboard", () => {
     const names = await rows.locator("button[data-drill-origin]").allTextContents()
     await rows.first().getByRole("button").click()
     const sheet = page.getByTestId("account-sheet")
+    await openedOverlay(sheet)
     await expect(sheet.locator("[data-slot=sheet-title]")).toHaveText(names[0])
     await expect(sheet).toContainText("1 / ")
     await server(page, (s) => (s.latency.account = 700))
