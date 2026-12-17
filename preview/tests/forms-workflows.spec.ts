@@ -832,9 +832,10 @@ test.describe("Create & Edit in the app", () => {
     }
   })
 
-  // 通知（Toast）の表示中は、固定した操作ボタンの高さと、通知の並びの高さ（--toast-stack-height。toast.tsx）の大きい方を、
-  // スクロールの領域の scroll-padding-bottom に使う。変数は Toaster が <html> に設定する。ここでは、Toaster が書き換えない
-  // スタイルシートで値を与えて、FormActions の組み合わせだけを確かめる（通知の並びの高さの検品は、Confirmation と App Shell）。
+  // 通知（Toast）の表示中は、固定した操作ボタンの高さと、スクロールの領域の通知の並びの分の余白（--toast-scroll-padding。
+  // AppShellMain は main に、foundation は <html> に設定する）の大きい方を、スクロールの領域の scroll-padding-bottom に使う。
+  // ここでは、AppShellMain と Toaster が書き換えないスタイルシートで、スクロールの領域に値を与えて、FormActions の組み合わせ
+  // だけを確かめる（余白の値の検品は、Confirmation と App Shell）。
   test("sticky actions: scroll-padding-bottom is the larger of the bar and the toast stack height", async ({ page, isMobile }) => {
     test.skip(isMobile, "操作ボタンを固定するのは 640px 以上")
     await openApp(page, "page=customer-new")
@@ -850,11 +851,12 @@ test.describe("Create & Edit in the app", () => {
             break
           }
         }
+        container.setAttribute("data-test-scroll-container", "")
         return parseFloat(getComputedStyle(container).scrollPaddingBottom)
       })
     const bar = Math.ceil((await box(actions)).height) + 16
     await expect.poll(padding).toBe(bar)
-    const style = await page.addStyleTag({ content: ":root { --toast-stack-height: 400px; }" })
+    const style = await page.addStyleTag({ content: "[data-test-scroll-container] { --toast-scroll-padding: 400px; }" })
     await expect.poll(padding).toBe(400)
     await style.evaluate((el) => (el as Element).remove())
     await expect.poll(padding).toBe(bar)

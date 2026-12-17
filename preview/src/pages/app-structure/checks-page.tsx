@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Sidebar, SidebarContent, SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
 import { Textarea } from "@/components/ui/textarea"
-import { useToast } from "@/components/ui/toast"
+import { ToastProvider, Toaster, useToast } from "@/components/ui/toast"
 import { AppShell, AppShellBody, AppShellHeader, AppShellMain, useAppShell } from "@/patterns/app-shell"
 import { BottomNav, BottomNavItem } from "@/patterns/bottom-nav"
 import { PageLayout } from "@/patterns/page-layout"
@@ -24,7 +24,9 @@ import { SidebarNav, type NavGroup, type RenderLink } from "@/patterns/sidebar-n
 //   sections  Section の見出しの階層、level、landmark、titleId、見出しのない Section、長い見出し、操作の折り返し
 //   bottom    Bottom Navigation と入力欄の種類、5 項目、長いラベル、hideWhileTyping
 //   sticky    Sticky の Page Header の高さの変化と、Sticky をやめた後の scroll-padding-top
-//   toast     通知（Toast）の表示中に、AppShellMain の中でキーボードのフォーカスを移す（scroll-padding-bottom）
+//   toast     通知（Toast）の表示中に、AppShellMain の中でキーボードのフォーカスを移す（scroll-padding-bottom）。
+//             nav=1 で Header と Bottom Navigation を加える。n は通知の件数（既定 2、最大 3）
+//   toast-nested  ページの中の ToastProvider と Toaster（アプリの Toaster と同時に表示する。後から表示する）
 
 function readParams() {
   return new URLSearchParams(window.location.hash.split("?")[1] ?? "")
@@ -49,7 +51,8 @@ export function StructureChecks() {
   if (c === "sections") return <SectionsCheck />
   if (c === "bottom") return <BottomCheck params={params} />
   if (c === "sticky") return <StickyCheck />
-  if (c === "toast") return <ToastCheck />
+  if (c === "toast") return <ToastCheck params={params} />
+  if (c === "toast-nested") return <ToastNestedCheck />
   return <FocusCheck params={params} />
 }
 
@@ -527,16 +530,24 @@ function StickyCheck() {
 }
 
 // ---------------------------------------------------------------- toast
-// 自動で消えない通知（失敗）を 2 件表示し、AppShellMain の下部の行を通知の並びで覆う。
-function ToastCheck() {
+// 自動で消えない通知（失敗）を表示し、AppShellMain の下部の行を通知の並びで覆う。
+const failures = [
+  { title: "請求書を送付できませんでした", description: "送付先のメールアドレスを確かめてください。" },
+  { title: "請求書を確認済みにできませんでした", description: "時間をおいて、もう一度お試しください。" },
+  { title: "支払いの予定を保存できませんでした", description: "入力した日付を確かめてください。" },
+]
+
+function ToastCheck({ params }: { params: URLSearchParams }) {
   const { toast } = useToast()
+  const nav = params.get("nav") === "1"
+  const count = Math.min(failures.length, Number(params.get("n") ?? 2))
   const show = () => {
-    toast({ variant: "destructive", title: "請求書を送付できませんでした", description: "送付先のメールアドレスを確かめてください。" })
-    toast({ variant: "destructive", title: "請求書を確認済みにできませんでした", description: "時間をおいて、もう一度お試しください。" })
+    for (const f of failures.slice(0, count)) toast({ variant: "destructive", ...f })
   }
   return (
     <AppShell keyboardShortcut={false}>
       <AppShellBody>
+        {nav && <AppShellHeader>請求の確認</AppShellHeader>}
         <AppShellMain data-testid="toast-main">
           <PageLayout width="standard">
             <PageHeader>
@@ -549,19 +560,72 @@ function ToastCheck() {
                 </Button>
               </PageHeaderActions>
             </PageHeader>
-            <ul>
-              {Array.from({ length: 40 }, (_, i) => (
-                <li key={i} className="flex items-center justify-between border-b border-border py-3">
-                  <span className="text-ui">請求書 INV-{String(i + 1).padStart(3, "0")}</span>
-                  <Button variant="ghost" size="sm">
-                    開く {i + 1}
-                  </Button>
-                </li>
-              ))}
-            </ul>
+            <InvoiceRows />
           </PageLayout>
         </AppShellMain>
+        {nav && (
+          <BottomNav data-testid="bottom-nav">
+            {consumer.map((c) => (
+              <BottomNavItem key={c.id} icon={c.icon} label={c.label} href={`${base}?case=toast&nav=1`} isActive={c.id === "home"} />
+            ))}
+          </BottomNav>
+        )}
       </AppShellBody>
     </AppShell>
+  )
+}
+
+function InvoiceRows() {
+  return (
+    <ul>
+      {Array.from({ length: 40 }, (_, i) => (
+        <li key={i} className="flex items-center justify-between border-b border-border py-3">
+          <span className="text-ui">請求書 INV-{String(i + 1).padStart(3, "0")}</span>
+          <Button variant="ghost" size="sm">
+            開く {i + 1}
+          </Button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+// ページの中に、もう 1 つの ToastProvider と Toaster を置く（アプリの Toaster は通知なしで表示したまま）。
+// ページの Toaster は「Toaster を表示」で後から表示する。表示する前に通知を追加できる。
+function ToastNestedCheck() {
+  const [mounted, setMounted] = useState(false)
+  return (
+    <ToastProvider>
+      <AppShell keyboardShortcut={false}>
+        <AppShellBody>
+          <AppShellMain data-testid="toast-main">
+            <PageLayout width="standard">
+              <PageHeader>
+                <PageHeaderContent>
+                  <PageHeaderTitle>ページの中の通知</PageHeaderTitle>
+                </PageHeaderContent>
+                <PageHeaderActions>
+                  <NestedToastButton />
+                  <Button variant="secondary" onClick={() => setMounted(true)} disabled={mounted} data-testid="mount-toaster">
+                    Toaster を表示
+                  </Button>
+                </PageHeaderActions>
+              </PageHeader>
+              <InvoiceRows />
+            </PageLayout>
+          </AppShellMain>
+        </AppShellBody>
+      </AppShell>
+      {mounted && <Toaster aria-label="ページの通知" />}
+    </ToastProvider>
+  )
+}
+
+function NestedToastButton() {
+  const { toast } = useToast()
+  return (
+    <Button variant="secondary" onClick={() => failures.slice(0, 2).forEach((f) => toast({ variant: "destructive", ...f }))} data-testid="show-toasts">
+      通知を表示
+    </Button>
   )
 }

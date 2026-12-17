@@ -225,9 +225,11 @@
   }
 
   /* 通知（Toast）の表示中は、通知の並びが覆う高さを文書のスクロールの余白にする。キーボードで移動したフォーカスが
-     通知の下に隠れない（WCAG 2.4.11）。値は toast.tsx の Toaster が設定する。配置は変えない。 */
+     通知の下に隠れない（WCAG 2.4.11）。--toast-stack-height は toast.tsx の Toaster が設定する。配置は変えない。
+     --toast-scroll-padding はスクロールの領域ごとの値で、AppShellMain は自分の値を設定する。固定した FormActions も使う。 */
   html {
-    scroll-padding-bottom: var(--toast-stack-height, 0px);
+    --toast-scroll-padding: var(--toast-stack-height, 0px);
+    scroll-padding-bottom: var(--toast-scroll-padding);
   }
 
   body {

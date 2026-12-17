@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { animationsDone, css, sameColor, settledBox, toastsOver, toastsSettled, token } from "./helpers"
+import { animationsDone, closeToasts, css, sameColor, settledBox, toastsOver, toastsSettled, token } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // App Structure v0.1 の境界の条件の検品。検品用の画面（#/structure-checks?case=...）と、営業管理の検証画面を操作する。
@@ -479,8 +479,43 @@ test.describe("Page Header and Page Layout: sticky, text size", { tag: "@webkit"
   })
 
   // 通知（Toast）の表示中に、AppShellMain の中でキーボードでフォーカスを移した要素が、通知の並びの下に隠れない（WCAG 2.2 の
-  // 2.4.11）。AppShellMain は scroll-padding-bottom に --toast-stack-height（toast.tsx の Toaster が設定）を使う。
+  // 2.4.11）。AppShellMain は、Toaster が <html> に設定する --toast-stack-height から、main 自身の余白（--toast-scroll-padding）を
+  // 求めて scroll-padding-bottom に使う（app-shell.tsx）。
   // 修正の前は、フォーカスを移しても AppShellMain はスクロールせず、ボタンは通知の下に残った。
+  const toastRows = (m: Locator) => m.getByRole("button", { name: /^開く \d+$/ })
+
+  // AppShellMain の scroll-padding-bottom と、通知の並びの上端から main の下端までの高さ（+ 8px）、上限（main の高さ − 上の余白 − 4rem）
+  const toastPadding = (m: Locator) =>
+    m.evaluate((main) => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+      const tops = [...document.querySelectorAll("[data-slot=toast]:not([data-limited])")].map((t) => t.getBoundingClientRect().top)
+      const style = getComputedStyle(main)
+      return {
+        padding: parseFloat(style.scrollPaddingBottom),
+        fromMainBottom: main.getBoundingClientRect().bottom - Math.min(...tops) + 8,
+        cap: main.clientHeight - parseFloat(style.scrollPaddingTop) - 4 * rem,
+        belowMain: document.documentElement.clientHeight - main.getBoundingClientRect().bottom,
+      }
+    })
+
+  // 行のボタンのうち、main の scroll-padding-bottom の範囲（または、その下）にある最初のものの直前の操作（直前の行のボタン、
+  // 最初の行なら「通知を表示」）にスクロールせずにフォーカスを置き、Tab でそのボタンへ移る。移った先のボタンを返す
+  async function tabIntoPadding(page: Page, m: Locator) {
+    const rows = toastRows(m)
+    const index = await rows.evaluateAll((els) => {
+      const main = els[0].closest("[data-slot=app-shell-main]")!
+      const limit = main.getBoundingClientRect().bottom - parseFloat(getComputedStyle(main).scrollPaddingBottom)
+      return els.findIndex((el) => el.getBoundingClientRect().bottom > limit)
+    })
+    expect(index, "余白の範囲にある行のボタン").toBeGreaterThanOrEqual(0)
+    const target = rows.nth(index)
+    const previous = index > 0 ? rows.nth(index - 1) : page.getByTestId("show-toasts")
+    await previous.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+    await page.keyboard.press(tabKey(page))
+    await expect(target).toBeFocused()
+    return target
+  }
+
   test("toasts: keyboard focus in AppShellMain is scrolled above the toast stack without a layout change", async ({ page }) => {
     await page.setViewportSize({ width: 393, height: 659 })
     await openCheck(page, "case=toast")
@@ -489,7 +524,7 @@ test.describe("Page Header and Page Layout: sticky, text size", { tag: "@webkit"
     await expect(page.locator("[data-slot=toast]")).toHaveCount(2)
     await toastsSettled(page)
     // 通知の並びに覆われた最初の行のボタンを探す（前提：そのようなボタンがある）
-    const rows = m.getByRole("button", { name: /^開く \d+$/ })
+    const rows = toastRows(m)
     let index = -1
     for (let i = 0; i < (await rows.count()); i++) {
       if ((await toastsOver(rows.nth(i))) > 0) {
@@ -517,13 +552,101 @@ test.describe("Page Header and Page Layout: sticky, text size", { tag: "@webkit"
     expect(await m.evaluate((el) => el.scrollTop)).toBeGreaterThan(scrolled)
     expect(await page.evaluate(() => document.scrollingElement!.scrollTop)).toBe(0)
     expect(await layout()).toBe(before)
-    // AppShellMain の scroll-padding-bottom は、Toaster が <html> に設定した --toast-stack-height
-    const padding = await m.evaluate((el) => ({
-      main: parseFloat(getComputedStyle(el).scrollPaddingBottom),
-      stack: parseFloat(document.documentElement.style.getPropertyValue("--toast-stack-height")),
-    }))
-    expect(padding.stack).toBeGreaterThan(0)
-    expect(padding.main).toBe(padding.stack)
+    // main の下端は画面の下端にあるため、余白は --toast-stack-height と同じ
+    const padding = await toastPadding(m)
+    expect(padding.belowMain).toBe(0)
+    expect(Math.abs(padding.padding - padding.fromMainBottom)).toBeLessThan(1.5)
+    expect(padding.padding).toBe(await page.evaluate(() => parseFloat(document.documentElement.style.getPropertyValue("--toast-stack-height"))))
+  })
+
+  // 回帰の検品（PR #103 の自動の review）。Bottom Navigation があると、main の下端は画面の下端より上にある。余白は main の下端から
+  // 測る。修正の前は、画面の下端から測った --toast-stack-height をそのまま使い、Bottom Navigation の高さの分だけ大きかった。
+  test("toasts with a Bottom Navigation: AppShellMain's padding is measured from its own bottom edge", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 })
+    await openCheck(page, "case=toast&nav=1")
+    const m = page.getByTestId("toast-main")
+    await expect(page.getByTestId("bottom-nav")).toBeVisible()
+    await page.getByTestId("show-toasts").click()
+    await expect(page.locator("[data-slot=toast]")).toHaveCount(2)
+    await toastsSettled(page)
+    const padding = await toastPadding(m)
+    // 前提：main の下に Bottom Navigation があり、通知の並びが main の下部を覆う。上限には達しない
+    expect(padding.belowMain).toBeGreaterThan(40)
+    expect(padding.fromMainBottom).toBeGreaterThan(8)
+    expect(padding.fromMainBottom).toBeLessThan(padding.cap)
+    // 値は切り上げた px（画面の下端からの高さと、main の下端までの差で 2 回）。実際の位置との差は 2.5px 未満
+    expect(Math.abs(padding.padding - padding.fromMainBottom)).toBeLessThan(2.5)
+    const target = await tabIntoPadding(page, m)
+    await expect(page.locator("[data-slot=toast]")).toHaveCount(2)
+    expect(await toastsOver(target)).toBe(0)
+  })
+
+  // 回帰の検品（PR #103 の自動の review）。低い画面（393×360、Header と Bottom Navigation、通知 3 件）では、通知の並びが main の
+  // ほとんどを覆う。余白は main の高さから上の余白と 4rem を引いた値を上限にし、フォーカスした要素を main の表示の範囲に置く。
+  // 修正の前は、余白が main の高さを超え、フォーカスした要素を置く位置がなかった。
+  test("toasts on a short screen: AppShellMain's padding leaves 4rem for the focused element", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 360 })
+    await openCheck(page, "case=toast&nav=1&n=3")
+    const m = page.getByTestId("toast-main")
+    await page.getByTestId("show-toasts").click()
+    await expect(page.locator("[data-slot=toast]")).toHaveCount(3)
+    await toastsSettled(page)
+    const padding = await toastPadding(m)
+    // 前提：通知の並びの高さが上限を超える
+    expect(padding.fromMainBottom).toBeGreaterThan(padding.cap)
+    expect(Math.abs(padding.padding - Math.floor(padding.cap))).toBeLessThan(1)
+    const target = await tabIntoPadding(page, m)
+    // フォーカスしたボタンは main の表示の範囲にある（通知の並びには重なりうる）
+    const inside = await target.evaluate((el) => {
+      const main = el.closest("[data-slot=app-shell-main]")!.getBoundingClientRect()
+      const r = el.getBoundingClientRect()
+      return { top: r.top - main.top, bottom: main.bottom - r.bottom }
+    })
+    expect(inside.top).toBeGreaterThanOrEqual(-0.5)
+    expect(inside.bottom).toBeGreaterThanOrEqual(-0.5)
+    expect(await page.evaluate(() => document.scrollingElement!.scrollTop)).toBe(0)
+  })
+
+  // 回帰の検品（PR #103 の自動の review）。Toaster が 2 つある（アプリの Toaster は通知なし、ページの Toaster は通知 2 件）。
+  // 修正の前は、2 つの Toaster が <html> の --toast-stack-height を互いに消し合い、ページが応答しなくなった。
+  test("toasts: two Toasters publish the larger stack height and the page keeps responding", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 })
+    await openCheck(page, "case=toast-nested")
+    await page.getByTestId("mount-toaster").click()
+    await expect(page.locator("[data-slot=toaster]")).toHaveCount(2)
+    await page.getByTestId("show-toasts").click()
+    const stack = () =>
+      page.evaluate(() => {
+        const tops = [...document.querySelectorAll("[data-slot=toast]")].map((t) => t.getBoundingClientRect().top)
+        const value = parseFloat(document.documentElement.style.getPropertyValue("--toast-stack-height"))
+        return tops.length === 2 && Math.abs(value - (document.documentElement.clientHeight - Math.min(...tops) + 8)) < 1.5
+      })
+    await expect.poll(stack, { timeout: 5000 }).toBe(true)
+    await toastsSettled(page)
+    expect(await stack()).toBe(true)
+    // 通知を閉じると、--toast-stack-height を外す
+    await closeToasts(page)
+    await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue("--toast-stack-height")), { timeout: 5000 }).toBe("")
+  })
+
+  // Toaster を、通知を追加した後に表示する（Viewport は、Portal の要素ができた後に DOM に入る）。表示した後に、通知の並びの高さを
+  // 設定する。
+  test("toasts: a Toaster mounted after the toasts were added publishes the stack height", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 })
+    await openCheck(page, "case=toast-nested")
+    await page.getByTestId("show-toasts").click()
+    await expect(page.locator("[data-slot=toaster]")).toHaveCount(1)
+    await page.getByTestId("mount-toaster").click()
+    await expect(page.locator("[data-slot=toast]")).toHaveCount(2)
+    await toastsSettled(page)
+    const value = await page.evaluate(() => {
+      const tops = [...document.querySelectorAll("[data-slot=toast]")].map((t) => t.getBoundingClientRect().top)
+      return {
+        value: parseFloat(document.documentElement.style.getPropertyValue("--toast-stack-height")),
+        expected: document.documentElement.clientHeight - Math.min(...tops) + 8,
+      }
+    })
+    expect(Math.abs(value.value - value.expected)).toBeLessThan(1.5)
   })
 
   test("browser text size: rem widths and padding grow, the page never scrolls sideways", async ({ page, isMobile }) => {

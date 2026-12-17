@@ -1,7 +1,7 @@
 "use client"
 
 import type * as React from "react"
-import { createContext, useContext, useEffect, useRef } from "react"
+import { createContext, useContext, useEffect, useMemo, useState } from "react"
 import { Toast as ToastPrimitive } from "@base-ui/react/toast"
 import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from "lucide-react"
 
@@ -54,12 +54,14 @@ function ToastProvider({ limit = TOAST_LIMIT, ...props }: ToastPrimitive.Provide
 // 通知の並びが覆う高さを --toast-stack-height に設定する（useToastStackHeight）。
 function Toaster({ className, "aria-label": label = "通知", closeLabel = "通知を閉じる", ref, ...props }: ToastPrimitive.Viewport.Props & { closeLabel?: string }) {
   const { toasts } = ToastPrimitive.useToastManager()
-  const viewportRef = useRef<HTMLDivElement>(null)
-  useToastStackHeight(viewportRef, toasts)
+  // Viewport は Portal の要素ができた後に DOM に入る（最初の描画では、まだない）。state に持ち、入った時点で高さを求め直す
+  const [viewport, setViewport] = useState<HTMLDivElement | null>(null)
+  const viewportRef = useMemo(() => mergeRefs<HTMLDivElement>(setViewport, ref), [ref])
+  useToastStackHeight(viewport, toasts)
   return (
     <ToastPrimitive.Portal>
       <ToastPrimitive.Viewport
-        ref={mergeRefs(viewportRef, ref)}
+        ref={viewportRef}
         data-slot="toaster"
         aria-label={label}
         className={cn(
@@ -80,43 +82,57 @@ function Toaster({ className, "aria-label": label = "通知", closeLabel = "通�
 
 // ---------------------------------------------------------------- フォーカスした要素を通知の下に隠さない
 // 通知の並びが覆う高さ（画面の下端から最も上の通知の上端まで。間隔の 0.5rem を加える）を、<html> の --toast-stack-height に
-// 設定する。通知がない間は設定しない。foundation（theme.css）が文書の scroll-padding-bottom に、AppShellMain と、固定した
-// FormActions がスクロールの領域の scroll-padding-bottom に使う。キーボードで移動したフォーカスと、scrollIntoView で表示した
-// 要素は、ブラウザーが通知の並びより上へスクロールする（WCAG 2.2 の 2.4.11 Focus Not Obscured (Minimum)）。
-// scroll-padding は配置を変えない。デスクトップの通知は右下の列だけを覆うが、scroll-padding は全幅に効く（左の要素も通知の
-// 上端より上へスクロールする）。
+// 設定する。通知がない間は設定しない。キーボードで移動したフォーカスと、scrollIntoView で表示した要素は、ブラウザーが
+// スクロールの領域の scroll-padding-bottom の分だけ上へスクロールする（WCAG 2.2 の 2.4.11 Focus Not Obscured (Minimum)）。
+// - スクロールの領域ごとの値は --toast-scroll-padding。foundation（theme.css）が <html> に --toast-stack-height を設定し、
+//   文書の scroll-padding-bottom に使う。AppShellMain は、main の下端から画面の下端までの高さを引いた値を自分に設定する
+//   （app-shell.tsx）。固定した FormActions は、自分の高さとの大きい方を使う（form-layout.tsx）。
+// - scroll-padding は配置を変えない。デスクトップの通知は右下の列だけを覆うが、scroll-padding は全幅に効く（左の要素も通知の
+//   上端より上へスクロールする）。
 // - 高さは、動きの途中の見た目ではなく、Base UI が設定する最終の位置（--toast-offset-y、--toast-index）と通知の高さから求める。
 // - 表示上限で隠れた通知（data-limited）と、閉じる動きの間の通知（data-ending-style）は数えない。
 // - 上限は画面の高さ − 4rem（フォーカスした要素を置く領域を残す）。
+// - Toaster が 2 つ以上ある場合（ToastProvider を入れ子にした場合など）は、Toaster ごとの値の最大を設定する。それぞれが
+//   <html> の style を見て書き換えると、互いの値を消し合い、終わらない。
 // - 通知の追加と削除、通知の高さ（Base UI が測って toasts を更新する）、画面の大きさ、<html> の style（--toast-offset-bottom、
 //   --toast-offset-overlay）の変化で更新する。通知に ResizeObserver を付けない。付けると、ブラウザーが
 //   "ResizeObserver loop completed with undelivered notifications" を出した（2026-12-17 のローカルの検品。全 project）。
 //   Base UI の ToastContent の ResizeObserver の callback が flushSync で描画し、この effect がその中で再実行されて、
 //   content より浅い通知を observe したためと推測している。
 const STACK_HEIGHT_VAR = "--toast-stack-height"
+const stackHeights = new Map<object, number>()
 
-function useToastStackHeight(viewportRef: React.RefObject<HTMLElement | null>, toasts: readonly ToastPrimitive.Root.ToastObject[]) {
+function publishStackHeight() {
+  const root = document.documentElement
+  const max = Math.max(0, ...stackHeights.values())
+  const value = max > 0 ? `${max}px` : ""
+  if (root.style.getPropertyValue(STACK_HEIGHT_VAR) === value) return
+  if (value) root.style.setProperty(STACK_HEIGHT_VAR, value)
+  else root.style.removeProperty(STACK_HEIGHT_VAR)
+}
+
+function useToastStackHeight(viewport: HTMLElement | null, toasts: readonly ToastPrimitive.Root.ToastObject[]) {
+  const [owner] = useState(() => ({}))
   useEffect(() => {
     const root = document.documentElement
-    const viewport = viewportRef.current
-    const items = () =>
-      viewport ? [...viewport.querySelectorAll<HTMLElement>("[data-slot=toast]:not([data-limited]):not([data-ending-style])")] : []
     const update = () => {
-      const shown = items()
-      let value = ""
+      const shown = viewport
+        ? [...viewport.querySelectorAll<HTMLElement>("[data-slot=toast]:not([data-limited]):not([data-ending-style])")]
+        : []
+      let height = 0
       if (viewport && shown.length > 0) {
         const rem = parseFloat(getComputedStyle(root).fontSize) || 16
         const gap = 0.5 * rem
         const num = (el: HTMLElement, name: string) => parseFloat(el.style.getPropertyValue(name)) || 0
         let stack = 0
         for (const el of shown) stack = Math.max(stack, num(el, "--toast-offset-y") + num(el, "--toast-index") * gap + el.offsetHeight)
-        const height = root.clientHeight
-        const bottom = height - viewport.getBoundingClientRect().bottom
-        value = `${Math.max(0, Math.min(Math.ceil(bottom + stack + gap), height - 4 * rem))}px`
+        const screen = root.clientHeight
+        const bottom = screen - viewport.getBoundingClientRect().bottom
+        height = Math.max(0, Math.min(Math.ceil(bottom + stack + gap), Math.floor(screen - 4 * rem)))
       }
-      if (root.style.getPropertyValue(STACK_HEIGHT_VAR) === value) return
-      if (value) root.style.setProperty(STACK_HEIGHT_VAR, value)
-      else root.style.removeProperty(STACK_HEIGHT_VAR)
+      if (height > 0) stackHeights.set(owner, height)
+      else stackHeights.delete(owner)
+      publishStackHeight()
     }
     update()
     const offsets = new MutationObserver(update)
@@ -126,12 +142,13 @@ function useToastStackHeight(viewportRef: React.RefObject<HTMLElement | null>, t
       offsets.disconnect()
       window.removeEventListener("resize", update)
     }
-  }, [viewportRef, toasts])
+  }, [owner, viewport, toasts])
   useEffect(
     () => () => {
-      document.documentElement.style.removeProperty(STACK_HEIGHT_VAR)
+      stackHeights.delete(owner)
+      publishStackHeight()
     },
-    []
+    [owner]
   )
 }
 
