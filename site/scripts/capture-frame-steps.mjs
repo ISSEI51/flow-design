@@ -4,11 +4,12 @@
 
 export const demoPassword = "flow-demo-2026"
 export const demoAccounts = { flowBusiness: "hanako.sato@example.com", initialSetup: "aoi.nakamura@example.com" }
-// The Gallery capture's browser: the full Chromium build, with its interface language set to the capture's locale. A native date
-// field draws its value in the browser's interface language. The headless shell drew 11/25/2026 in the Japanese capture with every
-// locale setting that the PR #101 review tried; the full build with --lang=ja-JP draws 2026/11/25.
-export const captureBrowserLanguage = { ja: "ja-JP", en: "en-US" }
-export const captureBrowserOptions = (locale) => ({ channel: "chromium", args: [`--lang=${captureBrowserLanguage[locale]}`] })
+// The Gallery capture's browser. A native date field draws its value in the browser's interface language. The headless shell
+// draws it in en-US with every locale setting that the PR #101 review tried, so the Japanese image showed 11/25/2026. The Japanese
+// run uses the full Chromium build with --lang=ja-JP, which draws 2026/11/25. On macOS the full build takes its language from the
+// system setting and ignores --lang (measured: --lang=en-US drew 2026/11/25 on a Japanese system), so the English run keeps the
+// headless shell, which draws 11/25/2026. capture-gallery.mjs checks the drawn format in both runs and fails on another format.
+export const captureBrowserOptions = (locale) => locale === "ja" ? { channel: "chromium", args: ["--lang=ja-JP"] } : {}
 
 // Multi-step Registration opened from a customer's detail. The preview's router reads the destination from the frame's hash
 // (the Reference Application's customer detail links to the same route).
@@ -53,7 +54,7 @@ export async function prepareGalleryItem(frame, id) {
     await frame.getByTestId("record-create-details").waitFor({ state: "visible", timeout: 10_000 })
     // Opening the section moves the focus to its first field (customer-form.tsx); the image shows no focus ring.
     await frame.evaluate(() => document.activeElement?.blur())
-    return { details: (await frame.getByTestId("record-create-details").locator("legend").first().innerText()).trim() }
+    return { details: (await frame.getByTestId("record-create-details").locator('[data-slot="field-legend"]').innerText()).trim() }
   }
   if (id === "pages-import") {
     // The first step shows only the file drop area, and 33% of the listing image was blank. The capture chooses the sample file

@@ -340,7 +340,8 @@ try {
   }
   if (!ready) throw new Error(`Site server did not start; see ${vitePath}`)
 
-  // Full Chromium in the capture's language, so that a native date field shows the locale's format (capture-frame-steps.mjs)
+  // The Japanese run uses full Chromium, so that a native date field shows the Japanese format; the English run uses the headless
+  // shell (capture-frame-steps.mjs: captureBrowserOptions)
   browser = await chromium.launch(captureBrowserOptions(locale))
   manifest.browser.version = browser.version()
   log(`Browser: ${JSON.stringify(manifest.browser)}`)

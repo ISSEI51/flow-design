@@ -133,9 +133,9 @@ const installedPath = (target: string) => target.replace(/^src\//, "@/")
 
 // A long command line wraps after a space, "/" or "=" (a <wbr> after each run of "/" or "="), as a URL or a path wraps. A word with
 // a hyphen (@flow-design/, --no-monorepo, multi-step-registration) is an inline block (docs-code-word in docs.css): it moves to the
-// next line as a whole, because a browser would otherwise break it after the hyphen. Only a word wider than the line (at 320 px)
-// breaks inside, after a hyphen, so that the command never scrolls. <wbr> and the spans add no text, so the copied and selected
-// text is the command.
+// next line as a whole, because a browser would otherwise break it after the hyphen. Only a word wider than a line (at 320 px)
+// breaks inside, so that the command never scrolls: after a hyphen when it has one (multi-step- / registration), otherwise where
+// the line ends (issei51.github.i / o). <wbr> and the spans add no text, so the copied and selected text is the command.
 const keepHyphenatedNames = (part: string) => part.split(/(\s+)/).map((piece, index) => piece.includes("-") ? <span key={index} className="docs-code-word">{piece}</span> : piece).filter((piece) => piece !== "")
 const breakAfterSeparators = (line: string) => line.split(/(?<=[/=])(?![/=])/).filter(Boolean).map((part, index) => <Fragment key={index}>{index > 0 && <wbr/>}{keepHyphenatedNames(part)}</Fragment>)
 

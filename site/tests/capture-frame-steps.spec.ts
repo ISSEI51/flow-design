@@ -53,8 +53,8 @@ for (const locale of ["ja", "en"] as const) {
     const state = await prepareGalleryItem(frame, "pages-record-create")
     const details = frame.getByTestId("record-create-details")
     await expect(details).toBeVisible()
-    await expect(details.locator("legend").first()).toHaveText(locale === "ja" ? "連絡先とメモ" : /^contacts and notes$/i)
-    expect(state).toEqual({ details: (await details.locator("legend").first().innerText()).trim() })
+    await expect(details.locator('[data-slot="field-legend"]')).toHaveText(locale === "ja" ? "連絡先とメモ" : /^contacts and notes$/i)
+    expect(state).toEqual({ details: (await details.locator('[data-slot="field-legend"]').innerText()).trim() })
     await expect(frame.getByTestId("record-create-show-details")).toHaveCount(0)
     // The image shows no focus ring and no field error: the fields are empty and untouched.
     expect(await frame.evaluate(() => document.activeElement === document.body)).toBe(true)

@@ -131,9 +131,10 @@ const lineStarts = (boxes: { index: number; left: number; top: number }[]) => {
   return [...lines.entries()].sort(([a], [b]) => a - b).map(([, line]) => line)
 }
 
-// The line starts of a command that are not after a newline of the command, a space, "/" or "=" (docs.tsx). A word with a hyphen
-// that is wider than a continuation line (the code width less the 2-character indent) may break after a hyphen: at 320 px,
-// 「@flow-design/multi-step-registration」 cannot stay on one line.
+// The line starts of a command that are not after a newline of the command, a space, "/" or "=" (docs.tsx). Only a word (a run
+// without a space, "/" or "=") that is wider than a continuation line (the code width less the 2-character indent) may break
+// inside, so that the command does not scroll; a word with a hyphen then breaks after a hyphen. At 320 px,
+// 「multi-step-registration」 breaks after 「multi-step-」, and 「issei51.github.io」, which has no hyphen, breaks where the line ends.
 async function misplacedLineStarts(code: Locator) {
   const text = await code.evaluate((element) => element.textContent ?? "")
   const { character, lineWidth } = await code.evaluate((element) => {
@@ -151,7 +152,11 @@ async function misplacedLineStarts(code: Locator) {
     return text.slice(start, end)
   }
   return lineStarts(await code.evaluate(glyphBoxes)).slice(1)
-    .filter((line) => !/[\s/=]/.test(text[line.index - 1]) && !(text[line.index - 1] === "-" && wordAround(line.index).length * character > lineWidth - 0.5))
+    .filter((line) => {
+      if (/[\s/=]/.test(text[line.index - 1])) return false
+      const word = wordAround(line.index)
+      return word.length * character <= lineWidth - 0.5 || (word.includes("-") && text[line.index - 1] !== "-")
+    })
     .map((line) => `${text.slice(Math.max(0, line.index - 10), line.index)} / ${text.slice(line.index, line.index + 10)}`)
 }
 
@@ -211,25 +216,26 @@ test("install commands wrap only after a space, \"/\" or \"=\"", async ({ page }
 })
 
 test("at 320 px, no item's install command scrolls or wraps inside a word that fits a line", async ({ page }) => {
-  // At 320 px the code area is narrower than the longest item names; every Docs page that shows an install command is checked.
-  test.setTimeout(120_000)
-  const pages = JSON.parse(await readFile(resolve(root, "site/content/pages.json"), "utf8")) as { path: string; published?: boolean; docs?: unknown }[]
-  const paths = pages.filter((entry) => entry.docs && entry.published !== false && entry.path.startsWith("docs/")).map((entry) => entry.path)
+  // At 320 px the code area is narrower than the longest item names. Every Docs page shows its item's install command (a Docs
+  // entry's slug is the item name in the catalog); the commands are the same in Japanese and English, so the English pages are read.
+  test.setTimeout(180_000)
+  const pages = JSON.parse(await readFile(resolve(root, "site/content/pages.json"), "utf8")) as { path: string; docs?: { slug: string } }[]
+  const catalog = JSON.parse(await readFile(resolve(root, "site/dist/r/catalog.json"), "utf8")) as { items: { name: string; install: unknown }[] }
+  const installable = new Set(catalog.items.filter((item) => item.install).map((item) => item.name))
+  const paths = pages.filter((entry) => entry.docs && installable.has(entry.docs.slug)).map((entry) => entry.path)
   expect(paths.length).toBeGreaterThan(80)
   await page.setViewportSize({ width: 320, height: 640 })
-  let commands = 0
   const problems: string[] = []
   for (const path of paths) {
     await page.goto(`en/${path}/`, { waitUntil: "domcontentloaded" })
-    await expect(page.locator("article")).toBeVisible()
     const code = page.locator("section[aria-labelledby='docs-installation'] .docs-code pre code")
-    if (await code.count() === 0) continue
-    commands++
-    const pre = await page.locator("section[aria-labelledby='docs-installation'] .docs-code pre").evaluate((element) => element.scrollWidth - element.clientWidth)
-    if (pre > 0) problems.push(`${path}: scrolls ${pre}px`)
+    await expect(code, path).toHaveCount(1)
+    // docs.tsx draws the command's lines after hydration; the static HTML has the plain command.
+    await expect(code.locator(".docs-code-line").first(), path).toBeVisible()
+    const scroll = await page.locator("section[aria-labelledby='docs-installation'] .docs-code pre").evaluate((element) => element.scrollWidth - element.clientWidth)
+    if (scroll > 0) problems.push(`${path}: scrolls ${scroll}px`)
     for (const start of await misplacedLineStarts(code)) problems.push(`${path}: ${start}`)
   }
-  expect(commands).toBeGreaterThan(80)
   expect(problems).toEqual([])
 })
 
