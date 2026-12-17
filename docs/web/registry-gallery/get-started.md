@@ -48,4 +48,4 @@ Component は製品のフォームや画面の状態を props で受け取る。
 
 ## 検品
 
-導入先では、型検査、操作、キーボード、レスポンシブ、ライト・ダーク、権限、失敗の表示を確認する。この 4 手順は、2026-12-14 に shadcn CLI 4.23.1 と公開 URL で、空のディレクトリから `npm run build` まで確認した。CI の `registry-install`（`scripts/quality/install-candidate.mjs`）は、`npm create vite@9.4.0` で作ったプロジェクトに `components.json` を直接編集して導入を検査し、手順 1 と手順 2 のコマンドそのものは実行しない。固定バージョンの URL、既存 shadcn/ui との共存、Next.js App Router はこの手順とは別の検品対象であり、この手順の実行だけで保証しない。
+導入先では、型検査、操作、キーボード、レスポンシブ、ライト・ダーク、権限、失敗の表示を確認する。この 4 手順は、2026-12-14 に shadcn CLI 4.23.1 と公開 URL で、空のディレクトリから `npm run build` まで確認した。CI の `registry-install` は、build したこのページの 4 手順を実行する（`docs/quality/ci-verification.md` の「Registryの導入の検品」）。

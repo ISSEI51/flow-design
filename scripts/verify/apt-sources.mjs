@@ -9,9 +9,11 @@
  *
  * Command: node scripts/verify/apt-sources.mjs prune [root]
  * - Reads <root>/etc/apt/sources.list and every *.list and *.sources file of <root>/etc/apt/sources.list.d.
- * - A file in sources.list.d whose every URI is an Ubuntu archive URI (UBUNTU_URI) is kept. A file with any other URI
+ * - A file in sources.list.d whose every URI is an Ubuntu archive URI (isUbuntuUri) is kept. A file with any other URI
  *   is moved to <root>/etc/apt/sources.list.d.unused (with sudo when root is / and the process is not root). Files
  *   without a URI are kept. /etc/apt/sources.list itself is never changed.
+ * - deb822 (.sources) stanzas with "Enabled: no" are not read by apt; their URIs are not counted. A field value may
+ *   continue on the following lines that start with a space or a tab.
  * - Fails (exit 1) if no Ubuntu archive URI remains, because the install would then find no package.
  * - Prints one JSON line with the files kept and removed and their URIs, so the job log shows what changed.
  * - Without <root>/etc/apt (macOS, Windows) it changes nothing and exits 0.
@@ -26,13 +28,39 @@ import { fileURLToPath } from "node:url"
 // archive, security or ports host of ubuntu.com (for example http://azure.archive.ubuntu.com/ubuntu/).
 export const UBUNTU_URI = /^(?:mirror\+file:\/etc\/apt\/apt-mirrors\.txt|https?:\/\/(?:[a-z0-9-]+\.)*(?:archive|security|ports)\.ubuntu\.com\/ubuntu(?:-ports)?\/?)$/
 
-/** The URIs of a one-line-style (.list) or deb822-style (.sources) apt source file. */
+/** Whether a URI is the Ubuntu archive. The scheme and the host are compared without case (RFC 3986), the path with case. */
+export function isUbuntuUri(uri) {
+  return UBUNTU_URI.test(uri.replace(/^([a-z][a-z0-9+.-]*:(?:\/\/[^/]*)?)/i, (prefix) => prefix.toLowerCase()))
+}
+
+/**
+ * The fields of each deb822 stanza (stanzas are separated by blank lines; a line that starts with a space or a tab
+ * continues the previous field; lines that start with # are comments).
+ */
+export function deb822Stanzas(text) {
+  const stanzas = []
+  let fields = null
+  let last = null
+  for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
+    if (line.startsWith("#")) continue
+    if (!line.trim()) { fields = null; last = null; continue }
+    if (/^[ \t]/.test(line) && last) { fields[last] += ` ${line.trim()}`; continue }
+    const match = /^([^:\s]+):\s*(.*)$/.exec(line)
+    if (!match) continue
+    if (!fields) { fields = {}; stanzas.push(fields) }
+    last = match[1].toLowerCase()
+    fields[last] = match[2].trim()
+  }
+  return stanzas
+}
+
+/** The URIs of a one-line-style (.list) or deb822-style (.sources) apt source file that apt reads. */
 export function sourceUris(text, format) {
   const uris = []
   if (format === "sources") {
-    for (const line of text.split("\n")) {
-      const match = /^URIs:\s*(.*)$/i.exec(line.trim())
-      if (match) uris.push(...match[1].split(/\s+/).filter(Boolean))
+    for (const stanza of deb822Stanzas(text)) {
+      if (/^no$/i.test(stanza.enabled ?? "")) continue
+      uris.push(...(stanza.uris ?? "").split(/\s+/).filter(Boolean))
     }
   } else {
     for (const raw of text.split("\n")) {
@@ -55,12 +83,26 @@ export function planSources({ files, main = "" }) {
   for (const file of files) {
     const uris = sourceUris(file.text, formatOf(file.name))
     const entry = { path: file.path, uris }
-    if (uris.every((uri) => UBUNTU_URI.test(uri))) keep.push(entry)
+    if (uris.every(isUbuntuUri)) keep.push(entry)
     else remove.push(entry)
   }
   const mainUris = sourceUris(main, "list")
-  const ubuntu = [...mainUris, ...keep.flatMap((entry) => entry.uris)].filter((uri) => UBUNTU_URI.test(uri))
+  const ubuntu = [...mainUris, ...keep.flatMap((entry) => entry.uris)].filter(isUbuntuUri)
   return { keep, remove, main: mainUris, ubuntuUris: ubuntu.length }
+}
+
+/**
+ * Move one source file aside. Below the real root (/) a process that is not root uses sudo, as on the GitHub runner;
+ * below another root (the tests' temporary directory) the file is renamed directly.
+ */
+export function moveAside(from, to, { root, unused, uid = process.getuid?.(), run = execFileSync }) {
+  if (resolve(root) === "/" && uid !== 0) {
+    run("sudo", ["mkdir", "-p", unused], { stdio: "inherit" })
+    run("sudo", ["mv", "--", from, to], { stdio: "inherit" })
+  } else {
+    mkdirSync(unused, { recursive: true })
+    renameSync(from, to)
+  }
 }
 
 export function prune(root = "/", { move } = {}) {
@@ -73,15 +115,7 @@ export function prune(root = "/", { move } = {}) {
   const plan = planSources({ files, main })
   if (plan.ubuntuUris === 0) throw new Error(`no Ubuntu archive source would remain in ${apt}: ${JSON.stringify(plan)}`)
   const unused = join(apt, "sources.list.d.unused")
-  const doMove = move ?? ((from, to) => {
-    if (resolve(root) === "/" && process.getuid?.() !== 0) {
-      execFileSync("sudo", ["mkdir", "-p", unused], { stdio: "inherit" })
-      execFileSync("sudo", ["mv", "--", from, to], { stdio: "inherit" })
-    } else {
-      mkdirSync(unused, { recursive: true })
-      renameSync(from, to)
-    }
-  })
+  const doMove = move ?? ((from, to) => moveAside(from, to, { root, unused }))
   for (const entry of plan.remove) {
     const to = join(unused, entry.path.slice(dir.length + 1))
     doMove(entry.path, to)

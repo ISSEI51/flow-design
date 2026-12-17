@@ -453,7 +453,10 @@ export async function artifactHeadForCheckout({ env, checkout, get }) {
  * The identity of the judged checkout. metadataSha is the SHA GitHub records on the run, its jobs and its artifacts:
  * the PR head for a pull_request run and github.sha for a main push. pullRequestMerge is null for a main push. For a
  * pull_request run it records the tested merge commit (github.sha), its tree, its first parent (the tested base), its
- * second parent (the PR head), the PR base of the event, and the PR's merge_commit_sha when the judge reads it.
+ * second parent (the PR head), the PR's base.sha when the judge reads it (prBase; GitHub computes the run's pull_requests
+ * when it is read, so this is not necessarily the base of the event), and the PR's merge_commit_sha when the judge reads
+ * it. superseded is true when the judge cannot confirm that the tested merge commit is the PR's current one: the PR's
+ * merge_commit_sha differs, or it is null (GitHub cannot merge the PR, or is still computing the merge commit).
  *
  * GitHub creates a new merge commit for an open PR when its base branch moves, and a re-run keeps the run's github.sha.
  * The run's merge commit is therefore accepted although the PR's current merge_commit_sha differs (superseded: true;
@@ -500,7 +503,7 @@ export async function checkoutIdentity({ env, checkout, get }) {
   await requireBaseBranchParent({ get, ref: pull.base.ref, prBase: pull.base.sha, parent: parents[0] })
   const current = fullSha.test(pull.merge_commit_sha ?? "") ? pull.merge_commit_sha : null
   return { metadataSha: run.head_sha, pullRequestMerge: { mergeCommit: env.GITHUB_SHA, tree: checkout.tree, testedBase: parents[0],
-    head: parents[1], eventBase: linked[0].base.sha, currentMergeCommit: current, superseded: current !== env.GITHUB_SHA } }
+    head: parents[1], prBase: pull.base.sha, currentMergeCommit: current, superseded: current !== env.GITHUB_SHA } }
 }
 
 // A branch name whose /-separated parts are safe to place in an API path; other names are rejected.
