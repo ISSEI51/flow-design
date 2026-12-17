@@ -1025,9 +1025,9 @@ test.describe("changing the comparison keeps the conditions controls in place wh
       const started = await top()
       await expect(summary.locator("[data-slot=analysis-region-stale][data-visible]")).toHaveCount(1)
       expectSamePosition(await top(), started, "「更新中」を示した後の条件の操作")
-      // 表示中の結果の行の文は、見出しに見えず、「更新中」の Popover（説明）に添える
-      const label = summary.locator("[data-slot=analysis-region-stale] [id^=analysis-region-stale-]")
-      await expect(label).toContainText(shownText)
+      // 表示中の結果の行の文は、見出しに見えず、「更新中」の Popover（説明）に添える。再取得の間に記録し、位置を確かめた後に判定する
+      // （修正の前のコードで、位置の失敗を先に示す）
+      const labelText = ((await summary.locator("[data-slot=analysis-region-stale] [id^=analysis-region-stale-]").textContent()) ?? "").replace(/\s+/g, " ")
       await page.evaluate(async () => {
         const c = window.__fdReference!.control
         c.unhold()
@@ -1036,6 +1036,7 @@ test.describe("changing the comparison keeps the conditions controls in place wh
       await expect(summary).toHaveAttribute("data-status", "ready")
       await quiet(page)
       expectSamePosition(await top(), started, "結果が届いた後の条件の操作")
+      expect(labelText, "「更新中」の説明に、表示中の結果の行の文がない").toContain(shownText)
     })
   }
 })
