@@ -48,7 +48,8 @@ export async function prepareGalleryItem(frame, id) {
   }
   if (id === "pages-record-create") {
     // The form ends at 「連絡先とメモを入力」 / "Enter contacts and notes", and 31% of the listing image was blank below it. The
-    // capture opens that section, so the image shows the contact fields and the note down to the action bar. The fields stay empty.
+    // capture opens that section. In the 900px frame the image shows its contact name, email address and phone number fields down to
+    // the form's action bar; the note field is not in the image. The fields stay empty.
     await frame.waitForFunction(() => window.__fdReference !== undefined)
     await frame.getByTestId("record-create-show-details").click()
     await frame.getByTestId("record-create-details").waitFor({ state: "visible", timeout: 10_000 })
