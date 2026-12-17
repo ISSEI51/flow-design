@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
 
-import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, assertSameCaptureDigest, digestDirectory, galleryBlankShare, galleryFrameCandidates, galleryCardImage, galleryFrameCut, galleryFrameHeight, galleryImageHeight, jpegDimensions, pngDimensions, replaceDirectoryWithRollback, requestPolicy, sha256, validateCaptureEvidence, writeAppliedRecord } from "./gallery-capture-evidence.mjs"
+import { assertBuildIdentity, assertDateFieldFormat, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, assertSameCaptureDigest, digestDirectory, galleryBlankShare, galleryFrameCandidates, galleryCardImage, galleryFrameCut, galleryFrameHeight, galleryImageHeight, jpegDimensions, pngDimensions, replaceDirectoryWithRollback, requestPolicy, sha256, validateCaptureEvidence, writeAppliedRecord } from "./gallery-capture-evidence.mjs"
 
 const origin = "http://127.0.0.1:5199"
 
@@ -14,6 +14,18 @@ test("initial setup requires the no-workspace account and its own rendered form"
   assert.doesNotThrow(() => assertInitialSetupCapture("en", { ...ja, heading: "Create organization" }))
   assert.throws(() => assertInitialSetupCapture("ja", { ...ja, heading: "ログイン", nameFieldVisible: false, signInVisible: true }), /did not reach/)
   assert.throws(() => assertInitialSetupCapture("en", { ...ja, heading: "Create organization", userId: "usr_sato", needsSetup: false }), /did not reach/)
+})
+
+test("a Japanese capture must show a date field in the Japanese format, an English one in the US format", () => {
+  assert.equal(assertDateFieldFormat("ja", "2026/11/25", "2026-11-25"), "2026/11/25")
+  assert.equal(assertDateFieldFormat("en", "11/25/2026", "2026-11-25"), "11/25/2026")
+  // Direction marks and spaces that a browser may draw around the fields are not part of the format.
+  assert.equal(assertDateFieldFormat("ja", "\u200e2026/11/25\u200e", "2026-11-25"), "2026/11/25")
+  // The headless shell drew the US format in the Japanese capture (PR #101 review, section 4).
+  assert.throws(() => assertDateFieldFormat("ja", "11/25/2026", "2026-11-25"), /ja capture shows the date 2026-11-25 as "11\/25\/2026", not 2026\/11\/25/)
+  assert.throws(() => assertDateFieldFormat("en", "2026/11/25", "2026-11-25"), /not 11\/25\/2026/)
+  assert.throws(() => assertDateFieldFormat("ja", "", "2026-11-25"), /as ""/)
+  assert.throws(() => assertDateFieldFormat("ja", "2026/11/25", "11/25/2026"), /Not a date field value/)
 })
 
 test("different Gallery IDs cannot publish identical images in the same locale", () => {

@@ -11,6 +11,19 @@ export function assertInitialSetupCapture(locale, { heading, nameFieldVisible, s
   }
 }
 
+/**
+ * A native date field shows its value (YYYY-MM-DD) in the browser's interface language: 2026/11/25 in Japanese, 11/25/2026 in US
+ * English. A Japanese listing image must not show the US English format. Returns the shown text without direction marks.
+ */
+export function assertDateFieldFormat(locale, shown, value) {
+  const [year, month, day] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)?.slice(1) ?? []
+  if (!year) throw new Error(`Not a date field value: ${value}`)
+  const text = shown.replace(/[\u200e\u200f\s]/g, "")
+  const expected = locale === "ja" ? `${year}/${month}/${day}` : `${month}/${day}/${year}`
+  if (text !== expected) throw new Error(`The ${locale} capture shows the date ${value} as ${JSON.stringify(shown)}, not ${expected}`)
+  return text
+}
+
 export function assertDistinctCaptureImage(previous, locale, previewId, imageHash) {
   const key = `${locale}:${imageHash}`
   const prior = previous.get(key)

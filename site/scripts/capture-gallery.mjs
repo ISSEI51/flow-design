@@ -5,8 +5,8 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import { chromium } from "@playwright/test"
 
-import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, digestDirectory, galleryBlankShare, galleryCardImage, galleryFrameCandidates, galleryFrameCut, galleryFrameHeight, galleryImageHeight, jpegDimensions, pngDimensions, requestPolicy, sha256 } from "./gallery-capture-evidence.mjs"
-import { contractRegistrationFromCustomer, demoAccounts, prepareGalleryItem } from "./capture-frame-steps.mjs"
+import { assertBuildIdentity, assertDateFieldFormat, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, digestDirectory, galleryBlankShare, galleryCardImage, galleryFrameCandidates, galleryFrameCut, galleryFrameHeight, galleryImageHeight, jpegDimensions, pngDimensions, requestPolicy, sha256 } from "./gallery-capture-evidence.mjs"
+import { captureBrowserOptions, contractRegistrationFromCustomer, demoAccounts, prepareGalleryItem, shownDate } from "./capture-frame-steps.mjs"
 
 const items = JSON.parse(await readFile("site/content/pages.json", "utf8")).filter((page) => page.gallery)
 const locale = process.argv[2] === "en" ? "en" : "ja"
@@ -43,9 +43,9 @@ const manifest = {
   schema: 1, runId, status: "running", startedAt: new Date().toISOString(), completedAt: null,
   head, trackedChangesAtStart, untrackedAtStart, command: [process.execPath, ...process.argv.slice(1)], node: process.version,
   build: { command: ["npm", "run", "site:build"], head: null, exitCode: null, outputDigest: null, fileCount: null, filesPath: buildFilesPath },
-  localServer: origin, viewport: { width: 1920, height: 900, deviceScaleFactor: 1, reducedMotion: "reduce" },
+  localServer: origin, browser: { launch: captureBrowserOptions(locale), version: null }, viewport: { width: 1920, height: 900, deviceScaleFactor: 1, reducedMotion: "reduce" },
   listingFrame: { cardAspect: "16:10", cardHeight: Math.floor(1440 / 1.6), maxFrameHeight: 1020, retryBlankShare: 0.2, acceptBlankShare: 0.1, minimumGain: 0.05, step: 10, jpegQuality: 78 },
-  localMockData: { backend: "existing in-process Reference Page previews at this Git head", sourceHashes: sources, flowBusiness: `normal form sign-in as ${demoAccounts.flowBusiness}; no external authentication`, initialSetup: `normal form sign-in as ${demoAccounts.initialSetup}; existing no-workspace fixture`, contractRegistration: `opened from a customer: frame hash ${contractRegistrationFromCustomer}` },
+  localMockData: { backend: "existing in-process Reference Page previews at this Git head", sourceHashes: sources, flowBusiness: `normal form sign-in as ${demoAccounts.flowBusiness}; no external authentication`, initialSetup: `normal form sign-in as ${demoAccounts.initialSetup}; existing no-workspace fixture`, contractRegistration: `opened from a customer: frame hash ${contractRegistrationFromCustomer}`, recordCreate: "contacts and notes section opened (record-create-show-details)", import: "sample file (fictional data) chosen, then Next: column mapping step" },
   targets: { galleryItems: items.length, selected: selected ?? null, expectedCaptured: targets.length, expectedFullJapanese: 21, expectedFullEnglish: 20,
     englishException: locale === "en" ? { previewId: "reference-app", reason: "Existing Website English dashboard PNG is used for the feature card, so no duplicate JPEG is published.", path: englishFeaturePath, sha256: sha256(englishFeatureBytes), dimensions: pngDimensions(englishFeatureBytes) } : null },
   items: [], blockedRequests: [], networkFailures: [], pageErrors: [], error: null,
@@ -340,7 +340,10 @@ try {
   }
   if (!ready) throw new Error(`Site server did not start; see ${vitePath}`)
 
-  browser = await chromium.launch()
+  // Full Chromium in the capture's language, so that a native date field shows the locale's format (capture-frame-steps.mjs)
+  browser = await chromium.launch(captureBrowserOptions(locale))
+  manifest.browser.version = browser.version()
+  log(`Browser: ${JSON.stringify(manifest.browser)}`)
   const page = await browser.newPage({ viewport: { width: 1920, height: 900 }, deviceScaleFactor: 1, reducedMotion: "reduce", serviceWorkers: "block" })
   const identities = new WeakMap()
   let nextRequestId = 0
@@ -413,6 +416,11 @@ try {
       const signInVisible = await frame.getByTestId("sign-in").isVisible()
       if (!heading || (id !== "pages-sign-in" && signInVisible)) throw new Error(`Unexpected sign-in or missing Page heading for ${id}`)
       entry.screen = { heading, signInVisible, ...(itemState ?? {}) }
+      if (id === "pages-contract-registration") {
+        // The start date is a native date field, drawn by the browser: the run fails when it is not in the locale's format
+        const value = await frame.getByTestId("registration-startDate").inputValue()
+        entry.screen.startDate = { value, shown: assertDateFieldFormat(locale, await shownDate(page, frame, "registration-startDate"), value) }
+      }
       const expectedCategory = settingsCategories[id]
       if (expectedCategory) {
         const category = await frame.locator('[data-slot="settings-page"]').getAttribute("data-category")

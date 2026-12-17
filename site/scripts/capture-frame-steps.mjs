@@ -4,6 +4,12 @@
 
 export const demoPassword = "flow-demo-2026"
 export const demoAccounts = { flowBusiness: "hanako.sato@example.com", initialSetup: "aoi.nakamura@example.com" }
+// The Gallery capture's browser: the full Chromium build, with its interface language set to the capture's locale. A native date
+// field draws its value in the browser's interface language. The headless shell drew 11/25/2026 in the Japanese capture with every
+// locale setting that the PR #101 review tried; the full build with --lang=ja-JP draws 2026/11/25.
+export const captureBrowserLanguage = { ja: "ja-JP", en: "en-US" }
+export const captureBrowserOptions = (locale) => ({ channel: "chromium", args: [`--lang=${captureBrowserLanguage[locale]}`] })
+
 // Multi-step Registration opened from a customer's detail. The preview's router reads the destination from the frame's hash
 // (the Reference Application's customer detail links to the same route).
 export const contractRegistrationFromCustomer = "#/pages-contract-registration?route=workflow.contract-registration&customerId=cus_0002"
@@ -39,7 +45,66 @@ export async function prepareGalleryItem(frame, id) {
     for (const field of ["registration-customer-name", "registration-extraSeats", "registration-startDate"]) await frame.getByTestId(field).waitFor({ state: "visible", timeout: 10_000 })
     return { step: (await frame.getByTestId("registration-heading").innerText()).trim(), customer: (await frame.getByTestId("registration-customer-name").innerText()).trim() }
   }
+  if (id === "pages-record-create") {
+    // The form ends at 「連絡先とメモを入力」 / "Enter contacts and notes", and 31% of the listing image was blank below it. The
+    // capture opens that section, so the image shows the contact fields and the note down to the action bar. The fields stay empty.
+    await frame.waitForFunction(() => window.__fdReference !== undefined)
+    await frame.getByTestId("record-create-show-details").click()
+    await frame.getByTestId("record-create-details").waitFor({ state: "visible", timeout: 10_000 })
+    // Opening the section moves the focus to its first field (customer-form.tsx); the image shows no focus ring.
+    await frame.evaluate(() => document.activeElement?.blur())
+    return { details: (await frame.getByTestId("record-create-details").locator("legend").first().innerText()).trim() }
+  }
+  if (id === "pages-import") {
+    // The first step shows only the file drop area, and 33% of the listing image was blank. The capture chooses the sample file
+    // (fictional data) and goes to the next step, so the image shows the Page's main task: the column mapping of that file.
+    await frame.waitForFunction(() => window.__fdReference !== undefined)
+    await frame.getByTestId("import-sample").click()
+    // "Next" is enabled when the file has been read (import.tsx: canNext).
+    await frame.waitForFunction(() => {
+      const next = document.querySelector('[data-testid="import-next"]')
+      return next !== null && !next.disabled && !next.hasAttribute("data-disabled") && next.getAttribute("aria-disabled") !== "true"
+    }, null, { timeout: 10_000, polling: 50 })
+    await frame.getByTestId("import-next").click()
+    await frame.locator('[data-slot="column-mapping"]').waitFor({ state: "visible", timeout: 10_000 })
+    await frame.evaluate(() => document.activeElement?.blur())
+    return { step: (await frame.getByTestId("import-heading").innerText()).trim(), columns: await frame.locator('[data-slot="column-mapping"] > li').count() }
+  }
   return null
+}
+
+/**
+ * The text that the browser draws in a native date field, such as 2026/11/25 or 11/25/2026. The page cannot read it (the field's
+ * value is 2026-11-25 in every language): it is the text of the field's user-agent shadow tree, read through the DevTools protocol.
+ * `page` is the Playwright Page that holds `frame`.
+ */
+export async function shownDate(page, frame, testId) {
+  let session
+  try {
+    session = await page.context().newCDPSession(frame)
+  } catch {
+    // A frame in the page's own process has no session of its own; the page's document includes it.
+    session = await page.context().newCDPSession(page)
+  }
+  try {
+    const { root } = await session.send("DOM.getDocument", { depth: -1, pierce: true })
+    const below = (node) => [...(node.shadowRoots ?? []), ...(node.contentDocument ? [node.contentDocument] : []), ...(node.children ?? [])]
+    const find = (node) => {
+      const attributes = node.attributes ?? []
+      for (let index = 0; index < attributes.length; index += 2) if (attributes[index] === "data-testid" && attributes[index + 1] === testId) return node
+      for (const child of below(node)) {
+        const found = find(child)
+        if (found) return found
+      }
+      return null
+    }
+    const field = find(root)
+    if (!field) throw new Error(`No ${testId} in the frame's document`)
+    const text = (node) => node.nodeType === 3 ? node.nodeValue : below(node).map(text).join("")
+    return (field.shadowRoots ?? []).map(text).join("")
+  } finally {
+    await session.detach()
+  }
 }
 
 /**

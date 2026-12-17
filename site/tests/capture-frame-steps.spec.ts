@@ -1,6 +1,6 @@
 import { expect, test, type Frame, type Page } from "@playwright/test"
 
-import { prepareGalleryItem, prepareHomeFrame } from "../scripts/capture-frame-steps.mjs"
+import { prepareGalleryItem, prepareHomeFrame, shownDate } from "../scripts/capture-frame-steps.mjs"
 
 // The steps that the capture scripts take inside the managed preview frame (site/scripts/capture-frame-steps.mjs), run against the
 // built site. A capture takes its screenshot as soon as these steps return.
@@ -46,3 +46,40 @@ for (const locale of ["ja", "en"] as const) {
     await expect(frame.getByTestId("registration-customer")).toHaveCount(0)
   })
 }
+
+for (const locale of ["ja", "en"] as const) {
+  test(`${locale}: the Gallery capture shows Record Create with its contacts and notes open`, async ({ page }) => {
+    const frame = await previewFrame(page, `/flow-design/${locale}/gallery/record-create/`)
+    const state = await prepareGalleryItem(frame, "pages-record-create")
+    const details = frame.getByTestId("record-create-details")
+    await expect(details).toBeVisible()
+    await expect(details.locator("legend").first()).toHaveText(locale === "ja" ? "連絡先とメモ" : /^contacts and notes$/i)
+    expect(state).toEqual({ details: (await details.locator("legend").first().innerText()).trim() })
+    await expect(frame.getByTestId("record-create-show-details")).toHaveCount(0)
+    // The image shows no focus ring and no field error: the fields are empty and untouched.
+    expect(await frame.evaluate(() => document.activeElement === document.body)).toBe(true)
+    await expect(frame.locator('[data-slot="field-error"]')).toHaveCount(0)
+  })
+
+  test(`${locale}: the Gallery capture shows Import at its column mapping step, with the sample file`, async ({ page }) => {
+    const frame = await previewFrame(page, `/flow-design/${locale}/gallery/import/`)
+    const state = await prepareGalleryItem(frame, "pages-import")
+    const heading = frame.getByTestId("import-heading")
+    await expect(heading).toHaveText(locale === "ja" ? "項目の対応付け" : "Map columns")
+    const rows = frame.locator('[data-slot="column-mapping"] > li')
+    await expect(rows.first()).toBeVisible()
+    expect(state).toEqual({ step: (await heading.innerText()).trim(), columns: await rows.count() })
+    // The file step (its drop area and sample button) is gone.
+    await expect(frame.getByTestId("import-sample")).toHaveCount(0)
+    expect(await frame.evaluate(() => document.activeElement === document.body)).toBe(true)
+  })
+}
+
+test("the capture reads a date field as the browser draws it", async ({ page }) => {
+  // The field's value is 2026-11-25 in every language; the drawn text depends on the browser (capture-frame-steps.mjs). The
+  // Gallery capture checks it with assertDateFieldFormat; this test checks that the reader finds the drawn text in the frame.
+  const frame = await previewFrame(page, "/flow-design/ja/gallery/multi-step-registration/")
+  await prepareGalleryItem(frame, "pages-contract-registration")
+  await expect(frame.getByTestId("registration-startDate")).toHaveValue("2026-11-25")
+  expect((await shownDate(page, frame, "registration-startDate")).replace(/[\u200e\u200f\s]/g, "")).toMatch(/^(2026\/11\/25|11\/25\/2026)$/)
+})
