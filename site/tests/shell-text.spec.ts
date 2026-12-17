@@ -50,6 +50,26 @@ test("the Gallery index shows no sentence that repeats its headings or the link 
   }
 })
 
+test("every Gallery index rule in gallery.css matches an element of the index", async ({ page }) => {
+  // The rules for the index (heading, feature card, filters, grid and cards). User-action states (:hover, :focus-visible) are
+  // removed before matching; the dark-mode rules are matched in dark mode.
+  const css = (await readFile(resolve(root, "site/src/gallery.css"), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "")
+  const selectors = [...css.matchAll(/([^{}]+)\{[^{}]*\}/g)]
+    .flatMap((rule) => rule[1].split(",").map((selector) => selector.trim()))
+    .filter((selector) => !selector.startsWith("@") && /\.gallery-(index|heading|feature|collection|filters|grid|card)\b/.test(selector))
+  expect(selectors.length).toBeGreaterThan(30)
+  const unmatched = new Set(selectors)
+  for (const locale of ["ja", "en"] as const) for (const theme of ["light", "dark"] as const) {
+    await page.goto(`${locale}/gallery/`)
+    const button = page.getByRole("button", { name: locale === "ja" ? "ダークモード" : "Dark mode", exact: true })
+    if (await button.getAttribute("aria-pressed") !== String(theme === "dark")) await button.click()
+    await expect(page.locator(".gallery-card")).toHaveCount(20)
+    const matched = await page.evaluate((list) => list.filter((selector) => document.querySelector(selector.replace(/:(hover|focus-visible|focus|active)\b/g, "")) !== null), [...unmatched])
+    for (const selector of matched) unmatched.delete(selector)
+  }
+  expect([...unmatched]).toEqual([])
+})
+
 test("Japanese Gallery labels keep a space between Latin and Japanese words", async ({ page, request }) => {
   const html = await (await request.get("ja/gallery/data-list/")).text()
   expect(html).not.toContain("Galleryに戻る")
