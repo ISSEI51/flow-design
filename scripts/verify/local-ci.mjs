@@ -14,12 +14,19 @@
 //     作業ツリーで、ブラウザを使わない test を実行する（`just test`。下の unitTestCommands）
 //
 // 方式:
-//   - quality.yml の job の一覧を読み、下の LOCAL_JOBS の対応と比べる。対応のない job、選択の条件（if:）の変更、
-//     plan の outputs の変更（PLAN_OUTPUTS）、手元の別の処理が代わる 9 つの job（plan、preview の 7 つ、quality-summary）の
-//     行の変更（REPLACED_JOBS_DIGEST）、手順を実行する 5 つの job の needs:、runs-on:、timeout-minutes:、permissions: の
-//     行の変更（STEP_JOBS_SETUP_DIGEST）、飛ばす action の with: と手順の key のうち SKIPPED_ACTION_WITH にないもの、
-//     手元で実行できない書き方（${{ runner.temp }} 以外の式、手順の if:、job の env:、最上位の env: と defaults: など）が
-//     あれば、実行せずに終了コード 2 で終わる（quality.yml が変わったのに、このスクリプトが古い対応で実行することを防ぐ）。
+//   - quality.yml の各 key を、手元で実行するか、決まった値か digest と比べるか、終了コード 2 で止める。key ごとの表は
+//     scripts/verify/local-ci-keys.md にあり、local-ci.test.mjs がその表と quality.yml とこのスクリプトを照らし合わせる。
+//     規則の集合は次のとおりで、どれかに合わなければ、何も実行せずに終了コード 2 で終わる（quality.yml が変わったのに、
+//     このスクリプトが古い対応で実行することを防ぐ）:
+//       LOCAL_JOBS（quality.yml の job の対応と、選択の条件 if: の完全な一致）、PLAN_OUTPUTS（plan の outputs）、
+//       REPLACED_JOBS_DIGEST（手元の別の処理が代わる 9 つの job、plan、preview の 7 つ、quality-summary の行）、
+//       TOP_LEVEL_KEYS と WORKFLOW_SETTINGS_DIGEST（最上位の key と、name:、on:、permissions:、concurrency: の行）、
+//       STEP_JOB_KEYS と STEP_JOBS_SETUP_DIGEST（手順を実行する 5 つの job の key と、needs:、runs-on:、timeout-minutes:、
+//       permissions: の行）、STEP_JOB_PREPARATION（checkout、setup-node、npm ci は 1〜3 番目の手順に 1 回だけ。upload-artifact は
+//       job に 1 つで、name は `<job>-${{ github.run_id }}`）、RUN_STEP_KEYS（実行する手順の key。式は ${{ runner.temp }} だけ）、
+//       SKIPPED_ACTIONS、SKIPPED_STEP_KEYS、SKIPPED_ACTION_WITH（飛ばす action、その手順の key、with: の key と値）、
+//       SKIPPED_STEPS_DIGEST（飛ばす手順の行。action の版を含む）、parseWorkflow が読む YAML の書き方（anchor、alias、tag、
+//       手順の flow の値、tab の字下げ、重複した key などは範囲外）。
 //     選んだ job のすべての手順を、どの job も始める前に確かめる。
 //   - 実行する Node.js は、.node-version（CI の setup-node が使う版）と同じでなければならない。このスクリプトの node と、
 //     手順が使う PATH の node の両方を確かめ、違えば終了コード 2。版は start と summary に記録する。
@@ -27,11 +34,17 @@
 //     node_modules に入っている version を比べ、違えば終了コード 2（npm ci を実行してから、もう一度実行する）。
 //   - static、registry-install、site-browser、skills-package、skills-fixtures は、quality.yml のその job の `run:` を
 //     そのまま実行する。CI と同じく、失敗した手順で job を止める。飛ばす手順は次のものだけである:
-//       `uses:` の actions/checkout、actions/setup-node（`node-version-file: .node-version` の場合だけ）、actions/upload-artifact
-//       （SKIPPED_ACTIONS）。ほかの action は終了コード 2。これらの with: と手順の key は、CI の結果を変えない値だけを認める
-//       （SKIPPED_ACTION_WITH）。action の版（`@<sha>`）は比べない。
-//       `npm ci`（上の node_modules の複製）。
+//       `uses:` の actions/checkout（1 番目の手順）、actions/setup-node（2 番目の手順。`node-version-file: .node-version` の
+//       場合だけ）、actions/upload-artifact（job に 1 つ）（SKIPPED_ACTIONS）。ほかの action は終了コード 2。これらの手順の key は
+//       SKIPPED_STEP_KEYS、with: の key と値は SKIPPED_ACTION_WITH が認めるものだけで、手順の行（action の版を含む）は
+//       SKIPPED_STEPS_DIGEST と比べる。
+//       `npm ci`（3 番目の手順。上の node_modules の複製）。
 //       `node scripts/verify/apt-sources.mjs prune`（Ubuntu の apt の設定。Linux 以外だけ飛ばす）。
+//   - CI との環境の違い（local-ci は止めない。local-ci-keys.md の「環境の違い」）: pull_request の CI は branch と main の
+//     merge commit を検品し、local-ci は HEAD を検品する（main の変更と合わさって、CI だけが失敗しうる。GitHub の main に合わせた
+//     origin/main を merge した commit で just ci を実行すれば、CI と同じ merge の内容を検品できる）。手順は手元の macOS で実行し、CI は Ubuntu で実行する
+//     （大文字と小文字を区別しない file system、BSD の sed や date などの tool、PATH の bash の版が違う）。fetch-depth: 0 のない
+//     checkout では、CI は 1 つの commit だけを持ち、手元の checkout はすべての履歴を持つ。
 //   - 各 job は、HEAD の別の checkout（`git worktree add --detach`、一時ディレクトリ）で実行する。CI と同じく、job ごとに
 //     別の checkout にする（registry/dist、site/dist、preview/dist を複数の job が同時に書くため）。確定していない変更は
 //     実行の対象にならない（記録の dirty に件数を出す）。checkout は終了時に消す。
@@ -124,6 +137,14 @@ export function stepJobsSetupDigest(jobs) {
   const ids = LOCAL_JOBS.filter((entry) => entry.mode === "steps").flatMap((entry) => entry.workflow)
   return createHash("sha256").update(JSON.stringify(ids.map((id) => [id, jobs.get(id)?.setup ?? null]))).digest("hex")
 }
+const skippedStep = (step) => step.uses !== undefined || SKIPPED_RUNS.has(step.run)
+export function skippedStepsDigest(jobs) {
+  const ids = LOCAL_JOBS.filter((entry) => entry.mode === "steps").flatMap((entry) => entry.workflow)
+  return createHash("sha256").update(JSON.stringify(ids.map((id) => {
+    const job = jobs.get(id)
+    return [id, job ? job.steps.flatMap((step, index) => skippedStep(step) ? [job.stepLines[index]] : []) : null]
+  }))).digest("hex")
+}
 export function replacedJobsDigest(jobs) {
   return createHash("sha256").update(JSON.stringify(REPLACED_JOBS.map((id) => [id, jobs.get(id)?.source ?? null]))).digest("hex")
 }
@@ -139,31 +160,52 @@ export const PREVIEW_HOLD = {
 const PREVIEW_OPT_IN = `preview runs scripts/verify/full-pair.sh, which holds the shared lock for two full runs (about ${PREVIEW_HOLD.expectedHoldMinutes.join(" to ")} minutes); ` +
   "run it with just ci --with-preview, or name it in the job list"
 
-// quality.yml の最上位の key のうち、手元の実行に影響しないもの。ほかの key（env:、defaults: など）は終了コード 2。
-// これらの値は比べない（key の名前だけを確かめる）。最上位の permissions: は、自分の permissions: がない job（static などの
-// 手順の job、preview-scoped-lane、preview-full-lane、preview-full-review、quality-summary）に適用される。その値の変更で
-// CI の結果が変わるかは GitHub で確かめておらず、変わっても local-ci は止まらない（PR #100 の 2 回目の差分のレビューの Low 1）。
+// quality.yml の最上位の key のうち、local-ci が読むもの。ほかの key（run-name:、env:、defaults: など）は終了コード 2。
+// name:、on:、permissions:、concurrency: は適用しない。その行（入れ子の行を含む。空行、行末の空白、YAML の注釈だけの行は除く）の
+// sha256 が変われば終了コード 2（WORKFLOW_SETTINGS_DIGEST。PR #100 の 4 回目の差分のレビューへの対応で、2 回目の差分の
+// レビューの Low 1 の「値は比べない」をやめた）。最上位の permissions: は、自分の permissions: がない job（static などの手順の job、
+// preview-scoped-lane、preview-full-lane、preview-full-review、quality-summary）に適用される。
+// 更新の手順: 終了コード 2 の行（と local-ci.test.mjs の失敗）が新しい値を示す。CI がこの workflow をすべての pull request と
+// main への push で始めること、自分の permissions: がない job の手順に足りる権限があること、concurrency: が取り消すのは同じ ref の
+// 新しい run がある run だけであることを確かめてから、この値を新しい値にする。
 export const TOP_LEVEL_KEYS = ["name", "on", "permissions", "concurrency", "jobs"]
+export const WORKFLOW_SETTINGS_DIGEST = "7eda71ce7c4efaf3418ec5f4e362461a2a370f1d3a0b42598d3cd640f9556e28"
 // 手元で飛ばす action と、手元でその代わりになるもの。ほかの action は終了コード 2。
 export const SKIPPED_ACTIONS = new Map([
   ["actions/checkout", "the job runs in a detached checkout of HEAD"],
   ["actions/setup-node", "local-ci checks that node is the version in .node-version"],
   ["actions/upload-artifact", "files inside the checkout are copied to <job>/artifacts/"],
 ])
-// 飛ばす action の with: と手順の key のうち、CI の結果を変えないもの（null は値を問わない）。ほかの with:、値、手順の key は終了コード 2
-// （例: upload-artifact の if-no-files-found: error は、files がなければ CI だけが失敗する。checkout の path: は、CI だけが
-// 別のディレクトリに checkout し、後の手順が失敗する。PR #100 の 3 回目の差分のレビューの D3-1）。手順の if: は upload-artifact の
-// always() だけを認める（checkout に always() があると、CI は前の手順が失敗した後にも checkout を実行し、既定の clean: true が
-// 追跡されていないファイルを消すため、後の always() の手順が読むファイルが手元と変わる）。
-// 比べないもの: action の版（`@<sha>`。Dependabot が変える。新しい major 版が既定値を変えると CI の結果が変わりうる。3 回目の
-// 差分のレビューの Low 1）。checkout の fetch-depth: を指定しない job では、CI は 1 つの commit だけを取得し、手元の checkout は
-// すべての履歴を持つため、履歴を読む手順は CI だけで失敗しうる。
+// 飛ばす action の with: のうち、CI の結果を変えないもの。配列は認める値で、null は値を問わないが、その行は SKIPPED_STEPS_DIGEST に
+// 入る（変われば終了コード 2）。ほかの with: の key と値は終了コード 2（例: upload-artifact の if-no-files-found: error は、files が
+// なければ CI だけが失敗する。checkout の path: は、CI だけが別のディレクトリに checkout し、後の手順が失敗する。PR #100 の 3 回目の
+// 差分のレビューの D3-1）。upload-artifact の name: は、下の stepJobStepProblems が `<job>-${{ github.run_id }}` だけを認める。
 export const SKIPPED_ACTION_WITH = new Map([
   ["actions/checkout", { ref: ["${{ github.sha }}"], "fetch-depth": ["0"], "persist-credentials": ["false"] }],
   ["actions/setup-node", { "node-version-file": [".node-version"], cache: ["npm"], "cache-dependency-path": null }],
   ["actions/upload-artifact", { name: null, path: null, "if-no-files-found": ["ignore", "warn"], "retention-days": null }],
 ])
-const SKIPPED_STEP_KEYS = { line: null, name: null, id: null, uses: null, with: null, if: ["always()"] }
+// 手順を実行する job の key。if: は LOCAL_JOBS の conditions と完全に比べ、steps: の手順を実行し、ほかの 4 つは
+// STEP_JOBS_SETUP_DIGEST で比べる。ほかの key（name:、env:、strategy:、container:、services:、outputs: など）は終了コード 2。
+export const STEP_JOB_KEYS = ["needs", "if", "runs-on", "timeout-minutes", "steps", "permissions"]
+// 実行する手順（run:）の key。ほかの key（id:、if:、continue-on-error:、working-directory:、timeout-minutes:、with: など）は
+// 終了コード 2。手順の timeout-minutes: は手元で適用できないため止める。id: は、手順を実行する job では、それを読む式も job の
+// outputs: も終了コード 2 のため、使い道がなく止める（PR #100 の 4 回目の差分のレビューへの対応。それまでは両方を受け入れて
+// 適用しなかった）。
+export const RUN_STEP_KEYS = ["name", "run", "shell", "env"]
+// 飛ばす手順（uses:）の key。null は値を問わないが、その行は SKIPPED_STEPS_DIGEST に入る。if: は upload-artifact の always() だけを
+// 認める（checkout に always() があると、CI は前の手順が失敗した後にも checkout を実行し、既定の clean: true が追跡されていない
+// ファイルを消すため、後の always() の手順が読むファイルが手元と変わる）。ほかの key（id: など）は終了コード 2。
+export const SKIPPED_STEP_KEYS = { name: null, uses: null, with: null, if: ["always()"] }
+// 飛ばす手順（actions/checkout、actions/setup-node、actions/upload-artifact と、SKIPPED_RUNS の npm ci）の行（入れ子の行と
+// ブロックの行を含む。空行、行末の空白、YAML の注釈だけの行は除く）の sha256。action の版（`@<sha>`）、with: の値、手順の
+// name: と if: が変われば終了コード 2（PR #100 の 4 回目の差分のレビューへの対応。それまでは版と、上の null の with: の値を
+// 比べなかった）。Dependabot が action の版を変える PR では、REPLACED_JOBS_DIGEST と同じく、この値を更新するまで static の
+// local-ci.test.mjs が失敗する。
+// 更新の手順: 終了コード 2 の行が新しい値を示す。版が変わったなら、その版の release notes で、quality.yml が指定しない input の
+// 既定値と、指定した input の意味が変わっていないことを確かめる。with: の値、name:、if: が変わったなら、その値で CI の手順が
+// 失敗しないことを確かめる。それから、この値を新しい値にする。
+export const SKIPPED_STEPS_DIGEST = "4926fb7b6ba6b1019138de928b492ff8792c07333862d1d8405acb3354ccd14f"
 // 手順を実行する job の先頭の手順。手元は、どの手順よりも前に checkout を作り、node を確かめ、node_modules を複製する。CI では
 // これらの手順の位置で用意される。このため、これらの手順を消す、後ろに動かす、2 回目を加えると、CI だけが用意のない状態で
 // 手順を実行する（checkout がない、別の node、node_modules がない。checkout の 2 回目は既定の clean: true で git clean -ffdx を実行し、
@@ -193,16 +235,59 @@ export function stepJobStepProblems(id, job) {
   return problems
 }
 
+// YAML のブロックの文字列（| と >）を始める行。digest は YAML の注釈だけの行を除くため、ブロックの中の `#` の行を区別できない。
+// digest だけで比べる場所（最上位、job の key の値と入れ子の行）では範囲外にする。
+const BLOCK_SCALAR = /(?:^-|:)\s+[|>][-+0-9]*\s*(?:#.*)?$/
+
 // 最上位の key を確かめる（parseWorkflow は jobs: の中だけを読むため、最上位の env: や defaults: は別に確かめる）。
+// 同じ key の 2 回目と、jobs: の外の tab の字下げとブロックの文字列も止める。
 export function topLevelProblems(text) {
   const problems = []
+  const seen = new Set()
+  let section = null
   text.split("\n").forEach((line, index) => {
-    if (line.trim() === "" || line.startsWith("#") || /^\s/.test(line)) return
-    const key = /^([A-Za-z0-9_-]+):(?:\s|$)/.exec(line)?.[1]
-    if (!key) problems.push(`${WORKFLOW}:${index + 1}: unsupported top-level line for local-ci: ${line.trim()}`)
-    else if (!TOP_LEVEL_KEYS.includes(key)) problems.push(`${WORKFLOW}:${index + 1}: top-level ${key} is not applied by local-ci`)
+    if (line.trim() === "" || line.trimStart().startsWith("#")) return
+    const at = `${WORKFLOW}:${index + 1}`
+    if (/^\s/.test(line)) {
+      if (section !== "jobs" && (/^\s*\t/.test(line) || BLOCK_SCALAR.test(line.trim()))) problems.push(`${at}: unsupported syntax for local-ci: ${line.trim()}`)
+      return
+    }
+    const key = /^([A-Za-z0-9_-]+):(?:\s|$)/.exec(line)?.[1] ?? null
+    section = key
+    if (!key) problems.push(`${at}: unsupported top-level line for local-ci: ${line.trim()}`)
+    else if (seen.has(key)) problems.push(`${at}: top-level ${key} appears twice, which local-ci does not read`)
+    else if (!TOP_LEVEL_KEYS.includes(key)) problems.push(`${at}: top-level ${key} is not applied by local-ci`)
+    else if (BLOCK_SCALAR.test(line.trim())) problems.push(`${at}: unsupported syntax for local-ci: ${line.trim()}`)
+    if (key) seen.add(key)
   })
   return problems
+}
+
+// 最上位の name:、on:、permissions:、concurrency: の行（jobs: の外の行。空行と YAML の注釈だけの行を除き、行末の空白を除く）の sha256
+export function workflowSettingsDigest(text) {
+  const lines = []
+  let section = null
+  for (const line of text.split("\n")) {
+    if (line.trim() === "" || line.trimStart().startsWith("#")) continue
+    if (!/^\s/.test(line)) section = /^([A-Za-z0-9_-]+):/.exec(line)?.[1] ?? null
+    if (section !== "jobs") lines.push(line.trimEnd())
+  }
+  return createHash("sha256").update(JSON.stringify(lines)).digest("hex")
+}
+export function workflowSettingsProblems(text) {
+  const digest = workflowSettingsDigest(text)
+  if (digest === WORKFLOW_SETTINGS_DIGEST) return []
+  return [`quality.yml top-level settings changed (digest ${digest}, local-ci expects ${WORKFLOW_SETTINGS_DIGEST}): local-ci does not apply ` +
+    `${TOP_LEVEL_KEYS.filter((key) => key !== "jobs").join(", ")}; check that CI still starts this workflow for every pull request and for pushes to main, ` +
+    `that the jobs without their own permissions still have what their steps need, and that a run is cancelled only by a newer run of the same ref, ` +
+    `then update WORKFLOW_SETTINGS_DIGEST in ${relativeSelf()}`]
+}
+
+// quality.yml の全文を確かめる（main と local-ci.test.mjs が使う）。読めない書き方、最上位、対応の不一致の問題の行と、読んだ job を返す。
+export function workflowProblems(text) {
+  let jobs = null
+  try { jobs = parseWorkflow(text) } catch (error) { return { jobs, problems: [error.message] } }
+  return { jobs, problems: [...topLevelProblems(text), ...workflowSettingsProblems(text), ...checkCorrespondence(jobs)] }
 }
 
 // .node-version の版と、このスクリプトの node（running）、手順が使う PATH の node（onPath）を比べる。
@@ -247,12 +332,41 @@ const MODULES_HINT = "run npm ci in the working tree (local-ci copies its node_m
 const modulesProblem = (problems, lockName) =>
   `node_modules differs from ${lockName} in ${problems.length} package${problems.length === 1 ? "" : "s"}: ${problems.slice(0, 10).join("; ")}${problems.length > 10 ? "; …" : ""}. ${MODULES_HINT}`
 
-const indentOf = (line) => line.length - line.trimStart().length
-// 引用符のない値は、YAML と同じく " #" 以降を注釈として除く（uses: の "# v7.0.1" など）。
-const scalar = (value) => /^(['"]).*\1$/.test(value) ? value.slice(1, -1) : value.replace(/\s+#.*$/, "")
+// 行頭の空白の数（YAML の字下げは空白だけ。tab の字下げは範囲外にする）
+const indentOf = (line) => /^ */.exec(line)[0].length
+// 手順の値。引用符のない値は、YAML と同じく " #" 以降を注釈として除く（uses: の "# v7.0.1" など）。YAML での意味がこの読み方と
+// 変わる値（flow の [] と {}、anchor、alias、tag、予約された文字で始まる値、": " を含む値、escape のある "" と閉じない引用符）は
+// fail を呼ぶ。'' の中の '' は ' にする。
+function scalar(value, fail) {
+  if (value.startsWith("'")) {
+    const match = /^'((?:[^']|'')*)'(?:\s+#.*)?$/.exec(value)
+    if (!match) fail()
+    return match[1].replaceAll("''", "'")
+  }
+  if (value.startsWith('"')) {
+    const match = /^"([^"\\]*)"(?:\s+#.*)?$/.exec(value)
+    if (!match) fail()
+    return match[1]
+  }
+  const plain = value.replace(/\s+#.*$/, "")
+  if (/^[[\]{},#&*!|>%@`]/.test(plain) || /^[-?:](?:\s|$)/.test(plain) || /:(?:\s|$)/.test(plain)) fail()
+  return plain
+}
+// anchor（&）、alias（*）、tag（!）、merge key（<<:）、複雑な key（? ）。digest の行の意味が別の行で変わるため、jobs: の中の
+// どの行（ブロックの文字列の中を除く）でも範囲外にする。
+function yamlReference(trimmed) {
+  let rest = trimmed
+  while (/^-(?:\s|$)/.test(rest)) rest = rest.slice(1).trimStart()
+  if (/^\?(?:\s|$)/.test(rest) || /^<<\s*:/.test(rest)) return true
+  const key = /^(?:'[^']*'|"[^"]*"|[^\s'"#][^#]*?):(?:\s+|$)/.exec(rest)
+  if (key) rest = rest.slice(key[0].length)
+  return /^[&*!]/.test(rest)
+}
 
-// quality.yml の書き方の範囲（job、job の if:、outputs:、steps の項目と、その env: と with:、ブロックの文字列 |）だけを読む。
-// 範囲外の行があれば、行番号を付けて例外にする。job の source は、job の行（空行と、注釈だけの行を除き、行末の空白を除く）。
+// quality.yml の書き方の範囲（job、job の key、outputs:、steps の項目と、その env: と with:、ブロックの文字列 |）だけを読む。
+// 範囲外の行があれば、行番号を付けて例外にする: tab の字下げ、合わない字下げ、値のある key の続きの行（複数行の値）、重複した
+// job と key、job の key と入れ子の行のブロックの文字列、手順のブロックの文字列の | 以外の書き方と浅い行、yamlReference、
+// scalar が読めない手順の値。job の source は、job の行（空行と、注釈だけの行を除き、行末の空白を除く）。stepLines は手順ごとの同じ行。
 export function parseWorkflow(text) {
   const lines = text.split("\n")
   const start = lines.indexOf("jobs:")
@@ -260,6 +374,7 @@ export function parseWorkflow(text) {
   const jobs = new Map()
   let job = null
   let section = null
+  let nested = false
   let step = null
   let map = null
   let block = null
@@ -267,22 +382,25 @@ export function parseWorkflow(text) {
   const finishBlock = () => {
     const body = block.lines.slice()
     while (body.length && body.at(-1).trim() === "") body.pop()
-    const margin = Math.min(...body.filter((line) => line.trim()).map(indentOf))
+    // ブロックの字下げは、最初の空でない行の字下げ。それより浅い行は、GitHub では workflow の誤りになる
+    const first = body.find((line) => line.trim())
+    const margin = first === undefined ? 0 : indentOf(first)
+    body.forEach((line, offset) => { if (line.trim() && indentOf(line) < margin) unsupported(block.start + 1 + offset) })
     block.target[block.key] = body.map((line) => line.slice(margin)).join("\n")
     block = null
   }
   const keyValue = (text, index, target, keyIndent) => {
     const match = /^([A-Za-z0-9_-]+):(?:\s+(.*))?$/.exec(text)
-    if (!match) unsupported(index)
+    if (!match || match[1] === "__proto__" || Object.hasOwn(target, match[1])) unsupported(index)
     const [, key, raw = ""] = match
     const value = raw.trim()
-    if (/^[|>][-+]?$/.test(value)) {
+    if (/^[|>]/.test(value)) {
       if (value !== "|") unsupported(index)
-      block = { target, key, indent: keyIndent, lines: [] }
+      block = { target, key, indent: keyIndent, start: index, lines: [], into: job.stepLines.at(-1) }
       return null
     }
     if (value === "") { target[key] = {}; return key }
-    target[key] = scalar(value)
+    target[key] = scalar(value, () => unsupported(index))
     return null
   }
   for (let index = start + 1; index < lines.length; index++) {
@@ -290,18 +408,22 @@ export function parseWorkflow(text) {
     if (block) {
       if (line.trim() === "" || indentOf(line) > block.indent) {
         block.lines.push(line)
-        if (line.trim()) job.source.push(line.trimEnd())
+        if (line.trim()) { job.source.push(line.trimEnd()); block.into.push(line.trimEnd()) }
         continue
       }
       finishBlock()
     }
     if (line.trim() === "" || line.trimStart().startsWith("#")) continue
-    if (indentOf(line) === 0) break
+    if (/^\s*\t/.test(line) || yamlReference(line.trim())) unsupported(index)
+    const indent = indentOf(line)
+    if (indent === 0) break
     let match
-    if ((match = /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(line))) {
-      job = { id: match[1], line: index + 1, if: null, keys: [], steps: [], outputs: {}, source: [line.trimEnd()], setup: [] }
+    if (indent === 2) {
+      match = /^ {2}([A-Za-z0-9_-]+):(?:\s+#.*)?$/.exec(line.trimEnd())
+      if (!match || jobs.has(match[1])) unsupported(index)
+      job = { id: match[1], line: index + 1, if: null, keys: [], steps: [], stepLines: [], outputs: {}, source: [line.trimEnd()], setup: [] }
       jobs.set(job.id, job)
-      section = null; step = null; map = null
+      section = null; nested = false; step = null; map = null
       continue
     }
     if (!job) unsupported(index)
@@ -309,23 +431,36 @@ export function parseWorkflow(text) {
     const key = /^ {4}([A-Za-z0-9_-]+):/.exec(line)?.[1] ?? section
     if (STEP_JOB_SETUP_KEYS.includes(key)) job.setup.push(line.trimEnd())
     if ((match = /^ {4}([A-Za-z0-9_-]+):(?:\s+(.*))?$/.exec(line))) {
+      if (job.keys.includes(match[1])) unsupported(index)
       job.keys.push(match[1])
-      if (match[1] === "if") job.if = match[2].trim()
+      const value = (match[2] ?? "").trim()
+      if (/^[|>]/.test(value)) unsupported(index)
+      // 値のない key の下だけに入れ子の行を認める（値のある key の続きの行は、複数行の値）
+      nested = value === "" || value.startsWith("#")
+      if (match[1] === "if") job.if = value
       section = match[1]
       step = null; map = null
       continue
     }
-    if (section === "outputs" && (match = /^ {6}([A-Za-z0-9_-]+):\s+(.*)$/.exec(line))) { job.outputs[match[1]] = scalar(match[2].trim()); continue }
-    if (section !== "steps") continue
-    if ((match = /^ {6}- (.*)$/.exec(line))) {
-      step = { line: index + 1 }
-      job.steps.push(step)
-      map = keyValue(match[1], index, step, 8)
-      continue
+    if (!nested) unsupported(index)
+    if (section === "steps") {
+      if ((match = /^ {6}- (.*)$/.exec(line))) {
+        step = { line: index + 1 }
+        job.steps.push(step)
+        job.stepLines.push([line.trimEnd()])
+        map = keyValue(match[1], index, step, 8)
+        continue
+      }
+      if ((match = /^ {8}(\S.*)$/.exec(line)) && step) { job.stepLines.at(-1).push(line.trimEnd()); map = keyValue(match[1], index, step, 8); continue }
+      if ((match = /^ {10}(\S.*)$/.exec(line)) && step && map) { job.stepLines.at(-1).push(line.trimEnd()); keyValue(match[1], index, step[map], 10); continue }
+      unsupported(index)
     }
-    if ((match = /^ {8}(\S.*)$/.exec(line)) && step) { map = keyValue(match[1], index, step, 8); continue }
-    if ((match = /^ {10}(\S.*)$/.exec(line)) && step && map) { keyValue(match[1], index, step[map], 10); continue }
-    unsupported(index)
+    // ほかの key の下の入れ子の行（その値は、比べるか digest に入る）。job の key より浅い行と、ブロックの文字列は範囲外
+    if (indent < 4 || (indent === 4 && !/^ {4}-(?:\s|$)/.test(line)) || BLOCK_SCALAR.test(line.trim())) unsupported(index)
+    if (section === "outputs" && (match = /^ {6}([A-Za-z0-9_-]+):\s+(.*)$/.exec(line))) {
+      if (match[1] === "__proto__" || Object.hasOwn(job.outputs, match[1])) unsupported(index)
+      job.outputs[match[1]] = scalar(match[2].trim(), () => unsupported(index))
+    }
   }
   if (block) finishBlock()
   return jobs
@@ -344,16 +479,23 @@ export function checkCorrespondence(jobs) {
     }
     if (entry.mode === "steps") {
       const job = jobs.get(entry.workflow[0])
-      const extra = (job?.keys ?? []).filter((key) => !["needs", "if", "runs-on", "timeout-minutes", "steps", "permissions"].includes(key))
+      const extra = (job?.keys ?? []).filter((key) => !STEP_JOB_KEYS.includes(key))
       if (extra.length) problems.push(`quality.yml job ${entry.workflow[0]} uses ${extra.join(", ")}, which local-ci does not apply`)
       if (job) problems.push(...stepJobStepProblems(entry.workflow[0], job))
     }
   }
+  const stepJobsPresent = LOCAL_JOBS.filter((entry) => entry.mode === "steps").every((entry) => jobs.has(entry.workflow[0]))
   const setupDigest = stepJobsSetupDigest(jobs)
-  if (LOCAL_JOBS.filter((entry) => entry.mode === "steps").every((entry) => jobs.has(entry.workflow[0])) && setupDigest !== STEP_JOBS_SETUP_DIGEST) {
+  if (stepJobsPresent && setupDigest !== STEP_JOBS_SETUP_DIGEST) {
     problems.push(`quality.yml step job settings changed (digest ${setupDigest}, local-ci expects ${STEP_JOBS_SETUP_DIGEST}): ` +
       `local-ci does not apply ${STEP_JOB_SETUP_KEYS.join(", ")}; check that each changed job still runs when selected (no job in needs can be skipped), ` +
       `on an Ubuntu runner, with enough time and permissions for its steps, then update STEP_JOBS_SETUP_DIGEST in ${relativeSelf()}`)
+  }
+  const skippedDigest = skippedStepsDigest(jobs)
+  if (stepJobsPresent && skippedDigest !== SKIPPED_STEPS_DIGEST) {
+    problems.push(`quality.yml skipped steps changed (digest ${skippedDigest}, local-ci expects ${SKIPPED_STEPS_DIGEST}): local-ci does not run ` +
+      `actions/checkout, actions/setup-node, actions/upload-artifact and npm ci in the step-run jobs; check that a changed action version does not change ` +
+      `the defaults or the meaning of the inputs, and that changed with: values, names and conditions cannot fail the step in CI, then update SKIPPED_STEPS_DIGEST in ${relativeSelf()}`)
   }
   if (REPLACED_JOBS.every((id) => jobs.has(id))) {
     const digest = replacedJobsDigest(jobs)
@@ -381,35 +523,55 @@ const SKIPPED_RUNS = new Map([
 
 // 1 つの手順を、手元で実行するコマンドか、飛ばす理由にする。手元で実行できない書き方は例外にする。
 export function localStep(step, { runnerTemp, platform = process.platform }) {
+  const at = `${WORKFLOW}:${step.line}`
+  const keys = Object.keys(step).filter((key) => key !== "line")
+  // name:、uses:、run:、shell:、if: は文字列、with: と env: は文字列の値の mapping（parseWorkflow が読む形）でなければならない
+  for (const key of ["name", "uses", "run", "shell", "if"]) {
+    if (step[key] !== undefined && typeof step[key] !== "string") throw new Error(`${at}: step key ${key} is not a string, which local-ci does not read`)
+  }
+  for (const key of ["with", "env"]) {
+    const value = step[key]
+    if (value !== undefined && !(value && typeof value === "object" && Object.values(value).every((item) => typeof item === "string"))) {
+      throw new Error(`${at}: step key ${key} is not a mapping of strings, which local-ci does not read`)
+    }
+  }
+  // CI は手順の name: の式を評価する（誤った式は workflow の誤りになる）。手元は評価しないため止める
+  if (step.name?.includes("${{")) throw new Error(`${at}: expression in step name ${JSON.stringify(step.name)} is not supported by local-ci`)
   const name = step.name ?? step.run ?? step.uses
-  if (step.uses) {
+  const own = (rules, key) => Object.hasOwn(rules, key) ? rules[key] : undefined
+  if (step.uses !== undefined) {
     const action = step.uses.split("@")[0]
     if (!SKIPPED_ACTIONS.has(action)) {
-      throw new Error(`${WORKFLOW}:${step.line}: action ${action} is not supported by local-ci (it skips only ${[...SKIPPED_ACTIONS.keys()].join(", ")})`)
+      throw new Error(`${at}: action ${action} is not supported by local-ci (it skips only ${[...SKIPPED_ACTIONS.keys()].join(", ")})`)
     }
     if (action === "actions/setup-node" && (step.with?.["node-version-file"] !== ".node-version" || step.with?.["node-version"] !== undefined)) {
-      throw new Error(`${WORKFLOW}:${step.line}: actions/setup-node without node-version-file: .node-version is not supported by local-ci (it checks node against .node-version)`)
+      throw new Error(`${at}: actions/setup-node without node-version-file: .node-version is not supported by local-ci (it checks node against .node-version)`)
     }
-    for (const [key, value] of Object.entries(step)) {
-      const rule = SKIPPED_STEP_KEYS[key]
-      if (rule === undefined || (rule && !(action === "actions/upload-artifact" && rule.includes(value)))) {
-        throw new Error(`${WORKFLOW}:${step.line}: step key ${key}${key === "if" ? ` ${value}` : ""} of ${action} is not supported by local-ci (it skips the action)`)
+    for (const key of keys) {
+      const rule = own(SKIPPED_STEP_KEYS, key)
+      if (rule === undefined || (rule && !(action === "actions/upload-artifact" && rule.includes(step[key])))) {
+        throw new Error(`${at}: step key ${key}${key === "if" ? ` ${step[key]}` : ""} of ${action} is not supported by local-ci (it skips the action)`)
       }
     }
     for (const [key, value] of Object.entries(step.with ?? {})) {
-      const rule = SKIPPED_ACTION_WITH.get(action)[key]
+      const rule = own(SKIPPED_ACTION_WITH.get(action), key)
       if (rule === undefined || (rule && !rule.includes(value))) {
-        throw new Error(`${WORKFLOW}:${step.line}: ${action} with ${key}: ${JSON.stringify(value)} is not supported by local-ci (it skips the action)`)
+        throw new Error(`${at}: ${action} with ${key}: ${JSON.stringify(value)} is not supported by local-ci (it skips the action)`)
       }
     }
     const artifacts = action === "actions/upload-artifact" && typeof step.with?.path === "string"
       ? step.with.path.split("\n").map((path) => path.trim()).filter(Boolean) : []
     return { name, action: "skip", reason: `GitHub action ${action}: ${SKIPPED_ACTIONS.get(action)}`, artifacts }
   }
-  if (typeof step.run !== "string") throw new Error(`${WORKFLOW}:${step.line}: a step without run: or uses:`)
-  const extra = Object.keys(step).filter((key) => !["line", "name", "id", "run", "shell", "env", "timeout-minutes"].includes(key))
-  if (extra.length) throw new Error(`${WORKFLOW}:${step.line}: step key ${extra.join(", ")} is not supported by local-ci`)
-  if (SKIPPED_RUNS.has(step.run)) return { name, action: "skip", reason: SKIPPED_RUNS.get(step.run) }
+  if (step.run === undefined) throw new Error(`${at}: a step without run: or uses:`)
+  const extra = keys.filter((key) => !RUN_STEP_KEYS.includes(key))
+  if (extra.length) throw new Error(`${at}: step key ${extra.join(", ")} is not supported by local-ci`)
+  if (SKIPPED_RUNS.has(step.run)) {
+    // 飛ばす npm ci の env: と shell: は、手元の複製に適用できない
+    const other = keys.filter((key) => key !== "name" && key !== "run")
+    if (other.length) throw new Error(`${at}: step key ${other.join(", ")} of ${step.run} is not supported by local-ci (it skips the step)`)
+    return { name, action: "skip", reason: SKIPPED_RUNS.get(step.run) }
+  }
   if (step.run === "node scripts/verify/apt-sources.mjs prune" && platform !== "linux") {
     return { name, action: "skip", reason: "apt sources exist only on Ubuntu runners" }
   }
@@ -418,12 +580,12 @@ export function localStep(step, { runnerTemp, platform = process.platform }) {
     env[key] = String(value).replaceAll("${{ runner.temp }}", runnerTemp)
   }
   for (const text of [step.run, ...Object.values(env)]) {
-    if (text.includes("${{")) throw new Error(`${WORKFLOW}:${step.line}: expression ${text.slice(text.indexOf("${{")).split("}}")[0]}}} is not supported by local-ci`)
+    if (text.includes("${{")) throw new Error(`${at}: expression ${text.slice(text.indexOf("${{")).split("}}")[0]}}} is not supported by local-ci`)
   }
   let shell
   if (step.shell === undefined) shell = ["bash", "-e", "-c"]
   else if (step.shell === "bash") shell = ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c"]
-  else throw new Error(`${WORKFLOW}:${step.line}: shell ${step.shell} is not supported by local-ci`)
+  else throw new Error(`${at}: shell ${step.shell} is not supported by local-ci`)
   return { name, action: "run", command: [...shell, step.run], env }
 }
 
@@ -542,8 +704,9 @@ async function main(args) {
   const node = nodeProblems(git(["show", `${head}:.node-version`], root), { running: process.version, onPath })
   const nodeRecord = { required: node.required, running: process.version, onPath }
   const workflowText = git(["show", `${head}:${WORKFLOW}`], root)
-  const jobs = parseWorkflow(workflowText)
-  const problems = [...node.problems, ...topLevelProblems(workflowText), ...checkCorrespondence(jobs)]
+  const workflow = workflowProblems(workflowText)
+  const jobs = workflow.jobs
+  const problems = [...node.problems, ...workflow.problems]
   let selection = null
   let plans = null
   if (!problems.length) {

@@ -6,7 +6,9 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { checkCorrespondence, jobStatuses, LOCAL_JOBS, localStep, nodeModulesProblems, nodeProblems, parseWorkflow, PLAN_OUTPUTS, PREVIEW_HOLD, REPLACED_JOBS,
-  REPLACED_JOBS_DIGEST, replacedJobsDigest, selectJobs, STEP_JOBS_SETUP_DIGEST, stepJobsSetupDigest, SELECTION_OUTPUTS, SKIPPED_ACTIONS, stepJobStepProblems, stepPlans, topLevelProblems, unitTestCommands, WORKFLOW } from "./local-ci.mjs"
+  REPLACED_JOBS_DIGEST, replacedJobsDigest, RUN_STEP_KEYS, selectJobs, SELECTION_OUTPUTS, SKIPPED_ACTION_WITH, SKIPPED_ACTIONS, SKIPPED_STEP_KEYS,
+  SKIPPED_STEPS_DIGEST, skippedStepsDigest, STEP_JOB_KEYS, STEP_JOBS_SETUP_DIGEST, stepJobsSetupDigest, stepJobStepProblems, stepPlans, TOP_LEVEL_KEYS,
+  topLevelProblems, unitTestCommands, WORKFLOW, WORKFLOW_SETTINGS_DIGEST, workflowProblems, workflowSettingsDigest } from "./local-ci.mjs"
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
 const script = fileURLToPath(new URL("./local-ci.mjs", import.meta.url))
@@ -30,6 +32,14 @@ function editJob(id, edit) {
   const changed = edit(body)
   assert.notEqual(changed, body, `the edit changed job ${id}`)
   return workflowText.slice(0, start) + changed + workflowText.slice(end)
+}
+const SKIPPED_DIGEST_CHANGED = "quality.yml skipped steps changed"
+// local-ci が quality.yml の全文で止まる理由のすべて（workflowProblems と、手順を実行する 5 つの job の手順の確認）。空なら止まらない
+function localCiProblems(text) {
+  const { jobs: parsed, problems } = workflowProblems(text)
+  if (!parsed) return problems
+  try { stepPlans(parsed, new Set(RUNNABLE_STEP_JOBS)) } catch (error) { return [...problems, error.message] }
+  return problems
 }
 
 test("every quality.yml job has a local counterpart and the selection conditions are the ones local-ci mirrors", () => {
@@ -60,6 +70,39 @@ test("the parser rejects syntax outside the subset it reads, with the line numbe
   assert.throws(() => parseWorkflow(folded), /quality\.yml:4: unsupported syntax/)
   const stray = "jobs:\n  static:\n    steps:\n      - run: npm ci\n         odd: indent\n"
   assert.throws(() => parseWorkflow(stray), /quality\.yml:5: unsupported syntax/)
+  // PR #100 の 4 回目の差分のレビューへの対応: YAML での意味がこの読み方と変わる書き方と、digest の行から区別できない書き方
+  const base = "jobs:\n  static:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: npm ci\n"
+  assert.equal(parseWorkflow(base).get("static").steps[0].run, "npm ci")
+  const cases = {
+    "a tab in the indentation": ["jobs:\n  static:\n\truns-on: ubuntu-24.04\n", 3],
+    "a second job with the same id": [`${base}  static:\n    runs-on: ubuntu-24.04\n`, 6],
+    "a second job key with the same name": ["jobs:\n  static:\n    runs-on: ubuntu-24.04\n    runs-on: windows-2025\n", 4],
+    "a second step key with the same name": [`${base}        run: npm test\n`, 6],
+    "a second with: key with the same name": ["jobs:\n  static:\n    steps:\n      - uses: actions/checkout@abc\n        with:\n          ref: a\n          ref: b\n", 7],
+    "the continuation of a job key's value": ["jobs:\n  static:\n    if: needs.plan.outputs.site == 'true' &&\n      needs.plan.outputs.registry == 'true'\n", 4],
+    "a block scalar as a job key's value": ["jobs:\n  static:\n    if: >-\n      always()\n", 3],
+    "a block scalar under a job key": ["jobs:\n  static:\n    env:\n      A: |\n        x\n", 4],
+    "a line shallower than the job keys": ["jobs:\n  static:\n    needs: plan\n   runs-on: x\n", 4],
+    "a job with a value": ["jobs:\n  static: {}\n", 2],
+    "an anchor": ["jobs:\n  static:\n    runs-on: &os ubuntu-24.04\n", 3],
+    "an alias": ["jobs:\n  static:\n    runs-on: *os\n", 3],
+    "a tag": ["jobs:\n  static:\n    if: !cancelled()\n", 3],
+    "a merge key": ["jobs:\n  static:\n    env:\n      <<: *common\n", 4],
+    "a flow mapping as a step value": ["jobs:\n  static:\n    steps:\n      - uses: actions/checkout@abc\n        with: { ref: main }\n", 5],
+    "a flow sequence as a run": ["jobs:\n  static:\n    steps:\n      - run: [ -f x ]\n", 4],
+    "': ' in a plain step value": ["jobs:\n  static:\n    steps:\n      - run: echo a: b\n", 4],
+    "an escape in a double-quoted step value": ['jobs:\n  static:\n    steps:\n      - run: "echo \\t"\n', 4],
+    "a quoted step value that continues on the next line": ['jobs:\n  static:\n    steps:\n      - run: "echo\n          more"\n', 4],
+    "a block line shallower than the block's first line": ["jobs:\n  static:\n    steps:\n      - run: |\n            echo a\n          echo b\n", 6],
+    "a __proto__ step key": ["jobs:\n  static:\n    steps:\n      - run: npm ci\n        __proto__: x\n", 5],
+    "steps: with a value and step lines": ["jobs:\n  static:\n    steps: []\n      - run: x\n", 4],
+  }
+  for (const [what, [text, line]] of Object.entries(cases)) {
+    assert.throws(() => parseWorkflow(text), new RegExp(`quality\\.yml:${line}: unsupported syntax for local-ci`), what)
+  }
+  // 読む値: '' の中の ''、引用符の中の #、引用符のない値の後ろの注釈
+  const step = parseWorkflow("jobs:\n  static:\n    steps:\n      - name: 'it''s # one'\n        run: echo a # note\n").get("static").steps[0]
+  assert.deepEqual([step.name, step.run], ["it's # one", "echo a"])
 })
 
 test("a new, removed or re-conditioned quality.yml job, or a job-level env, stops local-ci before it runs", () => {
@@ -164,6 +207,17 @@ test("local steps refuse what they cannot reproduce: other expressions, step con
   assert.throws(() => localStep({ line: 10, run: "x", "continue-on-error": "true" }, ctx), /step key continue-on-error/)
   assert.throws(() => localStep({ line: 11, run: "x", "working-directory": "site" }, ctx), /step key working-directory/)
   assert.throws(() => localStep({ line: 12, run: "x", shell: "sh" }, ctx), /shell sh is not supported/)
+  // PR #100 の 4 回目の差分のレビューへの対応: それまで受け入れて適用しなかった id: と timeout-minutes:、評価しない式、値の形
+  assert.throws(() => localStep({ line: 13, run: "x", id: "build" }, ctx), /quality\.yml:13: step key id is not supported by local-ci/)
+  assert.throws(() => localStep({ line: 14, run: "x", "timeout-minutes": "5" }, ctx), /quality\.yml:14: step key timeout-minutes is not supported by local-ci/)
+  assert.throws(() => localStep({ line: 15, name: "Build ${{ matrix.os }}", run: "x" }, ctx), /quality\.yml:15: expression in step name "Build \$\{\{ matrix\.os \}\}" is not supported/)
+  assert.throws(() => localStep({ line: 16, run: "npm ci", env: { NODE_ENV: "production" } }, ctx), /quality\.yml:16: step key env of npm ci is not supported by local-ci \(it skips the step\)/)
+  assert.throws(() => localStep({ line: 17, run: "npm ci --ignore-scripts", shell: "bash" }, ctx), /step key shell of npm ci --ignore-scripts is not supported/)
+  assert.equal(localStep({ line: 18, name: "Install", run: "npm ci" }, ctx).action, "skip")
+  assert.throws(() => localStep({ line: 19, run: "x", env: "A=b" }, ctx), /quality\.yml:19: step key env is not a mapping of strings/)
+  assert.throws(() => localStep({ line: 20, run: {} }, ctx), /quality\.yml:20: step key run is not a string/)
+  assert.throws(() => localStep({ line: 21, uses: "actions/checkout@abc", constructor: "x" }, ctx), /step key constructor of actions\/checkout is not supported/)
+  assert.throws(() => localStep({ line: 22, uses: "actions/checkout@abc", with: { toString: "x" } }, ctx), /actions\/checkout with toString: "x" is not supported/)
 })
 
 test("every step of the step-run jobs in quality.yml is reproducible", () => {
@@ -256,6 +310,11 @@ test("only checkout, setup-node with .node-version and upload-artifact are skipp
   assert.throws(() => localStep({ line: 28, uses: "actions/upload-artifact@abc", "continue-on-error": "true" }, ctx), /step key continue-on-error of actions\/upload-artifact/)
   assert.throws(() => localStep({ line: 29, uses: "actions/checkout@abc", if: "always()" }, ctx), /quality\.yml:29: step key if always\(\) of actions\/checkout is not supported/)
   assert.equal(localStep({ uses: "actions/upload-artifact@abc", if: "always()", with: { name: "x", path: "a/", "if-no-files-found": "ignore", "retention-days": "7" } }, ctx).action, "skip")
+  // 4 回目の差分のレビューの nit 2: upload-artifact の if: は always() だけ
+  for (const condition of ["failure()", "success()", "always() && false"]) {
+    assert.throws(() => localStep({ line: 30, uses: "actions/upload-artifact@abc", if: condition, with: { name: "x" } }, ctx),
+      (error) => error.message === `.github/workflows/quality.yml:30: step key if ${condition} of actions/upload-artifact is not supported by local-ci (it skips the action)`, condition)
+  }
 })
 
 test("needs, runs-on, timeout-minutes and permissions of a step-run job stop local-ci until STEP_JOBS_SETUP_DIGEST is updated", () => {
@@ -277,6 +336,69 @@ test("needs, runs-on, timeout-minutes and permissions of a step-run job stop loc
   assert.notEqual(stepJobsSetupDigest(nested), stepJobsSetupDigest(block), "a nested line of a key is part of the digest")
   const comment = workflowText.replace("  registry-install:\n    needs: [plan, static]\n", "  registry-install:\n    # a note\n    needs: [plan, static]\n")
   assert.equal(stepJobsSetupDigest(parseWorkflow(comment)), STEP_JOBS_SETUP_DIGEST)
+})
+
+test("the top-level name, on, permissions and concurrency stop local-ci until WORKFLOW_SETTINGS_DIGEST is updated", () => {
+  assert.equal(workflowSettingsDigest(workflowText), WORKFLOW_SETTINGS_DIGEST)
+  assert.deepEqual(workflowProblems(workflowText).problems, [])
+  // PR #100 の 4 回目の差分のレビューへの対応: 2 回目の差分のレビューの Low 1（最上位の値を比べない）をやめた
+  const changes = {
+    "contents: none for the jobs without their own permissions": workflowText.replace("\npermissions:\n  contents: read\n", "\npermissions:\n  contents: none\n"),
+    "a paths filter on pull_request": workflowText.replace("\n  pull_request:\n", "\n  pull_request:\n    paths:\n      - src/**\n"),
+    "cancel-in-progress for every event": workflowText.replace("  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n", "  cancel-in-progress: true\n"),
+    "another workflow name": workflowText.replace("name: Quality\n", "name: Quality checks\n"),
+  }
+  for (const [what, text] of Object.entries(changes)) {
+    assert.notEqual(text, workflowText, what)
+    const { problems } = workflowProblems(text)
+    assert.deepEqual(kinds(problems), ["quality.yml top-level settings changed"], what)
+    assert.match(problems[0], /^quality\.yml top-level settings changed \(digest [0-9a-f]{64}, local-ci expects [0-9a-f]{64}\): local-ci does not apply name, on, permissions, concurrency; .* then update WORKFLOW_SETTINGS_DIGEST in scripts\/verify\/local-ci\.mjs$/, what)
+  }
+  // 注釈、空行、行末の空白と、jobs: の中の変更は、digest を変えない
+  const unchanged = {
+    "a comment line": workflowText.replace("\non:\n", "\n# a note\non:\n"),
+    "a blank line": workflowText.replace("\non:\n", "\n\non:\n"),
+    "trailing spaces": workflowText.replace("\non:\n", "\non:   \n"),
+    "a change in static": editJob("static", (body) => body.replace("      - run: npm run quality:source\n", "      - run: npm run quality:source\n      - run: echo extra\n")),
+  }
+  for (const [what, text] of Object.entries(unchanged)) {
+    assert.notEqual(text, workflowText, what)
+    assert.equal(workflowSettingsDigest(text), WORKFLOW_SETTINGS_DIGEST, what)
+  }
+  // 最上位の同じ key の 2 回目、ブロックの文字列、tab の字下げ
+  assert.match(topLevelProblems(`${workflowText}\non:\n  push:\n`).join("\n"), /: top-level on appears twice, which local-ci does not read/)
+  assert.match(topLevelProblems(workflowText.replace("name: Quality\n", "name: |\n  Quality\n")).join("\n"), /quality\.yml:1: unsupported syntax for local-ci: name: \|/)
+  assert.match(topLevelProblems(workflowText.replace("\n  contents: read\n", "\n\tcontents: read\n")).join("\n"), /quality\.yml:9: unsupported syntax for local-ci: contents: read/)
+})
+
+test("the lines of the skipped steps (action versions, with: values, names, conditions) stop local-ci until SKIPPED_STEPS_DIGEST is updated", () => {
+  assert.equal(skippedStepsDigest(jobs), SKIPPED_STEPS_DIGEST)
+  // PR #100 の 4 回目の差分のレビューへの対応: 版と、値を問わない with: の値（null の規則）は、それまで比べなかった
+  const changes = {
+    "a new version of actions/upload-artifact in site-browser": editJob("site-browser", (body) => body.replace("actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2", "actions/upload-artifact@0123456789abcdef0123456789abcdef01234567 # v8.0.0")),
+    "the retention of registry-install's upload": editJob("registry-install", (body) => body.replace("          retention-days: 7\n", "          retention-days: 90\n")),
+    "a path removed from site-browser's upload": editJob("site-browser", (body) => body.replace("            site/test-results-dev/\n", "")),
+    "skills-fixtures' cache-dependency-path": editJob("skills-fixtures", (body) => body.replace("fixtures/react-host/package-lock.json", "fixtures/react-host/missing-lock.json")),
+    "fetch-depth: 0 removed from skills-package (P7 of the fourth review)": editJob("skills-package", (body) => body.replace("          fetch-depth: 0\n", "")),
+    "a name on static's checkout": editJob("static", (body) => body.replace("      - uses: actions/checkout@", "      - name: Check out\n        uses: actions/checkout@")),
+    "a name on registry-install's npm ci": editJob("registry-install", (body) => body.replace("      - run: npm ci\n", "      - name: Install\n        run: npm ci\n")),
+  }
+  for (const [what, text] of Object.entries(changes)) {
+    const problems = checkCorrespondence(parseWorkflow(text))
+    assert.deepEqual(kinds(problems), [SKIPPED_DIGEST_CHANGED], what)
+    assert.match(problems[0], /^quality\.yml skipped steps changed \(digest [0-9a-f]{64}, local-ci expects [0-9a-f]{64}\): local-ci does not run actions\/checkout, actions\/setup-node, actions\/upload-artifact and npm ci in the step-run jobs; .* then update SKIPPED_STEPS_DIGEST in scripts\/verify\/local-ci\.mjs$/, what)
+  }
+  // Dependabot は、ある action のすべての uses: の行を変える。手元の別の処理が代わる job の行も変わるため、REPLACED_JOBS_DIGEST でも止まる
+  const bump = workflowText.replaceAll("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", "actions/checkout@0123456789abcdef0123456789abcdef01234567 # v7.1.0")
+  assert.deepEqual(kinds(checkCorrespondence(parseWorkflow(bump))), [SKIPPED_DIGEST_CHANGED, DIGEST_CHANGED])
+  // 実行する手順の追加と変更、注釈、空行は、digest を変えない
+  const unchanged = {
+    "a new run step": editJob("static", (body) => body.replace("      - run: npm run quality:source\n", "      - run: npm run quality:source\n      - run: echo extra\n")),
+    "a changed run step": editJob("skills-fixtures", (body) => body.replace("          npm run build\n", "          npm run build\n          npm test\n")),
+    "a comment line in a with: mapping": editJob("skills-package", (body) => body.replace("          fetch-depth: 0\n", "          # full history\n          fetch-depth: 0\n")),
+    "a blank line between steps": editJob("static", (body) => body.replace("      - run: npm ci\n", "      - run: npm ci\n\n")),
+  }
+  for (const [what, text] of Object.entries(unchanged)) assert.equal(skippedStepsDigest(parseWorkflow(text)), SKIPPED_STEPS_DIGEST, what)
 })
 
 test("local-ci refuses another Node.js than .node-version, for itself and for the node on PATH", () => {
@@ -374,12 +496,212 @@ test("checkout, setup-node and npm ci must be the first steps of a step-run job,
     "registry-install: a second upload-artifact": editJob("registry-install", (body) => { const s = body.indexOf("      - name: Preserve"); const e = body.indexOf("          retention-days: 7\n", s) + "          retention-days: 7\n".length; assert.ok(s > 0 && e > s); return body.slice(0, e) + body.slice(s, e) + body.slice(e) }),
   }
   for (const [what, text] of Object.entries(changes)) {
-    const problems = checkCorrespondence(parseWorkflow(text)).filter((problem) => !problem.startsWith("quality.yml step job settings changed"))
+    const problems = checkCorrespondence(parseWorkflow(text)).filter((problem) => !/^quality\.yml (?:step job settings|skipped steps) changed/.test(problem))
     assert.ok(problems.length > 0 && problems.every((problem) => /step \d+|actions\/upload-artifact name|a second actions\/upload-artifact/.test(problem)), `${what}: ${problems.join(" | ")}`)
   }
   // 実行する手順の追加と、job の最後の upload-artifact は止めない
   const added = editJob("static", (body) => body.replace("      - run: npm run quality:source\n", "      - run: npm run quality:source\n      - run: echo extra\n"))
   assert.deepEqual(checkCorrespondence(parseWorkflow(added)), [])
+})
+
+// scripts/verify/local-ci-keys.md の 4 つの表（workflow、job、step、with）。行は、列の値の配列（` を除く。\| は表の中の |）
+const KEY_TABLES = (() => {
+  const tables = {}
+  let name = null
+  for (const line of readFileSync(fileURLToPath(new URL("./local-ci-keys.md", import.meta.url)), "utf8").split("\n")) {
+    const heading = /^## ([a-z]+)/.exec(line)
+    if (heading) { name = heading[1]; continue }
+    if (name && line.startsWith("|")) (tables[name] ??= []).push(line.replace(/^\|\s*|\s*\|$/g, "").split(/\s*(?<!\\)\|\s*/).map((cell) => cell.replaceAll("`", "")))
+  }
+  // 見出しの行と区切りの行を除く
+  return Object.fromEntries(Object.entries(tables).map(([table, [, , ...rows]]) => [table, rows]))
+})()
+const tableColumn = (table, column) => new Map(KEY_TABLES[table].map((cells) => [cells[0], cells[column]]))
+const KEYS = {
+  workflow: tableColumn("workflow", 1),
+  jobSteps: tableColumn("job", 1), jobReplaced: tableColumn("job", 2),
+  stepRun: tableColumn("step", 1), stepSkipped: tableColumn("step", 2), stepReplaced: tableColumn("step", 3),
+  with: new Map((KEY_TABLES.with ?? []).map(([action, key, local]) => [`${action} ${key}`, local])),
+}
+// GitHub の workflow の構文（docs.github.com の Workflow syntax for GitHub Actions）の key
+const GITHUB_KEYS = {
+  workflow: ["name", "run-name", "on", "permissions", "env", "defaults", "concurrency", "jobs"],
+  job: ["name", "permissions", "needs", "if", "runs-on", "snapshot", "environment", "concurrency", "outputs", "env", "defaults", "steps",
+    "timeout-minutes", "strategy", "continue-on-error", "container", "services", "uses", "with", "secrets"],
+  step: ["id", "if", "name", "uses", "run", "working-directory", "shell", "with", "env", "continue-on-error", "timeout-minutes"],
+}
+
+test("local-ci-keys.md lists every GitHub workflow key and every key quality.yml uses, and matches the keys local-ci.mjs accepts", () => {
+  // PR #100 の 4 回目の差分のレビューへの対応: 1 つずつ見つかった誤った合格をやめるため、すべての key の扱いを表にする
+  for (const [table, keys] of Object.entries(GITHUB_KEYS)) {
+    const listed = KEY_TABLES[table].map((cells) => cells[0])
+    assert.equal(new Set(listed).size, listed.length, `${table}: a key is listed twice`)
+    assert.deepEqual([...keys, "*"].filter((key) => !listed.includes(key)), [], `${table}: keys missing from local-ci-keys.md`)
+    const columns = { workflow: 1, job: 2, step: 3 }[table]
+    for (const cells of KEY_TABLES[table]) for (const value of cells.slice(1, 1 + columns)) assert.ok(["run", "compare", "stop"].includes(value), `${table} ${cells[0]}: ${value}`)
+  }
+  for (const [, , value] of KEY_TABLES.with) assert.ok(["compare", "stop"].includes(value), value)
+  for (const action of SKIPPED_ACTIONS.keys()) assert.equal(KEYS.with.get(`${action} *`), "stop", action)
+  // 表にない key は、手順を実行する job では止め、代わる job では REPLACED_JOBS_DIGEST で比べる
+  assert.deepEqual([KEYS.workflow, KEYS.jobSteps, KEYS.stepRun, KEYS.stepSkipped].map((rows) => rows.get("*")), ["stop", "stop", "stop", "stop"])
+  assert.deepEqual([...new Set([...KEYS.jobReplaced.values(), ...KEYS.stepReplaced.values()])], ["compare"])
+
+  // quality.yml が使うすべての key が表にあり（* の行ではない）、その列は stop でない
+  const used = []
+  for (const line of workflowText.split("\n")) {
+    const key = /^([A-Za-z0-9_-]+):/.exec(line)?.[1]
+    if (key) used.push(["workflow", key, KEYS.workflow])
+  }
+  for (const [id, job] of jobs) {
+    const replaced = REPLACED_JOBS.includes(id)
+    for (const key of job.keys) used.push([`job ${id}`, key, replaced ? KEYS.jobReplaced : KEYS.jobSteps])
+    for (const step of job.steps) {
+      const where = `${WORKFLOW}:${step.line}`
+      for (const key of Object.keys(step).filter((key) => key !== "line")) {
+        used.push([`step ${where}`, key, replaced ? KEYS.stepReplaced : step.uses !== undefined ? KEYS.stepSkipped : KEYS.stepRun])
+      }
+      if (!replaced && step.uses !== undefined) for (const key of Object.keys(step.with ?? {})) used.push([`with ${where}`, `${step.uses.split("@")[0]} ${key}`, KEYS.with])
+    }
+  }
+  assert.ok(used.length > 200, `${used.length} keys`)
+  assert.deepEqual(used.filter(([, key, rows]) => !rows.has(key)).map(([where, key]) => `${where} ${key}`), [], "quality.yml uses keys that local-ci-keys.md does not list")
+  assert.deepEqual(used.filter(([, key, rows]) => rows.get(key) === "stop").map(([where, key]) => `${where} ${key}`), [], "quality.yml uses keys that local-ci-keys.md says stop local-ci")
+
+  // local-ci.mjs の規則が受け入れる key は、表の run と compare の key
+  const accepted = (rows) => [...rows].filter(([key, value]) => key !== "*" && value !== "stop").map(([key]) => key).sort()
+  assert.deepEqual(accepted(KEYS.workflow), [...TOP_LEVEL_KEYS].sort())
+  assert.deepEqual(accepted(KEYS.jobSteps), [...STEP_JOB_KEYS].sort())
+  assert.deepEqual(accepted(KEYS.stepRun), [...RUN_STEP_KEYS].sort())
+  assert.deepEqual(accepted(KEYS.stepSkipped), Object.keys(SKIPPED_STEP_KEYS).sort())
+  for (const [action, rules] of SKIPPED_ACTION_WITH) {
+    assert.deepEqual(KEY_TABLES.with.filter(([name, key, local]) => name === action && key !== "*" && local !== "stop").map(([, key]) => key).sort(), Object.keys(rules).sort(), action)
+  }
+})
+
+test("each row of local-ci-keys.md is what local-ci does: a stop key stops it, a changed or removed compare value stops it, a run key is applied", () => {
+  assert.deepEqual(localCiProblems(workflowText), [])
+  const ctx = { runnerTemp: "/tmp/job/runner-temp", platform: "darwin" }
+  const lines = workflowText.split("\n")
+  const insertAfter = (lineNumber, added) => { const copy = lines.slice(); copy.splice(lineNumber, 0, added); return copy.join("\n") }
+  const keyOf = (key) => key === "*" ? "x-unknown-key" : key
+  const expectStop = (what, text, pattern) => {
+    assert.notEqual(text, workflowText, what)
+    const problems = localCiProblems(text)
+    assert.ok(problems.length > 0, `${what}: local-ci does not stop`)
+    if (pattern) assert.ok(problems.some((problem) => pattern.test(problem)), `${what}: ${problems.join(" | ")}`)
+  }
+  const run = (what, check) => { assert.ok(check, `${what}: the test has no check for this run row`); check() }
+  const compare = (what, change) => { assert.ok(change, `${what}: the test has no change for this compare row`); expectStop(what, ...change) }
+
+  // workflow
+  const workflowChanges = {
+    name: [workflowText.replace("name: Quality\n", "name: Quality checks\n"), /top-level settings changed/],
+    on: [workflowText.replace("\n  pull_request:\n", "\n  pull_request:\n    paths:\n      - src/**\n"), /top-level settings changed/],
+    permissions: [workflowText.replace("\npermissions:\n  contents: read\n", "\npermissions:\n  contents: write\n"), /top-level settings changed/],
+    concurrency: [workflowText.replace("  group: quality-${{ github.ref }}\n", "  group: quality\n"), /top-level settings changed/],
+  }
+  const workflowRuns = { jobs: () => assert.deepEqual([...jobs.keys()].sort(), LOCAL_JOBS.flatMap((entry) => entry.workflow).sort()) }
+  for (const [key, value] of KEYS.workflow) {
+    const what = `workflow key ${key}`
+    if (value === "stop") expectStop(what, workflowText.replace("\njobs:\n", `\n${keyOf(key)}: x\n\njobs:\n`), new RegExp(`top-level ${keyOf(key)} is not applied by local-ci`))
+    else if (value === "compare") compare(what, workflowChanges[key])
+    else run(what, workflowRuns[key])
+  }
+
+  // job: 手順を実行する job（skills-package に加える）
+  const jobChanges = {
+    needs: [editJob("skills-package", (body) => body.replace("    needs: plan\n", "    needs: [plan, static]\n")), /step job settings changed/],
+    if: [editJob("skills-package", (body) => body.replace("    if: needs.plan.outputs.skills == 'true'\n", "    if: always()\n")), /job skills-package condition changed/],
+    "runs-on": [editJob("skills-package", (body) => body.replace("    runs-on: ubuntu-24.04\n", "    runs-on: macos-15\n")), /step job settings changed/],
+    "timeout-minutes": [editJob("skills-fixtures", (body) => body.replace("    timeout-minutes: 30\n", "    timeout-minutes: 3\n")), /step job settings changed/],
+    permissions: [editJob("static", (body) => body.replace("    runs-on: ubuntu-24.04\n", "    runs-on: ubuntu-24.04\n    permissions:\n      contents: write\n")), /step job settings changed/],
+  }
+  const jobRuns = {
+    steps: () => {
+      const plans = stepPlans(jobs, new Set(RUNNABLE_STEP_JOBS))
+      assert.deepEqual([...plans.keys()], RUNNABLE_STEP_JOBS)
+      for (const [job, steps] of plans) assert.ok(steps.some((step) => step.action === "run"), job)
+    },
+  }
+  for (const [key, value] of KEYS.jobSteps) {
+    const what = `job key ${key} of a step-run job`
+    if (value === "stop") expectStop(what, editJob("skills-package", (body) => body.replace("  skills-package:\n", `  skills-package:\n    ${keyOf(key)}: x\n`)), new RegExp(`job skills-package uses ${keyOf(key)}, which local-ci does not apply`))
+    else if (value === "compare") compare(what, jobChanges[key])
+    else run(what, jobRuns[key])
+  }
+  // job: 代わる job（その key のない最初の job に加える。すべての job にある key は値を変える）
+  for (const key of KEYS.jobReplaced.keys()) {
+    const id = REPLACED_JOBS.find((job) => !jobs.get(job).keys.includes(keyOf(key)))
+    const text = id ? editJob(id, (body) => body.replace(`  ${id}:\n`, `  ${id}:\n    ${keyOf(key)}: x\n`))
+      : { "runs-on": editJob("preview-full", (body) => body.replace("    runs-on: ubuntu-24.04\n", "    runs-on: ubuntu-22.04\n")),
+        steps: editJob("quality-summary", (body) => body.replace("\n    steps:\n", "\n    steps:\n      - run: echo extra\n")) }[key]
+    compare(`job key ${key} of a replaced job`, text && [text, /^quality\.yml replaced jobs changed/])
+  }
+
+  // step: 実行する手順（skills-package の name: のある run: の手順に加える）
+  const runStep = "      - name: Verify the Agent Skill package and fixed source\n"
+  const stepRuns = {
+    run: () => {
+      assert.deepEqual(localStep({ line: 1, run: "echo a" }, ctx).command, ["bash", "-e", "-c", "echo a"])
+      assert.equal(stepPlans(jobs, new Set(["skills-package"])).get("skills-package").at(-1).command.at(-1), jobs.get("skills-package").steps.at(-1).run)
+    },
+    name: () => {
+      assert.equal(localStep({ line: 1, name: "Check", run: "x" }, ctx).name, "Check")
+      assert.throws(() => localStep({ line: 1, name: "Check ${{ matrix.os }}", run: "x" }, ctx), /expression in step name/)
+    },
+    shell: () => {
+      assert.deepEqual(localStep({ line: 1, shell: "bash", run: "x" }, ctx).command, ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", "x"])
+      assert.throws(() => localStep({ line: 1, shell: "sh", run: "x" }, ctx), /shell sh is not supported/)
+    },
+    env: () => {
+      assert.deepEqual(localStep({ line: 1, run: "x", env: { A: "${{ runner.temp }}/a" } }, ctx).env, { A: "/tmp/job/runner-temp/a" })
+      assert.throws(() => localStep({ line: 1, run: "x", env: { A: "${{ github.sha }}" } }, ctx), /expression \$\{\{ github\.sha \}\} is not supported/)
+    },
+  }
+  for (const [key, value] of KEYS.stepRun) {
+    const what = `step key ${key} of a run step`
+    if (value === "stop") expectStop(what, editJob("skills-package", (body) => body.replace(runStep, `${runStep}        ${keyOf(key)}: x\n`)))
+    else if (value === "run") run(what, stepRuns[key])
+    else assert.fail(`${what}: no compare rows are expected for run steps`)
+  }
+  // step: 飛ばす手順（skills-package の checkout に加える）
+  const checkout = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n"
+  const skippedChanges = {
+    uses: [editJob("skills-package", (body) => body.replace("actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce", "actions/setup-node@0123456789abcdef0123456789abcdef01234567")), /skipped steps changed/],
+    with: [editJob("skills-package", (body) => body.replace("          fetch-depth: 0\n", "          fetch-depth: 1\n")), /actions\/checkout with fetch-depth: "1" is not supported/],
+    name: [editJob("skills-package", (body) => body.replace(checkout, `${checkout}        name: Check out\n`)), /skipped steps changed/],
+    if: [editJob("registry-install", (body) => body.replace("        if: always()\n", "        if: failure()\n")), /step key if failure\(\) of actions\/upload-artifact is not supported/],
+  }
+  for (const [key, value] of KEYS.stepSkipped) {
+    const what = `step key ${key} of a skipped step`
+    if (value === "stop") expectStop(what, editJob("skills-package", (body) => body.replace(checkout, `${checkout}        ${keyOf(key)}: x\n`)))
+    else if (value === "compare") compare(what, skippedChanges[key])
+    else assert.fail(`${what}: no run rows are expected for skipped steps`)
+  }
+  // step: 代わる job の手順（その key のない、ブロックで始まらない最初の手順に加える）
+  for (const key of KEYS.stepReplaced.keys()) {
+    const step = REPLACED_JOBS.flatMap((id) => jobs.get(id).steps).find((item) => !Object.hasOwn(item, keyOf(key)) && !/:\s*\|$/.test(lines[item.line - 1]))
+    compare(`step key ${key} of a replaced job`, [insertAfter(step.line, `        ${keyOf(key)}: x`), /^quality\.yml replaced jobs changed/])
+  }
+
+  // with: 認める値は変えると止まり、行を消しても止まる（ブロックの値は中の行を変える）。ほかの key は加えると止まる
+  for (const [action, key, value] of KEY_TABLES.with) {
+    const what = `with ${key} of ${action}`
+    const steps = RUNNABLE_STEP_JOBS.flatMap((id) => jobs.get(id).steps).filter((step) => step.uses?.startsWith(`${action}@`))
+    if (value === "stop") {
+      const withLine = lines.findIndex((line, index) => index >= steps[0].line - 1 && line === "        with:")
+      expectStop(what, insertAfter(withLine + 1, `          ${keyOf(key)}: x`))
+      continue
+    }
+    const step = steps.find((item) => item.with?.[key] !== undefined)
+    assert.ok(step, `${what}: quality.yml does not use this compare row`)
+    const index = lines.findIndex((line, at) => at >= step.line - 1 && line.startsWith(`          ${key}:`))
+    const block = /:\s*\|$/.test(lines[index])
+    const changed = lines.slice()
+    changed[index + (block ? 1 : 0)] += "x"
+    expectStop(`${what} changed`, changed.join("\n"))
+    if (!block) expectStop(`${what} removed`, lines.filter((_, at) => at !== index).join("\n"))
+  }
 })
 
 test("static's node --test line runs this test, and just test takes the line from quality.yml", () => {
