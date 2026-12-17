@@ -16,7 +16,8 @@
 // 方式:
 //   - quality.yml の job の一覧を読み、下の LOCAL_JOBS の対応と比べる。対応のない job、選択の条件（if:）の変更、
 //     plan の outputs の変更（PLAN_OUTPUTS）、手元の別の処理が代わる 9 つの job（plan、preview の 7 つ、quality-summary）の
-//     行の変更（REPLACED_JOBS_DIGEST）、
+//     行の変更（REPLACED_JOBS_DIGEST）、手順を実行する 5 つの job の needs:、runs-on:、timeout-minutes:、permissions: の
+//     行の変更（STEP_JOBS_SETUP_DIGEST）、飛ばす action の with: と手順の key のうち SKIPPED_ACTION_WITH にないもの、
 //     手元で実行できない書き方（${{ runner.temp }} 以外の式、手順の if:、job の env:、最上位の env: と defaults: など）が
 //     あれば、実行せずに終了コード 2 で終わる（quality.yml が変わったのに、このスクリプトが古い対応で実行することを防ぐ）。
 //     選んだ job のすべての手順を、どの job も始める前に確かめる。
@@ -27,7 +28,8 @@
 //   - static、registry-install、site-browser、skills-package、skills-fixtures は、quality.yml のその job の `run:` を
 //     そのまま実行する。CI と同じく、失敗した手順で job を止める。飛ばす手順は次のものだけである:
 //       `uses:` の actions/checkout、actions/setup-node（`node-version-file: .node-version` の場合だけ）、actions/upload-artifact
-//       （SKIPPED_ACTIONS）。ほかの action は終了コード 2。
+//       （SKIPPED_ACTIONS）。ほかの action は終了コード 2。これらの with: と手順の key は、CI の結果を変えない値だけを認める
+//       （SKIPPED_ACTION_WITH）。action の版（`@<sha>`）は比べない。
 //       `npm ci`（上の node_modules の複製）。
 //       `node scripts/verify/apt-sources.mjs prune`（Ubuntu の apt の設定。Linux 以外だけ飛ばす）。
 //   - 各 job は、HEAD の別の checkout（`git worktree add --detach`、一時ディレクトリ）で実行する。CI と同じく、job ごとに
@@ -107,6 +109,21 @@ export const REPLACED_JOBS = LOCAL_JOBS.filter((entry) => entry.mode !== "steps"
 // static の job の local-ci.test.mjs が、この値を更新するまで失敗する。手元はこれらの action を使わない（plan、full-pair.sh、
 // summary のどれも action を実行しない）ため、変わった行が `uses:` の行だけであることを確かめて、同じ branch で値を更新する。
 export const REPLACED_JOBS_DIGEST = "475625d581efd606dc61b71f8bed30b87058fed961c4c35794855d8c3ae507f0"
+// 手順を実行する job（mode が steps）の key のうち、local-ci が適用しないもの。値が変わると CI の結果だけが変わりうる
+// （例: needs: に skipped になりうる job を加えると、GitHub はその job も skipped にし、quality-summary が失敗する。runs-on: の
+// 別の OS、短い timeout-minutes:、permissions: の不足も CI だけが失敗する）。その行（入れ子の行を含む。空行、行末の空白、
+// YAML の注釈だけの行は除く）の sha256 が変われば終了コード 2（PR #100 の 3 回目の差分のレビューの D3-1）。job の if: は
+// LOCAL_JOBS の conditions と完全に比べるため、ここには含めない。`uses:` の行（手順の中）も含めないため、Dependabot の
+// action の更新では止まらない。手順の timeout-minutes: は適用せず、比べもしない。
+// 更新の手順: 終了コード 2 の行（と local-ci.test.mjs の失敗）が新しい値を示す。変わった job が、手元と同じく選ばれたときに
+// 実行され（needs: の job が skipped にならない）、Ubuntu の runner で、手順に足りる時間と権限で実行されることを確かめてから、
+// この値を新しい値にする。
+export const STEP_JOB_SETUP_KEYS = ["needs", "runs-on", "timeout-minutes", "permissions"]
+export const STEP_JOBS_SETUP_DIGEST = "12ea6fa197843b2d9f65410c2861d93f9d3ea5939a2235358981fb27cef76b1e"
+export function stepJobsSetupDigest(jobs) {
+  const ids = LOCAL_JOBS.filter((entry) => entry.mode === "steps").flatMap((entry) => entry.workflow)
+  return createHash("sha256").update(JSON.stringify(ids.map((id) => [id, jobs.get(id)?.setup ?? null]))).digest("hex")
+}
 export function replacedJobsDigest(jobs) {
   return createHash("sha256").update(JSON.stringify(REPLACED_JOBS.map((id) => [id, jobs.get(id)?.source ?? null]))).digest("hex")
 }
@@ -133,6 +150,18 @@ export const SKIPPED_ACTIONS = new Map([
   ["actions/setup-node", "local-ci checks that node is the version in .node-version"],
   ["actions/upload-artifact", "files inside the checkout are copied to <job>/artifacts/"],
 ])
+// 飛ばす action の with: と手順の key のうち、CI の結果を変えないもの（null は値を問わない）。ほかの with:、値、手順の key は終了コード 2
+// （例: upload-artifact の if-no-files-found: error は、files がなければ CI だけが失敗する。checkout の path: は、CI だけが
+// 別のディレクトリに checkout し、後の手順が失敗する。PR #100 の 3 回目の差分のレビューの D3-1）。
+// 比べないもの: action の版（`@<sha>`。Dependabot が変える。新しい major 版が既定値を変えると CI の結果が変わりうる。3 回目の
+// 差分のレビューの Low 1）。checkout の fetch-depth: を指定しない job では、CI は 1 つの commit だけを取得し、手元の checkout は
+// すべての履歴を持つため、履歴を読む手順は CI だけで失敗しうる。
+export const SKIPPED_ACTION_WITH = new Map([
+  ["actions/checkout", { ref: ["${{ github.sha }}"], "fetch-depth": ["0"], "persist-credentials": ["false"] }],
+  ["actions/setup-node", { "node-version-file": [".node-version"], cache: ["npm"], "cache-dependency-path": null }],
+  ["actions/upload-artifact", { name: null, path: null, "if-no-files-found": ["ignore", "warn"], "retention-days": null }],
+])
+const SKIPPED_STEP_KEYS = { line: null, name: null, id: null, uses: null, with: null, if: ["always()"] }
 
 // 最上位の key を確かめる（parseWorkflow は jobs: の中だけを読むため、最上位の env: や defaults: は別に確かめる）。
 export function topLevelProblems(text) {
@@ -240,13 +269,15 @@ export function parseWorkflow(text) {
     if (indentOf(line) === 0) break
     let match
     if ((match = /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(line))) {
-      job = { id: match[1], line: index + 1, if: null, keys: [], steps: [], outputs: {}, source: [line.trimEnd()] }
+      job = { id: match[1], line: index + 1, if: null, keys: [], steps: [], outputs: {}, source: [line.trimEnd()], setup: [] }
       jobs.set(job.id, job)
       section = null; step = null; map = null
       continue
     }
     if (!job) unsupported(index)
     job.source.push(line.trimEnd())
+    const key = /^ {4}([A-Za-z0-9_-]+):/.exec(line)?.[1] ?? section
+    if (STEP_JOB_SETUP_KEYS.includes(key)) job.setup.push(line.trimEnd())
     if ((match = /^ {4}([A-Za-z0-9_-]+):(?:\s+(.*))?$/.exec(line))) {
       job.keys.push(match[1])
       if (match[1] === "if") job.if = match[2].trim()
@@ -287,6 +318,12 @@ export function checkCorrespondence(jobs) {
       if (extra.length) problems.push(`quality.yml job ${entry.workflow[0]} uses ${extra.join(", ")}, which local-ci does not apply`)
     }
   }
+  const setupDigest = stepJobsSetupDigest(jobs)
+  if (LOCAL_JOBS.filter((entry) => entry.mode === "steps").every((entry) => jobs.has(entry.workflow[0])) && setupDigest !== STEP_JOBS_SETUP_DIGEST) {
+    problems.push(`quality.yml step job settings changed (digest ${setupDigest}, local-ci expects ${STEP_JOBS_SETUP_DIGEST}): ` +
+      `local-ci does not apply ${STEP_JOB_SETUP_KEYS.join(", ")}; check that each changed job still runs when selected (no job in needs can be skipped), ` +
+      `on an Ubuntu runner, with enough time and permissions for its steps, then update STEP_JOBS_SETUP_DIGEST in ${relativeSelf()}`)
+  }
   if (REPLACED_JOBS.every((id) => jobs.has(id))) {
     const digest = replacedJobsDigest(jobs)
     if (digest !== REPLACED_JOBS_DIGEST) {
@@ -321,6 +358,18 @@ export function localStep(step, { runnerTemp, platform = process.platform }) {
     }
     if (action === "actions/setup-node" && (step.with?.["node-version-file"] !== ".node-version" || step.with?.["node-version"] !== undefined)) {
       throw new Error(`${WORKFLOW}:${step.line}: actions/setup-node without node-version-file: .node-version is not supported by local-ci (it checks node against .node-version)`)
+    }
+    for (const [key, value] of Object.entries(step)) {
+      const rule = SKIPPED_STEP_KEYS[key]
+      if (rule === undefined || (rule && !(action === "actions/upload-artifact" && rule.includes(value)))) {
+        throw new Error(`${WORKFLOW}:${step.line}: step key ${key}${key === "if" ? ` ${value}` : ""} of ${action} is not supported by local-ci (it skips the action)`)
+      }
+    }
+    for (const [key, value] of Object.entries(step.with ?? {})) {
+      const rule = SKIPPED_ACTION_WITH.get(action)[key]
+      if (rule === undefined || (rule && !rule.includes(value))) {
+        throw new Error(`${WORKFLOW}:${step.line}: ${action} with ${key}: ${JSON.stringify(value)} is not supported by local-ci (it skips the action)`)
+      }
     }
     const artifacts = action === "actions/upload-artifact" && typeof step.with?.path === "string"
       ? step.with.path.split("\n").map((path) => path.trim()).filter(Boolean) : []

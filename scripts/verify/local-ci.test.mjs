@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { checkCorrespondence, jobStatuses, LOCAL_JOBS, localStep, nodeModulesProblems, nodeProblems, parseWorkflow, PLAN_OUTPUTS, PREVIEW_HOLD, REPLACED_JOBS,
-  REPLACED_JOBS_DIGEST, replacedJobsDigest, selectJobs, SELECTION_OUTPUTS, SKIPPED_ACTIONS, stepPlans, topLevelProblems, unitTestCommands, WORKFLOW } from "./local-ci.mjs"
+  REPLACED_JOBS_DIGEST, replacedJobsDigest, selectJobs, STEP_JOBS_SETUP_DIGEST, stepJobsSetupDigest, SELECTION_OUTPUTS, SKIPPED_ACTIONS, stepPlans, topLevelProblems, unitTestCommands, WORKFLOW } from "./local-ci.mjs"
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
 const script = fileURLToPath(new URL("./local-ci.mjs", import.meta.url))
@@ -19,6 +19,7 @@ const kinds = (problems) => problems.map((problem) => problem.split(/:| \(digest
 const DIGEST_CHANGED = "quality.yml replaced jobs changed"
 // plan の行の変更は REPLACED_JOBS_DIGEST も変える。先頭の digest の行を確かめて、残りの行を返す
 const afterDigest = (problems) => { assert.equal(kinds(problems)[0], DIGEST_CHANGED); return problems.slice(1) }
+const RUNNABLE_STEP_JOBS = LOCAL_JOBS.filter((entry) => entry.mode === "steps").map((entry) => entry.job)
 // quality.yml の 1 つの job の行（次の job の行の前まで）だけを書き換えた全文
 function editJob(id, edit) {
   const start = workflowText.indexOf(`\n  ${id}:\n`) + 1
@@ -247,6 +248,34 @@ test("only checkout, setup-node with .node-version and upload-artifact are skipp
   assert.throws(() => localStep({ line: 23, uses: "actions/setup-node@abc", with: { "node-version-file": ".node-version", "node-version": "24" } }, ctx), /without node-version-file/)
   assert.equal(localStep({ uses: "actions/setup-node@abc", with: { "node-version-file": ".node-version", cache: "npm" } }, ctx).action, "skip")
   assert.equal(localStep({ uses: "actions/checkout@abc # v6" }, ctx).action, "skip")
+  // 3 回目の差分のレビュー: CI の結果を変える with: と手順の key は止める
+  assert.throws(() => localStep({ line: 24, uses: "actions/upload-artifact@abc", with: { name: "x", path: "missing/", "if-no-files-found": "error" } }, ctx), /quality\.yml:24: actions\/upload-artifact with if-no-files-found: "error" is not supported/)
+  assert.throws(() => localStep({ line: 25, uses: "actions/checkout@abc", with: { ref: "${{ github.sha }}", path: "src" } }, ctx), /actions\/checkout with path: "src" is not supported/)
+  assert.throws(() => localStep({ line: 26, uses: "actions/checkout@abc", with: { ref: "main" } }, ctx), /actions\/checkout with ref: "main" is not supported/)
+  assert.throws(() => localStep({ line: 27, uses: "actions/checkout@abc", if: "false" }, ctx), /step key if false of actions\/checkout is not supported/)
+  assert.throws(() => localStep({ line: 28, uses: "actions/upload-artifact@abc", "continue-on-error": "true" }, ctx), /step key continue-on-error of actions\/upload-artifact/)
+  assert.equal(localStep({ uses: "actions/upload-artifact@abc", if: "always()", with: { name: "x", path: "a/", "if-no-files-found": "ignore", "retention-days": "7" } }, ctx).action, "skip")
+})
+
+test("needs, runs-on, timeout-minutes and permissions of a step-run job stop local-ci until STEP_JOBS_SETUP_DIGEST is updated", () => {
+  assert.equal(stepJobsSetupDigest(jobs), STEP_JOBS_SETUP_DIGEST)
+  // PR #100 の 3 回目の差分のレビューの K1〜K4。どれも、手元は job を実行し、CI だけが skipped か失敗になりうる
+  const changes = {
+    "registry-install needs skills-fixtures": workflowText.replace("  registry-install:\n    needs: [plan, static]\n", "  registry-install:\n    needs: [plan, static, skills-fixtures]\n"),
+    "skills-package runs-on windows": editJob("skills-package", (body) => body.replace("    runs-on: ubuntu-24.04\n", "    runs-on: windows-2025\n")),
+    "skills-fixtures timeout-minutes": workflowText.replace("    timeout-minutes: 30\n", "    timeout-minutes: 3\n"),
+    "registry-install permissions": workflowText.replace("  registry-install:\n    needs: [plan, static]\n", "  registry-install:\n    needs: [plan, static]\n    permissions: {}\n"),
+    "a permission inside a block of static": editJob("static", (body) => body.replace("    runs-on: ubuntu-24.04\n", "    runs-on: ubuntu-24.04\n    permissions:\n      contents: read\n")),
+  }
+  for (const [what, text] of Object.entries(changes)) {
+    assert.notEqual(text, workflowText, what)
+    assert.deepEqual(kinds(checkCorrespondence(parseWorkflow(text))), ["quality.yml step job settings changed"], what)
+  }
+  const block = parseWorkflow(changes["a permission inside a block of static"])
+  const nested = parseWorkflow(editJob("static", (body) => body.replace("    runs-on: ubuntu-24.04\n", "    runs-on: ubuntu-24.04\n    permissions:\n      contents: write\n")))
+  assert.notEqual(stepJobsSetupDigest(nested), stepJobsSetupDigest(block), "a nested line of a key is part of the digest")
+  const comment = workflowText.replace("  registry-install:\n    needs: [plan, static]\n", "  registry-install:\n    # a note\n    needs: [plan, static]\n")
+  assert.equal(stepJobsSetupDigest(parseWorkflow(comment)), STEP_JOBS_SETUP_DIGEST)
 })
 
 test("local-ci refuses another Node.js than .node-version, for itself and for the node on PATH", () => {
@@ -309,6 +338,21 @@ test("every step of every selected job is checked before any job starts", () => 
   assert.throws(() => stepPlans(mutated, new Set(["static", "skills-package"])), /step key if is not supported by local-ci/)
   assert.equal(stepPlans(mutated, new Set(["static"])).size, 1, "a job that is not selected is not checked")
   assert.deepEqual([...stepPlans(jobs, new Set(["static", "preview"])).keys()], ["static"], "preview runs full-pair.sh, not quality.yml steps")
+})
+
+test("with: values and step keys of a skipped action in the real quality.yml stop local-ci when CI could fail", () => {
+  // PR #100 の 3 回目の差分のレビューの U1 と U2: 手元は action を飛ばすため、これらの値では手元だけが合格した
+  const step = "      - name: Verify the Agent Skill package and fixed source\n"
+  const u1 = parseWorkflow(workflowText.replace(step, "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n" +
+    "        with:\n          name: skills-package-report\n          path: skills/flow-design/report/\n          if-no-files-found: error\n" + step))
+  assert.throws(() => stepPlans(u1, new Set(["skills-package"])), /actions\/upload-artifact with if-no-files-found: "error" is not supported by local-ci/)
+  const checkout = editJob("skills-package", (body) => body.replace("          persist-credentials: false\n", "          persist-credentials: false\n          path: src\n"))
+  assert.throws(() => stepPlans(parseWorkflow(checkout), new Set(["skills-package"])), /actions\/checkout with path: "src" is not supported by local-ci/)
+  // 変えない値（ignore、warn、retention-days、if: always()）と、実際の quality.yml の 5 つの job は止めない
+  const warn = parseWorkflow(workflowText.replace(step, "      - if: always()\n        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n" +
+    "        with:\n          name: skills-package-report\n          path: skills/flow-design/report/\n          if-no-files-found: warn\n          retention-days: 3\n" + step))
+  assert.equal(stepPlans(warn, new Set(["skills-package"])).get("skills-package").filter((plan) => plan.action === "skip").length, 3)
+  assert.equal(stepPlans(jobs, new Set(RUNNABLE_STEP_JOBS)).size, 5)
 })
 
 test("static's node --test line runs this test, and just test takes the line from quality.yml", () => {
