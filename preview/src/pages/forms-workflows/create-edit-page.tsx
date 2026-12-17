@@ -1,6 +1,6 @@
 import { FormsAppLink } from "./forms-app-link"
 import { useFormsDiscardLabels, useFormsText } from "./forms-copy"
-import { useLayoutEffect, useRef, useState } from "react"
+import { useState } from "react"
 import { CircleAlert, LoaderCircle } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -135,9 +135,15 @@ function InviteExample() {
     },
   })
   const status = form.asyncStatus("email")
-  // 確認の結果（招待済み、確かめられなかった）は、入力欄の中の末尾に短い文で示し、配置を変えない（Item 43）。入力欄の下に文を
-  // 出し入れすると、下の「招待する」が動き、押している間に動くと押した操作が失われる。ラベルが長く、ラベルの行には収まらないため、
-  // 入力欄の中に置く。短い文の幅だけ、入力欄の末尾の余白を広げる（入力欄の大きさは変えない）。全文は読み上げの領域と入力欄の説明で伝える
+  // 確認の結果（招待済み、確かめられなかった）は、ラベルの行の末尾に短い文で示し、配置を変えない（Item 43、Item 50）。入力欄の下に
+  // 文を出し入れすると、下の「招待する」が動き、押している間に動くと押した操作が失われる。全文は読み上げの領域と入力欄の説明で伝える。
+  // 以前はラベル（「招待する担当者のメールアドレス」）が長く、短い文を入力欄の中に置き、末尾の余白を文の幅に 24px を足した値（日本語で
+  // 最大 200px、英語で最大 211px）に広げていた。フォーカスのある入力欄の余白が変わると WebKit がその入力欄へスクロールし（独立レビュー
+  // F1）、入力できる幅も狭くなった。ラベルを「メールアドレス」にし（招待のフォームの中で意味が通る）、短い文がラベルの行に収まるように
+  // して（393px で、日本語は 284px、英語は 291px を使う。行の幅は 361px）、ほかの非同期の検証の項目と同じ配置にする。
+  // 形式の例は短い値にする（320px の行は 288px。Linux の CI のフォント（DejaVu Sans）で、短い文に使える幅は 178px、「e.g. you@example.com」は
+  // 165px、「例：you@example.com」は 162px。以前の「Format: name@example.com」（207px）と「形式：name@example.com」（190px）は、320px で省かれた。
+  // PR #93 の独立レビュー M1）
   const emailError = form.error("email")
   const emailAsync = form.asyncMessage("email")
   // 入力の規則のエラー（未入力、形式）も、同じ場所に短い文で示す。Blur で出るため、「招待する」を押した瞬間（mousedown）に出る
@@ -152,43 +158,30 @@ function InviteExample() {
       : status === "unverified"
         ? { kind: "unverified" as const, short: tr("招待するときに確認"), full: tr(emailAsync ?? "") }
         : emailRule
-          ? { kind: "rule" as const, short: tr(emailRule === "required" ? "入力してください" : "形式：name@example.com"), full: tr(emailError!) }
+          ? { kind: "rule" as const, short: tr(emailRule === "required" ? "入力してください" : "例：you@example.com"), full: tr(emailError!) }
           : null
-  const resultRef = useRef<HTMLSpanElement>(null)
-  const [resultWidth, setResultWidth] = useState(0)
-  useLayoutEffect(() => {
-    setResultWidth(resultRef.current ? Math.ceil(resultRef.current.getBoundingClientRect().width) : 0)
-  }, [result?.short])
   // 入力欄の下に示すのは、サーバーのエラー（招待の時に返る）だけ
   const fieldError = result?.kind === "duplicate" || result?.kind === "rule" ? null : emailError
   return (
     <form noValidate onSubmit={(e) => void save(e)} onKeyDown={(e) => submitOnEnter(e, save)} className="flex max-w-[40rem] flex-col gap-4" data-testid="invite-form">
       <Field invalid={!!emailError}>
-        <FieldLabel>{tr("招待する担当者のメールアドレス")}</FieldLabel>
-        {/* 確認中は入力欄の中の末尾の Loading、結果は入力欄の中の末尾の短い文（#66、Item 43） */}
+        {/* 確認中は入力欄の中の末尾の Loading、結果と規則のエラーはラベルの行の末尾の短い文と、入力欄の中のエラーのアイコン（#66、Item 43、Item 50） */}
+        <div className="flex min-w-0 items-center justify-between gap-3">
+          <FieldLabel className="shrink-0">{tr("メールアドレス")}</FieldLabel>
+          {result && (
+            <span aria-hidden="true" data-testid="invite-email-result" data-result={result.kind} className={cn("min-w-0 truncate text-ui leading-snug", result.kind === "unverified" ? "text-muted-foreground" : "text-destructive")}>
+              {result.short}
+            </span>
+          )}
+        </div>
         <div className="relative">
-          <Input
-            {...form.inputProps("email")}
-            id="invite-email"
-            type="email"
-            autoComplete="off"
-            className={status === "validating" ? "pe-11" : undefined}
-            style={result && resultWidth ? { paddingInlineEnd: resultWidth + 24 } : undefined}
-          />
+          {/* フォーカスがある間は、末尾の余白を固定する（WebKit は、フォーカスのある入力欄の余白が変わると、その入力欄へスクロールする。forms.md） */}
+          <Input {...form.inputProps("email")} id="invite-email" type="email" autoComplete="off" className={cn(status === "validating" || (result && result.kind !== "unverified") ? "pe-11" : undefined, "focus:pe-11")} />
           {status === "validating" && (
             <LoaderCircle aria-hidden="true" data-testid="invite-email-checking" className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin" />
           )}
-          {result && (
-            <span
-              ref={resultRef}
-              aria-hidden="true"
-              data-testid="invite-email-result"
-              data-result={result.kind}
-              className={cn("pointer-events-none absolute end-4 top-1/2 flex -translate-y-1/2 items-center gap-2 text-ui whitespace-nowrap", result.kind === "unverified" ? "text-muted-foreground" : "text-destructive")}
-            >
-              {result.short}
-              {result.kind !== "unverified" && <CircleAlert aria-hidden="true" className="size-5 shrink-0" />}
-            </span>
+          {result && result.kind !== "unverified" && (
+            <CircleAlert aria-hidden="true" data-testid="invite-email-result-icon" className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-destructive" />
           )}
         </div>
         {fieldError && <FieldError data-testid="invite-email-error">{tr(fieldError)}</FieldError>}
@@ -221,8 +214,8 @@ function InviteExample() {
       >
         {/* 招待できない間も、押せる状態のまま aria-disabled で伝え、押したときに理由を示す（docs/web/components/button.md）。
             Base UI の disabled（focusableWhenDisabled）は pointerdown を止めるため、押しても入力欄の Blur が起きず、形式のエラーが
-            出ない。押すと、mousedown の Blur で規則のエラーを入力欄の中に示し（配置は変えない）、送信の処理が入力欄へフォーカスを移す。
-            何も送らない（handleSubmit が同じ条件を確かめる） */}
+            出ない。押すと、mousedown の Blur で規則のエラーをラベルの行の末尾の短い文と入力欄の中のアイコンで示し（配置は変えない）、
+            送信の処理が入力欄へフォーカスを移す。何も送らない（handleSubmit が同じ条件を確かめる） */}
         <Button
           type="submit"
           loading={form.submitting}

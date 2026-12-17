@@ -131,6 +131,14 @@ function InlineCode({ text }: { text: string }) {
 // so the path is shown from the @/ alias, which points to the source root in both shadcn templates.
 const installedPath = (target: string) => target.replace(/^src\//, "@/")
 
+// A long command line wraps after a space, "/" or "=" (a <wbr> after each run of "/" or "="), as a URL or a path wraps. A word with
+// a hyphen (@flow-design/, --no-monorepo, multi-step-registration) is an inline block (docs-code-word in docs.css): it moves to the
+// next line as a whole, because a browser would otherwise break it after the hyphen. Only a word wider than a line (at 320 px)
+// breaks inside, so that the command never scrolls: after a hyphen when it has one (multi-step- / registration), otherwise where
+// the line ends (issei51.github.i / o). <wbr> and the spans add no text, so the copied and selected text is the command.
+const keepHyphenatedNames = (part: string) => part.split(/(\s+)/).map((piece, index) => piece.includes("-") ? <span key={index} className="docs-code-word">{piece}</span> : piece).filter((piece) => piece !== "")
+const breakAfterSeparators = (line: string) => line.split(/(?<=[/=])(?![/=])/).filter(Boolean).map((part, index) => <Fragment key={index}>{index > 0 && <wbr/>}{keepHyphenatedNames(part)}</Fragment>)
+
 function CopyBlock({ code, locale, step }: { code: string; locale: Locale; step?: number }) {
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState(false)
@@ -143,7 +151,7 @@ function CopyBlock({ code, locale, step }: { code: string; locale: Locale; step?
   const label = step === undefined ? undefined : locale === "ja" ? `手順 ${step} を${text}` : `${text} step ${step}`
   // One block per command line, so that a long line wraps under its own start (docs.css). The "\n" between the lines keeps
   // the text content equal to the command, for a manual copy.
-  return <div className="docs-code"><pre><code className="docs-code-lines">{code.split("\n").map((line, index) => <Fragment key={index}>{index > 0 && "\n"}<span className="docs-code-line">{line}</span></Fragment>)}</code></pre><button type="button" aria-label={label} onClick={() => { void copy() }}>{text}</button>{copyError && <p className="docs-copy-error" role="alert">{locale === "ja" ? "コピーできませんでした。テキストを選択して手動でコピーしてください。" : "Could not copy. Select the text and copy it manually."}</p>}</div>
+  return <div className="docs-code"><pre><code className="docs-code-lines">{code.split("\n").map((line, index) => <Fragment key={index}>{index > 0 && "\n"}<span className="docs-code-line">{breakAfterSeparators(line)}</span></Fragment>)}</code></pre><button type="button" aria-label={label} onClick={() => { void copy() }}>{text}</button>{copyError && <p className="docs-copy-error" role="alert">{locale === "ja" ? "コピーできませんでした。テキストを選択して手動でコピーしてください。" : "Could not copy. Select the text and copy it manually."}</p>}</div>
 }
 
 function Installation({ page, locale }: { page: SitePage; locale: Locale }) {

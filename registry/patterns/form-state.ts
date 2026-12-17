@@ -11,7 +11,8 @@ import { usePresence, useScopeGuard } from "@/patterns/scope-guard"
 //   操作の履歴（interacted）   … 利用者が値を変えた項目。触れただけ（フォーカス）では含めない
 //   現在の値（values）
 //   入力の妥当性                … 描画のたびに、現在の値から同期の検証を計算する（Blur を待たない）
-//   エラーの表示（shown）       … 入力を終えた（Blur した）項目、選択を確定した項目、保存を試みた後のすべての項目
+//   エラーの表示（shown）       … 入力を終えた（Blur した）項目、選択を確定した項目、保存を試みた後のすべての項目。
+//                                 非同期の検証の結果のエラー（重複など）は、届いた時点で表示する（入力が止まった後に知らせる）
 //   未保存の変更（isDirty）     … 最後に保存した値（baseline）と現在の値の比較。normalize した値で比べる
 //   非同期の検証（async）       … 検証のキー（値、依存する値、スコープ）ごとの結果。古いキーの応答は使わない
 //   保存の処理（status）        … idle、submitting、succeeded、failed、unknown（保存されたかわからない）
@@ -20,6 +21,9 @@ import { usePresence, useScopeGuard } from "@/patterns/scope-guard"
 // - canSubmit は、表示に関係なく、表示中のすべての項目（active）の検証が成功したときだけ true。
 //   最後の項目からフォーカスを外さなくても、正しい値を入力した時点で保存できる。
 // - エラーは、入力を終えるまで表示しない。入力中の不完全な値（「yamada@」など）をエラーとして見せない。
+//   非同期の検証の結果のエラー（重複など）は、入力が止まった後の値に対する確定した結果のため、届いた時点で表示する。以前は Blur まで
+//   表示せず、Focusable Disabled の保存ボタンを押しても（Blur が起きない）エラーが出ず、保存できない理由は「入力の途中」のままだった
+//   （Item 50、独立レビュー O3）。
 // - IME で変換中の項目がある間、非同期の検証の結果を待つ間、保存中、保存の結果が不明な間は、保存できない。
 // - 編集のフォーム（requireChanges）では、変更がなければ保存しない。
 // - 送信の処理（handleSubmit）でも同じ条件を確かめる。ボタンの disabled だけに頼らない（Enter、requestSubmit）。
@@ -125,6 +129,7 @@ export type FormBlocker<V extends FormValues> = {
   label: string
   /**
    * missing：必須の項目が空。incomplete：値はあるが、検証が成功していない（エラーはまだ表示していない）。
+   * 非同期の検証の結果のエラーは、届いた時点で表示するため invalid。
    * invalid：エラーを表示している。checking：非同期の検証の結果を待っている。
    * check-failed：非同期の検証ができなかった（revalidate で確かめ直す）
    */
@@ -395,7 +400,9 @@ export function useFormState<V extends FormValues>({
         const entry = asyncEntry(name)
         return entry?.status === "invalid" ? entry.message : null
       }
-      return { active, required, empty, syncError, asyncKey, asyncEntry, serverError, currentError }
+      // 非同期の検証の結果のエラー（同期の検証が成功した値に対する、現在のキーの結果）。届いた時点で表示する
+      const asyncInvalid = (name: keyof V) => active(name) && syncError(name) === null && asyncEntry(name)?.status === "invalid"
+      return { active, required, empty, syncError, asyncKey, asyncEntry, serverError, currentError, asyncInvalid }
     },
     [normalizeOf]
   )
@@ -410,7 +417,7 @@ export function useFormState<V extends FormValues>({
         const error = e.currentError(name)
         if (error) {
           const kind: FormBlockerKind =
-            e.empty(name) && e.required(name) ? "missing" : revealed || s.shown.has(name) || e.serverError(name) ? "invalid" : "incomplete"
+            e.empty(name) && e.required(name) ? "missing" : revealed || s.shown.has(name) || e.serverError(name) || e.asyncInvalid(name) ? "invalid" : "incomplete"
           out.push({ name, label, kind, message: kind === "invalid" ? error : null })
           continue
         }
@@ -802,12 +809,12 @@ export function useFormState<V extends FormValues>({
     onBlur: () => blur(name),
   })
 
-  /** 表示するエラー。入力を終える前の項目は null。サーバーの検証のエラーはすぐに表示する */
+  /** 表示するエラー。入力を終える前の項目は null。サーバーの検証のエラーと、非同期の検証の結果のエラーは、すぐに表示する */
   const error = (name: keyof V) => {
     if (!ev.active(name) || state.composing.has(name)) return null
     const server = ev.serverError(name)
     if (server) return server
-    return state.shown.has(name) ? ev.currentError(name) : null
+    return state.shown.has(name) || ev.asyncInvalid(name) ? ev.currentError(name) : null
   }
 
   const revision = names.reduce((n, name) => n + (state.edits[name] ?? 0) + (state.fills[name] ?? 0), 0)

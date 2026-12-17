@@ -68,7 +68,7 @@
 - サーバー側で検索する場合は `filter={null}` と `onSearchChange`、`searchStatus` を渡す（`useComboboxSearch`）。検索結果に含まれない選択済みの項目も、値と表示名を保つ。読み込んでいない項目を、まとめて選ぶ操作は提供しない。
 - `name` を指定すると、選んだ ID ごとに隠れた入力欄を作って送信する（`FormData.getAll(name)`）。
 - 一覧は `ComboboxContent` を使うため、後からモーダルが開いた場合は Combobox と同じく背面に入る（[combobox.md](combobox.md)）。
-- メニューの幅と位置の基準は Combobox と同じで、欄のトリガーのレイアウトの幅と表示上の座標を使う。`MultiSelect` は、トリガーの要素を `ComboboxTriggerRefContext` で `ComboboxContent` に渡す（[combobox.md](combobox.md) の 5 章）。
+- メニューの幅と位置の基準は Combobox と同じで、欄のトリガーの表示上の幅と座標を使う（外側の動きの間はレイアウトの幅から求める）。`MultiSelect` は、トリガーの要素を `ComboboxTriggerRefContext` で `ComboboxContent` に渡す（[combobox.md](combobox.md) の 5 章）。
 
 ## 6. Anti-patterns
 

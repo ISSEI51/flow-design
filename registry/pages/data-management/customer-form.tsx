@@ -124,7 +124,8 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
   const asyncName = form.asyncStatus("name")
   const checkingName = asyncName === "validating"
   const nameError = form.error("name")
-  // 会社名の確認（非同期）の結果。重複は、入力を終えた後（error を表示する時点）に示す。確かめられなかった場合はすぐに示す
+  // 会社名の確認（非同期）の結果。重複も確かめられなかった場合も、結果が届いた時点で示す（form-state は、非同期の検証の結果のエラーを
+  // Blur を待たずに表示する。Item 50）
   const nameResult =
     asyncName === "invalid" && nameError !== null && nameError === form.asyncMessage("name")
       ? { kind: "duplicate" as const, short: locale === "en" ? "Already registered" : "登録済みの会社名です", full: nameError }
