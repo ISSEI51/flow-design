@@ -62,9 +62,11 @@ function log(message) {
 // (visibility: hidden; the layout does not change). Fixed and sticky elements and other areas (side panels) are not changed.
 // When the line leaves more than 20% of the image blank (it is above a section with a chart or a table that the frame cuts), taller
 // frames are tried, 10px at a time, up to 1020px (the tallest frame the stage gives); see galleryFrameHeight. The frame grows with the
-// capture page's height, as in a taller window. The Gallery card is 16:10: up to 900px the image is the frame itself, and the card
-// shows it whole, scaled to its size; a taller frame is scaled down to 900px and the right edge is filled with the Page's background
-// (galleryCardImage). The heights tried, their blank shares, the scaling, the lines and the hidden counts are recorded in the manifest.
+// capture page's height, as in a taller window. The Gallery card is 16:10 and covers its box with the image (gallery.css), so an image
+// shorter than 1440x900 loses its right side on the card. The frame therefore starts at the card's height (900px), not at the stage's
+// default height at a 900px capture page (755px); a taller frame is scaled down to 900px and the right edge is filled with the Page's
+// background (galleryCardImage). Every listing image is 1440x900. The heights tried, their blank shares, the scaling, the lines and
+// the hidden counts are recorded in the manifest.
 async function frameAreas(frame) {
   return frame.evaluate(() => {
     for (const marked of document.querySelectorAll("[data-gallery-frame-area]")) marked.removeAttribute("data-gallery-frame-area")
@@ -235,10 +237,12 @@ async function frameListingImage(page, frame) {
   const box = await page.locator(".managed-preview iframe").boundingBox()
   const imageHeight = galleryImageHeight(box)
   const base = { viewportHeight: page.viewportSize().height, imageHeight, outside: imageHeight - Math.round(box.height), chrome: Math.round(box.height) - await frame.evaluate(() => window.innerHeight) }
-  const tried = [{ height: imageHeight, framing: await measureFraming(frame) }]
-  tried[0].blank = galleryBlankShare(tried[0].framing, imageHeight)
+  const startHeight = Math.max(imageHeight, listingFrame.cardHeight)
+  if (startHeight !== imageHeight) await setImageHeight(page, frame, base, startHeight)
+  const tried = [{ height: startHeight, framing: await measureFraming(frame) }]
+  tried[0].blank = galleryBlankShare(tried[0].framing, startHeight)
   if (tried[0].blank > listingFrame.retryBlankShare) {
-    for (const height of galleryFrameCandidates(imageHeight, listingFrame.maxFrameHeight, { step: listingFrame.step })) {
+    for (const height of galleryFrameCandidates(startHeight, listingFrame.maxFrameHeight, { step: listingFrame.step })) {
       await setImageHeight(page, frame, base, height)
       const framing = await measureFraming(frame)
       tried.push({ height, framing, blank: galleryBlankShare(framing, height) })
@@ -251,7 +255,7 @@ async function frameListingImage(page, frame) {
   const framing = await measureFraming(frame)
   const hidden = await hideBelowCuts(frame, framing.filter((entry) => entry.changed).map(({ index, cut }) => ({ index, cut })))
   return {
-    defaultHeight: imageHeight, imageHeight: chosen.height, reason: chosen.reason, blank: round(galleryBlankShare(framing, chosen.height)),
+    defaultHeight: imageHeight, startHeight, imageHeight: chosen.height, reason: chosen.reason, blank: round(galleryBlankShare(framing, chosen.height)),
     iframe: { top: round(box.y), height: round(box.height), outsideRows: base.outside, frameChrome: base.chrome },
     tried: tried.map((entry) => ({ height: entry.height, blank: round(entry.blank) })),
     areas: framing.map((entry) => ({ ...entry, ...(hidden.find((item) => item.index === entry.index) ?? { hiddenElements: 0, hiddenTextNodes: 0 }) })),

@@ -78,7 +78,7 @@
     "source": "docs/web/stack.md",
     "ja": {
       "title": "Docs | Flow Design",
-      "description": "Flow Designの技術構成と確定済みの設計資料。",
+      "description": "Flow Design の技術構成と確定済みの設計資料。",
       "eyebrow": "DOCUMENTATION",
       "heading": "設計から実装まで。",
       "body": "目的に合う部品・パターン・画面を探し、設計判断と導入方法を確認できます。",
@@ -110,7 +110,7 @@
     "source": "docs/web/pages/overview.md",
     "ja": {
       "title": "Gallery | Flow Design",
-      "description": "Reference Application と確定済みのReference Pages。",
+      "description": "Reference Application と確定済みの Reference Pages。",
       "eyebrow": "GALLERY",
       "heading": "完成した画面を体験する。",
       "body": "Reference Application と20種類の画面を操作できます。",
@@ -146,8 +146,8 @@
       "category": "reference-application",
       "patternSources": [],
       "note": {
-        "ja": "20種類の画面を1つの模擬バックエンドでつなぎます。顧客の登録と編集がダッシュボード、分析、通知に反映される流れを確かめられます。",
-        "en": "One simulated backend connects all 20 pages. Create or edit a customer and see the change flow through dashboards, analysis, and notifications."
+        "ja": "顧客の登録と編集がダッシュボード、分析、通知に反映される流れを確かめられます。",
+        "en": "Create or edit a customer and see the change flow through dashboards, analysis, and notifications."
       }
     },
     "ja": {
@@ -4541,7 +4541,7 @@
           "code": "npx shadcn@{cli} add @flow-design/button"
         },
         {
-          "text": "グローバル CSS で Foundation を読み込みます。新しいプロジェクトでは `src/index.css` を次の内容にします。既存のプロジェクトでは、shadcn が生成した `:root`、`.dark`、`@theme inline` を削除し、`theme.css` をグローバル CSS からの相対パスで `@import` します。Foundation はライトテーマだけです。",
+          "text": "グローバル CSS で Foundation を読み込みます。新しいプロジェクトでは `src/index.css` を次の内容にします。既存のプロジェクトでは、shadcn が生成した `:root`、`.dark`、`@theme inline` を削除し、`theme.css` をグローバル CSS からの相対パスで `@import` します（Next.js の `app/globals.css` からは `../flow-design/foundation/theme.css`）。Foundation はライトテーマだけです。",
           "code": "@import \"tailwindcss\";\n@import \"tw-animate-css\";\n@import \"shadcn/tailwind.css\";\n@import \"./flow-design/foundation/theme.css\";"
         }
       ],
@@ -4572,7 +4572,7 @@
           "code": "npx shadcn@{cli} add @flow-design/button"
         },
         {
-          "text": "Load the Foundation in your global CSS. In a new project, replace `src/index.css` with the following. In an existing project, delete the `:root`, `.dark`, and `@theme inline` blocks that shadcn generated, and import `theme.css` with a path relative to your global CSS file. The Foundation has a light theme only.",
+          "text": "Load the Foundation in your global CSS. In a new project, replace `src/index.css` with the following. In an existing project, delete the `:root`, `.dark`, and `@theme inline` blocks that shadcn generated, and import `theme.css` with a path relative to your global CSS file (from Next.js `app/globals.css`: `../flow-design/foundation/theme.css`). The Foundation has a light theme only.",
           "code": "@import \"tailwindcss\";\n@import \"tw-animate-css\";\n@import \"shadcn/tailwind.css\";\n@import \"./flow-design/foundation/theme.css\";"
         }
       ],
