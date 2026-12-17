@@ -739,7 +739,8 @@ test.describe("a region's error is shown while a region above loads; its retry w
   // 押せない（dashboard-layout.md の例外。応答で決まる部分を持つ上の領域ごとに 1 回動く。保留していない取得は、記録の前に終えている）。
   // keep：位置が決まる前に取得を終えた deferred の領域。位置が決まって内容を示しても、高さが変わらない。
   // failAfterGate：分析の画面の入口（絞り込みの選択肢）も同じ種類の要求を送る。入口の要求は成功させ、領域の要求だけを失敗させる。
-  // width：画面の幅。412px では指標が 1 列になり、比較の文は折り返さない（模擬のデータ）。1280px では指標が 4〜5 列になり、比較の文は
+  // width：画面の幅。390px では、押した後の理由が再試行の下の行になる（理由の場所を押す前から確保していないと、エラーが高くなる。N5）。
+  // 412px では指標が 1 列になり、比較の文は折り返さない（模擬のデータ）。1280px では指標が 4〜5 列になり、比較の文は
   // 折り返す。比較の行の場所は、読み込みの後と同じ部品（評価、比較期間の名前と値）を持つため、同じ行数になる。値の幅で行数が変わる場合だけ動く（once）
   const cases: { name: string; url: string; region: string; fail: string; hold: string; error: string; move: "none" | "once"; keep?: string; failAfterGate?: boolean; width?: number }[] = [
     { name: "Analysis Overview at 412 px: the trend fails while the summary loads", url: "/#/pages-analysis-overview", region: "overview-trend", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none", width: 412 },
@@ -747,8 +748,9 @@ test.describe("a region's error is shown while a region above loads; its retry w
     { name: "Comparison Report at 412 px: the trend fails while the key differences load", url: "/#/pages-comparison-report", region: "comparison-series", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none", width: 412 },
     { name: "Comparison Report: the segment differences fail while the trend loads", url: "/#/pages-comparison-report", region: "comparison-breakdown", fail: "analytics.breakdown", hold: "analytics.series", error: "分類別の差を取得できませんでした", move: "none", failAfterGate: true },
     { name: "Comparison Report at 1280 px: the trend fails while the key differences load (the comparison lines wrap like the loaded lines)", url: "/#/pages-comparison-report", region: "comparison-series", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none", width: 1280 },
+    { name: "Analysis Overview at 1440 px: the trend fails while the summary loads (the comparison lines wrap like the loaded lines)", url: "/#/pages-analysis-overview", region: "overview-trend", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none", width: 1440 },
     { name: "Analysis Overview at 1280 px, this month: the trend fails while the summary loads (point metrics compare the same point in time)", url: "/#/pages-analysis-overview?route=analytics.overview&period=this-month&comparison=previous-month", region: "overview-trend", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none", width: 1280 },
-    { name: "Strategic Dashboard: the bridge fails while the trend loads", url: "/#/pages-strategic-dashboard", region: "strategic-bridge", fail: "analytics.bridge", hold: "analytics.series", error: "取得できませんでした", move: "none" },
+    { name: "Strategic Dashboard at 390 px: the bridge fails while the trend loads (the reason wraps under 再試行)", url: "/#/pages-strategic-dashboard", region: "strategic-bridge", fail: "analytics.bridge", hold: "analytics.series", error: "取得できませんでした", move: "none", width: 390 },
     { name: "Analysis Overview at 1280 px: the trend fails while the summary loads (the comparison text wraps by the values' width)", url: "/#/pages-analysis-overview", region: "overview-trend", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "once", width: 1280 },
     { name: "Strategic Dashboard: the trend fails while the key metrics load (the metric list comes with the response)", url: "/#/pages-strategic-dashboard", region: "strategic-trend", fail: "analytics.series", hold: "analytics.values", error: "取得できませんでした", move: "once" },
     { name: "Operational Dashboard: the queue fails while the jobs load (the issue list comes with the responses)", url: "/#/pages-operational-dashboard", region: "ops-queue", fail: "applications.list", hold: "jobs.list", error: "取得できませんでした", move: "once", keep: "ops-workload" },
@@ -794,6 +796,11 @@ test.describe("a region's error is shown while a region above loads; its retry w
       // 押す前は、理由を画面に見せない（説明として支援技術に伝えるだけ。差分のレビューの N7、D04）
       await expect(reason, "押す前に、理由が見えている").toBeHidden()
       await expect(retry).toHaveAccessibleDescription("上の領域の読み込みの後に再試行できます")
+      // 保留していない取得を終えてから押す（ほかの領域の描画が変わる間に押さない。WebKit で、押した後に理由が示されない場合があった）。
+      // 保留した上の領域は読み込み中のままで、再試行は押せる無効
+      await expect.poll(() => unsettled(page).then(async (n) => n - (await held(page)).length), { timeout: 10_000 }).toBe(0)
+      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+      await expect(retry).toHaveAttribute("aria-disabled", "true")
       // 押すと、実行せずに理由を示す（理由は再試行の後に置き、再試行は動かない）。
       // aria-disabled のボタンは、locator.click が押せるまで待つため、ポインターで押す
       const sent = await requestsOf(page, c.fail)
