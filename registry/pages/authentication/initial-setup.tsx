@@ -131,14 +131,15 @@ function InitialSetupContent({
         normalize: (v) => v.trim(),
         validate: (v) => (v.trim().length > 60 ? t(`組織名は 60 文字以内で入力してください（入力：${v.trim().length} 文字）`) : null),
       },
-      timeZone: { label: t("タイムゾーン"), required: true },
-      fiscalYearStartMonth: { label: t("会計年度の開始月"), required: true },
+      // 選択肢から選ぶ項目。既定値があるが、再開する値（initialValues）で空になる場合がある
+      timeZone: { label: t("タイムゾーン"), required: true, requiredMessage: t("タイムゾーンを選んでください") },
+      fiscalYearStartMonth: { label: t("会計年度の開始月"), required: true, requiredMessage: t("会計年度の開始月を選んでください") },
     }),
     [t]
   )
   // 基準値は、任意の手順の初期値と、空の組織名（作成の前の入力は、すべて未保存の変更として守る）
   const [baseline] = React.useState<InitialSetupValues>(() => ({ name: "", timeZone: defaults.timeZone, fiscalYearStartMonth: String(defaults.fiscalYearStartMonth) }))
-  const form = useFormState<InitialSetupValues>({ initialValues: baseline, fields })
+  const form = useFormState<InitialSetupValues>({ initialValues: baseline, fields, locale })
   // 再開する値は、基準値と別に入れる（未保存の変更として扱う）
   const restored = React.useRef(false)
   React.useEffect(() => {

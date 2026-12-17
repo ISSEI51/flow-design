@@ -5,6 +5,10 @@ import { fileURLToPath } from "node:url"
 import { expect, test } from "@playwright/test"
 import { parseAst } from "vite"
 
+import { translatePageText } from "@/pages/authentication/page-locale"
+import { pageText as dataManagementText } from "@/pages/data-management/locale"
+import { pageText as workflowsText } from "@/pages/workflows/locale"
+
 // Registry と preview の責務の分離の検品（Pages の全担当に共通の規則）。ブラウザを使わず Node.js で実行する。
 // - registry/ のファイルは、preview/ のファイルを import しない（Registry から preview への依存をなくす）。
 // - registry/components と registry/patterns は、registry/pages を import しない（下の層が、上の層に依存しない）。
@@ -12,6 +16,9 @@ import { parseAst } from "vite"
 //   （Components と Patterns と同じ規則。ssr-core.spec.ts、ssr-app-structure.spec.ts）。
 // - registry/pages は、プレビュー専用の模擬のバックエンド（preview/src/reference）と、その名前を参照しない。
 // registry/pages は、各担当が追加する。ファイルがまだない間は、Components と Patterns の依存だけを確かめる。
+// - registry/pages の必須の項目（useFormState の項目の設定で、label と required を持つもの）は、requiredMessage を持ち、
+//   その文はページの翻訳（usePageText の import 元）で英語の文になる。requiredMessage がない場合の既定の文
+//   （form-state の「〈label〉を入力してください」）は日本語の文で、英語の画面に日本語が混ざる（Item 50 PR B）。
 
 test.beforeEach(({}, info) => {
   test.skip(info.project.name !== "desktop", "Node.js の単体の検品。desktop の project だけで実行する")
@@ -176,5 +183,150 @@ test.describe("registry boundaries", () => {
     expect(resolveInRegistry(from, "../../patterns/metric")?.inside).toBe(true)
     expect(resolveInRegistry(from, "@/patterns/metric")?.inside).toBe(true)
     expect(resolveInRegistry(from, "react")).toBeNull()
+  })
+})
+
+// ---------------------------------------------------------------- 必須の項目の文
+
+type AstNode = { type: string; start?: number; end?: number; [key: string]: unknown }
+const isNode = (value: unknown): value is AstNode => !!value && typeof value === "object" && typeof (value as { type?: unknown }).type === "string"
+
+/** 必須の項目の設定。message：requiredMessage の日本語の文。undefined はない、null は固定の文に解決できない */
+type RequiredField = { line: number; label: string | null; message: string | null | undefined }
+
+/**
+ * ファイルの中の、useFormState の項目の設定（label と required を持つ object。required: false を除く）を取り出し、
+ * requiredMessage を日本語の文に解決する。解決は、文字列、式のないテンプレート文字列、t("…")・tr("…")、
+ * pageText(locale, "…")・translatePageText(locale, "…")、同じファイルの const（object のプロパティと、object を返す関数を含む）。
+ * 同じ名前の宣言が複数ある場合と、それ以外の式は解決しない（null。違反として扱う）
+ */
+function requiredFieldsOf(source: string, fileName: string): RequiredField[] {
+  const program = parseAst(source, { lang: fileName.endsWith(".tsx") ? "tsx" : "ts" }) as unknown as AstNode
+  const declarations = new Map<string, AstNode[]>()
+  const configs: AstNode[] = []
+  const propOf = (object: AstNode, name: string): AstNode | undefined =>
+    (object.properties as AstNode[]).find((p) => p.type === "Property" && !p.computed && ((p.key as AstNode).name === name || (p.key as AstNode).value === name))
+  const collect = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(collect)
+    if (!isNode(node)) return
+    if (node.type === "VariableDeclarator" && (node.id as AstNode).type === "Identifier" && node.init) {
+      const name = (node.id as AstNode).name as string
+      declarations.set(name, [...(declarations.get(name) ?? []), node.init as AstNode])
+    }
+    if (node.type === "FunctionDeclaration" && node.id) {
+      const name = (node.id as AstNode).name as string
+      declarations.set(name, [...(declarations.get(name) ?? []), node])
+    }
+    if (node.type === "ObjectExpression") {
+      const required = propOf(node, "required")
+      const value = required?.value as AstNode | undefined
+      if (required && propOf(node, "label") && !(value?.type === "Literal" && value.value === false)) configs.push(node)
+    }
+    for (const [key, value] of Object.entries(node)) if (key !== "type") collect(value)
+  }
+  collect(program)
+  const translators = new Set(["t", "tr", "pageText", "translatePageText"])
+  const returned = (fn: AstNode): AstNode | null => {
+    const body = fn.body as AstNode
+    if (body.type !== "BlockStatement") return body
+    const returns = (body.body as AstNode[]).filter((s) => s.type === "ReturnStatement")
+    return returns.length === 1 ? ((returns[0].argument as AstNode | null) ?? null) : null
+  }
+  const deref = (node: AstNode, depth = 0): AstNode => {
+    if (depth > 20) return node
+    if (["TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression", "ParenthesizedExpression"].includes(node.type)) return deref(node.expression as AstNode, depth + 1)
+    if (node.type === "Identifier") {
+      const found = declarations.get(node.name as string)
+      return found?.length === 1 ? deref(found[0], depth + 1) : node
+    }
+    if (node.type === "MemberExpression") {
+      const object = deref(node.object as AstNode, depth + 1)
+      const property = node.property as AstNode
+      const key = !node.computed ? (property.name as string) : typeof property.value === "string" ? property.value : null
+      const prop = object.type === "ObjectExpression" && key !== null ? propOf(object, key) : undefined
+      return prop ? deref(prop.value as AstNode, depth + 1) : node
+    }
+    if (node.type === "CallExpression" && (node.callee as AstNode).type === "Identifier" && !translators.has((node.callee as AstNode).name as string)) {
+      const found = declarations.get((node.callee as AstNode).name as string)
+      const fn = found?.length === 1 ? found[0] : null
+      const result = fn && ["FunctionDeclaration", "ArrowFunctionExpression", "FunctionExpression"].includes(fn.type) ? returned(fn) : null
+      return result ? deref(result, depth + 1) : node
+    }
+    return node
+  }
+  const text = (input: AstNode | undefined): string | null => {
+    if (!input) return null
+    const node = deref(input)
+    if (node.type === "Literal") return typeof node.value === "string" ? node.value : null
+    if (node.type === "TemplateLiteral") return (node.expressions as unknown[]).length === 0 ? ((node.quasis as AstNode[])[0].value as { cooked: string }).cooked : null
+    if (node.type === "CallExpression" && (node.callee as AstNode).type === "Identifier") {
+      const name = (node.callee as AstNode).name as string
+      const args = node.arguments as AstNode[]
+      if (name === "t" || name === "tr") return text(args[0])
+      if (name === "pageText" || name === "translatePageText") return text(args[1])
+    }
+    return null
+  }
+  const lineOf = (offset: number) => source.slice(0, offset).split("\n").length
+  return configs.map((config) => {
+    const message = propOf(config, "requiredMessage")
+    return { line: lineOf(config.start ?? 0), label: text(propOf(config, "label")?.value as AstNode), message: message ? text(message.value as AstNode) : undefined }
+  })
+}
+
+/** ファイルの文を英語にする関数（usePageText の import 元のモジュール）。どれでもない場合は null */
+function englishOf(file: string, source: string): ((text: string) => string) | null {
+  const program = parseAst(source, { lang: file.endsWith(".tsx") ? "tsx" : "ts" }) as unknown as AstNode
+  const imports = (program.body as AstNode[]).filter((s) => s.type === "ImportDeclaration")
+  const from = imports.find((s) => (s.specifiers as AstNode[]).some((x) => x.type === "ImportSpecifier" && ((x.imported as AstNode).name === "usePageText")))
+  const target = from ? resolveInRegistry(file, (from.source as AstNode).value as string)?.target.replace(/\.tsx?$/, "") : undefined
+  if (target === join(pagesDir, "authentication", "page-locale")) return (text) => translatePageText("en", text)
+  if (target === join(pagesDir, "data-management", "locale")) return (text) => dataManagementText("en", text)
+  if (target === join(pagesDir, "workflows", "locale")) return (text) => workflowsText("en", text)
+  return null
+}
+
+const japanese = /[\u3000-\u30ff\u3400-\u9fff\uff01-\uff60]/
+
+/** 必須の項目ごとの違反（requiredMessage がない、固定の文に解決できない、英語の文に日本語が残る） */
+function requiredMessageViolations(file: string, source: string, english = englishOf(file, source)): string[] {
+  return requiredFieldsOf(source, file).flatMap(({ line, label, message }) => {
+    const where = `${rel(file)}:${line} (${label ?? "?"})`
+    if (message === undefined) return [`${where}: no requiredMessage (the form-state default is Japanese)`]
+    if (message === null) return [`${where}: requiredMessage is not a fixed text this check can resolve`]
+    if (!english) return [`${where}: the file has no page translator (usePageText)`]
+    const en = english(message)
+    return japanese.test(en) ? [`${where}: the English requiredMessage contains Japanese: ${en}`] : []
+  })
+}
+
+test.describe("page field rules", () => {
+  test("every required field in registry/pages has a requiredMessage that the page translates to English", () => {
+    const fields = filesIn(pagesDir).flatMap((file) => {
+      const source = readFileSync(file, "utf8")
+      return requiredFieldsOf(source, file).map((f) => `${rel(file)}:${f.line}`)
+    })
+    // 走査が働いていること（Data Management、Workflows、Authentication、Administration の必須の項目）
+    expect(fields.length).toBeGreaterThanOrEqual(13)
+    const violations = filesIn(pagesDir).flatMap((file) => requiredMessageViolations(file, readFileSync(file, "utf8")))
+    expect(violations).toEqual([])
+  })
+
+  test("the required-message check detects a violation (the rule is not vacuous)", () => {
+    const file = join(pagesDir, "administration", "sample.tsx")
+    const head = 'import { usePageText } from "../authentication/page-locale"\nconst messages = { empty: "メールアドレスを入力してください", other: "未登録の文" }\nconst rules = (locale: string) => ({ required: pageText(locale, "ロールを選んでください") })\n'
+    const config = (extra: string) => `${head}const fields = { email: { label: t("メールアドレス"), required: true${extra} } }\n`
+    // requiredMessage がない
+    expect(requiredMessageViolations(file, config(""))).toEqual(["pages/administration/sample.tsx:4 (メールアドレス): no requiredMessage (the form-state default is Japanese)"])
+    // 英語の文がない（翻訳されずに日本語が残る）
+    expect(requiredMessageViolations(file, config(', requiredMessage: t(messages.other)'))).toEqual(["pages/administration/sample.tsx:4 (メールアドレス): the English requiredMessage contains Japanese: 未登録の文"])
+    // 解決できない式
+    expect(requiredMessageViolations(file, config(", requiredMessage: build()"))).toEqual(["pages/administration/sample.tsx:4 (メールアドレス): requiredMessage is not a fixed text this check can resolve"])
+    // 英語になる文（object のプロパティ、object を返す関数、t、pageText）と、required: false、label のない object は違反ではない
+    expect(requiredMessageViolations(file, config(", requiredMessage: t(messages.empty)"))).toEqual([])
+    expect(requiredMessageViolations(file, config(", requiredMessage: rules(locale).required"))).toEqual([])
+    expect(requiredMessageViolations(file, `${head}const a = { label: t("メールアドレス"), required: false }\nconst b = { title: "x", required: true }\n`)).toEqual([])
+    // 翻訳の関数を持たないファイル
+    expect(requiredMessageViolations(file, 'const f = { label: "名前", required: true, requiredMessage: "名前を入力してください" }\n', null)).toEqual(["pages/administration/sample.tsx:1 (名前): the file has no page translator (usePageText)"])
   })
 })

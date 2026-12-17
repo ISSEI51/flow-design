@@ -736,12 +736,6 @@ export function formsText(locale: "ja" | "en", japanese: string): string {
   if (required) return `Enter ${formsText(locale, required[1]).toLowerCase()}`
   const invited = japanese.match(/^(.+?) はすでに招待しています(。別のメールアドレスを入力してください)?$/)
   if (invited) return `${invited[1]} has already been invited.${invited[2] ? " Enter a different email address." : ""}`
-  const asyncFailure = japanese.match(/^(.+?)(の確認が時間内に終わりませんでした|をいまは確かめられませんでした|を確かめられませんでした)(。保存するときに確かめます|。もう一度確かめてください|。通信の状態を確認して、もう一度確かめてください)$/)
-  if (asyncFailure) {
-    const label = asyncFailure[1]
-    const detail = asyncFailure[2] === "の確認が時間内に終わりませんでした" ? `Checking ${label} timed out.` : `Could not check ${label} right now.`
-    return `${detail} ${asyncFailure[3] === "。保存するときに確かめます" ? "It will be checked when you save." : "Check your connection and try again."}`
-  }
   return japanese
 }
 

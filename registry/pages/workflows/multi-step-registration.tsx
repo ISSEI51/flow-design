@@ -326,7 +326,7 @@ function RegistrationForm({
     [plans, terms, startDateRange.min, startDateRange.max, t, locale]
   )
   const [initialValues] = React.useState<ContractRegistrationValues>(() => ({ customer: initialCustomer, planId: null, extraSeats: "0", termId: null, startDate: defaultStartDate }))
-  const form = useFormState<ContractRegistrationValues>({ initialValues, fields })
+  const form = useFormState<ContractRegistrationValues>({ initialValues, fields, locale })
   const blocked = new Set(form.blockers.map((b) => b.name))
   const isComplete = (id: StepId) => !stepFields[id].some((f) => blocked.has(f))
   // 顧客の詳細から開いた場合は、顧客の手順を完了として、契約の内容から始める（顧客は戻って変えられる）

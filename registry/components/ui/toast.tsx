@@ -1,7 +1,7 @@
 "use client"
 
 import type * as React from "react"
-import { createContext, useContext } from "react"
+import { createContext, useContext, useEffect, useMemo, useState } from "react"
 import { Toast as ToastPrimitive } from "@base-ui/react/toast"
 import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from "lucide-react"
 
@@ -51,11 +51,17 @@ function ToastProvider({ limit = TOAST_LIMIT, ...props }: ToastPrimitive.Provide
 // 下から開く Drawer と、下・左右の Sheet の Footer の表示中は、Footer が --toast-offset-overlay を設定する（大きい方を使う）。
 // 優先度 high（失敗）の通知は、Base UI が読み上げ用の領域で知らせ、F6 で通知の領域へ移動するまで
 // 見た目の通知を支援技術から隠す。重複して読み上げないため。
-function Toaster({ className, "aria-label": label = "通知", closeLabel = "通知を閉じる", ...props }: ToastPrimitive.Viewport.Props & { closeLabel?: string }) {
+// 通知の並びが覆う高さを --toast-stack-height に設定する（useToastStackHeight）。
+function Toaster({ className, "aria-label": label = "通知", closeLabel = "通知を閉じる", ref, ...props }: ToastPrimitive.Viewport.Props & { closeLabel?: string }) {
   const { toasts } = ToastPrimitive.useToastManager()
+  // Viewport は Portal の要素ができた後に DOM に入る（最初の描画では、まだない）。state に持ち、入った時点で高さを求め直す
+  const [viewport, setViewport] = useState<HTMLDivElement | null>(null)
+  const viewportRef = useMemo(() => mergeRefs<HTMLDivElement>(setViewport, ref), [ref])
+  useToastStackHeight(viewport, toasts)
   return (
     <ToastPrimitive.Portal>
       <ToastPrimitive.Viewport
+        ref={viewportRef}
         data-slot="toaster"
         aria-label={label}
         className={cn(
@@ -72,6 +78,109 @@ function Toaster({ className, "aria-label": label = "通知", closeLabel = "通�
       </ToastPrimitive.Viewport>
     </ToastPrimitive.Portal>
   )
+}
+
+// ---------------------------------------------------------------- フォーカスした要素を通知の下に隠さない
+// 狭い画面（40rem 未満。通知の並びが画面の幅いっぱいに広がる）で、通知の並びが覆う高さ（画面の下端から最も上の通知の上端まで。
+// 間隔の 0.5rem を加える）を、<html> の --toast-stack-height に設定する。通知がない間と、40rem 以上の画面では設定しない。
+// キーボードで移動したフォーカスと、scrollIntoView で表示した要素は、ブラウザーがスクロールの領域の scroll-padding-bottom の
+// 分だけ上へスクロールする（WCAG 2.2 の 2.4.11 Focus Not Obscured (Minimum)）。
+// - スクロールの領域ごとの値は --toast-scroll-padding。foundation（theme.css）が <html> に --toast-stack-height を設定し、
+//   文書の scroll-padding-bottom に使う。AppShellMain は、main の下端から画面の下端までの高さを引いた値を自分に設定する
+//   （app-shell.tsx）。MinimalShell の main は <html> の値を使う。固定した FormActions は、自分の高さとの大きい方を使う
+//   （form-layout.tsx）。scroll-padding は配置を変えない。
+// - 40rem 以上では、通知は右下の列だけを覆う。scroll-padding は全幅に効くため、設定すると、通知に覆われていない左の入力欄でも、
+//   文字を入力するとブラウザーが文書をスクロールした（1280×900 と 640×360 で 183px。PR #103 の independent review）。
+//   利用者が起こしていない動きになるため、設定しない。右の列に重なる要素は、通知に重なり、隠れることがある。
+// - 高さは、動きの途中の見た目ではなく、Base UI が設定する最終の位置（--toast-offset-y、--toast-index）と通知の高さから求める。
+// - 表示上限で隠れた通知（data-limited）と、閉じる動きの間の通知（data-ending-style）は数えない。
+// - 上限は画面の高さ − 4rem（フォーカスした要素を置く領域を残す）。
+// - Toaster ごとの値は、その Toaster の Viewport の data-stack-height に置き、DOM のすべての Toaster の値の最大を設定する。
+//   Toaster が 2 つ以上ある場合（ToastProvider の入れ子、このファイルの 2 つ目の module instance（別に bundle したアプリ、
+//   monorepo の別の package のコピー））も、すべての Toaster が同じ値を求めるため、互いに書き換え続けない。値を module の中に
+//   持つと、module instance ごとに値が分かれ、<html> の style を互いに書き換えて、ページが応答しなくなった（PR #103 の
+//   independent review）。
+// - 通知の追加と削除、通知の高さ（Base UI が測って toasts を更新する）、画面の大きさ、<html> の style（--toast-offset-bottom、
+//   --toast-offset-overlay）の変化で更新する。通知に ResizeObserver を付けない。付けると、ブラウザーが
+//   "ResizeObserver loop completed with undelivered notifications" を出した（2026-12-17 のローカルの検品。全 project）。
+//   Base UI の ToastContent の ResizeObserver の callback が flushSync で描画し、この effect がその中で再実行されて、
+//   content より浅い通知を observe したためと推測している。
+const STACK_HEIGHT_VAR = "--toast-stack-height"
+const STACK_HEIGHT_ATTR = "data-stack-height"
+const WIDE_QUERY = "(min-width: 40rem)"
+
+function publishStackHeight() {
+  const root = document.documentElement
+  let max = 0
+  for (const el of document.querySelectorAll(`[data-slot=toaster][${STACK_HEIGHT_ATTR}]`))
+    max = Math.max(max, parseFloat(el.getAttribute(STACK_HEIGHT_ATTR) ?? "") || 0)
+  const value = max > 0 ? `${max}px` : ""
+  if (root.style.getPropertyValue(STACK_HEIGHT_VAR) === value) return
+  if (value) root.style.setProperty(STACK_HEIGHT_VAR, value)
+  else root.style.removeProperty(STACK_HEIGHT_VAR)
+}
+
+function useToastStackHeight(viewport: HTMLElement | null, toasts: readonly ToastPrimitive.Root.ToastObject[]) {
+  useEffect(() => {
+    if (!viewport) return
+    const root = document.documentElement
+    const update = () => {
+      const shown = [...viewport.querySelectorAll<HTMLElement>("[data-slot=toast]:not([data-limited]):not([data-ending-style])")]
+      let height = 0
+      if (shown.length > 0 && !window.matchMedia(WIDE_QUERY).matches) {
+        const rem = parseFloat(getComputedStyle(root).fontSize) || 16
+        const gap = 0.5 * rem
+        const num = (el: HTMLElement, name: string) => parseFloat(el.style.getPropertyValue(name)) || 0
+        let stack = 0
+        for (const el of shown) stack = Math.max(stack, num(el, "--toast-offset-y") + num(el, "--toast-index") * gap + el.offsetHeight)
+        const screen = root.clientHeight
+        const bottom = screen - viewport.getBoundingClientRect().bottom
+        height = Math.max(0, Math.min(Math.ceil(bottom + stack + gap), Math.floor(screen - 4 * rem)))
+      }
+      if (height > 0) viewport.setAttribute(STACK_HEIGHT_ATTR, String(height))
+      else viewport.removeAttribute(STACK_HEIGHT_ATTR)
+      publishStackHeight()
+    }
+    update()
+    const offsets = new MutationObserver(update)
+    offsets.observe(root, { attributes: true, attributeFilter: ["style"] })
+    window.addEventListener("resize", update)
+    return () => {
+      offsets.disconnect()
+      window.removeEventListener("resize", update)
+    }
+  }, [viewport, toasts])
+  // Toaster を外すとき（Viewport が変わるとき）は、その Viewport の値を外して、残りの Toaster の最大を設定し直す
+  useEffect(() => {
+    if (!viewport) return
+    return () => {
+      viewport.removeAttribute(STACK_HEIGHT_ATTR)
+      publishStackHeight()
+    }
+  }, [viewport])
+}
+
+// 複数の ref を 1 つの callback ref にまとめる。React 19 の callback ref が返す cleanup の関数は、外すときに呼ぶ
+// （cleanup を返さない ref は null で呼び、object の ref は null にする）。
+function mergeRefs<T>(...refs: (React.Ref<T> | undefined)[]): React.RefCallback<T> {
+  return (value: T | null) => {
+    const cleanups: (() => void)[] = []
+    for (const r of refs) {
+      if (typeof r === "function") {
+        const cleanup = r(value)
+        cleanups.push(typeof cleanup === "function" ? cleanup : () => r(null))
+      } else if (r) {
+        const object = r as React.RefObject<T | null>
+        object.current = value
+        cleanups.push(() => {
+          object.current = null
+        })
+      }
+    }
+    return () => {
+      for (const cleanup of cleanups) cleanup()
+    }
+  }
 }
 
 // ポインターで押しても、通知（本体、閉じるボタン、操作のボタン）にフォーカスを移さない。

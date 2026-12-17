@@ -253,6 +253,8 @@ function useNoticeArrangement(
  *   フォームの末尾に置く。
  * - スクロールの領域の scroll-padding-bottom に、この要素の高さを設定する。フォーカスした入力欄、エラー、
  *   エラーの概要からの移動先が、固定した操作ボタンの下に隠れない。1 つのスクロールの領域に 1 つまで置く。
+ *   通知（Toast）の表示中は、スクロールの領域の通知の並びの分の余白（--toast-scroll-padding。toast.tsx、app-shell.tsx）と
+ *   大きい方を使う。
  * - 下の余白に Safe Area（--app-safe-bottom）を含める。
  * - タッチ操作の端末（タブレットなど）で文字の入力欄にフォーカスがある間は、固定を解除する（ソフトウェアキーボードの上に残り、
  *   入力の領域を狭くしないため）。固定を解除しても、フォームの末尾の位置は変わらない。
@@ -281,7 +283,7 @@ function FormActions({
     const previous = container.style.scrollPaddingBottom
     const wide = window.matchMedia(STICKY_QUERY)
     const apply = () => {
-      container.style.scrollPaddingBottom = wide.matches ? `${Math.ceil(el.getBoundingClientRect().height) + 16}px` : previous
+      container.style.scrollPaddingBottom = wide.matches ? `max(${Math.ceil(el.getBoundingClientRect().height) + 16}px, var(--toast-scroll-padding, 0px))` : previous
     }
     apply()
     const observer = new ResizeObserver(apply)

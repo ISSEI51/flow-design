@@ -41,7 +41,7 @@ function MemberDialog() {
   const { toast } = useToast()
   const [open, setOpen] = useState(false)
   const [confirm, setConfirm] = useState(false)
-  const form = useFormState<MemberValues>({ initialValues: { name: "", email: "" }, fields: memberFields(tr) })
+  const form = useFormState<MemberValues>({ initialValues: { name: "", email: "" }, fields: memberFields(tr), locale })
   const close = () => {
     setOpen(false)
     form.reset({ name: "", email: "" })
@@ -126,7 +126,7 @@ function InviteExample() {
   const tr = useFormsText()
   const locale = usePreviewLocale()
   const { toast } = useToast()
-  const form = useFormState<InviteValues>({ initialValues: { email: "" }, fields: inviteFields(tr) })
+  const form = useFormState<InviteValues>({ initialValues: { email: "" }, fields: inviteFields(tr), locale })
   const save = form.handleSubmit((v) => inviteMember(v), {
     onBlocked: () => focusFormControl("invite-email"),
     onSuccess: (v) => {

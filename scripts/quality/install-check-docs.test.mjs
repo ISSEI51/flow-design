@@ -28,6 +28,10 @@ test("ci-verification.md states the pinned set that the job uses: the refused va
   assert.match(section, /固定しないもの：[^\n]*`next\/font\/google`[^\n]*実行の時点のGoogle Fontsから取得する。[^\n]*jobが失敗する/)
   // Finding 1: the template commit is checked against the time the recording read it.
   assert.match(section, /committerの時刻が、記録がtemplateを読んだ時刻（`templateRead`）より後なら失敗する/)
+  // PR #102 review, Minor 1: the cloned templates/ tree is compared with the recorded tree.
+  assert.match(section, /cloneした `templates\/` のtreeが記録した `template\.tree` と違えば失敗する/)
+  assert.match(section, /commitとtreeを一緒に変えた記録は検出せず、記録の更新のreviewで確かめる。/)
+  assert.ok(!section.includes("前のcommitに変えた記録は検出せず"), "an earlier commit with another templates/ tree is detected")
 })
 
 test("the recorded shadcn/ui responses carry the MIT notice of shadcn/ui (PR #91 delta review, finding 3)", () => {
@@ -37,5 +41,7 @@ test("the recorded shadcn/ui responses carry the MIT notice of shadcn/ui (PR #91
   assert.match(mit, /^MIT License\n\nCopyright \(c\) 2023 shadcn\n\nPermission is hereby granted[\s\S]*OTHER DEALINGS IN THE SOFTWARE\.$/)
   assert.ok(notice.includes(`\n\n${mit}\n`), "the notice has the same MIT text as registry/THIRD_PARTY_NOTICES.md")
   assert.match(notice, /The `\*\.body` files in this directory are verbatim copies of HTTP response bodies from https:\/\/ui\.shadcn\.com/)
+  // PR #102 review, nit 2: the 404 body also holds code that is not shadcn/ui's.
+  assert.match(notice, /Other content in these bodies, for example the scripts of the HTML 404 page of https:\/\/ui\.shadcn\.com, remains under its own license\./)
   assert.ok(read("README.md").includes("(scripts/quality/shadcn-pin/THIRD_PARTY_NOTICES.md)"))
 })

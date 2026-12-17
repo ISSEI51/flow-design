@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 import { escapeCsvCell, exportFileName, exportScopeLabel, defaultExportScope } from "../../registry/patterns/export"
 import { autoMapColumns, createImportColumns, getMappingIssues, importOutcome } from "../../registry/patterns/import-mapping"
 import type { HeldFilter, HoldKind } from "../src/data/forms-workflows/server"
-import { closeToasts, expectMappingChosen, pressedOnTarget, recordPress, revealOption, toastsOver } from "./helpers"
+import { closeToasts, coveredPoint, expectMappingChosen, pressedOnTarget, recordPress, revealOption, toastsOver, toastsSettled } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / Forms & Workflows（Form Layout、Create & Edit、Unsaved Changes、Confirmation、Multi-step Workflow、Import & Export）の検品。
@@ -872,6 +872,22 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
       await expect(input).toBeFocused()
     }
   })
+
+  // requiredMessage のない必須の項目は、form-state の既定の文を使う。英語の画面では、英語の既定の文（locale: "en"）にする。
+  // 以前は、英語の項目名を入れた日本語の文（"Nameを入力してください"）をページの翻訳が "Enter name" に組み立て直していた（Item 50 PR B）
+  test("English: a required field without its own message shows the English default sentence", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/create-edit")
+    await fast(page)
+    await page.getByTestId("member-open").click()
+    for (const [id, full] of [["#member-name", "Enter the name."], ["#member-email", "Enter the email address."]] as const) {
+      const input = page.locator(id)
+      await input.fill("x")
+      await input.fill("")
+      await input.blur()
+      await expect(page.getByTestId("member-dialog").locator("[data-slot=field]").filter({ has: input }).locator("[data-slot=field-error]")).toHaveText(full)
+    }
+  })
 })
 
 test.describe("Create & Edit in the app", () => {
@@ -927,6 +943,36 @@ test.describe("Create & Edit in the app", () => {
       const typing = await actions.getAttribute("data-typing")
       if (typing === null) expect(field.y + field.height, id).toBeLessThanOrEqual(bar.y + 1)
     }
+  })
+
+  // 通知（Toast）の表示中は、固定した操作ボタンの高さと、スクロールの領域の通知の並びの分の余白（--toast-scroll-padding。
+  // AppShellMain は main に、foundation は <html> に設定する）の大きい方を、スクロールの領域の scroll-padding-bottom に使う。
+  // ここでは、AppShellMain と Toaster が書き換えないスタイルシートで、スクロールの領域に値を与えて、FormActions の組み合わせ
+  // だけを確かめる（余白の値の検品は、Confirmation と App Shell）。
+  test("sticky actions: scroll-padding-bottom is the larger of the bar and the toast stack height", async ({ page, isMobile }) => {
+    test.skip(isMobile, "操作ボタンを固定するのは 640px 以上")
+    await openApp(page, "page=customer-new")
+    const actions = page.getByTestId("customer-new-form").locator("[data-slot=form-actions]")
+    await expect(actions).toHaveAttribute("data-sticky")
+    const padding = () =>
+      actions.evaluate((el) => {
+        let container: Element = document.scrollingElement ?? document.documentElement
+        for (let p = el.parentElement; p; p = p.parentElement) {
+          const o = getComputedStyle(p).overflowY
+          if (o === "auto" || o === "scroll") {
+            container = p
+            break
+          }
+        }
+        container.setAttribute("data-test-scroll-container", "")
+        return parseFloat(getComputedStyle(container).scrollPaddingBottom)
+      })
+    const bar = Math.ceil((await box(actions)).height) + 16
+    await expect.poll(padding).toBe(bar)
+    const style = await page.addStyleTag({ content: "[data-test-scroll-container] { --toast-scroll-padding: 400px; }" })
+    await expect.poll(padding).toBe(400)
+    await style.evaluate((el) => (el as Element).remove())
+    await expect.poll(padding).toBe(bar)
   })
 
   test("mobile: sticky actions are not fixed on narrow screens; buttons wrap without breaking their labels", async ({ page, isMobile }) => {
@@ -1351,33 +1397,96 @@ test.describe("Confirmation", { tag: "@webkit" }, () => {
     return { ex, restore: ex.getByRole("button", { name: "元に戻す" }) }
   }
 
+  // アーカイブの前の一覧（「アーカイブ」のボタンがある一覧）の項目
+  const mainItem = (ex: Locator, name: string) => ex.locator(":scope > ul > li", { hasText: name })
+
   test("undo: each toast undoes its own action; undo failure is reported; the archived list remains", async ({ page }) => {
     const { ex, restore } = await undoOneAndFailTheOther(page)
+    await expect(mainItem(ex, "契約書の確認")).toHaveCount(0)
     // Toast が消えても、アーカイブ済みの一覧から戻せる。
     // 狭い画面では Toast の並びがアーカイブ済みの一覧を覆うため、利用者と同じく、通知を閉じてから押す（次の test を参照）
     await closeToasts(page)
     await restore.click()
     await expect(ex).not.toContainText("アーカイブ済み")
+    // 戻した項目は、アーカイブの前の一覧に戻る
+    await expect(mainItem(ex, "契約書の確認")).toHaveCount(1)
+    await expect(mainItem(ex, "契約書の確認").getByRole("button", { name: "アーカイブ" })).toBeVisible()
   })
 
   // 回帰の検品（item 36。PR #95 の CI、run 49471997887 の [webkit-mobile]）。CI（Linux の WebKit、393×659）では、アーカイブ済みの
   // 一覧の「元に戻す」の中央（y 464.8）が、成功の通知（下端 461）と失敗の通知（上端 469）の間の 8px のすき間にあり、ボタンの残りは
-  // 2 つの通知に覆われていた。失敗の通知の表示の直後に押したため、成功の通知が上へ動く動き（180ms）の終わりの間に押した。
-  // Playwright の確認（最初の pointerdown だけを確かめる）は通ったが、trace では押す間に通知の data-expanded（ポインターの出入りで
-  // 付け外しされる）が外れて付き直し、ボタンの click は発生しなかった。同じ配置で通知の動きの間に同じ位置を押すと、mousedown と
-  // mouseup の対象が通知とボタンに分かれるか、両方が通知になり、ボタンは押されなかった（ローカルの調査）。
-  // 修正の前の手順（通知を閉じずに押す）は、この test の toastsOver(restore) が 0 にならず失敗する。
-  test("undo at 393×659: the toasts cover the archived list until they are closed; the restore press starts and ends on the button", async ({ page }) => {
+  // 2 つの通知に覆われていた。失敗の通知の表示の直後（成功の通知が上へ動く動きの終わりの間）に押し、ボタンの click は発生しなかった。
+  // trace では、押す間に通知の data-expanded（ポインターの出入りで付け外しされる）が外れて付き直した。ポインターが押す間に通知に
+  // 入ったと推測しているが、イベントごとの対象は記録になく、ローカルでは再現していない。
+  // この test は、通知に覆われていた位置を page.mouse で押す（Playwright の確認とスクロールを通さず、利用者が見えている位置を
+  // 押すのと同じ）。この test から閉じる手順（closeToasts）を除くと、押下が通知に届き（pressedOnTarget が [false, false]）、戻らない。
+  // PR #97 までの test は restore.click() で押していた。Playwright の locator の操作は、止まった通知の重なりを見つけるとスクロールして
+  // やり直すため、閉じる手順がなくても通ることがある。
+  test("undo at 393×659: the toasts cover the archived list until they are closed; a press where a toast was reaches the button", async ({ page }) => {
     await page.setViewportSize({ width: 393, height: 659 })
     const { ex, restore } = await undoOneAndFailTheOther(page)
-    // 製品の配置：通知の並びが、アーカイブ済みの一覧の「元に戻す」の枠に重なる
+    // 製品の配置（この test の前提）：通知の並びが動き終わった後も、アーカイブ済みの一覧の「元に戻す」の一部を覆う。
+    // 製品が重ならない配置に変わった場合は、この test を見直す
+    await toastsSettled(page)
     expect(await toastsOver(restore)).toBeGreaterThan(0)
+    const covered = await coveredPoint(restore)
+    expect(covered, "通知に覆われた「元に戻す」の位置").not.toBeNull()
+    const origin = (await restore.boundingBox())!
+    const offset = { x: covered!.x - origin.x, y: covered!.y - origin.y }
     await closeToasts(page)
-    expect(await toastsOver(restore)).toBe(0)
+    // 閉じる前に通知が覆っていた位置（ボタンの枠の中の同じ位置）を押す
+    const b = (await restore.boundingBox())!
     await recordPress(restore)
-    await restore.click()
+    await page.mouse.click(b.x + offset.x, b.y + offset.y)
     expect(await pressedOnTarget(page)).toEqual([true, true])
     await expect(ex).not.toContainText("アーカイブ済み")
+    await expect(mainItem(ex, "契約書の確認")).toHaveCount(1)
+  })
+
+  // 通知の表示中に、キーボードでフォーカスを移した要素が通知の並びの下に隠れない（WCAG 2.2 の 2.4.11。independent review の
+  // 指摘 1）。Toaster が通知の並びの高さを --toast-stack-height に設定し（40rem 未満の画面）、foundation が文書の
+  // scroll-padding-bottom に使う。
+  // 修正の前は、フォーカスを移しても文書はスクロールせず、ボタンは通知の下に残った（WebKit では 27 か所のどこも見えなかった）。
+  test("undo at 393×659: keyboard focus on the archived list's 元に戻す is scrolled above the toasts without a layout change", async ({ page, browserName }) => {
+    await page.setViewportSize({ width: 393, height: 659 })
+    const { ex, restore } = await undoOneAndFailTheOther(page)
+    await toastsSettled(page)
+    // 前提：フォーカスを移す前は、通知の並びが「元に戻す」を覆う
+    expect(await toastsOver(restore)).toBeGreaterThan(0)
+    const layout = () => restore.evaluate((el) => ({ top: Math.round(el.getBoundingClientRect().top + window.scrollY), height: document.documentElement.scrollHeight }))
+    const before = await layout()
+    // 直前の操作（アーカイブの前の一覧の最後のボタン）にスクロールせずにフォーカスを置き、Tab で「元に戻す」へ移る
+    await ex.getByRole("button", { name: "アーカイブ" }).last().evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+    // WebKit は、Tab だけではボタンへ移らない（Safari の既定）
+    await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab")
+    await expect(restore).toBeFocused()
+    // フォーカスの移動と同時にスクロールする。通知を 2 件表示したまま、通知はボタンに重ならない
+    // （待たずに確かめる。待つと、修正の前でも、成功の通知が閉じてから重ならなくなる）
+    await expect(page.locator("[data-slot=toast]")).toHaveCount(2)
+    expect(await toastsOver(restore)).toBe(0)
+    expect((await restore.boundingBox())!.y).toBeGreaterThanOrEqual(0)
+    // 配置は変わらない（文書の中の位置と、文書の高さが同じ。変わったのはスクロールの位置だけ）
+    expect(await layout()).toEqual(before)
+    // 通知を表示している間の --toast-stack-height は、画面の下端から最も上の通知の上端までの高さ + 8px
+    const stack = await page.evaluate(() => {
+      const tops = [...document.querySelectorAll("[data-slot=toast]")].map((t) => t.getBoundingClientRect().top)
+      return {
+        expected: document.documentElement.clientHeight - Math.min(...tops) + 8,
+        value: parseFloat(document.documentElement.style.getPropertyValue("--toast-stack-height")),
+        padding: parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom),
+      }
+    })
+    // 値は切り上げた px。通知の高さは整数の offsetHeight で数えるため、実際の位置との差は 1.5px 未満
+    expect(Math.abs(stack.value - stack.expected)).toBeLessThan(1.5)
+    expect(stack.padding).toBe(stack.value)
+    // Enter で戻せる
+    await page.keyboard.press("Enter")
+    await expect(ex).not.toContainText("アーカイブ済み")
+    await expect(mainItem(ex, "契約書の確認")).toHaveCount(1)
+    // 通知がなくなると、--toast-stack-height を外し、scroll-padding-bottom は 0 に戻る
+    await closeToasts(page)
+    await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue("--toast-stack-height"))).toBe("")
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).scrollPaddingBottom)).toBe("0px")
   })
 
   test("undo expires with its window: the toast closes and undo is no longer offered", async ({ page }) => {
@@ -1669,6 +1778,23 @@ test.describe("Multi-step Workflow", { tag: "@webkit" }, () => {
         await expect(seats).toHaveAccessibleDescription(full)
       }
     }
+  })
+
+  // 確かめられなかった場合の文は、form-state が locale の言語で作る（Item 50 PR B）。以前の英語の画面は、英語の項目名を入れた
+  // 日本語の文をページの翻訳が組み立て直し、"Could not check Number of users right now. Check your connection and try again." だった
+  test("English: a failed seats check is described in an English sentence", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/multi-step")
+    await fast(page)
+    await server(page, (s) => (s.checkMode = "fail"))
+    await choose(page, page.locator("#ms-contractType"), "New contract")
+    await next(page).click()
+    await choose(page, page.locator("#ms-customerId"), /^C-0001 /)
+    await next(page).click()
+    await expect(heading(page)).toHaveText("Contract details")
+    await choose(page, page.locator("#ms-plan"), /^Light/)
+    await page.locator("#ms-seats").fill("8")
+    await expect(page.locator("#ms-seats")).toHaveAccessibleDescription(/Could not check the number of users\. Check your connection, then check again\./)
   })
 
   test("draft: resume restores values and steps and re-validates against current options", async ({ page }) => {

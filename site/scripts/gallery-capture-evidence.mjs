@@ -11,6 +11,19 @@ export function assertInitialSetupCapture(locale, { heading, nameFieldVisible, s
   }
 }
 
+/**
+ * A native date field shows its value (YYYY-MM-DD) in the browser's interface language: 2026/11/25 in Japanese, 11/25/2026 in US
+ * English. A Japanese listing image must not show the US English format. Returns the shown text without direction marks.
+ */
+export function assertDateFieldFormat(locale, shown, value) {
+  const [year, month, day] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)?.slice(1) ?? []
+  if (!year) throw new Error(`Not a date field value: ${value}`)
+  const text = shown.replace(/[\u200e\u200f\s]/g, "")
+  const expected = locale === "ja" ? `${year}/${month}/${day}` : `${month}/${day}/${year}`
+  if (text !== expected) throw new Error(`The ${locale} capture shows the date ${value} as ${JSON.stringify(shown)}, not ${expected}`)
+  return text
+}
+
 export function assertDistinctCaptureImage(previous, locale, previewId, imageHash) {
   const key = `${locale}:${imageHash}`
   const prior = previous.get(key)
@@ -185,7 +198,8 @@ export function pngDimensions(bytes) {
  * screenshot, so the image ends on a clean boundary instead of in the middle of a row.
  * - area: { top, bottom } — the visible top and the visible bottom edge of the area in frame pixels (the bottom edge cuts content).
  * - atoms: [{ top, bottom, kind }] — content that must not be split: "text" (one line box), "control", "graphic" (img, svg, canvas),
- *   "box" (a bordered or filled element up to 220px tall) and "row" (a table row or role=row; rows may end where the next begins).
+ *   "box" (a bordered or filled element up to 220px tall) and "row" (a table row, role=row, or an item of Import's column mapping;
+ *   rows may end where the next begins).
  * - sections: [{ top, bottom, headingBottom }] — section-like elements, with the bottom of their first heading (null without one).
  * The line moves up until it crosses no atom and either leaves at least `minGap` px of empty space before the next content or lies
  * on a row boundary. A tall graphic (a chart) that would be cut moves the line above its section; a section that would show only its
@@ -231,6 +245,19 @@ export function galleryFrameCut(area, atoms, sections = [], { minGap = 16, tallG
 }
 
 /**
+ * The rows and controls that a framing line cuts through: those that start above the line and end below it. galleryFrameCut moves a
+ * line above everything it crosses, so only an area that it keeps as it is (fallback) can end inside one; the capture fails then,
+ * instead of publishing an image that ends inside a row (Import's sixth mapping row and its select, before its items counted as
+ * rows). Text, graphics and boxes are not checked: a line of text's box can reach above the edge with no glyph drawn there
+ * (Notification Settings: a box from y 897.58 crosses the edge at 899, and the image's rows 896-899 are white), and Operational
+ * Dashboard's image ends inside its chart.
+ */
+export function galleryCutThrough(cut, atoms) {
+  const eps = 0.5
+  return atoms.filter((atom) => (atom.kind === "row" || atom.kind === "control") && atom.top < cut - eps && atom.bottom > cut + eps)
+}
+
+/**
  * Share of a listing image left blank below its framing lines: the largest (bottom − cut) of the framed areas, over the image height.
  * - framing: [{ bottom, cut, blankBottom? }] — the areas measured by the capture and their lines from galleryFrameCut. An area that
  *   ends above the preview's verification controls has blankBottom, its bottom before that: the controls are hidden, so the image is
@@ -261,14 +288,17 @@ export function galleryFrameCandidates(defaultHeight, limit, { step = 10 } = {})
 }
 
 /**
- * The listing image of a frame screenshot (width × height) for the Gallery card. The card is 16:10 and shows the image from its top
- * left (object-fit: cover), so it shows an image of up to `width / aspect` in height whole, scaled to the card's size; it would cut a
- * taller image at its bottom edge. A taller screenshot is therefore scaled down to that height, and the right edge that the scaling
- * leaves (padRight) is filled with the Page's background, so the image keeps the card's shape and the frame's width.
+ * The listing image of a frame screenshot (width × height) for the Gallery card. The card's image box is 16:10 and the image covers
+ * it from its top left (object-fit: cover in gallery.css), so the card shows the whole image only when it is exactly
+ * `width / aspect` high. A shorter image is scaled up to the box's height and loses its right side (a 1440×755 image lost 232 px);
+ * the capture starts every frame at that height, and a shorter screenshot is rejected here. A taller image would lose its bottom
+ * edge, so a taller screenshot is scaled down to that height, and the right edge that the scaling leaves (padRight) is filled with
+ * the Page's background, so the image keeps the card's shape and the frame's width.
  */
 export function galleryCardImage(width, height, { aspect = 16 / 10 } = {}) {
   const cardHeight = Math.floor(width / aspect)
-  if (height <= cardHeight) return { scaled: false, width, height }
+  if (height < cardHeight) throw new Error(`A ${width}x${height} listing image is shorter than the card's ${width}x${cardHeight}, so the card would cut its right side`)
+  if (height === cardHeight) return { scaled: false, width, height }
   const scale = cardHeight / height
   const contentWidth = Math.round(width * scale)
   return { scaled: true, width, height: cardHeight, scale, contentWidth, padRight: width - contentWidth }
