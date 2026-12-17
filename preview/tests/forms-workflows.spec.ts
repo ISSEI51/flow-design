@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 import { escapeCsvCell, exportFileName, exportScopeLabel, defaultExportScope } from "../../registry/patterns/export"
 import { autoMapColumns, createImportColumns, getMappingIssues, importOutcome } from "../../registry/patterns/import-mapping"
 import type { HeldFilter, HoldKind } from "../src/data/forms-workflows/server"
-import { expectMappingChosen, revealOption } from "./helpers"
+import { closeToasts, expectMappingChosen, pressedOnTarget, recordPress, revealOption, toastsOver } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / Forms & Workflows（Form Layout、Create & Edit、Unsaved Changes、Confirmation、Multi-step Workflow、Import & Export）の検品。
@@ -1234,7 +1234,8 @@ test.describe("Confirmation", { tag: "@webkit" }, () => {
     await expect(dialog).toBeHidden()
   })
 
-  test("undo: each toast undoes its own action; undo failure is reported; the archived list remains", async ({ page }) => {
+  // 2 件をアーカイブし、1 件目だけを Toast から元に戻し、2 件目の取り消しを失敗させる（失敗の通知が表示されるまで）
+  async function undoOneAndFailTheOther(page: Page) {
     const ex = page.getByTestId("undo-example")
     const toasts = page.locator("[data-slot=toast]")
     await ex.getByRole("button", { name: "アーカイブ" }).nth(0).click()
@@ -1250,8 +1251,35 @@ test.describe("Confirmation", { tag: "@webkit" }, () => {
     await server(page, (s) => (s.undoMode = "fail"))
     await toasts.filter({ hasText: "「契約書の確認」をアーカイブしました" }).getByRole("button", { name: "元に戻す" }).click()
     await expect(toasts.filter({ hasText: "元に戻せませんでした" })).toBeVisible()
-    // Toast が消えても、アーカイブ済みの一覧から戻せる
-    await ex.getByRole("button", { name: "元に戻す" }).click()
+    return { ex, restore: ex.getByRole("button", { name: "元に戻す" }) }
+  }
+
+  test("undo: each toast undoes its own action; undo failure is reported; the archived list remains", async ({ page }) => {
+    const { ex, restore } = await undoOneAndFailTheOther(page)
+    // Toast が消えても、アーカイブ済みの一覧から戻せる。
+    // 狭い画面では Toast の並びがアーカイブ済みの一覧を覆うため、利用者と同じく、通知を閉じてから押す（次の test を参照）
+    await closeToasts(page)
+    await restore.click()
+    await expect(ex).not.toContainText("アーカイブ済み")
+  })
+
+  // 回帰の検品（item 36。PR #95 の CI、run 49471997887 の [webkit-mobile]）。CI（Linux の WebKit、393×659）では、アーカイブ済みの
+  // 一覧の「元に戻す」の中央（y 464.8）が、成功の通知（下端 461）と失敗の通知（上端 469）の間の 8px のすき間にあり、ボタンの残りは
+  // 2 つの通知に覆われていた。失敗の通知の表示の直後に押したため、成功の通知が上へ動く動き（180ms）の終わりの間に押した。
+  // Playwright の確認（最初の pointerdown だけを確かめる）は通ったが、trace では押す間に通知の data-expanded（ポインターの出入りで
+  // 付け外しされる）が外れて付き直し、ボタンの click は発生しなかった。同じ配置で通知の動きの間に同じ位置を押すと、mousedown と
+  // mouseup の対象が通知とボタンに分かれるか、両方が通知になり、ボタンは押されなかった（ローカルの調査）。
+  // 修正の前の手順（通知を閉じずに押す）は、この test の toastsOver(restore) が 0 にならず失敗する。
+  test("undo at 393×659: the toasts cover the archived list until they are closed; the restore press starts and ends on the button", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 })
+    const { ex, restore } = await undoOneAndFailTheOther(page)
+    // 製品の配置：通知の並びが、アーカイブ済みの一覧の「元に戻す」の枠に重なる
+    expect(await toastsOver(restore)).toBeGreaterThan(0)
+    await closeToasts(page)
+    expect(await toastsOver(restore)).toBe(0)
+    await recordPress(restore)
+    await restore.click()
+    expect(await pressedOnTarget(page)).toEqual([true, true])
     await expect(ex).not.toContainText("アーカイブ済み")
   })
 

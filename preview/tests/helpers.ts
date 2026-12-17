@@ -266,14 +266,16 @@ export async function revealOption(option: Locator) {
  */
 export async function recordPress(target: Locator) {
   await target.evaluate((el) => {
-    const w = window as unknown as { __fdPressInside?: boolean[]; __fdPressScrollTops?: number[] }
+    const w = window as unknown as { __fdPressInside?: boolean[]; __fdPressOnTarget?: boolean[]; __fdPressScrollTops?: number[] }
     w.__fdPressInside = []
+    w.__fdPressOnTarget = []
     w.__fdPressScrollTops = [document.scrollingElement!.scrollTop]
     for (const type of ["pointerdown", "pointerup"]) {
       const record = (e: Event) => {
         const r = el.getBoundingClientRect()
         const { clientX: x, clientY: y } = e as PointerEvent
         w.__fdPressInside!.push(x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
+        w.__fdPressOnTarget!.push(e.target instanceof Node && el.contains(e.target))
         w.__fdPressScrollTops!.push(document.scrollingElement!.scrollTop)
       }
       document.addEventListener(type, record, { capture: true, once: true })
@@ -284,6 +286,45 @@ export async function recordPress(target: Locator) {
 /** recordPress の後の押下で、押した位置と離した位置が target の枠の中にあったか（[押した位置, 離した位置]） */
 export const pressedInside = (page: Page) => page.evaluate(() => (window as unknown as { __fdPressInside?: boolean[] }).__fdPressInside)
 
+/**
+ * recordPress の後の押下で、押したときと離したときのイベントの対象が、target か、その子孫だったか（[押したとき, 離したとき]）。
+ * 位置が target の枠の中でも、上に重なった要素（Toast など）が受け取った場合は false になる。
+ */
+export const pressedOnTarget = (page: Page) => page.evaluate(() => (window as unknown as { __fdPressOnTarget?: boolean[] }).__fdPressOnTarget)
+
 /** recordPress の後の押下で、呼んだ時点、押した時点、離した時点の文書の scrollTop（[呼んだ時点, 押した時点, 離した時点]） */
 export const pressScrollTops = (page: Page) =>
   page.evaluate(() => (window as unknown as { __fdPressScrollTops?: number[] }).__fdPressScrollTops)
+
+/**
+ * target の枠に重なる Toast の数。閉じる動きの間の Toast（data-ending-style。透明になる途中も押す位置を覆う）を含め、
+ * 表示上限で隠れた Toast（data-limited。pointer-events: none）は数えない。
+ */
+export const toastsOver = (target: Locator) =>
+  target.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    return [...document.querySelectorAll("[data-slot=toast]:not([data-limited])")].filter((t) => {
+      const b = t.getBoundingClientRect()
+      return b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top
+    }).length
+  })
+
+/**
+ * 表示中の Toast を、上（古いもの）から順に閉じるボタンで閉じ、すべてが DOM から外れるまで待つ。
+ * 狭い画面では、Toast の並び（下中央）が画面の下の内容を覆う。覆われた要素は、利用者と同じく、通知を閉じてから押す。
+ * - 閉じる動きの間の Toast も押す位置を覆うため、DOM から外れるまで待つ。
+ * - 上から閉じると、残りの Toast は動かない（Toast の位置は、その下にある新しい Toast の高さで決まる）。下から閉じると、
+ *   上の Toast が下へ動き、次に押す閉じるボタンや、その下の内容の上を通る。
+ * - 失敗の通知（priority が high）は、F6 で通知の領域へ移るまで支援技術から隠れるため、閉じるボタンを role ではなく
+ *   data-slot で探す。
+ */
+export async function closeToasts(page: Page) {
+  const remaining = page.locator("[data-slot=toast]:not([data-ending-style])")
+  const pressable = page.locator("[data-slot=toast]:not([data-ending-style]):not([data-limited])")
+  for (let n = await remaining.count(); n > 0; n = await remaining.count()) {
+    await pressable.last().locator("[data-slot=toast-close]").click()
+    // 閉じる前に自動で閉じた Toast があっても、数が減ったことだけを確かめる
+    await expect.poll(() => remaining.count()).toBeLessThan(n)
+  }
+  await expect(page.locator("[data-slot=toast]")).toHaveCount(0)
+}
