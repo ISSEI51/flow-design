@@ -103,10 +103,11 @@ jobの数と同時実行は次のとおりである（GitHub Actionsのjobの依
 
 - 分けた時点では、EPYC 7763のrunnerでの `pages-chromium` のworkers 2の所要を測っていなかった。診断runの `pages-chromium` の4 jobはEPYC 9V74とXeon 6975P-Cに当たった。Qualityで最長だった `pages-chromium` のjob（2,828秒、run 48604521668）はEPYC 7763だった。EPYC 7763での他のlaneのr（`components-chromium` 0.722、`patterns-chromium-mobile` 0.691）は、同じlaneの他のCPUの値を超えなかった（事実）。EPYC 7763での `pages-chromium` のrが0.8でも、計算の最大は2,846秒（47.4分）である（推測）。
 
-分けた後のQualityの全件のrunでの所要（2026-12-14に測定）は次のとおりである。2026-12-07以降に作成されたrunの最新のattemptで、successだったlaneのjobの開始から終了までの時間を、GitHubのjobのAPIから求めた。CPUは各laneの `runner-info.json` の値である。
+分けた後のQualityの全件のrunでの所要（2026-12-14に測定）は次のとおりである。2026-12-07以降に作成されたrunの最新のattemptで、2026-12-14T05:07:36Z（この記録を加えた603d439のcommitの時刻）までに終わり、successだったlaneのjobの開始から終了までの時間を、GitHubのjobのAPIから求めた。CPUは各laneの `runner-info.json` の値である。
 
 - 事実: `pages-chromium-1` は8 jobで1,027–1,264秒だった（Xeon 6975P-C 4 job、EPYC 9V74 3 job、EPYC 9V45 1 job）。
 - 事実: `pages-chromium-2` は9 jobで1,057–1,529秒だった（Xeon 6975P-C 4 job、EPYC 7763 2 job、Xeon Platinum 8573C、EPYC 9V74、EPYC 9V45 各1 job）。EPYC 7763の2 jobは1,500秒（run 49190892273）と1,529秒（run 48754040873）で、9 jobの中で最も長かった。
+- 事実: 上の時刻の後に終わったrun 49216543993の `pages-chromium-1`（job 151409873359、EPYC 9V45、2026-12-14T05:24:15Zに終了）は993秒で、上の8 jobの最小（1,027秒）より短かった。
 - 事実: EPYC 7763での `pages-chromium-1` は、変更範囲限定のrun 49215379183（PR #68）の `preview-scoped (pages-chromium-1)` のjob 151405405611で1,518秒だった（Playwrightの実行1,427秒、557 testが合格、125 testがskipped）。変更範囲限定のlaneは、全件の同じlaneと同じ選択（682 test）、workers 2、traceで実行する。上の8 jobには全件のrunのjobだけを数えたため、このjobは含まない。
 - どれも、上の計算（shard 1は956–1,608秒、shard 2は972–1,623秒）の範囲の中である。
 
@@ -120,8 +121,8 @@ traceは、3 laneの各1 projectだけを従来と変える。`patterns-chromium
 | on→off | EPYC 7763 | 完全なtrace 1,429秒 | off 973秒 |
 
 - 事実: 4回とも終了コード0で、557 testが合格し、125 testがskippedだった。失敗はなく、残ったtraceもなかった（`test-results` は4回とも296 KB）。
-- 事実: 実行の時間の比（off/完全なtrace）は、2 jobとも0.68だった。両方のmodeで合格した557 testの所要の合計の比は0.675と0.678だった。testごとの比は、中央値0.680と0.683、10パーセンタイル0.552と0.555、90パーセンタイル0.845と0.828で、testごとに異なる。
-- 事実: 順序を逆にしても、同じmodeの時間の差は2–6秒だった。
+- 事実: 実行の時間の比（off/完全なtrace）は、2 jobとも0.68だった。両方のmodeで合格した557 testの所要の合計の比は0.675と0.678だった。testごとの比は、中央値0.680と0.683、10パーセンタイル0.552と0.555、90パーセンタイル0.845と0.828で、testごとに異なる。パーセンタイルは、557 testの比を小さい順に並べ、0から数えた順位 p×556 を四捨五入した位置の値である（所要が0 msのtestは除く規則だが、該当は0件）。線形補間では、10パーセンタイルは0.551と0.554、90パーセンタイルは0.847と0.829になる。
+- 事実: 順序を逆にした2つのjobで、同じmodeの時間の差は2–6秒だった。2つのjobはCPUが異なる（Xeon Platinum 8370CとEPYC 7763）ため、この差は順序の影響とCPUの影響を分けていない。
 - 計算: この選択では、完全なtraceで実行の時間が約1.47倍（1,435/975、1,429/973）になる。
 - 事実: 診断のjobの実行以外のstep（checkout、`npm ci`、browserの導入、`lane-start`、upload）は、jobの時間（2,500秒と2,493秒）から2回の実行の時間を引いて、90秒と91秒だった。EPYC 7763でのQualityの `pages-chromium-1` のjobは、上の変更範囲限定のjob 151405405611で1,518秒だった。そのPlaywrightの実行（1,427秒）は、この診断のEPYC 7763の完全なtraceの実行（1,429秒）と2秒違う。Xeon Platinum 8370CでのQualityの `pages-chromium-1` のjobは測っていない。
 - traceは変えない。理由: 完全なtraceは、失敗の時点までの操作、DOMのスナップショット、画面の時系列を残す失敗の証跡であり、`--trace=off` では失敗したtestのtraceが残らない。失敗したtestを再実行してtraceを取る方式は、retry 0の規則と合わず、最初の失敗のtraceも残らない。
@@ -139,7 +140,7 @@ traceは、3 laneの各1 projectだけを従来と変える。`patterns-chromium
 
 - 事実: GitHubの `ubuntu-24.04` のimageは、Ubuntu archive（`mirror+file:/etc/apt/apt-mirrors.txt`）と `packages.microsoft.com` の2つのsourceを持つ。`apt-get update` は1つのsourceの失敗で終了コード100になり、導入が失敗する。`packages.microsoft.com` のHTTP 403で、run 48795095397（2026-12-11）の `pages-chromium-1` と、run 49198518588（2026-12-14、v0.1.1の公開のpush）のattempt 1の `registry-install` が失敗した。
 - 事実: run 48793556411、49190892273、49198518588（attempt 1）の33 jobのlogでは、`apt-get` が取得したpackageはすべてUbuntu archiveのhost（`azure.archive.ubuntu.com`、`us-east-1.ec2.archive.ubuntu.com`、`us-west-2.ec2.archive.ubuntu.com`）からで、`packages.microsoft.com` から取得したのは索引（`InRelease` と3つの `Packages`）だけだった（32 job、各4件。残る1 jobは403で失敗した `registry-install`）。
-- scriptは、すべてのURIがUbuntu archive（mirror listのfile、または `archive`、`security`、`ports` の `ubuntu.com` のhost）である `sources.list.d` のfileを残し、他のURIを1つでも含むfileを移す。`/etc/apt/sources.list` は変えない。Ubuntu archiveのURIが1つも残らない場合は移さずに終了コード1で終わり、laneはbrowserの導入の失敗（`browser installation failed: exit 1`）になる。残したfileと移したfileとURIを、job logに1行のJSONで出す。`/etc/apt` がない環境（macOS）では何も変えない。
+- scriptは、すべてのURIがUbuntu archive（mirror listのfile、または `archive`、`security`、`ports` の `ubuntu.com` のhost）である `sources.list.d` のfileを残し、他のURIを1つでも含むfileを移す。`/etc/apt/sources.list` は変えない。Ubuntu archiveのURIが1つも残らない場合は移さずに終了コード1で終わり、laneはbrowserの導入の失敗（`browser installation failed: exit 1`）になる。残したfileと移したfileとURIを、job logに1行のJSONで出す。`/etc/apt` がない環境（macOS）では何も変えない。URIのschemeとhostは大文字と小文字を区別せずに比べ、pathは区別する。deb822形式（`.sources`）では、空白かtabで始まる行を前のfieldの続きとして読み、`Enabled: no` のstanzaのURIは数えない（aptが読まないため）。workflowの中で `--with-deps` か `install-deps` でbrowserを導入するstepは、同じjobの中でその前にこのscriptを実行する（`apt-sources.test.mjs` が `.github/workflows/` のすべてのfileで、1行の `run:` と `run: |` のblockの両方を確かめる）。
 - 残る危険: Ubuntu archive自体の失敗や遅さは防げない。run 48793556411の `pages-webkit` では、Ubuntu archiveからのpackageの取得が「Fetched 138 MB in 7min 41s (300 kB/s)」で、導入に497.5秒かかった。
 
 browserの導入をcacheしない。上の33 jobで、Playwrightのbrowserの取得（最初の `Downloading` から最後の `downloaded to` まで）は1 jobあたり3.2–11.9秒で、導入の全体は13.2–53.2秒（上の497.5秒の1 jobを除く）だった。残りはaptのpackageの更新と導入である。browserのcacheで減るのは取得の部分だけで、aptのpackageは減らない。cacheの復元にも時間がかかる（測っていない）。時間は、各jobのlogの `PHASE <lane> browser-install-start` と `browser-install-end`（`registry-install` と `site-browser` ではstepの境界）の時刻から求めた。
