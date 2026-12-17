@@ -314,7 +314,7 @@ shadcn/ui の Command は `cmdk` を使う。`cmdk` は Radix UI のパッケー
 
 | コンポーネント | shadcn/ui | Flow Design |
 | --- | --- | --- |
-| Combobox | 同じ部品名（`Combobox`、`ComboboxTrigger`、`ComboboxValue`、`ComboboxContent`、`ComboboxInput`、`ComboboxList`、`ComboboxItem`、`ComboboxGroup`、`ComboboxLabel`、`ComboboxCollection`、`ComboboxEmpty`、`ComboboxSeparator`）。Base UI の Combobox | 検索欄をメニューの中に置く（shadcn/ui は入力欄が欄そのもの）。`ComboboxChips` 系は提供せず、複数選択は Multi Select にする。`ComboboxCreateItem`、`ComboboxStatus`、`useComboboxSearch` を追加 |
+| Combobox | 同じ部品名（`Combobox`、`ComboboxTrigger`、`ComboboxValue`、`ComboboxContent`、`ComboboxInput`、`ComboboxList`、`ComboboxItem`、`ComboboxGroup`、`ComboboxLabel`、`ComboboxCollection`、`ComboboxEmpty`、`ComboboxSeparator`）。Base UI の Combobox | 検索欄をメニューの中に置く（shadcn/ui は入力欄が欄そのもの）。`ComboboxChips` 系は提供せず、複数選択は Multi Select にする。`ComboboxCreateItem`、`ComboboxStatus`、`useComboboxSearch`、`ComboboxTriggerRefContext`（メニューの位置と幅の基準にするトリガーを `ComboboxContent` に渡す。Multi Select が使う）を追加 |
 | Multi Select | 同じ部品はない | Flow Design が定める |
 | Command | 同じ部品名（`Command`、`CommandDialog`、`CommandInput`、`CommandList`、`CommandEmpty`、`CommandGroup`、`CommandItem`、`CommandSeparator`、`CommandShortcut`）。cmdk | Base UI の Autocomplete。`CommandItem` の `onSelect`、`CommandGroup` の `heading` は同じ。`items` で候補を渡す点が cmdk と違う。`useCommandShortcut`、`useCommandShortcutLabel` を追加 |
 | Calendar | 同じ部品名（`Calendar`、`CalendarDayButton`）。react-day-picker | 月曜始まりと年月のドロップダウンを既定にする。`timeZone` は「今日」だけに使う |
