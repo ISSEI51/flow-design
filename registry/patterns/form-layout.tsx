@@ -96,7 +96,10 @@ function useNoticeArrangement(
   noticeRef: React.RefObject<HTMLDivElement | null>,
   sticky: boolean
 ) {
-  const [arrangement, setArrangement] = React.useState({ noticeFirst: true, anchor: "start" as NoticeAnchor, filled: false })
+  // 最初（サーバーの描画と、測る前）は、ボタンを DOM の先に置き、横に並べる配置だけ CSS で逆にする（measured: false の flex-row-reverse）。
+  // 縦に積む配置（狭い画面）では、測った後も同じ並びのため、Hydration の後にボタンが動かない。以前は文を先に置き、393px では Hydration の後の
+  // 最初の測定で文をボタンの後ろへ移し、ボタンが 21px 上へ動いた（PR #93 の独立レビュー L2）
+  const [arrangement, setArrangement] = React.useState({ measured: false, noticeFirst: false, anchor: "start" as NoticeAnchor, filled: false })
   const current = React.useRef(arrangement)
   const measured = React.useRef<{ row: boolean; pinned: boolean; anchor: NoticeAnchor; notice: number; buttons: number } | null>(null)
   // ポインターを押している間（押してから、離した後の click まで）
@@ -112,7 +115,8 @@ function useNoticeArrangement(
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
     // 横に並べるか。CSS（@lg/form-actions の Container Query、32rem）が決めた並びを読む。clientWidth は整数に丸めた幅のため、32rem の
     // 前後（511.6px など）で CSS と食い違う
-    const row = getComputedStyle(layout).flexDirection === "row"
+    const direction = getComputedStyle(layout).flexDirection
+    const row = direction === "row" || direction === "row-reverse"
     const notice = slot.getBoundingClientRect().height
     const buttons = buttonsEl.getBoundingClientRect().height
     const pinned = pinnedToBottom(bar)
@@ -144,8 +148,8 @@ function useNoticeArrangement(
       else anchor = natural
     }
     measured.current = { row, pinned: alignedTo, anchor, notice, buttons }
-    const next = { noticeFirst: row || anchor === "end", anchor, filled: notice > 0.5 }
-    if (next.noticeFirst === cur.noticeFirst && next.anchor === cur.anchor && next.filled === cur.filled) return
+    const next = { measured: true, noticeFirst: row || anchor === "end", anchor, filled: notice > 0.5 }
+    if (cur.measured && next.noticeFirst === cur.noticeFirst && next.anchor === cur.anchor && next.filled === cur.filled) return
     if (next.noticeFirst !== cur.noticeFirst && document.activeElement instanceof HTMLElement && bar.contains(document.activeElement)) {
       focused.current = document.activeElement
     }
@@ -340,7 +344,9 @@ function FormActions({
       <div
         data-anchor={arrangement.anchor}
         className={cn(
-          "flex min-w-0 flex-col @lg/form-actions:flex-row @lg/form-actions:justify-between @lg/form-actions:gap-3",
+          "flex min-w-0 flex-col @lg/form-actions:justify-between @lg/form-actions:gap-3",
+          // 測る前（サーバーの描画）は、DOM の順序がボタン、文のため、横に並べる配置では逆にして、文を左に置く（useNoticeArrangement）
+          arrangement.measured ? "@lg/form-actions:flex-row" : "@lg/form-actions:flex-row-reverse",
           arrangement.anchor === "end" ? "@lg/form-actions:items-end" : "@lg/form-actions:items-start"
         )}
       >
