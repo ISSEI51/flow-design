@@ -468,13 +468,15 @@ function PeriodsLine({ shown, pending, locale = "ja" }: { shown: ReturnType<type
     </div>
   )
   if (pending === "failed") {
+    // 場所の大きさは、見えない行（最初の読み込みの間の Skeleton と同じ）で決め、要求した比較の文をその上に重ねる。
+    // 文が長い場合も場所を広げず、収まらない部分は見せない（読み上げでは全文を読む）
     return (
-      <div className="grid w-fit max-w-full" data-testid="comparison-periods-failed">
-        <div aria-hidden="true" className="invisible col-start-1 row-start-1 min-w-0">
+      <div className="relative min-w-0" data-testid="comparison-periods-failed">
+        <div aria-hidden="true" className="invisible w-fit max-w-full">
           {line}
         </div>
         {requestedText && (
-          <p className="col-start-1 row-start-1 min-w-0 text-caption text-muted-foreground" data-slot="comparison-periods-unloaded">
+          <p className="absolute inset-0 min-w-0 overflow-hidden text-caption text-muted-foreground" data-slot="comparison-periods-unloaded">
             {requestedText}
           </p>
         )}

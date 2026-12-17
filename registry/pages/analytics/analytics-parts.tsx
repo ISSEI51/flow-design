@@ -155,16 +155,17 @@ function AppliedConditionsText<F extends AnalyticsFilterValues>({
     }
     if (failed) {
       // 要求した条件の文。結果の時刻はないため、時刻を示す場所には「未取得」を示す。
-      // 見えない文（要求した条件の結果として求めた文）と同じ格子に重ね、場所の大きさを最初の読み込みの間と同じに保つ
+      // 場所の大きさは、見えない文（要求した条件の結果として求めた文。最初の読み込みの間の Skeleton と同じ）で決め、文はその上に重ねる。
+      // 過去の期間で絞り込みが多い場合は、文が「要求した条件：」の分だけ長い。場所を広げず、収まらない部分は見せない（読み上げでは全文を読む）
       const filters = filterText(requested.filters, fields, locale)
       const items = [showRange ? `${en ? "Period: " : "期間："}${rangeText(requested.range, locale)}` : null, filters].filter(Boolean)
       const time = shownFreshness(requested.range, expected)
       return (
-        <div className="grid w-fit max-w-full" data-testid={_testId ? `${_testId}-failed` : undefined}>
-          <div aria-hidden="true" className="invisible col-start-1 row-start-1 min-w-0">
+        <div className="relative min-w-0" data-testid={_testId ? `${_testId}-failed` : undefined}>
+          <div aria-hidden="true" className="invisible w-fit max-w-full">
             {placeholder}
           </div>
-          <p className={cn("col-start-1 row-start-1 flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-ui text-muted-foreground", className)} data-slot="applied-conditions-unloaded">
+          <p className={cn("absolute inset-0 flex min-w-0 flex-wrap content-start gap-x-4 gap-y-1 overflow-hidden text-ui text-muted-foreground", className)} data-slot="applied-conditions-unloaded">
             {items.length > 0 && <span>{en ? "Requested: " : "要求した条件："}{items.join(en ? " · " : "　")}</span>}
             {time && <span>{en ? "Data time: not loaded" : "集計の時刻：未取得"}</span>}
           </p>

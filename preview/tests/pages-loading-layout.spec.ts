@@ -512,6 +512,35 @@ test.describe("loading does not move pressable controls @webkit", () => {
     })
   }
 
+  // 過去の期間で絞り込みが多い場合、失敗の後の文（「要求した条件：…」）は、読み込みの間の文より「要求した条件：」の分だけ長い。文は読み込みの間の
+  // 場所に重ね、場所を広げない（収まらない部分は見せず、読み上げでは全文を読む）。修正の前は、mobile と webkit-mobile で文が 1 行増え（36px から
+  // 54px）、条件の操作が 18px 下へ動いた（flow-design-evidence/item45-loading-layout/r2-h3long）
+  const MANY_FILTERS = "&plans=light,standard,enterprise&regions=hokkaido-tohoku,kanto,chubu,kinki,chugoku-shikoku&terms=monthly,annual"
+  test("Comparison Report with many filters on a past period: after the first comparison request fails, the requested conditions keep the line's place and nothing moves", async ({ page }) => {
+    await page.addInitScript(controlOnCreate, { hold: ["analytics.values"], failAlways: [["analytics.values", "unavailable"] as [string, string]] })
+    await page.goto(`/#/pages-comparison-report?route=analytics.comparison&period=last-month&comparison=custom&compareFrom=2026-08-01&compareTo=2026-08-31${MANY_FILTERS}`)
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    const pending = page.getByTestId("comparison-applied-pending")
+    await expect(pending).toBeAttached()
+    const conditions = page.getByTestId("analytics-conditions")
+    const region = page.getByTestId("comparison-summary")
+    const before = [await conditions.boundingBox(), await region.boundingBox()]
+    const pendingHeight = (await pending.boundingBox())!.height
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("analytics.values")
+      await c.release({ kind: "analytics.values" })
+    })
+    await expect(region.getByText("比較の値を取得できませんでした")).toBeVisible()
+    await expect(pending).toHaveCount(0)
+    expectSame(before[0], await conditions.boundingBox(), "条件の操作が動いた")
+    expectSame(before[1], await region.boundingBox(), "失敗の文と再試行の領域が動いた")
+    const failed = page.getByTestId("comparison-applied-failed")
+    expect(Math.abs((await failed.boundingBox())!.height - pendingHeight), "失敗の後の文の場所が、読み込みの間と異なる").toBeLessThanOrEqual(1)
+    // 文は全文を持つ（見えない部分も読み上げる）
+    await expectUnloadedText(page, failed.locator("[data-slot=applied-conditions-unloaded]"), "要求した条件：プラン：ライト、スタンダード、エンタープライズ ・ 地域：北海道・東北、関東、中部、近畿、中国・四国 ・ 契約期間：月契約、1年契約")
+  })
+
   test("Drill-down Detail: after the first request fails, no Skeleton is left in the header, the data time is shown as not loaded, and nothing moves", async ({ page }) => {
     await page.addInitScript(controlOnCreate, { hold: ["analytics.details"], failAlways: [["analytics.details", "unavailable"] as [string, string]] })
     await page.goto(DRILL_THIS_MONTH)
