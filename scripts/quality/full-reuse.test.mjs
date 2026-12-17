@@ -9,7 +9,7 @@ import { LANES } from "./parallel-selection.mjs"
 import {
   apiTreeEntries, buildDigest, candidateOf, classifyDifferences, compareBuilds, decideCommand, findSource as findSourceAt, isReleaseMetadata,
   judgeCommand as judgeCommandAt, MAX_SEARCH_REQUESTS, MAX_SOURCE_RUNS, MIN_RATE_REMAINING, NOT_COMPARED, parseLsTree, proofMarkdown,
-  failureAfterSource, rebuildSourceTree, RERUN_WINDOW_DAYS, reuseNeedsProblems, runIdentityProblem, scanReleaseReferences, SearchBudgetError,
+  failureAfterSource, rebuildSourceTree, RERUN_WINDOW_DAYS, REUSE_RECOVERY, reuseNeedsProblems, runIdentityProblem, scanReleaseReferences, SearchBudgetError,
   searchCommand as searchCommandAt, searchRequests, SEARCH_EXPIRY_MARGIN_MS, sourceVerdictProblems, summaryText,
   treeDifferences, verifySourceRun as verifySourceRunAt,
 } from "./full-reuse.mjs"
@@ -104,6 +104,7 @@ test("only a complete raw pass of the nine lanes is a source verdict", () => {
     ["lane count", (v) => { v.lanes[2].expected -= 1 }, /lane patterns-chromium-mobile/],
     ["eight lanes", (v) => { v.lanes.pop() }, /nine lanes/],
     ["other attempt", (v) => { v.attempt = "2" }, /run or attempt/],
+    ["other run (a copied record)", (v) => { v.runId = "49000000000" }, /run or attempt/],
     ["other workflow", (v) => { v.workflow = `${REPO}/.github/workflows/other.yml@refs/heads/main` }, /workflow/],
     ["no image", (v) => { delete v.runnerEnvironments.lanes[4].imageVersion }, /runner image/],
     ["raw reasons", (v) => { v.rawReasons = ["x"] }, /rawReasons/],
@@ -124,13 +125,15 @@ const releaseTree = hex("f")
 const baseEntries = new Map([["preview/a.ts", entry(hex("1"))], ["registry/releases/manifest.json", entry(hex("2"))]])
 const releaseEntries = new Map([["preview/a.ts", entry(hex("1"))], ["registry/releases/manifest.json", entry(hex("3"))]])
 const candidate = { repository: REPO, runId: "900", attempt: "1", event: "push", sha: hex("9"), tree: candidateTree, image: { os: "ubuntu24", version: IMAGE } }
+// A pull request run, which may reuse a pull request source as well as a main push source.
+const prCandidate = { ...candidate, event: "pull_request", ref: "refs/pull/8/merge" }
 
 /** One page of the Quality run list, with its total. */
 const listOf = (runs) => ({ total_count: runs.length, workflow_runs: runs })
 
 /** A fake GitHub API with one push run (100) and one pull request run (200, merge commit hex("e")). */
 function fakeGitHub({ verdicts = {}, rawVerdicts = {}, scopedVerdicts = {}, jobs = {}, trees = {}, runOverrides = {}, expires = {}, attempts = {}, broken = [],
-  expired = [], uploaded = {} } = {}) {
+  expired = [], uploaded = {}, laneListing = {} } = {}) {
   const runs = {
     100: { id: 100, run_attempt: 1, event: "push", head_branch: "main", status: "completed", head_sha: hex("a"), path: ".github/workflows/quality.yml",
       created_at: "2026-12-11T13:00:00Z", repository: { full_name: REPO }, head_repository: { full_name: REPO }, head_commit: { tree_id: candidateTree } },
@@ -158,7 +161,12 @@ function fakeGitHub({ verdicts = {}, rawVerdicts = {}, scopedVerdicts = {}, jobs
         ...Object.keys(rawVerdicts[match[1]] ?? {}).map((attempt) => item(attempt, "raw-verdict")),
         ...Object.keys(scopedVerdicts[match[1]] ?? {}).map((attempt) => item(attempt, "verdict", "preview-scoped")),
         ...broken.filter((key) => key.startsWith(`${match[1]}/`)).map((key) => item(key.split("/")[1], key.split("/")[2]))]
-      return { total_count: names.length + 1, artifacts: [...names, { name: `preview-full-${match[1]}-1-ssr` }] }
+      // The nine lane artifacts of each attempt that has a verdict with lanes, with the IDs and digests that it records, as
+      // GitHub lists them. laneListing[run] changes the listed lane items of a run.
+      const lanes = Object.entries(verdicts[match[1]] ?? {}).flatMap(([attempt, verdict]) => (Array.isArray(verdict?.lanes) ? verdict.lanes : [])
+        .map((lane) => ({ ...item(attempt, lane.lane), id: lane.artifact?.id, digest: lane.artifact?.digest, expired: false })))
+      names.push(...(laneListing[match[1]] ?? ((items) => items))(lanes))
+      return { total_count: names.length + 1, artifacts: [...names, { name: `quality-summary-${match[1]}-1` }] }
     }
     if ((match = /^\/actions\/runs\/(\d+)$/.exec(path))) return runs[match[1]]
     // One attempt of a run: completed unless attempts["<run>/<attempt>"] says otherwise.
@@ -199,14 +207,14 @@ test("a pull request source is accepted through its merge commit, and a re-run a
   verdict.workflow = `${REPO}/.github/workflows/quality.yml@refs/pull/7/merge`
   // Attempt 2 re-ran failed jobs only; preview-full and its verdict artifact are from attempt 1.
   const gh = fakeGitHub({ verdicts: { 200: { 1: verdict } } })
-  const result = await verifySourceRun({ run: gh.runs[200], get: gh.get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries })
+  const result = await verifySourceRun({ run: gh.runs[200], get: gh.get, fetchVerdict: gh.fetchVerdict, candidate: prCandidate, candidateEntries: baseEntries })
   assert.equal(result.ok, true, result.reason)
   assert.equal(result.source.verdictArtifact.attempt, 1)
   // A merge commit whose second parent is not the run's head is rejected.
   const other = rawPassVerdict({ runId: "200", sha: hex("a"), attempt: "1" })
   other.workflow = verdict.workflow
   const wrong = fakeGitHub({ verdicts: { 200: { 1: other } } })
-  assert.match((await verifySourceRun({ run: wrong.runs[200], get: wrong.get, fetchVerdict: wrong.fetchVerdict, candidate, candidateEntries: baseEntries })).reason,
+  assert.match((await verifySourceRun({ run: wrong.runs[200], get: wrong.get, fetchVerdict: wrong.fetchVerdict, candidate: prCandidate, candidateEntries: baseEntries })).reason,
     /not the run's tested commit/)
 })
 
@@ -240,7 +248,7 @@ test("a source is rejected for a fork, another event, a failed judge, another im
   const prVerdict = rawPassVerdict({ runId: "200", sha: hex("e"), attempt: "2", tree: otherTree })
   const pr = fakeGitHub({ verdicts: { 200: { 2: prVerdict } }, trees: { [otherTree]: { sha: otherTree, truncated: false,
     tree: [{ path: "preview/a.ts", mode: "100644", type: "blob", sha: hex("8") }, { path: "registry/releases/manifest.json", mode: "100644", type: "blob", sha: hex("2") }] } } })
-  const prRejected = await verifySourceRun({ run: pr.runs[200], get: pr.get, fetchVerdict: pr.fetchVerdict, candidate, candidateEntries: baseEntries })
+  const prRejected = await verifySourceRun({ run: pr.runs[200], get: pr.get, fetchVerdict: pr.fetchVerdict, candidate: prCandidate, candidateEntries: baseEntries })
   assert.match(prRejected.reason, /outside release metadata/)
   assert.equal(pr.calls.some((path) => path.startsWith("/commits/")), false, pr.calls.join(" "))
 })
@@ -268,7 +276,7 @@ test("the result of a superseded pull request merge commit is reused only for th
     return verdict
   }
   const same = fakeGitHub({ verdicts: { 200: { 1: supersededVerdict(candidateTree) } } })
-  const accepted = await verifySourceRun({ run: same.runs[200], get: same.get, fetchVerdict: same.fetchVerdict, candidate, candidateEntries: baseEntries })
+  const accepted = await verifySourceRun({ run: same.runs[200], get: same.get, fetchVerdict: same.fetchVerdict, candidate: prCandidate, candidateEntries: baseEntries })
   assert.equal(accepted.ok, true, accepted.reason)
   assert.equal(accepted.comparison.kind, "same-tree")
   // A tree that differs only in release metadata: refused for a superseded merge commit, accepted otherwise.
@@ -278,7 +286,7 @@ test("the result of a superseded pull request merge commit is reused only for th
     const gh = fakeGitHub({ verdicts: { 200: { 1: supersededVerdict(releaseTree, superseded) } }, trees })
     const get = async (path) => path === `/commits/${hex("e")}`
       ? { sha: hex("e"), commit: { tree: { sha: releaseTree } }, parents: [{ sha: hex("5") }, { sha: hex("c") }] } : gh.get(path)
-    const result = await verifySourceRun({ run: gh.runs[200], get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries })
+    const result = await verifySourceRun({ run: gh.runs[200], get, fetchVerdict: gh.fetchVerdict, candidate: prCandidate, candidateEntries: baseEntries })
     if (superseded) {
       assert.equal(result.ok, false)
       assert.match(result.reason, new RegExp(`superseded merge commit \\(the PR's merge commit is now ${hex("d")}\\); its result is reused only for the same tree`))
@@ -304,7 +312,7 @@ test("the search skips this run, reads the retention window newest first and sto
     return gh.get(path)
   }
   const log = []
-  const result = await findSource({ get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries,
+  const result = await findSource({ get, fetchVerdict: gh.fetchVerdict, candidate: prCandidate, candidateEntries: baseEntries,
     now: new Date("2026-12-14T03:00:00Z"), log: (line) => log.push(line) })
   // The list starts exactly 30 days (the re-run limit) before the search, not at the start of that calendar day; the
   // retention window (window.since) starts 7 days before it.
@@ -413,7 +421,7 @@ test("a newer run that reported a result other than a pass for the same lane inp
     tree: candidateTree, failedTests: [{ project: "desktop", file: "overlays.spec.ts", line: 2114 }], ...over })
   const search = (options) => {
     const gh = fakeGitHub({ jobs: failedJudge, ...options, verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) }, ...options.verdicts } })
-    return findSource({ get: gh.get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries }).then((result) => ({ result, gh }))
+    return findSource({ get: gh.get, fetchVerdict: gh.fetchVerdict, candidate: prCandidate, candidateEntries: baseEntries }).then((result) => ({ result, gh }))
   }
   // The judge failed after a test failed on the same tree: the search stops, and the older pass is not reused.
   let { result } = await search({ verdicts: { 200: { 2: failed() } } })
@@ -587,7 +595,7 @@ test("the search reads runs by their latest activity, so a re-run that failed af
   // Without the re-run, run 200 is the newest and is the source.
   const before = fakeGitHub({ verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) }, 200: { 2: pass200 } },
     runOverrides: { 100: { updated_at: "2026-12-11T14:00:00Z" }, 200: { updated_at: "2026-12-12T14:00:00Z" } } })
-  assert.equal((await findSource({ get: before.get, fetchVerdict: before.fetchVerdict, candidate, candidateEntries: baseEntries })).found?.source.runId, 200)
+  assert.equal((await findSource({ get: before.get, fetchVerdict: before.fetchVerdict, candidate: prCandidate, candidateEntries: baseEntries })).found?.source.runId, 200)
 })
 
 test("a run active after the source's verdict stops the search, although the source run changed state later and is read first", async () => {
@@ -770,14 +778,16 @@ test("a source whose verdict artifact expires soon is refused by the search; the
   assert.match(found.inspected[0].reason, /expires at 2026-12-14T05:00:00Z/)
 })
 
-function gitRepo() {
+/** A repository with a source commit and a candidate that differs only in release metadata; mention: a lane input of both
+ * commits mentions a release path. */
+function gitRepo({ mention = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "flow-full-reuse-repo-"))
   const run = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim()
   run("init", "-q")
   run("config", "user.email", "test@example.invalid")
   run("config", "user.name", "test")
   const write = (path, text) => { mkdirSync(dirname(join(dir, path)), { recursive: true }); writeFileSync(join(dir, path), text) }
-  write("preview/src/app.ts", "export const app = 1\n")
+  write("preview/src/app.ts", mention ? "export const notes = \"registry/releases/manifest.json\"\n" : "export const app = 1\n")
   write("registry/components/ui/button.tsx", "export const Button = () => null\n")
   write("registry/releases/manifest.json", "{\"date\":\"2026-12-12\"}\n")
   write("registry/releases/v0.1.1-release-notes.md", "Released 2026-12-12\n")
@@ -874,13 +884,17 @@ test("decide reuses only a same-tree source or release metadata with equal build
   const search = { schema: 1, kind: "same-tree", reasons: [], candidate, inspected: [{ runId: 100 }], window: { since: "2026-12-07" },
     source: { runId: 100, imageVersion: IMAGE, verdictArtifact: { id: 1, digest: "d", attempt: 1 }, verdict: { tree: candidateTree, sha: hex("a"), decision: "raw-pass" } },
     comparison: { kind: "same-tree", differences: [] } }
+  const outputs = join(dir, "outputs.txt")
   const decide = (value, builds) => {
     writeFileSync(join(dir, "search.json"), JSON.stringify(value))
     rmSync(join(dir, "builds.json"), { force: true })
     if (builds) writeFileSync(join(dir, "builds.json"), JSON.stringify(builds))
-    return decideCommand({ dir, env: {} })
+    writeFileSync(outputs, "")
+    return decideCommand({ dir, env: { GITHUB_OUTPUT: outputs } })
   }
   assert.equal(decide(search).reuse, true)
+  // The step outputs name the source run and the attempt of its verdict, which quality-summary records.
+  assert.equal(readFileSync(outputs, "utf8"), "reuse=true\nsource_run=100\nsource_attempt=1\n")
   const release = { ...search, kind: "release-metadata", comparison: { kind: "release-metadata", differences: [{ path: "registry/releases/manifest.json" }],
     rebuiltTree: candidateTree, scan: { files: 3, matches: [] }, sourceFiles: [] } }
   const builds = (a, b) => ({ candidate: { sha256: a }, source: { sha256: b }, equal: a === b })
@@ -891,6 +905,7 @@ test("decide reuses only a same-tree source or release metadata with equal build
   assert.match(unequal.reasons.join(" "), /Preview builds are not shown equal/)
   assert.equal(decide(release).reuse, false, "missing builds.json")
   assert.equal(decide({ ...search, kind: "none", reasons: ["no source"] }).reuse, false)
+  assert.equal(readFileSync(outputs, "utf8"), "reuse=false\n")
   writeFileSync(join(dir, "search.json"), "not json")
   assert.equal(decideCommand({ dir, env: {} }).reuse, false)
 }))
@@ -1188,6 +1203,12 @@ test("Quality skips the nine lanes only when the reuse job decided a reuse with 
   assert.doesNotMatch(reuse, /^\s+cache:/m, "the reuse job does not use the npm cache of setup-node")
   assert.match(reuse, /name: preview-reuse-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}-proof/)
   assert.match(reuse, /id: ready\n\s+if: steps\.decide\.outputs\.reuse == 'true' && steps\.upload\.outcome == 'success'/)
+  // The job outputs name the source run and the attempt of its verdict (decide's outputs, passed on by ready only with
+  // reuse=true), and quality-summary records them.
+  assert.match(reuse, /source_run: \$\{\{ steps\.ready\.outputs\.source_run \}\}\n\s+source_attempt: \$\{\{ steps\.ready\.outputs\.source_attempt \}\}\n/)
+  assert.match(reuse, new RegExp("id: ready\\n.*\\n\\s+env:\\n\\s+SOURCE_RUN: \\$\\{\\{ steps\\.decide\\.outputs\\.source_run \\}\\}\\n" +
+    "\\s+SOURCE_ATTEMPT: \\$\\{\\{ steps\\.decide\\.outputs\\.source_attempt \\}\\}\\n\\s+run: printf 'reuse=true\\\\nproof_attempt=%s\\\\n" +
+    "source_run=%s\\\\nsource_attempt=%s\\\\n' \"\\$GITHUB_RUN_ATTEMPT\" \"\\$SOURCE_RUN\" \"\\$SOURCE_ATTEMPT\" >> \"\\$GITHUB_OUTPUT\""))
   // Only a successful reuse job with reuse=true skips the lanes; a failed or cancelled reuse job leaves them to run.
   const reused = "!(needs.preview-full-reuse.result == 'success' && needs.preview-full-reuse.outputs.reuse == 'true')"
   const quoted = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
@@ -1213,3 +1234,273 @@ test("Quality skips the nine lanes only when the reuse job decided a reuse with 
   assert.ok(NOT_COMPARED.some((item) => /only the Vite dev server runs/.test(item) && /directory listing/.test(item)))
   assert.match(jobBlock("static"), /scripts\/quality\/full-reuse\.test\.mjs/)
 })
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The independent review of PR #68 at b9fc63b6 found checks whose removal no test caught (mutants X04, X10, X11, X16, X18,
+// X19, X26, X27 and X28) and four gaps (GAP-1 to GAP-4). The tests below are adapted from its review tests.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** A pull request run's raw-pass verdict of run 200 (merge commit hex e, second parent the run's head hex c). */
+function prVerdict(change = {}) {
+  const verdict = rawPassVerdict({ runId: "200", sha: hex("e"), attempt: "1" })
+  verdict.workflow = `${REPO}/.github/workflows/quality.yml@refs/pull/7/merge`
+  return Object.assign(verdict, change)
+}
+
+const failedRaw = (change = {}) => ({ schemaVersion: 2, verdict: "fail", decision: "raw", runId: "200", attempt: "2", sha: hex("e"), tree: candidateTree,
+  failedTests: [{ project: "webkit", file: "button.spec.ts", line: 250 }], reasons: [], rawReasons: [], ...change })
+
+test("a run waiting for review of a newer raw failure stops the search although its older verdict passed (X04)", async () => {
+  // Run 200 (same tree): attempt 1 raw-pass; "Re-run all jobs" attempt 2 failed a test and waits for the protected review,
+  // so attempt 2 has a raw verdict and no verdict yet.
+  const gh = fakeGitHub({ verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) }, 200: { 1: prVerdict() } }, rawVerdicts: { 200: { 2: failedRaw() } },
+    runOverrides: { 200: { status: "waiting" } } })
+  for (const who of [candidate, prCandidate]) {
+    const result = await findSource({ get: gh.get, fetchVerdict: gh.fetchVerdict, candidate: who, candidateEntries: baseEntries })
+    assert.equal(result.found, null, who.event)
+    assert.deepEqual([result.blocked?.runId, result.blocked?.record, result.blocked?.attempt], [200, "raw-verdict", 2], who.event)
+  }
+})
+
+test("a verdict tree that is not its commit's tree on GitHub is refused, so release metadata is not passed off as the same tree (X11)", async () => {
+  // Run 100's head commit hex a has releaseTree (differs from the candidate only in release metadata); its verdict claims the
+  // candidate's tree. Accepting it would skip the rebuild, the reference scan and the build comparison.
+  const gh = fakeGitHub({ verdicts: { 100: { 1: rawPassVerdict({ runId: "100", tree: candidateTree }) } },
+    trees: { [releaseTree]: { sha: releaseTree, truncated: false, tree: [...releaseEntries].map(([path, e]) => ({ path, ...e })) } },
+    runOverrides: { 100: { head_commit: { tree_id: releaseTree } } } })
+  const get = async (path) => path === `/commits/${hex("a")}` ? { sha: hex("a"), commit: { tree: { sha: releaseTree } }, parents: [] } : gh.get(path)
+  const result = await verifySourceRun({ run: gh.runs[100], get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries })
+  assert.equal(result.ok, false)
+  assert.match(result.reason, /verdict commit or tree differs from GitHub/)
+})
+
+test("each lane artifact that a source verdict names is listed in the source run with the same ID and digest (GAP-1)", async () => {
+  const verify = async (laneListing) => {
+    const gh = fakeGitHub({ verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) } }, laneListing: { 100: laneListing } })
+    return verifySourceRun({ run: gh.runs[100], get: gh.get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries })
+  }
+  assert.equal((await verify((items) => items)).ok, true)
+  const change = (lane, values) => (items) => items.map((item) => item.name === `preview-full-100-1-${lane}` ? { ...item, ...values } : item)
+  for (const [name, listing, reason] of [
+    ["no lane artifact listed", () => [], /lane artifact preview-full-100-1-ssr is listed 0 times/],
+    ["another ID", change("pages-webkit", { id: 4242 }), /lane artifact preview-full-100-1-pages-webkit is 4242 sha256:[0-9a-f]{64}, not \d+ sha256:/],
+    ["another digest", change("components-webkit", { digest: `sha256:${"f".repeat(64)}` }), /preview-full-100-1-components-webkit is \d+ sha256:f{64}, not/],
+    ["listed twice", (items) => [...items, items.find((item) => item.name.endsWith("-ssr"))], /preview-full-100-1-ssr is listed 2 times/],
+    ["expired", change("ssr", { expired: true }), /lane artifact preview-full-100-1-ssr is expired/],
+    ["the lanes of another attempt", (items) => items.map((item) => ({ ...item, name: item.name.replace("-100-1-", "-100-2-") })), /listed 0 times/],
+  ]) {
+    const result = await verify(listing)
+    assert.equal(result.ok, false, name)
+    assert.match(result.reason, reason, name)
+  }
+})
+
+test("a later attempt whose verdict artifact is missing does not bring back an earlier pass (GAP-2)", async () => {
+  // Run 200 is at attempt 2. Attempt 2's aggregate reported a failed test, and its verdict artifact was deleted, so the
+  // newest listed verdict is attempt 1's raw-pass.
+  const gh = fakeGitHub({ verdicts: { 200: { 1: prVerdict() } }, rawVerdicts: { 200: { 2: failedRaw({ decision: "raw-invalid" }) } } })
+  const result = await verifySourceRun({ run: gh.runs[200], get: gh.get, fetchVerdict: gh.fetchVerdict, candidate: prCandidate, candidateEntries: baseEntries })
+  assert.equal(result.ok, false)
+  assert.match(result.reason, /attempt 2 has lane or raw-verdict artifacts but no verdict artifact/)
+  // The search then reads attempt 2's raw verdict and stops at its failed test.
+  const search = await findSource({ get: gh.get, fetchVerdict: gh.fetchVerdict, candidate: prCandidate, candidateEntries: baseEntries })
+  assert.deepEqual([search.found, search.blocked?.runId, search.blocked?.record, search.blocked?.attempt], [null, 200, "raw-verdict", 2])
+  // Attempt 2's lane artifacts without its verdict (the aggregate did not upload a raw verdict) also refuse attempt 1.
+  const lanes = fakeGitHub({ verdicts: { 200: { 1: prVerdict() } }, laneListing: { 200: (items) => [...items,
+    ...items.map((item) => ({ ...item, id: item.id + 100, name: item.name.replace("-200-1-", "-200-2-") }))] } })
+  assert.match((await verifySourceRun({ run: lanes.runs[200], get: lanes.get, fetchVerdict: lanes.fetchVerdict, candidate: prCandidate,
+    candidateEntries: baseEntries })).reason, /attempt 2 has lane or raw-verdict artifacts but no verdict artifact/)
+})
+
+test("a pull request source's verdict records its merge commit, and a main push source's verdict records none (GAP-3)", async () => {
+  const pushVerdict = rawPassVerdict({ runId: "100" })
+  for (const [runId, verdict, who, reason] of [
+    [200, prVerdict({ pullRequestMerge: null }), prCandidate, /verdict pullRequestMerge is null in a pull_request run/],
+    [100, { ...pushVerdict, pullRequestMerge: mergeRecord(pushVerdict) }, candidate, /verdict pullRequestMerge is a merge record in a push run/],
+  ]) {
+    const gh = fakeGitHub({ verdicts: { [runId]: { 1: verdict } } })
+    const result = await verifySourceRun({ run: gh.runs[runId], get: gh.get, fetchVerdict: gh.fetchVerdict, candidate: who, candidateEntries: baseEntries })
+    assert.equal(result.ok, false, String(runId))
+    assert.match(result.reason, reason)
+  }
+  for (const [runId, verdict, who] of [[200, prVerdict({ pullRequestMerge: mergeRecord(prVerdict()) }), prCandidate],
+    [100, { ...pushVerdict, pullRequestMerge: null }, candidate]]) {
+    const gh = fakeGitHub({ verdicts: { [runId]: { 1: verdict } } })
+    const result = await verifySourceRun({ run: gh.runs[runId], get: gh.get, fetchVerdict: gh.fetchVerdict, candidate: who, candidateEntries: baseEntries })
+    assert.equal(result.ok, true, `${runId}: ${result.reason}`)
+  }
+})
+
+test("a main push reuses only a main push source; a pull request run also reuses a pull request source (GAP-4)", async () => {
+  // Run 200's own head commit has a completely different tree (hex 0); only its verdict names the merge commit hex e with
+  // the candidate's tree. GitHub's run record does not contain the merge commit that a pull_request run tested.
+  const gh = fakeGitHub({ verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) }, 200: { 1: prVerdict() } } })
+  assert.notEqual(gh.runs[200].head_commit.tree_id, candidateTree)
+  const refused = await verifySourceRun({ run: gh.runs[200], get: gh.get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries })
+  assert.equal(refused.ok, false)
+  assert.match(refused.reason, /^a push run reuses only a main push source, not a pull_request run$/)
+  assert.deepEqual(gh.calls, [], "refused before any request")
+  assert.equal((await verifySourceRun({ run: gh.runs[200], get: gh.get, fetchVerdict: gh.fetchVerdict, candidate: prCandidate,
+    candidateEntries: baseEntries })).ok, true)
+  // The search of a main push passes over the newer pull request source to the main push source.
+  const search = await findSource({ get: gh.get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries })
+  assert.deepEqual(search.inspected.map((entry) => [entry.runId, entry.result]), [[200, "not used"], [100, "source (same-tree)"]])
+  // A pull request run's failed test of the same tree still stops the search of a main push.
+  const failed = fakeGitHub({ verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) }, 200: { 1: prVerdict({ verdict: "fail", decision: "raw-invalid",
+    failedTests: [{ project: "desktop", file: "overlays.spec.ts", line: 1 }] }) } } })
+  const blocked = await findSource({ get: failed.get, fetchVerdict: failed.fetchVerdict, candidate, candidateEntries: baseEntries })
+  assert.deepEqual([blocked.found, blocked.blocked?.runId, blocked.blocked?.kind], [null, 200, "same-tree"])
+})
+
+const equalBuilds = { equal: true, candidate: { files: 5, bytes: 10, sha256: "a".repeat(64) }, source: { files: 5, bytes: 10, sha256: "a".repeat(64) } }
+
+/** GitHub's recursive listing of a local tree; manifestMode replaces the mode it reports for the release manifest. */
+const apiListing = (repo, tree, manifestMode = null) => ({ sha: tree, truncated: false,
+  tree: [...parseLsTree(repo.run("ls-tree", "-r", "-z", "--full-tree", tree))].map(([path, e]) => ({ path, type: e.type, sha: e.sha,
+    mode: manifestMode && path === "registry/releases/manifest.json" ? manifestMode : e.mode })) })
+
+/** The GitHub reader of gitRepo's release-metadata source (run 100, commit hex a with the source tree). */
+function releaseGitHub(repo, { manifestMode = null } = {}) {
+  const gh = fakeGitHub({ verdicts: { 100: { 1: rawPassVerdict({ runId: "100", tree: repo.source.tree }) } },
+    trees: { [repo.source.tree]: apiListing(repo, repo.source.tree, manifestMode) }, runOverrides: { 100: { head_commit: { tree_id: repo.source.tree } } } })
+  const get = async (path) => {
+    if (path === `/commits/${hex("a")}`) return { sha: hex("a"), commit: { tree: { sha: repo.source.tree } }, parents: [] }
+    if (path.startsWith("/git/blobs/")) return repo.blobs[path.slice("/git/blobs/".length)]
+    return gh.get(path)
+  }
+  return { gh, get }
+}
+
+test("the reuse judge checks the release-metadata evidence again: builds, reference scan and rebuilt tree (X16, X18, X19)", async () => withDir(async (dir) => {
+  const judge = async ({ mention = false, manifestMode = null, builds = equalBuilds } = {}) => {
+    const repo = gitRepo({ mention })
+    try {
+      const candidateEntries = localTreeEntriesOf(repo, repo.candidate.tree)
+      const base = { ...candidate, tree: repo.candidate.tree }
+      // manifestMode: GitHub's listing of the source tree (read by the search and by the judge) reports another mode.
+      const { gh, get } = releaseGitHub(repo, { manifestMode })
+      const found = await verifySourceRun({ run: gh.runs[100], get, fetchVerdict: gh.fetchVerdict, candidate: base, candidateEntries })
+      assert.equal(found.ok, true, found.reason)
+      assert.equal(found.comparison.kind, "release-metadata")
+      const proof = { schema: 1, reuse: true, kind: "release-metadata", reasons: [], candidate: { ...base, attempt: "1" }, source: found.source,
+        comparison: { kind: "release-metadata", differences: found.comparison.differences, builds }, inspected: [], window: null }
+      return await judgeCommand({ dir, env: judgeEnv(), repo: repo.dir, deps: { get, fetchVerdict: gh.fetchVerdict,
+        checkoutIdentity: async () => ({ metadataSha: hex("9"), pullRequestMerge: null }),
+        checkoutState: () => ({ head: hex("9"), tree: repo.candidate.tree, dirty: 0 }), fetchProof: proofArtifact(proof) } })
+    } finally { rmSync(repo.dir, { recursive: true, force: true }) }
+  }
+  const passed = await judge()
+  assert.equal(passed.verdict, "pass", JSON.stringify(passed.reasons))
+  assert.deepEqual([passed.decision, passed.comparison.kind, passed.comparison.scan.matches.length], ["reused-full", "release-metadata", 0])
+  // X16: a proof without equal builds.
+  for (const builds of [{ ...equalBuilds, equal: false }, { ...equalBuilds, source: { ...equalBuilds.source, sha256: "b".repeat(64) } }, null]) {
+    const verdict = await judge({ builds })
+    assert.equal(verdict.verdict, "fail")
+    assert.match(verdict.reasons.join(" "), /the proof does not show equal Preview builds/)
+  }
+  // X18: a lane input that mentions a release path.
+  const mentioned = await judge({ mention: true })
+  assert.equal(mentioned.verdict, "fail")
+  assert.match(mentioned.reasons.join(" "), /1 lane input line\(s\) mention a release path/)
+  // X19: GitHub's listing of the source tree gives the manifest another mode, so the rebuilt tree is not the source tree.
+  const rebuilt = await judge({ manifestMode: "100755" })
+  assert.equal(rebuilt.verdict, "fail")
+  assert.match(rebuilt.reasons.join(" "), /rebuilt source tree [0-9a-f]{40} differs from [0-9a-f]{40}/)
+}))
+
+test("the search refuses release metadata when a lane input mentions a release path or the source tree cannot be rebuilt (X26, X27)", async () => withDir(async (dir) => {
+  const search = async ({ mention = false, manifestMode = null } = {}) => {
+    const repo = gitRepo({ mention })
+    try {
+      const { gh, get } = releaseGitHub(repo, { manifestMode })
+      const env = { GITHUB_TOKEN: "t", GITHUB_REPOSITORY: REPO, GITHUB_SHA: repo.candidate.sha, GITHUB_RUN_ID: "900", GITHUB_RUN_ATTEMPT: "1",
+        GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main", ImageVersion: IMAGE, ImageOS: "ubuntu24" }
+      return await searchCommand({ dir, env, repo: repo.dir, deps: { get: async (path) => path.startsWith("/actions/workflows/") ? listOf([gh.runs[100]]) : get(path),
+        fetchVerdict: gh.fetchVerdict, checkoutState: () => ({ head: repo.candidate.sha, tree: repo.candidate.tree, dirty: 0 }) } })
+    } finally { rmSync(repo.dir, { recursive: true, force: true }) }
+  }
+  assert.equal((await search()).kind, "release-metadata")
+  const mentioned = await search({ mention: true })
+  assert.equal(mentioned.kind, "none")
+  assert.match(mentioned.reasons.join(" "), /1 lane input line\(s\) mention a release path/)
+  const rebuilt = await search({ manifestMode: "100755" })
+  assert.equal(rebuilt.kind, "none")
+  assert.match(rebuilt.reasons.join(" "), /rebuilt source tree [0-9a-f]{40} differs from [0-9a-f]{40}/)
+}))
+
+const localTreeEntriesOf = (repo, tree) => parseLsTree(repo.run("ls-tree", "-r", "-z", "--full-tree", tree))
+const judgeNeeds = { plan: { result: "success", outputs: { full: "true", date_only: "" } }, static: { result: "success" },
+  "preview-full-reuse": { result: "success", outputs: { reuse: "true", proof_attempt: "1" } },
+  "preview-full-run1": { result: "skipped" }, "preview-full-review": { result: "skipped" } }
+const judgeEnv = (change = {}) => ({ GITHUB_TOKEN: "t", NEEDS_JSON: JSON.stringify(judgeNeeds), GITHUB_REPOSITORY: REPO, GITHUB_SHA: hex("9"),
+  GITHUB_RUN_ID: "900", GITHUB_RUN_ATTEMPT: "1", GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main", ImageVersion: IMAGE, ...change })
+const proofArtifact = (proof) => async () => ({ id: 77, name: "preview-reuse-900-1-proof", digest: `sha256:${"7".repeat(64)}`, content: JSON.stringify(proof) })
+
+/** A same-tree reuse of main push run 100 by run 900, judged through get (the judge's GitHub reader). rawVerdicts: the raw
+ * verdicts of the fake GitHub, given the candidate's tree. */
+function sameTreeJudge({ rawVerdicts = () => ({}) } = {}) {
+  const repo = gitRepo()
+  const tree = repo.candidate.tree
+  const entries = localTreeEntriesOf(repo, tree)
+  const gh = fakeGitHub({ verdicts: { 100: { 1: rawPassVerdict({ runId: "100", tree }) } }, rawVerdicts: rawVerdicts(tree),
+    runOverrides: { 100: { head_commit: { tree_id: tree } } } })
+  const get = async (path) => path === `/commits/${hex("a")}` ? { sha: hex("a"), commit: { tree: { sha: tree } }, parents: [] } : gh.get(path)
+  const base = { ...candidate, tree }
+  const judge = async (dir, { attempt = "1", through = get, summaryFile } = {}) => {
+    const source = await verifySourceRun({ run: gh.runs[100], get, fetchVerdict: gh.fetchVerdict, candidate: base, candidateEntries: entries })
+    assert.equal(source.ok, true, source.reason)
+    const proof = { schema: 1, reuse: true, kind: "same-tree", reasons: [], candidate: { ...base, attempt: "1" }, source: source.source,
+      comparison: { kind: "same-tree", differences: [], builds: null }, inspected: [], window: null }
+    return judgeCommand({ dir, env: judgeEnv({ GITHUB_RUN_ATTEMPT: attempt, ...(summaryFile ? { GITHUB_STEP_SUMMARY: summaryFile } : {}) }), repo: repo.dir,
+      deps: { get: through, fetchVerdict: gh.fetchVerdict, checkoutIdentity: async () => ({ metadataSha: hex("9"), pullRequestMerge: null }),
+        checkoutState: () => ({ head: hex("9"), tree, dirty: 0 }), fetchProof: proofArtifact(proof) } })
+  }
+  return { repo, gh, get, judge }
+}
+
+test("a failed reuse judgement names the recovery: an API error, the request limit, an incomplete list or a failure after the source (X28)", async () => withDir(async (dir) => {
+  const summaryFile = join(dir, "summary.md")
+  const check = (verdict, cause, name) => {
+    assert.deepEqual([verdict.verdict, verdict.decision], ["fail", "reused-full"], name)
+    assert.equal(verdict.reasons.length, 1, name)
+    assert.match(verdict.reasons[0], cause, name)
+    assert.ok(verdict.reasons[0].endsWith(`. ${REUSE_RECOVERY}`), `${name}: ${verdict.reasons[0]}`)
+    const summary = readFileSync(summaryFile, "utf8")
+    assert.ok(summary.includes(`The reuse judge failed: `) && summary.includes(REUSE_RECOVERY), name)
+    rmSync(summaryFile, { force: true })
+  }
+  assert.match(REUSE_RECOVERY, /^To run the nine lanes, use "Re-run all jobs": a re-run attempt does not reuse\. "Re-run failed jobs" repeats/)
+  const { repo, gh, get, judge } = sameTreeJudge()
+  try {
+    // HTTP 502 on the recheck's run list.
+    check(await judge(dir, { summaryFile, through: async (path) => {
+      if (path.startsWith("/actions/workflows/quality.yml/runs?")) throw new Error(`GitHub API ${path} returned HTTP 502`)
+      return get(path)
+    } }), /runs active after the source's verdict|HTTP 502/, "API error")
+    // 160 pull request runs active after the source's verdict: the recheck's limit of 150 requests is reached (X28).
+    const many = Array.from({ length: 160 }, (_, i) => ({ ...gh.runs[200], id: 1000 + i, head_branch: `b${i}`, head_sha: hex("d"),
+      created_at: "2026-12-13T00:00:00Z", updated_at: "2026-12-13T00:00:00Z" }))
+    check(await judge(dir, { summaryFile, through: async (path) =>
+      path.startsWith("/actions/workflows/quality.yml/runs?") ? listOf([gh.runs[100], ...many]) : get(path) }), /request budget of 150 GitHub API requests reached/, "limit")
+    // The artifact list of a run active after the source is not complete (more than 100 artifacts).
+    check(await judge(dir, { summaryFile, through: async (path) => path === "/actions/runs/200/artifacts?per_page=100"
+      ? { total_count: 101, artifacts: [] } : get(path) }), /artifact list is incomplete/, "incomplete list")
+  } finally { rmSync(repo.dir, { recursive: true, force: true }) }
+  // Run 200 (active after the source's verdict) reported a failed test of the same tree.
+  const after = sameTreeJudge({ rawVerdicts: (tree) => ({ 200: { 2: failedRaw({ tree }) } }) })
+  try {
+    check(await after.judge(dir, { summaryFile }), /run 200 was active after the verdict of source run 100 and reported a result other than a pass/,
+      "failure after the source")
+  } finally { rmSync(after.repo.dir, { recursive: true, force: true }) }
+}))
+
+test("\"Re-run failed jobs\" repeats the reuse judgement with the attempt-1 proof and passes once a transient error is gone", async () => withDir(async (dir) => {
+  const { repo, get, judge } = sameTreeJudge()
+  try {
+    const failing = async (path) => { if (path.startsWith("/actions/workflows/quality.yml/runs?")) throw new Error("GitHub API returned HTTP 502"); return get(path) }
+    assert.equal((await judge(dir, { attempt: "1", through: failing })).verdict, "fail")
+    const rerun = await judge(dir, { attempt: "2", through: get })
+    assert.equal(rerun.verdict, "pass", JSON.stringify(rerun.reasons))
+    assert.deepEqual([rerun.attempt, rerun.proofArtifact.attempt], ["2", 1])
+  } finally { rmSync(repo.dir, { recursive: true, force: true }) }
+}))

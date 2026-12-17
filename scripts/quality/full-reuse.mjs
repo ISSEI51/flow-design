@@ -4,7 +4,10 @@
  *
  * A source is the latest attempt of an earlier Quality run of this repository whose `preview-full` job succeeded with
  * `decision: "raw-pass"` (every test of the nine lanes passed; no failure, no review). The source's verdict artifact is
- * authenticated by its GitHub artifact ID and the SHA-256 of the downloaded ZIP. Reuse is accepted only when:
+ * authenticated by its GitHub artifact ID and the SHA-256 of the downloaded ZIP, and each of its nine lane artifacts must be
+ * listed in the source run with the ID and digest that the verdict records. A main push reuses only a main push source,
+ * whose tested commit GitHub records as the run's head; a pull request run also reuses a pull request source. Reuse is
+ * accepted only when:
  *
  * - same-tree: the source's tested tree is the candidate's tree (one Git tree object ID; this covers the product code,
  *   the tests, the lockfile, the Playwright config, the ledger and every CI script and workflow), or
@@ -67,7 +70,11 @@ export const isReleaseMetadata = (path) => RELEASE_METADATA.some((pattern) => pa
 export const PREVIEW_INPUT_PATHSPECS = Object.freeze(["preview", "registry", ":(exclude)registry/releases", "vendor",
   "package.json", "scripts/verify/*", "scripts/quality/parallel-*.mjs", "scripts/quality/preview-*.mjs",
   "scripts/quality/github-artifact.mjs"])
-export const RELEASE_REFERENCE_PATTERN = "registry/releases|releases/|release-notes|manifest\\.json|[\"'`]releases[\"'`]"
+// The recovery after a failed reuse judgement, which ends its failure reason. A re-run attempt never reuses (searchCommand),
+// so "Re-run all jobs" runs the nine lanes. "Re-run failed jobs" runs preview-full again with the same reuse proof.
+export const REUSE_RECOVERY = "To run the nine lanes, use \"Re-run all jobs\": a re-run attempt does not reuse. \"Re-run failed jobs\" " +
+  "repeats this reuse judgement with the same proof and passes only if the cause is gone."
+export const RELEASE_REFERENCE_PATTERN ="registry/releases|releases/|release-notes|manifest\\.json|[\"'`]releases[\"'`]"
 export const NOT_COMPARED = Object.freeze([
   "apt package versions that `playwright install --with-deps` installs (they also differ between lanes of one run)",
   "the date and time of the run",
@@ -192,9 +199,31 @@ export function runIdentityProblem(run, candidate, { completed = true } = {}) {
   return null
 }
 
+/**
+ * Problems of the source verdict's nine lane artifacts against the source run's artifact list: each lane's artifact
+ * preview-full-<run>-<attempt>-<lane> is listed once, unexpired, with the ID and digest that the verdict records.
+ */
+export function laneArtifactProblems(listing, runId, attempt, lanes) {
+  const problems = []
+  for (const lane of lanes) {
+    const name = `preview-full-${runId}-${attempt}-${lane.lane}`
+    const items = listing.artifacts.filter((item) => item?.name === name)
+    if (items.length !== 1) problems.push(`lane artifact ${name} is listed ${items.length} times`)
+    else if (items[0].id !== lane.artifact.id || items[0].digest !== lane.artifact.digest)
+      problems.push(`lane artifact ${name} is ${items[0].id} ${items[0].digest ?? "without a digest"}, not ${lane.artifact.id} ${lane.artifact.digest} as the verdict records`)
+    else if (items[0].expired !== false) problems.push(`lane artifact ${name} is expired or has no expiry state`)
+  }
+  return problems
+}
+
 export async function verifySourceRun({ run, get, fetchVerdict, candidate, candidateEntries, now = new Date(), minRemainingMs = 0 }) {
   const identity = runIdentityProblem(run, candidate)
   if (identity) return reject(identity)
+  // GitHub's record of a push run holds the tested commit (head_sha). The record of a pull_request run holds only the PR
+  // head; the merge commit it tested is named only by its own verdict artifact, which a workflow changed on a branch of
+  // this repository could write. Only a pull request candidate reuses a pull request source.
+  if (run.event !== "push" && candidate.event !== "pull_request")
+    return reject(`a ${candidate.event ?? "unknown"} run reuses only a main push source, not a ${run.event} run`)
   // A push run's tested commit is its head; compare its tree before reading jobs and artifacts.
   if (run.event === "push" && fullSha.test(run.head_commit?.tree_id ?? "") && run.head_commit.tree_id !== candidate.tree) {
     const entries = apiTreeEntries(await get(`/git/trees/${run.head_commit.tree_id}?recursive=1`), run.head_commit.tree_id)
@@ -215,6 +244,13 @@ export async function verifySourceRun({ run, get, fetchVerdict, candidate, candi
   // The verdict of the latest attempt that ran preview-full: a "Re-run failed jobs" attempt keeps an earlier attempt's
   // successful preview-full job and its artifact; its judge required the lanes of its own attempt.
   const verdictAttempt = Math.max(...attempts)
+  // An attempt that ran the nine lanes or the raw aggregate also ran preview-full, which uploads a verdict whether it passes
+  // or fails. A later attempt with lane or raw-verdict artifacts and no verdict artifact therefore lost its verdict (it was
+  // deleted), and an earlier attempt's pass would hide that attempt's result.
+  const laterPattern = new RegExp(`^preview-full-${run.id}-([1-9][0-9]*)-(?:raw-verdict|${Object.keys(LANES).join("|")})$`)
+  const later = listing.artifacts.map((item) => Number(laterPattern.exec(item?.name ?? "")?.[1]))
+    .filter((n) => positive(n) && n > verdictAttempt && n <= run.run_attempt)
+  if (later.length) return reject(`attempt ${Math.max(...later)} has lane or raw-verdict artifacts but no verdict artifact`)
   const verdictItems = listing.artifacts.filter((item) => item?.name === `preview-full-${run.id}-${verdictAttempt}-verdict`)
   const expiresAt = verdictItems.length === 1 ? Date.parse(verdictItems[0].expires_at ?? "") : NaN
   // The upload time of the verdict: findSource checks every run whose latest activity is after it (findSource).
@@ -230,6 +266,12 @@ export async function verifySourceRun({ run, get, fetchVerdict, candidate, candi
   const refuse = (reason) => reject(reason, { verdict, verdictAttempt })
   const problems = sourceVerdictProblems(verdict, { runId: run.id, attempt: verdictAttempt })
   if (problems.length) return refuse(problems.join("; "))
+  // A pull request run's judge records its merge commit (an object); null is the record of a main push. Verdicts written
+  // before the judges recorded pullRequestMerge have no such field.
+  if (run.event === "pull_request" ? verdict.pullRequestMerge === null : object(verdict.pullRequestMerge))
+    return refuse(`verdict pullRequestMerge ${verdict.pullRequestMerge === null ? "is null" : "is a merge record"} in a ${run.event} run`)
+  const laneProblems = laneArtifactProblems(listing, run.id, verdictAttempt, verdict.lanes)
+  if (laneProblems.length) return refuse(laneProblems.join("; "))
   // The tree is compared before the commit is read, so that a run of other inputs costs one request less.
   let differences = []
   if (verdict.tree !== candidate.tree)
@@ -805,7 +847,8 @@ export function decideCommand({ dir, env }) {
     proof = { schema: REUSE_SCHEMA, reuse: false, kind: "none", reasons: [`decide error: ${String(error?.message ?? error)}`], inspected: [] }
   }
   writeJson(join(dir, "proof.json"), proof)
-  output(env, { reuse: proof.reuse ? "true" : "false" })
+  // The source run and the attempt of its accepted verdict, for quality-summary's record of what this run reused.
+  output(env, proof.reuse ? { reuse: "true", source_run: proof.source.runId, source_attempt: proof.source.verdictArtifact.attempt } : { reuse: "false" })
   summary(env, proofMarkdown(proof))
   console.log(`Full result reuse decision: ${proof.reuse ? `reuse run ${proof.source.runId} (${proof.kind})` : `run the nine lanes: ${proof.reasons.join("; ")}`}`)
   return proof
@@ -909,7 +952,7 @@ export async function judgeCommand({ dir, env, repo = root, deps = {} }) {
       search: { inspected: Array.isArray(proof.inspected) ? proof.inspected : [], window: proof.window ?? null },
       verification: "the nine lanes did not run in this run; the source run's raw-pass verdict is reused for identical lane inputs" }
   } catch (error) {
-    verdict = { schemaVersion: 2, verdict: "fail", decision: "reused-full", reasons: [String(error?.message ?? error)],
+    verdict = { schemaVersion: 2, verdict: "fail", decision: "reused-full", reasons: [`${String(error?.message ?? error).replace(/\.$/, "")}. ${REUSE_RECOVERY}`],
       runId: env.GITHUB_RUN_ID ?? null, attempt: env.GITHUB_RUN_ATTEMPT ?? null, repository: REPOSITORY, workflow: env.GITHUB_WORKFLOW_REF ?? null,
       sha: env.GITHUB_SHA ?? null, tree: known?.tree ?? null }
   }

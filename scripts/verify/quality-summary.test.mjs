@@ -84,7 +84,7 @@ test("date-only full scope skips browser lanes but requires the final verdict", 
 function fullRun(reuse) {
   const value = needs({ full: "true", preview: "true", site: "true", registry: "true" })
   for (const name of ["site-browser", "registry-install", "preview-full"]) value[name].result = "success"
-  value["preview-full-reuse"] = { result: "success", outputs: { reuse } }
+  value["preview-full-reuse"] = { result: "success", outputs: reuse === "true" ? { reuse, proof_attempt: "1", source_run: "49198518588", source_attempt: "2" } : { reuse } }
   if (reuse === "false") for (const name of ["preview-full-lane", "preview-full-run1"]) value[name].result = "success"
   return value
 }
@@ -93,9 +93,11 @@ test("a full run that reuses an earlier full result requires the reuse job, the 
   const reused = run(fullRun("true"), { GITHUB_EVENT_NAME: "push" })
   assert.equal(reused.code, 0, JSON.stringify(reused.verdict.problems))
   assert.equal(reused.verdict.fullResultReused, true)
+  assert.deepEqual(reused.verdict.fullResultSource, { runId: "49198518588", attempt: "2" })
   const executed = run(fullRun("false"))
   assert.equal(executed.code, 0, JSON.stringify(executed.verdict.problems))
   assert.equal(executed.verdict.fullResultReused, false)
+  assert.equal(executed.verdict.fullResultSource, null)
   for (const [name, change, problem] of [
     ["the lanes ran although the result was reused", (v) => { v["preview-full-lane"].result = "success" }, /preview-full-lane: expected skipped/],
     ["the raw aggregate ran although the result was reused", (v) => { v["preview-full-run1"].result = "success" }, /preview-full-run1: expected skipped/],
@@ -107,6 +109,12 @@ test("a full run that reuses an earlier full result requires the reuse job, the 
     ["the reuse output is missing", (v) => { v["preview-full-reuse"].outputs = {} }, /preview-full-reuse.outputs.reuse: expected true or false, got missing/],
     ["the reuse output is unknown", (v) => { v["preview-full-reuse"].outputs.reuse = "yes" }, /preview-full-reuse.outputs.reuse/],
     ["the reuse job is missing from needs", (v) => { delete v["preview-full-reuse"] }, /missing job: preview-full-reuse/],
+    ["the source run of the reuse is missing", (v) => { delete v["preview-full-reuse"].outputs.source_run },
+      /preview-full-reuse.outputs.source_run: expected a positive integer, got missing/],
+    ["the source run of the reuse is empty", (v) => { v["preview-full-reuse"].outputs.source_run = "" },
+      /preview-full-reuse.outputs.source_run: expected a positive integer, got missing/],
+    ["the source attempt of the reuse is not a number", (v) => { v["preview-full-reuse"].outputs.source_attempt = "two" },
+      /preview-full-reuse.outputs.source_attempt: expected a positive integer, got two/],
   ]) {
     const value = fullRun("true")
     change(value)

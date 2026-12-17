@@ -250,6 +250,8 @@ jobs:
     outputs:
       reuse: ${{ steps.ready.outputs.reuse || 'false' }}
       proof_attempt: ${{ steps.ready.outputs.proof_attempt }}
+      source_run: ${{ steps.ready.outputs.source_run }}
+      source_attempt: ${{ steps.ready.outputs.source_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -301,7 +303,10 @@ jobs:
           retention-days: 7
       - id: ready
         if: steps.decide.outputs.reuse == 'true' && steps.upload.outcome == 'success'
-        run: printf 'reuse=true\nproof_attempt=%s\n' "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+        env:
+          SOURCE_RUN: ${{ steps.decide.outputs.source_run }}
+          SOURCE_ATTEMPT: ${{ steps.decide.outputs.source_attempt }}
+        run: printf 'reuse=true\nproof_attempt=%s\nsource_run=%s\nsource_attempt=%s\n' "$GITHUB_RUN_ATTEMPT" "$SOURCE_RUN" "$SOURCE_ATTEMPT" >> "$GITHUB_OUTPUT"
 
   # A scoped pull request runs every full-matrix lane of the planned preview groups
   # (plan.outputs.scoped_lanes) and no other lane. The steps are those of

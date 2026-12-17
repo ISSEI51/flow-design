@@ -107,12 +107,23 @@ requireResult("skills-fixtures", skillsFixtures ? "success" : "skipped")
 const reuseJob = result("preview-full-reuse")
 const reuseValue = needs["preview-full-reuse"]?.outputs?.reuse
 let reuse = false
+let reusedFrom = null
 if (full && !dateOnly) {
   if (reuseJob === "success") {
     if (reuseValue !== "true" && reuseValue !== "false") {
       problems.push(`preview-full-reuse.outputs.reuse: expected true or false, got ${reuseValue ?? "missing"}`)
     }
     reuse = reuseValue === "true"
+    if (reuse) {
+      // The source run and the attempt of its verdict, as decided by the reuse job; preview-full's verdict checks them.
+      const outputs = needs["preview-full-reuse"].outputs
+      for (const name of ["source_run", "source_attempt"]) {
+        if (!/^[1-9][0-9]*$/.test(outputs?.[name] ?? "")) {
+          problems.push(`preview-full-reuse.outputs.${name}: expected a positive integer, got ${outputs?.[name] || "missing"}`)
+        }
+      }
+      reusedFrom = { runId: outputs?.source_run ?? null, attempt: outputs?.source_attempt ?? null }
+    }
   } else if (reuseJob !== "failure" && reuseJob !== "cancelled") {
     problems.push(`preview-full-reuse: expected success, failure, or cancelled, got ${reuseJob ?? "missing"}`)
   }
@@ -156,6 +167,7 @@ const verdict = {
   sha: process.env.GITHUB_SHA ?? null,
   verdict: problems.length ? "fail" : "pass",
   fullResultReused: reuse,
+  fullResultSource: reusedFrom,
   problems,
   results: Object.fromEntries(expectedJobs.map((name) => [name, result(name) ?? null])),
 }
