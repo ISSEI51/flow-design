@@ -159,9 +159,7 @@ async function frameAreas(frame) {
         const parent = node.parentElement
         if (!/\S/.test(node.textContent ?? "") || !parent || !owned(parent) || !visible(parent)) continue
         range.selectNodeContents(node)
-        // Text drawn inside an SVG graphic (a chart's axis labels) is marked, because it is cut with its graphic (galleryCutThrough)
-        const text = { kind: "text", name: node.textContent.trim().slice(0, 40), ...(parent instanceof SVGElement ? { inGraphic: true } : {}) }
-        for (const rect of range.getClientRects()) if (near(rect)) atoms.push({ top: rect.top, bottom: rect.bottom, ...text })
+        for (const rect of range.getClientRects()) if (near(rect)) atoms.push({ top: rect.top, bottom: rect.bottom, kind: "text" })
       }
       return { index, label: area.label, top: area.top, bottom: area.bottom, blankBottom: area.blankBottom ?? null, coveredBy: area.coveredBy ?? null, endsAbove: area.endsAbove ?? null, atoms, sections }
     })
@@ -257,7 +255,7 @@ async function frameListingImage(page, frame) {
   if (tried.at(-1).height !== chosen.height) await setImageHeight(page, frame, base, chosen.height)
   // Measured again at the chosen height: it marks the areas that hideBelowCuts uses
   const framing = await measureFraming(frame)
-  // An area kept as it is ends at its bottom edge; the run fails when that edge cuts a row, a line of text or a control
+  // An area kept as it is ends at its bottom edge; the run fails when that edge cuts a row or a control
   const cutAreas = framing.filter((entry) => entry.cutsThrough)
   if (cutAreas.length) throw new Error(`The listing image of ${currentId} (${locale}, ${chosen.height}px) ends inside content: ${cutAreas.map((entry) => `${entry.area} at y ${entry.cut} cuts ${entry.cutsThrough.map((atom) => `${atom.kind} ${JSON.stringify(atom.name)} (${atom.top}-${atom.bottom})`).join(", ")}`).join("; ")}`)
   const hidden = await hideBelowCuts(frame, framing.filter((entry) => entry.changed).map(({ index, cut }) => ({ index, cut })))

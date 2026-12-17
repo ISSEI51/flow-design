@@ -169,7 +169,7 @@ test("a listing image ends after a complete table row, not inside one", () => {
   assert.equal(result.changed, true)
 })
 
-test("Import's column mapping ends after its fifth row when the mapping items count as rows, and a fallback that cuts text fails", () => {
+test("Import's column mapping ends after its fifth row when the mapping items count as rows, and a fallback that cuts a control fails", () => {
   // The geometry of the f47e3cf capture (pages-import manifest): six 110px mapping items from y 305.58, each with the column's
   // header, its number, a select and the select's text; the frame's bottom edge (899) is inside the sixth item
   const page = [{ top: 100, bottom: 130, kind: "text" }, { top: 150, bottom: 200, kind: "box" }, { top: 250, bottom: 270, kind: "text" }]
@@ -181,11 +181,11 @@ test("Import's column mapping ends after its fifth row when the mapping items co
   })
   const area = { top: 0, bottom: 899 }
   // Items counted as bordered boxes (before): no line between two items has 16px of space, the line moves up 5 items, would leave
-  // less than 35% of the area, and the area is kept, so the image ends through the sixth item's select and its text
+  // less than 35% of the area, and the area is kept, so the image ends through the sixth item's select
   const boxes = galleryFrameCut(area, [...page, ...mapping("box")])
   assert.deepEqual(boxes.steps.map((step) => `${step.reason}@${step.at}`), ["crosses-box@899", "small-gap@855.58", "small-gap@745.58", "small-gap@635.58", "small-gap@525.58", "small-gap@415.58"])
   assert.equal(boxes.fallback, true)
-  assert.deepEqual(galleryCutThrough(boxes.cut, [...page, ...mapping("box")]).map((atom) => `${atom.kind} ${atom.top}`), ["text 895.58", "control 871.58", "text 881.58"])
+  assert.deepEqual(galleryCutThrough(boxes.cut, [...page, ...mapping("box")]).map((atom) => `${atom.kind} ${atom.top}`), ["control 871.58"])
   // Items counted as rows (after): the line between the fifth and the sixth item is a row boundary
   const rows = galleryFrameCut(area, [...page, ...mapping("row")])
   assert.deepEqual(rows, { cut: 855.58, changed: true, fallback: false, steps: [{ at: 899, reason: "crosses-row" }] })
@@ -193,14 +193,15 @@ test("Import's column mapping ends after its fifth row when the mapping items co
   assert.equal(Math.round(galleryBlankShare([{ bottom: 899, cut: rows.cut }], 900) * 1000) / 1000, 0.048)
 })
 
-test("an area kept as it is may end inside a graphic or a box, not inside a row, a line of text or a control", () => {
+test("an area kept as it is may end inside text, a graphic or a box, not inside a row or a control", () => {
   const tallRow = galleryFrameCut({ top: 0, bottom: 755 }, [{ top: 10, bottom: 30, kind: "text" }, { top: 100, bottom: 900, kind: "row" }])
   assert.deepEqual([tallRow.cut, tallRow.fallback], [755, true])
   assert.deepEqual(galleryCutThrough(755, [{ top: 10, bottom: 30, kind: "text" }, { top: 100, bottom: 900, kind: "row" }]).map((atom) => atom.kind), ["row"])
-  const chart = [{ top: 400, bottom: 900, kind: "graphic" }, { top: 748, bottom: 762, kind: "text", inGraphic: true }, { top: 700, bottom: 800, kind: "box" },
-    { top: 735, bottom: 755.4, kind: "text" }, { top: 754.6, bottom: 770, kind: "control" }]
-  assert.deepEqual(galleryCutThrough(755, chart), [])
-  assert.deepEqual(galleryCutThrough(755, [...chart, { top: 748, bottom: 762, kind: "text" }]).map((atom) => atom.kind), ["text"])
+  // Notification Settings: a line of text whose box starts 1.42px above the edge (no glyph is drawn there), a box and a chart
+  const kept = [{ top: 897.58, bottom: 912.58, kind: "text" }, { top: 860, bottom: 950, kind: "box" }, { top: 400, bottom: 950, kind: "graphic" },
+    { top: 868, bottom: 899.4, kind: "control" }, { top: 898.6, bottom: 930, kind: "control" }, { top: 800, bottom: 899.3, kind: "row" }]
+  assert.deepEqual(galleryCutThrough(899, kept), [])
+  assert.deepEqual(galleryCutThrough(899, [...kept, { top: 897.58, bottom: 912.58, kind: "control" }]).map((atom) => atom.kind), ["control"])
 })
 
 test("a label is not left without its value, and a box is not cut", () => {

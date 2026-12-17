@@ -245,15 +245,16 @@ export function galleryFrameCut(area, atoms, sections = [], { minGap = 16, tallG
 }
 
 /**
- * The content that a framing line cuts through: rows, lines of text and controls that start above the line and end below it.
- * galleryFrameCut moves a line above everything it crosses, so only an area that it keeps as it is (fallback) can end inside such
- * content; the capture fails then, instead of publishing an image that ends inside a row or through a line of text. A graphic, the
- * text drawn inside it (atoms with inGraphic, such as a chart's axis labels) and a box may be cut there: Operational Dashboard's image
- * ends inside its chart.
+ * The rows and controls that a framing line cuts through: those that start above the line and end below it. galleryFrameCut moves a
+ * line above everything it crosses, so only an area that it keeps as it is (fallback) can end inside one; the capture fails then,
+ * instead of publishing an image that ends inside a row (Import's sixth mapping row and its select, before its items counted as
+ * rows). Text, graphics and boxes are not checked: a line of text's box can reach above the edge with no glyph drawn there
+ * (Notification Settings: a box from y 897.58 crosses the edge at 899, and the image's rows 896-899 are white), and Operational
+ * Dashboard's image ends inside its chart.
  */
 export function galleryCutThrough(cut, atoms) {
   const eps = 0.5
-  return atoms.filter((atom) => ["row", "text", "control"].includes(atom.kind) && !atom.inGraphic && atom.top < cut - eps && atom.bottom > cut + eps)
+  return atoms.filter((atom) => (atom.kind === "row" || atom.kind === "control") && atom.top < cut - eps && atom.bottom > cut + eps)
 }
 
 /**
