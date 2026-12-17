@@ -880,6 +880,33 @@ test.describe("a region's error is shown while a region above loads; its retry w
   }
 })
 
+// 指標ごとの比較の行の場所は、読み込みの後の比較の行と同じ形（増減の ComparisonValue か、比較できない Incomparable）にする（差分のレビューの N1）。
+// 場所の比較期間は、指標の種類に合わせる（時点の指標は同じ時点どうし。comparisonFor）。先月（31 日間）を日数の異なる 9/1〜9/30 と比べると、
+// 期間の合計と率は比べず（Incomparable）、時点の指標（MRR）は比べる（ComparisonValue）。すべての指標に分析の比較期間を使うと、MRR の場所が
+// Incomparable になる（変異 A13。高さは同じため、位置の確認では分からない）
+test("Analysis Overview: while the key metrics load, each metric's comparison placeholder has the form of its loaded line (a custom comparison period of another length) @webkit", async ({ page }) => {
+  await page.addInitScript(controlOnCreate, { hold: ["analytics.values"] })
+  await page.goto("/#/pages-analysis-overview?route=analytics.overview&period=last-month&comparison=custom&compareFrom=2026-09-01&compareTo=2026-09-30")
+  await page.waitForFunction(() => window.__fdReference !== undefined)
+  await expect.poll(async () => (await held(page)).filter((h) => h.kind === "analytics.values").length, { timeout: 10_000 }).toBeGreaterThan(0)
+  const metrics = page.locator("[data-testid^='overview-metric-']")
+  const formsOf = (selector: string) => metrics.evaluateAll((els, sel) => els.map((el) => el.querySelector(sel)?.getAttribute("data-slot") ?? "none"), selector)
+  const placeholder = "[data-slot=metric-comparison-pending] [data-slot=comparison-value], [data-slot=metric-comparison-pending] [data-slot=incomparable]"
+  // 読み込み中は、指標ごとに比較の行の場所がある
+  await expect.poll(async () => { const f = await formsOf(placeholder); return f.length > 0 && !f.includes("none") }, { timeout: 10_000 }).toBe(true)
+  const pendingForms = await formsOf(placeholder)
+  await page.evaluate(async () => {
+    const ctl = window.__fdReference!.control
+    ctl.unhold("analytics.values")
+    await ctl.release({ kind: "analytics.values" })
+  })
+  await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
+  const loadedForms = await formsOf("[data-testid^='overview-comparison-']")
+  // この条件では、2 つの形が両方ある（MRR だけ比べる）
+  expect([...new Set(loadedForms)].sort(), `読み込みの後の比較の行の形: ${loadedForms}`).toEqual(["comparison-value", "incomparable"])
+  expect(pendingForms, "比較の行の場所の形が、読み込みの後の比較の行と違う").toEqual(loadedForms)
+})
+
 test.describe("refreshing does not move pressable controls @webkit", () => {
   test.use({ viewport: { width: 393, height: 659 } })
 
