@@ -222,7 +222,7 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
               />
             )}
             <SectionStack spacing="section">
-              <SummaryRegion metrics={metrics} summary={summary} analysis={analysis} context={context} link={link} selectionNote={selectionNote} comparisonLink={comparison} locale={locale} />
+              <SummaryRegion metrics={metrics} summary={summary} analysis={analysis} context={context} link={link} selectionNote={selectionNote} comparisonLink={comparison} requested={requested} locale={locale} />
 
               <AnalysisRegion
                 title={en ? `${spec.label} trend` : `${spec.label}の推移`}
@@ -250,7 +250,7 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
                 }
                 data-testid="overview-trend"
               >
-                {trend.data && (
+                {trend.data ? (
                   <TrendChart
                     // 表示中のデータの指標の書式で描く（指標を変えた直後の再取得の間に、前の指標の値を新しい指標の書式で描かない）
                     title={en ? `${trendSpec.label} trend` : `${trendSpec.label}の推移`}
@@ -270,6 +270,9 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
                     locale={locale}
                     testId="overview-trend-content"
                   />
+                ) : (
+                  // 読み込み中は、グラフと同じ高さ（h-64）の場所を確保する（期間の一部の区間の注記と、表の行の数は、応答で決まる）
+                  <Skeleton className="h-64 w-full" data-slot="trend-pending" />
                 )}
               </AnalysisRegion>
 
@@ -335,6 +338,7 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
   link,
   selectionNote,
   comparisonLink,
+  requested,
   locale = "ja",
 }: {
   metrics: readonly AnalyticsMetricSpec<M>[]
@@ -344,11 +348,18 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
   link: (request: DrillRequest<M, F, D>) => LinkProps | null
   selectionNote: string | null
   comparisonLink: LinkProps | null
+  /** 要求した期間と絞り込み（読み込み中の場所の大きさを決める） */
+  requested?: { range: { from: string; to: string }; filters: F }
   locale?: "ja" | "en"
 }) {
   const en = locale === "en"
   const s = summary.data
   const st = summary.status
+  // 読み込み中（表示する結果がない間）は、要求で決まる行（比較の行、明細への Link の行）の場所を、読み込みの後と同じ大きさで確保する。
+  // 上の領域の読み込みの後に、下の領域（deferred）のエラーと再試行を動かさない（v0.1.2）。値の幅による比較の文の折り返しと、
+  // 応答で決まる行（基準が 0 の理由、時点の指標の比較の日、公平でない比較の注記）は、読み込みの前に分からない（dashboard-layout.md の例外）
+  const pending = !s && st !== "error"
+  const pendingCmp = pending && analysis.comparison.status === "ready" ? analysis.comparison : null
   // 公平でない比較の理由は、画面に 1 回だけ示す（指標ごとには「比較できません」だけ）。比較の選択の下に、表示中の結果と同じ理由を
   // 示している間は、ここで繰り返さない。再取得に失敗した間など、表示中の結果の理由が選択の下と異なる場合だけ示す（strategic-dashboard.tsx と同じ規則）。
   // 再取得の間は、注記を再取得の前と同じに保ち（行を足さない）、選択の下にない理由は更新中の表示（「表示中：…」）に添える
@@ -398,6 +409,7 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
             const unfair = Boolean(unfairReason(cmp))
             const range = s?.applied.range
             const drill = range ? link({ metric: m.id, range, filters: s!.applied.filters, member: null }) : null
+            const pendingDrill = pending && requested ? link({ metric: m.id, range: requested.range, filters: requested.filters, member: null }) : null
             const base = s?.bases?.[m.id]
             return (
               <Metric
@@ -432,6 +444,11 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
                       show={ratio ? "points" : "auto"}
                       data-testid={`overview-comparison-${m.id}`}
                     />
+                  ) : pendingCmp ? (
+                    // 比較の行の場所（1 行）。比較の名前と同じ文字の大きさで、高さを読み込みの後の比較の行とそろえる
+                    <Skeleton className="w-fit max-w-full rounded-sm text-ui" data-slot="metric-comparison-pending">
+                      {comparisonShort(pendingCmp.mode, locale)} +0.0%
+                    </Skeleton>
                   ) : undefined
                 }
                 // 時点の指標の比較の日は、比較の条件の下に示している比較期間（analysis.comparison）の最終日と異なる場合だけ示す（同じ場合は、
@@ -439,11 +456,18 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
                 // 再取得の間は、表示中の結果の比較の日と、条件の下の比較期間が異なることがあるため、表示中の結果の日と比べる
                 note={showCmp && m.kind === "point" && cmp.status === "ready" && !(analysis.comparison.status === "ready" && toDateString(analysis.comparison.range.to) === toDateString(cmp.range.to)) ? en ? `Compared as of ${dateText(toDateString(cmp.range.to), locale)}` : `比較：${dateText(toDateString(cmp.range.to))}時点` : undefined}
                 action={
-                  drill && (
+                  drill ? (
                     <DrillDownLink origin={`metric:${m.id}`} href={drill.href} onClick={drill.onClick} className="text-caption">
                       <span className="sr-only">{en ? `${m.label} ` : `${m.label}の`}</span>{en ? "View details" : "明細を見る"}
                     </DrillDownLink>
-                  )
+                  ) : pendingDrill ? (
+                    // 明細への Link の場所。同じ Link を見えない状態で置き（押せない）、同じ大きさの Skeleton にする
+                    <Skeleton className="w-fit max-w-full rounded-sm" data-slot="metric-action-pending">
+                      <DrillDownLink origin={`metric:${m.id}`} href={pendingDrill.href} className="text-caption">
+                        {en ? "View details" : "明細を見る"}
+                      </DrillDownLink>
+                    </Skeleton>
+                  ) : undefined
                 }
                 data-testid={`overview-metric-${m.id}`}
               />

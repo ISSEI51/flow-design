@@ -258,7 +258,11 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
         ) : (
           <SectionStack spacing="section">
             <AnalysisRegion title={en ? "Key differences" : "主要な差"} status={summary.status} staleLabel={summaryStale} stalePrefix={en ? "Showing: " : undefined} refreshLabel={en ? "Refreshing" : undefined} retryLabel={en ? "Try again" : undefined} retryWaitLabel={en ? "You can retry after the sections above load" : undefined} error={regionError(summary, en ? "Could not load comparison values" : "比較の値を取得できませんでした", locale)} data-testid="comparison-summary">
-              {summary.data && <KeyDifferences data={summary.data} metrics={metrics} noComparison={noComparison} locale={locale} />}
+              {summary.data ? (
+                <KeyDifferences data={summary.data} metrics={metrics} noComparison={noComparison} locale={locale} />
+              ) : (
+                summary.status !== "error" && <KeyDifferencesPending metrics={metrics} noComparison={noComparison} comparison={analysis.comparison.status === "ready" ? analysis.comparison : null} locale={locale} />
+              )}
             </AnalysisRegion>
 
             <AnalysisRegion
@@ -286,7 +290,12 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
               }
               data-testid="comparison-series"
             >
-              {series.data && <SeriesContent data={series.data} spec={metrics.find((m) => m.id === series.data!.metric) ?? spec} view={view} link={link} showTarget={target.enabled && target.available} locale={locale} />}
+              {series.data ? (
+                <SeriesContent data={series.data} spec={metrics.find((m) => m.id === series.data!.metric) ?? spec} view={view} link={link} showTarget={target.enabled && target.available} locale={locale} />
+              ) : (
+                // 読み込み中は、グラフと同じ高さ（h-64）の場所を確保する（期間の一部の区間の注記と、表の行の数は、応答で決まる）
+                <Skeleton className="h-64 w-full" data-slot="trend-pending" />
+              )}
             </AnalysisRegion>
 
             <AnalysisRegion
@@ -600,6 +609,37 @@ function SeriesContent<M extends string, F extends AnalyticsFilterValues, D exte
       />
       {/* 比べられない区間の数と理由の文は置かない。集計の途中の区間は、凡例と点線で示し、指標は「比較できません」を示す。
           区間ごとの理由は、表の表示（グラフの隣の切り替え）の各行に示す */}
+    </div>
+  )
+}
+
+/**
+ * 主要な差の読み込み中の場所。要求で決まる部分（指標の並び、比較の行）を、読み込みの後と同じ大きさで確保する（v0.1.2）。
+ * 上の領域の読み込みの後に、下の領域（deferred）のエラーと再試行を動かさない。値の幅による比較の文の折り返しは、読み込みの前に分からない
+ */
+function KeyDifferencesPending<M extends string>({ metrics, noComparison, comparison, locale = "ja" }: { metrics: readonly AnalyticsMetricSpec<M>[]; noComparison: boolean; comparison: Extract<ComparisonRange, { status: "ready" }> | null; locale?: "ja" | "en" }) {
+  const en = locale === "en"
+  return (
+    <div className="flex flex-col gap-6" data-slot="key-differences-pending">
+      {noComparison && <p className="text-ui text-muted-foreground">{en ? "Select a comparison period to see differences." : "比較の対象を選ぶと、差を示します。"}</p>}
+      <MetricGroup>
+        {metrics.map((m) => (
+          <Metric
+            key={m.id}
+            label={m.label}
+            size="secondary"
+            value={{ status: "loading" }}
+            format={m.format}
+            comparison={
+              !noComparison && comparison ? (
+                <Skeleton className="w-fit max-w-full rounded-sm text-ui" data-slot="metric-comparison-pending">
+                  {comparisonShort(comparison.mode, locale)} +0.0%
+                </Skeleton>
+              ) : undefined
+            }
+          />
+        ))}
+      </MetricGroup>
     </div>
   )
 }

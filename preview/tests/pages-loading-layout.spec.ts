@@ -733,11 +733,19 @@ test.describe("loading does not move pressable controls @webkit", () => {
 // （Button の「押せる無効」。理由はボタンの説明にもする）。位置が決まると押せる。
 // 修正の前は、上の領域の読み込みが終わるまで、失敗した領域が Skeleton のままで、エラーを示さなかった（変異 M30 が残った）
 test.describe("a region's error is shown while a region above loads; its retry waits until the region's place is known @webkit", () => {
-  const cases = [
-    { name: "Analysis Overview: the trend fails while the summary loads", url: "/#/pages-analysis-overview", region: "overview-trend", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした" },
-    { name: "Strategic Dashboard: the trend fails while the key metrics load", url: "/#/pages-strategic-dashboard", region: "strategic-trend", fail: "analytics.series", hold: "analytics.values", error: "取得できませんでした" },
-    { name: "Operational Dashboard: the queue fails while the jobs load", url: "/#/pages-operational-dashboard", region: "ops-queue", fail: "applications.list", hold: "jobs.list", error: "取得できませんでした" },
-  ] as const
+  // move：上の領域の読み込みが終わったときの、失敗の文と再試行の動き（差分のレビューの N1）。
+  // none：上の領域の高さは要求で決まり、読み込み中の場所が読み込みの後と同じ大きさ（Chart の高さ、数値の表を開く行、指標の比較の行と Link の行）。動かない。
+  // once：上の領域の高さが応答で決まる（応答に含まれる指標の並び、件数で変わる一覧）。動くのは 1 回だけで、再試行はそれまで押せない（dashboard-layout.md の例外）。
+  // keep：位置が決まる前に取得を終えた deferred の領域。位置が決まって内容を示しても、高さが変わらない
+  const cases: { name: string; url: string; region: string; fail: string; hold: string; error: string; move: "none" | "once"; keep?: string }[] = [
+    { name: "Analysis Overview: the trend fails while the summary loads", url: "/#/pages-analysis-overview", region: "overview-trend", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none" },
+    { name: "Analysis Overview: the breakdown fails while the trend loads (12 months, chart)", url: "/#/pages-analysis-overview?route=analytics.overview&period=last-12-months", region: "overview-breakdown", fail: "analytics.breakdown", hold: "analytics.series", error: "内訳を取得できませんでした", move: "none" },
+    { name: "Comparison Report: the trend fails while the key differences load", url: "/#/pages-comparison-report", region: "comparison-series", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none" },
+    { name: "Comparison Report: the segment differences fail while the trend loads", url: "/#/pages-comparison-report", region: "comparison-breakdown", fail: "analytics.breakdown", hold: "analytics.series", error: "分類別の差を取得できませんでした", move: "none" },
+    { name: "Strategic Dashboard: the bridge fails while the trend loads", url: "/#/pages-strategic-dashboard", region: "strategic-bridge", fail: "analytics.bridge", hold: "analytics.series", error: "取得できませんでした", move: "none" },
+    { name: "Strategic Dashboard: the trend fails while the key metrics load (the metric list comes with the response)", url: "/#/pages-strategic-dashboard", region: "strategic-trend", fail: "analytics.series", hold: "analytics.values", error: "取得できませんでした", move: "once" },
+    { name: "Operational Dashboard: the queue fails while the jobs load (the issue list comes with the responses)", url: "/#/pages-operational-dashboard", region: "ops-queue", fail: "applications.list", hold: "jobs.list", error: "取得できませんでした", move: "once", keep: "ops-workload" },
+  ]
   const requestsOf = (page: Page, kind: string) => page.evaluate((k) => (window.__fdReference?.control.requests() ?? []).filter((r) => r.kind === k).length, kind)
 
   for (const c of cases) {
@@ -776,11 +784,27 @@ test.describe("a region's error is shown while a region above loads; its retry w
       // 次の行になり、エラーが 26px 高くなった）
       expect(Math.abs((await alert.boundingBox())!.height - alertHeight), "理由を示して、エラーの高さが変わった").toBeLessThanOrEqual(1)
       await expect(alert).toContainText(c.error)
-      // 上の領域の読み込みが終わっても、失敗の文と再試行は動かない（上の領域は、読み込みの間も読み込みの後と同じ高さ。差分のレビューの N1。
-      // 修正の前は、上の領域の読み込みが終わると、失敗の文と再試行が 91〜1103px 下へ動いた）
+      // 上の領域の読み込みが終わったときの、失敗の文と再試行の動き（差分のレビューの N1）。保留していない取得をすべて終えてから記録する。
+      // 修正の前は、上の領域の読み込みが終わると、失敗の文と再試行が 91〜1103px 下へ動いた（上の領域の読み込み中の場所が、読み込みの後より低かった）
+      await expect.poll(() => unsettled(page).then(async (n) => n - (await held(page)).length), { timeout: 10_000 }).toBe(0)
       const top = (l: Locator) => l.evaluate((el) => el.getBoundingClientRect().top + window.scrollY)
       const alertTop = await top(alert)
       const retryTop = await top(retry)
+      const keepHeight = c.keep ? await page.getByTestId(c.keep).evaluate((el) => el.getBoundingClientRect().height) : 0
+      // 解放から落ち着くまで、毎フレーム、失敗の文と再試行の位置と、再試行を押せるかを記録する
+      await page.evaluate((id) => {
+        type Sample = { top: number; retryTop: number; disabled: boolean }
+        const w = window as unknown as { __n1Samples: Sample[]; __n1Stop: boolean }
+        w.__n1Samples = []
+        w.__n1Stop = false
+        const tick = () => {
+          const alert = document.querySelector(`[data-testid="${id}"] [role=alert]`)
+          const retry = alert ? [...alert.querySelectorAll("button")].find((b) => b.textContent?.includes("再試行")) : undefined
+          if (alert && retry) w.__n1Samples.push({ top: alert.getBoundingClientRect().top + window.scrollY, retryTop: retry.getBoundingClientRect().top + window.scrollY, disabled: retry.getAttribute("aria-disabled") === "true" })
+          if (!w.__n1Stop) requestAnimationFrame(tick)
+        }
+        requestAnimationFrame(tick)
+      }, c.region)
       // 上の領域の読み込みが終わると、再試行を押せる。理由は閉じる。押せない間に押した回数だけ、要求は送っていない
       await page.evaluate(async (kind) => {
         const ctl = window.__fdReference!.control
@@ -789,8 +813,28 @@ test.describe("a region's error is shown while a region above loads; its retry w
       }, c.hold)
       await expect(retry).not.toHaveAttribute("aria-disabled")
       await quiet(page)
-      expect(Math.abs((await top(alert)) - alertTop), `上の領域の読み込みの後に、失敗の文が動いた: ${alertTop} → ${await top(alert)}`).toBeLessThanOrEqual(1)
-      expect(Math.abs((await top(retry)) - retryTop), `上の領域の読み込みの後に、再試行が動いた: ${retryTop} → ${await top(retry)}`).toBeLessThanOrEqual(1)
+      const samples = await page.evaluate(() => {
+        const w = window as unknown as { __n1Samples: { top: number; retryTop: number; disabled: boolean }[]; __n1Stop: boolean }
+        w.__n1Stop = true
+        return w.__n1Samples
+      })
+      const final = { top: await top(alert), retryTop: await top(retry) }
+      expect(samples.length, "位置を記録できていない").toBeGreaterThan(1)
+      const moves = samples.slice(1).filter((s, i) => Math.abs(s.top - samples[i].top) > 1 || Math.abs(s.retryTop - samples[i].retryTop) > 1)
+      // 再試行を押せるようになった後は、失敗の文も再試行も動かない（押した場所に別の操作が来ない）
+      const enabledElsewhere = samples.filter((s) => !s.disabled && (Math.abs(s.top - final.top) > 1 || Math.abs(s.retryTop - final.retryTop) > 1))
+      expect(enabledElsewhere, "再試行を押せるようになった後に、失敗の文か再試行が動いた").toEqual([])
+      if (c.move === "none") {
+        expect(Math.abs(final.top - alertTop), `上の領域の読み込みの後に、失敗の文が動いた: ${alertTop} → ${final.top}`).toBeLessThanOrEqual(1)
+        expect(Math.abs(final.retryTop - retryTop), `上の領域の読み込みの後に、再試行が動いた: ${retryTop} → ${final.retryTop}`).toBeLessThanOrEqual(1)
+        expect(moves, "失敗の文か再試行が、途中で動いた").toEqual([])
+      } else {
+        expect(moves.length, `失敗の文と再試行が 2 回以上動いた: ${JSON.stringify(moves)}`).toBeLessThanOrEqual(1)
+      }
+      if (c.keep) {
+        const after = await page.getByTestId(c.keep).evaluate((el) => el.getBoundingClientRect().height)
+        expect(Math.abs(after - keepHeight), `位置が決まる前に取得を終えた ${c.keep} の高さが、内容を示したときに変わった: ${keepHeight} → ${after}`).toBeLessThanOrEqual(1)
+      }
       await expect(retry).not.toHaveAttribute("aria-describedby")
       await expect(page.locator("[data-slot=data-region-error-retry-reason]")).toHaveCount(0)
       expect(await requestsOf(page, c.fail), "押せない間の再試行で、要求を送った").toBe(sent)

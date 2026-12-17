@@ -23,6 +23,7 @@ import { SectionStack } from "@/patterns/section-layout"
 import { TableScrollArea } from "@/patterns/table-scroll-area"
 
 import {
+  ChartDetails,
   DashboardBreakdownList,
   DashboardTrendChart,
   formatText,
@@ -700,7 +701,14 @@ function StrategicDashboard({
               testId="strategic-trend-chart"
             />
           ) : (
-            <div className="h-80" />
+            // 読み込み中は、グラフ（320px）と「数値を表で見る」の行の場所を、読み込みの後と同じ大きさで確保する（v0.1.2）。
+            // 上の領域の読み込みの後に、下の領域（deferred）のエラーと再試行を動かさない
+            <div className="flex min-w-0 flex-col gap-3" data-slot="trend-pending">
+              <div className="h-80" />
+              <Skeleton className="w-fit rounded-sm">
+                <ChartDetails label={en ? "View values as a table" : undefined}>{null}</ChartDetails>
+              </Skeleton>
+            </div>
           )}
         </AnalysisRegion>
 
