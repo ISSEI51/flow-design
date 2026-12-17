@@ -249,7 +249,8 @@ async function expectAnchorUsesLayoutWidth(trigger: Locator, menu: Locator) {
 
 type UntrackedEndSeek = {
   time: number
-  duration: number
+  /** 動きの終わりの時刻（delay + activeDuration） */
+  end: number
   scale: string
   width: number
   finalWidth: number
@@ -277,8 +278,11 @@ async function seekOpeningIntoUntrackedEnd(trigger: Locator) {
     const capture = window.__fdOpeningCapture
     const outer = capture?.element
     const scale = capture?.scale
-    const duration = scale?.effect?.getComputedTiming().duration
-    if (!outer || !scale || typeof duration !== "number") return null
+    // 動きの終わりの時刻。transition-delay がある場合も、動きの終わりの位置を基準にする。
+    const timing = scale?.effect?.getComputedTiming()
+    const start = typeof timing?.delay === "number" ? timing.delay : 0
+    const end = typeof timing?.activeDuration === "number" ? start + timing.activeDuration : NaN
+    if (!outer || !scale || !Number.isFinite(end)) return null
     const paused = outer.getAnimations().filter((a) => a.playState === "paused")
     const seek = (time: number) => {
       for (const a of paused) a.currentTime = time
@@ -287,9 +291,9 @@ async function seekOpeningIntoUntrackedEnd(trigger: Locator) {
     const root = document.documentElement
     const dpr = devicePixelRatio
     const snapped = (r: DOMRect) => (Math.round(r.right * dpr) - Math.round(r.left * dpr)) / dpr
-    const final = seek(duration)
+    const final = seek(end)
     let best: { time: number; width: number; error: number } | null = null
-    for (let time = duration - 0.25; time > 0; time -= 0.25) {
+    for (let time = end - 0.25; time > start; time -= 0.25) {
       const r = seek(time)
       const untracked = final.left >= Math.floor(r.left) && final.top >= Math.floor(r.top)
         && root.clientWidth - final.right >= Math.floor(root.clientWidth - r.right)
@@ -301,7 +305,7 @@ async function seekOpeningIntoUntrackedEnd(trigger: Locator) {
     if (!best) return null
     seek(best.time)
     return {
-      time: best.time, duration, scale: getComputedStyle(outer).scale,
+      time: best.time, end, scale: getComputedStyle(outer).scale,
       width: best.width, finalWidth: final.width, snappedWidthError: best.error,
     }
   })

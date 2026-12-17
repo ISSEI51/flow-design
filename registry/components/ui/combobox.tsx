@@ -19,9 +19,11 @@ import { cn } from "@/lib/utils"
 // 検索欄は aria-controls と aria-activedescendant で選択肢の一覧（role="listbox"）を操作する。
 // 定義は docs/web/components/combobox.md を参照。
 
-// 欄のトリガーの要素。ComboboxContent が、メニューの位置と幅の基準（anchor）に使う。
-// Combobox と ComboboxTrigger が設定する。Multi Select は、自身のトリガーの ref をこの context で渡す。
+// 欄のトリガーの要素。ComboboxContent が、メニューの位置と幅の基準（anchor）に使う。null の場合は Base UI の既定の基準を使う。
+// Combobox は、ComboboxTrigger が描画されている間だけ設定する。Multi Select は、自身のトリガーの ref をこの context で渡す。
 const ComboboxTriggerRefContext = React.createContext<React.RefObject<HTMLElement | null> | null>(null)
+// ComboboxTrigger が、自身の要素を Combobox に登録する関数（外したときは null を渡す）。
+const ComboboxTriggerRegisterContext = React.createContext<((node: HTMLElement | null) => void) | null>(null)
 
 /**
  * Base UI の Combobox.Root。filter を指定しないときは、項目の label と keywords の部分一致で絞り込む
@@ -32,11 +34,21 @@ function Combobox<Value, Multiple extends boolean | undefined = false>(
   props: ComboboxPrimitive.Root.Props<Value, Multiple>
 ) {
   const triggerRef = React.useRef<HTMLElement | null>(null)
+  // ComboboxTrigger が描画されているか。描画されていない場合（ComboboxTrigger を使わず、検索欄をメニューの外に置く構成など）は、
+  // ComboboxContent にトリガーを渡さない。メニューは Base UI の既定の基準
+  // （検索欄がメニューの外にある場合は InputGroup、なければ Input）に揃う。
+  const [hasTrigger, setHasTrigger] = React.useState(false)
+  const registerTrigger = React.useCallback((node: HTMLElement | null) => {
+    triggerRef.current = node
+    setHasTrigger(node !== null)
+  }, [])
   // 読み取り専用のときは開かない。値は欄で確認できる。
   return (
-    <ComboboxTriggerRefContext.Provider value={triggerRef}>
-      <ComboboxPrimitive.Root filter={searchItemFilter} {...props} open={props.readOnly ? false : props.open} />
-    </ComboboxTriggerRefContext.Provider>
+    <ComboboxTriggerRegisterContext.Provider value={registerTrigger}>
+      <ComboboxTriggerRefContext.Provider value={hasTrigger ? triggerRef : null}>
+        <ComboboxPrimitive.Root filter={searchItemFilter} {...props} open={props.readOnly ? false : props.open} />
+      </ComboboxTriggerRefContext.Provider>
+    </ComboboxTriggerRegisterContext.Provider>
   )
 }
 
@@ -74,14 +86,32 @@ const triggerClassName = cn(
 )
 
 function ComboboxTrigger({ className, children, ref, ...props }: ComboboxPrimitive.Trigger.Props) {
-  const triggerRef = React.useContext(ComboboxTriggerRefContext)
+  const registerTrigger = React.useContext(ComboboxTriggerRegisterContext)
+  // 渡された ref と Combobox への登録を、1 つの ref にまとめる。描画のたびに関数を作り直さない（作り直すと、React が描画の
+  // たびに ref を外して付け直す）。後始末の関数を返すため、React は外すときに null で呼ばず、この関数を呼ぶ。渡された ref が
+  // 後始末の関数を返した場合（React 19）はそれを呼び、返さなかった場合は null を渡す（React が ref を直接扱う場合と同じ）。
+  const mergedRef = React.useCallback(
+    (node: HTMLButtonElement | null) => {
+      registerTrigger?.(node)
+      let cleanup: (() => void) | undefined
+      if (typeof ref === "function") {
+        const result = ref(node)
+        if (typeof result === "function") cleanup = result
+      } else if (ref) {
+        ref.current = node
+      }
+      return () => {
+        registerTrigger?.(null)
+        if (cleanup) cleanup()
+        else if (typeof ref === "function") ref(null)
+        else if (ref) ref.current = null
+      }
+    },
+    [registerTrigger, ref]
+  )
   return (
     <ComboboxPrimitive.Trigger
-      ref={(node) => {
-        if (triggerRef) triggerRef.current = node
-        if (typeof ref === "function") ref(node)
-        else if (ref) ref.current = node
-      }}
+      ref={mergedRef}
       data-slot="combobox-trigger"
       className={cn(triggerClassName, className)}
       {...props}
@@ -127,7 +157,9 @@ function ComboboxContent({
   // 計算し直さないことがある。そのため、--anchor-width が動きの途中の幅のまま残る場合がある（430px のトリガーに 428px のメニュー。
   // 2026-12-14 と 2026-12-17 の CI で観測。検索欄に入力して一覧の高さが変わるまで残った）。レイアウトの幅は scale の影響を受けない
   // ため、動きの途中でも後でもトリガーの幅と一致する。位置は表示上の座標のままのため、同じ条件で 1px 未満ずれることがある（Select と同じ）。
-  // Combobox（ComboboxTrigger）と Multi Select は ComboboxTriggerRefContext でトリガーを渡す。渡されない場合は Base UI の既定の基準を使う。
+  // Combobox（ComboboxTrigger が描画されている場合）と Multi Select は ComboboxTriggerRefContext でトリガーを渡す。渡されない場合
+  // （ComboboxTrigger を使わない構成など）は anchor を指定せず、Base UI の既定の基準
+  // （検索欄がメニューの外にある場合は InputGroup、なければ Input）を使う。
   const triggerRef = React.useContext(ComboboxTriggerRefContext)
   const anchor = React.useCallback(() => {
     const trigger = triggerRef?.current
