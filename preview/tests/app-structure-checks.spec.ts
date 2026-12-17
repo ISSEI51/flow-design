@@ -569,7 +569,7 @@ test.describe("Page Header and Page Layout: sticky, text size", { tag: "@webkit"
     await page.getByTestId("show-toasts").click()
     await expect(page.locator("[data-slot=toast]")).toHaveCount(2)
     await toastsSettled(page)
-    // 通知の並びに覆われた最初の行のボタンを探す（前提：そのようなボタンがある）
+    // 通知の並びに覆われた最初の行のボタンを探す（前提：そのようなボタンがある。Chromium では最初の行が覆われる）
     const rows = toastRows(m)
     let index = -1
     for (let i = 0; i < (await rows.count()); i++) {
@@ -578,7 +578,7 @@ test.describe("Page Header and Page Layout: sticky, text size", { tag: "@webkit"
         break
       }
     }
-    expect(index, "通知の並びに覆われた行のボタン").toBeGreaterThan(0)
+    expect(index, "通知の並びに覆われた行のボタン").toBeGreaterThanOrEqual(0)
     const target = rows.nth(index)
     // main の内容の中での位置
     const layout = () => target.evaluate((el) => {
@@ -587,8 +587,9 @@ test.describe("Page Header and Page Layout: sticky, text size", { tag: "@webkit"
     })
     const before = await layout()
     const scrolled = await m.evaluate((el) => el.scrollTop)
-    // 直前の行のボタンにスクロールせずにフォーカスを置き、Tab で移る
-    await rows.nth(index - 1).evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+    // 直前の操作（直前の行のボタン、最初の行なら「通知を表示」）にスクロールせずにフォーカスを置き、Tab で移る
+    const previous = index > 0 ? rows.nth(index - 1) : page.getByTestId("show-toasts")
+    await previous.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
     await page.keyboard.press(tabKey(page))
     await expect(target).toBeFocused()
     // フォーカスの移動と同時にスクロールする。通知を 2 件表示したまま、通知はボタンに重ならない

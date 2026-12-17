@@ -246,7 +246,7 @@ test.describe("Toast scroll padding", { tag: "@webkit" }, () => {
   for (const [width, height] of [
     [1280, 900],
     [640, 360],
-  ] as const)
+  ] as const) {
     test(`wide screens: no toast scroll padding at ${width}×${height}; typing in an input the toasts do not cover does not scroll`, async ({ page, isMobile }) => {
       test.skip(isMobile, "画面の幅を変えて確かめる")
       await page.setViewportSize({ width, height })
@@ -292,6 +292,7 @@ test.describe("Toast scroll padding", { tag: "@webkit" }, () => {
         }))
       ).toEqual({ stack: "", attribute: 0, padding: "0px" })
     })
+  }
 })
 
 test.describe("Toast keyboard", () => {
