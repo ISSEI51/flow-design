@@ -2,14 +2,14 @@
 #
 #   just              レシピの一覧
 #   just test         ブラウザを使わない test（JSON の行を出力する）
-#   just ci           GitHub Actions の Quality の job を並列に実行する（JSON の行を出力する）
+#   just ci           GitHub Actions の Quality の job を並列に実行する（JSON の行を出力する。preview は --with-preview の場合だけ）
 #
 # このリポジトリにはコンテナ、データベース、常駐するサービス、テスト用のデータの投入がないため、
 # up、down、reset、seed、logs のレシピは置かない。開発サーバーは npm run preview:dev と npm run site:dev（前面で動く）。
 #
 # ポートは .env の値を使う（just wt が worktree ごとに書く。.env がなければ各設定の既定値）。
 # Playwright を使うレシピは、すべての worktree が共有する排他ロック（scripts/verify/lock.pl、git common directory の
-# flow-design-verify.lock）を取ってから実行する。
+# flow-design-verify.lock）を取ってから実行する。別の clone で実行すると、その clone の .git のロックになり、共有のロックではない。
 
 set shell := ["bash", "-c"]
 set dotenv-load := true
@@ -36,10 +36,17 @@ test-one target *args:
         exec node --test "$target" "$@"
         ;;
       preview/tests/* | site/tests/*)
+        # site の spec は、npm run site:test と site:test:dev と同じく、先に site を build する（ロックの外で）。
+        # preview-dev.spec.ts は開発サーバーの設定（site/playwright.dev.config.ts）だけが選ぶ。
+        case "$target" in
+          site/tests/preview-dev.spec.ts*) npm run site:build >&2; config=site/playwright.dev.config.ts ;;
+          site/tests/*) npm run quality:site >&2; config=site/playwright.config.ts ;;
+          *) config=preview/playwright.config.ts ;;
+        esac
         lock="$(git rev-parse --path-format=absolute --git-common-dir)/flow-design-verify.lock"
         mkdir -p .just
         exec /usr/bin/perl scripts/verify/lock.pl "$lock" "${FLOW_VERIFY_LOCK_TIMEOUT:-10800}" .just/lock-events.log -- \
-          npx playwright test -c "${target%%/tests/*}/playwright.config.ts" "$target" "$@"
+          npx playwright test -c "$config" "$target" "$@"
         ;;
       *)
         echo "test-one: give a *.test.mjs file, or a spec under preview/tests/ or site/tests/ (with :line if needed)" >&2
@@ -56,7 +63,7 @@ typecheck:
 lint:
     npm run quality:source
 
-# Quality の job を並列に実行する（既定は CI と同じ plan が選ぶ job。例: just ci static,registry-install / just ci --dry-run）
+# Quality の job を並列に実行する（既定は CI と同じ plan が選ぶ job。preview は --with-preview の場合だけで、実行しない job があれば終了コード 3。例: just ci static,registry-install / just ci --dry-run）
 [positional-arguments]
 ci *args:
     @node scripts/verify/local-ci.mjs "$@"

@@ -2,37 +2,52 @@
 // `just ci` の本体。GitHub Actions の Quality（.github/workflows/quality.yml）の job を、手元で並列に実行する。
 //
 // 使い方（リポジトリの中で）:
-//   node scripts/verify/local-ci.mjs [plan | <job>,<job>...] [--dry-run]
+//   node scripts/verify/local-ci.mjs [plan | <job>,<job>...] [--with-preview] [--dry-run]
 //     plan（既定）: CI と同じ plan（scripts/quality/plan.mjs、origin/main との merge-base から HEAD までの差分）が選ぶ job。
-//       origin/main がなく範囲を決められない場合は、CI と同じくすべての job
-//     <job>,<job>...: 指定した job だけ（static、registry-install、site-browser、skills-package、skills-fixtures、preview）
+//       origin/main がなく範囲を決められない場合は、CI と同じくすべての job。ただし preview は、--with-preview を付けた
+//       場合だけ実行する（共有の排他ロックを全件の 2 回の実行の間持つため。下の PREVIEW_HOLD）。付けない場合、plan が選んだ
+//       preview は not-run と記録し、全体の結果は incomplete（終了コード 3）になる
+//     <job>,<job>...: 指定した job だけ（static、registry-install、site-browser、skills-package、skills-fixtures、preview）。
+//       plan が選ぶ job のうち指定しなかったものは not-run と記録し、全体の結果は incomplete になる
 //     --dry-run: 選んだ job と、各 job で実行する手順・飛ばす手順を出力し、実行しない
 //   node scripts/verify/local-ci.mjs --unit-tests
 //     作業ツリーで、ブラウザを使わない test を実行する（`just test`。下の unitTestCommands）
 //
 // 方式:
 //   - quality.yml の job の一覧を読み、下の LOCAL_JOBS の対応と比べる。対応のない job、選択の条件（if:）の変更、
-//     手元で実行できない書き方（${{ runner.temp }} 以外の式、手順の if:、job の env: など）があれば、実行せずに
-//     終了コード 2 で終わる（quality.yml が変わったのに、このスクリプトが古い対応で実行することを防ぐ）。
+//     手元で実行できない書き方（${{ runner.temp }} 以外の式、手順の if:、job の env:、最上位の env: と defaults: など）が
+//     あれば、実行せずに終了コード 2 で終わる（quality.yml が変わったのに、このスクリプトが古い対応で実行することを防ぐ）。
+//     選んだ job のすべての手順を、どの job も始める前に確かめる。
+//   - 実行する Node.js は、.node-version（CI の setup-node が使う版）と同じでなければならない。このスクリプトの node と、
+//     手順が使う PATH の node の両方を確かめ、違えば終了コード 2。版は start と summary に記録する。
+//   - node_modules は、作業ツリーの node_modules を複製する。複製の前に、HEAD の package-lock.json の各 package の version と、
+//     node_modules に入っている version を比べ、違えば終了コード 2（npm ci を実行してから、もう一度実行する）。
 //   - static、registry-install、site-browser、skills-package、skills-fixtures は、quality.yml のその job の `run:` を
 //     そのまま実行する。CI と同じく、失敗した手順で job を止める。飛ばす手順は次のものだけである:
-//       `uses:`（checkout、setup-node、upload-artifact）。
-//       `npm ci`（node_modules は、作業ツリーの node_modules を複製する。static の `npm ls --all` が package-lock.json と照合する）。
+//       `uses:` の actions/checkout、actions/setup-node（`node-version-file: .node-version` の場合だけ）、actions/upload-artifact
+//       （SKIPPED_ACTIONS）。ほかの action は終了コード 2。
+//       `npm ci`（上の node_modules の複製）。
 //       `node scripts/verify/apt-sources.mjs prune`（Ubuntu の apt の設定。Linux 以外だけ飛ばす）。
 //   - 各 job は、HEAD の別の checkout（`git worktree add --detach`、一時ディレクトリ）で実行する。CI と同じく、job ごとに
 //     別の checkout にする（registry/dist、site/dist、preview/dist を複数の job が同時に書くため）。確定していない変更は
 //     実行の対象にならない（記録の dirty に件数を出す）。checkout は終了時に消す。
 //   - Playwright を使う job（registry-install、site-browser）は、scripts/verify/lock.pl で、リポジトリのすべての worktree が
-//     共有する排他ロック（git common directory の flow-design-verify.lock）を取ってから実行する。
+//     共有する排他ロック（git common directory の flow-design-verify.lock。start の lock に記録する）を取ってから実行する。
+//     別の clone で実行すると、その clone の .git のロックになり、共有のロックではない。
 //   - preview は、CI の preview-scoped-lane、preview-scoped、preview-full-lane、preview-full-run1、preview-full-review、
 //     preview-full に対応する。これらの job は GitHub の artifact と API を判定に使うため、手元では実行できない。
 //     手元では、全件の検品の正式な入口 scripts/verify/full-pair.sh（7 段階を 2 回、排他ロックを取る）を実行する。
 //     plan が scoped の lane だけを選んだ場合も、全件を実行する。date-only の判定（GitHub の認証が要る）は行わない。
-//   - 出力: 標準出力に JSON の行（start、job ごとに 1 行、summary）。記録は <リポジトリ>/.just/ci/<時刻>-<HEAD>/ に
+//     始める前に、ロックを持つ見込みの時間を notice の行で出す。
+//   - 出力: 標準出力に JSON の行（start、notice、job ごとに 1 行、summary）。記録は <リポジトリ>/.just/ci/<時刻>-<HEAD>/ に
 //     summary.json、plan.json、<job>/job.log、<job>/steps.jsonl、<job>/runner-temp/ を残す。
-//   - 終了コード: すべて pass なら 0、失敗した job があれば 1、使い方・対応の不一致・準備の失敗は 2、中断は 130 か 143。
+//   - 終了コード: すべて pass なら 0、失敗した job があれば 1、使い方・対応の不一致・準備の失敗は 2、plan が選んだ job の
+//     一部を実行しなかった場合（incomplete）は 3、中断は 130 か 143。
+//   - SIGINT と SIGTERM では、実行中の手順のプロセスグループを終わらせ、checkout を消す。SIGKILL では何もできないため、
+//     手順のプロセスと checkout（一時ディレクトリの flow-design-ci-*）が残る。git worktree list で確かめ、プロセスを終わらせてから
+//     git worktree remove --force <path> で消す。
 import { execFileSync, spawn } from "node:child_process"
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, closeSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, closeSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -62,6 +77,73 @@ export const LOCAL_JOBS = [
   { job: "quality-summary", workflow: ["quality-summary"], mode: "summary" },
 ]
 const RUNNABLE = LOCAL_JOBS.filter((entry) => entry.select).map((entry) => entry.job)
+
+// preview（full-pair.sh）が共有のロックを持つ見込みの時間。手元の機械での測定はない。根拠は、1 台の GitHub の runner で
+// 全件を 1 回実行した preview-full-run1 の 16 回（2026-12-08〜2026-12-11）の所要で、full-pair.sh はそれを 2 回実行する。
+export const PREVIEW_HOLD = {
+  runs: 2,
+  minutesPerRunOnCiRunner: [166, 274],
+  expectedHoldMinutes: [332, 548],
+  basis: "preview-full-run1 (one full run on one GitHub-hosted runner), 16 runs from 2026-12-08 to 2026-12-11; not measured on a local machine",
+}
+const PREVIEW_OPT_IN = `preview runs scripts/verify/full-pair.sh, which holds the shared lock for two full runs (about ${PREVIEW_HOLD.expectedHoldMinutes.join(" to ")} minutes); ` +
+  "run it with just ci --with-preview, or name it in the job list"
+
+// quality.yml の最上位の key のうち、手元の実行に影響しないもの。ほかの key（env:、defaults: など）は終了コード 2。
+export const TOP_LEVEL_KEYS = ["name", "on", "permissions", "concurrency", "jobs"]
+// 手元で飛ばす action と、手元でその代わりになるもの。ほかの action は終了コード 2。
+export const SKIPPED_ACTIONS = new Map([
+  ["actions/checkout", "the job runs in a detached checkout of HEAD"],
+  ["actions/setup-node", "local-ci checks that node is the version in .node-version"],
+  ["actions/upload-artifact", "files inside the checkout are copied to <job>/artifacts/"],
+])
+
+// 最上位の key を確かめる（parseWorkflow は jobs: の中だけを読むため、最上位の env: や defaults: は別に確かめる）。
+export function topLevelProblems(text) {
+  const problems = []
+  text.split("\n").forEach((line, index) => {
+    if (line.trim() === "" || line.startsWith("#") || /^\s/.test(line)) return
+    const key = /^([A-Za-z0-9_-]+):(?:\s|$)/.exec(line)?.[1]
+    if (!key) problems.push(`${WORKFLOW}:${index + 1}: unsupported top-level line for local-ci: ${line.trim()}`)
+    else if (!TOP_LEVEL_KEYS.includes(key)) problems.push(`${WORKFLOW}:${index + 1}: top-level ${key} is not applied by local-ci`)
+  })
+  return problems
+}
+
+// .node-version の版と、このスクリプトの node（running）、手順が使う PATH の node（onPath）を比べる。
+export function nodeProblems(nodeVersionFile, { running, onPath }) {
+  const required = `v${nodeVersionFile.trim().replace(/^v/, "")}`
+  const problems = []
+  if (running !== required) problems.push(`local-ci runs on node ${running}; .node-version (used by CI's setup-node) requires ${required}. Put Node ${required} first on PATH`)
+  if (onPath !== required) problems.push(`the node on PATH, which the job steps run, is ${onPath ?? "missing"}; .node-version requires ${required}`)
+  return { required, problems }
+}
+
+const nodeOnPath = () => { try { return execFileSync("node", ["--version"], { encoding: "utf8" }).trim() } catch { return null } }
+
+// package-lock.json（lock）の各 package の version と、root の node_modules に入っている version を比べる（範囲ではなく完全一致）。
+// 入っていない optional の package（別の OS 用など）は問題にしない。lock にない最上位の package（npm ci なら消える）は問題にする。
+export function nodeModulesProblems(lock, root) {
+  const problems = []
+  const packages = lock?.packages ?? {}
+  for (const [key, entry] of Object.entries(packages)) {
+    if (!key.startsWith("node_modules/") || entry.link) continue
+    let version = null
+    try { version = JSON.parse(readFileSync(join(root, key, "package.json"), "utf8")).version ?? null } catch {}
+    if (version === null) {
+      if (!entry.optional && !entry.devOptional) problems.push(`${key}: missing (package-lock.json has ${entry.version})`)
+    } else if (version !== entry.version) problems.push(`${key}: ${version} is installed (package-lock.json has ${entry.version})`)
+  }
+  const top = join(root, "node_modules")
+  const names = existsSync(top) ? readdirSync(top).filter((name) => !name.startsWith(".")).flatMap((name) =>
+    name.startsWith("@") ? readdirSync(join(top, name)).filter((sub) => !sub.startsWith(".")).map((sub) => `${name}/${sub}`) : [name]) : []
+  for (const name of names) if (!packages[`node_modules/${name}`]) problems.push(`node_modules/${name}: not in package-lock.json`)
+  return problems
+}
+
+const MODULES_HINT = "run npm ci in the working tree (local-ci copies its node_modules), then run local-ci again"
+const modulesProblem = (problems, lockName) =>
+  `node_modules differs from ${lockName} in ${problems.length} package${problems.length === 1 ? "" : "s"}: ${problems.slice(0, 10).join("; ")}${problems.length > 10 ? "; …" : ""}. ${MODULES_HINT}`
 
 const indentOf = (line) => line.length - line.trimStart().length
 // 引用符のない値は、YAML と同じく " #" 以降を注釈として除く（uses: の "# v7.0.1" など）。
@@ -161,17 +243,24 @@ export function checkCorrespondence(jobs) {
 
 const relativeSelf = () => "scripts/verify/local-ci.mjs"
 const SKIPPED_RUNS = new Map([
-  ["npm ci", "node_modules is a copy of the working tree's node_modules; static's `npm ls --all` checks it against package-lock.json"],
-  ["npm ci --ignore-scripts", "node_modules is a copy of the working tree's node_modules; static's `npm ls --all` checks it against package-lock.json"],
+  ["npm ci", "node_modules is a copy of the working tree's node_modules, checked against HEAD's package-lock.json"],
+  ["npm ci --ignore-scripts", "node_modules is a copy of the working tree's node_modules, checked against HEAD's package-lock.json"],
 ])
 
 // 1 つの手順を、手元で実行するコマンドか、飛ばす理由にする。手元で実行できない書き方は例外にする。
 export function localStep(step, { runnerTemp, platform = process.platform }) {
   const name = step.name ?? step.run ?? step.uses
   if (step.uses) {
-    const artifacts = step.uses.startsWith("actions/upload-artifact@") && typeof step.with?.path === "string"
+    const action = step.uses.split("@")[0]
+    if (!SKIPPED_ACTIONS.has(action)) {
+      throw new Error(`${WORKFLOW}:${step.line}: action ${action} is not supported by local-ci (it skips only ${[...SKIPPED_ACTIONS.keys()].join(", ")})`)
+    }
+    if (action === "actions/setup-node" && (step.with?.["node-version-file"] !== ".node-version" || step.with?.["node-version"] !== undefined)) {
+      throw new Error(`${WORKFLOW}:${step.line}: actions/setup-node without node-version-file: .node-version is not supported by local-ci (it checks node against .node-version)`)
+    }
+    const artifacts = action === "actions/upload-artifact" && typeof step.with?.path === "string"
       ? step.with.path.split("\n").map((path) => path.trim()).filter(Boolean) : []
-    return { name, action: "skip", reason: `GitHub action ${step.uses.split("@")[0]}`, artifacts }
+    return { name, action: "skip", reason: `GitHub action ${action}: ${SKIPPED_ACTIONS.get(action)}`, artifacts }
   }
   if (typeof step.run !== "string") throw new Error(`${WORKFLOW}:${step.line}: a step without run: or uses:`)
   const extra = Object.keys(step).filter((key) => !["line", "name", "id", "run", "shell", "env", "timeout-minutes"].includes(key))
@@ -194,16 +283,45 @@ export function localStep(step, { runnerTemp, platform = process.platform }) {
   return { name, action: "run", command: [...shell, step.run], env }
 }
 
-// plan の結果（plan.mjs の JSON。null は範囲を決められなかった場合で、CI と同じくすべてを選ぶ）と引数から、実行する job を決める。
-export function selectJobs(argument, plan) {
-  if (argument === "plan") {
-    if (plan === null) return new Set(RUNNABLE)
-    return new Set(LOCAL_JOBS.filter((entry) => entry.select?.(plan)).map((entry) => entry.job))
-  }
+// plan の結果（plan.mjs の JSON。null は範囲を決められなかった場合で、CI と同じくすべてを選ぶ）と引数から、
+// CI が実行する job（planned）と、手元で実行する job（run）を決める。plan では、preview は withPreview の場合だけ run に入る。
+export function selectJobs(argument, plan, { withPreview = false } = {}) {
+  const planned = plan === null ? new Set(RUNNABLE) : new Set(LOCAL_JOBS.filter((entry) => entry.select?.(plan)).map((entry) => entry.job))
+  if (argument === "plan") return { planned, run: new Set([...planned].filter((job) => job !== "preview" || withPreview)) }
+  if (withPreview) throw new Error("--with-preview applies only to plan; name preview in the job list instead")
   const names = argument.split(",").map((name) => name.trim()).filter(Boolean)
   const unknown = names.filter((name) => !RUNNABLE.includes(name))
   if (!names.length || unknown.length) throw new Error(`unknown job ${unknown.join(", ") || "(none)"}; use plan or ${RUNNABLE.join(", ")}`)
-  return new Set(names)
+  return { planned, run: new Set(names) }
+}
+
+// 各 job の状態と全体の結果。plan が選んだが実行しなかった job は not-run（理由つき）で、全体は incomplete になる。
+// results は実行した job の結果（status は pass、fail、interrupted）。
+export function jobStatuses({ argument, planned, run, results, planResolved, interrupted }) {
+  const failed = [...results.values()].some((result) => result.status !== "pass")
+  const jobs = LOCAL_JOBS.filter((entry) => entry.select).map((entry) => {
+    const result = results.get(entry.job)
+    const base = { job: entry.job, workflowJobs: entry.workflow }
+    if (result) return { ...base, status: result.status, exit: result.exit, seconds: result.seconds, failedStep: result.failedStep }
+    if (run.has(entry.job)) return { ...base, status: "not-run", reason: "local-ci stopped before this job ran" }
+    if (planned.has(entry.job)) return { ...base, status: "not-run", reason: entry.job === "preview" && argument === "plan" ? PREVIEW_OPT_IN : "not in the requested job list" }
+    return { ...base, status: "not-selected" }
+  })
+  const notRun = jobs.some((job) => job.status === "not-run")
+  const status = interrupted ? "interrupted" : failed ? "fail" : notRun ? "incomplete" : "pass"
+  const plan = LOCAL_JOBS.find((entry) => entry.mode === "plan")
+  const summary = LOCAL_JOBS.find((entry) => entry.mode === "summary")
+  return {
+    status,
+    jobs: [{ job: plan.job, workflowJobs: plan.workflow, status: planResolved ? "pass" : "not-resolved" }, ...jobs, { job: summary.job, workflowJobs: summary.workflow, status }],
+  }
+}
+
+// 実行する job のうち、quality.yml の手順を実行する job のすべての手順を、手元の手順にする（どの job も始める前）。
+// 手元で実行できない手順があれば例外にする。
+export function stepPlans(jobs, run) {
+  return new Map(LOCAL_JOBS.filter((entry) => run.has(entry.job) && entry.mode === "steps")
+    .map((entry) => [entry.job, jobs.get(entry.workflow[0]).steps.map((step) => localStep(step, { runnerTemp: "<runner-temp>" }))]))
 }
 
 const git = (args, cwd) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim()
@@ -234,8 +352,13 @@ async function runSteps(jobId, checkout, jobDir) {
   const env = { ...process.env, CI: "true", RUNNER_TEMP: runnerTemp }
   const artifacts = []
   let failed = null
-  for (const [index, step] of jobs.get(jobId).steps.entries()) {
-    const local = localStep(step, { runnerTemp })
+  // すべての手順を、最初の手順を実行する前に手元の手順にする（手元で実行できない手順があれば、何も実行せずに終了コード 2）
+  let locals
+  try { locals = jobs.get(jobId).steps.map((step) => localStep(step, { runnerTemp })) } catch (error) {
+    appendFileSync(log, `${error.message}\n`)
+    return 2
+  }
+  for (const [index, local] of locals.entries()) {
     if (local.artifacts) artifacts.push(...local.artifacts)
     if (local.action === "skip" || failed) {
       appendFileSync(steps, `${JSON.stringify({ step: index + 1, name: local.name, status: failed && local.action === "run" ? "not-run" : "skipped", reason: local.reason ?? `step ${failed} failed` })}\n`)
@@ -261,44 +384,68 @@ async function main(args) {
   const root = git(["rev-parse", "--show-toplevel"])
   if (args[0] === "--unit-tests") return unitTests(root)
   const dryRun = args.includes("--dry-run")
-  const positional = args.filter((arg) => arg !== "--dry-run")
+  const withPreview = args.includes("--with-preview")
+  const positional = args.filter((arg) => arg !== "--dry-run" && arg !== "--with-preview")
   if (positional.length > 1 || positional.some((arg) => arg.startsWith("--"))) {
-    process.stderr.write("usage: node scripts/verify/local-ci.mjs [plan | <job>,<job>...] [--dry-run]\n       node scripts/verify/local-ci.mjs --unit-tests\n")
+    process.stderr.write("usage: node scripts/verify/local-ci.mjs [plan | <job>,<job>...] [--with-preview] [--dry-run]\n       node scripts/verify/local-ci.mjs --unit-tests\n")
     return 2
   }
+  const argument = positional[0] ?? "plan"
   const head = git(["rev-parse", "HEAD"], root)
   const dirty = git(["status", "--porcelain"], root).split("\n").filter(Boolean).length
-  const jobs = parseWorkflow(git(["show", `${head}:${WORKFLOW}`], root))
-  const problems = checkCorrespondence(jobs)
+  const lockFile = join(realpathSync(resolve(root, git(["rev-parse", "--git-common-dir"], root))), "flow-design-verify.lock")
+  const onPath = nodeOnPath()
+  const node = nodeProblems(git(["show", `${head}:.node-version`], root), { running: process.version, onPath })
+  const nodeRecord = { required: node.required, running: process.version, onPath }
+  const workflowText = git(["show", `${head}:${WORKFLOW}`], root)
+  const jobs = parseWorkflow(workflowText)
+  const problems = [...node.problems, ...topLevelProblems(workflowText), ...checkCorrespondence(jobs)]
+  let selection = null
+  let plans = null
+  if (!problems.length) {
+    let base = null
+    try { base = git(["merge-base", "HEAD", "origin/main"], root) } catch {}
+    const plan = base ? JSON.parse(execFileSync(process.execPath, ["scripts/quality/plan.mjs", base, head], { cwd: root, encoding: "utf8" })) : null
+    try {
+      selection = { plan, ...selectJobs(argument, plan, { withPreview }) }
+      plans = stepPlans(jobs, selection.run)
+    } catch (error) { problems.push(error.message) }
+  }
   if (problems.length) {
-    emit({ event: "summary", status: "error", head, problems })
+    emit({ event: "summary", status: "error", head, node: nodeRecord, problems })
     return 2
   }
-  let base = null
-  let plan = null
-  let planReason = null
-  try { base = git(["merge-base", "HEAD", "origin/main"], root) } catch { planReason = "origin/main is not available; every job is selected, as in CI for an unresolved range" }
-  if (base) plan = JSON.parse(execFileSync(process.execPath, ["scripts/quality/plan.mjs", base, head], { cwd: root, encoding: "utf8" }))
-  const selected = selectJobs(positional[0] ?? "plan", plan)
+  const { plan, planned, run } = selection
+  const planReason = plan ? null : "origin/main is not available; every job is selected, as in CI for an unresolved range"
   const out = join(root, ".just", "ci", `${new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z")}-${head.slice(0, 8)}`)
   const planSummary = plan && { base: plan.base, files: plan.files.length, full: plan.full, preview: plan.preview, site: plan.site,
     registry: plan.registry, skills: plan.skills, skillsFixtures: plan.skillsFixtures, scopedLanes: plan.scopedLanes, dateCandidate: plan.dateCandidate }
-  emit({ event: "start", head, dirty, plan: planSummary, planReason, selected: [...selected], out: dryRun ? null : out })
+  const notRun = [...planned].filter((job) => !run.has(job))
+  emit({ event: "start", head, dirty, node: nodeRecord, lock: lockFile, plan: planSummary, planReason, planned: [...planned], selected: [...run], notRun, out: dryRun ? null : out })
+  const previewNotice = { event: "notice", job: "preview", lock: lockFile, hold: PREVIEW_HOLD,
+    message: `preview holds the shared lock for two full runs, expected ${PREVIEW_HOLD.expectedHoldMinutes.join(" to ")} minutes; other Playwright sessions on this machine wait for it` }
   if (dryRun) {
-    for (const entry of LOCAL_JOBS.filter((item) => selected.has(item.job))) {
+    for (const entry of LOCAL_JOBS.filter((item) => run.has(item.job))) {
       const steps = entry.mode === "steps"
-        ? jobs.get(entry.workflow[0]).steps.map((step) => {
-          const local = localStep(step, { runnerTemp: "<runner-temp>" })
-          return local.action === "run" ? { name: local.name, action: "run" } : { name: local.name, action: "skip", reason: local.reason }
-        })
+        ? plans.get(entry.job).map((local) => local.action === "run" ? { name: local.name, action: "run" } : { name: local.name, action: "skip", reason: local.reason })
         : [{ name: "scripts/verify/full-pair.sh <out> <PREVIEW_TEST_PORT>", action: "run" }]
+      if (entry.mode === "full-pair") emit(previewNotice)
       emit({ event: "dry-run", job: entry.job, workflowJobs: entry.workflow, lock: Boolean(entry.lock || entry.mode === "full-pair"), steps })
     }
     return 0
   }
+  // node_modules を複製する job があれば、複製の前に HEAD の package-lock.json と比べる
+  const needsModules = (entry) => entry.mode === "full-pair" || jobs.get(entry.workflow[0]).steps.some((step) => SKIPPED_RUNS.has(step.run))
+  if (LOCAL_JOBS.some((entry) => run.has(entry.job) && needsModules(entry))) {
+    const modules = existsSync(join(root, "node_modules"))
+      ? nodeModulesProblems(JSON.parse(git(["show", `${head}:package-lock.json`], root)), root) : ["node_modules: missing"]
+    if (modules.length) {
+      emit({ event: "summary", status: "error", head, node: nodeRecord, problems: [modulesProblem(modules, "HEAD's package-lock.json")] })
+      return 2
+    }
+  }
   mkdirSync(out, { recursive: true })
   if (plan) writeFileSync(join(out, "plan.json"), `${JSON.stringify(plan, null, 2)}\n`)
-  const lockFile = join(realpathSync(resolve(root, git(["rev-parse", "--git-common-dir"], root))), "flow-design-verify.lock")
   const scratch = mkdtempSync(join(tmpdir(), "flow-design-ci-"))
   const checkouts = []
   const results = new Map()
@@ -320,14 +467,13 @@ async function main(args) {
     try {
       git(["worktree", "add", "--detach", checkout, head], root)
       checkouts.push(checkout)
-      const needsModules = entry.mode === "full-pair" || jobs.get(entry.workflow[0]).steps.some((step) => SKIPPED_RUNS.has(step.run))
-      if (needsModules) {
-        if (!existsSync(join(root, "node_modules"))) throw new Error("node_modules is missing in the working tree; run npm ci first")
+      if (needsModules(entry)) {
         // macOS は APFS の複製（clonefile）、Linux は reflink（できなければ通常の複製）。node_modules の symlink は Vite が読めない。
         execFileSync("cp", process.platform === "darwin" ? ["-cR", join(root, "node_modules"), checkout] : ["-R", "--reflink=auto", join(root, "node_modules"), checkout])
       }
       if (interrupted) exit = 128
       else if (entry.mode === "full-pair") {
+        emit(previewNotice)
         exit = await spawnLogged(["bash", "scripts/verify/full-pair.sh", join(jobDir, "full-pair"), process.env.PREVIEW_TEST_PORT ?? "5174"], { cwd: checkout, env: process.env, log })
       } else {
         const command = [process.execPath, SELF, "--run-steps", entry.workflow[0], checkout, jobDir]
@@ -350,42 +496,47 @@ async function main(args) {
     emit(result)
   }
 
-  await Promise.all(LOCAL_JOBS.filter((entry) => selected.has(entry.job)).map(runJob))
+  await Promise.all(LOCAL_JOBS.filter((entry) => run.has(entry.job)).map(runJob))
   const removed = []
   for (const checkout of checkouts) {
     try { git(["worktree", "remove", "--force", checkout], root); removed.push(checkout) } catch (error) { appendFileSync(join(out, "cleanup.log"), `${checkout}: ${error.message}\n`) }
   }
-  const failed = [...results.values()].some((result) => result.status !== "pass")
-  const status = interrupted ? "interrupted" : failed ? "fail" : "pass"
-  const jobsSummary = LOCAL_JOBS.map((entry) => {
-    if (entry.mode === "plan") return { job: "plan", workflowJobs: entry.workflow, status: plan ? "pass" : "not-resolved" }
-    if (entry.mode === "summary") return { job: entry.job, workflowJobs: entry.workflow, status }
-    const result = results.get(entry.job)
-    if (result) return { job: entry.job, workflowJobs: entry.workflow, status: result.status, exit: result.exit, seconds: result.seconds, failedStep: result.failedStep }
-    const wanted = (positional[0] ?? "plan") === "plan"
-    return { job: entry.job, workflowJobs: entry.workflow, status: wanted ? "not-selected" : "not-requested" }
-  })
-  const summary = { event: "summary", status, head, dirty, plan: planSummary, planReason, jobs: jobsSummary, out,
+  const { status, jobs: jobsSummary } = jobStatuses({ argument, planned, run, results, planResolved: plan !== null, interrupted })
+  const summary = { event: "summary", status, head, dirty, node: nodeRecord, lock: lockFile, plan: planSummary, planReason, jobs: jobsSummary, out,
     checkoutsRemoved: removed.length === checkouts.length }
   writeFileSync(join(out, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`)
   emit(summary)
   if (interrupted) return interrupted === "SIGINT" ? 130 : 143
-  return failed ? 1 : 0
+  return status === "fail" ? 1 : status === "incomplete" ? 3 : 0
 }
 
 // `just test`: 作業ツリーで、ブラウザを使わない test を実行する。static の job の手順のうち、quality:plan:test、
-// test:tokens、registry:verify（artifact-integrity の test が使う registry/dist を作る）と、すべての `node --test` の手順、
-// それにこのスクリプトの test（quality.yml には登録していない）。手順は quality.yml から読むため、CI の一覧と変わらない。
+// test:tokens、registry:verify（artifact-integrity の test が使う registry/dist を作る）と、すべての `node --test` の手順
+// （このスクリプトの test を含む）。手順は quality.yml から読むため、CI の一覧と変わらない。
 // 各コマンドの出力は .just/test/<時刻>/<番号>.log に残し、標準出力には JSON の行（件数と終了コード）だけを出す。
 export function unitTestCommands(jobs) {
   const runs = jobs.get("static").steps.map((step) => step.run).filter(Boolean)
   const wanted = ["npm run quality:plan:test", "npm run test:tokens", "npm run registry:verify"]
   for (const run of wanted) if (!runs.includes(run)) throw new Error(`quality.yml static no longer runs ${run}; update ${relativeSelf()}`)
-  return [...wanted, ...runs.filter((run) => run.startsWith("node --test ")), "node --test scripts/verify/local-ci.test.mjs"]
+  return [...wanted, ...runs.filter((run) => run.startsWith("node --test "))]
 }
 
 async function unitTests(root) {
-  const commands = unitTestCommands(parseWorkflow(readFileSync(join(root, WORKFLOW), "utf8")))
+  // CI と同じ Node.js、最上位の key、package-lock.json の node_modules でなければ、実行せずに終了コード 2
+  const workflowText = readFileSync(join(root, WORKFLOW), "utf8")
+  const onPath = nodeOnPath()
+  const node = nodeProblems(readFileSync(join(root, ".node-version"), "utf8"), { running: process.version, onPath })
+  const nodeRecord = { required: node.required, running: process.version, onPath }
+  const problems = [...node.problems, ...topLevelProblems(workflowText)]
+  if (!problems.length) {
+    const modules = existsSync(join(root, "node_modules")) ? nodeModulesProblems(JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8")), root) : ["node_modules: missing"]
+    if (modules.length) problems.push(modulesProblem(modules, "package-lock.json"))
+  }
+  if (problems.length) {
+    emit({ event: "summary", status: "error", node: nodeRecord, problems })
+    return 2
+  }
+  const commands = unitTestCommands(parseWorkflow(workflowText))
   const out = join(root, ".just", "test", new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z"))
   mkdirSync(out, { recursive: true })
   let failed = 0
@@ -399,7 +550,7 @@ async function unitTests(root) {
       seconds: seconds(since), log })
     if (exit !== 0) failed++
   }
-  emit({ event: "summary", status: failed ? "fail" : "pass", commands: commands.length, failed, out })
+  emit({ event: "summary", status: failed ? "fail" : "pass", node: nodeRecord, commands: commands.length, failed, out })
   return failed ? 1 : 0
 }
 

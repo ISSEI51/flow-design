@@ -5,7 +5,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
-import { checkCorrespondence, LOCAL_JOBS, localStep, parseWorkflow, selectJobs, WORKFLOW } from "./local-ci.mjs"
+import { checkCorrespondence, jobStatuses, LOCAL_JOBS, localStep, nodeModulesProblems, nodeProblems, parseWorkflow, PREVIEW_HOLD, selectJobs, SKIPPED_ACTIONS, stepPlans,
+  topLevelProblems, unitTestCommands, WORKFLOW } from "./local-ci.mjs"
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
 const script = fileURLToPath(new URL("./local-ci.mjs", import.meta.url))
@@ -89,17 +90,144 @@ test("every step of the step-run jobs in quality.yml is reproducible", () => {
   }
 })
 
-test("job selection follows the plan as quality.yml's conditions do", () => {
-  assert.deepEqual([...selectJobs("plan", plan())], ["static"])
-  assert.deepEqual([...selectJobs("plan", plan({ registry: true }))], ["static", "registry-install"])
-  assert.deepEqual([...selectJobs("plan", plan({ site: true, skills: true, skillsFixtures: true }))], ["static", "site-browser", "skills-package", "skills-fixtures"])
-  assert.deepEqual([...selectJobs("plan", plan({ preview: true, scopedLanes: [] }))], ["static"], "a preview group with no lane runs no lane in CI")
-  assert.deepEqual([...selectJobs("plan", plan({ preview: true, scopedLanes: ["ssr"] }))], ["static", "preview"])
-  assert.deepEqual([...selectJobs("plan", plan({ full: true, preview: true, site: true, registry: true }))], ["static", "registry-install", "site-browser", "preview"])
-  assert.equal(selectJobs("plan", null).size, 6, "an unresolved range selects every job, as in CI")
-  assert.deepEqual([...selectJobs("static,preview", plan())], ["static", "preview"])
+test("job selection follows the plan as quality.yml's conditions do; preview runs only when it is requested", () => {
+  const select = (argument, value, options) => {
+    const { planned, run } = selectJobs(argument, value, options)
+    return { planned: [...planned], run: [...run] }
+  }
+  assert.deepEqual(select("plan", plan()), { planned: ["static"], run: ["static"] })
+  assert.deepEqual(select("plan", plan({ registry: true })).run, ["static", "registry-install"])
+  assert.deepEqual(select("plan", plan({ site: true, skills: true, skillsFixtures: true })).run, ["static", "site-browser", "skills-package", "skills-fixtures"])
+  assert.deepEqual(select("plan", plan({ preview: true, scopedLanes: [] })).planned, ["static"], "a preview group with no lane runs no lane in CI")
+  // Independent review I1: the plan selects preview, but local-ci runs it only with --with-preview (full-pair.sh holds the
+  // shared lock for two full runs).
+  assert.deepEqual(select("plan", plan({ preview: true, scopedLanes: ["ssr"] })), { planned: ["static", "preview"], run: ["static"] })
+  assert.deepEqual(select("plan", plan({ preview: true, scopedLanes: ["ssr"] }), { withPreview: true }).run, ["static", "preview"])
+  assert.deepEqual(select("plan", plan({ full: true, preview: true, site: true, registry: true })),
+    { planned: ["static", "registry-install", "site-browser", "preview"], run: ["static", "registry-install", "site-browser"] })
+  assert.equal(selectJobs("plan", null).planned.size, 6, "an unresolved range selects every job, as in CI")
+  assert.equal(selectJobs("plan", null).run.has("preview"), false)
+  assert.deepEqual(select("static,preview", plan()), { planned: ["static"], run: ["static", "preview"] })
   assert.throws(() => selectJobs("static,lint", plan()), /unknown job lint/)
   assert.throws(() => selectJobs("all", plan()), /unknown job all/)
+  assert.throws(() => selectJobs("static", plan(), { withPreview: true }), /--with-preview applies only to plan/)
+})
+
+test("a job that the plan selects but local-ci does not run is not-run, and the result is incomplete, not pass", () => {
+  const pass = (seconds = 1) => ({ status: "pass", exit: 0, seconds, failedStep: null })
+  const statuses = (options) => {
+    const { status, jobs } = jobStatuses({ planResolved: true, interrupted: null, ...options })
+    return { status, jobs: Object.fromEntries(jobs.map(({ job, status, reason }) => [job, reason ? `${status}: ${reason}` : status])) }
+  }
+  const planned = new Set(["static", "registry-install", "preview"])
+  // plan without --with-preview
+  const noPreview = statuses({ argument: "plan", planned, run: new Set(["static", "registry-install"]), results: new Map([["static", pass()], ["registry-install", pass()]]) })
+  assert.equal(noPreview.status, "incomplete")
+  assert.match(noPreview.jobs.preview, /^not-run: preview runs scripts\/verify\/full-pair\.sh, which holds the shared lock for two full runs \(about 332 to 548 minutes\); run it with just ci --with-preview/)
+  assert.equal(noPreview.jobs["quality-summary"], "incomplete")
+  assert.equal(noPreview.jobs["site-browser"], "not-selected")
+  assert.equal(noPreview.jobs.plan, "pass")
+  // every planned job ran and passed
+  assert.equal(statuses({ argument: "plan", planned, run: planned, results: new Map([...planned].map((job) => [job, pass()])) }).status, "pass")
+  // an explicit job list that leaves out a planned job (independent review N1)
+  const listed = statuses({ argument: "static", planned, run: new Set(["static"]), results: new Map([["static", pass()]]) })
+  assert.equal(listed.status, "incomplete")
+  assert.equal(listed.jobs["registry-install"], "not-run: not in the requested job list")
+  assert.equal(listed.jobs.preview, "not-run: not in the requested job list")
+  // a failure or an interruption comes before incomplete
+  assert.equal(statuses({ argument: "static", planned, run: new Set(["static"]), results: new Map([["static", { ...pass(), status: "fail", exit: 1 }]]) }).status, "fail")
+  assert.equal(statuses({ argument: "static", planned, run: new Set(["static"]), results: new Map([["static", { ...pass(), status: "interrupted" }]]), interrupted: "SIGINT" }).status, "interrupted")
+  assert.equal(statuses({ argument: "plan", planned: new Set(["static"]), run: new Set(["static"]), results: new Map([["static", pass()]]), planResolved: false }).jobs.plan, "not-resolved")
+  assert.deepEqual(PREVIEW_HOLD.expectedHoldMinutes, PREVIEW_HOLD.minutesPerRunOnCiRunner.map((minutes) => minutes * PREVIEW_HOLD.runs))
+})
+
+test("quality.yml's top-level env: and defaults: stop local-ci; only name, on, permissions, concurrency and jobs are read", () => {
+  assert.deepEqual(topLevelProblems(workflowText), [])
+  // Independent review M10, M11 and M25: a workflow env or a default shell would change every run step in CI.
+  const withEnv = workflowText.replace("\njobs:\n", "\nenv:\n  NODE_OPTIONS: --max-old-space-size=8192\n\njobs:\n")
+  assert.match(topLevelProblems(withEnv).join("\n"), /quality\.yml:\d+: top-level env is not applied by local-ci/)
+  const withDefaults = workflowText.replace("\njobs:\n", "\ndefaults:\n  run:\n    shell: bash\n\njobs:\n")
+  assert.match(topLevelProblems(withDefaults).join("\n"), /top-level defaults is not applied by local-ci/)
+  assert.match(topLevelProblems(`${workflowText}\nenv:\n  A: b\n`).join("\n"), /top-level env is not applied/, "a key after jobs: is read too")
+  assert.match(topLevelProblems(`---\n${workflowText}`).join("\n"), /quality\.yml:1: unsupported top-level line for local-ci: ---/)
+})
+
+test("only checkout, setup-node with .node-version and upload-artifact are skipped; any other action stops local-ci", () => {
+  const ctx = { runnerTemp: "/tmp/r", platform: "darwin" }
+  assert.deepEqual([...SKIPPED_ACTIONS.keys()], ["actions/checkout", "actions/setup-node", "actions/upload-artifact"])
+  // the actions that quality.yml uses for the step-run jobs are all in the list
+  const used = new Set(LOCAL_JOBS.filter((entry) => entry.mode === "steps").flatMap((entry) => jobs.get(entry.workflow[0]).steps).filter((step) => step.uses).map((step) => step.uses.split("@")[0]))
+  assert.deepEqual([...used].sort(), [...SKIPPED_ACTIONS.keys()].sort())
+  // Independent review M08 and M24: a composite action (or any other action) would run in CI but not locally.
+  assert.throws(() => localStep({ line: 20, uses: "./.github/actions/extra-check" }, ctx), /quality\.yml:20: action \.\/\.github\/actions\/extra-check is not supported by local-ci/)
+  assert.throws(() => localStep({ line: 21, uses: "actions/cache@abc" }, ctx), /action actions\/cache is not supported/)
+  // M12: setup-node with another Node.js version than .node-version
+  assert.throws(() => localStep({ line: 22, uses: "actions/setup-node@abc", with: { "node-version": "24" } }, ctx), /quality\.yml:22: actions\/setup-node without node-version-file: \.node-version/)
+  assert.throws(() => localStep({ line: 23, uses: "actions/setup-node@abc", with: { "node-version-file": ".node-version", "node-version": "24" } }, ctx), /without node-version-file/)
+  assert.equal(localStep({ uses: "actions/setup-node@abc", with: { "node-version-file": ".node-version", cache: "npm" } }, ctx).action, "skip")
+  assert.equal(localStep({ uses: "actions/checkout@abc # v6" }, ctx).action, "skip")
+})
+
+test("local-ci refuses another Node.js than .node-version, for itself and for the node on PATH", () => {
+  assert.deepEqual(nodeProblems("26.14.0\n", { running: "v26.14.0", onPath: "v26.14.0" }), { required: "v26.14.0", problems: [] })
+  assert.deepEqual(nodeProblems("v26.14.0", { running: "v26.14.0", onPath: "v26.14.0" }).problems, [])
+  // Independent review I3: the default node on the reviewer's Mac is v24.10.0, and a static test fails with it.
+  assert.deepEqual(nodeProblems("26.14.0", { running: "v24.10.0", onPath: "v24.10.0" }).problems, [
+    "local-ci runs on node v24.10.0; .node-version (used by CI's setup-node) requires v26.14.0. Put Node v26.14.0 first on PATH",
+    "the node on PATH, which the job steps run, is v24.10.0; .node-version requires v26.14.0",
+  ])
+  assert.deepEqual(nodeProblems("26.14.0", { running: "v26.14.0", onPath: null }).problems, ["the node on PATH, which the job steps run, is missing; .node-version requires v26.14.0"])
+})
+
+test("node_modules must hold the exact versions of package-lock.json; a missing optional package is allowed", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "local-ci-modules-")))
+  try {
+    const put = (path, version) => { mkdirSync(join(dir, path), { recursive: true }); writeFileSync(join(dir, path, "package.json"), JSON.stringify({ version })) }
+    put("node_modules/a", "1.0.0")
+    put("node_modules/a/node_modules/e", "3.0.0")
+    put("node_modules/b", "2.0.1")
+    put("node_modules/@s/z", "1.0.0")
+    put("node_modules/@s/y", "1.0.0")
+    put("node_modules/x", "1.0.0")
+    mkdirSync(join(dir, "node_modules/.bin"))
+    writeFileSync(join(dir, "node_modules/.package-lock.json"), "{}")
+    const lock = { packages: {
+      "": { name: "root" },
+      "node_modules/a": { version: "1.0.0" },
+      "node_modules/a/node_modules/e": { version: "3.0.0" },
+      "node_modules/b": { version: "2.0.0" },
+      "node_modules/@s/z": { version: "1.0.0" },
+      "node_modules/c": { version: "1.0.0", optional: true, os: ["linux"] },
+      "node_modules/d": { version: "1.0.0" },
+      "node_modules/l": { resolved: "packages/l", link: true },
+    } }
+    // Independent review M3: @babel/core 7.29.13 against the lock's 7.29.17 was not reported by npm ls --all.
+    assert.deepEqual(nodeModulesProblems(lock, dir), [
+      "node_modules/b: 2.0.1 is installed (package-lock.json has 2.0.0)",
+      "node_modules/d: missing (package-lock.json has 1.0.0)",
+      "node_modules/@s/y: not in package-lock.json",
+      "node_modules/x: not in package-lock.json",
+    ])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+  // The repository's own node_modules after npm ci (CI) or an up-to-date install matches its package-lock.json.
+  assert.deepEqual(nodeModulesProblems(JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8")), root), [])
+})
+
+test("every step of every selected job is checked before any job starts", () => {
+  // Independent review M2: a run step before an unsupported step ran in a real run.
+  const mutated = parseWorkflow(workflowText.replace("      - name: Verify the Agent Skill package and fixed source\n",
+    "      - name: First\n        run: echo first\n      - name: Second\n        if: always()\n        run: echo second\n      - name: Verify the Agent Skill package and fixed source\n"))
+  assert.throws(() => stepPlans(mutated, new Set(["static", "skills-package"])), /step key if is not supported by local-ci/)
+  assert.equal(stepPlans(mutated, new Set(["static"])).size, 1, "a job that is not selected is not checked")
+  assert.deepEqual([...stepPlans(jobs, new Set(["static", "preview"])).keys()], ["static"], "preview runs full-pair.sh, not quality.yml steps")
+})
+
+test("static's node --test line runs this test, and just test takes the line from quality.yml", () => {
+  const runs = jobs.get("static").steps.map((step) => step.run).filter(Boolean)
+  assert.equal(runs.filter((run) => run.startsWith("node --test ") && run.split(" ").includes("scripts/verify/local-ci.test.mjs")).length, 1)
+  assert.equal(unitTestCommands(jobs).filter((run) => run.includes("scripts/verify/local-ci.test.mjs")).length, 1)
 })
 
 test("--run-steps runs the job's steps in order, stops at the first failure and keeps RUNNER_TEMP in the job directory", () => {
@@ -154,16 +282,70 @@ test("--run-steps runs the job's steps in order, stops at the first failure and 
   }
 })
 
+test("--run-steps runs nothing when a later step is unsupported", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "local-ci-test-")))
+  try {
+    const checkout = join(dir, "checkout")
+    const jobDir = join(dir, "job")
+    mkdirSync(join(checkout, ".github/workflows"), { recursive: true })
+    mkdirSync(jobDir)
+    writeFileSync(join(checkout, WORKFLOW), ["jobs:", "  static:", "    runs-on: ubuntu-24.04", "    steps:",
+      "      - run: touch first-ran", "      - name: Second", "        if: always()", "        run: echo second", ""].join("\n"))
+    const result = spawnSync(process.execPath, [script, "--run-steps", "static", checkout, jobDir], { encoding: "utf8" })
+    assert.equal(result.status, 2)
+    assert.equal(existsSync(join(checkout, "first-ran")), false)
+    assert.equal(existsSync(join(jobDir, "steps.jsonl")), false)
+    assert.match(readFileSync(join(jobDir, "job.log"), "utf8"), /quality\.yml:6: step key if is not supported by local-ci/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test("--dry-run prints JSON lines: the plan, then each requested job with its run and skipped steps", () => {
   const result = spawnSync(process.execPath, [script, "static,skills-fixtures", "--dry-run"], { cwd: root, encoding: "utf8" })
   assert.equal(result.status, 0, result.stderr)
   const records = result.stdout.trim().split("\n").map((line) => JSON.parse(line))
   assert.equal(records[0].event, "start")
   assert.equal(records[0].head, execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim())
+  assert.deepEqual(records[0].node, { required: `v${readFileSync(join(root, ".node-version"), "utf8").trim()}`, running: process.version, onPath: process.version })
+  assert.match(records[0].lock, /\/flow-design-verify\.lock$/)
   assert.deepEqual(records.slice(1).map((record) => record.job), ["static", "skills-fixtures"])
   const staticSteps = records[1].steps
   assert.deepEqual(staticSteps.find((step) => step.name === "npm ci").action, "skip")
   assert.ok(staticSteps.some((step) => step.name === "npm run quality:source" && step.action === "run"))
   assert.deepEqual(records[2].steps.filter((step) => step.action === "run").map((step) => step.name),
     ["Verify static Agent Skills fixture inputs", "Build an isolated React fixture"])
+})
+
+test("--dry-run of the plan leaves preview out unless --with-preview, which first states the expected hold of the shared lock", () => {
+  // A repository with only quality.yml and .node-version, and no origin/main: the range is unresolved, so the plan selects
+  // every job, preview among them, as in CI. (The plan of this repository depends on the branch.)
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "local-ci-plan-")))
+  try {
+    mkdirSync(join(dir, ".github/workflows"), { recursive: true })
+    writeFileSync(join(dir, WORKFLOW), workflowText)
+    writeFileSync(join(dir, ".node-version"), readFileSync(join(root, ".node-version")))
+    const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
+    git("init", "-q")
+    git("add", ".")
+    git("-c", "user.name=local-ci test", "-c", "user.email=local-ci@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "fixture")
+    const dryRun = (...args) => {
+      const result = spawnSync(process.execPath, [script, ...args, "--dry-run"], { cwd: dir, encoding: "utf8" })
+      assert.equal(result.status, 0, result.stdout + result.stderr)
+      return result.stdout.trim().split("\n").map((line) => JSON.parse(line))
+    }
+    const [start, ...rest] = dryRun()
+    assert.match(start.planReason, /origin\/main is not available/)
+    assert.deepEqual(start.planned, ["static", "registry-install", "site-browser", "skills-package", "skills-fixtures", "preview"])
+    assert.deepEqual(start.notRun, ["preview"])
+    assert.deepEqual(rest.map((record) => record.job), ["static", "registry-install", "site-browser", "skills-package", "skills-fixtures"])
+    assert.equal(rest.some((record) => record.event === "notice"), false)
+    const opted = dryRun("--with-preview")
+    assert.deepEqual(opted[0].notRun, [])
+    assert.deepEqual(opted.slice(-2).map((record) => [record.event, record.job]), [["notice", "preview"], ["dry-run", "preview"]], "the notice comes right before the preview job")
+    assert.deepEqual(opted.at(-2).hold, PREVIEW_HOLD)
+    assert.match(opted.at(-2).message, /two full runs, expected 332 to 548 minutes/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
