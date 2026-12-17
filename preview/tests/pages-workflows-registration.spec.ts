@@ -229,17 +229,11 @@ test.describe("multi-step registration", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("registration-initial-missing")).toBeVisible()
   })
 
-  test("in English, a start date that cannot be read shows a capitalized error", async ({ page }) => {
-    await page.goto(`/?locale=en${BASE}?route=workflow.contract-registration&customerId=${CUSTOMER}`)
-    await page.waitForFunction(() => window.__fdReference !== undefined)
-    const input = page.getByTestId("registration-startDate")
-    await expect(input).toBeVisible()
-    // 日付の入力に対応しないブラウザでは、type="date" は文字の入力になる。その状態を、type を変えて作る
-    await input.evaluate((el) => ((el as HTMLInputElement).type = "text"))
-    await input.fill("2026/11/31")
-    await input.blur()
-    // v0.1.1 は "date format is incorrect"（ほかの EN のエラーと同じく先頭を大文字にする。F1）
-    await expect(page.getByTestId("registration-startDate-error")).toHaveText("Date format is incorrect")
+  test("in English, the start date format error starts with a capital letter", async () => {
+    // 開始日は type="date" の入力で、ブラウザは日付として正しくない値を空にする（HTML の値の正規化）。画面でこの文に届くのは、
+    // 日付の入力に対応しないブラウザだけである。その文を、Page が使う訳（pageText）で確かめる。v0.1.1 は "date format is incorrect"（F1）
+    const { pageText } = await import("@/pages/workflows/locale")
+    expect(pageText("en", "日付の形式が正しくありません")).toBe("Date format is incorrect")
   })
 
   test("unsaved input is protected; cancel asks first and keeps the input when the user stays", async ({ page }) => {
