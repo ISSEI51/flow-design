@@ -88,7 +88,7 @@ Patterns Integration Review の独立した検品（2026-11-28）の指摘への
 | `alignBuckets` の `by: "elapsed"` は、区間の単位を `granularity` で判定する | 表示の名前（`fullLabel`）から単位を推測していた。製品が名前を変えると、月別の区間を日の差で対応付ける | 名前を変えない製品では結果は同じ | なし |
 | `describeComparison` の `show: "auto"` で、符号が変わった場合（プラスからマイナス）は実数差を主に示し、補足に「プラスからマイナスに転換」 | 100 から −50 を「−150.0%」と示していた。period-comparison.md の符号の転換の扱い（実数差を主に示す）と一致していなかった | 増減率を主に示していた箇所が実数差になる。`show: "rate"` を指定すれば従来どおり | 資料だけを直す（−150.0% は値の大きさの変化として読みにくい） |
 | `groupOther` の `includeSkippedInOther` で、欠損した分類がある場合は、まとめる値のある分類が 0〜1 件でも「その他」を作る | 「その他」を作らない場合に、欠損した分類の `key` が `members` から消え、明細へ進めなかった | 「その他」の値は値のある分類だけから求め、値のある分類がない場合は `null` | なし |
-| `AnalysisRegion` の `staleLabel` を 1 行に省略せず折り返し、表示している間だけ領域の `aria-describedby` で参照する。`title` 属性を付けない | 省略した全文を `title` でしか確かめられず、タッチの操作、キーボード、支援技術で確かめられなかった | 狭い画面で、再取得中に見出しの部分が 1〜2 行高くなる | 2 行で省略し、「条件を表示」の Popover を置く（操作が 1 つ増え、再取得の間に Popover を開いたまま内容が変わる場合の扱いが必要になる） |
+| `AnalysisRegion` の `staleLabel` は、見出しの行に並べず、「更新中」を押して開く Popover で全文を示す（v0.1.2）。表示している間だけ、領域と「更新中」の `aria-describedby` で参照する。`title` 属性を付けない。Patterns Integration Review では、1 行に省略せず折り返して見出しの行に示す方式にしていた | Patterns Integration Review：省略した全文を `title` でしか確かめられず、タッチの操作、キーボード、支援技術で確かめられなかった。v0.1.2：折り返す方式では、狭い画面で再取得の間に見出しの部分が 1〜2 行高くなり、下の押せる操作が再取得の間だけ動いた（393px で 26〜30px） | 全文を確かめるには「更新中」を押す（操作が 1 つ増える）。再取得が終わると Popover を閉じ、開いていた状態を残さない（次の再取得で開いた状態で現れない）。そのときに「更新中」か Popover にフォーカスがある場合は、領域の見出しへ移す | 1 行に省略して `title` で示す（タッチの操作と支援技術で確かめられない）。折り返して見出しの行に示す（Patterns Integration Review の方式。下の押せる操作が動く） |
 | Chart の `ChartContainer` は、描画する場所の幅か高さが 0 の間は `ResponsiveContainer` を描かない | `keepMounted` の Tabs と Accordion の非表示の内容の中で、Recharts が「width(0) and height(0)」の警告を出し、大きさ 0 で描いていた | サーバーでの描画と Hydration の最初の描画では、グラフを描かずに場所だけを出力する。もう一度隠すとグラフを外し、表示したときに描き直す | `initialDimension` を大きくする（非表示の間も誤った大きさで描く） |
 
 検証画面（製品側のコード）の変更：
@@ -451,7 +451,7 @@ caffeinate -i -s scripts/verify/full-pair.sh /tmp/verify-$(git rev-parse --short
 | Forms & Workflows との接続 | PR #1 は main に統合済み（ebb0f24）。接続は Patterns Integration Review で確かめる（上の「Forms & Workflows との統合」。2026-11-28 の Data Analysis の修正では未確認） |
 | Permission States との接続 | 集計値、明細、全件の件数、Drill-down の権限の区別を「集計値と権限」に書いた。権限のない詳細を不存在と同じに示す方式を検証画面で選べるようにした（Patterns Integration Review） |
 | 集計値から推測できる非公開の情報 | 扱いと製品の対策を「集計値と権限」に書いた。Registry では対策を実装しない（製品の責務） |
-| 再取得中の条件の文の全文をタッチの操作で確かめる UI | 省略せずに折り返し、領域の `aria-describedby` で関連付けた（Patterns Integration Review）。Playwright の Chromium（320px と Pixel 7 の再現）で確かめた。WebKit、実機、読み上げでは未確認 |
+| 再取得中の条件の文の全文をタッチの操作で確かめる UI | 「更新中」を押して開く Popover で全文を示し、領域と「更新中」の `aria-describedby` で関連付けた（v0.1.2。Patterns Integration Review では、省略せずに折り返す方式だった）。Playwright の 4 つの Project（Chromium と WebKit。デスクトップと、Pixel 7 と iPhone 15 の再現）を幅 393px にして、押す操作と Enter で開けること、更新中の表示で押せる操作が動かないことを確かめた（`pages-loading-layout.spec.ts`）。実機と読み上げでは未確認 |
 | System States との連携、接続の回復の後の再取得 | 横断の検品で確かめる |
 | worktree の間で共有する検品の排他ロック | 115f7c2 で、git の共通のディレクトリの `flock` を全 worktree で共有するロック（`scripts/verify/lock.pl`）を加えた。Data Analysis の修正の作業では、その動作を確かめていない |
 | SSR の検品の Vite のサーバーの HMR のポート 24678 の競合 | 115f7c2 で、SSR の検品の Vite を `ws: false` で作るようにした。Data Analysis の修正の作業では、全件の検品で記録が消えたかを確かめていない |
@@ -549,5 +549,5 @@ caffeinate -i -s scripts/verify/full-pair.sh /tmp/verify-$(git rev-parse --short
 | Forms & Workflows との接続 | main に統合済み（ebb0f24）。接続は Patterns Integration Review で確かめる（Data Analysis の修正の作業では未確認） |
 | 時間別の区間の夏時間をまたぐ比較の位置合わせ | 時間別の区間を夏時間の切り替えの日をまたいで比べる場合は、`alignBuckets` の `by: "calendar"`（ローカル時刻の時と、その日の何回目か）を使う。`by: "elapsed"` では切り替えの後の区間が 1 時間ずれて対応する。夏時間の終了日の 2 回目の 1 時は、対応する区間のない行になる（検品あり）。長さの異なる区間（週の途中から始まる最初の週）は、対応付けても `comparable: false` にする（検品あり）。製品の実際の集計の基盤との一致は未検証 |
 | 1970 年より前と、時差が 15 分の倍数でないタイムゾーン | 保証しない（現在の IANA のタイムゾーンは対象の中） |
-| 再取得中の条件の文（狭い画面） | 省略せずに折り返し、領域の `aria-describedby` で関連付けた。Playwright の 320px と Pixel 7 で、文が切れず `title` に頼らないことを確かめた。実機と読み上げは未検証 |
+| 再取得中の条件の文（狭い画面） | 見出しの行に並べず、「更新中」を押して開く Popover で全文を示し、領域と「更新中」の `aria-describedby` で関連付けた（v0.1.2）。Playwright の 4 つの Project を幅 393px にして、更新中の表示で押せる操作が動かず、`title` に頼らないことを確かめた（`pages-loading-layout.spec.ts`）。実機と読み上げは未検証 |
 | 集計の指標から推測できる件数 | 一覧の件数を隠しても、集計の指標との差からわかる。扱いと製品の対策を「集計値と権限」に書いた。模擬のサーバーは集計値の公開の範囲を扱わない |

@@ -166,14 +166,13 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
   const spec = metrics.find((m) => m.id === metric) ?? metrics[0]
   const noComparison = analysis.query.comparison === "none"
   const shownComparison = shownComparisonOf({ summary, context, metrics, selected: { period: analysis.period, comparison: analysis.comparison }, locale })
-  // 主要な差と詳細表の更新中の表示：製品の staleLabel（期間と絞り込み）に、表示中の結果の比較期間、方式、理由を添える
-  const summaryStale = summary.staleLabel && shownComparison?.staleSuffix ? <>{summary.staleLabel}{en ? " · " : " ・ "}{shownComparison.staleSuffix}</> : summary.staleLabel
-  // 最初の取得の前（と、最初の取得に失敗した後）は、要求した条件の結果として見出しの行を求める。
+  // 最初の取得の前（と、最初の取得に失敗した後、再取得の間）は、要求した条件の結果として見出しの行を求める。
   // 比較期間は、取得と同じ方法で条件から求める（comparisonFor）。取得の後と同じ行数の場所を先に確保し、下の条件の操作を動かさない
   // 要求した条件（期間と絞り込み）。最初の結果が届く前に、見出しの条件の文と、見出しの下の行の場所を確保するために使う
   const requested = analysis.period.status === "ready" ? { range: { from: toDateString(analysis.period.range.from), to: toDateString(analysis.period.range.to) }, filters: analysis.query.filters } : undefined
+  const refreshing = summary.status === "refreshing"
   const requestedComparison =
-    !summary.data && analysis.status === "ready" && requested
+    (!summary.data || refreshing) && analysis.status === "ready" && requested
       ? shownComparisonOf({
           summary: {
             status: "ready",
@@ -189,6 +188,15 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
           locale,
         })
       : null
+  // 条件を変えた再取得（比較の変更など）の間に、見出しの下の行が、要求した条件の結果の行と異なる（v0.1.2）。
+  // 行の大きさは要求した条件の行で決め（文は見せない）、表示中の結果の行の文は更新中の表示に添える。
+  // 表示中の結果の行を残すと、結果が届いたときに行の数が変わり、下の条件の操作が動く（期間の指定から前月への変更で 26px）
+  const lineText = (c: typeof shownComparison) => (c ? [c.sameAsSelected ? "" : "periods", c.methodText, c.unfair ?? ""].join("|") : "")
+  const lineReplaced = refreshing && shownComparison !== null && requestedComparison !== null && lineText(shownComparison) !== lineText(requestedComparison)
+  // 主要な差と詳細表の更新中の表示：製品の staleLabel（期間と絞り込み）に、表示中の結果の比較期間、方式、理由を添える。
+  // 見出しの下の行を要求した条件の大きさにした間は、表示中の結果の行の文（比較の方式、時点の指標の比較の日、理由）も添える
+  const staleSuffix = [shownComparison?.staleSuffix, lineReplaced ? shownComparison?.methodText : null, lineReplaced ? shownComparison?.unfairShort : null].filter(Boolean).join(en ? " · " : " ・ ")
+  const summaryStale = summary.staleLabel && staleSuffix ? <>{summary.staleLabel}{en ? " · " : " ・ "}{staleSuffix}</> : summary.staleLabel
   const switchId = React.useId()
   const overview = overviewLink ? leave(overviewLink) : null
   // 上の領域が読み込み中の間は、下の領域の操作と内容を出さない（読み込みの後に、押せる操作を動かさない）
@@ -201,7 +209,11 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
           <PageHeaderContent>
             <PageHeaderTitle>{title}</PageHeaderTitle>
             {description && <PageHeaderDescription>{description}</PageHeaderDescription>}
-            {shownComparison ? <PeriodsLine shown={shownComparison} locale={locale} /> : <PeriodsLine shown={requestedComparison} pending={summary.status === "error" ? "failed" : "loading"} locale={locale} />}
+            {shownComparison && !lineReplaced ? (
+              <PeriodsLine shown={shownComparison} locale={locale} />
+            ) : (
+              <PeriodsLine shown={requestedComparison} pending={summary.status === "error" ? "failed" : refreshing ? "refreshing" : "loading"} locale={locale} />
+            )}
             {/* 期間は、期間の選択の下に示す（見出しでは繰り返さない） */}
             <AppliedConditionsText applied={summary.data?.applied} requested={requested} failed={summary.status === "error"} refreshing={summary.status === "refreshing"} fields={filterFields} freshness={freshness} pendingFreshness={requested ? pendingFreshness(requested.range, context) : null} showRange={false} className="text-caption" data-testid="comparison-applied" locale={locale} />
           </PageHeaderContent>
@@ -245,7 +257,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
           <DataRegionError variant="warning" title={en ? "Invalid analysis conditions" : "分析の条件が正しくありません"} description={analysis.invalidReason ?? undefined} />
         ) : (
           <SectionStack spacing="section">
-            <AnalysisRegion title={en ? "Key differences" : "主要な差"} status={summary.status} staleLabel={summaryStale} stalePrefix={en ? "Showing: " : undefined} refreshLabel={en ? "Refreshing" : undefined} retryLabel={en ? "Try again" : undefined} error={regionError(summary, en ? "Could not load comparison values" : "比較の値を取得できませんでした", locale)} data-testid="comparison-summary">
+            <AnalysisRegion title={en ? "Key differences" : "主要な差"} status={summary.status} staleLabel={summaryStale} stalePrefix={en ? "Showing: " : undefined} refreshLabel={en ? "Refreshing" : undefined} retryLabel={en ? "Try again" : undefined} retryWaitLabel={en ? "You can retry after the sections above load" : undefined} error={regionError(summary, en ? "Could not load comparison values" : "比較の値を取得できませんでした", locale)} data-testid="comparison-summary">
               {summary.data && <KeyDifferences data={summary.data} metrics={metrics} noComparison={noComparison} locale={locale} />}
             </AnalysisRegion>
 
@@ -258,6 +270,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
               stalePrefix={en ? "Showing: " : undefined}
               refreshLabel={en ? "Refreshing" : undefined}
               retryLabel={en ? "Try again" : undefined}
+              retryWaitLabel={en ? "You can retry after the sections above load" : undefined}
               error={regionError(series, en ? "Could not load trend" : "推移を取得できませんでした", locale)}
               actions={
                 <>
@@ -285,6 +298,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
               stalePrefix={en ? "Showing: " : undefined}
               refreshLabel={en ? "Refreshing" : undefined}
               retryLabel={en ? "Try again" : undefined}
+              retryWaitLabel={en ? "You can retry after the sections above load" : undefined}
               error={regionError(breakdown, en ? "Could not load segment differences" : "分類別の差を取得できませんでした", locale)}
               actions={<RegionSelect label={en ? "Group by" : "区分"} value={dimension} options={dimensions} onChange={onDimensionChange} testId="comparison-dimension" />}
               data-testid="comparison-breakdown"
@@ -293,12 +307,12 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
             </AnalysisRegion>
 
             {bridge && (
-              <AnalysisRegion title={bridge.data?.label ?? (en ? "Change breakdown" : "増減の内訳")} divider status={bridge.status} deferred={bridgeDeferred} staleLabel={bridge.staleLabel} stalePrefix={en ? "Showing: " : undefined} refreshLabel={en ? "Refreshing" : undefined} retryLabel={en ? "Try again" : undefined} error={regionError(bridge, en ? "Could not load change breakdown" : "増減の内訳を取得できませんでした", locale)} data-testid="comparison-bridge">
+              <AnalysisRegion title={bridge.data?.label ?? (en ? "Change breakdown" : "増減の内訳")} divider status={bridge.status} deferred={bridgeDeferred} staleLabel={bridge.staleLabel} stalePrefix={en ? "Showing: " : undefined} refreshLabel={en ? "Refreshing" : undefined} retryLabel={en ? "Try again" : undefined} retryWaitLabel={en ? "You can retry after the sections above load" : undefined} error={regionError(bridge, en ? "Could not load change breakdown" : "増減の内訳を取得できませんでした", locale)} data-testid="comparison-bridge">
                 {bridge.data && <BridgeTable data={bridge.data} locale={locale} />}
               </AnalysisRegion>
             )}
 
-            <AnalysisRegion title={en ? "Detailed table" : "詳細表"} divider status={summary.status} deferred={tableDeferred} staleLabel={summaryStale} stalePrefix={en ? "Showing: " : undefined} refreshLabel={en ? "Refreshing" : undefined} retryLabel={en ? "Try again" : undefined} error={regionError(summary, en ? "Could not load comparison values" : "比較の値を取得できませんでした", locale)} data-testid="comparison-table">
+            <AnalysisRegion title={en ? "Detailed table" : "詳細表"} divider status={summary.status} deferred={tableDeferred} staleLabel={summaryStale} stalePrefix={en ? "Showing: " : undefined} refreshLabel={en ? "Refreshing" : undefined} retryLabel={en ? "Try again" : undefined} retryWaitLabel={en ? "You can retry after the sections above load" : undefined} error={regionError(summary, en ? "Could not load comparison values" : "比較の値を取得できませんでした", locale)} data-testid="comparison-table">
               {summary.data && (
                 <DetailedTable
                   data={summary.data}
@@ -391,6 +405,16 @@ function shownComparisonOf<M extends string, F extends AnalyticsFilterValues>({
       ? en ? `Comparison method: ${basisName}` : `比較の方式：${basisName}`
       : null
   const staleSuffix = [staleComparison, stale.reason ? staleUnfairNote(ranges, inProgress, locale) : null].filter(Boolean).join(en ? " · " : " ・ ")
+  const unfair = shown.reason ? null : unfairText
+  // 最初の取得に失敗した後に示す、要求した比較の文（結果の条件と読まれない語。v0.1.2）。見出しの下の行より長くしない
+  // （行と同じ場所に重ねて示し、下の条件の操作を動かさない）。時点の指標の比較の日は、日付だけを短く示す
+  const pointShort =
+    pointText && point?.status === "ready"
+      ? en
+        ? `point metrics ${dateText(day(fromKey(range.to)), locale)} vs. ${dateText(day(point.range.to), locale)}`
+        : `時点の指標 ${dateText(day(fromKey(range.to)))} と ${dateText(day(point.range.to))}`
+      : null
+  const requestedParts = [basisText ? basisName : null, pointShort, unfair ? staleUnfairNote(ranges, inProgress, locale) : null].filter(Boolean)
   return {
     range,
     cmp,
@@ -399,21 +423,25 @@ function shownComparisonOf<M extends string, F extends AnalyticsFilterValues>({
     sameAsSelected: shown.periods,
     methodText: [basisText, pointText].filter(Boolean).join(en ? " · " : " ・ "),
     // 公平でない理由は、選択の下に同じ理由を示していない場合だけ示す（表と指標は「比較できません」だけ）
-    unfair: shown.reason ? null : unfairText,
+    unfair,
+    // 見出しに示した理由の短い形（見出しの下の行を要求した条件の大きさにした間に、更新中の表示に添える）
+    unfairShort: unfair ? staleUnfairNote(ranges, inProgress, locale) : null,
+    requestedText: requestedParts.length ? `${en ? "Requested: " : "要求した比較："}${requestedParts.join(en ? " · " : "・")}` : null,
     staleSuffix: staleSuffix || null,
   }
 }
 
 /**
- * pending：表示中の結果がない（最初の取得の前、最初の取得に失敗した後）。shown は要求した条件の結果として求めたもの。
+ * pending：表示中の結果がない（最初の取得の前、最初の取得に失敗した後）か、条件を変えた再取得の間。shown は要求した条件の結果として求めたもの。
  * - loading：同じ大きさの Skeleton に、文を見えない状態で置く（場所を先に確保し、取得の後に下の条件の操作を動かさない）
- * - failed：Skeleton を残さない。表示する結果がないため、文も見せない（結果の条件として読まれないようにする）。
- *   同じ大きさの場所だけを残し、下の条件の操作と、領域の失敗の文と再試行を動かさない
+ * - failed：Skeleton を残さない。要求した比較を、結果の条件と読まれない語で示す（「要求した比較：…」。v0.1.2）。
+ *   見えない行と同じ格子に重ね、場所の大きさを最初の読み込みの間と同じに保つ（下の条件の操作と、領域の失敗の文と再試行を動かさない）
+ * - refreshing：文を見せずに、要求した条件の行の大きさの場所を残す（表示中の結果の行の文は、更新中の表示に添える）
  */
-function PeriodsLine({ shown, pending, locale = "ja" }: { shown: ReturnType<typeof shownComparisonOf>; pending?: "loading" | "failed"; locale?: "ja" | "en" }) {
+function PeriodsLine({ shown, pending, locale = "ja" }: { shown: ReturnType<typeof shownComparisonOf>; pending?: "loading" | "failed" | "refreshing"; locale?: "ja" | "en" }) {
   const en = locale === "en"
   if (!shown) return null
-  const { range, cmp, rangeOf, sameAsSelected, methodText, unfair } = shown
+  const { range, cmp, rangeOf, sameAsSelected, methodText, unfair, requestedText } = shown
   if (sameAsSelected && !methodText && !unfair) return null
   // 見えない文には、テストの識別子を付けない（取得の後の文と区別する）
   const testId = (id: string) => (pending ? undefined : id)
@@ -441,7 +469,21 @@ function PeriodsLine({ shown, pending, locale = "ja" }: { shown: ReturnType<type
   )
   if (pending === "failed") {
     return (
-      <div aria-hidden="true" className="invisible w-fit max-w-full" data-testid="comparison-periods-failed">
+      <div className="grid w-fit max-w-full" data-testid="comparison-periods-failed">
+        <div aria-hidden="true" className="invisible col-start-1 row-start-1 min-w-0">
+          {line}
+        </div>
+        {requestedText && (
+          <p className="col-start-1 row-start-1 min-w-0 text-caption text-muted-foreground" data-slot="comparison-periods-unloaded">
+            {requestedText}
+          </p>
+        )}
+      </div>
+    )
+  }
+  if (pending === "refreshing") {
+    return (
+      <div aria-hidden="true" className="invisible w-fit max-w-full" data-testid="comparison-periods-refreshing">
         {line}
       </div>
     )

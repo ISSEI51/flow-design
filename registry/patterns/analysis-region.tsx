@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils"
 //   「更新中」か Popover にフォーカスがある間に再取得が終わったら、フォーカスを領域の見出しへ移す（見えなくなる要素に残さない）。
 // - 上の領域が読み込み中の間は、下の領域を deferred にする（revealOrder）。操作は同じ大きさの Skeleton にし、内容は出さない。
 //   読み込みが終わって上の領域の高さが変わっても、押せる操作が動かない（押した場所に別の操作が来ない）。
+//   deferred の領域の取得の失敗は、待たずに示す。再試行は、位置が決まるまで押せる無効（aria-disabled）にし、押すと理由を示す（v0.1.2）。
 
 function AnalysisRegion({
   title,
@@ -37,6 +38,7 @@ function AnalysisRegion({
   stalePrefix = "表示中：",
   refreshLabel = "更新中",
   retryLabel = "再試行",
+  retryWaitLabel = "上の領域の読み込みの後に再試行できます",
   deferred = false,
   children,
   className,
@@ -67,13 +69,18 @@ function AnalysisRegion({
   refreshLabel?: React.ReactNode
   /** エラー領域の再試行ボタン。未指定時は従来の日本語を表示する */
   retryLabel?: string
+  /** deferred の間に、再試行を押したときに示す理由（v0.1.2）。未指定時は日本語を表示する */
+  retryWaitLabel?: string
   /**
    * 上の領域が読み込み中で、この領域の位置がまだ決まらない（revealOrder）。
-   * 読み込み中として示し、操作（actions）は同じ大きさの Skeleton にして押せなくし、内容とエラーは出さない
+   * 読み込み中として示し、操作（actions）は同じ大きさの Skeleton にして押せなくし、内容は出さない。
+   * エラーは待たずに示す（ほかの領域の状態に依存させない）。再試行は、位置が決まるまで押せる無効（aria-disabled）にし、押すと理由を示す
    */
   deferred?: boolean
 }) {
-  const loading = deferred || status === "loading" || status === "idle"
+  // 内容を表示できない失敗（destructive）。deferred の間も、エラーは読み込み中にしない（aria-busy で読み上げを遅らせない）
+  const failed = Boolean(error) && error?.variant !== "warning"
+  const loading = (deferred && !failed) || status === "loading" || status === "idle"
   // 更新中の表示は 200ms 遅らせ、短い再取得（リアルタイムの更新など）でちらつかせない。
   // 数値と文字のコントラストを保つため、内容を薄くしない。更新中であることと、表示中の結果の条件を文字で示す。
   const stale = useDelayedFlag(status === "refreshing", 200)
@@ -166,14 +173,15 @@ function AnalysisRegion({
           {actions}
         </RegionActions>
       </SectionHeader>
-      {error && !deferred && <DataRegionError title={error.title} description={error.description} onRetry={error.onRetry} retryLabel={retryLabel} variant={error.variant} />}
+      {/* エラーは、上の領域の読み込みを待たずに示す。再試行は、領域の位置が決まるまで押せない（押すと理由を示す） */}
+      {error && <DataRegionError title={error.title} description={error.description} onRetry={error.onRetry} retryLabel={retryLabel} retryBlocked={deferred ? retryWaitLabel : null} variant={error.variant} />}
       {showContent && (
         <LoadingReveal loading={loading} data-region-content="" data-stale={status === "refreshing" || undefined}>
           {children}
         </LoadingReveal>
       )}
       {/* deferred の間は、取得済みの内容も出さない（押せる操作を、位置が決まる前に置かない）。読み込み中であることを Skeleton で示す */}
-      {deferred && (
+      {deferred && !failed && (
         <LoadingReveal loading data-region-content="">
           <Skeleton className="h-40 w-full" />
         </LoadingReveal>

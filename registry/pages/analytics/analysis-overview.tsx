@@ -229,6 +229,7 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
                 stalePrefix={en ? "Showing: " : undefined}
                 refreshLabel={en ? "Refreshing" : undefined}
                 retryLabel={en ? "Try again" : undefined}
+                retryWaitLabel={en ? "You can retry after the sections above load" : undefined}
                 divider
                 status={trend.status}
                 deferred={trendDeferred}
@@ -277,6 +278,7 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
                 stalePrefix={en ? "Showing: " : undefined}
                 refreshLabel={en ? "Refreshing" : undefined}
                 retryLabel={en ? "Try again" : undefined}
+                retryWaitLabel={en ? "You can retry after the sections above load" : undefined}
                 divider
                 // 区分を選べることと、選ぶと何が起きるかは、棒のボタンの表示と名前（「スタンダードで推移と明細を絞り込む」）で示し、常時の説明を置かない。
                 // 主要な指標が全体の値のままであることは、区分を選んでいる間だけ示す（selection の表示。README 原則 04）
@@ -306,6 +308,7 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
                 stalePrefix={en ? "Showing: " : undefined}
                 refreshLabel={en ? "Refreshing" : undefined}
                 retryLabel={en ? "Try again" : undefined}
+                retryWaitLabel={en ? "You can retry after the sections above load" : undefined}
                 divider
                 status={details.status}
                 deferred={detailsDeferred}
@@ -362,6 +365,7 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
       stalePrefix={en ? "Showing: " : undefined}
       refreshLabel={en ? "Refreshing" : undefined}
       retryLabel={en ? "Try again" : undefined}
+      retryWaitLabel={en ? "You can retry after the sections above load" : undefined}
       error={regionError(summary, en ? "Could not load key metrics" : "主要な指標を取得できませんでした", locale)}
       conditions={
         <>

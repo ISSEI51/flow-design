@@ -27,6 +27,7 @@ import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, Tabl
 import { cn } from "@/lib/utils"
 import { AnalysisPeriodFilter, ComparisonSelect } from "@/patterns/analysis-controls"
 import type { ComparisonMode, PeriodContext, RelativePeriodId } from "@/patterns/analysis-period"
+import { useDelayedFlag } from "@/patterns/browse-data"
 import { useFilterDraft } from "@/patterns/browse-query"
 import { captureAnalysisPosition, DrillDownLink, useAnalysisPositionRestore, type AnalysisPosition } from "@/patterns/drill-down"
 import { formatMetricValue, type MetricFormat } from "@/patterns/metric-format"
@@ -88,8 +89,9 @@ function ValueText({ value, format, missingLabel = "データなし" }: { value:
  * 時刻は、期間が集計の時刻の日付まで続く場合だけ示す（shownFreshness）
  * 取得の前（applied がない間）は、requested（要求した条件）の文を見えない状態で置いた Skeleton を示す。
  * 同じ大きさの場所を先に確保し、取得の後に下の条件の操作を動かさない。
- * 最初の取得に失敗した場合（failed）は、Skeleton を残さない（読み込み中に見せ続けない）。表示する結果がないため、文も見せない
- * （結果の条件として読まれないようにする）。同じ大きさの場所だけを残し、下の条件の操作と、領域の失敗の文と再試行を動かさない
+ * 最初の取得に失敗した場合（failed）は、Skeleton を残さず、要求した条件を文で示す（v0.1.2）。表示する結果がないため、
+ * 結果の条件として読まれない語にする（「要求した条件：…」「集計の時刻：未取得」）。場所は要求した条件の文で確保したまま（短い文は、同じ場所に収まる）。
+ * 再取得の間は、200ms 後から文を見せない（「更新中」と同じ遅れ。短い再取得で、文を消して戻さない）
  */
 function AppliedConditionsText<F extends AnalyticsFilterValues>({
   applied,
@@ -107,12 +109,13 @@ function AppliedConditionsText<F extends AnalyticsFilterValues>({
   applied: AppliedConditions<F> | undefined
   /** 要求した条件。applied がない間（最初の取得の前）に、同じ大きさの Skeleton を示すために使う */
   requested?: AppliedConditions<F>
-  /** applied の取得に失敗し、表示する結果がない。読み込み中の表示（Skeleton）をやめ、文を見せずに同じ大きさの場所を残す */
+  /** applied の取得に失敗し、表示する結果がない。読み込み中の表示（Skeleton）をやめ、要求した条件を、結果の条件と読まれない文で示す */
   failed?: boolean
   /**
-   * 再取得の間（表示中の結果は、前の取得の結果）。文を見せずに、要求した条件で大きさを決めた場所を残す。
+   * 再取得の間（表示中の結果は、前の取得の結果）。200ms 後から、文を見せずに、要求した条件で大きさを決めた場所を残す。
    * 表示中の結果の条件は、領域の「更新中」（staleLabel）で示す。集計の時刻は結果と一緒に届き、製品は再取得の間に前の結果の時刻を
-   * 渡さない場合がある。文の行を消すと、下の操作が動き、結果が届いた後に戻る
+   * 渡さない場合がある。文の行を消すと、下の操作が動き、結果が届いた後に戻る。
+   * 200ms までは、再取得の前に示した文を示す（要求した条件の文と同じ形の場合だけ。形が異なると、200ms 後に行の大きさが変わるため）
    */
   refreshing?: boolean
   fields: readonly AnalyticsFilterField[]
@@ -125,6 +128,17 @@ function AppliedConditionsText<F extends AnalyticsFilterValues>({
   showRange?: boolean
   locale?: "ja" | "en"
 }) {
+  const en = locale === "en"
+  // 再取得の前に示した文（結果の条件と時刻）。製品が再取得の間に時刻を渡さない場合も、200ms までは同じ文を示す
+  const [lastShown, setLastShown] = React.useState<{ applied: AppliedConditions<F>; freshness: Freshness | null } | null>(null)
+  if (!refreshing && applied?.range && (lastShown?.applied !== applied || lastShown?.freshness !== freshness)) setLastShown({ applied, freshness })
+  const hideWhileRefreshing = useDelayedFlag(refreshing, 200)
+  if (refreshing && !hideWhileRefreshing && lastShown && requested?.range) {
+    const shape = (c: AppliedConditions<F>, time: Freshness | null) => [showRange ? rangeText(c.range!, locale).length : 0, filterText(c.filters, fields, locale), Boolean(shownFreshness(c.range, time))].join("|")
+    if (shape(lastShown.applied, lastShown.freshness) === shape(requested, pendingFreshness)) {
+      return <AppliedConditionsText applied={lastShown.applied} fields={fields} freshness={lastShown.freshness} showRange={showRange} locale={locale} className={className} {...props} />
+    }
+  }
   if (!applied?.range || refreshing) {
     const expected = refreshing ? pendingFreshness : (freshness ?? pendingFreshness)
     // 文がない場合は、Skeleton も置かない（空の要素で、並びの間隔を増やさない）
@@ -132,10 +146,28 @@ function AppliedConditionsText<F extends AnalyticsFilterValues>({
     // 見えない文には、テストの識別子を付けない（取得の後の文と区別する）
     const { "data-testid": _testId, ...rest } = props as typeof props & { "data-testid"?: string }
     const placeholder = <AppliedConditionsText applied={requested} fields={fields} freshness={expected} showRange={showRange} locale={locale} className={className} {...rest} />
-    if (failed || refreshing) {
+    if (refreshing) {
       return (
-        <div aria-hidden="true" className="invisible w-fit max-w-full" data-testid={_testId ? `${_testId}-${refreshing ? "refreshing" : "failed"}` : undefined}>
+        <div aria-hidden="true" className="invisible w-fit max-w-full" data-testid={_testId ? `${_testId}-refreshing` : undefined}>
           {placeholder}
+        </div>
+      )
+    }
+    if (failed) {
+      // 要求した条件の文。結果の時刻はないため、時刻を示す場所には「未取得」を示す。
+      // 見えない文（要求した条件の結果として求めた文）と同じ格子に重ね、場所の大きさを最初の読み込みの間と同じに保つ
+      const filters = filterText(requested.filters, fields, locale)
+      const items = [showRange ? `${en ? "Period: " : "期間："}${rangeText(requested.range, locale)}` : null, filters].filter(Boolean)
+      const time = shownFreshness(requested.range, expected)
+      return (
+        <div className="grid w-fit max-w-full" data-testid={_testId ? `${_testId}-failed` : undefined}>
+          <div aria-hidden="true" className="invisible col-start-1 row-start-1 min-w-0">
+            {placeholder}
+          </div>
+          <p className={cn("col-start-1 row-start-1 flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-ui text-muted-foreground", className)} data-slot="applied-conditions-unloaded">
+            {items.length > 0 && <span>{en ? "Requested: " : "要求した条件："}{items.join(en ? " · " : "　")}</span>}
+            {time && <span>{en ? "Data time: not loaded" : "集計の時刻：未取得"}</span>}
+          </p>
         </div>
       )
     }
@@ -150,9 +182,9 @@ function AppliedConditionsText<F extends AnalyticsFilterValues>({
   if (!showRange && !filters && !time) return null
   return (
     <p className={cn("flex flex-wrap gap-x-4 gap-y-1 text-ui text-muted-foreground", className)} {...props}>
-      {showRange && <span className="tabular-nums">{locale === "en" ? "Period: " : "期間："}{rangeText(applied.range, locale)}</span>}
+      {showRange && <span className="tabular-nums">{en ? "Period: " : "期間："}{rangeText(applied.range, locale)}</span>}
       {filters && <span>{filters}</span>}
-      {time && <span className="tabular-nums">{locale === "en" ? `Data as of ${instantText(time.asOf, time.timeZone, locale)}` : `${instantText(time.asOf, time.timeZone)} 時点の集計`}</span>}
+      {time && <span className="tabular-nums">{en ? `Data as of ${instantText(time.asOf, time.timeZone, locale)}` : `${instantText(time.asOf, time.timeZone)} 時点の集計`}</span>}
     </p>
   )
 }

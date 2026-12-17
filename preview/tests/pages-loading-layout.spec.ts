@@ -150,21 +150,33 @@ const DRILL_THIS_MONTH = "/#/pages-drill-down-detail?route=analytics.drill-down&
 
 /**
  * 保留した要求を受け付けた順に 1 種類ずつ解放し、見えて押せる操作が、最初に見えた位置から動かないことを確かめる。
+ * failAlways の種類は、解放した後に失敗する（最初の取得の失敗）。releaseLast の種類は、ほかの種類をすべて解放した後に解放する。
  * 戻り値は、確かめた操作の数（0 の場合は、確かめたことにならない）
  */
-async function expectNoMoves(page: Page, url: string, setup?: (page: Page) => Promise<void>, options: { hiddenChecklists?: string[] } = {}) {
-  await page.addInitScript(controlOnCreate, { hold: READ_KINDS, hiddenChecklists: options.hiddenChecklists })
+async function expectNoMoves(
+  page: Page,
+  url: string,
+  setup?: (page: Page) => Promise<void>,
+  options: { hiddenChecklists?: string[]; failAlways?: [string, string][]; releaseLast?: string[] } = {}
+) {
+  await page.addInitScript(controlOnCreate, { hold: READ_KINDS, hiddenChecklists: options.hiddenChecklists, failAlways: options.failAlways })
   await page.goto(url)
   await page.waitForFunction(() => window.__fdReference !== undefined)
   if (setup) await setup(page)
   await heldStable(page)
+  return releaseExpectingNoMoves(page, options.releaseLast)
+}
+
+/** 保留している要求を 1 種類ずつ解放し、見えて押せる操作が、解放を始める前か最初に見えた位置から動かないことを確かめる */
+async function releaseExpectingNoMoves(page: Page, releaseLast: string[] = []) {
   const first = new Map<string, Box>()
   const record = async () => {
     for (const [key, box] of Object.entries(await pressable(page))) if (!first.has(key)) first.set(key, box)
   }
   await record()
   for (let step = 0; step < 40; step++) {
-    const next = (await held(page))[0]?.kind
+    const kinds = (await held(page)).map((h) => h.kind)
+    const next = kinds.find((k) => !releaseLast.includes(k)) ?? kinds[0]
     if (!next) break
     await page.evaluate(async (kind) => {
       const c = window.__fdReference!.control
@@ -279,6 +291,46 @@ test.describe("loading does not move pressable controls @webkit", () => {
     await expect(page.getByTestId("password-open")).toBeVisible()
   })
 
+  // 最初のプロフィールの取得に失敗した場合も、Section は読み込みの間と同じ大きさの場所を残し、その中にエラーを示す（独立したレビューの H4）。
+  // 修正の前は、エラーの文が Skeleton より低く、下の「パスワードを変更」が 1280px で 124.4px、390px で 103.4px 上へ動いた
+  test("Profile Settings, when the first profile request fails: the sections below stay where they were first shown", async ({ page }) => {
+    const count = await expectNoMoves(page, "/#/pages-profile-settings", undefined, { failAlways: [["settings.profile.get", "unavailable"]] })
+    expect(count).toBeGreaterThan(0)
+    await expect(page.getByText("プロフィールを取得できませんでした")).toBeVisible()
+    await expect(page.getByTestId("password-open")).toBeVisible()
+  })
+
+  // 地域の絞り込みは、地域が 2 つ以上ある組織だけに置く。置くかは選択肢の取得の後に決まるため、「プラン」の後（行の最後）に置き、
+  // 決まるまでは下の領域を出さない（filtersPending。独立したレビューの H1）。修正の前は、地域の絞り込みの Skeleton が「プラン」の前にあり、
+  // 地域が 1 つの組織（九州支店）と選択肢の取得の失敗で Skeleton が消えると、「プラン」が 1280px で左へ 200px、390px で上へ 78px 動いた。
+  // 地域の選択肢（analytics.breakdown）は、ほかの種類をすべて解放した後に解放する（選択肢が決まる前に、ほかの領域の結果が届く順序）
+  test("Strategic Dashboard, a workspace with one region (九州支店): プラン and the controls below stay where they were first shown", async ({ page }) => {
+    await page.goto("/#/pages-strategic-dashboard")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId("strategic-region-filter")).toBeVisible()
+    await quiet(page)
+    await page.evaluate((kinds) => {
+      const c = window.__fdReference!.control
+      for (const k of kinds) c.hold(k)
+    }, READ_KINDS)
+    await page.getByTestId("reference-verify-workspace").selectOption("ws_kyushu")
+    await expect(page.getByTestId("reference-page")).toHaveAttribute("data-scope", /ws_kyushu/)
+    await heldStable(page)
+    const count = await releaseExpectingNoMoves(page, ["analytics.breakdown"])
+    expect(count).toBeGreaterThan(0)
+    await expect(page.getByTestId("strategic-region-filter")).toHaveCount(0)
+    await expect(page.getByTestId("strategic-plan-filter")).toBeVisible()
+    await expect(page.getByTestId("strategic-overview")).toHaveAttribute("data-status", "ready")
+  })
+
+  test("Strategic Dashboard, when the region options cannot be loaded: プラン and the controls below stay where they were first shown", async ({ page }) => {
+    const count = await expectNoMoves(page, "/#/pages-strategic-dashboard", undefined, { failAlways: [["analytics.breakdown", "unavailable"]], releaseLast: ["analytics.breakdown"] })
+    expect(count).toBeGreaterThan(0)
+    await expect(page.getByTestId("strategic-region-filter")).toHaveCount(0)
+    await expect(page.getByTestId("strategic-plan-filter")).toBeVisible()
+    await expect(page.getByTestId("strategic-overview")).toHaveAttribute("data-status", "ready")
+  })
+
   // ホームの上の利用開始の準備（Checklist）は、置くかが取得の後に決まる。決まるまでは、ページを押せない読み込み中の状態にする（app-shell.tsx の LayoutPending）。
   // 修正の前は、Checklist（「利用開始の準備が完了しました」）が入ると、期間、比較、プランが 1280px で 109px、393px で 127px 下へ動いた
   const signInSato = (p: Page) => p.evaluate(() => window.__fdReference!.control.signInAs("usr_sato" as never))
@@ -388,13 +440,21 @@ test.describe("loading does not move pressable controls @webkit", () => {
   })
 
   // 最初の取得に失敗した場合は、見出しの条件の文と比較の期間の行の Skeleton を残さない（読み込み中に見せ続けない）。表示する結果がないため、
-  // 文も見せない（結果の条件として読まれないようにする）。同じ大きさの場所を残し、下の条件の操作と、領域の失敗の文と再試行を動かさない。
-  // 修正の前は、主要な指標（比較の値）の取得に失敗した後も、Skeleton が残った
+  // 結果の条件の文は示さず、要求した条件を、結果の条件と読まれない文で示す（「要求した比較：…」「集計の時刻：未取得」。独立したレビューの H3）。
+  // 文は、読み込みの間と同じ大きさの場所に収め、下の条件の操作と、領域の失敗の文と再試行を動かさない。
+  // 修正の前は、主要な指標（比較の値）の取得に失敗した後も、Skeleton が残った。その後の修正の前は、文のない空いた場所だった
   // 失敗は、主要な指標（比較の値）のすべての要求に起こす（failAlways）。最初の取得の要求は中止されて、もう一度送られる。failNext の 1 回の
   // 失敗は、中止された要求が使い、2 回目の取得が結果を表示した（flow-design-evidence/item45-loading-layout/probe-fail の要求の記録）
   const expectSame = (a: { y: number } | null, b: { y: number } | null, what: string) => expect(Math.abs(b!.y - a!.y), what).toBeLessThanOrEqual(1)
+  // 取得していないことを示す文：見えて、読み上げられる（aria-hidden の中にない）。結果の時刻（「時点の集計」）は、見出しに見えない
+  const expectUnloadedText = async (page: Page, text: Locator, expected: string | RegExp) => {
+    await expect(text).toBeVisible()
+    await expect(text).toHaveText(expected)
+    expect(await text.evaluate((el) => el.closest("[aria-hidden=true]") === null), "取得していないことを示す文が、読み上げられない").toBe(true)
+    expect(await page.locator("[data-slot=page-header]").first().innerText()).not.toMatch(/時点の集計|Data as of/)
+  }
 
-  test("Analysis Overview: after the first summary request fails, no Skeleton is left in the header, no result conditions are shown, and nothing moves", async ({ page }) => {
+  test("Analysis Overview: after the first summary request fails, no Skeleton is left in the header, the data time is shown as not loaded, and nothing moves", async ({ page }) => {
     await page.addInitScript(controlOnCreate, { hold: ["analytics.values"], failAlways: [["analytics.values", "unavailable"] as [string, string]] })
     // 見出しの条件の文がある条件（今日を含む期間。集計の時刻を示す）。既定の条件では、見出しの条件の文がない
     await page.goto(OVERVIEW_THIS_MONTH)
@@ -412,40 +472,42 @@ test.describe("loading does not move pressable controls @webkit", () => {
     await expect(region.getByRole("button", { name: "再試行" })).toBeVisible()
     await expect(page.getByTestId("overview-applied-pending")).toHaveCount(0)
     await expect(page.locator("[data-slot=page-header] [data-slot=skeleton]")).toHaveCount(0)
-    // 結果の条件の文は示さない（場所だけを残す）
+    // 結果の条件の文は示さない。要求した条件を、結果の条件と読まれない文で示す（集計の時刻はない）
     await expect(page.getByTestId("overview-applied")).toHaveCount(0)
-    await expect(page.getByTestId("overview-applied-failed")).toBeAttached()
-    await expect(page.getByTestId("overview-applied-failed")).toBeHidden()
+    await expectUnloadedText(page, page.getByTestId("overview-applied-failed").locator("[data-slot=applied-conditions-unloaded]"), "集計の時刻：未取得")
     expectSame(before[0], await conditions.boundingBox(), "条件の操作が動いた")
     expectSame(before[1], await region.boundingBox(), "失敗の文と再試行の領域が動いた")
   })
 
-  test("Comparison Report: after the first comparison request fails, no Skeleton is left in the header, no result periods are shown, and nothing moves", async ({ page }) => {
-    await page.addInitScript(controlOnCreate, { hold: ["analytics.values"], failAlways: [["analytics.values", "unavailable"] as [string, string]] })
-    // 見出しの下の行に文がある条件（期間の指定と比べる）。既定の条件では、この行に文がない
-    await page.goto(CUSTOM_COMPARISON)
-    await page.waitForFunction(() => window.__fdReference !== undefined)
-    await expect(page.locator("[data-slot=page-header] [data-slot=skeleton]").first()).toBeAttached()
-    const conditions = page.getByTestId("analytics-conditions")
-    const region = page.getByTestId("comparison-summary")
-    const before = [await conditions.boundingBox(), await region.boundingBox()]
-    await page.evaluate(async () => {
-      const c = window.__fdReference!.control
-      c.unhold("analytics.values")
-      await c.release({ kind: "analytics.values" })
+  for (const locale of ["ja", "en"] as const) {
+    const en = locale === "en"
+    test(`Comparison Report (${locale}): after the first comparison request fails, no Skeleton is left in the header, the requested comparison is shown as not loaded, and nothing moves`, async ({ page }) => {
+      await page.addInitScript(controlOnCreate, { hold: ["analytics.values"], failAlways: [["analytics.values", "unavailable"] as [string, string]] })
+      // 見出しの下の行に文がある条件（期間の指定と比べる）。既定の条件では、この行に文がない
+      await page.goto(en ? CUSTOM_COMPARISON.replace("/#/", "/?locale=en#/") : CUSTOM_COMPARISON)
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      await expect(page.locator("[data-slot=page-header] [data-slot=skeleton]").first()).toBeAttached()
+      const conditions = page.getByTestId("analytics-conditions")
+      const region = page.getByTestId("comparison-summary")
+      const before = [await conditions.boundingBox(), await region.boundingBox()]
+      await page.evaluate(async () => {
+        const c = window.__fdReference!.control
+        c.unhold("analytics.values")
+        await c.release({ kind: "analytics.values" })
+      })
+      await expect(region.getByText(en ? "Could not load comparison values" : "比較の値を取得できませんでした")).toBeVisible()
+      await expect(region.getByRole("button", { name: en ? "Try again" : "再試行" })).toBeVisible()
+      await expect(page.locator("[data-slot=page-header] [data-slot=skeleton]")).toHaveCount(0)
+      // 結果の期間の行は示さない。要求した比較を、結果の条件と読まれない文で示す（「要求した比較：…」）。集計の時刻はない
+      await expect(page.getByTestId("comparison-periods")).toHaveCount(0)
+      await expectUnloadedText(page, page.getByTestId("comparison-periods-failed").locator("[data-slot=comparison-periods-unloaded]"), en ? /^Requested: / : /^要求した比較：/)
+      await expectUnloadedText(page, page.getByTestId("comparison-applied-failed").locator("[data-slot=applied-conditions-unloaded]"), en ? "Data time: not loaded" : "集計の時刻：未取得")
+      expectSame(before[0], await conditions.boundingBox(), "条件の操作が動いた")
+      expectSame(before[1], await region.boundingBox(), "失敗の文と再試行の領域が動いた")
     })
-    await expect(region.getByText("比較の値を取得できませんでした")).toBeVisible()
-    await expect(region.getByRole("button", { name: "再試行" })).toBeVisible()
-    await expect(page.locator("[data-slot=page-header] [data-slot=skeleton]")).toHaveCount(0)
-    // 結果の期間の行は示さない（場所だけを残す）
-    await expect(page.getByTestId("comparison-periods")).toHaveCount(0)
-    await expect(page.getByTestId("comparison-periods-failed")).toBeAttached()
-    await expect(page.getByTestId("comparison-periods-failed")).toBeHidden()
-    expectSame(before[0], await conditions.boundingBox(), "条件の操作が動いた")
-    expectSame(before[1], await region.boundingBox(), "失敗の文と再試行の領域が動いた")
-  })
+  }
 
-  test("Drill-down Detail: after the first request fails, no Skeleton is left in the header, no data time is shown, and nothing moves", async ({ page }) => {
+  test("Drill-down Detail: after the first request fails, no Skeleton is left in the header, the data time is shown as not loaded, and nothing moves", async ({ page }) => {
     await page.addInitScript(controlOnCreate, { hold: ["analytics.details"], failAlways: [["analytics.details", "unavailable"] as [string, string]] })
     await page.goto(DRILL_THIS_MONTH)
     await page.waitForFunction(() => window.__fdReference !== undefined)
@@ -463,9 +525,8 @@ test.describe("loading does not move pressable controls @webkit", () => {
     await expect(region.getByRole("button", { name: "再試行" })).toBeVisible()
     await expect(page.getByTestId("drill-freshness-pending")).toHaveCount(0)
     await expect(page.locator("[data-slot=page-header] [data-slot=skeleton]")).toHaveCount(0)
-    // 結果の時刻は示さない（場所だけを残す）
-    await expect(page.getByTestId("drill-freshness-failed")).toBeAttached()
-    await expect(page.getByTestId("drill-freshness-failed")).toBeHidden()
+    // 結果の時刻は示さない。時刻がないことを、結果の時刻と読まれない文で示す
+    await expectUnloadedText(page, page.getByTestId("drill-freshness-failed").locator(":scope > p"), "集計の時刻：未取得")
     expectSame(before[0], await search.boundingBox(), "検索欄が動いた")
     expectSame(before[1], await region.boundingBox(), "失敗の文と再試行の領域が動いた")
   })
@@ -491,6 +552,63 @@ test.describe("loading does not move pressable controls @webkit", () => {
 // 「更新中」を押して開く Popover と、領域の aria-describedby で示し、見出しの行に並べない。
 // 修正の前は、条件の文が見出しの行に加わり、393px では見出しが 26〜30px 高くなり、下の操作が動いた
 // （Reference Application の業務の状況のシステムの処理の一覧で 82px。evidence: flow-design-evidence/item45-loading-layout/diag-ops2、refresh-before）
+// エラーの表示は、ほかの部品の状態に依存させない（独立したレビューの H2）。上の領域が読み込み中で位置が決まらない領域（deferred）も、
+// 取得の失敗の文（role="alert"）を待たずに示す。再試行は、位置が決まるまで押せる無効（aria-disabled）にし、押すと実行せずに理由を示す
+// （Button の「押せる無効」。理由はボタンの説明にもする）。位置が決まると押せる。
+// 修正の前は、上の領域の読み込みが終わるまで、失敗した領域が Skeleton のままで、エラーを示さなかった（変異 M30 が残った）
+test.describe("a region's error is shown while a region above loads; its retry waits until the region's place is known @webkit", () => {
+  const cases = [
+    { name: "Analysis Overview: the trend fails while the summary loads", url: "/#/pages-analysis-overview", region: "overview-trend", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした" },
+    { name: "Strategic Dashboard: the trend fails while the key metrics load", url: "/#/pages-strategic-dashboard", region: "strategic-trend", fail: "analytics.series", hold: "analytics.values", error: "取得できませんでした" },
+    { name: "Operational Dashboard: the queue fails while the jobs load", url: "/#/pages-operational-dashboard", region: "ops-queue", fail: "applications.list", hold: "jobs.list", error: "取得できませんでした" },
+  ] as const
+  const requestsOf = (page: Page, kind: string) => page.evaluate((k) => (window.__fdReference?.control.requests() ?? []).filter((r) => r.kind === k).length, kind)
+
+  for (const c of cases) {
+    test(c.name, async ({ page }) => {
+      await page.addInitScript(controlOnCreate, { hold: [c.hold], failAlways: [[c.fail, "unavailable"] as [string, string]] })
+      await page.goto(c.url)
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      const region = page.getByTestId(c.region)
+      const alert = region.getByRole("alert")
+      // 上の領域の要求を保留したまま、失敗の文を示す。読み込み中（aria-busy）にしない（失敗の読み上げを遅らせない）
+      await expect(alert).toContainText(c.error)
+      expect((await held(page)).map((h) => h.kind)).toContain(c.hold)
+      await expect(region).not.toHaveAttribute("aria-busy", "true")
+      // 再試行は見えて、押せる無効。説明（aria-describedby）は理由の文
+      const retry = alert.getByRole("button", { name: "再試行" })
+      await expect(retry).toBeVisible()
+      await expect(retry).toHaveAttribute("aria-disabled", "true")
+      const reasonId = await retry.getAttribute("aria-describedby")
+      const reason = page.locator(`[id="${reasonId}"]`)
+      await expect(reason).toHaveText("上の領域の読み込みの後に再試行できます")
+      await expect(reason).not.toHaveAttribute("data-visible")
+      // 押すと、実行せずに理由を示す（理由は再試行の後に置き、再試行は動かない）。
+      // aria-disabled のボタンは、locator.click が押せるまで待つため、ポインターで押す
+      const sent = await requestsOf(page, c.fail)
+      await retry.scrollIntoViewIfNeeded()
+      const retryBox = (await retry.boundingBox())!
+      await page.mouse.click(retryBox.x + retryBox.width / 2, retryBox.y + retryBox.height / 2)
+      await expect(reason).toHaveAttribute("data-visible", "true")
+      await expect(reason).toBeVisible()
+      expect(Math.abs((await retry.boundingBox())!.y - retryBox.y), "理由を示して、再試行が動いた").toBeLessThanOrEqual(1)
+      await expect(alert).toContainText(c.error)
+      // 上の領域の読み込みが終わると、再試行を押せる。理由は閉じる。押せない間に押した回数だけ、要求は送っていない
+      await page.evaluate(async (kind) => {
+        const ctl = window.__fdReference!.control
+        ctl.unhold(kind)
+        await ctl.release({ kind })
+      }, c.hold)
+      await expect(retry).not.toHaveAttribute("aria-disabled")
+      await expect(retry).not.toHaveAttribute("aria-describedby")
+      await expect(page.locator("[data-slot=data-region-error-retry-reason]")).toHaveCount(0)
+      expect(await requestsOf(page, c.fail), "押せない間の再試行で、要求を送った").toBe(sent)
+      await retry.click()
+      await expect.poll(() => requestsOf(page, c.fail)).toBeGreaterThan(sent)
+    })
+  }
+})
+
 test.describe("refreshing does not move pressable controls @webkit", () => {
   test.use({ viewport: { width: 393, height: 659 } })
 
@@ -591,6 +709,47 @@ test.describe("refreshing does not move pressable controls @webkit", () => {
     await releaseHeld()
     await expect(detail).toHaveCount(0)
     await expect(heading).toBeFocused()
+  })
+
+  // 再取得が終わると、条件の Popover を閉じる。開いていた状態を残さず、次の再取得で、押していない Popover が開いた状態で現れない
+  // （独立したレビューの M2。開いた状態を閉じる処理を外した変異 M27 が、既存の test で残った）
+  test("AnalysisRegion: a Popover that was open when a refresh ended does not open again at the next refresh", async ({ page }) => {
+    await page.goto("/#/pages-operational-dashboard")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId("ops-job-list")).toBeVisible()
+    await quiet(page)
+    const jobs = page.getByTestId("ops-jobs")
+    const trigger = jobs.locator("[data-slot=analysis-region-stale-trigger]")
+    const staleShown = jobs.locator("[data-slot=analysis-region-stale][data-visible]")
+    const detail = page.locator("[data-slot=analysis-region-stale-detail]")
+    const refreshHeld = async () => {
+      await page.evaluate(() => {
+        const c = window.__fdReference!.control
+        for (const kind of ["analytics.operations", "applications.list", "jobs.list"]) c.hold(kind)
+      })
+      await page.getByTestId("ops-refresh").click()
+      await expect(staleShown).toHaveCount(1)
+    }
+    const releaseHeld = () =>
+      page.evaluate(async () => {
+        const c = window.__fdReference!.control
+        c.unhold()
+        await c.release({})
+      })
+
+    await refreshHeld()
+    await trigger.click()
+    await expect(detail).toBeVisible()
+    await expect(trigger).toHaveAttribute("aria-expanded", "true")
+    await releaseHeld()
+    await expect(detail).toHaveCount(0)
+    await quiet(page)
+    // 次の再取得：「更新中」は示すが、Popover は開かない
+    await refreshHeld()
+    await expect(trigger).toHaveAttribute("aria-expanded", "false")
+    await expect(detail).toHaveCount(0)
+    await releaseHeld()
+    await quiet(page)
   })
 })
 
@@ -720,6 +879,7 @@ test.describe("refreshing a period that includes today keeps the data-time line'
     await expect(timeLine(page, s)).toContainText(TIME)
   }
   const hold = (page: Page, s: Screen) => page.evaluate((kind) => window.__fdReference!.control.hold(kind), s.kind)
+  const staleShown = (page: Page, s: Screen) => expect(page.getByTestId(s.region).locator("[data-slot=analysis-region-stale][data-visible]")).toHaveCount(1)
   const release = (page: Page, s: Screen) =>
     page.evaluate(async (kind) => {
       const c = window.__fdReference!.control
@@ -743,7 +903,41 @@ test.describe("refreshing a period that includes today keeps the data-time line'
     await expect(page.getByTestId(s.reserved)).toHaveCount(0)
   }
 
+  // 時刻の文を見せないのは、「更新中」と同じ 200ms の後（独立したレビューの M3）。短い再取得で、文を消して戻さない（ちらつかせない）。
+  // 見出しの状態を、DOM の変更ごと（描画の確定ごと）に記録し、再取得が始まってから時刻の文が見えなくなるまでの時間を確かめる。
+  // タイマーは遅れることはあっても早まらないため、下限（150ms）だけを確かめる。修正の前は、再取得が始まった時点で見えなくなった
+  const recordHeader = (page: Page, s: Screen) =>
+    page.evaluate(({ region, line, time }) => {
+      const w = window as unknown as { __headerLog: { t: number; status: string | null; line: boolean }[] }
+      w.__headerLog = []
+      const snap = () => {
+        const r = document.querySelector(`[data-testid="${region}"]`)
+        const l = line ? document.querySelector(`[data-testid="${line}"]`) : ([...document.querySelectorAll("[data-testid=drill-conditions] > p")].find((p) => p.textContent?.includes(time)) ?? null)
+        w.__headerLog.push({ t: performance.now(), status: r?.getAttribute("data-status") ?? null, line: Boolean(l && !l.closest("[aria-hidden=true]") && getComputedStyle(l).visibility === "visible") })
+      }
+      new MutationObserver(snap).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true })
+      snap()
+    }, { region: s.region, line: s.line, time: TIME })
+
   for (const s of screens) {
+    test(`${s.name}: the data-time line stays shown for the first 200 ms of a refresh, like 更新中, so a short refresh does not blink`, async ({ page }) => {
+      await open(page, s)
+      await recordHeader(page, s)
+      await hold(page, s)
+      await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0002", { note: "item 45" }))
+      await staleShown(page, s)
+      await expect(timeLine(page, s)).toHaveCount(0)
+      await release(page, s)
+      await expectTimeBack(page, s)
+      const log = await page.evaluate(() => (window as unknown as { __headerLog: { t: number; status: string | null; line: boolean }[] }).__headerLog)
+      const start = log.findIndex((e) => e.status === "refreshing")
+      expect(start, "再取得の状態を記録していない").toBeGreaterThanOrEqual(0)
+      expect(log[start].line, "再取得が始まった時点で、時刻の文が見えない").toBe(true)
+      const hidden = log.slice(start).find((e) => !e.line)
+      expect(hidden, "再取得の間に、時刻の文を見せない状態にならなかった").toBeDefined()
+      expect(hidden!.t - log[start].t, "時刻の文が、200ms より前に見えなくなった").toBeGreaterThanOrEqual(150)
+    })
+
     test(`${s.name}: a refresh without a condition change keeps the data-time line's place; the time returns with the result`, async ({ page }) => {
       await open(page, s)
       const before = await position(page, s)
@@ -752,6 +946,9 @@ test.describe("refreshing a period that includes today keeps the data-time line'
       await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0002", { note: "item 45" }))
       await expect(page.getByTestId(s.region)).toHaveAttribute("data-status", "refreshing")
       expectSamePosition(await position(page, s), before, "再取得が始まった後の操作")
+      // 時刻の文を見せないのは、「更新中」と同じ 200ms の後
+      await staleShown(page, s)
+      expectSamePosition(await position(page, s), before, "「更新中」を示した後の操作")
       const header = await headerWhileRefreshing(page, s)
       await release(page, s)
       await expect(page.getByTestId(s.region)).toHaveAttribute("data-status", "ready")
@@ -776,6 +973,8 @@ test.describe("refreshing a period that includes today keeps the data-time line'
       await expect(page.getByTestId(s.region)).toHaveAttribute("data-status", "refreshing")
       // 条件を変えた時点の位置（見出しの条件の文は、要求した条件に合わせてこの時点で変わる）。結果が届いても、ここから動かない
       const started = await position(page, s)
+      await staleShown(page, s)
+      expectSamePosition(await position(page, s), started, "「更新中」を示した後の操作")
       const header = await headerWhileRefreshing(page, s)
       await release(page, s)
       await expect(page.getByTestId(s.region)).toHaveAttribute("data-status", "ready")
@@ -786,6 +985,46 @@ test.describe("refreshing a period that includes today keeps the data-time line'
   }
 })
 
+
+// 条件を変えた再取得の間は、見出しの下の行（比較の方式、時点の指標の比較の日、理由）の大きさを、要求した比較の行で決める
+// （独立したレビューの H5）。表示中の結果の行の文は、「更新中」の Popover に添える。
+// 修正の前は、再取得の間も表示中の結果の行（期間の指定と比べた行）を残し、結果が届くと行が消えて、条件の操作が 26px 上へ動いた
+test.describe("changing the comparison keeps the conditions controls in place when the result arrives @webkit", () => {
+  for (const [option, en] of [["前月", false], ["比較しない", false], ["Previous month", true]] as const) {
+    test(`Comparison Report${en ? " (en)" : ""}: from a custom comparison to ${option}, the conditions controls do not move when the result arrives`, async ({ page }) => {
+      await page.goto(en ? CUSTOM_COMPARISON.replace("/#/", "/?locale=en#/") : CUSTOM_COMPARISON)
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      const summary = page.getByTestId("comparison-summary")
+      await expect(summary).toHaveAttribute("data-status", "ready")
+      // 期間の指定と比べた結果は、見出しの下の行に文を持つ
+      const shownLine = page.getByTestId("comparison-periods")
+      await expect(shownLine).toBeVisible()
+      const shownText = (await shownLine.innerText()).replace(/\s+/g, " ").trim()
+      await quiet(page)
+      const conditions = page.getByTestId("analytics-conditions")
+      const top = () => conditions.evaluate((el) => Math.round((el.getBoundingClientRect().top + window.scrollY) * 10) / 10)
+      await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
+      await page.locator("[data-slot=comparison-select]").getByRole("combobox").click()
+      await page.getByRole("option", { name: option, exact: true }).click()
+      await expect(summary).toHaveAttribute("data-status", "refreshing")
+      // 条件を変えた時点の位置。行は要求した比較の大きさになり、結果が届いても、ここから動かない
+      const started = await top()
+      await expect(summary.locator("[data-slot=analysis-region-stale][data-visible]")).toHaveCount(1)
+      expectSamePosition(await top(), started, "「更新中」を示した後の条件の操作")
+      // 表示中の結果の行の文は、見出しに見えず、「更新中」の Popover（説明）に添える
+      const label = summary.locator("[data-slot=analysis-region-stale] [id^=analysis-region-stale-]")
+      await expect(label).toContainText(shownText)
+      await page.evaluate(async () => {
+        const c = window.__fdReference!.control
+        c.unhold()
+        await c.release({})
+      })
+      await expect(summary).toHaveAttribute("data-status", "ready")
+      await quiet(page)
+      expectSamePosition(await top(), started, "結果が届いた後の条件の操作")
+    })
+  }
+})
 
 // 読み込みと権限の確認の間だけの理由は、見える行に置かない（終わると消え、下の操作を動かすため）。理由を見せない間は、止めた操作の中に
 // 読み込みの表示（loading、aria-busy）を置く。確定した理由（権限がない、取得の失敗）は、見える行に示す

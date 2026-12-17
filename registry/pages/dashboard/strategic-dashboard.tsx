@@ -182,6 +182,12 @@ type StrategicConditions = {
   min?: Date
   /** 製品の絞り込み（地域、プランなど）。ページ全体の条件のグループの中に置く */
   filters?: React.ReactNode
+  /**
+   * 絞り込みの選択肢を取得中で、置く絞り込みの数が決まっていない（v0.1.2）。条件の行の高さが変わる場合があるため、
+   * 決まるまで、下の領域（主要な指標から）を deferred にする（押せる操作を、位置が決まる前に置かない）。
+   * 置くかが取得の後に決まる絞り込みは、filters の最後に置く（前の操作を動かさない）
+   */
+  filtersPending?: boolean
   /** 条件を自動で変えたこと、復元した条件を変えたことの知らせ */
   notice?: string | null
 }
@@ -562,12 +568,14 @@ function StrategicDashboard({
   const reasonNote = reasonText !== null && !reasonInStale ? reasonText : null
   const staleReasonText = reasonInStale ? reasonText : null
   // 上の領域が読み込み中の間は、下の領域の操作と内容を出さない（読み込みの後に、押せる操作を動かさない）。
-  // 内訳は並べて置くが、狭い画面では縦に並ぶため、左（上）から順に出す
-  const order = revealOrder([st, trend.status, bridge?.status ?? "ready", ...breakdowns.map((b) => b.region.status), "ready"])
-  const trendDeferred = order[1]
-  const bridgeDeferred = order[2]
-  const breakdownDeferred = order.slice(3, 3 + breakdowns.length)
-  const restDeferred = order[3 + breakdowns.length]
+  // 内訳は並べて置くが、狭い画面では縦に並ぶため、左（上）から順に出す。
+  // 絞り込みの選択肢の取得中は、条件の行の高さが決まらないため、主要な指標から出さない（filtersPending）
+  const order = revealOrder([c.filtersPending ? "loading" : "ready", st, trend.status, bridge?.status ?? "ready", ...breakdowns.map((b) => b.region.status), "ready"])
+  const overviewDeferred = order[1]
+  const trendDeferred = order[2]
+  const bridgeDeferred = order[3]
+  const breakdownDeferred = order.slice(4, 4 + breakdowns.length)
+  const restDeferred = order[4 + breakdowns.length]
   return (
     <div ref={pageRoot} className="min-w-0">
     <PageLayout width="wide" className={className} data-testid="strategic-dashboard">
@@ -615,6 +623,7 @@ function StrategicDashboard({
           {...regionLabelsOf(locale)}
           title={en ? "Key metrics" : "主要な指標"}
           status={st}
+          deferred={overviewDeferred}
           staleLabel={overview.staleLabel && reasonInStale ? <>{overview.staleLabel}{en ? " · " : "・"}<span data-testid="strategic-comparison-stale">{staleReasonText}</span></> : overview.staleLabel}
           error={regionErrorOf(overview, en ? "Key metrics" : "主要な指標", locale)}
           conditions={

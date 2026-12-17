@@ -300,11 +300,22 @@ export function SettingsPage({ navigation, categoryId, title, scopeText, context
 /**
  * 読み込み中の Skeleton と、取得の失敗。
  * children を渡すと、行の代わりに children を示す（読み込みの後と同じ部品で、同じ構造と大きさにした Skeleton）。
- * 下に押せる操作がある Section では children を渡し、読み込みの後に下の操作を動かさない（rows は行の数だけを合わせる）
+ * 下に押せる操作がある Section では children を渡し、読み込みの後に下の操作を動かさない（rows は行の数だけを合わせる）。
+ * 取得に失敗した場合も、children の大きさの場所を残し、その中の上にエラーを示す（v0.1.2。下の Section の操作を動かさない）
  */
 export function SettingsLoadState({ load, title, rows = 3, locale = "ja", children }: { load: Exclude<SettingsLoad<unknown>, { status: "ready" }>; title: string; rows?: number; locale?: "ja" | "en"; children?: React.ReactNode }) {
   if (load.status === "error") {
-    return <DataRegionError title={locale === "en" ? `Could not load ${title.toLowerCase()}` : `${title}を取得できませんでした`} description={locale === "en" ? "Check your connection and try again." : "通信の状態を確かめて、もう一度お試しください。"} onRetry={load.onRetry} retryLabel={locale === "en" ? "Try again" : undefined} />
+    const error = <DataRegionError title={locale === "en" ? `Could not load ${title.toLowerCase()}` : `${title}を取得できませんでした`} description={locale === "en" ? "Check your connection and try again." : "通信の状態を確かめて、もう一度お試しください。"} onRetry={load.onRetry} retryLabel={locale === "en" ? "Try again" : undefined} />
+    if (!children) return error
+    // 読み込みの間と同じ children を、見えず押せない状態で同じ格子に置き、場所の大きさを保つ（エラーの方が高い場合だけ広がる）
+    return (
+      <div className="grid" data-testid="settings-error">
+        <div aria-hidden="true" inert className="invisible col-start-1 row-start-1 min-w-0">
+          {children}
+        </div>
+        <div className="col-start-1 row-start-1 min-w-0 self-start">{error}</div>
+      </div>
+    )
   }
   return (
     <LoadingReveal loading data-testid="settings-loading">
