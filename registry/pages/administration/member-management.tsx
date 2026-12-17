@@ -1842,6 +1842,7 @@ function InviteDialog<P extends string, R extends string>({
       email: {
         label: t("メールアドレス"),
         required: true,
+        requiredMessage: t(emailMessages.empty),
         normalize: (v) => v.trim().toLowerCase(),
         validate: (v) => {
           const r = checkEmailFormat(v)
@@ -1852,7 +1853,7 @@ function InviteDialog<P extends string, R extends string>({
     }),
     [t]
   )
-  const form = useFormState<InviteValues>({ initialValues: { email: "", roleId: "" }, fields, scopeKey })
+  const form = useFormState<InviteValues>({ initialValues: { email: "", roleId: "" }, fields, scopeKey, locale })
   // 照会の結果は、照会を始めたときのスコープにだけ反映する（アンマウントと組織の切り替えの後に、続きの処理を始めない）
   const guard = useScopeGuard(scopeKey)
   const check = React.useRef<(() => Promise<AdminCheckResult<unknown>>) | null>(null)

@@ -12,7 +12,11 @@ import { cn } from "@/lib/utils"
 // 追加のアニメーション用パッケージを使わない。
 // 定義は docs/web/components/select.md を参照。
 
+// 欄のトリガー（SelectTrigger）の要素。SelectContent が、メニューの位置と幅の基準（anchor）に使う。SelectTrigger が描画されている
+// 間だけ設定する。null の場合（Base UI の Select.Trigger を直接使う構成など）は、Base UI の既定の基準（Select.Trigger）を使う。
 const SelectTriggerRefContext = React.createContext<React.RefObject<HTMLButtonElement | null> | null>(null)
+// SelectTrigger が、自身の要素を Select に登録する関数（外したときは null を渡す）。
+const SelectTriggerRegisterContext = React.createContext<((node: HTMLButtonElement | null) => void) | null>(null)
 // 開いているか（閉じる動きの途中は false）。SelectContent が、閉じる途中に位置の追跡を止めるために使う。
 // Base UI の Root（useControlled）と同じ規則で決める：制御されるかは最初の描画で決め、制御される場合は open の値、
 // されない場合は内部の state を使う。内部の state は、onOpenChange を呼んだ後、取り消されていなければ変える。
@@ -25,22 +29,30 @@ function Select<Value, Multiple extends boolean | undefined = false>({
   ...props
 }: SelectPrimitive.Root.Props<Value, Multiple>) {
   const triggerRef = React.useRef<HTMLButtonElement | null>(null)
+  // SelectTrigger が描画されているか（Combobox と同じ）
+  const [hasTrigger, setHasTrigger] = React.useState(false)
+  const registerTrigger = React.useCallback((node: HTMLButtonElement | null) => {
+    triggerRef.current = node
+    setHasTrigger(node !== null)
+  }, [])
   const [isControlled] = React.useState(open !== undefined)
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen)
   return (
-    <SelectTriggerRefContext.Provider value={triggerRef}>
-      <SelectOpenContext.Provider value={isControlled && open !== undefined ? open : uncontrolledOpen}>
-        <SelectPrimitive.Root
-          {...props}
-          open={open}
-          defaultOpen={defaultOpen}
-          onOpenChange={(next, eventDetails) => {
-            onOpenChange?.(next, eventDetails)
-            if (!eventDetails.isCanceled && !isControlled) setUncontrolledOpen(next)
-          }}
-        />
-      </SelectOpenContext.Provider>
-    </SelectTriggerRefContext.Provider>
+    <SelectTriggerRegisterContext.Provider value={registerTrigger}>
+      <SelectTriggerRefContext.Provider value={hasTrigger ? triggerRef : null}>
+        <SelectOpenContext.Provider value={isControlled && open !== undefined ? open : uncontrolledOpen}>
+          <SelectPrimitive.Root
+            {...props}
+            open={open}
+            defaultOpen={defaultOpen}
+            onOpenChange={(next, eventDetails) => {
+              onOpenChange?.(next, eventDetails)
+              if (!eventDetails.isCanceled && !isControlled) setUncontrolledOpen(next)
+            }}
+          />
+        </SelectOpenContext.Provider>
+      </SelectTriggerRefContext.Provider>
+    </SelectTriggerRegisterContext.Provider>
   )
 }
 
@@ -65,14 +77,33 @@ function SelectTrigger({
   ref,
   ...props
 }: SelectPrimitive.Trigger.Props & { size?: "sm" | "default" }) {
-  const triggerRef = React.useContext(SelectTriggerRefContext)
+  const registerTrigger = React.useContext(SelectTriggerRegisterContext)
+  // 渡された ref と Select への登録を、1 つの ref にまとめる（ComboboxTrigger と同じ）。描画のたびに関数を
+  // 作り直さない（作り直すと、React が描画のたびに ref を外して付け直す）。後始末の関数を返すため、React は外すときに null で
+  // 呼ばず、この関数を呼ぶ。渡された ref が後始末の関数を返した場合（React 19）はそれを呼び、返さなかった場合は null を渡す
+  // （React が ref を直接扱う場合と同じ）。
+  const mergedRef = React.useCallback(
+    (node: HTMLButtonElement | null) => {
+      registerTrigger?.(node)
+      let cleanup: (() => void) | undefined
+      if (typeof ref === "function") {
+        const result = ref(node)
+        if (typeof result === "function") cleanup = result
+      } else if (ref) {
+        ref.current = node
+      }
+      return () => {
+        registerTrigger?.(null)
+        if (cleanup) cleanup()
+        else if (typeof ref === "function") ref(null)
+        else if (ref) ref.current = null
+      }
+    },
+    [registerTrigger, ref]
+  )
   return (
     <SelectPrimitive.Trigger
-      ref={(node) => {
-        if (triggerRef) triggerRef.current = node
-        if (typeof ref === "function") ref(node)
-        else if (ref) ref.current = node
-      }}
+      ref={mergedRef}
       data-slot="select-trigger"
       data-size={size}
       className={cn(
@@ -99,6 +130,111 @@ function SelectTrigger({
   )
 }
 
+// ---- メニューの基準（anchor）。Select、Combobox、Multi Select で同じにする（select.tsx と combobox.tsx に同じ関数を置く）。
+// Base UI の Positioner の anchor に渡す。位置と高さはトリガーの表示上の矩形（getBoundingClientRect）、幅は menuAnchorWidth から読む。
+// 外側の要素の transform の動き（Dialog の開く動きなど）の途中で位置を計算した場合は、その動きが終わったとき（止められたときを
+// 含む）に基準を作り直し、位置を計算し直す。理由：Floating UI の autoUpdate は、transform によるトリガーの移動を
+// IntersectionObserver で受け取る。IntersectionObserver は、前回の計測の位置を px の整数に切り捨てた範囲を監視するため、動きの
+// 終わりの移動が小さい（各辺 1px 未満）と通知が来ず、メニューが動きの途中の位置のまま残る（計算し直さない実装では、
+// Dialog が開き終わる直前に開いたメニューが、横に最大 1.14px ずれたまま残った）。Base UI は、anchor が関数でない場合、
+// 値が変わると Floating UI に渡し直す。Floating UI は、監視を開始し直すときに位置を 1 回計算する。
+// remeasure が false の間（Select の閉じる動きの途中など、位置を変えない間）に動きが終わった場合は、作り直さない。
+// triggerRef が null の場合は undefined を返す（Base UI の既定の基準を使う）。
+function useMenuAnchor(
+  triggerRef: React.RefObject<HTMLElement | null> | null,
+  positionerRef: React.RefObject<HTMLElement | null>,
+  remeasure: boolean
+) {
+  // 基準を作り直した回数。useMemo の依存にだけ使う
+  const [generation, setGeneration] = React.useState(0)
+  // 動きが終わったときの処理が、その時点の remeasure を読む
+  const remeasureRef = React.useRef(remeasure)
+  React.useLayoutEffect(() => {
+    remeasureRef.current = remeasure
+  }, [remeasure])
+  return React.useMemo(() => {
+    if (!triggerRef) return undefined
+    const onAnimationEnd = () => {
+      if (remeasureRef.current) setGeneration((n) => n + 1)
+    }
+    const watched = new WeakSet<Animation>()
+    let last: DOMRect | undefined
+    return {
+      // Floating UI が監視（ResizeObserver など）に使う要素。監視を開始するとき（メニューを開いた後）に読む
+      get contextElement() {
+        return triggerRef.current ?? undefined
+      },
+      getBoundingClientRect() {
+        const trigger = triggerRef.current
+        if (!trigger) return last ?? new DOMRect()
+        const rect = trigger.getBoundingClientRect()
+        const animations = transformAnimations(trigger)
+        for (const animation of animations) {
+          if (watched.has(animation)) continue
+          watched.add(animation)
+          animation.finished.then(onAnimationEnd, onAnimationEnd)
+        }
+        last = new DOMRect(rect.x, rect.y, menuAnchorWidth(trigger, rect, animations.length > 0, positionerRef.current), rect.height)
+        return last
+      },
+    }
+  }, [triggerRef, positionerRef, generation])
+}
+
+// メニューの表示上の幅を、トリガーの表示上の幅に合わせる。--anchor-width はメニューの CSS の px で決まるため、次のように求める。
+// - 外側の要素の CSS の zoom と transform（scale など）は、トリガーの表示上の矩形（getBoundingClientRect）に含まれる
+// - メニューにもかかる zoom（html や body の zoom）は、--anchor-width の表示にもかかるため、メニューの zoom で割る
+// - 外側の要素の transform の動きの途中（animating）は、表示上の幅が一時的に違う。動きの後に位置は計算し直すが（useMenuAnchor）、
+//   幅は最初から動きの後の幅にする（item 36）。レイアウトの幅に zoom を掛けた幅を使う。この間は、動いていない transform
+//   （scale など）を含まない
+function menuAnchorWidth(trigger: HTMLElement, rect: DOMRect, animating: boolean, floating: Element | null) {
+  const floatingZoom = effectiveZoom(floating ?? trigger.ownerDocument.body)
+  if (!animating) return rect.width / floatingZoom
+  return (layoutWidth(trigger) * effectiveZoom(trigger)) / floatingZoom
+}
+
+// 要素とその祖先の CSS の zoom の積（Element.currentCSSZoom と同じ値。Safari は 26.4 より前に currentCSSZoom がないため、
+// 計算した値を使う）
+function effectiveZoom(element: Element) {
+  let zoom = 1
+  for (let current: Element | null = element; current; current = current.parentElement) {
+    const value = parseFloat(getComputedStyle(current).zoom)
+    if (Number.isFinite(value) && value > 0) zoom *= value
+  }
+  return zoom
+}
+
+// 要素自身か祖先の、transform（transform、scale、rotate、translate）の動き（CSS の transition と animation、Web Animations）。
+// 止めた動き（paused）を含み、終わった動き（finished）は含まない。終わらない動き（繰り返しが無限の動き、スクロールに連動する
+// 動きなど、文書の時間で進まない動き）は含まない：終わった後の幅と、計算し直す時点がないため、表示上の幅を使う
+const TRANSFORM_PROPERTIES = ["transform", "scale", "rotate", "translate"]
+function transformAnimations(element: Element) {
+  const ownerDocument = element.ownerDocument
+  return ownerDocument.getAnimations().filter((animation) => {
+    if (animation.playState === "finished" || animation.timeline !== ownerDocument.timeline) return false
+    const effect = animation.effect
+    if (!effect || !("getKeyframes" in effect) || effect.getComputedTiming().endTime === Infinity) return false
+    const keyframeEffect = effect as KeyframeEffect
+    if (keyframeEffect.pseudoElement || !keyframeEffect.target?.contains(element)) return false
+    const properties =
+      "transitionProperty" in animation
+        ? [(animation as CSSTransition).transitionProperty]
+        : keyframeEffect.getKeyframes().flatMap((keyframe) => Object.keys(keyframe))
+    return properties.some((property) => TRANSFORM_PROPERTIES.includes(property))
+  })
+}
+
+// border-box の幅（CSS の px。transform と zoom を含まない）。offsetWidth は整数に丸められるため、計算した値の幅を使う。
+// 計算した値が使えない場合（width が auto など）は offsetWidth を使う
+function layoutWidth(element: HTMLElement) {
+  const style = getComputedStyle(element)
+  let width = parseFloat(style.width)
+  if (style.boxSizing !== "border-box") {
+    width += parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth)
+  }
+  return Number.isFinite(width) && Math.abs(width - element.offsetWidth) < 1 ? width : element.offsetWidth
+}
+
 // 重なり順：z-50（浮かぶ要素の層）。後から開いたモーダル（Dialog、Alert Dialog など）の外側に残った場合は、
 // Base UI がモーダルの外側の要素に付ける data-base-ui-inert の下に入るため、モーダルの層（z-40）に下げる。
 // DOM の順で新しいモーダルの背面に入り、押せなくなる（Base UI は同時に aria-hidden も付ける）。
@@ -116,19 +252,11 @@ function SelectContent({
 }: SelectPrimitive.Popup.Props &
   Pick<SelectPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset" | "alignItemWithTrigger">) {
   const triggerRef = React.useContext(SelectTriggerRefContext)
-  const anchor = React.useCallback(() => {
-    const trigger = triggerRef?.current
-    if (!trigger) return null
-    return {
-      contextElement: trigger,
-      getBoundingClientRect() {
-        const rect = trigger.getBoundingClientRect()
-        // A parent Dialog may still be scaling when Select opens. Its visual width is transient,
-        // while the trigger's layout width remains stable for the popup's --anchor-width.
-        return new DOMRect(rect.x, rect.y, trigger.offsetWidth, rect.height)
-      },
-    }
-  }, [triggerRef])
+  const open = React.useContext(SelectOpenContext)
+  // メニューの基準（anchor）。useMenuAnchor（上を参照）。閉じた後（閉じる動きの途中を含む）は、外側の動きが終わっても
+  // 計算し直さない（下の disableAnchorTracking と同じ理由）
+  const positionerRef = React.useRef<HTMLDivElement | null>(null)
+  const anchor = useMenuAnchor(triggerRef, positionerRef, open !== false)
   // 閉じた後（閉じる動きの途中、data-ending-style を含む）は、トリガーの移動と大きさの変化を追わない。
   // disableAnchorTracking は、Floating UI の autoUpdate の ancestorScroll、elementResize、layoutShift を止める。
   // 理由：追うと、閉じる途中にトリガーより上の内容の高さが変わったとき、Floating UI が --available-height を変え、popup の高さ
@@ -138,10 +266,10 @@ function SelectContent({
   // 閉じ始めに、設定の切り替えで autoUpdate を開始し直すため、位置を 1 回だけ計算し直す。window の大きさの変化では
   // 計算し直す（ancestorResize は Base UI が指定せず、Floating UI の既定のまま）。
   // 開いている間は Base UI の既定（alignItemWithTrigger の間だけ追わない）のまま。閉じる途中に開き直すと、追跡を再開する。
-  const open = React.useContext(SelectOpenContext)
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Positioner
+        ref={positionerRef}
         anchor={anchor}
         side={side}
         sideOffset={sideOffset}

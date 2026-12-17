@@ -115,6 +115,59 @@ test.describe("async validation", { tag: "@webkit" }, () => {
     expect((await asyncState(page)).status).toBe("error")
   })
 
+  // form-state の既定の文は、locale の言語で作る。以前は日本語の文だけで、英語の画面では、英語の項目名を入れた日本語の文を
+  // ページの翻訳が組み立て直していた（"Could not check Number of users right now. …"。Item 50 PR B）
+  for (const locale of ["ja", "en"] as const) {
+    test(`${locale}: the default texts of a failed check and of an unknown save are in the form's language`, async ({ page }) => {
+      const texts = {
+        ja: {
+          blockError: "コードを確かめられませんでした。通信の状態を確認して、もう一度確かめてください",
+          blockTimeout: "コードの確認が時間内に終わりませんでした。もう一度確かめてください",
+          allowError: "コードをいまは確かめられませんでした。保存するときに確かめます",
+          allowTimeout: "コードの確認が時間内に終わりませんでした。保存するときに確かめます",
+          unknown: "保存されたかを確かめられていません。「保存されたかを確認」で確かめてから、必要な場合だけもう一度保存してください。",
+        },
+        en: {
+          blockError: "Could not check the code. Check your connection, then check again.",
+          blockTimeout: "Checking the code did not finish in time. Check again.",
+          allowError: "Could not check the code now. It will be checked when you save.",
+          allowTimeout: "Checking the code did not finish in time. It will be checked when you save.",
+          unknown: "Could not confirm whether this was saved. Check whether it was saved, then save again only if needed.",
+        },
+      }[locale]
+      if (locale === "en") await page.getByTestId("toggle-locale").click()
+      await expect(page.getByTestId("toggle-locale")).toContainText(`（${locale}）`)
+      const code = page.getByTestId("code")
+      const message = async () => (await asyncState(page)).message
+      // 確かめられなかった（block）：通信の失敗、期限切れ（asyncTimeoutMs 3000ms。期限の後の応答は使わない）
+      await code.fill("C1")
+      await waitCount(page, "check", 1)
+      await reject(page, "check", "plain")
+      await expect.poll(message).toBe(texts.blockError)
+      await code.fill("C2")
+      await waitCount(page, "check", 1)
+      await expect.poll(message, { timeout: 6000 }).toBe(texts.blockTimeout)
+      await resolve(page, "check", null)
+      // allow（保存を止めない）
+      await page.getByTestId("toggle-allow").click()
+      await code.fill("C3")
+      await waitCount(page, "check", 1)
+      await reject(page, "check", "plain")
+      await expect.poll(message).toBe(texts.allowError)
+      await code.fill("C4")
+      await waitCount(page, "check", 1)
+      await expect.poll(message, { timeout: 6000 }).toBe(texts.allowTimeout)
+      await resolve(page, "check", null)
+      // 保存の処理が FormSaveError ではない例外を投げた：結果が不明
+      await code.fill("C5")
+      await waitCount(page, "check", 1)
+      await resolve(page, "check", null)
+      await expect.poll(async () => (await asyncState(page)).status).toBe("valid")
+      await page.getByTestId("submit-throwing").click()
+      await expect.poll(async () => (await state<{ formStatus: string; formError: string | null }>(page, "async-state"))).toMatchObject({ formStatus: "unknown", formError: texts.unknown })
+    })
+  }
+
   test("a scope change with the same value checks again", async ({ page }) => {
     await page.getByTestId("code").fill("C1")
     await waitCount(page, "check", 1)

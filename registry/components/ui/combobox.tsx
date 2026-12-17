@@ -19,6 +19,12 @@ import { cn } from "@/lib/utils"
 // 検索欄は aria-controls と aria-activedescendant で選択肢の一覧（role="listbox"）を操作する。
 // 定義は docs/web/components/combobox.md を参照。
 
+// 欄のトリガーの要素。ComboboxContent が、メニューの位置と幅の基準（anchor）に使う。null の場合は Base UI の既定の基準を使う。
+// Combobox は、ComboboxTrigger が描画されている間だけ設定する。Multi Select は、自身のトリガーの ref をこの context で渡す。
+const ComboboxTriggerRefContext = React.createContext<React.RefObject<HTMLElement | null> | null>(null)
+// ComboboxTrigger が、自身の要素を Combobox に登録する関数（外したときは null を渡す）。
+const ComboboxTriggerRegisterContext = React.createContext<((node: HTMLElement | null) => void) | null>(null)
+
 /**
  * Base UI の Combobox.Root。filter を指定しないときは、項目の label と keywords の部分一致で絞り込む
  * （大文字と小文字、全角と半角、カタカナとひらがなを区別しない）。
@@ -27,8 +33,23 @@ import { cn } from "@/lib/utils"
 function Combobox<Value, Multiple extends boolean | undefined = false>(
   props: ComboboxPrimitive.Root.Props<Value, Multiple>
 ) {
+  const triggerRef = React.useRef<HTMLElement | null>(null)
+  // ComboboxTrigger が描画されているか。描画されていない場合（ComboboxTrigger を使わず、検索欄をメニューの外に置く構成など）は、
+  // ComboboxContent にトリガーを渡さない。メニューは Base UI の既定の基準
+  // （検索欄がメニューの外にある場合は InputGroup、なければ Input）に揃う。
+  const [hasTrigger, setHasTrigger] = React.useState(false)
+  const registerTrigger = React.useCallback((node: HTMLElement | null) => {
+    triggerRef.current = node
+    setHasTrigger(node !== null)
+  }, [])
   // 読み取り専用のときは開かない。値は欄で確認できる。
-  return <ComboboxPrimitive.Root filter={searchItemFilter} {...props} open={props.readOnly ? false : props.open} />
+  return (
+    <ComboboxTriggerRegisterContext.Provider value={registerTrigger}>
+      <ComboboxTriggerRefContext.Provider value={hasTrigger ? triggerRef : null}>
+        <ComboboxPrimitive.Root filter={searchItemFilter} {...props} open={props.readOnly ? false : props.open} />
+      </ComboboxTriggerRefContext.Provider>
+    </ComboboxTriggerRegisterContext.Provider>
+  )
 }
 
 // キー操作のハイライト（docs/web/components/overlays.md の「キー操作のハイライト」）。
@@ -64,9 +85,37 @@ const triggerClassName = cn(
   "[&_svg]:pointer-events-none [&_svg]:shrink-0"
 )
 
-function ComboboxTrigger({ className, children, ...props }: ComboboxPrimitive.Trigger.Props) {
+function ComboboxTrigger({ className, children, ref, ...props }: ComboboxPrimitive.Trigger.Props) {
+  const registerTrigger = React.useContext(ComboboxTriggerRegisterContext)
+  // 渡された ref と Combobox への登録を、1 つの ref にまとめる。描画のたびに関数を作り直さない（作り直すと、React が描画の
+  // たびに ref を外して付け直す）。後始末の関数を返すため、React は外すときに null で呼ばず、この関数を呼ぶ。渡された ref が
+  // 後始末の関数を返した場合（React 19）はそれを呼び、返さなかった場合は null を渡す（React が ref を直接扱う場合と同じ）。
+  const mergedRef = React.useCallback(
+    (node: HTMLButtonElement | null) => {
+      registerTrigger?.(node)
+      let cleanup: (() => void) | undefined
+      if (typeof ref === "function") {
+        const result = ref(node)
+        if (typeof result === "function") cleanup = result
+      } else if (ref) {
+        ref.current = node
+      }
+      return () => {
+        registerTrigger?.(null)
+        if (cleanup) cleanup()
+        else if (typeof ref === "function") ref(null)
+        else if (ref) ref.current = null
+      }
+    },
+    [registerTrigger, ref]
+  )
   return (
-    <ComboboxPrimitive.Trigger data-slot="combobox-trigger" className={cn(triggerClassName, className)} {...props}>
+    <ComboboxPrimitive.Trigger
+      ref={mergedRef}
+      data-slot="combobox-trigger"
+      className={cn(triggerClassName, className)}
+      {...props}
+    >
       {children}
       <ComboboxPrimitive.Icon
         data-slot="combobox-icon"
@@ -86,6 +135,111 @@ function ComboboxValue({ className, ...props }: ComboboxPrimitive.Value.Props & 
   )
 }
 
+// ---- メニューの基準（anchor）。Select、Combobox、Multi Select で同じにする（select.tsx と combobox.tsx に同じ関数を置く）。
+// Base UI の Positioner の anchor に渡す。位置と高さはトリガーの表示上の矩形（getBoundingClientRect）、幅は menuAnchorWidth から読む。
+// 外側の要素の transform の動き（Dialog の開く動きなど）の途中で位置を計算した場合は、その動きが終わったとき（止められたときを
+// 含む）に基準を作り直し、位置を計算し直す。理由：Floating UI の autoUpdate は、transform によるトリガーの移動を
+// IntersectionObserver で受け取る。IntersectionObserver は、前回の計測の位置を px の整数に切り捨てた範囲を監視するため、動きの
+// 終わりの移動が小さい（各辺 1px 未満）と通知が来ず、メニューが動きの途中の位置のまま残る（計算し直さない実装では、
+// Dialog が開き終わる直前に開いたメニューが、横に最大 1.14px ずれたまま残った）。Base UI は、anchor が関数でない場合、
+// 値が変わると Floating UI に渡し直す。Floating UI は、監視を開始し直すときに位置を 1 回計算する。
+// remeasure が false の間（Select の閉じる動きの途中など、位置を変えない間）に動きが終わった場合は、作り直さない。
+// triggerRef が null の場合は undefined を返す（Base UI の既定の基準を使う）。
+function useMenuAnchor(
+  triggerRef: React.RefObject<HTMLElement | null> | null,
+  positionerRef: React.RefObject<HTMLElement | null>,
+  remeasure: boolean
+) {
+  // 基準を作り直した回数。useMemo の依存にだけ使う
+  const [generation, setGeneration] = React.useState(0)
+  // 動きが終わったときの処理が、その時点の remeasure を読む
+  const remeasureRef = React.useRef(remeasure)
+  React.useLayoutEffect(() => {
+    remeasureRef.current = remeasure
+  }, [remeasure])
+  return React.useMemo(() => {
+    if (!triggerRef) return undefined
+    const onAnimationEnd = () => {
+      if (remeasureRef.current) setGeneration((n) => n + 1)
+    }
+    const watched = new WeakSet<Animation>()
+    let last: DOMRect | undefined
+    return {
+      // Floating UI が監視（ResizeObserver など）に使う要素。監視を開始するとき（メニューを開いた後）に読む
+      get contextElement() {
+        return triggerRef.current ?? undefined
+      },
+      getBoundingClientRect() {
+        const trigger = triggerRef.current
+        if (!trigger) return last ?? new DOMRect()
+        const rect = trigger.getBoundingClientRect()
+        const animations = transformAnimations(trigger)
+        for (const animation of animations) {
+          if (watched.has(animation)) continue
+          watched.add(animation)
+          animation.finished.then(onAnimationEnd, onAnimationEnd)
+        }
+        last = new DOMRect(rect.x, rect.y, menuAnchorWidth(trigger, rect, animations.length > 0, positionerRef.current), rect.height)
+        return last
+      },
+    }
+  }, [triggerRef, positionerRef, generation])
+}
+
+// メニューの表示上の幅を、トリガーの表示上の幅に合わせる。--anchor-width はメニューの CSS の px で決まるため、次のように求める。
+// - 外側の要素の CSS の zoom と transform（scale など）は、トリガーの表示上の矩形（getBoundingClientRect）に含まれる
+// - メニューにもかかる zoom（html や body の zoom）は、--anchor-width の表示にもかかるため、メニューの zoom で割る
+// - 外側の要素の transform の動きの途中（animating）は、表示上の幅が一時的に違う。動きの後に位置は計算し直すが（useMenuAnchor）、
+//   幅は最初から動きの後の幅にする（item 36）。レイアウトの幅に zoom を掛けた幅を使う。この間は、動いていない transform
+//   （scale など）を含まない
+function menuAnchorWidth(trigger: HTMLElement, rect: DOMRect, animating: boolean, floating: Element | null) {
+  const floatingZoom = effectiveZoom(floating ?? trigger.ownerDocument.body)
+  if (!animating) return rect.width / floatingZoom
+  return (layoutWidth(trigger) * effectiveZoom(trigger)) / floatingZoom
+}
+
+// 要素とその祖先の CSS の zoom の積（Element.currentCSSZoom と同じ値。Safari は 26.4 より前に currentCSSZoom がないため、
+// 計算した値を使う）
+function effectiveZoom(element: Element) {
+  let zoom = 1
+  for (let current: Element | null = element; current; current = current.parentElement) {
+    const value = parseFloat(getComputedStyle(current).zoom)
+    if (Number.isFinite(value) && value > 0) zoom *= value
+  }
+  return zoom
+}
+
+// 要素自身か祖先の、transform（transform、scale、rotate、translate）の動き（CSS の transition と animation、Web Animations）。
+// 止めた動き（paused）を含み、終わった動き（finished）は含まない。終わらない動き（繰り返しが無限の動き、スクロールに連動する
+// 動きなど、文書の時間で進まない動き）は含まない：終わった後の幅と、計算し直す時点がないため、表示上の幅を使う
+const TRANSFORM_PROPERTIES = ["transform", "scale", "rotate", "translate"]
+function transformAnimations(element: Element) {
+  const ownerDocument = element.ownerDocument
+  return ownerDocument.getAnimations().filter((animation) => {
+    if (animation.playState === "finished" || animation.timeline !== ownerDocument.timeline) return false
+    const effect = animation.effect
+    if (!effect || !("getKeyframes" in effect) || effect.getComputedTiming().endTime === Infinity) return false
+    const keyframeEffect = effect as KeyframeEffect
+    if (keyframeEffect.pseudoElement || !keyframeEffect.target?.contains(element)) return false
+    const properties =
+      "transitionProperty" in animation
+        ? [(animation as CSSTransition).transitionProperty]
+        : keyframeEffect.getKeyframes().flatMap((keyframe) => Object.keys(keyframe))
+    return properties.some((property) => TRANSFORM_PROPERTIES.includes(property))
+  })
+}
+
+// border-box の幅（CSS の px。transform と zoom を含まない）。offsetWidth は整数に丸められるため、計算した値の幅を使う。
+// 計算した値が使えない場合（width が auto など）は offsetWidth を使う
+function layoutWidth(element: HTMLElement) {
+  const style = getComputedStyle(element)
+  let width = parseFloat(style.width)
+  if (style.boxSizing !== "border-box") {
+    width += parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth)
+  }
+  return Number.isFinite(width) && Math.abs(width - element.offsetWidth) < 1 ? width : element.offsetWidth
+}
+
 // メニュー。角丸、影、開閉の動きは SelectContent と同じ。高さは画面の空きと 24rem（384px）の小さい方。
 // 重なり順：z-50（浮かぶ要素の層）。後から開いたモーダル（Dialog、Alert Dialog など）の外側に残った場合は、
 // Base UI がモーダルの外側の要素に付ける data-base-ui-inert の下に入るため、モーダルの層（z-40）に下げる（Select、Popover と同じ）。
@@ -101,9 +255,24 @@ function ComboboxContent({
   ...props
 }: ComboboxPrimitive.Popup.Props &
   Pick<ComboboxPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset">) {
+  // メニューの基準（anchor）。useMenuAnchor（上を参照。SelectContent と同じ）。
+  // 外側の Overlay（Dialog など）の拡大の動き（scale）の途中で開くと、トリガーの表示上の幅は一時的に狭い。Floating UI の
+  // autoUpdate は、この動き（transform）による大きさの変化を ResizeObserver では受け取らない。IntersectionObserver は、前回の計測の
+  // 位置を px の整数に切り捨てた範囲を、交差の割合のしきい値で監視するため、その範囲に収まる変化（各辺 1px 未満）では通知が来ず、
+  // 計算し直さないことがある。表示上の幅をそのまま使うと、--anchor-width が動きの途中の幅のまま残る（430px のトリガーに 428px の
+  // メニュー。2026-12-14 と 2026-12-17 の CI で観測。検索欄に入力して一覧の高さが変わるまで残った）。動きの間は menuAnchorWidth が
+  // 動きの後の幅を返し、動きが終わると useMenuAnchor が位置を計算し直す。
+  // Combobox（ComboboxTrigger が描画されている場合）と Multi Select は ComboboxTriggerRefContext でトリガーを渡す。渡されない場合
+  // （ComboboxTrigger を使わない構成など）は anchor を指定せず、Base UI の既定の基準
+  // （検索欄がメニューの外にある場合は InputGroup、なければ Input）を使う。
+  const triggerRef = React.useContext(ComboboxTriggerRefContext)
+  const positionerRef = React.useRef<HTMLDivElement | null>(null)
+  const anchor = useMenuAnchor(triggerRef, positionerRef, true)
   return (
     <ComboboxPrimitive.Portal>
       <ComboboxPrimitive.Positioner
+        ref={positionerRef}
+        anchor={anchor}
         side={side}
         sideOffset={sideOffset}
         align={align}
@@ -387,6 +556,7 @@ export {
   ComboboxSeparator,
   ComboboxStatus,
   ComboboxTrigger,
+  ComboboxTriggerRefContext,
   ComboboxValue,
   keyHighlight as comboboxKeyHighlight,
   pointerHandlers as comboboxPointerHandlers,

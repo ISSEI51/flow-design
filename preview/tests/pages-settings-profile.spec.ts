@@ -115,6 +115,25 @@ test.describe("profile: explicit save of the name", { tag: "@webkit" }, () => {
     expect(await control(page).requests("settings.profile.update")).toBe(1)
   })
 
+  // 結果が不明な全文は、不明の文と、保存できない理由の文をつなぐ。英語では文の間に空白を入れる
+  // （以前は "…was saved.You cannot save again…"。PR #86 の独立レビューの N4）。日本語は「。」の後に空白を入れない
+  for (const locale of ["en", "ja"] as const) {
+    test(`${locale}: the full text of an unknown result separates its two sentences as the language does`, async ({ page }) => {
+      await page.goto("about:blank")
+      await page.goto(locale === "en" ? "/?locale=en#/pages-profile-settings" : "/#/pages-profile-settings")
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      await profileLoaded(page)
+      await control(page).failNext("settings.profile.update", "network-after")
+      await page.getByTestId("profile-name").fill(locale === "en" ? "Hanako Sato (Sales)" : "佐藤 花子（営業）")
+      await page.getByTestId("profile-save").click()
+      const status = page.getByTestId("profile-status")
+      await expect(status).toHaveAttribute("data-state", "unknown")
+      await expect(status.getByRole("status")).toHaveText(locale === "en"
+        ? "Could not confirm whether the change was saved. You cannot save again until the result is confirmed."
+        : "保存できたかを確認できませんでした。確認するまで、もう一度保存できません。")
+    })
+  }
+
   test("a change made elsewhere is a conflict; verify shows the server value and keeps the input", async ({ page }) => {
     await openProfile(page)
     // ほかの場所（別のタブ）での変更
