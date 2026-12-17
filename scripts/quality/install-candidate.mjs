@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url"
 import { chromium, expect } from "@playwright/test"
 import { verifyReleaseHttp } from "./check-release-http.mjs"
 import { checkThemeImport, existingProjectCss, markdownStepTexts, nextThemeImport, stepsFromPages } from "./install-steps.mjs"
-import { MAIN_PACKAGES, PROJECTS, UPSTREAM, guardedEnv, loadPin, recordedResponse, versionDifferences, versionsSummary, writePin } from "./shadcn-pin.mjs"
+import { MAIN_PACKAGES, PROJECTS, UPSTREAM, committerTime, guardedEnv, loadPin, recordedResponse, templateTimeProblem, versionDifferences, versionsSummary, writePin } from "./shadcn-pin.mjs"
 import { registryUrl, vendoredPackages } from "../registry/validate-artifact-set.mjs"
 
 const repo = resolve(fileURLToPath(new URL("../..", import.meta.url)))
@@ -305,8 +305,11 @@ async function checkInstall(project, label) {
   console.log(`${label}: all ${catalog.items.length} item file targets and notice SHA-256 ${createHash("sha256").update(actual).digest("hex")}`)
 }
 
-/** The shadcn template that step 1 copies in candidate mode (`SHADCN_TEMPLATE_DIR`): the pinned commit (scripts/quality/shadcn-pin/). */
-async function pinnedTemplate(pin) {
+/**
+ * The shadcn template that step 1 copies in candidate mode (`SHADCN_TEMPLATE_DIR`): the pinned commit (scripts/quality/shadcn-pin/).
+ * templateRead is the time the recording read the template; a commit committed after it stops the job (templateTimeProblem).
+ */
+async function pinnedTemplate(pin, templateRead) {
   assert.match(pin.commit ?? "", /^[0-9a-f]{40}$/, "the pinned template must be a full commit SHA")
   const dir = join(record, "shadcn-template")
   await command("template-init", "git", ["init", "-q", dir], record)
@@ -315,8 +318,11 @@ async function pinnedTemplate(pin) {
   await command("template-checkout", "git", ["-C", dir, "checkout", "-q", "--detach", "FETCH_HEAD"], record)
   const head = execFileSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8" }).trim()
   assert.equal(head, pin.commit, "The template clone is not the pinned commit")
-  console.log(`template: ${pin.repository} at ${head} (${recording ? "upstream HEAD, recorded now" : "pinned in scripts/quality/shadcn-pin/pin.json"})`)
-  return { env: { SHADCN_TEMPLATE_DIR: join(dir, "templates") }, record: { source: recording ? "recorded now" : "pinned", repository: pin.repository, commit: head } }
+  const committed = committerTime(dir, head)
+  const late = templateTimeProblem({ commit: head, committed, templateRead })
+  if (late) throw new Error(late)
+  console.log(`template: ${pin.repository} at ${head}, committed ${committed}, read ${templateRead} (${recording ? "upstream HEAD, recorded now" : "pinned in scripts/quality/shadcn-pin/pin.json"})`)
+  return { env: { SHADCN_TEMPLATE_DIR: join(dir, "templates") }, record: { source: recording ? "recorded now" : "pinned", repository: pin.repository, commit: head, committed } }
 }
 
 /** The upstream default branch, which step 1 clones when no template directory is given (published mode). */
@@ -398,7 +404,7 @@ try {
   console.log(`steps: ${JSON.stringify(steps.blocks)}; step 2 runs with ${latestNamespace}`)
 
   // The documented new project: steps 1 to 4 as shown.
-  const template = mode === "candidate" ? await timed("template", () => pinnedTemplate(templatePin)) : null
+  const template = mode === "candidate" ? await timed("template", () => pinnedTemplate(templatePin, recording ? isoSeconds(new Date(templatePin.at)) : pinned.pin.templateRead)) : null
   const before = mode === "published" ? upstreamHead() : null
   const docsDir = join(record, "docs")
   await mkdir(docsDir, { recursive: true })
