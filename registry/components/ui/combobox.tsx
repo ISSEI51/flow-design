@@ -137,8 +137,8 @@ function ComboboxValue({ className, ...props }: ComboboxPrimitive.Value.Props & 
 
 // ---- メニューの基準（anchor）。Select、Combobox、Multi Select で同じにする（select.tsx と combobox.tsx に同じ関数を置く）。
 // Base UI の Positioner の anchor に渡す。位置と高さはトリガーの表示上の矩形（getBoundingClientRect）、幅は menuAnchorWidth から読む。
-// 外側の要素の transform の動き（Dialog の開く動きなど）の途中で位置を計算した場合は、その動きが終わったとき（止められたときを
-// 含む）に基準を作り直し、位置を計算し直す。理由：Floating UI の autoUpdate は、transform によるトリガーの移動を
+// 外側の要素の transform の動き（Dialog の開く動きなど）の途中で位置を計算した場合は、その動きが終わったとき（取り消されたとき
+// （cancel）を含む）に基準を作り直し、位置を計算し直す。理由：Floating UI の autoUpdate は、transform によるトリガーの移動を
 // IntersectionObserver で受け取る。IntersectionObserver は、前回の計測の位置を px の整数に切り捨てた範囲を監視するため、動きの
 // 終わりの移動が小さい（各辺 1px 未満）と通知が来ず、メニューが動きの途中の位置のまま残る（計算し直さない実装では、
 // Dialog が開き終わる直前に開いたメニューが、横に最大 1.14px ずれたまま残った）。Base UI は、anchor が関数でない場合、

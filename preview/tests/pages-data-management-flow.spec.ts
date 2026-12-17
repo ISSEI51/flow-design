@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Data Management：画面の間の流れと、Record Detail の検品。
@@ -48,6 +49,7 @@ test.describe("list → sheet → detail → edit → save → list", () => {
     await target.scrollIntoViewIfNeeded()
     const scrollBefore = await page.evaluate(() => window.scrollY)
     await target.click()
+    await openedOverlay(page.getByTestId("data-list-sheet"))
     await page.getByTestId("data-list-sheet-open").click()
     await expect(page.getByTestId("record-detail-title")).toHaveText(name)
     await page.getByTestId("record-detail-edit").click()
@@ -94,6 +96,7 @@ test.describe("list → sheet → detail → edit → save → list", () => {
     await listReady(page)
     await rowNames(page).first().click()
     const sheet = page.getByTestId("data-list-sheet")
+    await openedOverlay(sheet)
     await expect(sheet).toBeVisible()
     const box = await sheet.boundingBox()
     expect(Math.round(box!.width)).toBe(page.viewportSize()!.width)
@@ -159,6 +162,7 @@ test.describe("Record Detail", () => {
     await page.evaluate(() => window.__fdReference!.control.failAlways("customers.activity", "unavailable"))
     await page.getByTestId("record-detail-breadcrumb").getByRole("link", { name: "顧客" }).click()
     await page.locator("[data-slot=data-table-row-trigger]").nth(3).click()
+    await openedOverlay(page.getByTestId("data-list-sheet"))
     await page.getByTestId("data-list-sheet-open").click()
     await expect(page.getByTestId("record-detail-activity-error")).toBeVisible()
     await expect(page.getByTestId("record-detail-basics")).toBeVisible()

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 
 import { DEMO_PASSWORD } from "../src/reference"
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { expectRoute, expectSidebarItems, hashOf, openAccountMenu, openApp, openAppAs, openFromSidebar, routeOf, signInWithForm } from "./pages-app-helpers"
 
@@ -101,6 +102,7 @@ test.describe("notifications", () => {
     await expect(trigger).toHaveAccessibleName(new RegExp(`${before + 1}`))
     await trigger.click()
     const center = page.getByTestId("app-notifications")
+    await openedOverlay(center)
     await expect(center).toBeVisible()
     await center.getByText("株式会社テスト通知の担当者になりました").click()
     await expectRoute(page, "data.detail")
@@ -118,6 +120,7 @@ test.describe("notifications", () => {
       c.deleteCustomer("cus_0003")
     })
     await page.getByTestId("app-notifications-trigger").click()
+    await openedOverlay(page.getByTestId("app-notifications"))
     await page.getByTestId("app-notifications").getByText("削除される顧客の通知").click()
     await expectRoute(page, "data.detail")
     await expect(page.getByTestId("record-detail-missing")).toBeVisible()
@@ -249,6 +252,7 @@ test.describe("notifications", () => {
     await page.locator("#record-edit-note").fill("未保存のメモ")
     const id = await page.evaluate(() => window.__fdReference!.control.pushNotification({ workspaceId: "ws_hq", userId: "usr_sato", title: "お知らせの確認", target: { kind: "customer", id: "cus_0004", label: "顧客" } }))
     await page.getByTestId("app-notifications-trigger").click()
+    await openedOverlay(page.getByTestId("app-notifications"))
     await page.getByTestId("app-notifications").getByText("お知らせの確認").click()
     const dialog = page.getByRole("alertdialog")
     await expect(dialog).toBeVisible()
