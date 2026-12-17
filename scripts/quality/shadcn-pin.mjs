@@ -8,6 +8,7 @@
 //   registry at run time;
 // - installed: the versions of the main packages that each project received in the recording run.
 // The files are scripts/quality/shadcn-pin/pin.json and one <sha256>.body file per recorded response body.
+import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { readdir, readFile, rm, writeFile, mkdir } from "node:fs/promises"
 import { join } from "node:path"
@@ -53,6 +54,24 @@ export function pinProblems(pin, { now = new Date() } = {}) {
   }
   for (const project of PROJECTS) if (typeof pin?.installed?.[project]?.shadcn !== "string") problems.push(`installed.${project}.shadcn must be recorded`)
   return problems
+}
+
+/** The committer time of a commit in a local git directory, as an ISO time in seconds (UTC). */
+export function committerTime(dir, commit) {
+  const value = execFileSync("git", ["-C", dir, "log", "-1", "--format=%cI", commit], { encoding: "utf8" }).trim()
+  const time = Date.parse(value)
+  if (Number.isNaN(time)) throw new Error(`git gave no committer time for ${commit}: ${JSON.stringify(value)}`)
+  return new Date(time).toISOString().replace(/\.\d{3}Z$/, "Z")
+}
+
+/**
+ * The template commit must not be committed after the time the recording read the template (`templateRead`): such a commit
+ * cannot be the one that the recording read. This refuses a pin edit that changes only the commit to a later one. A commit
+ * earlier than the read is not detected here; the review of the pin update covers it.
+ */
+export function templateTimeProblem({ commit, committed, templateRead }) {
+  return Date.parse(committed) > Date.parse(templateRead)
+    ? `the template commit ${commit} was committed at ${committed}, after the recording read the template at ${templateRead}` : null
 }
 
 /** Read and check the pin and its response bodies (each body's SHA-256 is its file name and is compared again). */
