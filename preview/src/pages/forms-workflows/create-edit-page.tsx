@@ -140,7 +140,10 @@ function InviteExample() {
   // 以前はラベル（「招待する担当者のメールアドレス」）が長く、短い文を入力欄の中に置き、末尾の余白を文の幅に 24px を足した値（日本語で
   // 最大 200px、英語で最大 211px）に広げていた。フォーカスのある入力欄の余白が変わると WebKit がその入力欄へスクロールし（独立レビュー
   // F1）、入力できる幅も狭くなった。ラベルを「メールアドレス」にし（招待のフォームの中で意味が通る）、短い文がラベルの行に収まるように
-  // して（393px で、日本語は 284px、英語は 291px を使う。行の幅は 361px）、ほかの非同期の検証の項目と同じ配置にする
+  // して（393px で、日本語は 284px、英語は 291px を使う。行の幅は 361px）、ほかの非同期の検証の項目と同じ配置にする。
+  // 形式の例は短い値にする（320px の行は 288px。Linux の CI のフォント（DejaVu Sans）で、短い文に使える幅は 178px、「e.g. you@example.com」は
+  // 165px、「例：you@example.com」は 162px。以前の「Format: name@example.com」（207px）と「形式：name@example.com」（190px）は、320px で省かれた。
+  // PR #93 の独立レビュー M1）
   const emailError = form.error("email")
   const emailAsync = form.asyncMessage("email")
   // 入力の規則のエラー（未入力、形式）も、同じ場所に短い文で示す。Blur で出るため、「招待する」を押した瞬間（mousedown）に出る
@@ -155,7 +158,7 @@ function InviteExample() {
       : status === "unverified"
         ? { kind: "unverified" as const, short: tr("招待するときに確認"), full: tr(emailAsync ?? "") }
         : emailRule
-          ? { kind: "rule" as const, short: tr(emailRule === "required" ? "入力してください" : "形式：name@example.com"), full: tr(emailError!) }
+          ? { kind: "rule" as const, short: tr(emailRule === "required" ? "入力してください" : "例：you@example.com"), full: tr(emailError!) }
           : null
   // 入力欄の下に示すのは、サーバーのエラー（招待の時に返る）だけ
   const fieldError = result?.kind === "duplicate" || result?.kind === "rule" ? null : emailError

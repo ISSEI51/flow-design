@@ -49,7 +49,7 @@ const english: Record<string, string> = {
   "会社名を入力してください": "Enter a company name",
   "顧客コードを入力してください": "Enter a customer code",
   "メールアドレスを入力してください": "Enter an email address",
-  "形式：name@example.com": "Format: name@example.com",
+  "例：you@example.com": "e.g. you@example.com",
   "名": "First name",
   "名を入力してください": "Enter a first name",
   "送付の方法": "Delivery method",

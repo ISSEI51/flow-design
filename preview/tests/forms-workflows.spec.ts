@@ -682,8 +682,8 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
   // 送信の処理が理由を示して入力欄へフォーカスを移す。以前は disabled（focusableWhenDisabled）で pointerdown が止められ、押しても
   // エラーが出なかった（独立レビュー M3）
   const FORMAT = {
-    ja: { short: "形式：name@example.com", full: "メールアドレスの形式が正しくありません（例：yamada@example.com）", notice: "1 項目に修正が必要です" },
-    en: { short: "Format: name@example.com", full: "Enter a valid email address, such as yamada@example.com", notice: "1 field needs correction" },
+    ja: { short: "例：you@example.com", full: "メールアドレスの形式が正しくありません（例：yamada@example.com）", notice: "1 項目に修正が必要です" },
+    en: { short: "e.g. you@example.com", full: "Enter a valid email address, such as yamada@example.com", notice: "1 field needs correction" },
   } as const
   for (const locale of ["ja", "en"] as const) {
     test(`invite email (${locale}): pressing 招待する with an invalid address shows the format error without moving the field or the button; focus returns to the address; nothing is sent`, async ({ page, browserName, isMobile }) => {
@@ -736,7 +736,7 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
         // 入力欄の中には、エラーのアイコンだけを置く（Item 50 F1。以前は入力欄の中に文を置き、その幅の分だけ入力の文字の幅が減った）
         const result = demo.getByTestId("invite-email-result")
         await expect(result).toHaveText(FORMAT[locale].short)
-        const fit = await result.evaluate((el) => {
+        const fitOf = (el: HTMLElement) => {
           const r = el.getBoundingClientRect()
           const label = el.parentElement!.querySelector("[data-slot=field-label]")!.getBoundingClientRect()
           const i = el.closest("[data-slot=field]")!.querySelector("input")!.getBoundingClientRect()
@@ -745,8 +745,19 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
             oneLine: r.height <= parseFloat(getComputedStyle(el).lineHeight) + 0.5,
             whole: el.scrollWidth <= el.clientWidth + 0.5,
           }
-        })
-        expect(fit, "the short format text fits at the end of the label row on one line").toEqual({ labelRow: true, oneLine: true, whole: true })
+        }
+        expect(await result.evaluate(fitOf), "the short format text fits at the end of the label row on one line").toEqual({ labelRow: true, oneLine: true, whole: true })
+        // 320px の幅でも、短い文は 1 行に収まり、省かれない（PR #93 の独立レビュー M1。英語の以前の文「Format: name@example.com」は、
+        // 320px で 187px が要り、使える幅は 184px だった）。モバイルの project は、その端末の幅（393px、412px）で上で確かめている
+        if (!isMobile) {
+          const size = page.viewportSize()!
+          await page.setViewportSize({ width: 320, height: 800 })
+          await frames(page, 2)
+          await expect(result).toHaveText(FORMAT[locale].short)
+          expect(await result.evaluate(fitOf), "the short format text fits at the end of the label row on one line at 320 px").toEqual({ labelRow: true, oneLine: true, whole: true })
+          await page.setViewportSize(size)
+          await frames(page, 2)
+        }
         await expect(demo.getByTestId("invite-email-result-icon")).toBeVisible()
         await expect(input).toHaveAccessibleDescription(new RegExp(FORMAT[locale].full.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
         if (locale === "en") expect(await input.evaluate((el) => (el.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" "))).not.toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/)
