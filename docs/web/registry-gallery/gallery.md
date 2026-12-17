@@ -18,7 +18,7 @@ The existing `ReferenceApplication` and Page previews accept an optional `locale
 
 ## English screen acceptance
 
-The following table tracks the 20 established Pages and Reference Application. The image column records the 20 English Page JPEGs (captured at fixed `3895461` on 2026-12-15, Record Create and Import at fixed `f47e3cf` on 2026-12-17) and the English Reference Application PNG captured at fixed `3895461` on 2026-12-15; it does not assert that every interactive, error, and accessibility state passed a page-specific browser review. “Pending” in the managed iframe column refers to that wider review. The focused Home/Gallery browser checks and the capture-time screen checks have narrower scopes. Demo organization, person, and customer names are mock data and may remain Japanese proper names.
+The following table tracks the 20 established Pages and Reference Application. The image column records the 20 English Page JPEGs (captured at fixed `3895461` on 2026-12-15, Record Create and Import at fixed `9016a05` on 2026-12-18) and the English Reference Application PNG captured at fixed `3895461` on 2026-12-15; it does not assert that every interactive, error, and accessibility state passed a page-specific browser review. “Pending” in the managed iframe column refers to that wider review. The focused Home/Gallery browser checks and the capture-time screen checks have narrower scopes. Demo organization, person, and customer names are mock data and may remain Japanese proper names.
 
 | Existing preview ID | Area | English source and adapter | English managed iframe | English listing image |
 | --- | --- | --- | --- | --- |
@@ -27,13 +27,13 @@ The following table tracks the 20 established Pages and Reference Application. T
 | `pages-operational-dashboard` | Dashboard | Implemented; jobs, issues, errors, chart, and accessible names added | Pending | Captured at fixed `3895461`; image hash checked |
 | `pages-data-list` | Data Management | Integrated from PR #30; pending browser check | Pending | Captured at fixed `3895461`; image hash checked |
 | `pages-record-detail` | Data Management | Integrated from PR #30; wider browser review pending | Limited ja/en capture and DOM check passed at `039f34e`; wider review pending | Captured at fixed `3895461`; image hash checked |
-| `pages-record-create` | Data Management | Integrated from PR #30; pending browser check | Pending | Captured at fixed `f47e3cf`; image hash checked |
+| `pages-record-create` | Data Management | Integrated from PR #30; pending browser check | Pending | Captured at fixed `9016a05`; image hash checked |
 | `pages-record-edit` | Data Management | Integrated from PR #30; pending browser check | Pending | Captured at fixed `3895461`; image hash checked |
 | `pages-analysis-overview` | Analytics | Integrated from PR #28; pending browser check | Pending | Captured at fixed `3895461`; image hash checked |
 | `pages-comparison-report` | Analytics | Integrated from PR #28; pending browser check | Pending | Captured at fixed `3895461`; image hash checked |
 | `pages-drill-down-detail` | Analytics | Integrated from PR #28; pending browser check | Pending | Captured at fixed `3895461`; image hash checked |
 | `pages-contract-registration` | Workflows | Integrated from PR #30; pending browser check | Pending | Captured at fixed `3895461`; image hash checked |
-| `pages-import` | Workflows | Integrated from PR #30; pending browser check | Pending | Captured at fixed `f47e3cf`; image hash checked |
+| `pages-import` | Workflows | Integrated from PR #30; pending browser check | Pending | Captured at fixed `9016a05`; image hash checked |
 | `pages-profile-settings` | Settings | Integrated from PR #28; pending browser check | Pending | Captured at fixed `3895461`; image hash checked |
 | `pages-organization-settings` | Settings | Integrated from PR #28; pending browser check | Pending | Captured at fixed `3895461`; image hash checked |
 | `pages-notification-settings` | Settings | Integrated from PR #28; pending browser check | Pending | Captured at fixed `3895461`; image hash checked |

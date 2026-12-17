@@ -433,7 +433,7 @@ PR #101 の独立レビュー（head `fb91204b`）の M1、L-2、L-3 への対�
 - M1: `reference-app.jpg` を main と同じ `cbc49a3e…` に戻した。前節の撮影での127画素の差は撮影ごとの描画の揺れで、内容の変化はない（前節の表の注記）。
 - L-3: Record Create と Import の掲載画像は、最初の画面の下に Page の背景が残っていた（撮影の空きの割合 0.42 と 0.32）。`site/scripts/capture-frame-steps.mjs` の `prepareGalleryItem` に2つの状態を加えた。
   - Record Create: 「連絡先とメモを入力」/ "Enter contacts and notes" を押し、その欄が表示されるまで待ち、開いたときに最初の欄に移るフォーカスを外す（フォーカスの枠を写さない）。900px の枠には、連絡先の氏名、メールアドレス、電話番号の欄と、操作の行が入る。メモの欄は画像に入らない。欄は空のまま。空きの割合は日英とも 0.02。
-  - Import: 見本のファイル（模擬のデータ）を選び、「次へ」/ "Next" が有効になってから押し、段階2「項目の対応付け」/ "Map columns" の対応表が表示されるまで待つ。空きの割合は日英とも 0。対応表の行は枠線のある箱（`divide-y`）が隣り合い、行の間に16pxの空きがないため、文書の範囲は35%の規則で元のまま残り、画像は8行のうち6行目の途中で終わる。
+  - Import: 見本のファイル（模擬のデータ）を選び、「次へ」/ "Next" が有効になってから押し、段階2「項目の対応付け」/ "Map columns" の対応表が表示されるまで待つ。空きの割合は日英とも 0。対応表の行は枠線のある箱（`divide-y`）が隣り合い、行の間に16pxの空きがないため、文書の範囲は35%の規則で元のまま残り、画像は8行のうち6行目の途中で終わる（M-A。2026-12-18 の節で、5行目の下の線で終えるように直した）。
   - Initial Setup と Account Recovery の撮影する状態は変えていない。
 - L-2: 日本語の Contract Registration の画像は、開始日の欄を `11/25/2026` と表示していた。日付入力欄はブラウザが表示言語の書式で描き、Page は書式を決めない。撮影の headless shell は、レビューが試したすべてのロケールの設定で en-US の書式を描いた。日本語の run は full Chromium を `--lang=ja-JP` で起動し、英語の run は headless shell のままにした（`captureBrowserOptions`）。macOS の full Chromium は `--lang` を使わない（計測: システムの言語が日本語の Mac 1台で、`--lang=en-US` を指定しても `2026/11/25`、`navigator.language` は `ja`。Playwright は `-AppleLanguages (en-US)` を「Arguments can not specify page to be opened」で拒否する）。書式を決める macOS の設定は特定していない（2026-12-18 の節の L-C）。撮影は、ブラウザが描いた開始日を DevTools protocol で読み（`shownDate`）、日本語の run が `2026/11/25`、英語の run が `11/25/2026` でなければ run を失敗にする（`assertDateFieldFormat`）。manifest は起動の設定、ブラウザの版、描いた開始日を記録する。
 
