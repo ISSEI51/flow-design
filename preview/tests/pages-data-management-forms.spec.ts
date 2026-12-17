@@ -987,7 +987,7 @@ test.describe("the company-name check does not move an open Select list (#66)", 
    */
   const startDiag = (page: Page, prefix: string) =>
     page.evaluate((p) => {
-      const w = window as unknown as { __fdDiag?: { log: unknown[]; stop: () => void } }
+      const w = window as unknown as { __fdDiag?: { log: unknown[]; mark: (why: string) => void; stop: () => void } }
       const se = document.scrollingElement as HTMLElement
       const t0 = performance.now()
       const log: unknown[] = []
@@ -1064,12 +1064,117 @@ test.describe("the company-name check does not move an open Select list (#66)", 
       const onEvent = (e: Event) => push(e.type, { target: describe(e.target as Node) })
       window.addEventListener("scroll", onScroll, { capture: true, passive: true })
       for (const type of ["pointerdown", "pointerup", "input", "focusin", "focusout"]) window.addEventListener(type, onEvent, true)
-      const observer = new MutationObserver((records) =>
+      // Second diag push: which nodes move in the document at the change. snap() records the document position (rect + scrollY) of every
+      // element and non-blank text node in body; diff() lists the nodes, still connected, whose top or height changed. With a scroll
+      // anchoring adjustment of -1, the anchor is the node that moved up by about 1 (its position in the view stays).
+      const describeNode = (n: Node): string => {
+        if (n instanceof Element) return describe(n)
+        const text = (n.textContent ?? "").trim().slice(0, 24)
+        return `#text"${text}"<${describe(n.parentElement)}`
+      }
+      const nodeRect = (n: Node) => {
+        if (n instanceof Element) return n.getBoundingClientRect()
+        const range = document.createRange()
+        range.selectNodeContents(n)
+        return range.getBoundingClientRect()
+      }
+      const snap = () => {
+        const out = new Map<Node, number[]>()
+        const sy = window.scrollY
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          if (n.nodeType === Node.TEXT_NODE && !(n.textContent ?? "").trim()) continue
+          const r = nodeRect(n)
+          out.set(n, [r.top + sy, r.height, r.left, r.width])
+        }
+        return out
+      }
+      // An approximation of WebKit's anchor selection (ScrollAnchoringController::findAnchorRecursive) on the DOM: the first node in tree
+      // order whose bounds (border box, bottom extended to scrollHeight when overflow is visible) are inside the visual viewport minus html's
+      // scroll-padding (Choose); a partially visible node is descended into (Constrain). Excluded: overflow-anchor none on the node or an
+      // ancestor, display none, position fixed or sticky, BR, empty boxes.
+      const emulateAnchor = () => {
+        const vv = window.visualViewport!
+        const hs = getComputedStyle(document.documentElement)
+        const vTop = vv.pageTop + (parseFloat(hs.scrollPaddingTop) || 0)
+        const vBottom = vv.pageTop + vv.height - (parseFloat(hs.scrollPaddingBottom) || 0)
+        const sy = window.scrollY
+        let anchor: Node | null = null
+        const prohibited = (el: Element) => {
+          for (let e: Element | null = el; e; e = e.parentElement) if (getComputedStyle(e).overflowAnchor === "none") return true
+          return false
+        }
+        const examine = (n: Node): "choose" | "constrain" | "exclude" | "continue" => {
+          let top: number, bottom: number, width: number
+          if (n instanceof Element) {
+            const cs = getComputedStyle(n)
+            if (cs.display === "none") return "exclude"
+            if (cs.display === "contents") return "continue"
+            if (prohibited(n) || n.tagName === "BR" || cs.position === "fixed" || cs.position === "sticky") return "exclude"
+            const r = n.getBoundingClientRect()
+            top = r.top + sy
+            bottom = r.bottom + sy
+            if (cs.overflowY === "visible" && cs.overflowX === "visible" && n instanceof HTMLElement) bottom = Math.max(bottom, r.top + sy + n.scrollHeight)
+            width = r.width
+            if (bottom - top <= 0 || width <= 0) return cs.display.startsWith("inline") ? "continue" : "exclude"
+          } else {
+            const r = nodeRect(n)
+            top = r.top + sy
+            bottom = r.bottom + sy
+            if (r.height <= 0 || r.width <= 0) return "exclude"
+          }
+          if (top >= vTop && bottom <= vBottom) return "choose"
+          if (bottom <= vTop || top >= vBottom) return "exclude"
+          return "constrain"
+        }
+        const find = (n: Node): string => {
+          const status = examine(n)
+          if (status === "choose" || status === "constrain") anchor = n
+          if (status === "choose" || status === "exclude") return status
+          for (let c = n.firstChild; c; c = c.nextSibling) {
+            if (c.nodeType === Node.TEXT_NODE && !(c.textContent ?? "").trim()) continue
+            if (c.nodeType !== Node.TEXT_NODE && c.nodeType !== Node.ELEMENT_NODE) continue
+            const s = find(c)
+            if (s === "choose" || s === "constrain") return s
+          }
+          return status
+        }
+        find(document.body)
+        const a = anchor as Node | null
+        return a ? { anchor: describeNode(a), top: r3(nodeRect(a).top + sy), view: [r3(vTop), r3(vBottom)] } : { anchor: null, view: [r3(vTop), r3(vBottom)] }
+      }
+      let before: Map<Node, number[]> | null = null
+      let diffed = false
+      const mark = (why: string) => {
+        if (before) return
+        before = snap()
+        push("mark", { why, emulated: emulateAnchor(), nodes: before.size })
+      }
+      const diff = () => {
+        if (!before || diffed) return
+        diffed = true
+        const after = snap()
+        const moved: unknown[] = []
+        let order = 0
+        for (const [n, b] of before) {
+          order++
+          const a = after.get(n)
+          if (!a || !n.isConnected) continue
+          const dTop = a[0] - b[0]
+          const dH = a[1] - b[1]
+          if (Math.abs(dTop) > 0.01 || Math.abs(dH) > 0.01) moved.push({ i: order, n: describeNode(n), top0: r3(b[0]), dTop: r3(dTop), h0: r3(b[1]), dH: r3(dH), left0: r3(b[2]), w0: r3(b[3]) })
+        }
+        push("diff", { nodesBefore: before.size, nodesAfter: after.size, movedCount: moved.length, moved: moved.slice(0, 80), emulatedAfter: emulateAnchor() })
+      }
+      const onInputMark = () => mark("input")
+      window.addEventListener("input", onInputMark, true)
+      const observer = new MutationObserver((records) => {
         push("mutations", {
           n: records.length,
           recs: records.slice(0, 40).map((m) => `${m.type}:${describe(m.target)}${m.attributeName ? "@" + m.attributeName : ""}${m.addedNodes.length ? "+" + m.addedNodes.length : ""}${m.removedNodes.length ? "-" + m.removedNodes.length : ""}`),
         })
-      )
+        diff()
+      })
       observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true })
       let stopped = false
       const frame = () => {
@@ -1077,13 +1182,15 @@ test.describe("the company-name check does not move an open Select list (#66)", 
         push("frame")
         requestAnimationFrame(frame)
       }
-      push("start", { ua: navigator.userAgent, dpr: window.devicePixelRatio, inner: [window.innerWidth, window.innerHeight] })
+      push("start", { ua: navigator.userAgent, dpr: window.devicePixelRatio, inner: [window.innerWidth, window.innerHeight], emulated: emulateAnchor() })
       requestAnimationFrame(frame)
       w.__fdDiag = {
         log,
+        mark,
         stop: () => {
           stopped = true
           observer.disconnect()
+          window.removeEventListener("input", onInputMark, true)
           window.removeEventListener("scroll", onScroll, { capture: true })
           for (const type of ["pointerdown", "pointerup", "input", "focusin", "focusout"]) window.removeEventListener(type, onEvent, true)
           for (const r of restore.reverse()) r()
@@ -1253,12 +1360,16 @@ test.describe("the company-name check does not move an open Select list (#66)", 
   }
 
   // Item 50 diagnostic variants (branch diag/pr93-webkit-scroll only, not for main). They run only with FD_DIAG_VARIANTS=1 (the "alone"
-  // job). Same flow as the narrow end-of-scroll test above; during the press one change is made instead of the company-name change:
-  // value-only: the input's value is set without an input event (React state, the notice and FormActions do not change);
-  // notice-dom: the notice's P gets the sr-only class and its UL display: none, directly (the input does not change);
-  // anchor-none: the test's change (company name with an input event), with overflow-anchor: none on html before the scroll;
-  // probe: a 7 px block is inserted before the company-name field (with scroll anchoring the scroll position follows the block).
-  for (const variant of ["value-only", "notice-dom", "anchor-none", "probe"] as const) {
+  // job). Same flow as the narrow end-of-scroll test above, with the test's change (company name with an input event) during the press,
+  // except notice-replace. overflow-anchor: none is set before the scroll to the end (so no anchor chosen earlier remains):
+  // early-name: on the company-name field only (the test sets it after the scroll);
+  // slot-none: on [data-slot=form-actions-notice], and on the company-name field after the scroll as in the test;
+  // notice-none: on the notice element (#record-create-notice), and on the company-name field after the scroll;
+  // bar-none: on [data-slot=form-actions], and on the company-name field after the scroll;
+  // fields-none: on every [data-slot=field];
+  // notice-replace: no input change; the notice's children are replaced by one new P with the sr-only class (company-name field
+  // excluded after the scroll as in the test).
+  for (const variant of ["early-name", "slot-none", "notice-none", "bar-none", "fields-none", "notice-replace"] as const) {
     test(`diag item50: end of scroll range, narrow, variant ${variant}`, { tag: "@webkit" }, async ({ page, isMobile }) => {
       test.skip(!process.env.FD_DIAG_VARIANTS, "diagnostic variants run only in the alone job of diag/pr93-webkit-scroll")
       const prefix = "record-create"
@@ -1268,7 +1379,16 @@ test.describe("the company-name check does not move an open Select list (#66)", 
       await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
       await chooseRegion(page, prefix, "中部")
       await regionListClosed(page)
-      if (variant === "anchor-none") await page.evaluate(() => document.documentElement.style.setProperty("overflow-anchor", "none"))
+      const none = (selector: string) =>
+        page.evaluate((sel) => {
+          for (const el of document.querySelectorAll<HTMLElement>(sel)) el.style.setProperty("overflow-anchor", "none")
+        }, selector)
+      const nameField = () => page.locator(`#${prefix}-name`).evaluate((el) => el.closest<HTMLElement>("[data-slot=field]")!.style.setProperty("overflow-anchor", "none"))
+      if (variant === "early-name") await nameField()
+      if (variant === "slot-none") await none("[data-slot=form-actions-notice]")
+      if (variant === "notice-none") await none(`#${prefix}-notice`)
+      if (variant === "bar-none") await none("[data-slot=form-actions]")
+      if (variant === "fields-none") await none("[data-slot=field]")
       await scrollFormTo(page, "end")
       await frames(page, 2)
       expect(await barPinned(page)).toBe(false)
@@ -1282,28 +1402,21 @@ test.describe("the company-name check does not move an open Select list (#66)", 
       const y = before.y + before.height * 0.85
       expect(await testIdAt(page, x, y)).toBe(`${prefix}-submit`)
       await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
-      await page.locator(`#${prefix}-name`).evaluate((el) => el.closest<HTMLElement>("[data-slot=field]")!.style.setProperty("overflow-anchor", "none"))
+      if (variant !== "early-name" && variant !== "fields-none") await nameField()
       await startDiag(page, prefix)
       await page.mouse.move(x, y)
       await page.mouse.down()
-      if (variant === "value-only") {
-        await page.locator(`#${prefix}-name`).evaluate((el: HTMLInputElement) => {
-          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, "株式会社理由の高さの変化shorter")
-        })
-      } else if (variant === "notice-dom") {
+      if (variant === "notice-replace") {
         await notice.evaluate((el) => {
-          el.querySelector("p")!.className = "sr-only"
-          el.querySelector<HTMLElement>("ul")!.style.display = "none"
+          ;(window as unknown as { __fdDiag: { mark: (why: string) => void } }).__fdDiag.mark("notice-replace")
+          const p = document.createElement("p")
+          p.className = "sr-only"
+          p.textContent = "会社名を確認しています"
+          el.replaceChildren(p)
         })
-      } else if (variant === "anchor-none") {
+      } else {
         await setNameDirectly(page, prefix, "株式会社理由の高さの変化shorter")
         await expect(notice).not.toContainText("あと 1 項目")
-      } else {
-        await page.locator(`#${prefix}-name`).evaluate((el) => {
-          const block = document.createElement("div")
-          block.style.height = "7px"
-          el.closest("[data-slot=field]")!.before(block)
-        })
       }
       await frames(page, 2)
       const during = (await save.boundingBox())!

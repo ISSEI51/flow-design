@@ -4,11 +4,10 @@ name: diag-pr93-webkit-scroll
 # PR #93（5c3d39e、run 50022518007、lane pages-webkit）の webkit-mobile で、「Record Create: at the end of the scroll range, a notice
 # that gets shorter while Save is pressed does not move Save (narrow)」が、押している間に会社名を入れると保存のボタンが 1px 下へ動いて
 # 失敗した（scrollTop 213 -> 212。macOS と、Linux の WebKit 2388 の x86_64 コンテナーでは再現しない）。Ubuntu の runner で原因を調べる。
-# この commit は、5c3d39e に、この workflow と、preview/tests/pages-data-management-forms.spec.ts の診断（押している間の記録を
-# "DIAG50 " の行で出す。FD_DIAG_VARIANTS=1 のときだけ動く 4 つの変種）だけを加える。期待値は変えない。
-# - alone：対象の 2 test を webkit-mobile と webkit で 5 回ずつ（workers 2）と、変種を 3 回ずつ。
-# - preview-full-lane：正式な lane pages-webkit と同じ手順（lane-start、scripts/verify/parallel-lane.sh、workers 2）で、lane の全体を
-#   実行する（負荷を含める）。job の名前は lane-start の証跡のパスの確認に合わせる。
+# 1 回目の push（0b1c720、run 50059944675）：alone で 5/5 再現。html の overflow-anchor: none で 0px（scroll anchoring による調整）。
+# 2 回目（最後）の push：どの要素が anchor かを調べる。変化の直前と直後で、文書の中の位置が変わった要素と文字列をすべて記録する
+# （"DIAG50 " の行の diff）。overflow-anchor: none を置く場所を変えた 6 つの変種（FD_DIAG_VARIANTS=1）を webkit-mobile で 5 回ずつ。
+# 期待値は変えない。lane の全体は 1 回目で実行したため、2 回目は alone の job だけにする（job の数を増やさない）。
 # 起動は、この専用 branch への push だけ。secrets、Environments、配信・公開は使わない。
 on:
   push:
@@ -51,7 +50,7 @@ jobs:
           { uname -a; cat /etc/os-release; nproc; node --version; npx playwright --version; ls "$HOME/.cache/ms-playwright"
             echo "fc-match sans-serif: $(fc-match sans-serif)"; echo "fc-match sans-serif:lang=ja: $(fc-match 'sans-serif:lang=ja')"
             echo "fc-match system-ui: $(fc-match system-ui)"; echo "fc-list families:"; fc-list : family | sort -u; } > "$out/env.txt" 2>&1
-      - name: Run the end-of-scroll tests (5 repeats) and the variants (3 repeats); results are recorded, not judged
+      - name: Run the end-of-scroll tests (5 repeats) and the variants (webkit-mobile, 5 repeats); results are recorded, not judged
         shell: bash
         run: |
           set +e
@@ -62,8 +61,8 @@ jobs:
             --workers=2 --repeat-each=5 --retries=0 --reporter=list,json --output="$out/results-real" > "$out/real.log" 2>&1
           echo "real exit=$?" >> "$out/exit-codes.txt"
           FD_DIAG_VARIANTS=1 PLAYWRIGHT_JSON_OUTPUT_FILE="$out/report-variants.json" node node_modules/playwright/cli.js test -c preview/playwright.config.ts \
-            preview/tests/pages-data-management-forms.spec.ts -g "diag item50" --project=webkit-mobile --project=webkit \
-            --workers=2 --repeat-each=3 --retries=0 --reporter=list,json --output="$out/results-variants" > "$out/variants.log" 2>&1
+            preview/tests/pages-data-management-forms.spec.ts -g "diag item50" --project=webkit-mobile \
+            --workers=2 --repeat-each=5 --retries=0 --reporter=list,json --output="$out/results-variants" > "$out/variants.log" 2>&1
           echo "variants exit=$?" >> "$out/exit-codes.txt"
           cat "$out/exit-codes.txt"
           exit 0
@@ -73,54 +72,5 @@ jobs:
         with:
           name: diag-pr93-webkit-scroll-${{ github.run_id }}-${{ github.run_attempt }}-alone
           path: ${{ runner.temp }}/diag-alone/
-          if-no-files-found: error
-          retention-days: 3
-
-  # The job id is the one lane-start accepts for the full scope (its evidence path is $RUNNER_TEMP/preview-full-<lane>).
-  preview-full-lane:
-    name: lane (pages-webkit, workers 2)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    env:
-      PREVIEW_TEST_PORT: "5489"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: npm
-      - run: npm ci
-      - name: Record lane identity and select tests
-        shell: bash
-        run: node scripts/quality/parallel-full-ci.mjs lane-start "$RUNNER_TEMP/preview-full-pages-webkit" pages-webkit
-      - name: Install browsers and run lane
-        id: run
-        shell: bash
-        run: |
-          set +e
-          set -o pipefail
-          out="$RUNNER_TEMP/preview-full-pages-webkit"
-          scripts/verify/parallel-lane.sh "$out" pages-webkit 2>&1 | tee "$out/raw.log"
-          statuses=("${PIPESTATUS[@]}")
-          printf '%s\n' "${statuses[0]}" > "$out/run-exit-code"
-          { echo "fc-match sans-serif: $(fc-match sans-serif)"; echo "fc-match sans-serif:lang=ja: $(fc-match 'sans-serif:lang=ja')"
-            echo "fc-match system-ui: $(fc-match system-ui)"; echo "fc-list families:"; fc-list : family | sort -u; } > "$out/fonts.txt" 2>&1
-          exit "${statuses[0]}"
-      - name: Summarize Vite and process anomalies
-        if: always()
-        shell: bash
-        run: |
-          out="$RUNNER_TEMP/preview-full-pages-webkit"
-          test -f "$out/raw.log"
-          node scripts/verify/summarize-log.mjs "$out/raw.log" > "$out/log-summary.json"
-      - name: Preserve evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: diag-pr93-webkit-scroll-${{ github.run_id }}-${{ github.run_attempt }}-lane
-          path: ${{ runner.temp }}/preview-full-pages-webkit/
           if-no-files-found: error
           retention-days: 3
