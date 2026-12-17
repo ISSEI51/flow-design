@@ -131,10 +131,12 @@ function InlineCode({ text }: { text: string }) {
 // so the path is shown from the @/ alias, which points to the source root in both shadcn templates.
 const installedPath = (target: string) => target.replace(/^src\//, "@/")
 
-// A long command line wraps after "/" or "=" (a <wbr> after each run of them), as a URL or a path wraps, before the line breaks
-// inside a word (overflow-wrap: anywhere in docs.css is the last resort). <wbr> adds no text, so the copied and selected text is
-// the command.
-const breakAfterSeparators = (line: string) => line.split(/(?<=[/=])(?![/=])/).filter(Boolean).flatMap((part, index) => index ? [<wbr key={index}/>, part] : [part])
+// A long command line wraps after a space, "/" or "=" (a <wbr> after each run of "/" or "="), as a URL or a path wraps. A name
+// with a hyphen (flow-design, --no-monorepo) is kept on one line (docs-code-word in docs.css), because a browser may break it
+// after the hyphen. overflow-wrap: anywhere in docs.css is the last resort. <wbr> and the spans add no text, so the copied and
+// selected text is the command.
+const keepHyphenatedNames = (part: string) => part.split(/([\w.]*-[\w.-]*)/).map((piece, index) => index % 2 ? <span key={index} className="docs-code-word">{piece}</span> : piece).filter((piece) => piece !== "")
+const breakAfterSeparators = (line: string) => line.split(/(?<=[/=])(?![/=])/).filter(Boolean).map((part, index) => <Fragment key={index}>{index > 0 && <wbr/>}{keepHyphenatedNames(part)}</Fragment>)
 
 function CopyBlock({ code, locale, step }: { code: string; locale: Locale; step?: number }) {
   const [copied, setCopied] = useState(false)

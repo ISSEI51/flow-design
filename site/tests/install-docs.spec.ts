@@ -149,8 +149,9 @@ test("every install command stays in view without scrolling, with a gap before t
   }
 })
 
-test("install commands do not wrap between two letters or digits", async ({ page }) => {
-  // A command wraps after a space, "/" or "=" (docs.tsx), so a host name or a word is not split, as 「issei51.g / ithub.io」 was at 390 px.
+test("install commands wrap only after a space, \"/\" or \"=\"", async ({ page }) => {
+  // docs.tsx: a command wraps after a space, "/" or "=", and a name with a hyphen stays on one line. Without this, 390 px split a
+  // host name (「issei51.g / ithub.io」), a file name (「theme. / css」) and the Registry name (「flow- / design」).
   for (const viewport of [{ width: 390, height: 844 }, { width: 834, height: 1112 }, { width: 1440, height: 900 }]) {
     await page.setViewportSize(viewport)
     for (const [path, commands, count] of [
@@ -163,10 +164,11 @@ test("install commands do not wrap between two letters or digits", async ({ page
       await expect(page.locator(commands)).toHaveCount(count)
       for (const [index, code] of (await page.locator(commands).all()).entries()) {
         const text = await code.evaluate((element) => element.textContent ?? "")
-        const inWord = lineStarts(await code.evaluate(glyphBoxes)).slice(1)
-          .filter((line) => /[A-Za-z0-9]/.test(text[line.index - 1]) && /[A-Za-z0-9]/.test(text[line.index]))
+        // The text before a line start is a newline of the command, a space, "/" or "=".
+        const elsewhere = lineStarts(await code.evaluate(glyphBoxes)).slice(1)
+          .filter((line) => !/[\s/=]/.test(text[line.index - 1]))
           .map((line) => `${text.slice(Math.max(0, line.index - 10), line.index)} / ${text.slice(line.index, line.index + 10)}`)
-        expect(inWord, `${path} command ${index + 1} at ${viewport.width}px`).toEqual([])
+        expect(elsewhere, `${path} command ${index + 1} at ${viewport.width}px`).toEqual([])
       }
     }
   }

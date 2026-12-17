@@ -30,7 +30,7 @@ html[lang="en"] .docs-index h1{font-size:clamp(2.7rem,4.65vw,5.2rem);letter-spac
 .docs-code .docs-copy-error{flex-basis:100%;margin:0;padding:0 1.3rem .9rem;color:var(--destructive);font-size:.82rem}
 .docs-code-keyword,.docs-code-tag{font-weight:700;color:var(--foreground)}.docs-code-string{color:var(--muted-foreground)}
 /* Commands wrap instead of scrolling, so the end of a command is always in view. A wrapped part is indented under its line. */
-.docs-code-lines{display:block;white-space:normal}.docs-code-line{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding-left:2ch;text-indent:-2ch}
+.docs-code-lines{display:block;white-space:normal}.docs-code-line{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding-left:2ch;text-indent:-2ch}.docs-code-word{white-space:nowrap}
 .docs-section code,.docs-general code{font-family:var(--font-mono)}
 .docs-topics ul{columns:2;list-style:none;padding:0;color:var(--muted-foreground)}
 .docs-source-lead{border-left:2px solid var(--border-strong);padding:.1rem 0 .1rem 1.2rem;margin:1.8rem 0}
