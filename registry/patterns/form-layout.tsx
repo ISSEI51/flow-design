@@ -172,6 +172,12 @@ const englishKindLabel: Record<keyof typeof kindLabel, string> = {
   "check-failed": "could not check",
 }
 
+// 英語の文の途中の項目名。先頭だけが大文字の名前（"Number of users"）は小文字にし、the を付ける。略語（"URL"）はそのまま
+// （form-state の既定の英語の文と同じ）。以前は "Could not check Number of users" だった（PR #108 の独立レビューの P2）
+const englishLabel = (label: string) => `the ${/^[A-Z][a-z]/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label}`
+const englishList = (items: string[]) =>
+  items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`
+
 /**
  * 保存ボタンが押せない理由。保存ボタンの aria-describedby に id を渡す。
  * - 未入力の項目と、入力の途中の項目（エラーをまだ表示していない）は「あと N 項目」と数える。
@@ -231,7 +237,7 @@ function SaveBlockerNotice<V extends FormValues>({
   // 修正が必要な項目と確認できなかった項目を先に、その後は画面の順序
   const ordered = [...invalid, ...checkFailed, ...toFill]
   // 理由が 1 種類だけなら、何をすれば goal になるかを示す。複数の種類があれば、種類ごとの件数を並べる
-  const failedLabels = checkFailed.map((b) => b.label).join(locale === "en" ? ", " : "、")
+  const failedLabels = locale === "en" ? englishList(checkFailed.map((b) => englishLabel(b.label))) : checkFailed.map((b) => b.label).join("、")
   const parts: string[] = []
   const fields = (n: number) => `${n} field${n === 1 ? "" : "s"}`
   if (locale === "en") {
@@ -250,7 +256,7 @@ function SaveBlockerNotice<V extends FormValues>({
   const checkingText =
     !parts.length && checking.length > 0
       ? locale === "en"
-        ? `Checking ${checking.map((b) => b.label).join(", ")}`
+        ? `Checking ${englishList(checking.map((b) => englishLabel(b.label)))}`
         : `${checking.map((b) => b.label).join("、")}を確認しています`
       : ""
   return (
