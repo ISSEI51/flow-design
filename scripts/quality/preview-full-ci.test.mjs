@@ -393,7 +393,7 @@ test("PR merge identity: a failed or malformed base branch API response is rejec
 
 // The identity of the PR #55 run as the judges record it; currentMergeCommit is the PR's merge_commit_sha when read.
 const pr55Identity = (currentMergeCommit) => ({ metadataSha: PR55.head, pullRequestMerge: { mergeCommit: PR55.mergeSha,
-  tree: PR55.checkout.tree, testedBase: PR55.parent, head: PR55.head, eventBase: PR55.prBase, currentMergeCommit,
+  tree: PR55.checkout.tree, testedBase: PR55.parent, head: PR55.head, prBase: PR55.prBase, currentMergeCommit,
   superseded: currentMergeCommit !== PR55.mergeSha } })
 function pr55IdentityCheck(changed = {}) {
   const all = { ...PR55.responses, ...changed }
@@ -444,7 +444,7 @@ test("PR merge identity: after GitHub recreates the merge commit on a moved base
   supersededRun(async ({ r, tested, later, recreated }) => {
     assert.deepEqual(await prMergeCheck(r, { prBase: r.prBase, mergeSha: tested, currentMerge: recreated, identity: true }), {
       metadataSha: r.head, pullRequestMerge: { mergeCommit: tested, tree: r.git("rev-parse", `${tested}^{tree}`), testedBase: r.moved,
-        head: r.head, eventBase: r.prBase, currentMergeCommit: recreated, superseded: true } })
+        head: r.head, prBase: r.prBase, currentMergeCommit: recreated, superseded: true } })
     // GitHub cannot merge the PR any more: merge_commit_sha is null.
     assert.equal((await prMergeCheck(r, { prBase: r.prBase, mergeSha: tested, currentMerge: null, identity: true })).pullRequestMerge.superseded, true)
     // A new pull_request event (a push to the PR head) checks out the merge commit GitHub currently records.
@@ -828,4 +828,81 @@ test("the judge command rejects an unverified artifact without a GitHub token, a
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+// The guards of checkoutIdentity other than the merge_commit_sha equality, each in a superseded run (merge_commit_sha
+// replaced), so that only the dropped equality differs from an accepted run. Adopted from the independent review of
+// PR #92 (supplement/identity-tail.mjs); its mutants R01 to R05 (closed PR, base.sha, head repository, base repository,
+// PR number) survived the tests before.
+const REPLACED_MERGE = "f".repeat(40)
+const replacedMergeResponses = (pull = {}, run = {}) => ({
+  [PR55.paths.pull]: { ...PR55.responses[PR55.paths.pull], merge_commit_sha: REPLACED_MERGE, ...pull },
+  ...(Object.keys(run).length ? { [PR55.paths.run]: { ...PR55.responses[PR55.paths.run], ...run } } : {}) })
+const repoUrl = "https://api.github.com/repos/ISSEI51/flow-design"
+
+test("a superseded PR run: the accepted baseline", async () => {
+  const id = await pr55IdentityCheck(replacedMergeResponses())
+  assert.equal(id.pullRequestMerge.superseded, true)
+  assert.equal(id.pullRequestMerge.currentMergeCommit, REPLACED_MERGE)
+})
+
+test("a superseded PR run: a closed PR is rejected", async () => {
+  await assert.rejects(pr55IdentityCheck(replacedMergeResponses({ state: "closed" })), /^Error: PR #55 is not open in this repository with the run's base /)
+})
+
+test("a superseded PR run: a PR of another number is rejected", async () => {
+  await assert.rejects(pr55IdentityCheck(replacedMergeResponses({ number: 56 })), /PR #55 is not open in this repository/)
+})
+
+test("a superseded PR run: a fork head repository is rejected", async () => {
+  const pull = PR55.responses[PR55.paths.pull]
+  await assert.rejects(pr55IdentityCheck(replacedMergeResponses({ head: { ...pull.head, repo: { full_name: "someone/flow-design" } } })),
+    /PR #55 is not open in this repository/)
+})
+
+test("a superseded PR run: another base repository is rejected", async () => {
+  const pull = PR55.responses[PR55.paths.pull]
+  await assert.rejects(pr55IdentityCheck(replacedMergeResponses({ base: { ...pull.base, repo: { full_name: "someone/flow-design" } } })),
+    /PR #55 is not open in this repository/)
+})
+
+test("a superseded PR run: a PR base.sha other than the run's is rejected", async () => {
+  const pull = PR55.responses[PR55.paths.pull]
+  await assert.rejects(pr55IdentityCheck(replacedMergeResponses({ base: { ...pull.base, sha: PR55.parent } })),
+    /PR #55 is not open in this repository with the run's base 09aac78/)
+})
+
+test("a superseded PR run: a run whose live pull_requests shows a moved PR head is rejected (GitHub's run API form)", async () => {
+  const moved = "e".repeat(40)
+  const pull = PR55.responses[PR55.paths.pull]
+  // GitHub returns the PR's current head in the run's pull_requests (run 49449137442 lists head 8400427, not 629dcd66).
+  await assert.rejects(pr55IdentityCheck(replacedMergeResponses({ head: { ...pull.head, sha: moved } },
+    { pull_requests: [{ number: 55, head: { sha: moved, repo: { url: repoUrl } }, base: { sha: PR55.prBase, repo: { url: repoUrl } } }] })),
+    /GitHub run does not identify this PR head and base/)
+})
+
+test("a superseded PR run: a run without its PR in pull_requests is rejected", async () => {
+  await assert.rejects(pr55IdentityCheck(replacedMergeResponses({}, { pull_requests: [] })), /GitHub run does not identify this PR head and base/)
+})
+
+test("a superseded PR run: a merge commit whose first parent is not a SHA is rejected", async () => {
+  const m = PR55.responses[PR55.paths.merge]
+  await assert.rejects(pr55IdentityCheck({ ...replacedMergeResponses(), [PR55.paths.merge]: { ...m, parents: [{ sha: "main" }, { sha: PR55.head }] } }),
+    /is not a merge commit with two parents on GitHub/)
+})
+
+test("a superseded PR run: the first parent equal to the PR head (parents swapped) is rejected", async () => {
+  const m = PR55.responses[PR55.paths.merge]
+  await assert.rejects(pr55IdentityCheck({ ...replacedMergeResponses(), [PR55.paths.merge]: { ...m, parents: [{ sha: PR55.head }, { sha: PR55.parent }] } }),
+    /second parent 1a28c90830193a0df27a9eff91fbef70d443ac24 is not the PR head/)
+})
+
+test("a superseded PR run: a tested base that is the PR base itself is recorded as such", async () => {
+  // First parent == base.sha (no base move before the run), merge commit replaced later.
+  const m = PR55.responses[PR55.paths.merge]
+  const id = await pr55IdentityCheck({ ...replacedMergeResponses(), [PR55.paths.merge]: { ...m, parents: [{ sha: PR55.prBase }, { sha: PR55.head }] },
+    [`/compare/${PR55.prBase}...${PR55.prBase}?per_page=1`]: { status: "identical", ahead_by: 0, behind_by: 0, base_commit: { sha: PR55.prBase }, merge_base_commit: { sha: PR55.prBase } },
+    [`/compare/${PR55.prBase}...${PR55.parent}?per_page=1`]: { status: "ahead", ahead_by: 4, behind_by: 0, base_commit: { sha: PR55.prBase }, merge_base_commit: { sha: PR55.prBase } } })
+  assert.equal(id.pullRequestMerge.testedBase, PR55.prBase)
+  assert.equal(id.pullRequestMerge.superseded, true)
 })
