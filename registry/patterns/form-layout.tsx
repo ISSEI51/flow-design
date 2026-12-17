@@ -71,11 +71,11 @@ function pinnedToBottom(bar: HTMLElement) {
 
 type NoticeAnchor = "start" | "end"
 /**
- * ボタンの上と下に、理由の文が占める高さ（領域の中。上下の余白を除く）。gap は、縦に積む配置で文がある間の、文とボタンの間
- * （mt-3、mb-3。0.75rem。ルートの文字の大きさに合わせて変わる）
+ * ボタンの上と下に、理由の文が占める高さ（領域の中。上下の余白を除く）。gap は、縦に積む配置で文の領域が表示されている間の、文と
+ * ボタンの間（flex の gap-3。0.75rem。ルートの文字の大きさに合わせて変わる）。shown は文の領域が表示されているか（empty:hidden でない）
  */
-function noticeSpaces(row: boolean, anchor: NoticeAnchor, notice: number, buttons: number, gap: number) {
-  const extra = row ? Math.max(notice, buttons) - buttons : notice > 0.5 ? notice + gap : 0
+function noticeSpaces(row: boolean, anchor: NoticeAnchor, notice: number, buttons: number, gap: number, shown: boolean) {
+  const extra = row ? Math.max(notice, buttons) - buttons : shown ? notice + gap : 0
   return anchor === "start" ? { above: 0, below: extra } : { above: extra, below: 0 }
 }
 
@@ -99,9 +99,9 @@ function useNoticeArrangement(
   // 最初（サーバーの描画と、測る前）は、ボタンを DOM の先に置き、横に並べる配置だけ CSS で逆にする（measured: false の flex-row-reverse）。
   // 縦に積む配置（狭い画面）では、測った後も同じ並びのため、Hydration の後にボタンが動かない。以前は文を先に置き、393px では Hydration の後の
   // 最初の測定で文をボタンの後ろへ移し、ボタンが 21px 上へ動いた（PR #93 の独立レビュー L2）
-  const [arrangement, setArrangement] = React.useState({ measured: false, noticeFirst: false, anchor: "start" as NoticeAnchor, filled: false })
+  const [arrangement, setArrangement] = React.useState({ measured: false, noticeFirst: false, anchor: "start" as NoticeAnchor })
   const current = React.useRef(arrangement)
-  const measured = React.useRef<{ row: boolean; pinned: boolean; anchor: NoticeAnchor; notice: number; buttons: number } | null>(null)
+  const measured = React.useRef<{ row: boolean; pinned: boolean; anchor: NoticeAnchor; notice: number; buttons: number; shown: boolean } | null>(null)
   // ポインターを押している間（押してから、離した後の click まで）
   const pressing = React.useRef(false)
   // 並びを変える時点でフォーカスがあった、操作の領域の中の要素
@@ -118,6 +118,7 @@ function useNoticeArrangement(
     const direction = getComputedStyle(layout).flexDirection
     const row = direction === "row" || direction === "row-reverse"
     const notice = slot.getBoundingClientRect().height
+    const shown = getComputedStyle(slot).display !== "none"
     const buttons = buttonsEl.getBoundingClientRect().height
     const pinned = pinnedToBottom(bar)
     const gap = 0.75 * rem
@@ -131,11 +132,11 @@ function useNoticeArrangement(
     if (!prev || prev.row !== row) {
       anchor = natural
       if (!row && focusInNotice && cur.noticeFirst) anchor = "end"
-    } else if (Math.abs(notice - prev.notice) > 0.5) {
-      const before = noticeSpaces(prev.row, prev.anchor, prev.notice, prev.buttons, gap)
+    } else if (Math.abs(notice - prev.notice) > 0.5 || shown !== prev.shown) {
+      const before = noticeSpaces(prev.row, prev.anchor, prev.notice, prev.buttons, gap, prev.shown)
       // 貼り付いている間は下端からの距離、そうでなければ上端からの距離が、ボタンの位置を決める
       const move = (a: NoticeAnchor) => {
-        const s = noticeSpaces(row, a, notice, buttons, gap)
+        const s = noticeSpaces(row, a, notice, buttons, gap, shown)
         return Math.abs(pinned ? s.below - before.below : s.above - before.above)
       }
       const other: NoticeAnchor = pinned ? "start" : "end"
@@ -147,9 +148,9 @@ function useNoticeArrangement(
       if (pressing.current || (!row && focusInNotice)) alignedTo = prev.pinned
       else anchor = natural
     }
-    measured.current = { row, pinned: alignedTo, anchor, notice, buttons }
-    const next = { measured: true, noticeFirst: row || anchor === "end", anchor, filled: notice > 0.5 }
-    if (cur.measured && next.noticeFirst === cur.noticeFirst && next.anchor === cur.anchor && next.filled === cur.filled) return
+    measured.current = { row, pinned: alignedTo, anchor, notice, buttons, shown }
+    const next = { measured: true, noticeFirst: row || anchor === "end", anchor }
+    if (cur.measured && next.noticeFirst === cur.noticeFirst && next.anchor === cur.anchor) return
     if (next.noticeFirst !== cur.noticeFirst && document.activeElement instanceof HTMLElement && bar.contains(document.activeElement)) {
       focused.current = document.activeElement
     }
@@ -306,17 +307,17 @@ function FormActions({
   }, [sticky])
 
   // 理由の文の領域。横に並べる配置では、ボタンの高さ（--control-height）を最小の高さにし、文を縦の中央に置く（1 行の文がボタンと
-  // 並ぶ。ボタンの高さを超えるまで、行の高さは変わらない）。縦に積む配置では、文がある間だけボタンとの間を空ける
+  // 並ぶ。ボタンの高さを超えるまで、行の高さは変わらない）。縦に積む配置では、領域が表示されている間（notice の要素がある間）、
+  // 文が画面に見えるかに関係なく、ボタンとの間を空ける（flex の gap-3。main と同じ）。PR #93 の以前の版は、文が見える間だけ間を
+  // 空け（mt-3、mb-3）、間は文が現れた後の 2 回目の描画で付いた。Chromium では、貼り付いていない縦に積む配置でスクロールの範囲の
+  // 末尾まで見ている間、その 2 回目の描画でスクロールの位置が間の分だけ進み、押している保存のボタンが 12px 上へ動いた（PR #93 の
+  // 独立レビュー M2。scroll anchoring が、フォームの後ろの要素を基準に選んだためと推測している。WebKit では動かない）
   const noticeSlot = (
     <div
       key="notice"
       ref={noticeRef}
       data-slot="form-actions-notice"
-      data-filled={arrangement.filled || undefined}
-      className={cn(
-        "min-w-0 empty:hidden @lg/form-actions:m-0 @lg/form-actions:flex @lg/form-actions:min-h-(--control-height) @lg/form-actions:flex-1 @lg/form-actions:flex-col @lg/form-actions:justify-center",
-        arrangement.filled && (arrangement.noticeFirst ? "mb-3" : "mt-3")
-      )}
+      className="min-w-0 empty:hidden @lg/form-actions:flex @lg/form-actions:min-h-(--control-height) @lg/form-actions:flex-1 @lg/form-actions:flex-col @lg/form-actions:justify-center"
     >
       {notice}
     </div>
@@ -346,7 +347,7 @@ function FormActions({
       <div
         data-anchor={arrangement.anchor}
         className={cn(
-          "flex min-w-0 flex-col @lg/form-actions:justify-between @lg/form-actions:gap-3",
+          "flex min-w-0 flex-col gap-3 @lg/form-actions:justify-between",
           // 測る前（サーバーの描画）は、DOM の順序がボタン、文のため、横に並べる配置では逆にして、文を左に置く（useNoticeArrangement）
           arrangement.measured ? "@lg/form-actions:flex-row" : "@lg/form-actions:flex-row-reverse",
           arrangement.anchor === "end" ? "@lg/form-actions:items-end" : "@lg/form-actions:items-start"

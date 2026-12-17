@@ -1242,6 +1242,79 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     await page.evaluate(() => window.__fdReference!.control.unhold("customers.check-name"))
   })
 
+  // Item 50（PR #93 の独立レビュー M2）：640px 以上の画面で FormActions を 32rem より狭くし（縦に積む配置で、画面の下に固定する
+  // 操作ボタン）、ページをスクロールの範囲の末尾まで動かす（操作ボタンはフォームの末尾の位置にあり、貼り付いていない）。理由が、読み上げ
+  // だけ（確認中。理由の領域の高さは 0）から画面に見える文（重複）に変わる間、保存のボタンを押している。以前は Chromium だけで、
+  // スクロールの位置が文とボタンの間（0.75rem）と同じ量だけ進み（230 から 242）、保存のボタンが 12px（ルートの文字の大きさが 20px
+  // では 15px）上へ動いて、click がフォームに届いた（独立レビューの D3、8 回のうち 8 回。WebKit は 0px）。タッチ操作の project
+  // （mobile、webkit-mobile）では、文字の入力欄にフォーカスがある間は固定を解除する（static）。貼り付いていない点は同じ
+  for (const surface of ["create", "edit"] as const) {
+    for (const root of [16, 20]) {
+      test(`Record ${surface === "create" ? "Create" : "Edit"}: a sticky stacked action bar scrolled to the end keeps Save in place when the notice becomes visible while Save is pressed (root ${root}px)`, { tag: "@webkit" }, async ({ page, isMobile }) => {
+        const prefix = `record-${surface}`
+        if (root !== 16) {
+          await page.addInitScript((size) => {
+            const sheet = new CSSStyleSheet()
+            sheet.replaceSync(`html { font-size: ${size}px !important }`)
+            document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
+          }, root)
+        }
+        await page.setViewportSize({ width: 1280, height: 600 })
+        await page.goto("about:blank")
+        if (surface === "create") {
+          await open(page, "#/pages-record-create")
+          await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+          await chooseRegion(page, prefix, "中部")
+          await regionListClosed(page)
+        } else {
+          await open(page, "#/pages-record-edit?route=data.edit&customerId=cus_0002")
+          await expect(page.locator(`#${prefix}-name`)).not.toHaveValue("")
+          await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+          const loaded = await page.locator(`#${prefix}-name`).inputValue()
+          await expect.poll(() => page.evaluate((n) => window.__fdReference!.control.requests("customers.check-name").some((r) => r.key === n && r.settled), loaded)).toBe(true)
+        }
+        const name = await existingName(page)
+        await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
+        await page.locator(`#${prefix}-name`).fill(name)
+        await checkStarted(page, name)
+        await page.locator("[data-slot=form-actions]").evaluate((el: HTMLElement) => {
+          el.style.width = "400px"
+        })
+        await scrollFormTo(page, "end")
+        await frames(page, 3)
+        const layout = await page.locator("[data-slot=form-actions]").evaluate((bar) => ({
+          position: getComputedStyle(bar).position,
+          direction: getComputedStyle(bar.querySelector("[data-slot=form-actions-buttons]")!.parentElement!).flexDirection,
+          gap: getComputedStyle(bar.querySelector("[data-slot=form-actions-buttons]")!.parentElement!).rowGap,
+          notice: bar.querySelector("[data-slot=form-actions-notice]")!.getBoundingClientRect().height,
+        }))
+        // 文が見えない間も、文の領域とボタンの間は 0.75rem（main と同じ。文が現れても間は変わらない）
+        expect(layout, "the action bar in the stacked layout, with no visible notice text (checking)").toEqual({ position: isMobile ? "static" : "sticky", direction: "column", gap: `${0.75 * root}px`, notice: 0 })
+        expect(await barPinned(page), "the action bar is at its place at the end of the form").toBe(false)
+        expect(await scrollRemaining(page), "the page is scrolled to the end of the scroll range").toBeLessThan(1)
+        const save = submit(page, prefix)
+        await recordClicks(page)
+        const before = (await save.boundingBox())!
+        const x = before.x + before.width / 2
+        const y = before.y + before.height * 0.85
+        expect(await testIdAt(page, x, y)).toBe(`${prefix}-submit`)
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        expect(await releaseCheck(page)).toBe(1)
+        await expect(page.locator(`#${prefix}-notice`)).toContainText("会社名（")
+        await frames(page, 2)
+        const during = (await save.boundingBox())!
+        const under = await testIdAt(page, x, y)
+        await page.mouse.up()
+        await settle(page)
+        expect(during.y, "Save moved when the notice became visible").toBeCloseTo(before.y, 0)
+        expect(under, "the point pressed is no longer on Save").toBe(`${prefix}-submit`)
+        expect(await recordedClicks(page), "the click did not reach Save").toEqual([`${prefix}-submit`])
+        await page.evaluate(() => window.__fdReference!.control.unhold("customers.check-name"))
+      })
+    }
+  }
+
   // Item 50（PR #93 のレビュー）：縦に積む配置で理由とボタンの並びを変えるときは、要素を作り直さず、key で移す。以前は理由の要素を
   // 作り直し、32rem より狭い領域では、フォームを開くたびに理由（SaveBlockerNotice）が 2 回作られた
   test("Record Create: below 32rem, the save reasons are created once when the form opens", { tag: "@webkit" }, async ({ page, isMobile }) => {
