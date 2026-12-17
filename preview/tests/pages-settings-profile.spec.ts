@@ -1177,45 +1177,159 @@ test.describe("profile: decision functions of the test-only diagnostic of the st
     return { ...record, test: { ...record.test, offset } }
   }
 
-  test("the late-change classifier gives the stored result for the CI record, and the other results for a few changed values", async ({}, info) => {
-    test.skip(info.project.name !== "desktop", "判定の関数だけを確かめるため、1 つの project で実行する")
-    const { classification: stored, ...ci } = await ciRecord(info.file, "late-change-run-48066685549-webkit.json", LATE_CHANGE_FAILED_OFFSET)
-    expect(stored).toEqual({ table: "late-change-observation", version: 1, result: "no-click-on-button", reason: "press-inside-click-outside" })
-    expect(classifyLateChangeFailure(ci)).toEqual(stored)
+  // 遅い応答の test の CI の記録（ci）と、その値を変えた 2 つの記録（clicked、queried）
+  async function lateChangeRecords(file: string) {
+    const { classification: stored, ...ci } = await ciRecord(file, "late-change-run-48066685549-webkit.json", LATE_CHANGE_FAILED_OFFSET)
     // 1. CI の記録の 3 か所を変える：離す操作と click の capture、bubble もボタンの中。click は届き、照会はない
     const clicked = structuredClone(ci)
     for (const e of clicked.added.entries.slice(1)) e.inButton = true
-    expect(classifyLateChangeFailure(clicked)).toEqual({ ...stored, result: "click-reached-no-query", reason: "status-element-same" })
-    // 2. 1 の記録の 5 か所を変える：click の bubble の時点と最後の読み取りで照会が 1 件、base の照会の件数が 1、
-    //    変更の後の照会の要求が 1 件、最後の password-status は別の要素（CI の記録からは 8 か所。この結果に要る最小の数）
+    // 2. 1 の記録の 6 か所を変える：click の bubble の時点と最後の読み取りで照会が 1 件、base の照会の件数が 1、
+    //    変更の後の照会の要求が 1 件、最後の password-status は別の要素。最後の読み取り（added.final）と base.ui は同じ 1 回の読み取りなので、
+    //    要素の連番は両方を変える（分類は base.ui を読まないため、この結果に要る最小の数は 5 か所。CI の記録からは 9 か所）
     const queried = structuredClone(clicked)
     queried.added.entries[3].statusQueries = 1
     queried.added.final.statusQueries = 1
     queried.added.final.statusId = 3
+    queried.base.ui.statusId = 3
     queried.base.statusQueryCount = 1
     queried.base.requests.push({ seq: 13, kind: "operations.status", scope: "personal", executed: true, settled: true, aborted: false, failure: null, sameOperation: true })
+    return { stored, ci, clicked, queried }
+  }
+
+  // 記録の複製に、変更を加えたもの（元の記録は変えない）
+  function edited<T>(record: T, change: (r: T) => void): T {
+    const r = structuredClone(record)
+    change(r)
+    return r
+  }
+
+  test("the late-change classifier gives the stored result for the CI record, and the other results for a few changed values", async ({}, info) => {
+    test.skip(info.project.name !== "desktop", "判定の関数だけを確かめるため、1 つの project で実行する")
+    const { stored, ci, clicked, queried } = await lateChangeRecords(info.file)
+    expect(stored).toEqual({ table: "late-change-observation", version: 1, result: "no-click-on-button", reason: "press-inside-click-outside" })
+    expect(classifyLateChangeFailure(ci)).toEqual(stored)
+    expect(classifyLateChangeFailure(clicked)).toEqual({ ...stored, result: "click-reached-no-query", reason: "status-element-same" })
     expect(classifyLateChangeFailure(queried)).toEqual({ ...stored, result: "query-sent-status-element-differs", reason: "replaced-after-click" })
     // 3 つの記録のそれぞれに矛盾を 1 つ加えると、名前を付けない（分類不能）
-    const contradiction = (record: typeof ci, change: (r: typeof ci) => void) => {
-      const r = structuredClone(record)
-      change(r)
-      return classifyLateChangeFailure(r)
-    }
+    const contradiction = (record: typeof ci, change: (r: typeof ci) => void) => classifyLateChangeFailure(edited(record, change))
     expect(contradiction(ci, (r) => { r.base.statusQueryCount = 1 })).toEqual({ ...stored, result: "unclassifiable", reason: "contradiction-query-without-click" })
     expect(contradiction(clicked, (r) => { r.base.statusQueryCount = 1 })).toEqual({ ...stored, result: "unclassifiable", reason: "contradiction-query-after-click" })
-    expect(contradiction(queried, (r) => { r.added.final.statusId = 2 })).toEqual({ ...stored, result: "unclassifiable", reason: "contradiction-query-status-kept" })
+    expect(contradiction(queried, (r) => { r.added.final.statusId = 2; r.base.ui.statusId = 2 })).toEqual({ ...stored, result: "unclassifiable", reason: "contradiction-query-status-kept" })
     expect(contradiction(clicked, (r) => { r.added.entries[3].inButton = false })).toEqual({ ...stored, result: "unclassifiable", reason: "contradiction-click-target" })
     // 対象の断言でない行での失敗
     expect(classifyLateChangeFailure({ ...ci, test: { ...ci.test, offset: LATE_CHANGE_FAILED_OFFSET + 1 } })).toEqual({ ...stored, result: "unclassifiable", reason: "failed-elsewhere" })
   })
 
+  test("the late-change classifier gives each named reason for an edited CI record", async ({}, info) => {
+    test.skip(info.project.name !== "desktop", "判定の関数だけを確かめるため、1 つの project で実行する")
+    const { stored, ci, clicked, queried } = await lateChangeRecords(info.file)
+    // click の記録（capture と bubble）を除く。押下と離す操作の記録だけが残る
+    const noClick = (r: typeof ci) => { r.added.entries = r.added.entries.slice(0, 2) }
+    // [内容, 元の記録, 変更, 結果, 理由]。上の test の 3 つの名前と合わせて、名前の付く結果の 9 つの理由のすべて
+    const cases: [string, typeof ci, (r: typeof ci) => void, string, string][] = [
+      ["押下はボタンの中、click の記録がない", ci, noClick, "no-click-on-button", "press-inside-no-click"],
+      ["押下も click もボタンの外", ci, (r) => { r.added.entries[0].inButton = false }, "no-click-on-button", "press-and-click-outside"],
+      ["押下はボタンの外、click の記録がない", ci, (r) => { noClick(r); r.added.entries[0].inButton = false }, "no-click-on-button", "press-outside-no-click"],
+      ["click の capture と bubble の間に password-status が別の要素", clicked, (r) => { r.added.entries[3].statusId = 3; r.added.final.statusId = 3; r.base.ui.statusId = 3 }, "click-reached-no-query", "status-element-changed-within-click"],
+      ["click の後に password-status が別の要素", clicked, (r) => { r.added.final.statusId = 3; r.base.ui.statusId = 3 }, "click-reached-no-query", "status-element-replaced-after-click"],
+      ["照会があり、click の capture と bubble の間に password-status が別の要素", queried, (r) => { r.added.entries[3].statusId = 3 }, "query-sent-status-element-differs", "changed-within-click-order-unknown"],
+    ]
+    for (const [name, record, change, result, reason] of cases) expect({ name, value: classifyLateChangeFailure(edited(record, change)) }).toEqual({ name, value: { ...stored, result, reason } })
+  })
+
+  test("the late-change classifier names no result when one guard does not hold on an edited CI record", async ({}, info) => {
+    test.skip(info.project.name !== "desktop", "判定の関数だけを確かめるため、1 つの project で実行する")
+    const { stored, ci, clicked, queried } = await lateChangeRecords(info.file)
+    // [内容, 元の記録, 変更, 理由]。どれも、成り立たない確認は 1 つだけである。その確認がなければ、多くは名前の付く結果になる
+    // （PR #98 の独立レビューの 2 と 4。押下がボタンの外の記録は、click が届かなかった、と読まれる）
+    const cases: [string, typeof ci, (r: typeof ci) => void, string][] = [
+      // 最後の画面が、最初の不明の文でない（誤った結果の表示を含む。製品の側の失敗の証拠）
+      ["最後の画面が not-applied", ci, (r) => { r.added.final.category = "not-applied"; r.base.ui.category = "not-applied" }, "final-not-initial-unknown"],
+      ["click が届いた記録で、最後の画面が changed", clicked, (r) => { r.added.final.category = "changed"; r.base.ui.category = "changed" }, "final-not-initial-unknown"],
+      // 手順の前提
+      ["変更の要求が実行されていない", ci, (r) => { r.base.requests[1].executed = false }, "precondition-held-change-mismatch"],
+      ["journal がない", ci, (r) => { r.base.journal = { state: "none", scopeMatches: null, userMatches: null, kindMatches: null } }, "precondition-journal-mismatch"],
+      ["押下の時点で照会が 1 件", queried, (r) => { for (const e of r.added.entries.slice(0, 3)) e.statusQueries = 1 }, "precondition-query-before-click"],
+      ["click の capture の時点で照会が 1 件", queried, (r) => { r.added.entries[2].statusQueries = 1 }, "precondition-query-before-click"],
+      // 照会の記録
+      ["最後と base の照会の件数が 2 で、照会の要求は 1 件", queried, (r) => { r.added.final.statusQueries = 2; r.base.statusQueryCount = 2 }, "query-count-mismatch"],
+      ["click の bubble の後に 2 件目の照会", queried, (r) => { r.added.final.statusQueries = 2; r.base.statusQueryCount = 2; r.base.requests.push({ ...r.base.requests[2], seq: 14 }) }, "query-count-mismatch"],
+      ["照会の要求が別の操作を指す", queried, (r) => { r.base.requests[2].sameOperation = false }, "query-operation-mismatch"],
+      ["照会の要求の通し番号が、変更の要求より小さい", queried, (r) => { r.base.requests[2].seq = 10 }, "query-seq-not-after-change"],
+      // 押した要素・離した要素と、click の対象が合わない
+      ["押下はボタンの外、click は中", clicked, (r) => { r.added.entries[0].inButton = false }, "contradiction-press-outside-click-inside"],
+      ["離す操作はボタンの外、click は中", clicked, (r) => { r.added.entries[1].inButton = false }, "contradiction-release-outside-click-inside"],
+      ["押下と離す操作はボタンの中、click は外", ci, (r) => { r.added.entries[1].inButton = true }, "contradiction-press-release-inside-click-outside"],
+      // 記録の欠落と連続性
+      ["失敗が 2 件", ci, (r) => { r.test.errors = 2 }, "precondition-error-count"],
+      ["ページの読み取りの失敗", ci, (r) => { r.read.ok = false }, "read-failed"],
+      ["文書の再読み込み", ci, (r) => { r.added.document.navigationType = "reload" }, "document-replaced"],
+      ["照会のボタンの前の記録が 0 件", ci, (r) => { r.added.ignoredBeforeArmed = 0 }, "document-replaced"],
+      ["pointerdown が 4 件", ci, (r) => { r.base.pointerDownCount = 4 }, "press-count-mismatch"],
+      ["mouseup の記録がない", ci, (r) => { r.added.entries.splice(1, 1) }, "mouseup-missing"],
+      ["click の capture が mouseup の前", ci, (r) => { const [press, up, capture, bubble] = r.added.entries; r.added.entries = [press, capture, up, bubble] }, "event-order-mismatch"],
+      ["最後の照会の件数が、click の bubble の時点より少ない", clicked, (r) => { r.added.entries[3].statusQueries = 1; r.base.statusQueryCount = 1 }, "query-count-decreased"],
+      ["要求の一覧が上限の 20 件", ci, (r) => { r.base.requests = [...Array.from({ length: 18 }, (_, i) => ({ ...r.base.requests[0], seq: i + 1 })), ...r.base.requests] }, "requests-truncated"],
+      ["捨てた記録が 1 件", ci, (r) => { r.added.droppedEntries = 1 }, "entries-dropped"],
+    ]
+    for (const [name, record, change, reason] of cases) expect({ name, value: classifyLateChangeFailure(edited(record, change)) }).toEqual({ name, value: { ...stored, result: "unclassifiable", reason } })
+  })
+
+  // 再送の test の CI の記録（ci）と、recorded の条件をすべて満たすように値を変えた記録（recorded。CI の記録から 10 か所）
+  async function resentRecords(file: string) {
+    const { observation: stored, ...ci } = await ciRecord(file, "resent-run-48547963223-webkit-mobile.json", RESENT_NOT_FOUND_FAILED_OFFSET)
+    const recorded = structuredClone(ci)
+    // 離す操作と click の capture、bubble もボタンの中
+    for (const e of recorded.added.entries.slice(1)) e.inButton = true
+    // 2 つ目の記録器（:410 の初期化スクリプト）に、照会のボタンを対象にした click の capture と bubble が 1 件ずつ。
+    // ボタンと password-status は、押下の記録と同じ要素
+    const event = (phase: string, ms: number) => ({ phase, ms, buttonId: 1, statusId: 2, category: "initial-unknown", connected: true, disabled: false, trusted: true })
+    recorded.base.events = [event("verify-capture", 100), event("verify-bubble", 101)]
+    // click の bubble の時点で照会が 2 件（capture の時点と違う値にする）。最後の読み取りと base も 2 件で、要求の一覧にも 2 件目がある
+    recorded.added.entries[3].statusQueries = 2
+    recorded.added.final.statusQueries = 2
+    recorded.base.statusQueryCount = 2
+    recorded.base.requests.push({ seq: 14, kind: "operations.status", scope: "personal", executed: true, settled: true, aborted: false, failure: null, sameOperation: true })
+    // 最後の password-status は、押下の時点と別の要素（最後の読み取りと base.ui は同じ 1 回の読み取り）
+    recorded.added.final.statusId = 3
+    recorded.base.ui.statusId = 3
+    return { stored, ci, recorded }
+  }
+
   test("the resent observation gives the stored result for the CI record", async ({}, info) => {
     test.skip(info.project.name !== "desktop", "判定の関数だけを確かめるため、1 つの project で実行する")
-    const { observation: stored, ...ci } = await ciRecord(info.file, "resent-run-48547963223-webkit-mobile.json", RESENT_NOT_FOUND_FAILED_OFFSET)
+    const { stored, ci } = await resentRecords(info.file)
     // 押下の記録はボタンの外（different-target）。2 つ目の記録器の記録がない（second-recorder-count）
     expect(stored).toEqual({ table: "resent-query-press", version: 2, result: "pending", reasons: ["different-target", "second-recorder-count"] })
     expect(observeResentQueryPress(ci)).toEqual(stored)
     // 対象の断言でない行での失敗も、理由に加わる
     expect(observeResentQueryPress({ ...ci, test: { ...ci.test, offset: RESENT_NOT_FOUND_FAILED_OFFSET + 1 } }).reasons).toEqual(["failed-elsewhere", ...stored.reasons])
+  })
+
+  test("the resent observation is recorded only when every condition holds", async ({}, info) => {
+    test.skip(info.project.name !== "desktop", "判定の関数だけを確かめるため、1 つの project で実行する")
+    const { recorded } = await resentRecords(info.file)
+    // 値は、各記録の時点の件数（bubble の時点は capture の時点と違う）、画面の分類、要素の連番の比較（password-status は別の要素）
+    expect(observeResentQueryPress(recorded)).toEqual({
+      table: "resent-query-press", version: 2, result: "recorded", reasons: [],
+      queries: { atPress: 1, atRelease: 1, atClickCapture: 1, atClickBubble: 2, atEnd: 2 },
+      held: { atPress: 1, atEnd: 1 },
+      screen: { atPress: "initial-unknown", atClickBubble: "initial-unknown", atEnd: "initial-unknown" },
+      elements: { button: "same", status: "different" },
+    })
+    // [内容, 変更, 理由]。recorded の記録の条件を 1 つだけ崩すと、判定保留で、理由はその 1 つ（最後の行は、click がないため 3 つ）
+    const cases: [string, (r: typeof recorded) => void, string[]][] = [
+      ["離す操作と click がボタンの外", (r) => { for (const e of r.added.entries.slice(1)) e.inButton = false }, ["different-target"]],
+      ["test の結果が timedOut", (r) => { r.test.status = "timedOut" }, ["test-status"]],
+      ["失敗が 2 件", (r) => { r.test.errors = 2 }, ["error-count"]],
+      ["journal がある", (r) => { r.base.journal = { state: "applied", scopeMatches: true, userMatches: true, kindMatches: true } }, ["precondition-journal"]],
+      ["照会 Q1 が実行されていない", (r) => { r.base.requests[2].executed = false }, ["q1-state"]],
+      ["click の bubble の時点で保留が 0 件", (r) => { r.added.entries[3].heldStatus = 0 }, ["held-count-changed"]],
+      ["click の capture はボタンの中、bubble は外", (r) => { r.added.entries[3].inButton = false }, ["target-contradiction"]],
+      ["押下の時点の画面が post-unknown", (r) => { r.added.entries[0].category = "post-unknown" }, ["precondition-screen"]],
+      ["click の capture の時点で照会が 2 件", (r) => { r.added.entries[2].statusQueries = 2 }, ["query-before-click"]],
+      ["押下と離す操作がボタンの外で、click の記録がない", (r) => { r.added.entries = r.added.entries.slice(0, 2); for (const e of r.added.entries) e.inButton = false }, ["click-not-recorded", "different-target", "second-recorder-mismatch"]],
+    ]
+    for (const [name, change, reasons] of cases) expect({ name, value: observeResentQueryPress(edited(recorded, change)) }).toEqual({ name, value: { table: "resent-query-press", version: 2, result: "pending", reasons } })
   })
 })
