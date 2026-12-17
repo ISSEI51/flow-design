@@ -422,7 +422,7 @@ Registry が保証する範囲と、製品が保証する範囲：
 | `handleSubmit(save, { onBlocked, onSuccess })` | 送信の処理。保存できた場合だけ true を返す Promise |
 | `clearFormError()` | フォーム全体のエラーの文を消す。結果が不明の間も文だけを消し、保存できない状態（`unknown`）は解かない |
 
-関数：`stableKey(value)`（構造の比較のためのキー）、`submitOnEnter(event, submit)`。型：`FormFields`、`FieldConfig`、`FormSaveResult`、`FormBlocker`、`FormBlockerKind`、`AsyncCheckStatus`、`FormStatus`、`AutofillToken`、`FormState`。クラス：`FormSaveError`。
+関数：`stableKey(value)`（構造の比較のためのキー）、`submitOnEnter(event, submit)`。型：`FormFields`、`FieldConfig`、`FormSaveResult`、`FormBlocker`、`FormBlockerKind`、`AsyncCheckStatus`、`FormStatus`、`AutofillToken`、`FormState`、`FormLocale`（`locale` の値。`"ja"` か `"en"`）。クラス：`FormSaveError`。
 
 hook が持たないもの：検証の規則の中身、サーバー側の検証、保存の API と冪等性、保存の後の移動、Toast、入力欄の id とフォーカスの移動。
 
