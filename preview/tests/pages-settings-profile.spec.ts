@@ -1240,8 +1240,8 @@ test.describe("profile: decision functions of the test-only diagnostic of the st
   test("the late-change classifier names no result when one guard does not hold on an edited CI record", async ({}, info) => {
     test.skip(info.project.name !== "desktop", "判定の関数だけを確かめるため、1 つの project で実行する")
     const { stored, ci, clicked, queried } = await lateChangeRecords(info.file)
-    // [内容, 元の記録, 変更, 理由]。どれも、成り立たない確認は 1 つだけである。その確認がなければ、多くは名前の付く結果になる
-    // （PR #98 の独立レビューの 2 と 4。押下がボタンの外の記録は、click が届かなかった、と読まれる）
+    // [内容, 元の記録, 変更, 理由]。どれも、成り立たない確認は 1 つだけである。上の test の 5 つと合わせて、分類不能の 36 の理由のすべて。
+    // その確認を除くと、多くの記録は名前の付く結果になる（たとえば、最後の画面が not-applied の記録が no-click-on-button。PR #98 の独立レビューの 2 と 4）
     const cases: [string, typeof ci, (r: typeof ci) => void, string][] = [
       // 最後の画面が、最初の不明の文でない（誤った結果の表示を含む。製品の側の失敗の証拠）
       ["最後の画面が not-applied", ci, (r) => { r.added.final.category = "not-applied"; r.base.ui.category = "not-applied" }, "final-not-initial-unknown"],
@@ -1271,6 +1271,18 @@ test.describe("profile: decision functions of the test-only diagnostic of the st
       ["最後の照会の件数が、click の bubble の時点より少ない", clicked, (r) => { r.added.entries[3].statusQueries = 1; r.base.statusQueryCount = 1 }, "query-count-decreased"],
       ["要求の一覧が上限の 20 件", ci, (r) => { r.base.requests = [...Array.from({ length: 18 }, (_, i) => ({ ...r.base.requests[0], seq: i + 1 })), ...r.base.requests] }, "requests-truncated"],
       ["捨てた記録が 1 件", ci, (r) => { r.added.droppedEntries = 1 }, "entries-dropped"],
+      ["2 つ目の記録器がない", ci, (r) => { r.base.recorderPresent = false }, "recorder-missing"],
+      ["照会のボタンの後の記録が始まっていない", ci, (r) => { r.added.armed = false }, "no-entry-after-button"],
+      ["変更の要求が 2 件と数えた", ci, (r) => { r.base.changeCount = 2 }, "precondition-change-count"],
+      ["pointerdown の件数がない", ci, (r) => { r.base.pointerDownCount = null }, "values-missing"],
+      ["pointerdown の記録がない", ci, (r) => { r.added.entries.shift() }, "no-pointerdown"],
+      ["pointerdown の前に mouseup の記録", ci, (r) => { const [press, up, ...rest] = r.added.entries; r.added.entries = [up, press, ...rest] }, "entries-before-press"],
+      ["pointerdown の記録が 2 件", ci, (r) => { r.added.entries.push({ ...r.added.entries[0], seq: 5 }) }, "extra-press"],
+      ["信頼されない event", ci, (r) => { r.added.entries[2].trusted = false }, "untrusted-event"],
+      ["mouseup の記録が 2 件", ci, (r) => { r.added.entries.splice(2, 0, { ...r.added.entries[1] }) }, "multiple-mouseups"],
+      ["click の capture の記録が 2 件", ci, (r) => { r.added.entries.push({ ...r.added.entries[2] }) }, "multiple-clicks"],
+      ["click の capture の記録がない", ci, (r) => { r.added.entries.splice(2, 1) }, "click-capture-missing"],
+      ["click の bubble の記録がない", ci, (r) => { r.added.entries.splice(3, 1) }, "bubble-missing"],
     ]
     for (const [name, record, change, reason] of cases) expect({ name, value: classifyLateChangeFailure(edited(record, change)) }).toEqual({ name, value: { ...stored, result: "unclassifiable", reason } })
   })
