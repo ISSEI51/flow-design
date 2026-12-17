@@ -447,7 +447,7 @@ test.describe("Create & Edit: asyncFailure allow", { tag: "@webkit" }, () => {
     expect(during, "the invite button moved while the email was being checked").toBeCloseTo(before, 0)
     await expect(demo.getByTestId("invite-email-checking")).toBeVisible()
     await expect(demo.getByTestId("invite-email-check-status")).toHaveText("招待済みかを確かめています")
-    await expect(demo.locator("#invite-email")).toHaveAccessibleName("招待する担当者のメールアドレス")
+    await expect(demo.locator("#invite-email")).toHaveAccessibleName("メールアドレス")
   })
 
   test("a failed check does not block inviting; the server rejects a duplicate on save; the message does not ask to check again", async ({ page }) => {
@@ -682,8 +682,8 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
   // 送信の処理が理由を示して入力欄へフォーカスを移す。以前は disabled（focusableWhenDisabled）で pointerdown が止められ、押しても
   // エラーが出なかった（独立レビュー M3）
   const FORMAT = {
-    ja: { short: "形式：name@example.com", full: "メールアドレスの形式が正しくありません（例：yamada@example.com）", notice: "1 項目に修正が必要です" },
-    en: { short: "Format: name@example.com", full: "Enter a valid email address, such as yamada@example.com", notice: "1 field needs correction" },
+    ja: { short: "例：you@example.com", full: "メールアドレスの形式が正しくありません（例：yamada@example.com）", notice: "1 項目に修正が必要です" },
+    en: { short: "e.g. you@example.com", full: "Enter a valid email address, such as yamada@example.com", notice: "1 field needs correction" },
   } as const
   for (const locale of ["ja", "en"] as const) {
     test(`invite email (${locale}): pressing 招待する with an invalid address shows the format error without moving the field or the button; focus returns to the address; nothing is sent`, async ({ page, browserName, isMobile }) => {
@@ -732,15 +732,33 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
         await expect(input).toBeFocused()
         await expect(demo.locator("#invite-notice")).toHaveText(FORMAT[locale].notice)
         expect(await requests(page, "invite-member")).toHaveLength(0)
-        // 短い文（直し方）は入力欄の中に 1 行で収まり、全文は入力欄の説明。英語の画面に日本語の文を混ぜない
+        // 短い文（直し方）はラベルの行の末尾に 1 行で収まり（省略しない）、全文は入力欄の説明。英語の画面に日本語の文を混ぜない。
+        // 入力欄の中には、エラーのアイコンだけを置く（Item 50 F1。以前は入力欄の中に文を置き、その幅の分だけ入力の文字の幅が減った）
         const result = demo.getByTestId("invite-email-result")
         await expect(result).toHaveText(FORMAT[locale].short)
-        const fit = await result.evaluate((el) => {
+        const fitOf = (el: HTMLElement) => {
           const r = el.getBoundingClientRect()
-          const i = el.parentElement!.querySelector("input")!.getBoundingClientRect()
-          return { inside: r.left >= i.left && r.right <= i.right, oneLine: r.height <= parseFloat(getComputedStyle(el).lineHeight) + 0.5 }
-        })
-        expect(fit, "the short format text fits inside the input on one line").toEqual({ inside: true, oneLine: true })
+          const label = el.parentElement!.querySelector("[data-slot=field-label]")!.getBoundingClientRect()
+          const i = el.closest("[data-slot=field]")!.querySelector("input")!.getBoundingClientRect()
+          return {
+            labelRow: Math.abs(r.top + r.height / 2 - (label.top + label.height / 2)) <= 1 && r.right <= i.right + 0.5 && r.bottom <= i.top,
+            oneLine: r.height <= parseFloat(getComputedStyle(el).lineHeight) + 0.5,
+            whole: el.scrollWidth <= el.clientWidth + 0.5,
+          }
+        }
+        expect(await result.evaluate(fitOf), "the short format text fits at the end of the label row on one line").toEqual({ labelRow: true, oneLine: true, whole: true })
+        // 320px の幅でも、短い文は 1 行に収まり、省かれない（PR #93 の独立レビュー M1。英語の以前の文「Format: name@example.com」は、
+        // 320px で 187px が要り、使える幅は 184px だった）。モバイルの project は、その端末の幅（393px、412px）で上で確かめている
+        if (!isMobile) {
+          const size = page.viewportSize()!
+          await page.setViewportSize({ width: 320, height: 800 })
+          await frames(page, 2)
+          await expect(result).toHaveText(FORMAT[locale].short)
+          expect(await result.evaluate(fitOf), "the short format text fits at the end of the label row on one line at 320 px").toEqual({ labelRow: true, oneLine: true, whole: true })
+          await page.setViewportSize(size)
+          await frames(page, 2)
+        }
+        await expect(demo.getByTestId("invite-email-result-icon")).toBeVisible()
         await expect(input).toHaveAccessibleDescription(new RegExp(FORMAT[locale].full.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
         if (locale === "en") expect(await input.evaluate((el) => (el.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" "))).not.toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/)
       }
@@ -773,6 +791,85 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
       await expect(input).toHaveAttribute("aria-invalid", "true")
       await expect(input).toHaveAccessibleDescription(new RegExp(full))
       expect(await input.evaluate((el) => (el.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" "))).not.toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/)
+    }
+  })
+
+  // Item 50（独立レビューの残り 4）：郵便番号の形のエラーは、ラベルの行の末尾の短い文と入力欄の中のアイコンで示し、入力欄の下の説明を
+  // 入れ替えない。全文は入力欄の説明（sr-only の FieldError）。以前は説明がエラーの文に変わって行の数が変わり（393px の日本語で 1 行から
+  // 2 行）、押している契約のプランの Select が 21px 動いた（一覧は開いたまま）。Blur は、プランの Select を押した時点（mousedown）で起きる
+  for (const locale of ["ja", "en"] as const) {
+    test(`${locale}: a postal-code format error that appears when the plan Select is pressed does not move the Select`, async ({ page, isMobile }) => {
+      const FULL = { ja: "郵便番号は 7 桁の数字で入力してください（例：100-0001）", en: "Enter a seven-digit postal code, such as 100-0001" }[locale]
+      const SHORT = { ja: "7 桁の数字で入力", en: "Enter 7 digits" }[locale]
+      for (const size of isMobile ? [null] : [{ width: 393, height: 852 }, { width: 1280, height: 900 }]) {
+        if (size) await page.setViewportSize(size)
+        await page.goto("about:blank")
+        await page.goto(locale === "en" ? "/?locale=en#/create-edit" : "/#/create-edit")
+        await fast(page)
+        const zip = page.locator("#ce-zip")
+        await zip.fill("12")
+        await expect(zip).toBeFocused()
+        const trigger = page.getByTestId("ce-plan")
+        await trigger.scrollIntoViewIfNeeded()
+        await frames(page, 2)
+        const before = (await trigger.boundingBox())!
+        await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2)
+        await page.mouse.down()
+        await expect(zip).toHaveAttribute("aria-invalid", "true")
+        await frames(page, 2)
+        const during = (await trigger.boundingBox())!
+        await page.mouse.up()
+        expect(during.y, `the plan Select moved when the postal-code error appeared (${size ? size.width : "project"}px)`).toBeCloseTo(before.y, 0)
+        // エラーは、短い文（ラベルの行に 1 行で収まる）、入力欄の中のアイコン、入力欄の説明（全文）で伝える。補完の説明は残す
+        const rule = page.getByTestId("ce-zip-rule")
+        await expect(rule).toHaveText(SHORT)
+        expect(await rule.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5), "the short text is cut off").toBe(true)
+        await expect(page.getByTestId("ce-zip-rule-icon")).toBeVisible()
+        await expect(zip).toHaveAccessibleDescription(new RegExp(FULL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+        await expect(page.getByTestId("ce-zip-error")).toHaveClass(/sr-only/)
+        await page.keyboard.press("Escape")
+        await expect(page.locator("[data-slot=select-content][data-open]")).toHaveCount(0)
+      }
+    })
+  }
+
+  // Item 50（F1）：招待のメールアドレスの入力欄は、フォーカスがある間、確認中と結果（招待済み、確かめられなかった、問題なし）で末尾の
+  // 余白を変えない（入力欄の中にはアイコンだけを置き、短い文はラベルの行に置く）。以前は短い文の幅に合わせて余白を変え（日本語で最大
+  // 200px、英語で最大 211px）、その分だけ入力できる文字の幅が減った。WebKit は、フォーカスのある入力欄の余白が変わると、その入力欄が
+  // 見えるようにページをスクロールした（独立レビュー F1）。入力欄が画面の外にある状態で結果が届いても、ページはスクロールしない
+  test("invite email: the end padding stays while the input has focus, through checking and each result; the page does not scroll to the input", async ({ page }) => {
+    await page.goto("/#/create-edit")
+    await fast(page)
+    const demo = page.getByTestId("invite-demo")
+    const input = demo.locator("#invite-email")
+    const padding = () => input.evaluate((el) => getComputedStyle(el).paddingInlineEnd)
+    /** フォーカスを残したまま、入力欄を画面の外へスクロールする */
+    const scrollAway = () =>
+      page.evaluate(() => {
+        const el = document.getElementById("invite-email")!
+        window.scrollTo(0, 0)
+        if (el.getBoundingClientRect().top > innerHeight) return true
+        window.scrollTo(0, window.scrollY + el.getBoundingClientRect().bottom + 40)
+        return el.getBoundingClientRect().bottom < 0
+      })
+    for (const [email, mode, kind] of [["unverified@example.com", "fail", "unverified"], ["yamada@example.com", "success", "duplicate"], ["new.person@example.com", "success", null]] as const) {
+      await server(page, (s) => (s.latency.check = 2500))
+      if (mode === "fail") await server(page, (s) => (s.checkMode = "fail"))
+      else await server(page, (s) => (s.checkMode = "success"))
+      await input.fill(email)
+      await expect(input).toBeFocused()
+      await expect(demo.getByTestId("invite-email-checking")).toBeVisible()
+      const checking = await padding()
+      expect(await scrollAway(), "the input could not be scrolled out of view").toBe(true)
+      await expect(input).toBeFocused()
+      const scrollY = await page.evaluate(() => window.scrollY)
+      await expect(demo.getByTestId("invite-email-checking")).toHaveCount(0, { timeout: 10_000 })
+      if (kind) await expect(demo.getByTestId("invite-email-result")).toHaveAttribute("data-result", kind)
+      else await expect(demo.getByTestId("invite-email-result")).toHaveCount(0)
+      await frames(page, 2)
+      expect(await padding(), `the end padding changed when the ${kind ?? "valid"} result arrived`).toBe(checking)
+      expect(await page.evaluate(() => window.scrollY), `the page scrolled when the ${kind ?? "valid"} result arrived`).toBe(scrollY)
+      await expect(input).toBeFocused()
     }
   })
 
@@ -1582,13 +1679,105 @@ test.describe("Multi-step Workflow", { tag: "@webkit" }, () => {
     await server(page, (s) => (s.checkMode = "fail"))
     await choose(page, page.locator("#ms-plan"), /^ライト/)
     await page.locator("#ms-seats").fill("8")
-    await expect(page.getByTestId("ms-seats-status")).toBeVisible()
+    await expect(page.getByTestId("ms-seats-result")).toHaveText("確かめられませんでした")
     await expect(page.getByTestId("ms-notice")).toContainText("利用人数を確かめられませんでした")
     await expect(next(page)).toHaveAttribute("aria-disabled", "true")
     await server(page, (s) => (s.checkMode = "success"))
-    await page.getByTestId("ms-seats-recheck").click()
-    await expect(page.getByTestId("ms-seats-status")).toHaveCount(0)
+    // 確かめ直すボタンは、入力欄の中の、アイコンだけのボタン（名前は aria-label）。キーボードで押すと消え（確認中）、フォーカスは
+    // 利用人数の入力欄へ移る（<body> に落とさない）
+    const recheck = page.getByTestId("ms-seats-recheck")
+    await expect(recheck).toHaveAccessibleName("利用人数をもう一度確かめる")
+    await recheck.focus()
+    await page.keyboard.press("Enter")
+    await expect(page.getByTestId("ms-seats-result")).toHaveCount(0)
+    await expect(recheck).toHaveCount(0)
+    await expect(page.locator("#ms-seats")).toBeFocused()
     await expect(page.getByTestId("ms-notice")).not.toContainText("確かめられませんでした")
+  })
+
+  // Item 50（O2）：利用人数の確認中と、確かめられなかったことは、場所を取らない読み上げの領域（role="status"、常に置き、文だけを変える）で
+  // 伝える。以前は、確認中を伝える領域がなく（入力欄の中の Loading だけ）、確かめられなかった文は、表示と同時に挿入する role="status" で、
+  // 読み上げられない場合があった（独立レビューの O2）
+  test("the seats check is announced by a status region that is always present: checking, then could not check", async ({ page }) => {
+    await toTerms(page)
+    await choose(page, page.locator("#ms-plan"), /^ライト/)
+    const region = page.getByTestId("ms-seats-check-status")
+    await expect(region).toHaveAttribute("role", "status")
+    await expect(region).toHaveText("")
+    expect(await region.evaluate((el) => el.getBoundingClientRect().height <= 1), "the status region takes space").toBe(true)
+    await server(page, (s) => (s.latency.check = 2500))
+    await server(page, (s) => (s.checkMode = "fail"))
+    const seats = page.locator("#ms-seats")
+    await seats.fill("8")
+    await expect(page.getByTestId("ms-seats-checking")).toBeVisible()
+    await expect(region).toHaveText("利用人数を確かめています")
+    await expect(seats).toHaveAccessibleDescription(/利用人数を確かめています/)
+    await expect(region).toHaveText(/^利用人数を確かめられませんでした。/, { timeout: 10_000 })
+    // 画面に見える短い文は、2 つ目の読み上げの領域にしない（同じ内容を 2 回読み上げない）
+    await expect(page.getByTestId("ms-seats-result")).toHaveText("確かめられませんでした")
+    await expect(page.getByTestId("ms-seats-result")).toHaveAttribute("aria-hidden", "true")
+    await expect(page.getByTestId("ms-seats-result")).not.toHaveAttribute("role", "status")
+  })
+
+  // Item 50：利用人数の確認の結果（確かめられなかった、プランの上限を超える）と入力の規則のエラーは、ラベルの行の末尾の短い文と入力欄の中の
+  // アイコンで示し、入力欄の下に文を出し入れしない。以前は入力欄の下に 1〜2 行が入り、下の開始日の入力欄と「次へ」が 393px で 50px、
+  // 1280px で 29px 動いた（確かめられなかった場合は結果が届いた時点。上限を超える場合は、以前は Blur の時点で、form-state の変更の後は
+  // 結果が届いた時点）。規則のエラーは、開始日を押した時点（mousedown の Blur）で現れる。確かめられなかった場合の確かめ直すボタンは、
+  // 入力欄の中の末尾に置く（PR #93 のレビュー。以前は入力欄の右に加え、320px では次の行に送られた）
+  test("the seats check results and rule errors do not move the start date or Next; they are shown in the label row and the input", async ({ page, isMobile }) => {
+    test.setTimeout(120_000)
+    for (const size of isMobile ? [null] : [{ width: 320, height: 640 }, { width: 393, height: 852 }, { width: 1280, height: 900 }]) {
+      if (size) await page.setViewportSize(size)
+      for (const [value, mode, kind, full] of [
+        ["8", "fail", "failed", /^利用人数を確かめられませんでした。/],
+        ["12", "success", "limit", /ライト（月額 9,800円）の利用人数は 10 人までです/],
+        ["0", "success", "format", /利用人数は 1〜999 の整数で入力してください/],
+      ] as const) {
+        await page.goto("about:blank")
+        await page.goto("/#/multi-step")
+        await fast(page)
+        await toTerms(page)
+        await choose(page, page.locator("#ms-plan"), /^ライト/)
+        await server(page, (s) => (s.latency.check = 1500))
+        if (mode === "fail") await server(page, (s) => (s.checkMode = "fail"))
+        const seats = page.locator("#ms-seats")
+        const start = page.locator("#ms-start")
+        await seats.fill(value)
+        if (kind !== "format") await expect(page.getByTestId("ms-seats-checking")).toBeVisible()
+        await start.scrollIntoViewIfNeeded()
+        const before = { start: (await start.boundingBox())!.y, next: (await next(page).boundingBox())!.y }
+        if (kind === "format") {
+          // 開始日を押す（mousedown で利用人数から離れ、規則のエラーが現れる）。押している間の位置を測る
+          const box = (await start.boundingBox())!
+          await page.mouse.move(box.x + 24, box.y + box.height / 2)
+          await page.mouse.down()
+          await expect(seats).toHaveAttribute("aria-invalid", "true")
+        } else {
+          await expect(page.getByTestId("ms-seats-checking")).toHaveCount(0, { timeout: 10_000 })
+          await expect(seats).toBeFocused()
+        }
+        await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+        const after = { start: (await start.boundingBox())!.y, next: (await next(page).boundingBox())!.y }
+        if (kind === "format") await page.mouse.up()
+        const at = `${kind}, ${size ? size.width : "project"}px`
+        expect(after.start, `the start date moved (${at})`).toBeCloseTo(before.start, 0)
+        expect(after.next, `Next moved (${at})`).toBeCloseTo(before.next, 0)
+        // 短い文（ラベルの行に 1 行で収まる）、入力欄の中のアイコン（上限と規則のエラー）、全文（入力欄の説明）
+        const short = page.getByTestId("ms-seats-result")
+        await expect(short).toHaveAttribute("data-result", kind)
+        expect(await short.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5), `the short text is cut off (${at})`).toBe(true)
+        if (kind === "failed") {
+          // 確かめ直すボタンは、入力欄の中にある
+          const [button, input] = [(await page.getByTestId("ms-seats-recheck").boundingBox())!, (await seats.boundingBox())!]
+          expect(
+            button.x >= input.x - 0.5 && button.x + button.width <= input.x + input.width + 0.5 && button.y >= input.y - 0.5 && button.y + button.height <= input.y + input.height + 0.5,
+            `the recheck button is outside the input (${at})`
+          ).toBe(true)
+        } else await expect(page.getByTestId("ms-seats-result-icon")).toBeVisible()
+        await expect(seats).toHaveAttribute("aria-invalid", "true")
+        await expect(seats).toHaveAccessibleDescription(full)
+      }
+    }
   })
 
   // 確かめられなかった場合の文は、form-state が locale の言語で作る（Item 50 PR B）。以前の英語の画面は、英語の項目名を入れた
