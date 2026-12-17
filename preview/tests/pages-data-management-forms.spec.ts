@@ -1153,6 +1153,52 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     })
   }
 
+  // Item 50（PR #93 の独立レビュー L3）：押している間に理由の領域を低くしない保持（最小の高さ）は、押した操作が終われば必ず解く。
+  // 以前は副ボタン（右ボタン）の pointerdown でも保持を始め、pointerup が届かない場合（コンテキストメニュー）は、次の pointerup か
+  // ウィンドウの blur まで、以前の理由の高さの空きが残った（合成の pointerdown で 1 秒後も 69px）。pointercancel と、押している間に
+  // フォームが外れた（unmount）場合は、以前から解いていた（ここでは変わらないことを確かめる）
+  test("Record Create: the notice height hold starts only for a primary press, and ends even without a pointerup", { tag: "@webkit" }, async ({ page }) => {
+    const prefix = "record-create"
+    await page.goto("about:blank")
+    await open(page, "#/pages-record-create")
+    await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+    await expect(page.locator(`#${prefix}-notice`)).toContainText("あと")
+    const slot = page.locator("[data-slot=form-actions-notice]")
+    const held = () => slot.evaluate((el: HTMLElement) => el.style.minHeight)
+    const save = submit(page, prefix)
+    await save.scrollIntoViewIfNeeded()
+    const box = (await save.boundingBox())!
+    // 副ボタン：保持を始めない
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down({ button: "right" })
+    await frames(page, 2)
+    expect(await held(), "the hold started for a secondary-button press").toBe("")
+    await page.mouse.up({ button: "right" })
+    const primaryDown = () => save.dispatchEvent("pointerdown", { button: 0, buttons: 1, pointerType: "mouse", isPrimary: true, bubbles: true })
+    // 主ボタンの押下で保持を始め、pointerup が届かなくても、どのボタンも押していないポインターの移動で解く
+    await primaryDown()
+    expect(await held(), "the hold did not start for a primary press").toMatch(/^\d+(\.\d+)?px$/)
+    await page.mouse.move(box.x + box.width / 2 + 4, box.y + box.height / 2)
+    await expect.poll(held, { message: "the hold stayed after a pointer move with no button pressed" }).toBe("")
+    // コンテキストメニュー（macOS の control キーと主ボタン）：pointerup が届かなくても解く
+    await primaryDown()
+    expect(await held()).not.toBe("")
+    await save.dispatchEvent("contextmenu", { button: 0, bubbles: true })
+    await expect.poll(held, { message: "the hold stayed after a context menu" }).toBe("")
+    // pointercancel（以前から解く）
+    await primaryDown()
+    expect(await held()).not.toBe("")
+    await save.dispatchEvent("pointercancel", { pointerType: "mouse", isPrimary: true, bubbles: true })
+    await expect.poll(held, { message: "the hold stayed after pointercancel" }).toBe("")
+    // 押している間にフォームが外れた（unmount）：外れた領域の最小の高さも解く（以前から）
+    await primaryDown()
+    expect(await held()).not.toBe("")
+    const detached = await slot.elementHandle()
+    await page.evaluate(() => (location.hash = "#/pages-data-list"))
+    await expect(slot).toHaveCount(0)
+    expect(await detached!.evaluate((el: HTMLElement) => el.style.minHeight), "the hold stayed on the unmounted notice area").toBe("")
+  })
+
   // Item 50（PR #93 のレビュー）：横に並べるか縦に積むかは、CSS（@lg/form-actions の Container Query）が決めた並びで判断する。以前は
   // clientWidth（整数に丸めた幅）で判断し、511.6px の領域では、CSS は縦に積み、置き方は横に並べる配置として決めたため、理由がボタンの
   // 上に入り、保存のボタンが動いた

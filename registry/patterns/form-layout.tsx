@@ -177,7 +177,10 @@ function useNoticeArrangement(
     const slot = noticeRef.current
     if (!slot) return
     let timer = 0
-    const down = () => {
+    const down = (event: PointerEvent) => {
+      // 主ボタン（左ボタン、タッチ、ペン）の押下だけ。副ボタン（右ボタン）は click にならず、コンテキストメニューが pointerup を止める
+      // 場合がある（以前は副ボタンでも保ち、pointerup が届かないと、以前の理由の高さの空きが残った。PR #93 の独立レビュー L3）
+      if (event.button !== 0) return
       window.clearTimeout(timer)
       if (!pressing.current) slot.style.minHeight = `${slot.getBoundingClientRect().height}px`
       pressing.current = true
@@ -192,15 +195,25 @@ function useNoticeArrangement(
         evaluate()
       }, 0)
     }
+    // pointerup が届かなかった押下も終える：どのボタンも押していないポインターの移動（ほかのウィンドウで離した場合など）と、
+    // コンテキストメニュー（macOS の control キーと主ボタンの押下は、pointerdown の後にメニューを開く）
+    const move = (event: PointerEvent) => {
+      if (event.buttons === 0) up()
+    }
     document.addEventListener("pointerdown", down, true)
     window.addEventListener("pointerup", up, true)
     window.addEventListener("pointercancel", up, true)
+    window.addEventListener("pointermove", move, true)
+    window.addEventListener("contextmenu", up, true)
     window.addEventListener("blur", up)
     return () => {
+      // 押している間に外れた（unmount）場合も、最小の高さと押している状態を解く
       window.clearTimeout(timer)
       document.removeEventListener("pointerdown", down, true)
       window.removeEventListener("pointerup", up, true)
       window.removeEventListener("pointercancel", up, true)
+      window.removeEventListener("pointermove", move, true)
+      window.removeEventListener("contextmenu", up, true)
       window.removeEventListener("blur", up)
       pressing.current = false
       slot.style.minHeight = ""
