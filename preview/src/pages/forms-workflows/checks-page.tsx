@@ -10,13 +10,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/components/ui/toast"
 import { ConfirmActionDialog, useUndoableAction, type UndoHandle } from "@/patterns/confirm-action"
-import { FormSaveError, submitOnEnter, useFormState, type FormFields, type FormSaveResult } from "@/patterns/form-state"
+import { FormSaveError, submitOnEnter, useFormState, type FormFields, type FormLocale, type FormSaveResult } from "@/patterns/form-state"
 import { useAutosave, useInstantSave } from "@/patterns/save-modes"
 import { UnsavedChangesProvider, useNavigationGuard, useUnsavedChanges } from "@/patterns/unsaved-changes"
 
 // Forms & Workflows の検品用の画面（上部の一覧には表示しない）。境界の条件を、ボタンと window.__fdFormsChecks で再現する。
 // 実際の API は使わない。遅延と結果は、この画面の中で決める。
-//   #/forms-checks?case=async    非同期の検証（依存する値、A→B→A、中止を無視する検証、非表示、reset、同期の例外、スコープ）
+//   #/forms-checks?case=async    非同期の検証（依存する値、A→B→A、中止を無視する検証、非表示、reset、同期の例外、スコープ、既定の文の言語）
 //   #/forms-checks?case=submit   Enter による送信（Input、Textarea、Select、Combobox、日付、ボタン、別の Dialog、止めた Enter、押し続け）
 //   #/forms-checks?case=scope    保存、即時保存、自動保存、Undo、確認の Dialog の古い結果とスコープ
 //   #/forms-checks?case=unsaved  保存して移動（一部の失敗、保存中の入力）、移動の失敗の後の保護、新しい変更、
@@ -79,12 +79,14 @@ function AsyncCase() {
   const [scope, setScope] = useState("A")
   // 検証できなかった場合に保存を許すか（製品がサーバーでの検証を保証する場合だけ allow）
   const [allow, setAllow] = useState(false)
+  // 既定の文（検証できなかった場合の文、保存の結果が不明な場合の文）の言語。項目名も同じ言語にする
+  const [locale, setLocale] = useState<FormLocale>("ja")
   const fields: FormFields<AsyncValues> = useMemo(
     () => ({
       org: { label: "組織", required: true },
       showCode: { label: "コードを表示" },
       code: {
-        label: "コード",
+        label: locale === "en" ? "Code" : "コード",
         required: true,
         active: (v) => v.showCode,
         asyncDeps: (v) => v.org,
@@ -98,9 +100,13 @@ function AsyncCase() {
         },
       },
     }),
-    [allow]
+    [allow, locale]
   )
-  const form = useFormState<AsyncValues>({ initialValues: { org: "A", code: "", showCode: true }, fields, scopeKey: scope, asyncDebounceMs: 50 })
+  const form = useFormState<AsyncValues>({ initialValues: { org: "A", code: "", showCode: true }, fields, scopeKey: scope, asyncDebounceMs: 50, locale })
+  // 保存の処理が FormSaveError ではない例外を投げる（結果が不明。formError は既定の文）
+  const submitThrowing = form.handleSubmit(async () => {
+    throw new TypeError("Failed to fetch")
+  })
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap gap-2">
@@ -122,6 +128,12 @@ function AsyncCase() {
         <Button size="sm" variant="secondary" onClick={() => setAllow((a) => !a)} data-testid="toggle-allow">
           検証できない場合の保存（{allow ? "allow" : "block"}）
         </Button>
+        <Button size="sm" variant="secondary" onClick={() => setLocale((l) => (l === "ja" ? "en" : "ja"))} data-testid="toggle-locale">
+          既定の文の言語（{locale}）
+        </Button>
+        <Button size="sm" variant="secondary" onClick={() => void submitThrowing()} data-testid="submit-throwing">
+          保存（例外を投げる）
+        </Button>
       </div>
       {form.isActive("code") && (
         <Field>
@@ -129,7 +141,7 @@ function AsyncCase() {
           <Input {...form.inputProps("code")} data-testid="code" />
         </Field>
       )}
-      <Out testId="async-state" value={{ status: form.asyncStatus("code"), message: form.asyncMessage("code"), canSubmit: form.canSubmit, blockers: form.blockers.map((b) => b.kind) }} />
+      <Out testId="async-state" value={{ status: form.asyncStatus("code"), message: form.asyncMessage("code"), canSubmit: form.canSubmit, blockers: form.blockers.map((b) => b.kind), formStatus: form.status, formError: form.formError }} />
     </div>
   )
 }

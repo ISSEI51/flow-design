@@ -85,11 +85,21 @@ type FailureText = { message: string; short?: string; described?: true }
  */
 type SaveErrorText = string | { message: string; short?: string }
 
+/**
+ * 全文の末尾に文を足す。英語などの、ASCII の文末の記号（. ! ?。閉じの引用符と括弧が続く場合を含む）で終わる文の後には、
+ * 空白を 1 つ入れる。日本語の文（「。」で終わる）はそのままつなぐ。以前は英語でも空白なしでつないでいた
+ * （"…was saved.You cannot save again…"。PR #86 の独立レビューの N4）
+ */
+function appendSentence(text: string, suffix: string): string {
+  if (suffix === "") return text
+  return /[.!?]["')\]]*$/.test(text) && !/^\s/.test(suffix) ? `${text} ${suffix}` : `${text}${suffix}`
+}
+
 /** describe の結果を失敗の文にする。suffix は全文の末尾に足す文（結果が不明な間に保存できない理由など） */
 function failureText(result: SaveErrorText | undefined, fallback: string, suffix = ""): FailureText {
-  if (result === undefined) return { message: `${fallback}${suffix}` }
-  if (typeof result === "string") return { message: `${result}${suffix}`, described: true }
-  return { message: `${result.message}${suffix}`, ...(result.short !== undefined ? { short: result.short } : {}), described: true }
+  if (result === undefined) return { message: appendSentence(fallback, suffix) }
+  if (typeof result === "string") return { message: appendSentence(result, suffix), described: true }
+  return { message: appendSentence(result.message, suffix), ...(result.short !== undefined ? { short: result.short } : {}), described: true }
 }
 
 type SettingSaveState =
@@ -393,12 +403,12 @@ function useInstantSettings<V extends Values>({
     const { classify, describe, messages, blockWhileUnknown } = latest.current
     const unknownSuffix = blockWhileUnknown ? messages.unknownLocked : ""
     if (o.kind === "saved") return { state: "saved" }
-    if (o.kind === "missing") return { state: "unknown", message: `${messages.missing}${unknownSuffix}`, reason: "missing" }
+    if (o.kind === "missing") return { state: "unknown", message: appendSentence(messages.missing, unknownSuffix), reason: "missing" }
     const kind = classify(o.error)
     const text = (fallback: string, suffix = "") => failureText(describe?.(o.error, kind), fallback, suffix)
     // 確定した失敗でも、前の要求の結果が不明なら、サーバーの現在の値はわからない（戻す先がない）。結果の不明として確認させる
     if (unconfirmed && (kind === "failed" || kind === "invalid" || kind === "forbidden")) {
-      return { state: "unknown", message: `${messages.unconfirmedFailed}${unknownSuffix}`, reason: "unconfirmed", cause: kind }
+      return { state: "unknown", message: appendSentence(messages.unconfirmedFailed, unknownSuffix), reason: "unconfirmed", cause: kind }
     }
     switch (kind) {
       case "aborted":
@@ -622,7 +632,7 @@ function useInstantSettings<V extends Values>({
     const { messages, blockWhileUnknown } = latest.current
     const aborted: SettingSaveState = {
       state: "unknown",
-      message: blockWhileUnknown ? `${messages.aborted}${messages.unknownLocked}` : messages.aborted,
+      message: blockWhileUnknown ? appendSentence(messages.aborted, messages.unknownLocked) : messages.aborted,
       reason: "aborted",
     }
     setScoped((s) => {
@@ -753,7 +763,7 @@ function useInstantSettings<V extends Values>({
           if (!guard.isLatest(ticket)) return guard.release(ticket)
           // 確認の取得の待機を中止した場合も含め、確かめられなかった
           const { messages, blockWhileUnknown } = latest.current
-          const status: SettingSaveState = { state: "unknown", message: blockWhileUnknown ? `${messages.unknown}${messages.unknownLocked}` : messages.unknown, reason: "no-response" }
+          const status: SettingSaveState = { state: "unknown", message: blockWhileUnknown ? appendSentence(messages.unknown, messages.unknownLocked) : messages.unknown, reason: "no-response" }
           update((s) => ({ status: { ...s.status, [key]: status } }))
           latest.current.onVerified?.(key, status)
           guard.release(ticket)
@@ -910,7 +920,7 @@ function useSettingsForm<V extends Values>({
     const { messages } = latest.current
     setState((s) =>
       s.status.state === "saving" || s.status.state === "verifying"
-        ? { ...s, status: { state: "unknown", message: `${messages.aborted}${messages.formUnknownLocked}`, reason: "aborted" }, submitted: s.submitted ?? s.values }
+        ? { ...s, status: { state: "unknown", message: appendSentence(messages.aborted, messages.formUnknownLocked), reason: "aborted" }, submitted: s.submitted ?? s.values }
         : s
     )
   }, [presence, setState])
@@ -1019,7 +1029,7 @@ function useSettingsForm<V extends Values>({
           const missing = !result || typeof result !== "object" || (Object.keys(values) as (keyof V)[]).some((k) => (result as V)[k] === undefined)
           if (missing) {
             const { messages } = latest.current
-            const status: SettingSaveState = { state: "unknown", message: `${messages.missing}${messages.formUnknownLocked}`, reason: "missing" }
+            const status: SettingSaveState = { state: "unknown", message: appendSentence(messages.missing, messages.formUnknownLocked), reason: "missing" }
             return finish(status, (s) => ({ ...s, status, submitted: values }))
           }
           if ((guard.isLatest(ticket) || detachedLatest()) && nextVersion !== undefined) versionRef.current = nextVersion
@@ -1068,7 +1078,7 @@ function useSettingsForm<V extends Values>({
       () => presence.whenShown(() => {
         if (!guard.isLatest(ticket)) return done()
         const { messages } = latest.current
-        setState((s) => ({ ...s, status: { state: "unknown", message: `${messages.unknown}${messages.formUnknownLocked}`, reason: "no-response" } }))
+        setState((s) => ({ ...s, status: { state: "unknown", message: appendSentence(messages.unknown, messages.formUnknownLocked), reason: "no-response" } }))
         done()
       }, done)
     )

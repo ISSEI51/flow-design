@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { css, sameColor, token } from "./helpers"
+import { closeToasts, css, pressedOnTarget, recordPress, sameColor, scrollAboveToasts, toastsOver, toastsSettled, token } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // 捕捉されなかった例外と、製品のコードから出たコンソールのエラーを失敗にする（page-errors.ts）。
@@ -95,6 +95,29 @@ test.describe("Tooltip delay precedence", () => {
 
 const visibleToasts = (page: Page) => page.locator("[data-slot=toast]:not([data-limited]):not([data-ending-style])")
 
+// 通知の並びの近くにある操作を押す。通知の並びが動き終わるまで待ち、操作が通知に覆われていれば、文書をスクロールして通知の上に
+// 出してから、見えている中央を page.mouse で押す。押したときと離したときのイベントが、操作に届いたことを確かめる。
+// 通知が上へ動く途中に押すと、押下が通知に届くか、押したときと離したときの対象が分かれて、操作が押されない（item 36 と同じ）。
+async function pressAboveToasts(page: Page, target: Locator) {
+  await toastsSettled(page)
+  await scrollAboveToasts(target)
+  expect(await toastsOver(target)).toBe(0)
+  const b = await box(target)
+  await recordPress(target)
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2)
+  expect(await pressedOnTarget(page)).toEqual([true, true])
+}
+
+async function fourthPersistentToast(page: Page) {
+  for (let i = 0; i < 3; i++) await page.getByTestId("toast-destructive").click()
+  await pressAboveToasts(page, page.getByTestId("toast-action"))
+  await page.waitForTimeout(300)
+  const limited = page.locator("[data-slot=toast][data-limited]")
+  await expect(limited).toHaveCount(1)
+  await expect(limited).toHaveAttribute("inert", "")
+  return limited
+}
+
 test.describe("Toast limit", () => {
   test("a persistent error is not hidden by later successes", async ({ page }) => {
     await open(page, "toast")
@@ -130,17 +153,146 @@ test.describe("Toast limit", () => {
 
   test("a fourth persistent toast hides the oldest until another closes", async ({ page }) => {
     await open(page, "toast")
-    for (let i = 0; i < 3; i++) await page.getByTestId("toast-destructive").click()
-    await page.getByTestId("toast-action").click()
-    await page.waitForTimeout(300)
-    const limited = page.locator("[data-slot=toast][data-limited]")
-    await expect(limited).toHaveCount(1)
-    await expect(limited).toHaveAttribute("inert", "")
+    const limited = await fourthPersistentToast(page)
     // 表示中の通知を 1 つ閉じると、隠れていた通知が再び表示される
     await visibleToasts(page).first().locator("[data-slot=toast-close]").click()
     await expect(limited).toHaveCount(0)
     await expect(visibleToasts(page)).toHaveCount(3)
   })
+
+  // 回帰の検品（independent review の指摘 2）。412×839 では、3 件の失敗の通知が動き終わった後、最も上の通知が「操作つき」の
+  // ボタンの中央を覆う。通知が上へ動く途中に押すと、押す時刻によって押下が通知に届き、4 件目の通知は表示されない（ローカルの調査で、
+  // 3 件目の通知の表示から 92ms 以降の押下）。この test からスクロールの手順（scrollAboveToasts）を除くと、覆われた中央を
+  // page.mouse で押すことになり、押下が通知に届いて（pressedOnTarget が [false, false]）失敗する。修正の前の test は
+  // getByTestId("toast-action").click() で押していた。Playwright の locator の操作は、止まった通知の重なりを見つけると
+  // スクロールしてやり直すため、動き終わった後の重なりでは失敗しない。
+  test("at 412×839 the settled stack covers the action trigger; it is scrolled above the stack before the press", async ({ page }) => {
+    await page.setViewportSize({ width: 412, height: 839 })
+    await open(page, "toast")
+    const action = page.getByTestId("toast-action")
+    for (let i = 0; i < 3; i++) await page.getByTestId("toast-destructive").click()
+    // 前提：通知の並びが動き終わった後、最も上の通知がボタンの中央を覆う
+    await toastsSettled(page)
+    expect(await toastsOver(action)).toBeGreaterThan(0)
+    expect(
+      await action.evaluate((el) => {
+        const r = el.getBoundingClientRect()
+        return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest("[data-slot=toast]")
+      })
+    ).toBe(true)
+    await pressAboveToasts(page, action)
+    await expect(page.locator("[data-slot=toast][data-limited]")).toHaveCount(1)
+    await expect(page.locator("[data-slot=toast]", { hasText: "請求書をアーカイブしました" })).toBeVisible()
+  })
+})
+
+// 通知の並びの高さ（--toast-stack-height）と、フォーカスのためのスクロールの余白（toast.tsx、theme.css）
+test.describe("Toast scroll padding", { tag: "@webkit" }, () => {
+  // promise が ms 以内に解決しなければ null を返す（ページが応答しない場合）
+  const within = <T,>(p: Promise<T>, ms: number) =>
+    Promise.race([p, new Promise<null>((resolve) => setTimeout(() => resolve(null), ms))])
+
+  // 回帰の検品（PR #103 の independent review の指摘 1）。toast.tsx の 2 つ目の module instance（別に bundle したアプリ、
+  // monorepo の別の package のコピー）が、自分の ToastProvider と Toaster を表示する（通知なし）。Vite は "?dup=1" を付けた
+  // URL を別の module として読み込む。アプリの Toaster が通知を表示しても、ページは応答し、値は 1 つに決まる。
+  // 修正の前は、module instance ごとに値を持ち、2 つの Toaster が <html> の style を互いに書き換え続けて、ページが応答しなく
+  // なった（WebKit では page.evaluate が 5000ms 以内に戻らず、Chromium では通知を出す click が戻らなかった）。
+  test("two module instances of toast.tsx publish one stack height and the page keeps responding", async ({ page }) => {
+    // 読み込んだ module の URL を performance から探すため、resource timing の記録の上限（既定 250 件）を広げる
+    await page.addInitScript(() => performance.setResourceTimingBufferSize(10_000))
+    await page.setViewportSize({ width: 393, height: 659 })
+    await open(page, "toast")
+    const mounted = await page.evaluate(async () => {
+      const names = performance.getEntriesByType("resource").map((e) => e.name)
+      const toastUrl = names.find((n) => /\/components\/ui\/toast\.tsx(\?|$)/.test(n))
+      const reactUrl = names.find((n) => /\/deps\/react\.js(\?|$)/.test(n))
+      const clientUrl = names.find((n) => /\/deps\/react-dom_client\.js(\?|$)/.test(n))
+      if (!toastUrl || !reactUrl || !clientUrl) return { error: JSON.stringify({ toastUrl, reactUrl, clientUrl }) }
+      const u = new URL(toastUrl)
+      const app = await import(/* @vite-ignore */ toastUrl)
+      const dup = await import(/* @vite-ignore */ `${u.origin}${u.pathname}?dup=1`)
+      const React = (await import(/* @vite-ignore */ reactUrl)).default
+      const client = (await import(/* @vite-ignore */ clientUrl)).default
+      const host = document.createElement("div")
+      document.body.append(host)
+      client.createRoot(host).render(React.createElement(dup.ToastProvider, null, React.createElement(dup.Toaster, { "aria-label": "別の module の通知" })))
+      return { separate: app.Toaster !== dup.Toaster }
+    })
+    // 前提：別の module instance の Toaster が表示されている
+    expect(mounted).toEqual({ separate: true })
+    await expect(page.locator("[data-slot=toaster]")).toHaveCount(2)
+    await expect(page.getByLabel("別の module の通知")).toHaveCount(1)
+    // アプリの Toaster（1 つ目の module instance）が通知を 1 件表示する
+    const shown = await within(page.getByTestId("toast-destructive").dispatchEvent("click").then(() => true), 5000)
+    const answered = shown && (await within(page.evaluate(() => true), 5000))
+    if (!answered) await page.context().close().catch(() => undefined)
+    expect(answered, "通知の表示の後に、ページが 5000ms 以内に応答する").toBe(true)
+    await expect(page.locator("[data-slot=toast]")).toHaveCount(1)
+    await toastsSettled(page)
+    const stack = await page.evaluate(() => ({
+      value: parseFloat(document.documentElement.style.getPropertyValue("--toast-stack-height")),
+      expected: document.documentElement.clientHeight - document.querySelector("[data-slot=toast]")!.getBoundingClientRect().top + 8,
+    }))
+    expect(Math.abs(stack.value - stack.expected)).toBeLessThan(1.5)
+    // 通知を閉じると、--toast-stack-height を外す
+    await closeToasts(page)
+    await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue("--toast-stack-height")), { timeout: 5000 }).toBe("")
+  })
+
+  // 回帰の検品（PR #103 の independent review の指摘 2）。40rem 以上の画面では、通知の並びは右下の列だけを覆う。余白は全幅に
+  // 効くため、Toaster は --toast-stack-height を設定しない。通知に覆われていない左の列の入力欄（画面の下端から 130px 上）を
+  // 押して文字を入力しても、文書はスクロールしない。修正の前は、文字の入力で文書が 183px スクロールした（1280×900、640×360、
+  // 通知 3 件。Chromium、WebKit）。
+  for (const [width, height] of [
+    [1280, 900],
+    [640, 360],
+  ] as const) {
+    test(`wide screens: no toast scroll padding at ${width}×${height}; typing in an input the toasts do not cover does not scroll`, async ({ page, isMobile }) => {
+      test.skip(isMobile, "画面の幅を変えて確かめる")
+      await page.setViewportSize({ width, height })
+      await open(page, "toast")
+      // 検品用の入力欄を main の先頭（左の列）に加え、画面の下端から 130px 上に置く
+      await page.evaluate((h) => {
+        const box = document.createElement("div")
+        box.innerHTML =
+          '<div style="height:1500px"></div><input data-test-input aria-label="検品用の入力欄" style="display:block;width:200px;height:32px;border:1px solid"><div style="height:1500px"></div>'
+        document.querySelector("main")!.prepend(box)
+        const r = document.querySelector("[data-test-input]")!.getBoundingClientRect()
+        window.scrollBy({ top: r.top - (h - 130), behavior: "instant" })
+      }, height)
+      for (let i = 0; i < 3; i++) await page.getByTestId("toast-destructive").dispatchEvent("click")
+      await expect(page.locator("[data-slot=toast]")).toHaveCount(3)
+      await toastsSettled(page)
+      const input = page.locator("[data-test-input]")
+      // 前提：通知は入力欄に重ならない。入力欄は画面の下端から 130px 上にある
+      expect(await toastsOver(input)).toBe(0)
+      const b = await box(input)
+      expect(Math.abs(height - 130 - b.y)).toBeLessThan(1)
+      // 押して文字を入力する間の文書のスクロールを数える
+      const start = await page.evaluate(() => {
+        const w = window as unknown as { __scrolls: number }
+        w.__scrolls = 0
+        window.addEventListener("scroll", () => w.__scrolls++)
+        return document.scrollingElement!.scrollTop
+      })
+      await page.mouse.click(b.x + 20, b.y + b.height / 2)
+      await expect(input).toBeFocused()
+      await page.keyboard.type("abc")
+      await expect(input).toHaveValue("abc")
+      await page.waitForTimeout(300)
+      expect(
+        await page.evaluate(() => ({ scrollTop: document.scrollingElement!.scrollTop, scrolls: (window as unknown as { __scrolls: number }).__scrolls }))
+      ).toEqual({ scrollTop: start, scrolls: 0 })
+      // 余白は 0（Toaster は 40rem 以上の画面で --toast-stack-height を設定しない）
+      expect(
+        await page.evaluate(() => ({
+          stack: document.documentElement.style.getPropertyValue("--toast-stack-height"),
+          attribute: document.querySelectorAll("[data-stack-height]").length,
+          padding: getComputedStyle(document.documentElement).scrollPaddingBottom,
+        }))
+      ).toEqual({ stack: "", attribute: 0, padding: "0px" })
+    })
+  }
 })
 
 test.describe("Toast keyboard", () => {
