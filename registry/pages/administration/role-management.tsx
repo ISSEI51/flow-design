@@ -752,6 +752,7 @@ function RoleEditor<P extends string, F extends string, R extends string>({
       name: {
         label: t("ロールの名前"),
         required: true,
+        requiredMessage: t("ロールの名前を入力してください"),
         normalize: (v) => v.trim(),
         validate: (v) => {
           const name = v.trim()
@@ -784,6 +785,7 @@ function RoleEditor<P extends string, F extends string, R extends string>({
     fields,
     scopeKey: `${scopeKey}:${role?.id ?? "new"}`,
     requireChanges: role !== null,
+    locale,
   })
   const unknown = form.status === "unknown"
   useUnsavedChanges({ dirty: form.isDirty || unknown, unknown, saving: form.submitting, label: role ? locale === "en" ? `Role "${roleName(role, locale)}"` : `ロール「${role.name}」` : t("新しいロール"), revision: form.revision, onDiscard: () => form.discard() })

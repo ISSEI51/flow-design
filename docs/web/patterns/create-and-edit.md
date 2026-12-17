@@ -16,7 +16,7 @@
 
 | 部分 | 部品 | 仕様 |
 | --- | --- | --- |
-| フォームの状態 | `useFormState({ initialValues, fields, asyncDebounceMs, scopeKey, requireChanges })` | 下の「状態管理」。`scopeKey` は下の「スコープと世代」、`requireChanges` は編集のフォーム |
+| フォームの状態 | `useFormState({ initialValues, fields, asyncDebounceMs, scopeKey, requireChanges, locale })` | 下の「状態管理」。`scopeKey` は下の「スコープと世代」、`requireChanges` は編集のフォーム、`locale` は製品が渡さない文（既定の文）の言語（`"ja"`、既定）か `"en"`。下の「既定の文の言語」 |
 | 項目の定義 | `FormFields<V>`（`label`、`required`、`requiredMessage`、`isEmpty`、`validate`、`validateAsync`、`asyncDeps`、`asyncFailure`、`asyncTimeoutMs`、`active`、`normalize`） | 検証の規則の中身は製品が書く |
 | 文字の入力欄 | `form.inputProps(name)` を Input、Textarea に渡す | `name`、`value`、`required`、`onChange`、`onCompositionStart`、`onCompositionEnd`、`onBlur` |
 | 選択式の項目 | `form.setValue(name, value, { commit: true })` | Select、Checkbox、日付。選んだ時点で入力を終えたとみなす |
@@ -250,6 +250,7 @@
 - 値やキーが変わったら、前のキーの確認を中止する（`AbortSignal`）。古いキーの応答、`reset` の後、スコープの変更の後、アンマウントの後の応答は使わない。`AbortSignal` を無視して遅れて応答する validator の結果も、キーと世代で照合して捨てる（A → B → A と値を戻した場合も、最初の A の応答で現在の A を決めない）。
 - 期限は `asyncTimeoutMs`（既定 10000ms）。期限を過ぎたら検証できなかった（`error` か `unverified`）とし、その後に届いた応答は使わない。例の顧客コードは 5000ms。
 - 文は `asyncMessage(name)` で読む。`asyncFailure` が `"block"`（`error`）の場合、期限切れは「{label}の確認が時間内に終わりませんでした。もう一度確かめてください」、それ以外は「{label}を確かめられませんでした。通信の状態を確認して、もう一度確かめてください」。`"allow"`（`unverified`）の場合は確かめ直しを求めず、期限切れは「{label}の確認が時間内に終わりませんでした。保存するときに確かめます」、それ以外は「{label}をいまは確かめられませんでした。保存するときに確かめます」。v0.1 の途中では、`unverified` でも「もう一度確かめてください」と示していた（保存できるのに、確かめ直しが必要と誤解させた）。
+- 既定の文の言語：`locale: "en"` の場合、上の文は英語になる。`"block"` は "Checking the {label} did not finish in time. Check again."、"Could not check the {label}. Check your connection, then check again."、`"allow"` は "Checking the {label} did not finish in time. It will be checked when you save."、"Could not check the {label} now. It will be checked when you save."（{label} は先頭だけが大文字の語を小文字にする。"Number of users" → "number of users"。"URL" はそのまま）。同じく、`requiredMessage` がない必須の項目の文は "Enter the {label}."、保存の結果が不明な場合の `formError`（`FormSaveError` ではない例外）は "Could not confirm whether this was saved. Check whether it was saved, then save again only if needed."（確かめる操作の名前はページごとに違うため書かない）。製品が渡した文（`requiredMessage`、`validate` と `validateAsync` の戻り値、`FormSaveError` の文）は変えない。英語の画面では `locale` を渡す。以前は日本語の文だけで、英語の画面では、英語の項目名を入れた日本語の文（"Number of usersを確かめられませんでした。…"）を、ページの翻訳が組み立て直していた。
 - 例：顧客コードを確かめられなかった場合は、保存ボタンの近くに「顧客コードを確かめられませんでした。確かめ直すと保存できます」、項目のラベルの行に「確かめられませんでした」、入力欄の中に確かめ直すアイコンだけのボタン（名前と Tooltip は「顧客コードをもう一度確かめる」。`revalidate("code")`）を示す（`#/forms-app?page=customer-new`、「非同期の検証（顧客コードの重複）」の「通信の失敗」「応答しない」）。重複の確認はワークスペースごとに行う（九州支店には `C-0001` がない）。
 
 `asyncFailure` の選び方：
