@@ -5,8 +5,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
-import { checkCorrespondence, jobStatuses, LOCAL_JOBS, localStep, nodeModulesProblems, nodeProblems, parseWorkflow, PLAN_OUTPUTS, PREVIEW_HOLD, PREVIEW_JOBS_DIGEST,
-  previewJobsDigest, selectJobs, SELECTION_OUTPUTS, SKIPPED_ACTIONS, stepPlans, topLevelProblems, unitTestCommands, WORKFLOW } from "./local-ci.mjs"
+import { checkCorrespondence, jobStatuses, LOCAL_JOBS, localStep, nodeModulesProblems, nodeProblems, parseWorkflow, PLAN_OUTPUTS, PREVIEW_HOLD, REPLACED_JOBS,
+  REPLACED_JOBS_DIGEST, replacedJobsDigest, selectJobs, SELECTION_OUTPUTS, SKIPPED_ACTIONS, stepPlans, topLevelProblems, unitTestCommands, WORKFLOW } from "./local-ci.mjs"
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
 const script = fileURLToPath(new URL("./local-ci.mjs", import.meta.url))
@@ -16,6 +16,9 @@ const plan = (overrides = {}) => ({ full: false, preview: false, site: false, re
   scopedLanes: [], ...overrides })
 // 問題の行の種類（job と内容の説明の前まで。digest の値は除く）
 const kinds = (problems) => problems.map((problem) => problem.split(/:| \(digest /)[0])
+const DIGEST_CHANGED = "quality.yml replaced jobs changed"
+// plan の行の変更は REPLACED_JOBS_DIGEST も変える。先頭の digest の行を確かめて、残りの行を返す
+const afterDigest = (problems) => { assert.equal(kinds(problems)[0], DIGEST_CHANGED); return problems.slice(1) }
 // quality.yml の 1 つの job の行（次の job の行の前まで）だけを書き換えた全文
 function editJob(id, edit) {
   const start = workflowText.indexOf(`\n  ${id}:\n`) + 1
@@ -67,12 +70,12 @@ test("a new, removed or re-conditioned quality.yml job, or a job-level env, stop
   const conditioned = parseWorkflow(workflowText.replace("    if: needs.plan.outputs.site == 'true'\n", "    if: needs.plan.outputs.site == 'true' || needs.plan.outputs.registry == 'true'\n"))
   assert.equal(checkCorrespondence(conditioned).length, 1)
   assert.match(checkCorrespondence(conditioned)[0], /^quality\.yml job site-browser condition changed/)
-  // preview の job の条件の変更は、条件の行と、preview の job の digest の行になる
+  // preview の job の条件の変更は、条件の行と、REPLACED_JOBS_DIGEST の行になる
   const fullCondition = parseWorkflow(workflowText.replace("needs.plan.outputs.date_only != 'true' && !(needs.preview-full-reuse", "!(needs.preview-full-reuse"))
-  assert.deepEqual(kinds(checkCorrespondence(fullCondition)), ["quality.yml job preview-full-lane condition changed", "quality.yml preview jobs changed"])
+  assert.deepEqual(kinds(checkCorrespondence(fullCondition)), ["quality.yml job preview-full-lane condition changed", DIGEST_CHANGED])
   const reuseCondition = parseWorkflow(workflowText.replace("  preview-full-reuse:\n    needs: plan\n    if: ${{ needs.plan.outputs.full == 'true' && needs.plan.outputs.date_only != 'true' }}\n",
     "  preview-full-reuse:\n    needs: plan\n    if: ${{ needs.plan.outputs.full == 'true' }}\n"))
-  assert.deepEqual(kinds(checkCorrespondence(reuseCondition)), ["quality.yml job preview-full-reuse condition changed", "quality.yml preview jobs changed"])
+  assert.deepEqual(kinds(checkCorrespondence(reuseCondition)), ["quality.yml job preview-full-reuse condition changed", DIGEST_CHANGED])
   const withEnv = parseWorkflow(workflowText.replace("  static:\n    needs: plan\n", "  static:\n    needs: plan\n    env:\n      FOO: bar\n"))
   assert.deepEqual(checkCorrespondence(withEnv), ["quality.yml job static uses env, which local-ci does not apply"])
 })
@@ -85,21 +88,25 @@ test("the plan job's outputs must be the plan.mjs outputs local-ci selects with;
   assert.deepEqual([...used].filter((name) => name !== "date_only").sort(), [...SELECTION_OUTPUTS].sort())
   // L3 の再現: skills_fixtures に skills の出力を割り当てると、CI は skills の変更で skills-fixtures を実行し、手元は実行しない
   const swapped = parseWorkflow(editJob("plan", (body) => body.replace("skills_fixtures: ${{ steps.scope.outputs.skills_fixtures }}", "skills_fixtures: ${{ steps.scope.outputs.skills }}")))
-  assert.deepEqual(checkCorrespondence(swapped), ['quality.yml plan output skills_fixtures is "${{ steps.scope.outputs.skills }}" (local-ci expects "${{ steps.scope.outputs.skills_fixtures }}")'])
+  assert.deepEqual(afterDigest(checkCorrespondence(swapped)), ['quality.yml plan output skills_fixtures is "${{ steps.scope.outputs.skills }}" (local-ci expects "${{ steps.scope.outputs.skills_fixtures }}")'])
   for (const name of Object.keys(PLAN_OUTPUTS)) {
     const other = name === "full" ? "preview" : "full"
     const changed = parseWorkflow(editJob("plan", (body) => body.replace(new RegExp(`\n {6}${name}: .*\n`), `\n      ${name}: \${{ steps.scope.outputs.${other} }}\n`)))
-    assert.deepEqual(checkCorrespondence(changed), [`quality.yml plan output ${name} is "\${{ steps.scope.outputs.${other} }}" (local-ci expects "${PLAN_OUTPUTS[name]}")`], name)
+    assert.deepEqual(afterDigest(checkCorrespondence(changed)), [`quality.yml plan output ${name} is "\${{ steps.scope.outputs.${other} }}" (local-ci expects "${PLAN_OUTPUTS[name]}")`], name)
     const removed = parseWorkflow(editJob("plan", (body) => body.replace(new RegExp(`\n {6}${name}: .*\n`), "\n")))
-    assert.deepEqual(checkCorrespondence(removed), [`quality.yml plan output ${name} is null (local-ci expects ${JSON.stringify(PLAN_OUTPUTS[name])})`], name)
+    assert.deepEqual(afterDigest(checkCorrespondence(removed)), [`quality.yml plan output ${name} is null (local-ci expects ${JSON.stringify(PLAN_OUTPUTS[name])})`], name)
   }
   const added = parseWorkflow(editJob("plan", (body) => body.replace("    outputs:\n", "    outputs:\n      lint: ${{ steps.scope.outputs.lint }}\n")))
-  assert.deepEqual(checkCorrespondence(added), ["quality.yml plan output lint is not known to local-ci"])
+  assert.deepEqual(afterDigest(checkCorrespondence(added)), ["quality.yml plan output lint is not known to local-ci"])
 })
 
-test("any change to the lines of the 7 preview jobs stops local-ci until PREVIEW_JOBS_DIGEST is updated; comments and blank lines do not", () => {
-  assert.equal(previewJobsDigest(jobs), PREVIEW_JOBS_DIGEST)
+test("any change to the lines of plan, the 7 preview jobs or quality-summary stops local-ci until REPLACED_JOBS_DIGEST is updated; comments and blank lines do not", () => {
+  assert.equal(replacedJobsDigest(jobs), REPLACED_JOBS_DIGEST)
   const preview = LOCAL_JOBS.find((entry) => entry.mode === "full-pair").workflow
+  // local-ci が quality.yml の手順を実行しない job のすべて（ほかの job は手順をそのまま実行する）
+  assert.deepEqual(REPLACED_JOBS, ["plan", ...preview, "quality-summary"])
+  assert.deepEqual(LOCAL_JOBS.filter((entry) => !entry.workflow.some((id) => REPLACED_JOBS.includes(id))).map((entry) => entry.mode),
+    ["steps", "steps", "steps", "steps", "steps"])
   const changes = {
     "a new step in preview-full-lane": editJob("preview-full-lane", (body) => body.replace("\n    steps:\n", "\n    steps:\n      - run: npm run extra-check\n")),
     "a changed run in preview-full-reuse": editJob("preview-full-reuse", (body) => body.replace(/\n( +run: )(.*)\n/, "\n$1$2 --extra\n")),
@@ -108,20 +115,29 @@ test("any change to the lines of the 7 preview jobs stops local-ci until PREVIEW
     "the preview-full condition": editJob("preview-full", (body) => body.replace(/\n {4}if: .*\n/, "\n    if: ${{ always() }}\n")),
     "preview-full-review's needs": editJob("preview-full-review", (body) => body.replace(/\n {4}needs: .*\n/, "\n    needs: [plan, preview-full-run1]\n")),
     "a job-level env in preview-scoped": editJob("preview-scoped", (body) => body.replace("\n    steps:\n", "\n    env:\n      EXTRA: \"1\"\n    steps:\n")),
+    // PR #100 の 2 回目の差分のレビューの D2-1: 手元の plan と summary は、これらの行を読まない
+    "a failing step in quality-summary": editJob("quality-summary", (body) => body.replace("\n    steps:\n", "\n    steps:\n      - run: test -d docs/agent-skills/fixtures\n")),
+    "a changed command in quality-summary": editJob("quality-summary", (body) => body.replace(/(run: node scripts\/verify\/quality-summary\.mjs .*)\n/, "$1 --strict\n")),
+    "quality-summary's needs": editJob("quality-summary", (body) => body.replace("      - preview-full\n    if: always()\n", "    if: always()\n")),
+    "a changed plan.mjs argument in plan": editJob("plan", (body) => body.replace(' --before "$PUSH_BEFORE"\n', "\n")),
+    "an extra output line in plan's date_ready step": editJob("plan", (body) => body.replace(`run: echo 'date_only=true' >> "$GITHUB_OUTPUT"\n`, `run: echo 'date_only=true' >> "$GITHUB_OUTPUT"; echo 'skills_fixtures=true' >> "$GITHUB_OUTPUT"\n`)),
+    "a step condition in plan": editJob("plan", (body) => body.replace("\n        if: steps.date_proof.outcome == 'success' && steps.date_upload.outcome == 'success'\n", "\n        if: steps.date_proof.outcome == 'success'\n")),
+    "a job-level condition on plan": editJob("plan", (body) => body.replace("  plan:\n", "  plan:\n    if: github.event_name == 'push'\n")),
   }
   for (const [what, text] of Object.entries(changes)) {
     const problems = checkCorrespondence(parseWorkflow(text))
-    assert.deepEqual(kinds(problems), ["quality.yml preview jobs changed"], what)
-    assert.match(problems[0], /^quality\.yml preview jobs changed \(digest [0-9a-f]{64}, local-ci expects [0-9a-f]{64}\): check that scripts\/verify\/full-pair\.sh still runs what they run, then update PREVIEW_JOBS_DIGEST in scripts\/verify\/local-ci\.mjs$/)
+    assert.deepEqual(kinds(problems), [DIGEST_CHANGED], what)
+    assert.match(problems[0], /^quality\.yml replaced jobs changed \(digest [0-9a-f]{64}, local-ci expects [0-9a-f]{64}\): check that the local plan, scripts\/verify\/full-pair\.sh and the local summary still do what plan, preview-scoped-lane, preview-scoped, preview-full-reuse, preview-full-lane, preview-full-run1, preview-full-review, preview-full, quality-summary do, then update REPLACED_JOBS_DIGEST in scripts\/verify\/local-ci\.mjs$/, what)
   }
-  // 注釈だけの行、空行、行末の空白、preview でない job の変更は、digest を変えない
+  // YAML の注釈だけの行、空行、行末の空白、REPLACED_JOBS でない job の変更は、digest を変えない
   const unchanged = {
     "a comment line": editJob("preview-full-lane", (body) => body.replace("\n    steps:\n", "\n    # a note\n    steps:\n")),
     "a blank line": editJob("preview-full", (body) => body.replace("\n    steps:\n", "\n\n    steps:\n")),
     "trailing spaces": editJob("preview-scoped-lane", (body) => body.replace("\n    steps:\n", "\n    steps:   \n")),
+    "a comment line in quality-summary": editJob("quality-summary", (body) => body.replace("\n    steps:\n", "\n    # a note\n    steps:\n")),
     "a change in static": editJob("static", (body) => body.replace("\n    steps:\n", "\n    steps:\n      - run: npm run extra-check\n")),
   }
-  for (const [what, text] of Object.entries(unchanged)) assert.equal(previewJobsDigest(parseWorkflow(text)), PREVIEW_JOBS_DIGEST, what)
+  for (const [what, text] of Object.entries(unchanged)) assert.equal(replacedJobsDigest(parseWorkflow(text)), REPLACED_JOBS_DIGEST, what)
   assert.equal(preview.length, 7)
 })
 

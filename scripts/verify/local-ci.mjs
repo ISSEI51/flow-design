@@ -15,7 +15,8 @@
 //
 // 方式:
 //   - quality.yml の job の一覧を読み、下の LOCAL_JOBS の対応と比べる。対応のない job、選択の条件（if:）の変更、
-//     plan の outputs の変更（PLAN_OUTPUTS）、preview の 7 つの job の行の変更（PREVIEW_JOBS_DIGEST）、
+//     plan の outputs の変更（PLAN_OUTPUTS）、手元の別の処理が代わる 9 つの job（plan、preview の 7 つ、quality-summary）の
+//     行の変更（REPLACED_JOBS_DIGEST）、
 //     手元で実行できない書き方（${{ runner.temp }} 以外の式、手順の if:、job の env:、最上位の env: と defaults: など）が
 //     あれば、実行せずに終了コード 2 で終わる（quality.yml が変わったのに、このスクリプトが古い対応で実行することを防ぐ）。
 //     選んだ job のすべての手順を、どの job も始める前に確かめる。
@@ -94,13 +95,20 @@ export const PLAN_OUTPUTS = {
   date_only: "${{ steps.date_ready.outputs.date_only }}",
   base_sha: "${{ steps.scope.outputs.base_sha }}",
 }
-// 手元の preview（scripts/verify/full-pair.sh）が代わる quality.yml の 7 つの job の行の sha256（previewJobsDigest）。
-// job の行（if:、needs:、strategy: の matrix、env:、outputs:、手順のすべて。空行と、注釈だけの行は除く）が変われば終了コード 2。
-// full-pair.sh が変わった job と同じ内容を実行することを確かめてから、この値を更新する（PR #100 の差分のレビューの L3）。
-export const PREVIEW_JOBS_DIGEST = "97a2e52b9dfbc43b310f30e7d09588f9110427ff694d1d9caa4924cbbae844cf"
-export function previewJobsDigest(jobs) {
-  const ids = LOCAL_JOBS.find((entry) => entry.mode === "full-pair").workflow
-  return createHash("sha256").update(JSON.stringify(ids.map((id) => [id, jobs.get(id)?.source ?? null]))).digest("hex")
+// local-ci が quality.yml の手順を実行せず、手元の別の処理が代わる job（mode が steps でないもの）: plan（plan.mjs を
+// merge-base から HEAD の範囲で実行する）、preview の 7 つ（scripts/verify/full-pair.sh）、quality-summary（下の summary）。
+export const REPLACED_JOBS = LOCAL_JOBS.filter((entry) => entry.mode !== "steps").flatMap((entry) => entry.workflow)
+// REPLACED_JOBS の行の sha256（replacedJobsDigest）。job の行（if:、needs:、strategy: の matrix、env:、outputs:、permissions:、
+// 手順のすべて）が変われば終了コード 2。空行、行末の空白、YAML の注釈だけの行は除く。`run: |` の block の中の `#` の行は
+// block の内容なので含む（PR #100 の差分のレビューの L3、2 回目の差分のレビューの D2-1）。
+// 更新の手順: 終了コード 2 の行（と local-ci.test.mjs の失敗）が新しい値を示す。手元の plan、full-pair.sh、summary が、
+// 変わった job と同じ内容を実行することを確かめてから、この値を新しい値にする。
+// Dependabot（.github/dependabot.yml の github-actions）が、これらの job の `uses: actions/...@<sha>` の行を変える PR では、
+// static の job の local-ci.test.mjs が、この値を更新するまで失敗する。手元はこれらの action を使わない（plan、full-pair.sh、
+// summary のどれも action を実行しない）ため、変わった行が `uses:` の行だけであることを確かめて、同じ branch で値を更新する。
+export const REPLACED_JOBS_DIGEST = "475625d581efd606dc61b71f8bed30b87058fed961c4c35794855d8c3ae507f0"
+export function replacedJobsDigest(jobs) {
+  return createHash("sha256").update(JSON.stringify(REPLACED_JOBS.map((id) => [id, jobs.get(id)?.source ?? null]))).digest("hex")
 }
 
 // preview（full-pair.sh）が共有のロックを持つ見込みの時間。手元の機械での測定はない。根拠は、1 台の GitHub の runner で
@@ -115,6 +123,9 @@ const PREVIEW_OPT_IN = `preview runs scripts/verify/full-pair.sh, which holds th
   "run it with just ci --with-preview, or name it in the job list"
 
 // quality.yml の最上位の key のうち、手元の実行に影響しないもの。ほかの key（env:、defaults: など）は終了コード 2。
+// これらの値は比べない（key の名前だけを確かめる）。最上位の permissions: は、自分の permissions: がない job（static などの
+// 手順の job、preview-scoped-lane、preview-full-lane、preview-full-review、quality-summary）に適用される。その値の変更で
+// CI の結果が変わるかは GitHub で確かめておらず、変わっても local-ci は止まらない（PR #100 の 2 回目の差分のレビューの Low 1）。
 export const TOP_LEVEL_KEYS = ["name", "on", "permissions", "concurrency", "jobs"]
 // 手元で飛ばす action と、手元でその代わりになるもの。ほかの action は終了コード 2。
 export const SKIPPED_ACTIONS = new Map([
@@ -275,12 +286,13 @@ export function checkCorrespondence(jobs) {
       const extra = (job?.keys ?? []).filter((key) => !["needs", "if", "runs-on", "timeout-minutes", "steps", "permissions"].includes(key))
       if (extra.length) problems.push(`quality.yml job ${entry.workflow[0]} uses ${extra.join(", ")}, which local-ci does not apply`)
     }
-    if (entry.mode === "full-pair" && entry.workflow.every((id) => jobs.has(id))) {
-      const digest = previewJobsDigest(jobs)
-      if (digest !== PREVIEW_JOBS_DIGEST) {
-        problems.push(`quality.yml preview jobs changed (digest ${digest}, local-ci expects ${PREVIEW_JOBS_DIGEST}): ` +
-          `check that scripts/verify/full-pair.sh still runs what they run, then update PREVIEW_JOBS_DIGEST in ${relativeSelf()}`)
-      }
+  }
+  if (REPLACED_JOBS.every((id) => jobs.has(id))) {
+    const digest = replacedJobsDigest(jobs)
+    if (digest !== REPLACED_JOBS_DIGEST) {
+      problems.push(`quality.yml replaced jobs changed (digest ${digest}, local-ci expects ${REPLACED_JOBS_DIGEST}): ` +
+        `check that the local plan, scripts/verify/full-pair.sh and the local summary still do what ${REPLACED_JOBS.join(", ")} do, ` +
+        `then update REPLACED_JOBS_DIGEST in ${relativeSelf()}`)
     }
   }
   if (jobs.has("plan")) {
