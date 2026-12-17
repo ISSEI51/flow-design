@@ -135,7 +135,7 @@ export function ContractWizard({
   const stepperLabels = useFormsStepperLabels()
   const discardLabels = useFormsDiscardLabels()
   const fields = contractFields(tr, locale)
-  const form = useFormState<ContractValues>({ initialValues: emptyContract, fields })
+  const form = useFormState<ContractValues>({ initialValues: emptyContract, fields, locale })
   const steps = stepsFor(form.values, tr)
   const blockedFields = new Set(form.blockers.map((b) => b.name))
   const isComplete = (id: StepId) => !stepFields[id].some((f) => blockedFields.has(f))

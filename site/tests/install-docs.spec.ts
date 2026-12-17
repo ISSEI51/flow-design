@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Locator } from "@playwright/test"
 import { readFile } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { resolve } from "node:path"
@@ -131,14 +131,46 @@ const lineStarts = (boxes: { index: number; left: number; top: number }[]) => {
   return [...lines.entries()].sort(([a], [b]) => a - b).map(([, line]) => line)
 }
 
+// The line starts of a command that are not after a newline of the command, a space, "/" or "=" (docs.tsx). Only a word (a run
+// without a space, "/" or "=") that is wider than a continuation line (the code width less the 2-character indent) may break
+// inside, so that the command does not scroll; a word with a hyphen then breaks after a hyphen. At 320 px,
+// 「multi-step-registration」 breaks after 「multi-step-」, and 「issei51.github.io」, which has no hyphen, breaks where the line ends.
+async function misplacedLineStarts(code: Locator) {
+  const text = await code.evaluate((element) => element.textContent ?? "")
+  const { character, lineWidth } = await code.evaluate((element) => {
+    const probe = element.appendChild(document.createElement("span"))
+    probe.style.cssText = "display: inline-block; width: 10ch; padding: 0; border: 0; text-indent: 0"
+    const character = probe.getBoundingClientRect().width / 10
+    probe.remove()
+    return { character, lineWidth: element.getBoundingClientRect().width - 2 * character }
+  })
+  const wordAround = (index: number) => {
+    let start = index
+    let end = index
+    while (start > 0 && /[^\s/=]/.test(text[start - 1])) start--
+    while (end < text.length && /[^\s/=]/.test(text[end])) end++
+    return text.slice(start, end)
+  }
+  return lineStarts(await code.evaluate(glyphBoxes)).slice(1)
+    .filter((line) => {
+      if (/[\s/=]/.test(text[line.index - 1])) return false
+      const word = wordAround(line.index)
+      return word.length * character <= lineWidth - 0.5 || (word.includes("-") && text[line.index - 1] !== "-")
+    })
+    .map((line) => `${text.slice(Math.max(0, line.index - 10), line.index)} / ${text.slice(line.index, line.index + 10)}`)
+}
+
 test("every install command stays in view without scrolling, with a gap before the copy button", async ({ page }) => {
-  for (const viewport of [{ width: 390, height: 844 }, { width: 834, height: 1112 }, { width: 1440, height: 900 }]) {
+  for (const viewport of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { width: 834, height: 1112 }, { width: 1440, height: 900 }]) {
     await page.setViewportSize(viewport)
     for (const [path, commands, count] of [
       ["ja/docs/get-started/", "ol.docs-steps .docs-code", 4],
       ["en/docs/get-started/", "ol.docs-steps .docs-code", 4],
       ["ja/docs/components/button/", "section[aria-labelledby='docs-installation'] .docs-code", 1],
       ["en/docs/components/button/", "section[aria-labelledby='docs-installation'] .docs-code", 1],
+      // The longest item name: at 320 px it is wider than a line.
+      ["ja/docs/pages/multi-step-registration/", "section[aria-labelledby='docs-installation'] .docs-code", 1],
+      ["en/docs/pages/multi-step-registration/", "section[aria-labelledby='docs-installation'] .docs-code", 1],
     ] as const) {
       await page.goto(path)
       await expect(page.locator(commands)).toHaveCount(count)
@@ -162,6 +194,51 @@ test("every install command stays in view without scrolling, with a gap before t
   }
 })
 
+test("install commands wrap only after a space, \"/\" or \"=\"", async ({ page }) => {
+  // docs.tsx: a command wraps after a space, "/" or "=", and a word with a hyphen moves to the next line as a whole. Without this,
+  // 390 px split a host name (「issei51.g / ithub.io」), a file name (「theme. / css」) and the Registry name (「flow- / design」).
+  for (const viewport of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { width: 834, height: 1112 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(viewport)
+    for (const [path, commands, count] of [
+      ["ja/docs/get-started/", "ol.docs-steps .docs-code pre code", 4],
+      ["en/docs/get-started/", "ol.docs-steps .docs-code pre code", 4],
+      ["ja/docs/components/button/", "section[aria-labelledby='docs-installation'] .docs-code pre code", 1],
+      ["en/docs/components/button/", "section[aria-labelledby='docs-installation'] .docs-code pre code", 1],
+      ["en/docs/pages/multi-step-registration/", "section[aria-labelledby='docs-installation'] .docs-code pre code", 1],
+    ] as const) {
+      await page.goto(path)
+      await expect(page.locator(commands)).toHaveCount(count)
+      for (const [index, code] of (await page.locator(commands).all()).entries()) {
+        expect(await misplacedLineStarts(code), `${path} command ${index + 1} at ${viewport.width}px`).toEqual([])
+      }
+    }
+  }
+})
+
+test("at 320 px, no item's install command scrolls or wraps inside a word that fits a line", async ({ page }) => {
+  // At 320 px the code area is narrower than the longest item names. Every Docs page shows its item's install command (a Docs
+  // entry's slug is the item name in the catalog); the commands are the same in Japanese and English, so the English pages are read.
+  test.setTimeout(180_000)
+  const pages = JSON.parse(await readFile(resolve(root, "site/content/pages.json"), "utf8")) as { path: string; docs?: { slug: string } }[]
+  const catalog = JSON.parse(await readFile(resolve(root, "site/dist/r/catalog.json"), "utf8")) as { items: { name: string; install: unknown }[] }
+  const installable = new Set(catalog.items.filter((item) => item.install).map((item) => item.name))
+  const paths = pages.filter((entry) => entry.docs && installable.has(entry.docs.slug)).map((entry) => entry.path)
+  expect(paths.length).toBeGreaterThan(80)
+  await page.setViewportSize({ width: 320, height: 640 })
+  const problems: string[] = []
+  for (const path of paths) {
+    await page.goto(`en/${path}/`, { waitUntil: "domcontentloaded" })
+    const code = page.locator("section[aria-labelledby='docs-installation'] .docs-code pre code")
+    await expect(code, path).toHaveCount(1)
+    // docs.tsx draws the command's lines after hydration; the static HTML has the plain command.
+    await expect(code.locator(".docs-code-line").first(), path).toBeVisible()
+    const scroll = await page.locator("section[aria-labelledby='docs-installation'] .docs-code pre").evaluate((element) => element.scrollWidth - element.clientWidth)
+    if (scroll > 0) problems.push(`${path}: scrolls ${scroll}px`)
+    for (const start of await misplacedLineStarts(code)) problems.push(`${path}: ${start}`)
+  }
+  expect(problems).toEqual([])
+})
+
 test("a wrapped command continues two characters in from the start of its line", async ({ page }) => {
   const [first] = await expectedSteps()
   await page.setViewportSize({ width: 390, height: 844 })
@@ -171,10 +248,19 @@ test("a wrapped command continues two characters in from the start of its line",
     await expect(codes).toHaveCount(4)
     // Step 2, the Registry registration, is longer than the code area at 390 px, so it takes more than one line.
     const boxes = await codes.nth(1).evaluate(glyphBoxes)
-    const character = boxes[0].right - boxes[0].left
+    // Two characters of the code's font, measured with a 2ch box. WebKit snaps the box of a single glyph (8.45-10 px for an 8.41 px
+    // glyph) and starts each line on a whole pixel, so the indent is compared with 2ch within 1 px; a missing indent is 0 px.
+    const twoCharacters = await codes.nth(1).evaluate((element) => {
+      const probe = element.appendChild(document.createElement("span"))
+      probe.style.cssText = "display: inline-block; width: 2ch; padding: 0; border: 0; text-indent: 0"
+      const width = probe.getBoundingClientRect().width
+      probe.remove()
+      return width
+    })
+    expect(twoCharacters, locale).toBeGreaterThan(10)
     const lines = lineStarts(boxes)
     expect(lines.length, locale).toBeGreaterThan(1)
-    for (const line of lines.slice(1)) expect(Math.abs(line.left - lines[0].left - 2 * character), locale).toBeLessThanOrEqual(1)
+    for (const line of lines.slice(1)) expect(Math.abs(line.left - lines[0].left - twoCharacters), `${locale}: indent ${line.left - lines[0].left} px, 2ch ${twoCharacters} px`).toBeLessThanOrEqual(1)
     // Step 1 has two commands. The second one starts a line at the left edge, not indented as a continuation.
     const firstLines = lineStarts(await codes.nth(0).evaluate(glyphBoxes))
     const secondCommand = firstLines.find((line) => line.index === first.indexOf("\n") + 1)

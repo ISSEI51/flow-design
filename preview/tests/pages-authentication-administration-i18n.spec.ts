@@ -5,6 +5,8 @@ import { DEMO_PASSWORD, NAKAMURA, SATO, submitSignIn } from "./pages-authenticat
 
 collectPageErrors(test)
 
+const japaneseText = /[\u3000-\u30ff\u3400-\u9fff\uff01-\uff60]/
+
 async function open(page: Page, id: string, locale: "ja" | "en", route = "") {
   await page.goto(`/?locale=${locale}#/pages-${id}${route}`)
   await page.waitForFunction(() => window.__fdReference !== undefined)
@@ -95,6 +97,33 @@ for (const locale of ["ja", "en"] as const) {
     await expect(matrix.locator('[data-permission="customers.create"]')).toHaveAttribute("data-granted", "false")
     await expect(matrix).toContainText(english ? "Allowed" : "できる")
     await expect(matrix.locator('[data-permission="roles.manage"]')).toContainText(english ? "Create, edit, and delete roles" : "ロールを作成・変更・削除")
+  })
+
+  // 必須の項目の requiredMessage がない場合、form-state の既定の文（「〈label〉を入力してください」）が英語の画面にも出ていた
+  // （以前は "email addressを入力してください"、"role nameを入力してください"。Item 50 PR B）。
+  // 必須の項目が requiredMessage を持つことは、pages-foundation-registry.spec.ts の "page field rules" で全ページを確かめる
+  test(`${locale}: the required error of the invite email is in the page language`, async ({ page }) => {
+    await open(page, "member-management", locale)
+    await page.getByTestId("members-invite").click()
+    const email = page.getByTestId("members-invite-email")
+    await email.fill("a")
+    await email.fill("")
+    await email.blur()
+    const emailError = page.getByTestId("members-invite-email-error")
+    await expect(emailError).toHaveText(english ? "Please enter your email address" : "メールアドレスを入力してください")
+    if (english) expect(await emailError.textContent()).not.toMatch(japaneseText)
+  })
+
+  test(`${locale}: the required error of the role name is in the page language`, async ({ page }) => {
+    await open(page, "role-management", locale)
+    await page.getByTestId("roles-create").click()
+    const name = page.getByTestId("roles-editor-name")
+    await name.fill("a")
+    await name.fill("")
+    await name.blur()
+    const nameError = page.locator("[data-slot=field]").filter({ has: name }).locator("[data-slot=field-error]")
+    await expect(nameError).toHaveText(english ? "Please enter the role name" : "ロールの名前を入力してください")
+    if (english) expect(await nameError.textContent()).not.toMatch(japaneseText)
   })
 }
 

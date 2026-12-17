@@ -138,7 +138,7 @@ function CreateForm(props: CreateFormProps) {
   const create = permitOf(props, "create")
   const [initial] = React.useState<CustomerValues>(() => ({ ...emptyCustomerValues, ...initialValues }))
   const fields = React.useMemo(() => customerFormFields(checkName, locale), [checkName, locale])
-  const form = useFormState<CustomerValues>({ initialValues: initial, fields, scopeKey })
+  const form = useFormState<CustomerValues>({ initialValues: initial, fields, scopeKey, locale })
   const [created, setCreated] = React.useState<CreatedCustomer | null>(null)
   const [notice, setNotice] = React.useState<string | null>(null)
   const [checking, setChecking] = React.useState(false)

@@ -1,4 +1,4 @@
-# 図版・掲載画像の来歴確認（2026-12-15 更新）
+# 図版・掲載画像の来歴確認（2026-12-18 更新）
 
 対象は `bd22f2f24dc36697e650668e8517335c1fb0d822` を比較基点とする固定候補 `6dcd2de1015b91ecec9aa8a1012a07d755032566` から継続する図版・掲載画像。2026-12-07 の公開表示名更新は固定親 `cf2ebdde68d128ab299c7816ee5583d1435f6e38` からの隔離作業に限る。制作元の追加資料は受け取っていない。Git の著者欄と生成器から確認できる制作経路、画面に表示する第三者素材を区別して記録する。Git の著者欄だけで著作権の帰属や第三者素材の不使用を法的に確定したとは扱わない。
 
@@ -7,9 +7,9 @@
 | `docs/diagrams/*.drawio` 134 件と対応する `*-light.svg` / `*-dark.svg` 268 件 | `scripts/diagrams/build.sh` が列挙する `gen*.py` 18 本を隔離ディレクトリで実行し、当時の134 件の `.drawio` が当時のファイルとバイト一致した。初期の `journey.drawio` は `edd2f03` で収録され、後続の図も各実装・資料のコミットと同時に収録されている。当時の SVG 268 件を XML として解析した結果、外部画像、埋込画像、スクリプト、Web フォントの参照は 0 件。表示要素はテキストと SVG の基本図形。 | 当時の図の直接の制作元はリポジトリ内の生成器と確認できた。公開名を含む現行 `pages-integration-app` の正本と SVG は名称更新時に同じ生成経路で更新した。第三者の画像・フォント素材による差し替え対象は検出されなかった。図の内容や生成器の権利について追加の制作資料はなく、Git とコード検査を超える権利保証はしない。 |
 | `site/public/diagrams/journey-{light,dark}.svg` | 2 件とも `docs/diagrams/` の同名 SVG とバイト一致。公開コピーの導入は `45cd64f`。 | 上段の図と同一。Home の `<img>` の代替テキストと日英表示は維持。 |
 | `docs/web/registry-gallery/information-architecture.drawio` と `information-architecture-{light,dark}.svg` | `.drawio` は `da3e20c` で描画スクリプトと同時収録され、当時の正本は当該コミットと SHA-256 が一致した。隔離ディレクトリで `scripts/diagrams/render-registry-gallery.mjs` を実行し、当時の両 SVG が正本のレンダリングとバイト一致した。正本は外部画像・埋込画像を含まない。各 SVG の 6 個の埋込 PNG は draw.io が正本のテキストを表示するために生成したフォールバック画像で、外部から取り込んだ画像ではない。SVG の draw.io ヘルプへのリンクは素材の取得先ではない。 | 正本と出力の制作経路を確認。現行正本と両 SVG は公開名更新時に同じレンダリング経路で更新した。これらは Pages の配布画像ではない。別作者の素材を示す参照は検出されなかった。 |
-| `site/public/gallery-images/*.jpg` 41 件 | 日本語21件・英語20件。現行は固定 `d20602f` の全件撮影（枠をカードと同じ高さの900pxから始め、下端を区切りで終え、空きの多い枠を高くし、検証用の操作の枠を写さない撮影）から41件すべてを `apply-gallery-capture.mjs` で一括採用（41件とも1440×900で、画素が変わった）。その前は固定 `0356598`、`26b8a1d`、`b2151ed`、`9052a9d` の撮影、さらに前は固定 `5bd955f`・`039f34e`・`71dee1f` に由来する41件だった。取得範囲と SHA は後節。 | 常時表示の文の削減と Gallery 枠の変更を41件に反映し、下端で切れていた内容を隠し、カードの空きの多い枠を高くし、検証用の操作の枠を除き、カードで右側が切れないように41件を16:10にした。新撮影は画面・通信の技術的来歴であり、旧取得や権利の未確認を遡って解消しない。 |
-| `site/public/images/reference-application-dashboard{,-mobile,-dark,-dark-mobile}.png` 日本語4件 | 現行は固定 `d6082ec` の Gallery の managed preview から8件を撮影（2026-12-15）。ライト・ダークとも、デスクトップ 1440×900、モバイル 390×1200。ライト2件の前は固定 `232ed2f` の standalone Preview の撮影。ダーク2件は `b06473c`（2026-12-09）で初収録され、その撮影の run、manifest、通信ログはない。取得範囲と SHA は後節。 | Pages から削除済みの文を写していた8件を置換。ダークはサイトの Dark パレット（`site/src/preview-theme.css`）で描画した画面。 |
-| `site/public/images/reference-application-dashboard-en{,-mobile,-dark,-dark-mobile}.png` 英語4件 | 同じ固定 `d6082ec` の撮影。4件とも、デスクトップ 1440×900、モバイル 390×1200（置換前のライトは 1440×901、390×1201）。ライト2件の前は固定 `232ed2f` の撮影。ダーク2件は `b06473c` で初収録され、撮影の記録はない。旧英語2件は `8c5833d` で初収録され、当時の制作記録は [Website 制作記録](website-verification.md#source-images-and-visual-review)にあるが、初回の通信ログと manifest はない。 | 削除済みの文を写していた4件を置換。英語 Gallery の Reference Application の掲載画像（`site/content/pages.json` の `imageEn`）も16:10になった。旧版の取得・権利の未確認を維持。 |
+| `site/public/gallery-images/*.jpg` 41 件 | 日本語21件・英語20件。41件とも1440×900。現行の4件（Record Create と Import の日英）は固定 `9016a05` の日英の全件撮影（2026-12-18）から、Contract Registration の日本語1件は固定 `f47e3cf` の日英の全件撮影（2026-12-17）から、hash を確かめて限定採用（どちらも日本語の run は full Chromium、英語の run は headless shell）。Contract Registration の英語1件は固定 `3895461` の全件撮影（2026-12-15）の画像。他の35件は固定 `d20602f` の撮影とバイト一致する（34件は `3895461` の撮影でも同じバイトだった。`reference-app.jpg` は `3895461` の撮影で127画素が最大5/255変わったが内容の変化はなく、`d20602f` のバイトに戻した）。`3895461` の撮影は、枠をカードと同じ高さの900pxから始め、下端を区切りで終え、空きの多い枠を高くし、検証用の操作の枠を写さず、Contract Registration を顧客の詳細から開いた状態で写す撮影で、41件を `apply-gallery-capture.mjs` で一括採用した。その前は固定 `d20602f`、`0356598`、`26b8a1d`、`b2151ed`、`9052a9d` の撮影、さらに前は固定 `5bd955f`・`039f34e`・`71dee1f` に由来する41件だった。取得範囲と SHA は後節。 | 常時表示の文の削減と Gallery 枠の変更を41件に反映し、下端で切れていた内容を隠し、カードの空きの多い枠を高くし、検証用の操作の枠を除き、カードで右側が切れないように41件を16:10にした。新撮影は画面・通信の技術的来歴であり、旧取得や権利の未確認を遡って解消しない。 |
+| `site/public/images/reference-application-dashboard{,-mobile,-dark,-dark-mobile}.png` 日本語4件 | 現行は固定 `3895461` の Gallery の managed preview から `site/scripts/capture-home.mjs` で8件を撮影（2026-12-15）。ライト・ダークとも、デスクトップ 1440×900、モバイル 390×1200。その前は固定 `d6082ec` の撮影（4件ともヘッダーの「利用開始の準備」ボタンを無効の表示で写していた）。さらに前のライト2件は固定 `232ed2f` の standalone Preview の撮影。ダーク2件は `b06473c`（2026-12-09）で初収録され、その撮影の run、manifest、通信ログはない。取得範囲と SHA は後節。 | Pages から削除済みの文を写していた8件を `d6082ec` で置換し、`3895461` でボタンを有効の表示にした。ダークはサイトの Dark パレット（`site/src/preview-theme.css`）で描画した画面。 |
+| `site/public/images/reference-application-dashboard-en{,-mobile,-dark,-dark-mobile}.png` 英語4件 | 同じ固定 `3895461` の撮影。4件とも、デスクトップ 1440×900、モバイル 390×1200。ダークのデスクトップ1件は前の固定 `d6082ec` の撮影とバイト一致し、他の3件は前の撮影で「Getting started」ボタンを無効の表示で写していた。`d6082ec` の前のライト2件は固定 `232ed2f` の撮影（1440×901、390×1201）。ダーク2件は `b06473c` で初収録され、撮影の記録はない。旧英語2件は `8c5833d` で初収録され、当時の制作記録は [Website 制作記録](website-verification.md#source-images-and-visual-review)にあるが、初回の通信ログと manifest はない。 | 削除済みの文を写していた4件を置換。英語 Gallery の Reference Application の掲載画像（`site/content/pages.json` の `imageEn`）も16:10になった。旧版の取得・権利の未確認を維持。 |
 | `preview/public/avatars/{landscape,portrait}.png` | 現行2件は、外部画像・フォントを読まない `preview/scripts/generate-demo-avatars.mjs` で作った幾何学的 fixture。詳細は `preview/AVATAR_ASSETS.md`。旧 `c58b4af` の2件は背景色と楕円2個の描画でバイト単位まで再現した。 | 再現は旧 PNG の画素構成を説明するが、当時の実際の制作・取得操作や権利者の許諾を証明しない。公開 `main` と現行候補は独自生成の2 PNGを保持し、公開 Git 祖先の旧バイトは残る。Home と Gallery の再撮影では旧 Avatar を要求していない。確認済み資料には第三者著作物の無断転載または具体的な権利者申立てを示す証拠はない。 |
 
 旧2 PNGの当時の制作・取得操作と公開許諾は未確認。制作記録の欠落だけを理由に v0.1.0 の公開を保留しないというオーナー判断の下で、正式 GitHub Release の自動生成 source zip/tar と添付ファイル（存在する場合）、Pages 配布物から旧2 PNG の内容指紋を除外する。現行ファイルの置換は過去のコミット・PR参照からの取得や clone/cache に残るバイトを消さない。具体的な侵害の懸念が判明した場合に公開履歴の扱いを再評価し、履歴書換えは別承認とする。隔離予行では公開688コミット中677件と103参照のSHAが変わり、34コミットの署名が除去された。これは予行の影響であり、公開履歴には適用していない。
@@ -394,6 +394,100 @@ Home の8 PNG は、固定 `d6082ecc86c9ccbbb4f76ee24636d55167d6121c` の clean 
 ダークの4件は、サイトの Dark パレット（`site/src/preview-theme.css`）で描画した画面で、背景は `#151515`。Registry v0.1 の Foundation はライトの値だけを定義する（[トークン](../tokens.md#ダークモード)）。置換前41件と置換前8件の原バイト、3 run の証拠一式と適用記録は、リポジトリ外の管理証拠に保管した。
 
 撮影は共有 lock を、Gallery の2 run で243秒、Home の run で1082秒待って取得し、終了後 exit 0 で解放した。図版と画面の技術的制作経路の確認は、旧版の許諾や全画素の権利保証を意味しない。
+
+## 「利用開始の準備」ボタンと契約の登録の再撮影（2026-12-15）
+
+PR #94 の独立レビューの L1 と L4 への対応。
+
+- L1: 前節の Home の8 PNG のうち7件は、ヘッダーの「利用開始の準備」/ "Getting started" ボタンを無効の表示（`data-disabled`、不透明度0.5）で写していた。利用開始の完了の通知を閉じると Page はチェックリストの表示状態を保存し、保存が終わるまで（レビューの計測で220〜270ms）このボタンを無効にする。撮影はその保存の終了を待たずに撮影していた。撮影スクリプトをリポジトリ外の管理証拠（`capture-home.mjs`、SHA-256 `e57d8ab294575af30c29bb0e87298e1a144a0991cf6d44cf8bb8da1ab147cb48`）から `site/scripts/capture-home.mjs` に移した。Gallery の撮影と共通の managed preview 内の手順は `site/scripts/capture-frame-steps.mjs` にまとめ、撮影の前にボタンが有効（`data-disabled` がなく、不透明度1）になるまで待つ手順を加えた。スクリプトは各 PNG の撮影時のボタンの状態を manifest に記録し、無効の場合は run を失敗にする。
+- L4: Contract Registration の掲載画像は、Page を単独で開いた最初の画面（顧客の検索の欄だけ）で、空きの割合が0.54だった。顧客の詳細から開いた状態（`registry/pages/workflows/multi-step-registration.tsx` の `customerId`。frame の hash `#/pages-contract-registration?route=workflow.contract-registration&customerId=cus_0002`）で撮影するようにした。この状態の Page は顧客の段階を完了済みとし、契約の内容の段階（プラン、追加の席数、契約期間、開始日の4項目）から始まる。空きの割合は日英とも0.03になった。
+
+Home run `2026-12-15T08-59-50-619Z-home-a20e98ad` は8 PNG、manifest SHA-256 `d54328649f474d1072f3a6d5aa3a9b07062c88a20715bc8f004a26e3d425ee33`、network SHA-256 `34b6d2f6344b5b87e0dba7aade9a888c88866f91a6b3de21640ef72cb71a1005`、112 GET / 112 HTTP 200。撮影スクリプトの SHA-256 は `05dfae67bb97f21fb3000ee09f1edcd6a3c3e7f0e96afa054d2f0fa9b2baca29`、共通の手順は `e4ba74ba5017c6df9fd6e9bcdcc153cb5eff69d9d8f5d77dc544b1c8615bf33d`。8件とも、撮影時のボタンは `{ disabled: false, opacity: "1" }` と記録された。日本語 run `2026-12-15T09-00-26-817Z-ja-5813d4c9` は21 JPEG、manifest SHA-256 `5c27743a5808f3c472f2aa71b63614eb34bfe6a28153b636280876ffb209236f`、network SHA-256 `8a5e1ba03817623f3fa1fd31182c13cd18566da5f29a063055dbe141a1155d82`、294 GET / 294 HTTP 200。英語 run `2026-12-15T09-01-52-524Z-en-7a735711` は20 JPEG、manifest SHA-256 `7932b29a53dca33a686c77bfe333f5476a6bfa47d8527b9959d6caabd161bae2`、network SHA-256 `78ac609eecf9b227dea8301e109150d2224c7946a2e0081d5779eee8cc4f0de5`、280 GET / 280 HTTP 200。3 run の固定 HEAD は `38954611e7d620fb0761af28e4020b8b74d97cd3`、build と配信の digest はいずれも `360099793308de420513df3b62c08febd171ce0b6cbc951e22a8503c29f14329`（1474ファイル）。各 run の5証拠ファイルは manifest 記載の SHA-256 と一致し、遮断した要求、通信の失敗、ページのエラーは各0件。各 manifest の `rightsReview` は `separate human review required`。
+
+両 Gallery run を確認したあと `node site/scripts/apply-gallery-capture.mjs <日本語 run> <英語 run>` を実行した。出力は `Applied 41 Gallery JPEGs from fixed head 38954611e7d620fb0761af28e4020b8b74d97cd3`、適用記録は無視対象の `site/screenshots/gallery-apply/3051407a-bf2c-4aae-b9e4-a7c4011e4d9d/apply.json`（status `applied`、completedAt `2026-12-15T09:03:12.421Z`）。Home の8 PNG は run の `images/` から `site/public/images/` に複写した。採用コミットは `78a906e`。採用した41 JPEG と8 PNG は、それぞれの run の manifest 記載の SHA-256 と一致する。
+
+| 画像 | 寸法 | 現行 SHA-256 | 置換前 SHA-256 | 新旧の差 |
+| --- | --- | --- | --- | --- |
+| `site/public/gallery-images/pages-contract-registration.jpg` | 1440×900 | `4ff1fec3fa6347b5605f5f651c0059e91426908b1d1120ade2c27b4fbee3751a` | `559399ba7cc7ef74f8b082caa1127680df0bc9d8c9b5401ec553e2c0238ce530` | 顧客の検索の欄だけの画面から、契約の内容の段階（見出し「契約の内容」、顧客 富士見印刷株式会社、4項目、操作の行）に変わった。空きの割合 0.54 → 0.03 |
+| `site/public/gallery-images/pages-contract-registration-en.jpg` | 1440×900 | `72a983a841d8a4969ac792d85802f49e93a9ba685ab2e7846f0992bd855c04bd` | `f7c08475e6b4ede2dca9eab01dc2fe94fde62d32592f5c380223add7fa63387f` | 同上（見出し "Contract details"）。空きの割合 0.54 → 0.03 |
+| `site/public/gallery-images/reference-app.jpg` | 1440×900 | `c1286401c065aff108ed388c90d6ae01ed4e75c12e9fbf29e9d333724334ac57` | `cbc49a3e510d150d008d4b09e33cf406c47487377989dfb3022fc8e176b62b90` | 127画素が最大5/255異なる（x 264〜288、y 88〜320 の範囲の3つの8×8ブロック。完了の通知のカードと「期間」の選択欄の縁の画素）。並べて目視しても差は見えない。PR #101 の独立レビューが同じ撮影を5回実行し（固定 `3895461` で3回、`d20602f` で2回）、同じコードと手順から両方のバイト列（`c1286401…` 4回、`cbc49a3e…` 1回）が出た。撮影ごとの描画の揺れで、内容やコードの変化ではない。どの描画の段階が揺れるかは特定していない。内容の変化がないため、2026-12-17 に置換前の `cbc49a3e…` に戻した（[後節](#顧客の登録と取り込みの状態開始日の表示の再撮影2026-12-17)） |
+| `site/public/images/reference-application-dashboard.png` | 1440×900 | `b413e690bb06fb567b7747f0c82682930a694590ce296b6fd896ab4c74a0d04f` | `9c7a7738000a66ffb0726496cdb016789efcfb734176501e884348963c137f1c` | 「利用開始の準備」ボタンが無効の表示から有効の表示になった。差はボタンの範囲（x 1219〜1347、y 25〜41）の1034画素だけ |
+| `site/public/images/reference-application-dashboard-mobile.png` | 390×1200 | `3a1890d397a8f6dfa6ee5279a23c0927c02144ca4594b5e185215243af5e543a` | `eec421bac9f324b3f97fbcaef06a78d2a0cc40430b9fd66e44d1b5b95984a424` | 同上（x 177〜305、y 25〜41 の1034画素） |
+| `site/public/images/reference-application-dashboard-dark.png` | 1440×900 | `d5e43c42b4ab30c8f7f8805a4642eb592681930aa0eda0812a080075799343b1` | `7e6fde47a0f2badef2aeabedbe777821f7bf1b3f05e2ea6ae46fc5b32684d114` | 同上（x 1219〜1347、y 25〜41 の1035画素） |
+| `site/public/images/reference-application-dashboard-dark-mobile.png` | 390×1200 | `185ac4519d5f5d0407b85c2f577f3153a60427c37699708e967e170d2b062537` | `212d5b86d17ad5d0ca7f3bfc6118fb434d99aa86bdedfef9b09e742fb9ea524d` | 同上（x 177〜305、y 25〜41 の1035画素） |
+| `site/public/images/reference-application-dashboard-en.png` | 1440×900 | `23baeb69ee7dc00f652cb38a209291a87d129e2169a0bddd97740067b9ed7c6d` | `aa18d5d934d8d1e86a408c87be127e1597407f83e74cc0897389cb9a46a8dda8` | "Getting started" ボタンが無効の表示から有効の表示になった。差はボタンの範囲（x 1217〜1347、y 27〜41）の821画素だけ |
+| `site/public/images/reference-application-dashboard-en-mobile.png` | 390×1200 | `a6f7e871b34156be6a9a4f748f466a3b1f25225eca4f1ae3f0e6771940b0d29c` | `eb2ee144c4f40fb424c1b5c4d617757206b0585b9cfc7a2d854c85df274ffe7a` | 同上（x 175〜305、y 27〜41 の821画素） |
+| `site/public/images/reference-application-dashboard-en-dark.png` | 1440×900 | `d120c5606940fedb0ddc6e11cee165964df176667ff599761c1cb82e7782c7bb` | 同じ | バイト一致（前の撮影でもボタンは有効の表示だった） |
+| `site/public/images/reference-application-dashboard-en-dark-mobile.png` | 390×1200 | `e8fdd0fd9fa4138523d6c8d31f0494d424f55d29743d7af44890213443ef0fdb` | `f3b3792190f49ad9f6a0561d7448d0dc0e2afc9c75f2f299dac0133e237601c4` | 同上（x 175〜305、y 27〜41 の822画素） |
+
+他の38 JPEG は前節の撮影とバイト一致した。この採用の後の41件のパス昇順 `パス<TAB>SHA-256<LF>` の集計 SHA-256 は `2af5b45fc4c05a4808489672c48dd7effaef6f8add2a1716e8ef9fd18b953eb5`（置換前は `bc09534cbfc9bd411ac6008b23cc71577c93a3e4891bb17c3b2be90361e8e8b0`）。現行の41件は後節。
+
+空きのある他の4件（Record Create 0.42、Import 0.32、Initial Setup 0.24、Account Recovery 0.22。日英とも同じ割合）も見直した。4件ともバイト一致で、1020pxまでの高い枠でも空きは減らない。Record Create と Import は、入力欄と操作の行（「キャンセル」と「登録する」/「次へ」）までを写し、その下は Page の背景。Initial Setup と Account Recovery は、Page が中央に置くカードを写し、上下の余白は Page の配置による。4件とも最初の画面の内容を最後まで写しているため、撮影する状態は変えていない（判断。別の状態の撮影は試していない）。日本語の契約の登録の画像は、開始日の欄を `11/25/2026` と表示する。これは撮影するブラウザの既定のロケール（en-US）による日付入力欄の表示で、この PR の前からの撮影の挙動であり、変えていない。2026-12-17 に、Record Create と Import の撮影する状態と、日本語の撮影のブラウザを変えた（[後節](#顧客の登録と取り込みの状態開始日の表示の再撮影2026-12-17)）。
+
+撮影は共有 lock を4533秒待って取得し、main の build と表示の記録、撮影3 run、適用、テストを含めて378秒保持し、exit 0 で解放した。置換前の原バイトと3 run の証拠一式、適用記録は、リポジトリ外の管理証拠に保管した。図版と画面の技術的制作経路の確認は、旧版の許諾や全画素の権利保証を意味しない。
+
+## 顧客の登録と取り込みの状態、開始日の表示の再撮影（2026-12-17）
+
+PR #101 の独立レビュー（head `fb91204b`）の M1、L-2、L-3 への対応。
+
+- M1: `reference-app.jpg` を main と同じ `cbc49a3e…` に戻した。前節の撮影での127画素の差は撮影ごとの描画の揺れで、内容の変化はない（前節の表の注記）。
+- L-3: Record Create と Import の掲載画像は、最初の画面の下に Page の背景が残っていた（撮影の空きの割合 0.42 と 0.32）。`site/scripts/capture-frame-steps.mjs` の `prepareGalleryItem` に2つの状態を加えた。
+  - Record Create: 「連絡先とメモを入力」/ "Enter contacts and notes" を押し、その欄が表示されるまで待ち、開いたときに最初の欄に移るフォーカスを外す（フォーカスの枠を写さない）。900px の枠には、連絡先の氏名、メールアドレス、電話番号の欄と、操作の行が入る。メモの欄は画像に入らない。欄は空のまま。空きの割合は日英とも 0.02。
+  - Import: 見本のファイル（模擬のデータ）を選び、「次へ」/ "Next" が有効になってから押し、段階2「項目の対応付け」/ "Map columns" の対応表が表示されるまで待つ。空きの割合は日英とも 0。対応表の行は枠線のある箱（`divide-y`）が隣り合い、行の間に16pxの空きがないため、文書の範囲は35%の規則で元のまま残り、画像は8行のうち6行目の途中で終わる（M-A。2026-12-18 の節で、5行目の下の線で終えるように直した）。
+  - Initial Setup と Account Recovery の撮影する状態は変えていない。
+- L-2: 日本語の Contract Registration の画像は、開始日の欄を `11/25/2026` と表示していた。日付入力欄はブラウザが表示言語の書式で描き、Page は書式を決めない。撮影の headless shell は、レビューが試したすべてのロケールの設定で en-US の書式を描いた。日本語の run は full Chromium を `--lang=ja-JP` で起動し、英語の run は headless shell のままにした（`captureBrowserOptions`）。macOS の full Chromium は `--lang` を使わない（計測: システムの言語が日本語の Mac 1台で、`--lang=en-US` を指定しても `2026/11/25`、`navigator.language` は `ja`。Playwright は `-AppleLanguages (en-US)` を「Arguments can not specify page to be opened」で拒否する）。書式を決める macOS の設定は特定していない（2026-12-18 の節の L-C）。撮影は、ブラウザが描いた開始日を DevTools protocol で読み（`shownDate`）、日本語の run が `2026/11/25`、英語の run が `11/25/2026` でなければ run を失敗にする（`assertDateFieldFormat`）。manifest は起動の設定、ブラウザの版、描いた開始日を記録する。
+
+日本語 run `2026-12-17T12-45-22-171Z-ja-1fc407ab` は21 JPEG、manifest SHA-256 `71adb6e1eaed70ad6a39e19500a04d200fe94bcfae27334a290beefdbf40a07d`、network SHA-256 `1c0479d7123178a0097b1ee407324b3b9cf344674bed0fb2f1a4d76ec74a7452`、294 GET / 294 HTTP 200。ブラウザは full Chromium 159.0.8154.6（`{ channel: "chromium", args: ["--lang=ja-JP"] }`）。英語 run `2026-12-17T12-46-45-619Z-en-689446e4` は20 JPEG、manifest SHA-256 `b9d7c762009bc0e80b073361ea313bc01f944d205ac1df3c360f9a2da894cbbe`、network SHA-256 `bacadb458de591faa9e7a9afab9fe3fddb1f47c54e57a0accf4199ee5972388c`、280 GET / 280 HTTP 200。ブラウザは headless shell 159.0.8154.6（起動の設定 `{}`）。2 run の固定 HEAD は `f47e3cfcb2aa4cb6923d39da81130c3e6434f127`、Node v26.14.0、build と配信の digest はいずれも `854f211a0c2337f3a3cbe2c71c3fa913f3c8815e7a9d9b88489a1e9b8b258474`（1474ファイル）。各 run の5証拠ファイルは manifest 記載の SHA-256 と一致し、遮断した要求、通信の失敗、ページのエラーは各0件。manifest が記録した開始日は、日本語 `{ value: "2026-11-25", shown: "2026/11/25" }`、英語 `{ value: "2026-11-25", shown: "11/25/2026" }`。
+
+`apply-gallery-capture.mjs` は41件をまとめて適用するため、内容が変わった5件だけを、リポジトリ外の管理証拠の採用スクリプト（`adopt.mjs`）で採用した（2026-12-07 の限定採用と同じ扱い）。採用スクリプトは、両 run の status、対象の件数、固定 HEAD と build の digest、両 run の digest の一致、5証拠ファイルの SHA-256 を確かめ、41件の SHA-256 と寸法を manifest と照合し、指定した5件だけを `site/public/gallery-images/` に複写して、複写後の SHA-256 を確かめた。出力は `Adopted 5 JPEGs from fixed head f47e3cfcb2aa4cb6923d39da81130c3e6434f127 ...; identical to current: 18/41`。採用コミットは `908cc57`。
+
+| 画像 | 寸法 | 現行 SHA-256 | 置換前 SHA-256 | 新旧の差 |
+| --- | --- | --- | --- | --- |
+| `site/public/gallery-images/pages-record-create.jpg` | 1440×900 | `817a84f6e6976854251c45a1a0693827c768d9784331212b24ab6221d9fb0a84` | `410dd5e21386d7322f6dd480dd69c3d42d75847de39131ca7223c80323b1425e` | 「連絡先とメモ」の欄（見出し、連絡先の氏名、メールアドレス、電話番号）が開き、操作の行が枠の下端に移った。64/255 を超える差は y 470 から下（その上は4画素だけ）。空きの割合 0.42 → 0.02 |
+| `site/public/gallery-images/pages-record-create-en.jpg` | 1440×900 | `ea84bf22615fb322cef7150fb45ebaa0eab52922ed05a55d375a921b19d11a88` | `c075bf24633363917b0743d27a123d2fadc8d9e1343e1722eaf354e741998e33` | 同上（見出し "contacts and notes"）。差は y 464 から下だけ。空きの割合 0.42 → 0.02 |
+| `site/public/gallery-images/pages-import.jpg` | 1440×900 | `40c96a0840a5d3eb096c6f2db5dad61ce6860358bcca1fd70a2967de5fb9c6e3` | `8a3d15368e4677b6f6849d86efdb74d3c404bdb50561ec71f5130d037177b024` | 段階1「ファイルの選択」の画面から、段階2「項目の対応付け」の対応表（見本のファイルの8列のうち6行目の途中まで）に変わった。空きの割合 0.32 → 0 |
+| `site/public/gallery-images/pages-import-en.jpg` | 1440×900 | `26d3f2304ce56617f44c1cc36b0b8861d29dc805809788ab15064d757ba28a12` | `b3a5db3f92924c34468520e3e4afce38a5f69a82f3003e48981c65920a5cdf22` | 同上（見出し "Map columns"）。空きの割合 0.32 → 0 |
+| `site/public/gallery-images/pages-contract-registration.jpg` | 1440×900 | `5b1fa554679252916ad9bc8e70b6985b58b6ddb14f298c711cbd70d6a77d583c` | `4ff1fec3fa6347b5605f5f651c0059e91426908b1d1120ade2c27b4fbee3751a` | 開始日の欄が `11/25/2026` から `2026/11/25` になった。64/255 を超える差は、開始日の文字の範囲（x 43〜241、y 713〜728）の451画素と、他の2画素だけ。他の差は描くブラウザの違いによる縁の画素の差 |
+| `site/public/gallery-images/reference-app.jpg` | 1440×900 | `cbc49a3e510d150d008d4b09e33cf406c47487377989dfb3022fc8e176b62b90` | `c1286401c065aff108ed388c90d6ae01ed4e75c12e9fbf29e9d333724334ac57` | 前節の撮影の前（固定 `d20602f` の撮影）のバイトに戻した。この撮影の画像は採用していない |
+
+採用しなかった36件の撮影結果: 英語の18件は現行とバイト一致した（同じ headless shell）。日本語の18件（`reference-app.jpg` を含む）は、描くブラウザを full Chromium に変えたため、すべて現行と異なる。1件あたり 9,966〜134,625画素が異なり、1画素の差は最大 51〜111/255、64/255 を超える画素は0〜19。8×8画素の平均の差は最大 10/255 で、その2件（Data List、Member Management）は表の見出しの境界線が約1px下に描かれた。並べて目視した範囲で文字や部品の違いはない。内容の変化がないため採用していない。採用した5件のうち日本語の3件も、内容の変化のほかに同じ種類の差を含む。
+
+現行41件のパス昇順 `パス<TAB>SHA-256<LF>` の集計 SHA-256 は `0ab19f650237df1c1a34bf6d6e88ac8f1a4a15f814885a568b8f5e7b7c1918c4`（M1 の後で採用の前は `d66bdfad720fb76ef1100a0ce5a0effe2b0d448db03234ec1e85e298bfbc26b0`、前節の採用の後は `2af5b45f…`）。
+
+撮影の後のコミットは、`capture-frame-steps.mjs` の注釈だけを変えた（`9376f41`。SHA-256 は撮影時 `be0973877dfd2d2c8e4625401595e2187e534a3282293de4d7d758b50c36f338`、変更後 `39e8468cfd90f3b10034eff7f5ab004120a1dcc0278775bad759f93e5fa51dd1`）。manifest が記録した他の5ファイルは、変更後も同じ SHA-256。
+
+撮影は共有 lock を待たずに取得し、変更前のコードでの検査、テスト、撮影2 run、採用、build を含めて462秒保持し、exit 0 で解放した。置換前の原バイトと2 run の証拠一式、採用記録（`adopt.json`）は、リポジトリ外の管理証拠に保管した。図版と画面の技術的制作経路の確認は、旧版の許諾や全画素の権利保証を意味しない。
+
+## 取り込みの対応表の下端と撮影の枠の位置の修正（2026-12-18）
+
+PR #101 の差分レビュー（head `1b96dc71`）の M-A、N-A、N-B、N-C、L-C への対応。
+
+- M-A: Import の画像（日英）は対応表の6行目の途中で終わり、下端が6行目の選択欄とその文字（「担当者（メールアドレス）」/ "Owner (email)"）を横に切っていた。撮影の枠の規則は、表の行（`tr` と `role="row"`）だけを行として扱い、対応表の行（`registry/patterns/import-review.tsx` の `[data-slot="column-mapping"]` の `li`。行の間に線がある）を枠線のある箱として扱っていた。行の間の位置には16pxの空きがないため、線は5行分上がり、文書の範囲の35%に届かず、範囲を元のまま残していた（記録された手順: `crosses-box` 899、`small-gap` 855.58、745.58、635.58、525.58、415.58）。
+  - `site/scripts/capture-gallery.mjs` は対応表の `li` を行として扱う。線は y 855.58（5行目の下の線）で止まり、6行目から下の98要素を隠す。空きの割合は 0.05（(899 − 855.58) / 900 = 0.048）。
+  - 範囲を元のまま残す場合に、範囲の下端が行または操作部品（`input`、`select`、`textarea`、`button`、`role="combobox"` など）を横に切るときは、撮影を失敗にする（`galleryCutThrough`）。文字の行は確認の対象にしない。文字の行の箱は、字形のない上端の部分だけが下端より上に出ることがある（Notification Settings: y 897.58 から始まる文字の行の箱が y 899 の下端を横切るが、公開の画像の 896〜899 行は x 300 以上ですべて白）。最初の版（固定 `6f728fc`）はこの文字の行も数え、日英の run が Notification Settings で失敗した。その run の画像は採用していない。
+  - 変更前の確認: 固定 `9016a05` から対応表の `li` の扱いだけを戻した `a03f298` で日本語の Import だけを撮影し、run は `The listing image of pages-import (ja, 900px) ends inside content: document at y 899 cuts control "button[data-slot=select-trigger]" (871.58-919.58)` で失敗した。
+- N-A: 前回の4件（Record Create と Import の日英）は、最下行（y 899）が全幅で灰色（226/255）だった。撮影の手順のクリックが撮影ページをスクロールし、枠の上端が y 435.44 から Record Create で −41.56、Import で −56.56 に移っていた。撮影は手順の後に撮影ページを先頭に戻し、枠の上端が手順の前と同じでなければ run を失敗にする。manifest は `frameTop`（手順の前、手順の後、撮影時）を記録する。今回の run で手順の後に枠が動いていたのは、Record Create（−41.56）、Import（−56.56）、日本語の Reference Application（462.63 → 432.63）、日本語の Initial Setup（435.44 → 433.44）、英語の Initial Setup（435.44 → 146.44）で、撮影時はすべて手順の前と同じ位置。
+  - 変更前の確認: 先頭に戻す1行だけを除いた `42f06d4` で日本語の Import を撮影し、run は `The preview frame of pages-import is at y -56.5625, not at y 435.4375 as before the capture steps` で失敗した。
+- N-B: `site/src/docs.css` の `.docs-code-word` から `max-width:100%` を除いた。レビューの計測では、除いても 320px の test の値は変わらなかった。
+- N-C: `gallery.md` の枠の説明を、範囲を元のまま残す場合と、行と操作部品の確認に合わせた。
+- L-C: `gallery.md` と前節の、日本語の日付の書式についての記述を、計測した範囲に直した。計測したのは、システムの言語が日本語の Mac 1台だけ。`-AppleLanguages (en-US)` を付けたレビューの計測では、`navigator.language` は `en-US` になり、日付は `2026/11/25` のままだった。書式を決める macOS の設定は特定していない。他のシステムと Linux では撮影していない。ブラウザが別の書式を描けば、撮影は日付の確認で失敗する。
+
+日本語 run `2026-12-17T16-33-16-674Z-ja-0d25b04f` は21 JPEG、manifest SHA-256 `5371c3c7654b287baac0dbb4ff5342a333dd13fc0dc0edbcabe5d7e70e0402f9`、network SHA-256 `3837eb483cc7c0f1807d5bbd043251ad777111c6cbb4fd46d1471d2399e9af67`、294 GET / 294 HTTP 200。ブラウザは full Chromium 159.0.8154.6（`{ channel: "chromium", args: ["--lang=ja-JP"] }`）。英語 run `2026-12-17T16-34-42-925Z-en-eec8867f` は20 JPEG、manifest SHA-256 `5a875d0cd9876219647c89bf34a709e7020faa95bf225597e7e8696ae59d5847`、network SHA-256 `8d28d7bcdeb63eed08f46bffabcb33692f527c9249db29c9a6f3c09eac75bf13`、280 GET / 280 HTTP 200。ブラウザは headless shell 159.0.8154.6（起動の設定 `{}`）。2 run の固定 HEAD は `9016a054b4bcbdf5419838d1fe31f9f385b85c72`、Node v26.14.0、build と配信の digest はいずれも `1b842ad2be39a0f03f341c609d60075f4c7d6e7fa25cff7570d9d6b3cc505e0f`（1474ファイル）。各 run の5証拠ファイルは manifest 記載の SHA-256 と一致し、遮断した要求、通信の失敗、ページのエラーは各0件。
+
+前節と同じ採用スクリプト（`adopt.mjs`）で4件を採用した。出力は `Adopted 4 JPEGs from fixed head 9016a054b4bcbdf5419838d1fe31f9f385b85c72 ...; identical to current: 19/41`。採用コミットは `13e9fd7`。
+
+| 画像 | 寸法 | 現行 SHA-256 | 置換前 SHA-256 | 新旧の差 |
+| --- | --- | --- | --- | --- |
+| `site/public/gallery-images/pages-import.jpg` | 1440×900 | `975c4966d454d7169a55327925a7ce99ca70ecdb7f32cc7cab3e2d4cf8f541e0` | `40c96a0840a5d3eb096c6f2db5dad61ce6860358bcca1fd70a2967de5fb9c6e3` | 6行目（「担当」の行）と選択欄を隠し、5行目の下の線で終わる。差は y 872〜899 だけ。最下行は灰色から白 |
+| `site/public/gallery-images/pages-import-en.jpg` | 1440×900 | `395462323d17c670d6e25b21fdb9417713ee5106a15f6283cf2af36f407aa81f` | `26d3f2304ce56617f44c1cc36b0b8861d29dc805809788ab15064d757ba28a12` | 同上（"owner" の行）。差は y 872〜899 だけ |
+| `site/public/gallery-images/pages-record-create.jpg` | 1440×900 | `5b531f183cb07aac03e13a9fbfbb1f5ac553c308bfeddfea8eb133a23019457f` | `817a84f6e6976854251c45a1a0693827c768d9784331212b24ab6221d9fb0a84` | 最下行が灰色（226）から白（255）。差は y 897 と 899 の2行だけで、最大 29/255 |
+| `site/public/gallery-images/pages-record-create-en.jpg` | 1440×900 | `36728126be62cd06b855a20b46c099acb06a8644b8568844303e2058e7e4db82` | `ea84bf22615fb322cef7150fb45ebaa0eab52922ed05a55d375a921b19d11a88` | 同上 |
+
+採用しなかった37件の撮影結果: 英語の18件は現行とバイト一致した（英語の Initial Setup も、撮影時の枠の位置が 146.44 から 435.44 に変わったが同じバイト）。日本語の Contract Registration は前節の採用とバイト一致した。日本語の他の18件（`reference-app.jpg` を含む）は、前節の比較と同じく描くブラウザの違いによる差だけで（1件あたり 64/255 を超える画素は0〜19）、採用していない。
+
+現行41件のパス昇順 `パス<TAB>SHA-256<LF>` の集計 SHA-256 は `22f7bdbda572058d672a1a42028536ce84786da64f03539ad34b62b8956c18fd`（採用の前は `0ab19f650237df1c1a34bf6d6e88ac8f1a4a15f814885a568b8f5e7b7c1918c4`）。撮影の後のコミットは、画像の採用と文書だけを変えた。
+
+撮影は共有 lock を1822秒待って取得し、変更前のコードでの撮影2件、撮影2 run、採用を含めて273秒保持し、exit 0 で解放した（このときの `site:test` と WebKit の test は、ポート 5200 を前の lock の保持で残ったサーバーが使っていたため開始できなかった。後の保持で実行した）。置換前の原バイトと2 run の証拠一式、採用記録（`adopt.json`）は、リポジトリ外の管理証拠に保管した。図版と画面の技術的制作経路の確認は、旧版の許諾や全画素の権利保証を意味しない。
 
 ## 画面に表示する第三者素材
 
