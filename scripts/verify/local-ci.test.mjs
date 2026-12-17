@@ -254,6 +254,7 @@ test("only checkout, setup-node with .node-version and upload-artifact are skipp
   assert.throws(() => localStep({ line: 26, uses: "actions/checkout@abc", with: { ref: "main" } }, ctx), /actions\/checkout with ref: "main" is not supported/)
   assert.throws(() => localStep({ line: 27, uses: "actions/checkout@abc", if: "false" }, ctx), /step key if false of actions\/checkout is not supported/)
   assert.throws(() => localStep({ line: 28, uses: "actions/upload-artifact@abc", "continue-on-error": "true" }, ctx), /step key continue-on-error of actions\/upload-artifact/)
+  assert.throws(() => localStep({ line: 29, uses: "actions/checkout@abc", if: "always()" }, ctx), /quality\.yml:29: step key if always\(\) of actions\/checkout is not supported/)
   assert.equal(localStep({ uses: "actions/upload-artifact@abc", if: "always()", with: { name: "x", path: "a/", "if-no-files-found": "ignore", "retention-days": "7" } }, ctx).action, "skip")
 })
 

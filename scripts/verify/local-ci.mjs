@@ -152,7 +152,9 @@ export const SKIPPED_ACTIONS = new Map([
 ])
 // 飛ばす action の with: と手順の key のうち、CI の結果を変えないもの（null は値を問わない）。ほかの with:、値、手順の key は終了コード 2
 // （例: upload-artifact の if-no-files-found: error は、files がなければ CI だけが失敗する。checkout の path: は、CI だけが
-// 別のディレクトリに checkout し、後の手順が失敗する。PR #100 の 3 回目の差分のレビューの D3-1）。
+// 別のディレクトリに checkout し、後の手順が失敗する。PR #100 の 3 回目の差分のレビューの D3-1）。手順の if: は upload-artifact の
+// always() だけを認める（checkout に always() があると、CI は前の手順が失敗した後にも checkout を実行し、既定の clean: true が
+// 追跡されていないファイルを消すため、後の always() の手順が読むファイルが手元と変わる）。
 // 比べないもの: action の版（`@<sha>`。Dependabot が変える。新しい major 版が既定値を変えると CI の結果が変わりうる。3 回目の
 // 差分のレビューの Low 1）。checkout の fetch-depth: を指定しない job では、CI は 1 つの commit だけを取得し、手元の checkout は
 // すべての履歴を持つため、履歴を読む手順は CI だけで失敗しうる。
