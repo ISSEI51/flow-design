@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type ComponentType } from "react"
+import { Fragment, useEffect, useLayoutEffect, useState, type ComponentType } from "react"
 import { pages, pageUrl, type Locale, type SitePage } from "./content"
 import { DiagramFigures } from "./diagram-figure"
 import diagramManifest from "../content/diagrams.json"
@@ -141,7 +141,9 @@ function CopyBlock({ code, locale, step }: { code: string; locale: Locale; step?
   const text = copied ? (locale === "ja" ? "コピーしました" : "Copied") : (locale === "ja" ? "コピー" : "Copy")
   // Get Started has one button per step, so each accessible name says which step it copies.
   const label = step === undefined ? undefined : locale === "ja" ? `手順 ${step} を${text}` : `${text} step ${step}`
-  return <div className="docs-code"><pre><code>{code}</code></pre><button type="button" aria-label={label} onClick={() => { void copy() }}>{text}</button>{copyError && <p className="docs-copy-error" role="alert">{locale === "ja" ? "コピーできませんでした。テキストを選択して手動でコピーしてください。" : "Could not copy. Select the text and copy it manually."}</p>}</div>
+  // One block per command line, so that a long line wraps under its own start (docs.css). The "\n" between the lines keeps
+  // the text content equal to the command, for a manual copy.
+  return <div className="docs-code"><pre><code className="docs-code-lines">{code.split("\n").map((line, index) => <Fragment key={index}>{index > 0 && "\n"}<span className="docs-code-line">{line}</span></Fragment>)}</code></pre><button type="button" aria-label={label} onClick={() => { void copy() }}>{text}</button>{copyError && <p className="docs-copy-error" role="alert">{locale === "ja" ? "コピーできませんでした。テキストを選択して手動でコピーしてください。" : "Could not copy. Select the text and copy it manually."}</p>}</div>
 }
 
 function Installation({ page, locale }: { page: SitePage; locale: Locale }) {
@@ -285,16 +287,16 @@ function ChangelogContent({ locale }: { locale: Locale }) {
   if (error) return <p role="alert">{locale === "ja" ? "リリース履歴を読み込めませんでした。" : "Release history could not be loaded."}</p>
   if (!releases) return <p role="status">{locale === "ja" ? "リリース履歴を読み込み中です。" : "Loading release history."}</p>
   if (!releases.length) return <p>{locale === "ja" ? "Registry & Gallery の正式なリリースはありません。" : "There are no formal Registry & Gallery releases."}</p>
-  return <div className="docs-releases">{releases.map((release) => <section key={release.version} className="docs-release"><header><h3>{release.version}</h3><time dateTime={release.date}>{release.date}</time></header>{releaseSections.map(({ key, ja, en }) => release[key][locale].length > 0 && <div key={key}><h4>{locale === "ja" ? ja : en}</h4><ul>{release[key][locale].map((entry, index) => <li key={index}>{entry}</li>)}</ul></div>)}{release.affectedItems.length > 0 && <div><h4>{locale === "ja" ? "影響する Registry アイテム" : "Affected Registry items"}</h4><p>{release.affectedItems.join(", ")}</p></div>}<a href={`https://github.com/ISSEI51/flow-design/releases/tag/${encodeURIComponent(release.version)}`} target="_blank" rel="noreferrer">{locale === "ja" ? "GitHub Release を開く ↗" : "Open GitHub Release ↗"}</a></section>)}</div>
+  return <div className="docs-releases">{releases.map((release) => <section key={release.version} className="docs-release"><header><h2>{release.version}</h2><time dateTime={release.date}>{release.date}</time></header>{releaseSections.map(({ key, ja, en }) => release[key][locale].length > 0 && <div key={key}><h3>{locale === "ja" ? ja : en}</h3><ul>{release[key][locale].map((entry, index) => <li key={index}>{entry}</li>)}</ul></div>)}{release.affectedItems.length > 0 && <div><h3>{locale === "ja" ? "影響する Registry アイテム" : "Affected Registry items"}</h3><p>{release.affectedItems.join(", ")}</p></div>}<a href={`https://github.com/ISSEI51/flow-design/releases/tag/${encodeURIComponent(release.version)}`} target="_blank" rel="noreferrer">{locale === "ja" ? "GitHub Release を開く ↗" : "Open GitHub Release ↗"}</a></section>)}</div>
 }
 
 function GeneralPage({ page, locale }: { page: SitePage; locale: Locale }) {
   const copy = page[locale]
-  return <article className="docs-general"><p className="section-index">DOCUMENTATION</p><h1>{copy.heading}</h1><p className="docs-lead">{copy.body}</p>
+  return <article className="docs-general"><p className="section-index">DOCUMENTATION</p><h1>{copy.heading}</h1>{page.id !== "changelog" && <p className="docs-lead">{copy.body}</p>}
     {page.id === "docs-get-started" && copy.steps && <><h2>{locale === "ja" ? "導入する" : "Install"}</h2>{releasedCli ? <ol className="docs-steps">{copy.steps.map((step, index) => <li key={step.code}><p><InlineCode text={step.text}/></p><CopyBlock code={step.code.replaceAll("{cli}", releasedCli)} locale={locale} step={index + 1}/></li>)}</ol> : <p>{locale === "ja" ? "導入手順は、Registry の版を公開してから表示します。" : "The install steps appear after a Registry version is released."}</p>}</>}
     {page.id === "docs-design-tokens" && <><h2>Foundation</h2><p>{locale === "ja" ? "Spacing、Typography、Radius、Color、Border、Elevation、Motion、Sizing の 8 分野を定義しています。ブランド変更後は文字と操作の各状態でコントラストを確かめます。" : "The Foundation defines spacing, typography, radius, color, borders, elevation, motion, and sizing. Check contrast in every interactive state after changing brand colors."}</p><DiagramFigures source={page.source} locale={locale} diagrams={diagramManifest.diagrams}/><a href={`${repo}${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "Design Tokens の仕様 ↗" : "Design Tokens specification (Japanese) ↗"}</a>{hasThemeBuilderRoute && <p><a href={pageUrl(locale, "theme-builder")}>{locale === "ja" ? "Theme Builder で試す →" : "Try Theme Builder →"}</a></p>}</>}
     {page.id === "docs-registry" && <><h2>Registry</h2><p>{locale === "ja" ? "公開版の導入コマンドは、CLI で検品済みのアイテムに表示します。利用条件と公開 API を確認してから導入してください。" : "Install commands appear for items validated with the CLI. Review the usage conditions and public API before installing."}</p><a href={`${repo}docs/web/registry-gallery/foundation.md`} target="_blank" rel="noreferrer">{locale === "ja" ? "Registry 契約 ↗" : "Registry contract ↗"}</a></>}
-    {page.id === "changelog" && <><h2>{locale === "ja" ? "正式リリース" : "Formal releases"}</h2><ChangelogContent locale={locale}/><a href="https://github.com/ISSEI51/flow-design/releases" target="_blank" rel="noreferrer">GitHub Releases ↗</a></>}
+    {page.id === "changelog" && <><ChangelogContent locale={locale}/><a href="https://github.com/ISSEI51/flow-design/releases" target="_blank" rel="noreferrer">GitHub Releases ↗</a></>}
     <p className="docs-back"><a href={pageUrl(locale, "docs")}>{locale === "ja" ? "← Docs 一覧へ" : "← All docs"}</a></p>
   </article>
 }

@@ -39,8 +39,8 @@ for (const page of pages) {
     const other = locale === "ja" ? "en" : "ja"
     const head = `<title>${escape(copy.title)}</title><meta name="description" content="${escape(copy.description)}">${page.published ? "" : '<meta name="robots" content="noindex">'}<link rel="canonical" href="${canonical}"><link rel="alternate" hreflang="ja" href="${origin}${url("ja", page)}"><link rel="alternate" hreflang="en" href="${origin}${url("en", page)}"><link rel="alternate" hreflang="x-default" href="${origin}${url("en", page)}"><meta property="og:type" content="website"><meta property="og:title" content="${escape(copy.title)}"><meta property="og:description" content="${escape(copy.description)}"><meta property="og:url" content="${canonical}"><meta property="og:locale" content="${locale === "ja" ? "ja_JP" : "en_US"}"><meta property="og:locale:alternate" content="${other === "ja" ? "ja_JP" : "en_US"}">`
     const links = copy.links.map((link) => `<a href="${escape(link.target ? url(locale, pages.find((p) => p.id === link.target)) : link.external)}">${escape(link.label)}<span aria-hidden="true">${link.target ? "→" : "↗"}</span></a>`).join(" ")
-    // As in site/src/gallery.tsx, a single Gallery Page shows no body because it only repeats the heading.
-    const intro = page.gallery && page.gallery.previewId !== "reference-app" ? "" : `<p class="intro">${escape(copy.body)}</p>`
+    // As in site/src/gallery.tsx and site/src/docs.tsx, a single Gallery Page and the Changelog show no body: it only repeats the headings.
+    const intro = (page.gallery && page.gallery.previewId !== "reference-app") || page.id === "changelog" ? "" : `<p class="intro">${escape(copy.body)}</p>`
     const staticBody = galleryStatic(page, locale, pages, base, url, escape) + renderDocsStatic(page, locale, pages, url, escape) + websiteStatic.render(page.id, locale)
     const heroClass = page.id === "theme-builder" ? "hero hero-builder"
       : ["home", "docs", "philosophy"].includes(page.id) ? `hero hero-${page.id}` : "hero"

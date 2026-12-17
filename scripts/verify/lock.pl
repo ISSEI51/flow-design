@@ -8,8 +8,8 @@
 #     プロセスが終わると（正常終了、異常終了、kill -9 を含む）、カーネルがロックを解放する。
 #     そのため、古いロックを消す処理、PID の再利用の判定、他人のロックを誤って消すことは起きない。
 #   - ロックのファイル自体は消さない（消すと、別のプロセスが同じパスに新しいファイルを作り、二重に取得できる）。
-#   - 所有者の情報（PID、開始時刻、worktree、ホスト、コマンド）は <ロックのファイル>.owner に書く。
-#     診断のための情報で、ロックの判定には使わない。
+#   - 所有者の情報（この lock.pl の PID、コマンドの PID とプロセスグループ、取得した時刻、ホスト、worktree、コマンド）は、
+#     コマンドを始めた後に <ロックのファイル>.owner に書く。診断のための情報で、ロックの判定には使わない。
 #   - コマンドは子プロセスで、別のプロセスグループとして実行する。ロックの記述子は子プロセス（npm、Playwright、Vite）にも
 #     引き継ぐ（close-on-exec を外す）。このプロセスが kill -9 で終わっても、検品のプロセスが 1 つでも残っている間は
 #     ロックが解放されない（ロックを持つ記述子を、残ったプロセスも開いているため）。
@@ -24,7 +24,9 @@
 #   - flock(2) は待つ順序を決めない。以前は、待つすべてのプロセスが 2 秒ごとに取得を試み、空いた瞬間に試したものが取った
 #     （2026-12-14 11:41Z に 11 個が待ち、1 つは 2 時間 22 分待つ間に、後から来たものが先に取った）。
 #   - 待つ間は、<ロックのファイル>.queue/ に番号の札（t-<12 桁の番号>）を置き、札のファイルを flock(2)（LOCK_EX）で持つ。
-#     番号は <ロックのファイル>.queue/counter を flock で排他して 1 ずつ増やす。札は、flock を持った一時ファイルを
+#     番号は <ロックのファイル>.queue/counter を flock で排他して 1 ずつ増やす。counter の flock を持つのは、札を作る間
+#     （数ミリ秒）だけである。counter の flock は待機の上限の中でだけ待ち、待つ間は 30 秒ごとに記録の行
+#     （lock ticket counter busy）を書き、上限を超えたら終了コード 75 で終わる（PR #89 のレビューの L-2）。札は、flock を持った一時ファイルを
 #     link(2) で番号の名前に付けて作る（ほかのプロセスが、flock のない札を見ることはない。同じ名前があれば番号を進める）。
 #   - ロックの取得を試みるのは、自分より小さい番号の生きている札がない（先頭の）プロセスだけである。先頭は 0.2 秒ごと、
 #     それ以外は 1 秒ごとに確かめる。取得したら、自分の札を消す。
@@ -33,10 +35,21 @@
 #   - 先頭のプロセスが生きているのに取得しない（停止している）場合：先頭でないプロセスは、ロックが空いているかを
 #     1 秒ごとに確かめ（取れたらすぐに解放する）、空きが FLOW_VERIFY_LOCK_HEAD_GRACE 秒（既定 60）続いたら、
 #     前の札を飛ばして取得する。
+#   - 停止した先頭の後ろでは、到着順を保たない。後ろのプロセスは、それぞれの 1 秒ごとの確認で空いている時間を数え、
+#     最初に猶予に達したものが取る（PR #89 のレビューの L-1：猶予 1 秒、到着の差 0〜0.99 秒で、後から来たものが
+#     16 回中 7 回、先に取った）。停止した先頭の札が残る間は、その後の受け渡しのたびに、また猶予の時間だけ待つ。
 #   - 排他は、以前と同じく <ロックのファイル> の flock(2) だけで決まる。札は、待つ順序だけを決める。そのため、札を
 #     知らない以前の版の lock.pl（main を merge する前の worktree）と同時に使っても、2 つが同時に持つことはない。
 #     以前の版は札を見ずに 2 秒ごとに試すため、札の順序より先に取ることはある。
-#   - 待つ間に INT、TERM、HUP を受け取ったら、札を消して 128 + シグナル番号で終わる。
+#   - 逆に、以前の版で待つプロセスは、ロックが空いてから新しい版の先頭が試すまで（0.2 秒以内）の間に、以前の版の
+#     2 秒ごとの試みが来た場合だけ取る。そのため、後から来た新しい版のプロセスにも先を越される（PR #89 のレビューの
+#     M-1：以前の版の 1 つが先に待ち、新しい版の 8 つが後から待った実験で、以前の版は 10 回中 8 回で最後に取り、
+#     新しい版が待っていた受け渡し 75 回のうち 2 回（約 3%）だけ取った）。長く持つ検品が続き、新しい版のプロセスが
+#     待ち続ける間は、以前の版は待機の上限（full-pair.sh と full-run-ci.sh では 10800 秒）で終わり得る。共有のロックは、
+#     main を merge した worktree の lock.pl か、main の版の lock.pl で取る。
+#   - 待つ間に INT、TERM、HUP を受け取ったら、札を消し、同じシグナルで終わる（既定の処理に戻して自分に送り直す）。
+#     呼び出したシェルは 128 + シグナル番号を報告し、bash の script の中で呼んだ場合も、script は次のコマンドへ進まずに
+#     止まる（PR #89 のレビューの L-3。以前は 128 + シグナル番号の終了コードで終わり、script は次のコマンドへ進んだ）。
 #
 # 持つ時間:
 #   - lock.pl に持つ時間の上限はない。持ち主は、コマンドが終わるまで（残ったプロセスを終わらせるまで）ロックを持つ。
@@ -49,9 +62,10 @@
 #     （1 回の全件の実行の全体で持つ）には当てはまらない。どちらも、30 分より長く持つことがある。
 #   - 待つプロセスは、30 秒ごとに記録のファイルへ次の行を書く（最初の行は待ち始めた時点）:
 #       lock waiting <待った秒>s; ticket <札の番号>, <前の生きている札の数> ahead; held by: pid=<持ち主の lock.pl の PID>
-#       started=<取得した時刻> host=<ホスト> worktree=<worktree> command=<コマンド>
-#     held by は <ロックのファイル>.owner の内容である。長く持っているのか止まっているのかは、この PID とコマンドの
-#     プロセスの状態（ps）と、started からの経過で見分ける。
+#       group=<コマンドの PID とプロセスグループ> started=<取得した時刻> host=<ホスト> worktree=<worktree> command=<コマンド>
+#     held by は <ロックのファイル>.owner の内容である。コマンドは別のプロセスグループで動き、持ち主の lock.pl が
+#     kill -9 で終わっても、グループのプロセスが残る間はロックを持つ（PR #89 のレビューの L-4）。長く持っているのか
+#     止まっているのかは、group のプロセスの状態（ps -g <group>）と、started からの経過で見分ける。
 use strict;
 use warnings;
 use Fcntl qw(:flock O_RDWR O_RDONLY O_CREAT O_EXCL F_GETFD F_SETFD FD_CLOEXEC);
@@ -106,7 +120,22 @@ sub reap {
 sub take_ticket {
   mkdir $queue, 0755 or $! == EEXIST or die "cannot create $queue: $!\n";
   sysopen(my $c, "$queue/counter", O_RDWR | O_CREAT, 0644) or die "cannot open $queue/counter: $!\n";
-  flock($c, LOCK_EX) or die "cannot lock $queue/counter: $!\n";
+  # ほかの lock.pl が counter の flock を持つのは、札を作る数ミリ秒だけである。そのプロセスが止まった場合に備え、
+  # 待機の上限を当て、待つ間を 30 秒ごとに記録する
+  my $next_note = 0;
+  until (flock($c, LOCK_EX | LOCK_NB)) {
+    my $waited = time - $start;
+    if ($waited >= $timeout) {
+      event("lock timeout after ${timeout}s waiting for the ticket counter $queue/counter");
+      print STDERR "lock.pl: timed out after ${timeout}s waiting for the ticket counter $queue/counter\n";
+      exit 75;
+    }
+    if ($waited >= $next_note) {
+      event(sprintf('lock ticket counter busy %ds: %s/counter is locked by another lock.pl', $waited, $queue));
+      $next_note = $waited + 30;
+    }
+    sleep 0.05;
+  }
   # 一時ファイルの作成と flock、ほかのプロセスの一時ファイルの片付けは、どちらも counter の flock の中で行う
   # （作成から flock までの間に、ほかのプロセスが flock のない一時ファイルとして消すことがない）
   my $tmp = sprintf('%s/tmp-%d-%06d', $queue, $$, int(rand(1_000_000)));
@@ -151,6 +180,10 @@ for my $sig (qw(INT TERM HUP)) {
   $SIG{$sig} = sub {
     drop_ticket();
     event(sprintf('lock wait interrupted by %s (ticket %d)', $sig, $ticket));
+    # 同じシグナルで終わる。呼び出したシェルは 128 + シグナル番号を報告し、シェルの script も（終了コードではなく
+    # シグナルで子が終わったため）止まる
+    $SIG{$sig} = 'DEFAULT';
+    kill $sig => $$;
     exit 128 + { INT => 2, TERM => 15, HUP => 1 }->{$sig};
   };
 }
@@ -189,9 +222,7 @@ while (1) {
 drop_ticket();
 $SIG{$_} = 'DEFAULT' for qw(INT TERM HUP);
 event(sprintf('lock skipped %d ticket(s) ahead of ticket %d: the lock was free for %ds', $skipped, $ticket, $grace)) if $skipped;
-open(my $ow, '>', "$lockfile.owner") or die "cannot write owner: $!\n";
-printf $ow "pid=%d started=%s host=%s worktree=%s command=%s\n", $$, stamp(), $host, $worktree, join(' ', @cmd);
-close $ow;
+my $acquired = stamp();
 event(sprintf('lock acquired %s pid=%d waited=%ds', $lockfile, $$, time - $start));
 
 # ロックの記述子を子プロセスにも引き継ぐ
@@ -207,6 +238,15 @@ if ($child == 0) {
 }
 # 子が exec する前にシグナルを送っても届くよう、親でもグループを設定する（どちらが先でも同じ結果）
 setpgrp($child, $child);
+# 所有者の記録には、このプロセスの PID と、コマンドのプロセスグループ（子の PID）を書く。このプロセスが kill -9 で
+# 終わっても、グループのプロセスが残る間はロックが持たれるため、待つプロセスは group で残りを確かめられる（ps -g）
+# （子はすでに実行しているため、書けなくても終わらずに記録だけ残す）
+if (open(my $ow, '>', "$lockfile.owner")) {
+  printf $ow "pid=%d group=%d started=%s host=%s worktree=%s command=%s\n", $$, $child, $acquired, $host, $worktree, join(' ', @cmd);
+  close $ow;
+} else {
+  event("lock owner record not written: $!");
+}
 
 my $forwarded = '';
 for my $sig (qw(INT TERM HUP)) {
