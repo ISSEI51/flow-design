@@ -13,11 +13,24 @@ if (!out || process.argv.length !== 3) {
 
 const problems = []
 let needs = {}
+let needsValid = true
 try {
   needs = JSON.parse(process.env.NEEDS_JSON ?? "")
   if (!needs || Array.isArray(needs) || typeof needs !== "object") throw Error("object required")
 } catch (error) {
+  needsValid = false
+  needs = {}
   problems.push("NEEDS_JSON is missing or invalid: " + error.message)
+}
+// The jobs that the plan's outputs require to run in this run (selectedJobs in the verdict), and whether the plan's
+// outputs were valid. selectedJobsConcluded tells the plan of a later main push (scripts/quality/plan-base.mjs) whether
+// this run's range was checked: it is true only when the outputs were valid and every selected job ended in success or
+// failure. A selected job that was skipped (a job it needs failed) or cancelled leaves it false.
+const selected = new Set()
+let planOutputsValid = true
+function planProblem(message) {
+  problems.push(message)
+  planOutputsValid = false
 }
 
 const expectedJobs = [
@@ -36,13 +49,14 @@ function result(name) {
   return needs[name]?.result
 }
 function requireResult(name, expected) {
+  if (expected === "success") selected.add(name)
   const actual = result(name)
   if (actual !== expected) problems.push(`${name}: expected ${expected}, got ${actual ?? "missing"}`)
 }
 function flag(name) {
   const value = needs.plan?.outputs?.[name]
   if (value !== "true" && value !== "false") {
-    problems.push(`plan.outputs.${name}: expected true or false, got ${value ?? "missing"}`)
+    planProblem(`plan.outputs.${name}: expected true or false, got ${value ?? "missing"}`)
   }
   return value === "true"
 }
@@ -58,15 +72,15 @@ const skillsFixtures = flag("skills_fixtures")
 const dateOnlyValue = needs.plan?.outputs?.date_only
 if (dateOnlyValue !== undefined && dateOnlyValue !== "" &&
     dateOnlyValue !== "false" && dateOnlyValue !== "true") {
-  problems.push(`plan.outputs.date_only: expected true, false, or empty, got ${dateOnlyValue}`)
+  planProblem(`plan.outputs.date_only: expected true, false, or empty, got ${dateOnlyValue}`)
 }
 const dateOnly = dateOnlyValue === "true"
 if (full && (!preview || !site || !registry)) {
-  problems.push("full scope requires preview, site, and registry")
+  planProblem("full scope requires preview, site, and registry")
 }
-if (dateOnly && !full) problems.push("date_only requires full scope")
-if (dateOnly && process.env.GITHUB_EVENT_NAME !== "push") problems.push("date_only requires a push")
-if (dateOnly && process.env.GITHUB_RUN_ATTEMPT !== "1") problems.push("date_only requires attempt 1")
+if (dateOnly && !full) planProblem("date_only requires full scope")
+if (dateOnly && process.env.GITHUB_EVENT_NAME !== "push") planProblem("date_only requires a push")
+if (dateOnly && process.env.GITHUB_RUN_ATTEMPT !== "1") planProblem("date_only requires attempt 1")
 
 requireResult("site-browser", site ? "success" : "skipped")
 requireResult("registry-install", registry ? "success" : "skipped")
@@ -80,10 +94,10 @@ if (preview && !full) {
     const groups = needs.plan?.outputs?.preview_groups
     expected = JSON.stringify(lanesForPlanGroups(typeof groups === "string" && groups ? groups.split(",") : []))
   } catch (error) {
-    problems.push(`plan.outputs.preview_groups: ${error.message}`)
+    planProblem(`plan.outputs.preview_groups: ${error.message}`)
   }
   if (expected !== null && scopedLanesValue !== expected) {
-    problems.push(`plan.outputs.scoped_lanes: expected ${expected}, got ${scopedLanesValue ?? "missing"}`)
+    planProblem(`plan.outputs.scoped_lanes: expected ${expected}, got ${scopedLanesValue ?? "missing"}`)
   }
   const judged = needs["preview-scoped"]?.outputs?.lanes
   if (expected !== null && judged !== expected) {
@@ -92,7 +106,7 @@ if (preview && !full) {
   requireResult("preview-scoped-lane", "success")
   requireResult("preview-scoped", "success")
 } else {
-  if (scopedLanesValue !== "[]") problems.push(`plan.outputs.scoped_lanes: expected [], got ${scopedLanesValue ?? "missing"}`)
+  if (scopedLanesValue !== "[]") planProblem(`plan.outputs.scoped_lanes: expected [], got ${scopedLanesValue ?? "missing"}`)
   requireResult("preview-scoped-lane", "skipped")
   requireResult("preview-scoped", "skipped")
 }
@@ -109,6 +123,7 @@ const reuseValue = needs["preview-full-reuse"]?.outputs?.reuse
 let reuse = false
 let reusedFrom = null
 if (full && !dateOnly) {
+  selected.add("preview-full-reuse")
   if (reuseJob === "success") {
     if (reuseValue !== "true" && reuseValue !== "false") {
       problems.push(`preview-full-reuse.outputs.reuse: expected true or false, got ${reuseValue ?? "missing"}`)
@@ -140,6 +155,8 @@ if (full) {
   } else {
     const lane = result("preview-full-lane")
     const raw = result("preview-full-run1")
+    selected.add("preview-full-lane")
+    selected.add("preview-full-run1")
     if (lane !== "success" && lane !== "failure") {
       problems.push(`preview-full-lane: expected success or failure, got ${lane ?? "missing"}`)
     }
@@ -161,6 +178,10 @@ if (full) {
   }
 }
 
+const selectedJobs = expectedJobs.filter((name) => selected.has(name))
+const selectedJobsConcluded = needsValid && planOutputsValid &&
+  selectedJobs.every((name) => result(name) === "success" || result(name) === "failure")
+
 const verdict = {
   schema: 1,
   runId: process.env.GITHUB_RUN_ID ?? null,
@@ -171,6 +192,8 @@ const verdict = {
   fullResultSource: reusedFrom,
   problems,
   results: Object.fromEntries(expectedJobs.map((name) => [name, result(name) ?? null])),
+  selectedJobs,
+  selectedJobsConcluded,
 }
 mkdirSync(dirname(resolve(out)), { recursive: true })
 writeFileSync(out, JSON.stringify(verdict, null, 2) + "\n")

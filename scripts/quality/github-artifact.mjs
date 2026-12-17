@@ -21,14 +21,16 @@ export function selectArtifact(listing, { name, runId, sha, metadataSha = sha })
   return item
 }
 
-export async function verifiedArtifact({ repository, token, get, fetchImpl = fetch, runId, attempt, sha, metadataSha = sha, prefix = "preview-full", suffix, extractTo, file }) {
+// The quality-summary artifact has no suffix (quality-summary-<run>-<attempt>). api is the REST API root that `get` also
+// uses (GITHUB_API_URL in a workflow; a local stub in tests).
+export async function verifiedArtifact({ repository, token, get, fetchImpl = fetch, api = "https://api.github.com", runId, attempt, sha, metadataSha = sha, prefix = "preview-full", suffix, extractTo, file }) {
   requireValue(repository === "ISSEI51/flow-design" && integer(Number(runId)) && integer(Number(attempt)) &&
     /^[a-f0-9]{40}$/.test(sha ?? "") && /^[a-f0-9]{40}$/.test(metadataSha ?? "") && token &&
-    (prefix === "preview-full" || prefix === "preview-scoped" || prefix === "preview-reuse"),
+    (prefix === "preview-full" || prefix === "preview-scoped" || prefix === "preview-reuse" || (prefix === "quality-summary" && suffix === undefined)),
   "artifact request identity or token is missing")
-  const name = `${prefix}-${runId}-${attempt}-${suffix}`
+  const name = prefix === "quality-summary" ? `${prefix}-${runId}-${attempt}` : `${prefix}-${runId}-${attempt}-${suffix}`
   const item = selectArtifact(await get(`/actions/runs/${runId}/artifacts?per_page=100`), { name, runId, sha, metadataSha })
-  const response = await fetchImpl(`https://api.github.com/repos/${repository}/actions/artifacts/${item.id}/zip`, {
+  const response = await fetchImpl(`${api}/repos/${repository}/actions/artifacts/${item.id}/zip`, {
     headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
   })
   requireValue(response.ok, `GitHub artifact ${item.id} download returned HTTP ${response.status}`)
