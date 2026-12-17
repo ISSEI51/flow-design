@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Locator } from "@playwright/test"
 import { readFile } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { resolve } from "node:path"
@@ -131,14 +131,41 @@ const lineStarts = (boxes: { index: number; left: number; top: number }[]) => {
   return [...lines.entries()].sort(([a], [b]) => a - b).map(([, line]) => line)
 }
 
+// The line starts of a command that are not after a newline of the command, a space, "/" or "=" (docs.tsx). A word with a hyphen
+// that is wider than a continuation line (the code width less the 2-character indent) may break after a hyphen: at 320 px,
+// 「@flow-design/multi-step-registration」 cannot stay on one line.
+async function misplacedLineStarts(code: Locator) {
+  const text = await code.evaluate((element) => element.textContent ?? "")
+  const { character, lineWidth } = await code.evaluate((element) => {
+    const probe = element.appendChild(document.createElement("span"))
+    probe.style.cssText = "display: inline-block; width: 10ch; padding: 0; border: 0; text-indent: 0"
+    const character = probe.getBoundingClientRect().width / 10
+    probe.remove()
+    return { character, lineWidth: element.getBoundingClientRect().width - 2 * character }
+  })
+  const wordAround = (index: number) => {
+    let start = index
+    let end = index
+    while (start > 0 && /[^\s/=]/.test(text[start - 1])) start--
+    while (end < text.length && /[^\s/=]/.test(text[end])) end++
+    return text.slice(start, end)
+  }
+  return lineStarts(await code.evaluate(glyphBoxes)).slice(1)
+    .filter((line) => !/[\s/=]/.test(text[line.index - 1]) && !(text[line.index - 1] === "-" && wordAround(line.index).length * character > lineWidth - 0.5))
+    .map((line) => `${text.slice(Math.max(0, line.index - 10), line.index)} / ${text.slice(line.index, line.index + 10)}`)
+}
+
 test("every install command stays in view without scrolling, with a gap before the copy button", async ({ page }) => {
-  for (const viewport of [{ width: 390, height: 844 }, { width: 834, height: 1112 }, { width: 1440, height: 900 }]) {
+  for (const viewport of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { width: 834, height: 1112 }, { width: 1440, height: 900 }]) {
     await page.setViewportSize(viewport)
     for (const [path, commands, count] of [
       ["ja/docs/get-started/", "ol.docs-steps .docs-code", 4],
       ["en/docs/get-started/", "ol.docs-steps .docs-code", 4],
       ["ja/docs/components/button/", "section[aria-labelledby='docs-installation'] .docs-code", 1],
       ["en/docs/components/button/", "section[aria-labelledby='docs-installation'] .docs-code", 1],
+      // The longest item name: at 320 px it is wider than a line.
+      ["ja/docs/pages/multi-step-registration/", "section[aria-labelledby='docs-installation'] .docs-code", 1],
+      ["en/docs/pages/multi-step-registration/", "section[aria-labelledby='docs-installation'] .docs-code", 1],
     ] as const) {
       await page.goto(path)
       await expect(page.locator(commands)).toHaveCount(count)
@@ -163,28 +190,47 @@ test("every install command stays in view without scrolling, with a gap before t
 })
 
 test("install commands wrap only after a space, \"/\" or \"=\"", async ({ page }) => {
-  // docs.tsx: a command wraps after a space, "/" or "=", and a name with a hyphen stays on one line. Without this, 390 px split a
-  // host name (「issei51.g / ithub.io」), a file name (「theme. / css」) and the Registry name (「flow- / design」).
-  for (const viewport of [{ width: 390, height: 844 }, { width: 834, height: 1112 }, { width: 1440, height: 900 }]) {
+  // docs.tsx: a command wraps after a space, "/" or "=", and a word with a hyphen moves to the next line as a whole. Without this,
+  // 390 px split a host name (「issei51.g / ithub.io」), a file name (「theme. / css」) and the Registry name (「flow- / design」).
+  for (const viewport of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { width: 834, height: 1112 }, { width: 1440, height: 900 }]) {
     await page.setViewportSize(viewport)
     for (const [path, commands, count] of [
       ["ja/docs/get-started/", "ol.docs-steps .docs-code pre code", 4],
       ["en/docs/get-started/", "ol.docs-steps .docs-code pre code", 4],
       ["ja/docs/components/button/", "section[aria-labelledby='docs-installation'] .docs-code pre code", 1],
       ["en/docs/components/button/", "section[aria-labelledby='docs-installation'] .docs-code pre code", 1],
+      ["en/docs/pages/multi-step-registration/", "section[aria-labelledby='docs-installation'] .docs-code pre code", 1],
     ] as const) {
       await page.goto(path)
       await expect(page.locator(commands)).toHaveCount(count)
       for (const [index, code] of (await page.locator(commands).all()).entries()) {
-        const text = await code.evaluate((element) => element.textContent ?? "")
-        // The text before a line start is a newline of the command, a space, "/" or "=".
-        const elsewhere = lineStarts(await code.evaluate(glyphBoxes)).slice(1)
-          .filter((line) => !/[\s/=]/.test(text[line.index - 1]))
-          .map((line) => `${text.slice(Math.max(0, line.index - 10), line.index)} / ${text.slice(line.index, line.index + 10)}`)
-        expect(elsewhere, `${path} command ${index + 1} at ${viewport.width}px`).toEqual([])
+        expect(await misplacedLineStarts(code), `${path} command ${index + 1} at ${viewport.width}px`).toEqual([])
       }
     }
   }
+})
+
+test("at 320 px, no item's install command scrolls or wraps inside a word that fits a line", async ({ page }) => {
+  // At 320 px the code area is narrower than the longest item names; every Docs page that shows an install command is checked.
+  test.setTimeout(120_000)
+  const pages = JSON.parse(await readFile(resolve(root, "site/content/pages.json"), "utf8")) as { path: string; published?: boolean; docs?: unknown }[]
+  const paths = pages.filter((entry) => entry.docs && entry.published !== false && entry.path.startsWith("docs/")).map((entry) => entry.path)
+  expect(paths.length).toBeGreaterThan(80)
+  await page.setViewportSize({ width: 320, height: 640 })
+  let commands = 0
+  const problems: string[] = []
+  for (const path of paths) {
+    await page.goto(`en/${path}/`, { waitUntil: "domcontentloaded" })
+    await expect(page.locator("article")).toBeVisible()
+    const code = page.locator("section[aria-labelledby='docs-installation'] .docs-code pre code")
+    if (await code.count() === 0) continue
+    commands++
+    const pre = await page.locator("section[aria-labelledby='docs-installation'] .docs-code pre").evaluate((element) => element.scrollWidth - element.clientWidth)
+    if (pre > 0) problems.push(`${path}: scrolls ${pre}px`)
+    for (const start of await misplacedLineStarts(code)) problems.push(`${path}: ${start}`)
+  }
+  expect(commands).toBeGreaterThan(80)
+  expect(problems).toEqual([])
 })
 
 test("a wrapped command continues two characters in from the start of its line", async ({ page }) => {
