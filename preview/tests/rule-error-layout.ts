@@ -17,6 +17,23 @@ export const frames = (page: Page, count = 2) =>
     count
   )
 
+/**
+ * 要素の、いちばん近いスクロールの領域の中での位置（内容の先頭からの距離）。上の内容の高さが変わると変わる。Chromium は scroll anchoring で
+ * スクロールの位置を合わせ、画面の上の位置を保つことがあるため、画面の上の位置だけでは、上の内容の変化を見落とす
+ */
+export const contentTop = (target: Locator) =>
+  target.evaluate((el) => {
+    let box: Element | null = el.parentElement
+    while (box && box !== document.documentElement) {
+      const style = getComputedStyle(box)
+      if (/(auto|scroll)/.test(style.overflowY) && box.scrollHeight > box.clientHeight) break
+      box = box.parentElement
+    }
+    const top = el.getBoundingClientRect().top
+    if (!box || box === document.documentElement) return top + window.scrollY
+    return top - box.getBoundingClientRect().top + box.scrollTop
+  })
+
 /** 入力欄を含む項目（data-slot=field）。項目が高くなると、下の内容が動く */
 export const fieldOf = (control: Locator) => control.locator("xpath=ancestor::*[@data-slot='field'][1]")
 
@@ -70,6 +87,7 @@ export async function pressWhileRuleErrorAppears(page: Page, control: Locator, t
   const field = fieldOf(control)
   const fieldBefore = (await field.boundingBox())!
   const before = (await target.boundingBox())!
+  const contentBefore = await contentTop(target)
   await target.evaluate((el) => {
     const w = window as unknown as { __fdRuleErrorClicks?: number }
     w.__fdRuleErrorClicks = 0
@@ -79,15 +97,20 @@ export async function pressWhileRuleErrorAppears(page: Page, control: Locator, t
   await page.mouse.down()
   let during: { x: number; y: number } | null = null
   let fieldDuring: { height: number } | null = null
+  let contentDuring: number | null = null
   try {
     await expect(control).toHaveAttribute("aria-invalid", "true")
     await frames(page)
     during = (await target.boundingBox())!
     fieldDuring = (await field.boundingBox())!
+    contentDuring = await contentTop(target)
   } finally {
     await page.mouse.up()
   }
   expect(fieldDuring!.height, "the field became taller when the rule error appeared").toBeCloseTo(fieldBefore.height, 0)
+  // 押している操作より上の内容が変わらない（Record Create の地域の推定は、以前は電話番号のエラーが出ると消え、下の項目が 48px 上へ動いた。
+  // Chromium は scroll anchoring で画面の上の位置を保ったため、画面の上の位置の確認だけでは通った）
+  expect(contentDuring!, "content above the pressed control changed height when the rule error appeared").toBeCloseTo(contentBefore, 0)
   expect(during!.y, "the pressed control moved while it was pressed").toBeCloseTo(before.y, 0)
   expect(during!.x).toBeCloseTo(before.x, 0)
   // ラベルを押した場合は、ラベルが関連付けた操作要素へ送る click も数える（1 回以上）。動いた場合は、離した位置の click が target に届かない（0 回）
@@ -149,12 +172,14 @@ export async function actWhileRuleErrorAppears(page: Page, control: Locator, tar
   const field = fieldOf(control)
   const fieldBefore = (await field.boundingBox())!
   const before = (await target.boundingBox())!
+  const contentBefore = await contentTop(target)
   await act()
   await expect(control).toHaveAttribute("aria-invalid", "true")
   await frames(page)
   const fieldAfter = (await field.boundingBox())!
   const after = (await target.boundingBox())!
   expect(fieldAfter.height, "the field became taller when the rule error appeared").toBeCloseTo(fieldBefore.height, 0)
+  expect(await contentTop(target), "content above the control below changed height when the rule error appeared").toBeCloseTo(contentBefore, 0)
   expect(after.y, "the control below moved when the rule error appeared").toBeCloseTo(before.y, 0)
   expect(after.x).toBeCloseTo(before.x, 0)
   await expectRuleError(control, expected)
