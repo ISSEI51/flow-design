@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Sidebar, SidebarContent, SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
 import { Textarea } from "@/components/ui/textarea"
+import { useToast } from "@/components/ui/toast"
 import { AppShell, AppShellBody, AppShellHeader, AppShellMain, useAppShell } from "@/patterns/app-shell"
 import { BottomNav, BottomNavItem } from "@/patterns/bottom-nav"
 import { PageLayout } from "@/patterns/page-layout"
@@ -23,6 +24,7 @@ import { SidebarNav, type NavGroup, type RenderLink } from "@/patterns/sidebar-n
 //   sections  Section の見出しの階層、level、landmark、titleId、見出しのない Section、長い見出し、操作の折り返し
 //   bottom    Bottom Navigation と入力欄の種類、5 項目、長いラベル、hideWhileTyping
 //   sticky    Sticky の Page Header の高さの変化と、Sticky をやめた後の scroll-padding-top
+//   toast     通知（Toast）の表示中に、AppShellMain の中でキーボードのフォーカスを移す（scroll-padding-bottom）
 
 function readParams() {
   return new URLSearchParams(window.location.hash.split("?")[1] ?? "")
@@ -47,6 +49,7 @@ export function StructureChecks() {
   if (c === "sections") return <SectionsCheck />
   if (c === "bottom") return <BottomCheck params={params} />
   if (c === "sticky") return <StickyCheck />
+  if (c === "toast") return <ToastCheck />
   return <FocusCheck params={params} />
 }
 
@@ -503,6 +506,46 @@ function StickyCheck() {
                 </Button>
                 <Button variant="secondary" onClick={() => setSticky((v) => !v)} data-testid="toggle-sticky">
                   {sticky ? "固定をやめる" : "固定する"}
+                </Button>
+              </PageHeaderActions>
+            </PageHeader>
+            <ul>
+              {Array.from({ length: 40 }, (_, i) => (
+                <li key={i} className="flex items-center justify-between border-b border-border py-3">
+                  <span className="text-ui">請求書 INV-{String(i + 1).padStart(3, "0")}</span>
+                  <Button variant="ghost" size="sm">
+                    開く {i + 1}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </PageLayout>
+        </AppShellMain>
+      </AppShellBody>
+    </AppShell>
+  )
+}
+
+// ---------------------------------------------------------------- toast
+// 自動で消えない通知（失敗）を 2 件表示し、AppShellMain の下部の行を通知の並びで覆う。
+function ToastCheck() {
+  const { toast } = useToast()
+  const show = () => {
+    toast({ variant: "destructive", title: "請求書を送付できませんでした", description: "送付先のメールアドレスを確かめてください。" })
+    toast({ variant: "destructive", title: "請求書を確認済みにできませんでした", description: "時間をおいて、もう一度お試しください。" })
+  }
+  return (
+    <AppShell keyboardShortcut={false}>
+      <AppShellBody>
+        <AppShellMain data-testid="toast-main">
+          <PageLayout width="standard">
+            <PageHeader>
+              <PageHeaderContent>
+                <PageHeaderTitle>11 月の請求の確認</PageHeaderTitle>
+              </PageHeaderContent>
+              <PageHeaderActions>
+                <Button variant="secondary" onClick={show} data-testid="show-toasts">
+                  通知を表示
                 </Button>
               </PageHeaderActions>
             </PageHeader>

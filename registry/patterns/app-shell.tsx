@@ -282,8 +282,9 @@ function AppShellMain({
       data-slot="app-shell-main"
       className={cn(
         "relative min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain outline-none",
-        // 固定した要素（Sticky の Page Header）の下にフォーカスした要素が隠れないよう、スクロールの余白を取る。
-        "scroll-pt-(--app-shell-sticky-top,0px)",
+        // 固定した要素（Sticky の Page Header）と通知（Toast）の並びの下にフォーカスした要素が隠れないよう、スクロールの余白を取る。
+        // 通知の並びの高さは画面の下端から測る（toast.tsx）。Bottom Navigation がある場合は、その高さの分だけ余白が大きくなる。
+        "scroll-pt-(--app-shell-sticky-top,0px) scroll-pb-(--toast-stack-height,0px)",
         // 左右の Safe Area。デスクトップの Sidebar が左端にある場合は、左の余白を Sidebar の側に任せる。
         "pr-(--app-safe-right) pl-(--app-safe-left) md:group-has-[[data-slot=sidebar-container]]/app-shell:pl-0",
         className

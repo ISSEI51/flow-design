@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { animationsDone, css, sameColor, settledBox, token } from "./helpers"
+import { animationsDone, css, sameColor, settledBox, toastsOver, toastsSettled, token } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // App Structure v0.1 の境界の条件の検品。検品用の画面（#/structure-checks?case=...）と、営業管理の検証画面を操作する。
@@ -476,6 +476,54 @@ test.describe("Page Header and Page Layout: sticky, text size", { tag: "@webkit"
     await expect(header).not.toHaveAttribute("data-sticky")
     await expect.poll(padding).toBe(0)
     expect(await m.evaluate((el) => el.style.getPropertyValue("--app-shell-sticky-top"))).toBe("")
+  })
+
+  // 通知（Toast）の表示中に、AppShellMain の中でキーボードでフォーカスを移した要素が、通知の並びの下に隠れない（WCAG 2.2 の
+  // 2.4.11）。AppShellMain は scroll-padding-bottom に --toast-stack-height（toast.tsx の Toaster が設定）を使う。
+  // 修正の前は、フォーカスを移しても AppShellMain はスクロールせず、ボタンは通知の下に残った。
+  test("toasts: keyboard focus in AppShellMain is scrolled above the toast stack without a layout change", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 })
+    await openCheck(page, "case=toast")
+    const m = page.getByTestId("toast-main")
+    await page.getByTestId("show-toasts").click()
+    await expect(page.locator("[data-slot=toast]")).toHaveCount(2)
+    await toastsSettled(page)
+    // 通知の並びに覆われた最初の行のボタンを探す（前提：そのようなボタンがある）
+    const rows = m.getByRole("button", { name: /^開く \d+$/ })
+    let index = -1
+    for (let i = 0; i < (await rows.count()); i++) {
+      if ((await toastsOver(rows.nth(i))) > 0) {
+        index = i
+        break
+      }
+    }
+    expect(index, "通知の並びに覆われた行のボタン").toBeGreaterThan(0)
+    const target = rows.nth(index)
+    // AppShellMain の内容の中での位置
+    const layout = () => target.evaluate((el) => {
+      const main = el.closest("[data-slot=app-shell-main]")!
+      return Math.round(el.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop)
+    })
+    const before = await layout()
+    const scrolled = await m.evaluate((el) => el.scrollTop)
+    // 直前の行のボタンにスクロールせずにフォーカスを置き、Tab で移る
+    await rows.nth(index - 1).evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+    await page.keyboard.press(tabKey(page))
+    await expect(target).toBeFocused()
+    // フォーカスの移動と同時にスクロールする。通知を 2 件表示したまま、通知はボタンに重ならない
+    await expect(page.locator("[data-slot=toast]")).toHaveCount(2)
+    expect(await toastsOver(target)).toBe(0)
+    // スクロールしたのは AppShellMain（文書ではない）。配置は変わらない
+    expect(await m.evaluate((el) => el.scrollTop)).toBeGreaterThan(scrolled)
+    expect(await page.evaluate(() => document.scrollingElement!.scrollTop)).toBe(0)
+    expect(await layout()).toBe(before)
+    // AppShellMain の scroll-padding-bottom は、Toaster が <html> に設定した --toast-stack-height
+    const padding = await m.evaluate((el) => ({
+      main: parseFloat(getComputedStyle(el).scrollPaddingBottom),
+      stack: parseFloat(document.documentElement.style.getPropertyValue("--toast-stack-height")),
+    }))
+    expect(padding.stack).toBeGreaterThan(0)
+    expect(padding.main).toBe(padding.stack)
   })
 
   test("browser text size: rem widths and padding grow, the page never scrolls sideways", async ({ page, isMobile }) => {

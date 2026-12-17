@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { css, sameColor, token } from "./helpers"
+import { css, pressedOnTarget, recordPress, sameColor, scrollAboveToasts, toastsOver, toastsSettled, token } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // 捕捉されなかった例外と、製品のコードから出たコンソールのエラーを失敗にする（page-errors.ts）。
@@ -95,6 +95,29 @@ test.describe("Tooltip delay precedence", () => {
 
 const visibleToasts = (page: Page) => page.locator("[data-slot=toast]:not([data-limited]):not([data-ending-style])")
 
+// 通知の並びの近くにある操作を押す。通知の並びが動き終わるまで待ち、操作が通知に覆われていれば、文書をスクロールして通知の上に
+// 出してから、見えている中央を page.mouse で押す。押したときと離したときのイベントが、操作に届いたことを確かめる。
+// 通知が上へ動く途中に押すと、押下が通知に届くか、押したときと離したときの対象が分かれて、操作が押されない（item 36 と同じ）。
+async function pressAboveToasts(page: Page, target: Locator) {
+  await toastsSettled(page)
+  await scrollAboveToasts(target)
+  expect(await toastsOver(target)).toBe(0)
+  const b = await box(target)
+  await recordPress(target)
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2)
+  expect(await pressedOnTarget(page)).toEqual([true, true])
+}
+
+async function fourthPersistentToast(page: Page) {
+  for (let i = 0; i < 3; i++) await page.getByTestId("toast-destructive").click()
+  await pressAboveToasts(page, page.getByTestId("toast-action"))
+  await page.waitForTimeout(300)
+  const limited = page.locator("[data-slot=toast][data-limited]")
+  await expect(limited).toHaveCount(1)
+  await expect(limited).toHaveAttribute("inert", "")
+  return limited
+}
+
 test.describe("Toast limit", () => {
   test("a persistent error is not hidden by later successes", async ({ page }) => {
     await open(page, "toast")
@@ -130,16 +153,34 @@ test.describe("Toast limit", () => {
 
   test("a fourth persistent toast hides the oldest until another closes", async ({ page }) => {
     await open(page, "toast")
-    for (let i = 0; i < 3; i++) await page.getByTestId("toast-destructive").click()
-    await page.getByTestId("toast-action").click()
-    await page.waitForTimeout(300)
-    const limited = page.locator("[data-slot=toast][data-limited]")
-    await expect(limited).toHaveCount(1)
-    await expect(limited).toHaveAttribute("inert", "")
+    const limited = await fourthPersistentToast(page)
     // 表示中の通知を 1 つ閉じると、隠れていた通知が再び表示される
     await visibleToasts(page).first().locator("[data-slot=toast-close]").click()
     await expect(limited).toHaveCount(0)
     await expect(visibleToasts(page)).toHaveCount(3)
+  })
+
+  // 回帰の検品（independent review の指摘 2）。412×839 では、3 件の失敗の通知が動き終わった後、最も上の通知が「操作つき」の
+  // ボタンの中央を覆う。通知が上へ動く途中に押すと、押す時刻によって押下が通知に届き、4 件目の通知は表示されない（ローカルの調査で、
+  // 3 件目の通知の表示から 92ms 以降の押下）。この test は、覆われた中央をそのまま押すと（修正の前の手順）、押下が通知に届き
+  // （pressedOnTarget が [false, false]）失敗する。
+  test("at 412×839 the settled stack covers the action trigger; it is scrolled above the stack before the press", async ({ page }) => {
+    await page.setViewportSize({ width: 412, height: 839 })
+    await open(page, "toast")
+    const action = page.getByTestId("toast-action")
+    for (let i = 0; i < 3; i++) await page.getByTestId("toast-destructive").click()
+    // 前提：通知の並びが動き終わった後、最も上の通知がボタンの中央を覆う
+    await toastsSettled(page)
+    expect(await toastsOver(action)).toBeGreaterThan(0)
+    expect(
+      await action.evaluate((el) => {
+        const r = el.getBoundingClientRect()
+        return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest("[data-slot=toast]")
+      })
+    ).toBe(true)
+    await pressAboveToasts(page, action)
+    await expect(page.locator("[data-slot=toast][data-limited]")).toHaveCount(1)
+    await expect(page.locator("[data-slot=toast]", { hasText: "請求書をアーカイブしました" })).toBeVisible()
   })
 })
 

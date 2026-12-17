@@ -1,7 +1,7 @@
 "use client"
 
 import type * as React from "react"
-import { createContext, useContext } from "react"
+import { createContext, useContext, useEffect, useRef } from "react"
 import { Toast as ToastPrimitive } from "@base-ui/react/toast"
 import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from "lucide-react"
 
@@ -51,11 +51,15 @@ function ToastProvider({ limit = TOAST_LIMIT, ...props }: ToastPrimitive.Provide
 // 下から開く Drawer と、下・左右の Sheet の Footer の表示中は、Footer が --toast-offset-overlay を設定する（大きい方を使う）。
 // 優先度 high（失敗）の通知は、Base UI が読み上げ用の領域で知らせ、F6 で通知の領域へ移動するまで
 // 見た目の通知を支援技術から隠す。重複して読み上げないため。
-function Toaster({ className, "aria-label": label = "通知", closeLabel = "通知を閉じる", ...props }: ToastPrimitive.Viewport.Props & { closeLabel?: string }) {
+// 通知の並びが覆う高さを --toast-stack-height に設定する（useToastStackHeight）。
+function Toaster({ className, "aria-label": label = "通知", closeLabel = "通知を閉じる", ref, ...props }: ToastPrimitive.Viewport.Props & { closeLabel?: string }) {
   const { toasts } = ToastPrimitive.useToastManager()
+  const viewportRef = useRef<HTMLDivElement>(null)
+  useToastStackHeight(viewportRef, toasts)
   return (
     <ToastPrimitive.Portal>
       <ToastPrimitive.Viewport
+        ref={mergeRefs(viewportRef, ref)}
         data-slot="toaster"
         aria-label={label}
         className={cn(
@@ -72,6 +76,72 @@ function Toaster({ className, "aria-label": label = "通知", closeLabel = "通�
       </ToastPrimitive.Viewport>
     </ToastPrimitive.Portal>
   )
+}
+
+// ---------------------------------------------------------------- フォーカスした要素を通知の下に隠さない
+// 通知の並びが覆う高さ（画面の下端から最も上の通知の上端まで。間隔の 0.5rem を加える）を、<html> の --toast-stack-height に
+// 設定する。通知がない間は設定しない。foundation（theme.css）が文書の scroll-padding-bottom に、AppShellMain と、固定した
+// FormActions がスクロールの領域の scroll-padding-bottom に使う。キーボードで移動したフォーカスと、scrollIntoView で表示した
+// 要素は、ブラウザーが通知の並びより上へスクロールする（WCAG 2.2 の 2.4.11 Focus Not Obscured (Minimum)）。
+// scroll-padding は配置を変えない。デスクトップの通知は右下の列だけを覆うが、scroll-padding は全幅に効く（左の要素も通知の
+// 上端より上へスクロールする）。
+// - 高さは、動きの途中の見た目ではなく、Base UI が設定する最終の位置（--toast-offset-y、--toast-index）と通知の高さから求める。
+// - 表示上限で隠れた通知（data-limited）と、閉じる動きの間の通知（data-ending-style）は数えない。
+// - 上限は画面の高さ − 4rem（フォーカスした要素を置く領域を残す）。
+// - 通知の追加と削除、通知の高さ（Base UI が測って toasts を更新する）、画面の大きさ、<html> の style（--toast-offset-bottom、
+//   --toast-offset-overlay）の変化で更新する。通知に ResizeObserver を付けない。付けると、ブラウザーが
+//   "ResizeObserver loop completed with undelivered notifications" を出した（2026-12-17 のローカルの検品。全 project）。
+//   Base UI の ToastContent の ResizeObserver の callback が flushSync で描画し、この effect がその中で再実行されて、
+//   content より浅い通知を observe したためと推測している。
+const STACK_HEIGHT_VAR = "--toast-stack-height"
+
+function useToastStackHeight(viewportRef: React.RefObject<HTMLElement | null>, toasts: readonly ToastPrimitive.Root.ToastObject[]) {
+  useEffect(() => {
+    const root = document.documentElement
+    const viewport = viewportRef.current
+    const items = () =>
+      viewport ? [...viewport.querySelectorAll<HTMLElement>("[data-slot=toast]:not([data-limited]):not([data-ending-style])")] : []
+    const update = () => {
+      const shown = items()
+      let value = ""
+      if (viewport && shown.length > 0) {
+        const rem = parseFloat(getComputedStyle(root).fontSize) || 16
+        const gap = 0.5 * rem
+        const num = (el: HTMLElement, name: string) => parseFloat(el.style.getPropertyValue(name)) || 0
+        let stack = 0
+        for (const el of shown) stack = Math.max(stack, num(el, "--toast-offset-y") + num(el, "--toast-index") * gap + el.offsetHeight)
+        const height = root.clientHeight
+        const bottom = height - viewport.getBoundingClientRect().bottom
+        value = `${Math.max(0, Math.min(Math.ceil(bottom + stack + gap), height - 4 * rem))}px`
+      }
+      if (root.style.getPropertyValue(STACK_HEIGHT_VAR) === value) return
+      if (value) root.style.setProperty(STACK_HEIGHT_VAR, value)
+      else root.style.removeProperty(STACK_HEIGHT_VAR)
+    }
+    update()
+    const offsets = new MutationObserver(update)
+    offsets.observe(root, { attributes: true, attributeFilter: ["style"] })
+    window.addEventListener("resize", update)
+    return () => {
+      offsets.disconnect()
+      window.removeEventListener("resize", update)
+    }
+  }, [viewportRef, toasts])
+  useEffect(
+    () => () => {
+      document.documentElement.style.removeProperty(STACK_HEIGHT_VAR)
+    },
+    []
+  )
+}
+
+function mergeRefs<T>(...refs: (React.Ref<T> | undefined)[]) {
+  return (value: T | null) => {
+    for (const r of refs) {
+      if (typeof r === "function") r(value)
+      else if (r) (r as React.RefObject<T | null>).current = value
+    }
+  }
 }
 
 // ポインターで押しても、通知（本体、閉じるボタン、操作のボタン）にフォーカスを移さない。
