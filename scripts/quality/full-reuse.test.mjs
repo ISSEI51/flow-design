@@ -1340,6 +1340,14 @@ test("a main push reuses only a main push source; a pull request run also reuses
   assert.equal(refused.ok, false)
   assert.match(refused.reason, /^a push run reuses only a main push source, not a pull_request run$/)
   assert.deepEqual(gh.calls, [], "refused before any request")
+  // A candidate whose event is neither push nor pull_request is refused a pull request source as well (fail closed; the
+  // PR #68 delta review's crafted A-1, which kills the mutant that tests candidate.event === "push").
+  for (const event of [null, undefined, "workflow_dispatch", "PULL_REQUEST"]) {
+    const other = await verifySourceRun({ run: gh.runs[200], get: gh.get, fetchVerdict: gh.fetchVerdict, candidate: { ...candidate, event },
+      candidateEntries: baseEntries })
+    assert.deepEqual([other.ok, other.reason], [false, `a ${event ?? "unknown"} run reuses only a main push source, not a pull_request run`], String(event))
+  }
+  assert.deepEqual(gh.calls, [], "refused before any request")
   assert.equal((await verifySourceRun({ run: gh.runs[200], get: gh.get, fetchVerdict: gh.fetchVerdict, candidate: prCandidate,
     candidateEntries: baseEntries })).ok, true)
   // The search of a main push passes over the newer pull request source to the main push source.

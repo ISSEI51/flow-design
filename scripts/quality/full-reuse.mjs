@@ -74,7 +74,7 @@ export const PREVIEW_INPUT_PATHSPECS = Object.freeze(["preview", "registry", ":(
 // so "Re-run all jobs" runs the nine lanes. "Re-run failed jobs" runs preview-full again with the same reuse proof.
 export const REUSE_RECOVERY = "To run the nine lanes, use \"Re-run all jobs\": a re-run attempt does not reuse. \"Re-run failed jobs\" " +
   "repeats this reuse judgement with the same proof and passes only if the cause is gone."
-export const RELEASE_REFERENCE_PATTERN ="registry/releases|releases/|release-notes|manifest\\.json|[\"'`]releases[\"'`]"
+export const RELEASE_REFERENCE_PATTERN = "registry/releases|releases/|release-notes|manifest\\.json|[\"'`]releases[\"'`]"
 export const NOT_COMPARED = Object.freeze([
   "apt package versions that `playwright install --with-deps` installs (they also differ between lanes of one run)",
   "the date and time of the run",
