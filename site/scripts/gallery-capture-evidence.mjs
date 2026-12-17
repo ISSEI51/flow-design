@@ -198,7 +198,8 @@ export function pngDimensions(bytes) {
  * screenshot, so the image ends on a clean boundary instead of in the middle of a row.
  * - area: { top, bottom } — the visible top and the visible bottom edge of the area in frame pixels (the bottom edge cuts content).
  * - atoms: [{ top, bottom, kind }] — content that must not be split: "text" (one line box), "control", "graphic" (img, svg, canvas),
- *   "box" (a bordered or filled element up to 220px tall) and "row" (a table row or role=row; rows may end where the next begins).
+ *   "box" (a bordered or filled element up to 220px tall) and "row" (a table row, role=row, or an item of Import's column mapping;
+ *   rows may end where the next begins).
  * - sections: [{ top, bottom, headingBottom }] — section-like elements, with the bottom of their first heading (null without one).
  * The line moves up until it crosses no atom and either leaves at least `minGap` px of empty space before the next content or lies
  * on a row boundary. A tall graphic (a chart) that would be cut moves the line above its section; a section that would show only its
@@ -241,6 +242,18 @@ export function galleryFrameCut(area, atoms, sections = [], { minGap = 16, tallG
   }
   if (cut < top + minimumShare * (bottom - top)) return { cut: bottom, changed: false, fallback: true, steps }
   return { cut, changed: cut < bottom - eps, fallback: false, steps }
+}
+
+/**
+ * The content that a framing line cuts through: rows, lines of text and controls that start above the line and end below it.
+ * galleryFrameCut moves a line above everything it crosses, so only an area that it keeps as it is (fallback) can end inside such
+ * content; the capture fails then, instead of publishing an image that ends inside a row or through a line of text. A graphic, the
+ * text drawn inside it (atoms with inGraphic, such as a chart's axis labels) and a box may be cut there: Operational Dashboard's image
+ * ends inside its chart.
+ */
+export function galleryCutThrough(cut, atoms) {
+  const eps = 0.5
+  return atoms.filter((atom) => ["row", "text", "control"].includes(atom.kind) && !atom.inGraphic && atom.top < cut - eps && atom.bottom > cut + eps)
 }
 
 /**

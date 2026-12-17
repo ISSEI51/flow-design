@@ -5,7 +5,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import { chromium } from "@playwright/test"
 
-import { assertBuildIdentity, assertDateFieldFormat, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, digestDirectory, galleryBlankShare, galleryCardImage, galleryFrameCandidates, galleryFrameCut, galleryFrameHeight, galleryImageHeight, jpegDimensions, pngDimensions, requestPolicy, sha256 } from "./gallery-capture-evidence.mjs"
+import { assertBuildIdentity, assertDateFieldFormat, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, digestDirectory, galleryBlankShare, galleryCardImage, galleryCutThrough, galleryFrameCandidates, galleryFrameCut, galleryFrameHeight, galleryImageHeight, jpegDimensions, pngDimensions, requestPolicy, sha256 } from "./gallery-capture-evidence.mjs"
 import { captureBrowserOptions, contractRegistrationFromCustomer, demoAccounts, prepareGalleryItem, shownDate } from "./capture-frame-steps.mjs"
 
 const items = JSON.parse(await readFile("site/content/pages.json", "utf8")).filter((page) => page.gallery)
@@ -136,7 +136,9 @@ async function frameAreas(frame) {
         const role = element.getAttribute("role")
         const innerSvg = element instanceof SVGElement && element.ownerSVGElement
         let kind = null
-        if (tag === "tr" || role === "row") kind = "row"
+        // A row: a table row, role=row, or an item of Import's column mapping (registry/patterns/import-review.tsx: one <li> per file
+        // column, with a line between the items), so that a line between two mapping rows is a row boundary
+        if (tag === "tr" || role === "row" || (tag === "li" && element.parentElement?.matches('[data-slot="column-mapping"]'))) kind = "row"
         else if ((graphics.has(tag) && !innerSvg) || role === "img") kind = "graphic"
         else if (element instanceof SVGElement) continue
         else if ((controls.has(tag) && element.getAttribute("type") !== "hidden") || controlRoles.has(role)) kind = "control"
@@ -145,7 +147,7 @@ async function frameAreas(frame) {
           const border = ["Top", "Right", "Bottom", "Left"].some((side) => parseFloat(style[`border${side}Width`]) > 0 && style[`border${side}Style`] !== "none" && !transparent(style[`border${side}Color`]))
           if (border || !transparent(style.backgroundColor) || style.boxShadow !== "none") kind = "box"
         }
-        if (kind) atoms.push({ top: rect.top, bottom: rect.bottom, kind })
+        if (kind) atoms.push({ top: rect.top, bottom: rect.bottom, kind, name: `${tag}${element.getAttribute("data-slot") ? `[data-slot=${element.getAttribute("data-slot")}]` : ""}` })
         if (element.matches("section, article, fieldset, [role=region], [data-slot=analysis-region]")) {
           const heading = [...element.querySelectorAll("h1, h2, h3, h4, h5, h6, [role=heading]")].find((candidate) => visible(candidate) && candidate.getBoundingClientRect().height > 0)
           sections.push({ top: rect.top, bottom: rect.bottom, headingBottom: heading ? heading.getBoundingClientRect().bottom : null })
@@ -157,7 +159,9 @@ async function frameAreas(frame) {
         const parent = node.parentElement
         if (!/\S/.test(node.textContent ?? "") || !parent || !owned(parent) || !visible(parent)) continue
         range.selectNodeContents(node)
-        for (const rect of range.getClientRects()) if (near(rect)) atoms.push({ top: rect.top, bottom: rect.bottom, kind: "text" })
+        // Text drawn inside an SVG graphic (a chart's axis labels) is marked, because it is cut with its graphic (galleryCutThrough)
+        const text = { kind: "text", name: node.textContent.trim().slice(0, 40), ...(parent instanceof SVGElement ? { inGraphic: true } : {}) }
+        for (const rect of range.getClientRects()) if (near(rect)) atoms.push({ top: rect.top, bottom: rect.bottom, ...text })
       }
       return { index, label: area.label, top: area.top, bottom: area.bottom, blankBottom: area.blankBottom ?? null, coveredBy: area.coveredBy ?? null, endsAbove: area.endsAbove ?? null, atoms, sections }
     })
@@ -209,7 +213,8 @@ async function measureFraming(frame) {
   const areas = await frameAreas(frame)
   return areas.map((area) => {
     const { cut, changed, fallback, steps } = galleryFrameCut({ top: area.top, bottom: area.bottom }, area.atoms, area.sections)
-    return { index: area.index, area: area.label, top: round(area.top), bottom: round(area.bottom), ...(area.blankBottom === null ? {} : { blankBottom: round(area.blankBottom) }), coveredBy: area.coveredBy, ...(area.endsAbove === null ? {} : { endsAbove: area.endsAbove }), cut: round(cut), changed, fallback, steps: steps.map((step) => ({ at: round(step.at), reason: step.reason })), atoms: area.atoms.length, sections: area.sections.length }
+    const through = galleryCutThrough(cut, area.atoms).map((atom) => ({ kind: atom.kind, name: atom.name, top: round(atom.top), bottom: round(atom.bottom) }))
+    return { index: area.index, area: area.label, top: round(area.top), bottom: round(area.bottom), ...(area.blankBottom === null ? {} : { blankBottom: round(area.blankBottom) }), coveredBy: area.coveredBy, ...(area.endsAbove === null ? {} : { endsAbove: area.endsAbove }), cut: round(cut), changed, fallback, steps: steps.map((step) => ({ at: round(step.at), reason: step.reason })), atoms: area.atoms.length, sections: area.sections.length, ...(through.length ? { cutsThrough: through } : {}) }
   })
 }
 
@@ -252,6 +257,9 @@ async function frameListingImage(page, frame) {
   if (tried.at(-1).height !== chosen.height) await setImageHeight(page, frame, base, chosen.height)
   // Measured again at the chosen height: it marks the areas that hideBelowCuts uses
   const framing = await measureFraming(frame)
+  // An area kept as it is ends at its bottom edge; the run fails when that edge cuts a row, a line of text or a control
+  const cutAreas = framing.filter((entry) => entry.cutsThrough)
+  if (cutAreas.length) throw new Error(`The listing image of ${currentId} (${locale}, ${chosen.height}px) ends inside content: ${cutAreas.map((entry) => `${entry.area} at y ${entry.cut} cuts ${entry.cutsThrough.map((atom) => `${atom.kind} ${JSON.stringify(atom.name)} (${atom.top}-${atom.bottom})`).join(", ")}`).join("; ")}`)
   const hidden = await hideBelowCuts(frame, framing.filter((entry) => entry.changed).map(({ index, cut }) => ({ index, cut })))
   return {
     defaultHeight: imageHeight, startHeight, imageHeight: chosen.height, reason: chosen.reason, blank: round(galleryBlankShare(framing, chosen.height)),
@@ -400,6 +408,8 @@ try {
       entry.frameUrl = requestPolicy(frame.url(), origin).url
       const frameLocale = await frame.locator("html").getAttribute("lang")
       if (frameLocale !== locale) throw new Error(`Preview locale mismatch for ${id}: expected ${locale}, received ${frameLocale}`)
+      const iframe = page.locator(".managed-preview iframe")
+      const frameTop = (await iframe.boundingBox()).y
       // Sign-in for the Reference Application and Initial Setup, and Multi-step Registration opened from a customer (capture-frame-steps.mjs)
       const itemState = await prepareGalleryItem(frame, id)
       await frame.locator('[aria-busy="true"]').first().waitFor({ state: "hidden", timeout: 10_000 })
@@ -458,6 +468,14 @@ try {
         }
       }
       if (manifest.blockedRequests.length || manifest.networkFailures.length || manifest.pageErrors.length) throw new Error(`Blocked request, failed request, or page error during ${id}`)
+      // A click in the steps scrolls the capture page when its target is below the window (Record Create, Import, the English Initial
+      // Setup stepper), which moved the frame up by up to 492px, and the frame screenshot then ended with a gray row from outside the
+      // frame. The page is scrolled back, and the run fails unless the frame is where it was before the steps
+      const movedTo = (await iframe.boundingBox()).y
+      await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }))
+      const capturedAt = (await iframe.boundingBox()).y
+      entry.frameTop = { beforeSteps: round(frameTop), afterSteps: round(movedTo), captured: round(capturedAt) }
+      if (Math.abs(capturedAt - frameTop) > 0.01) throw new Error(`The preview frame of ${id} is at y ${capturedAt}, not at y ${frameTop} as before the capture steps`)
       entry.framing = await frameListingImage(page, frame)
       log(`Framing ${id} (${locale}): height ${entry.framing.defaultHeight}->${entry.framing.imageHeight} (${entry.framing.reason}; blank ${entry.framing.tried.map((tried) => `${tried.height}:${tried.blank}`).join(" ")}); ${entry.framing.areas.map((area) => `${area.area} ${area.bottom}->${area.cut}${area.fallback ? " (unchanged: line too high)" : ""}`).join("; ") || "no cut area"}`)
       const { bytes, card } = await cardImageBytes(page, frame)
