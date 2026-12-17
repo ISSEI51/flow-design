@@ -21,6 +21,16 @@ const kinds = (problems) => problems.map((problem) => problem.split(/:| \(digest
 const DIGEST_CHANGED = "quality.yml replaced jobs changed"
 // plan の行の変更は REPLACED_JOBS_DIGEST も変える。先頭の digest の行を確かめて、残りの行を返す
 const afterDigest = (problems) => { assert.equal(kinds(problems)[0], DIGEST_CHANGED); return problems.slice(1) }
+// 飛ばす 3 つの action の uses: の値（版の注釈を含む）。Dependabot が版を変えても、2 つの digest の更新だけで test が通るように、
+// SHA を書かずに quality.yml から読む（PR #100 の 5 回目の差分のレビューの L1）。action ごとに 1 つの値だけを認める
+function usesOf(action) {
+  const values = [...new Set(workflowText.match(new RegExp(`${action}@[0-9a-f]{40}[^\\n]*`, "g")))]
+  assert.equal(values.length, 1, `${action}: quality.yml has ${values.length} distinct references`)
+  return values[0]
+}
+const CHECKOUT_USES = usesOf("actions/checkout")
+const SETUP_NODE_USES = usesOf("actions/setup-node")
+const UPLOAD_USES = usesOf("actions/upload-artifact")
 const RUNNABLE_STEP_JOBS = LOCAL_JOBS.filter((entry) => entry.mode === "steps").map((entry) => entry.job)
 // quality.yml の 1 つの job の行（次の job の行の前まで）だけを書き換えた全文
 function editJob(id, edit) {
@@ -63,6 +73,29 @@ test("the parser reads single-line runs, block runs, step env and upload-artifac
   assert.equal(upload.with.path, "site/screenshots/\nsite/test-results/\nsite/test-results-dev/")
   assert.doesNotMatch(upload.uses, /#/, "the YAML comment after uses: is not part of the value")
   assert.equal(jobs.get("registry-install").if, "needs.plan.outputs.registry == 'true'")
+})
+
+test("an unquoted step value that YAML reads as null, a boolean or a number reaches the step as the GitHub runner's text", () => {
+  // PR #100 の 5 回目の差分のレビューの L3: env: の X_VERSION: 3.10 は、CI の手順には 3.1 が渡り、手元は 3.10 を渡していた。GitHub の
+  // runner は YAML 1.2 の core schema で null、bool、数として読み、文字列に戻す（null は ""、bool は true か false、数は G15）
+  const runStep = "      - name: Verify the Agent Skill package and fixed source\n"
+  const withEnv = (value) => editJob("skills-package", (body) => body.replace(runStep, `${runStep}        env:\n          X_VERSION: ${value}\n`))
+  const envOf = (value) => stepPlans(parseWorkflow(withEnv(value)), new Set(["skills-package"])).get("skills-package").at(-1).env.X_VERSION
+  const converted = { "3.10": "3.1", "1.0": "1", "-3.10": "-3.1", "+1": "1", "010": "10", "0.0": "0", ".5": "0.5", "5.": "5", "1e3": "1000",
+    "1.5e-3": "0.0015", "0.0001": "0.0001", "123456789012345": "123456789012345", "0x10": "16", "0x7fffffff": "2147483647", "0o10": "8",
+    "~": "", "null": "", "NULL": "", "True": "true", "TRUE": "true", "False": "false", "true": "true", "0": "0", "7": "7" }
+  const unchanged = { "'3.10'": "3.10", '"3.10"': "3.10", "3.10.0": "3.10.0", "v3.10": "v3.10", "1_000": "1_000", "0X10": "0X10", "0o8": "0o8",
+    "1e": "1e", "-.nan": "-.nan", "yes": "yes", "3.10 # comment": "3.1" }
+  for (const [value, text] of Object.entries({ ...converted, ...unchanged })) assert.equal(envOf(value), text, value)
+  // G15 の文字列を値の書き方から確実に求められない数は止める
+  for (const value of ["-0", "-0.0", "1e15", "1000000000000000", "1234567890123456", "1.234567890123456", "0.00001", "1e-5", ".inf", "-.Inf", ".nan", "0x80000000",
+    "0x000000010", "0o20000000000"]) {
+    assert.deepEqual(localCiProblems(withEnv(value)), [`.github/workflows/quality.yml:${jobs.get("skills-package").steps.at(-1).line + 2}: unsupported syntax for local-ci: X_VERSION: ${value}`], value)
+  }
+  // with: の値も同じ（飛ばす手順の行は、別に SKIPPED_STEPS_DIGEST で止まる）
+  const checkout = parseWorkflow(editJob("skills-package", (body) => body.replace("          fetch-depth: 0\n", "          fetch-depth: 00\n")
+    .replace("          persist-credentials: false\n", "          persist-credentials: False\n"))).get("skills-package").steps[0]
+  assert.deepEqual([checkout.with["fetch-depth"], checkout.with["persist-credentials"]], ["0", "false"])
 })
 
 test("the parser rejects syntax outside the subset it reads, with the line number", () => {
@@ -375,7 +408,7 @@ test("the lines of the skipped steps (action versions, with: values, names, cond
   assert.equal(skippedStepsDigest(jobs), SKIPPED_STEPS_DIGEST)
   // PR #100 の 4 回目の差分のレビューへの対応: 版と、値を問わない with: の値（null の規則）は、それまで比べなかった
   const changes = {
-    "a new version of actions/upload-artifact in site-browser": editJob("site-browser", (body) => body.replace("actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2", "actions/upload-artifact@0123456789abcdef0123456789abcdef01234567 # v8.0.0")),
+    "a new version of actions/upload-artifact in site-browser": editJob("site-browser", (body) => body.replace(UPLOAD_USES, "actions/upload-artifact@0123456789abcdef0123456789abcdef01234567 # v8.0.0")),
     "the retention of registry-install's upload": editJob("registry-install", (body) => body.replace("          retention-days: 7\n", "          retention-days: 90\n")),
     "a path removed from site-browser's upload": editJob("site-browser", (body) => body.replace("            site/test-results-dev/\n", "")),
     "skills-fixtures' cache-dependency-path": editJob("skills-fixtures", (body) => body.replace("fixtures/react-host/package-lock.json", "fixtures/react-host/missing-lock.json")),
@@ -389,7 +422,7 @@ test("the lines of the skipped steps (action versions, with: values, names, cond
     assert.match(problems[0], /^quality\.yml skipped steps changed \(digest [0-9a-f]{64}, local-ci expects [0-9a-f]{64}\): local-ci does not run actions\/checkout, actions\/setup-node, actions\/upload-artifact and npm ci in the step-run jobs; .* then update SKIPPED_STEPS_DIGEST in scripts\/verify\/local-ci\.mjs$/, what)
   }
   // Dependabot は、ある action のすべての uses: の行を変える。手元の別の処理が代わる job の行も変わるため、REPLACED_JOBS_DIGEST でも止まる
-  const bump = workflowText.replaceAll("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", "actions/checkout@0123456789abcdef0123456789abcdef01234567 # v7.1.0")
+  const bump = workflowText.replaceAll(CHECKOUT_USES, "actions/checkout@0123456789abcdef0123456789abcdef01234567 # v7.1.0")
   assert.deepEqual(kinds(checkCorrespondence(parseWorkflow(bump))), [SKIPPED_DIGEST_CHANGED, DIGEST_CHANGED])
   // 実行する手順の追加と変更、注釈、空行は、digest を変えない
   const unchanged = {
@@ -466,13 +499,13 @@ test("every step of every selected job is checked before any job starts", () => 
 test("with: values and step keys of a skipped action in the real quality.yml stop local-ci when CI could fail", () => {
   // PR #100 の 3 回目の差分のレビューの U1 と U2: 手元は action を飛ばすため、これらの値では手元だけが合格した
   const step = "      - name: Verify the Agent Skill package and fixed source\n"
-  const u1 = parseWorkflow(workflowText.replace(step, "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n" +
+  const u1 = parseWorkflow(workflowText.replace(step, `      - uses: ${UPLOAD_USES}\n` +
     "        with:\n          name: skills-package-report\n          path: skills/flow-design/report/\n          if-no-files-found: error\n" + step))
   assert.throws(() => stepPlans(u1, new Set(["skills-package"])), /actions\/upload-artifact with if-no-files-found: "error" is not supported by local-ci/)
   const checkout = editJob("skills-package", (body) => body.replace("          persist-credentials: false\n", "          persist-credentials: false\n          path: src\n"))
   assert.throws(() => stepPlans(parseWorkflow(checkout), new Set(["skills-package"])), /actions\/checkout with path: "src" is not supported by local-ci/)
   // 変えない値（ignore、warn、retention-days、if: always()）と、実際の quality.yml の 5 つの job は止めない
-  const warn = parseWorkflow(workflowText.replace(step, "      - if: always()\n        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n" +
+  const warn = parseWorkflow(workflowText.replace(step, `      - if: always()\n        uses: ${UPLOAD_USES}\n` +
     "        with:\n          name: skills-package-report\n          path: skills/flow-design/report/\n          if-no-files-found: warn\n          retention-days: 3\n" + step))
   assert.equal(stepPlans(warn, new Set(["skills-package"])).get("skills-package").filter((plan) => plan.action === "skip").length, 3)
   assert.equal(stepPlans(jobs, new Set(RUNNABLE_STEP_JOBS)).size, 5)
@@ -481,10 +514,10 @@ test("with: values and step keys of a skipped action in the real quality.yml sto
 test("checkout, setup-node and npm ci must be the first steps of a step-run job, once; an upload-artifact name is <job>-run_id", () => {
   // PR #100 の 4 回目の差分のレビューの D4-1: 手元はこれらを最初の手順の前に用意するため、消す、動かす、2 回目を加えると手元だけが合格した
   for (const entry of LOCAL_JOBS.filter((item) => item.mode === "steps")) assert.deepEqual(stepJobStepProblems(entry.workflow[0], jobs.get(entry.workflow[0])), [], entry.job)
-  const checkout = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{ github.sha }}\n          fetch-depth: 0\n          persist-credentials: false\n"
-  const setup = "      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0\n        with:\n          node-version-file: .node-version\n"
+  const checkout = `      - uses: ${CHECKOUT_USES}\n` + "        with:\n          ref: ${{ github.sha }}\n          fetch-depth: 0\n          persist-credentials: false\n"
+  const setup = `      - uses: ${SETUP_NODE_USES}\n` + "        with:\n          node-version-file: .node-version\n"
   const npmCi = "      - run: npm ci\n"
-  const second = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n"
+  const second = `      - uses: ${CHECKOUT_USES}\n` + "        with:\n          persist-credentials: false\n"
   const changes = {
     "skills-package without checkout": editJob("skills-package", (body) => body.replace(checkout, "")),
     "skills-package without setup-node": editJob("skills-package", (body) => body.replace(setup, "")),
@@ -524,11 +557,15 @@ const KEYS = {
   with: new Map((KEY_TABLES.with ?? []).map(([action, key, local]) => [`${action} ${key}`, local])),
 }
 // GitHub の workflow の構文（docs.github.com の Workflow syntax for GitHub Actions）の key
+// github/docs の content/actions/reference/workflows-and-actions/workflow-syntax.md（commit 51b65b01、2026-12-16）の見出しの key。
+// この後に GitHub が加える key は、表の * の行で扱われる（PR #100 の 5 回目の差分のレビューの L2: cache-mode、background、wait、
+// wait-all、cancel、parallel が欠けていた）
 const GITHUB_KEYS = {
-  workflow: ["name", "run-name", "on", "permissions", "env", "defaults", "concurrency", "jobs"],
-  job: ["name", "permissions", "needs", "if", "runs-on", "snapshot", "environment", "concurrency", "outputs", "env", "defaults", "steps",
+  workflow: ["name", "run-name", "on", "permissions", "env", "defaults", "concurrency", "cache-mode", "jobs"],
+  job: ["name", "permissions", "needs", "if", "runs-on", "snapshot", "environment", "concurrency", "cache-mode", "outputs", "env", "defaults", "steps",
     "timeout-minutes", "strategy", "continue-on-error", "container", "services", "uses", "with", "secrets"],
-  step: ["id", "if", "name", "uses", "run", "working-directory", "shell", "with", "env", "continue-on-error", "timeout-minutes"],
+  step: ["id", "if", "name", "uses", "run", "working-directory", "shell", "with", "env", "continue-on-error", "timeout-minutes", "background",
+    "wait", "wait-all", "cancel", "parallel"],
 }
 
 test("local-ci-keys.md lists every GitHub workflow key and every key quality.yml uses, and matches the keys local-ci.mjs accepts", () => {
@@ -665,16 +702,20 @@ test("each row of local-ci-keys.md is what local-ci does: a stop key stops it, a
     else assert.fail(`${what}: no compare rows are expected for run steps`)
   }
   // step: 飛ばす手順（skills-package の checkout に加える）
-  const checkout = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n"
+  const checkout = `      - uses: ${CHECKOUT_USES}\n`
   const skippedChanges = {
-    uses: [editJob("skills-package", (body) => body.replace("actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce", "actions/setup-node@0123456789abcdef0123456789abcdef01234567")), /skipped steps changed/],
+    uses: [editJob("skills-package", (body) => body.replace(SETUP_NODE_USES.split(" ")[0], "actions/setup-node@0123456789abcdef0123456789abcdef01234567")), /skipped steps changed/],
     with: [editJob("skills-package", (body) => body.replace("          fetch-depth: 0\n", "          fetch-depth: 1\n")), /actions\/checkout with fetch-depth: "1" is not supported/],
     name: [editJob("skills-package", (body) => body.replace(checkout, `${checkout}        name: Check out\n`)), /skipped steps changed/],
     if: [editJob("registry-install", (body) => body.replace("        if: always()\n", "        if: failure()\n")), /step key if failure\(\) of actions\/upload-artifact is not supported/],
   }
   for (const [key, value] of KEYS.stepSkipped) {
     const what = `step key ${key} of a skipped step`
-    if (value === "stop") expectStop(what, editJob("skills-package", (body) => body.replace(checkout, `${checkout}        ${keyOf(key)}: x\n`)))
+    // 飛ばす手順の行はすべて SKIPPED_STEPS_DIGEST に入るため、digest の行ではなく、key の規則の行を求める（5 回目の差分のレビューの L4）
+    // env: は mapping の値で加える（x では「mapping でない」の行で止まり、key の規則を確かめない）
+    const added = key === "env" ? "env:\n          A: x" : `${keyOf(key)}: x`
+    if (value === "stop") expectStop(what, editJob("skills-package", (body) => body.replace(checkout, `${checkout}        ${added}\n`)),
+      new RegExp(`: step key ${keyOf(key)} of actions/checkout is not supported by local-ci \\(it skips the action\\)$`))
     else if (value === "compare") compare(what, skippedChanges[key])
     else assert.fail(`${what}: no run rows are expected for skipped steps`)
   }
@@ -690,7 +731,11 @@ test("each row of local-ci-keys.md is what local-ci does: a stop key stops it, a
     const steps = RUNNABLE_STEP_JOBS.flatMap((id) => jobs.get(id).steps).filter((step) => step.uses?.startsWith(`${action}@`))
     if (value === "stop") {
       const withLine = lines.findIndex((line, index) => index >= steps[0].line - 1 && line === "        with:")
-      expectStop(what, insertAfter(withLine + 1, `          ${keyOf(key)}: x`))
+      // 飛ばす手順の行はすべて SKIPPED_STEPS_DIGEST に入るため、digest の行ではなく、with: の規則の行を求める（setup-node の
+      // node-version は、node-version-file の規則の行）
+      expectStop(what, insertAfter(withLine + 1, `          ${keyOf(key)}: x`), action === "actions/setup-node" && key === "node-version"
+        ? /: actions\/setup-node without node-version-file: \.node-version is not supported by local-ci/
+        : new RegExp(`: ${action} with ${keyOf(key)}: "x" is not supported by local-ci \\(it skips the action\\)$`))
       continue
     }
     const step = steps.find((item) => item.with?.[key] !== undefined)

@@ -44,7 +44,10 @@
 //     merge commit を検品し、local-ci は HEAD を検品する（main の変更と合わさって、CI だけが失敗しうる。GitHub の main に合わせた
 //     origin/main を merge した commit で just ci を実行すれば、CI と同じ merge の内容を検品できる）。手順は手元の macOS で実行し、CI は Ubuntu で実行する
 //     （大文字と小文字を区別しない file system、BSD の sed や date などの tool、PATH の bash の版が違う）。fetch-depth: 0 のない
-//     checkout では、CI は 1 つの commit だけを持ち、手元の checkout はすべての履歴を持つ。
+//     checkout では、CI は 1 つの commit だけを持ち、手元の checkout はすべての履歴を持つ。手順の環境変数は、呼び出した shell の
+//     環境（just が set dotenv-load で読む .env の値と TZ を含む）に CI=true と RUNNER_TEMP を加えたもので、GITHUB_ACTIONS などの
+//     GITHUB_* と、RUNNER_TEMP 以外の RUNNER_* はない。upload-artifact は、" : < > | * ? と CR、LF を含む file の path を拒んで
+//     失敗する（actions/toolkit の upload の検証からの推測）が、手元は file 名を確かめずに写す。
 //   - 各 job は、HEAD の別の checkout（`git worktree add --detach`、一時ディレクトリ）で実行する。CI と同じく、job ごとに
 //     別の checkout にする（registry/dist、site/dist、preview/dist を複数の job が同時に書くため）。確定していない変更は
 //     実行の対象にならない（記録の dirty に件数を出す）。checkout は終了時に消す。
@@ -201,7 +204,8 @@ export const SKIPPED_STEP_KEYS = { name: null, uses: null, with: null, if: ["alw
 // ブロックの行を含む。空行、行末の空白、YAML の注釈だけの行は除く）の sha256。action の版（`@<sha>`）、with: の値、手順の
 // name: と if: が変われば終了コード 2（PR #100 の 4 回目の差分のレビューへの対応。それまでは版と、上の null の with: の値を
 // 比べなかった）。Dependabot が action の版を変える PR では、REPLACED_JOBS_DIGEST と同じく、この値を更新するまで static の
-// local-ci.test.mjs が失敗する。
+// local-ci.test.mjs が失敗する。2 つの値を更新すれば、local-ci.test.mjs も通る（test は 3 つの action の uses: の値を quality.yml
+// から読み、SHA を書かない。PR #100 の 5 回目の差分のレビューの L1）。
 // 更新の手順: 終了コード 2 の行が新しい値を示す。版が変わったなら、その版の release notes で、quality.yml が指定しない input の
 // 既定値と、指定した input の意味が変わっていないことを確かめる。with: の値、name:、if: が変わったなら、その値で CI の手順が
 // 失敗しないことを確かめる。それから、この値を新しい値にする。
@@ -336,7 +340,8 @@ const modulesProblem = (problems, lockName) =>
 const indentOf = (line) => /^ */.exec(line)[0].length
 // 手順の値。引用符のない値は、YAML と同じく " #" 以降を注釈として除く（uses: の "# v7.0.1" など）。YAML での意味がこの読み方と
 // 変わる値（flow の [] と {}、anchor、alias、tag、予約された文字で始まる値、": " を含む値、escape のある "" と閉じない引用符）は
-// fail を呼ぶ。'' の中の '' は ' にする。
+// fail を呼ぶ。'' の中の '' は ' にする。引用符のない値のうち YAML が null、bool、数として読むものは、coreSchemaText で GitHub の
+// runner と同じ文字列にする。
 function scalar(value, fail) {
   if (value.startsWith("'")) {
     const match = /^'((?:[^']|'')*)'(?:\s+#.*)?$/.exec(value)
@@ -350,7 +355,48 @@ function scalar(value, fail) {
   }
   const plain = value.replace(/\s+#.*$/, "")
   if (/^[[\]{},#&*!|>%@`]/.test(plain) || /^[-?:](?:\s|$)/.test(plain) || /:(?:\s|$)/.test(plain)) fail()
+  return coreSchemaText(plain, fail)
+}
+// 引用符のない値のうち、YAML 1.2 の core schema で null、bool、数になるもの。GitHub の runner は、これらを型の付いた値として読み
+// （actions/runner の src/Sdk/WorkflowParser/YamlObjectReader.cs の MatchNull、MatchBoolean、MatchInteger、MatchFloat）、文字列が要る
+// key（env:、with:、run:、name: など）では文字列に戻す（TemplateReader.cs。null は ""、bool は "true" か "false"、数は double の
+// ToString("G15")）。手元も同じ文字列にする: 3.10 は "3.1"、1.0 は "1"、010 は "10"、1e3 は "1000"、0x10 は "16"、0o10 は "8"、~ と
+// null は ""、True は "true"。G15 の文字列を値の書き方から確実に求められない数（有効数字が 15 桁を超える、指数表記になる大きさ、-0、
+// 8 桁を超えるか Int32 を超える 16 進と 11 桁を超えるか Int32 を超える 8 進、.inf、.nan）は fail を呼ぶ（PR #100 の 5 回目の差分の
+// レビューの L3。それまでは、手元だけが書いたままの文字列を使った）。
+function coreSchemaText(plain, fail) {
+  if (/^(?:~|null|Null|NULL)$/.test(plain)) return ""
+  if (/^(?:true|True|TRUE)$/.test(plain)) return "true"
+  if (/^(?:false|False|FALSE)$/.test(plain)) return "false"
+  const radix = /^0x[0-9a-fA-F]+$/.test(plain) ? 16 : /^0o[0-7]+$/.test(plain) ? 8 : 0
+  if (radix) {
+    const digits = plain.slice(2)
+    const value = Number.parseInt(digits, radix)
+    if (digits.length > (radix === 16 ? 8 : 11) || value > 0x7fffffff) fail()
+    return String(value)
+  }
+  if (/^[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?$/.test(plain)) return g15Text(plain, fail)
+  if (/^[-+]?\.(?:inf|Inf|INF)$|^\.(?:nan|NaN|NAN)$/.test(plain)) fail()
   return plain
+}
+// 10 進の数の値の、double の ToString("G15")。有効数字が 15 桁以下で、固定小数点で書かれる大きさ（指数が -5 より大きく 15 より
+// 小さい）の値だけを扱う。この範囲では、double は値の 10 進の有効数字に戻るため、G15 の文字列は、値の有効数字を固定小数点で書いた
+// ものになる（先頭と末尾の 0 と、小数のない小数点を除く）。
+function g15Text(plain, fail) {
+  const [, sign, whole, fraction = "", exponent = "0"] = /^([-+]?)([0-9]*)(?:\.([0-9]*))?(?:[eE]([-+]?[0-9]+))?$/.exec(plain)
+  const all = whole + fraction
+  const significant = all.replace(/^0+/, "").replace(/0+$/, "")
+  if (significant === "") {
+    if (sign === "-") fail()
+    return "0"
+  }
+  // 小数点の位置（significant の先頭から数えた桁数）。指数表記での指数は point - 1
+  const point = whole.length + Number(exponent) - (all.length - all.replace(/^0+/, "").length)
+  if (significant.length > 15 || point - 1 >= 15 || point - 1 <= -5) fail()
+  const text = point <= 0 ? `0.${"0".repeat(-point)}${significant}`
+    : point >= significant.length ? significant + "0".repeat(point - significant.length)
+    : `${significant.slice(0, point)}.${significant.slice(point)}`
+  return sign === "-" ? `-${text}` : text
 }
 // anchor（&）、alias（*）、tag（!）、merge key（<<:）、複雑な key（? ）。digest の行の意味が別の行で変わるため、jobs: の中の
 // どの行（ブロックの文字列の中を除く）でも範囲外にする。
