@@ -25,14 +25,16 @@ test.describe("notifications: types and channels", { tag: "@webkit" }, () => {
     await openNotifications(page)
     // 個人の設定であることは、ナビゲーションのグループで示す。対象の文は、組織ごとに分かれること（どの組織の通知か）だけ
     await expect(page.getByTestId("settings-scope")).toHaveText("本社営業部での通知に適用されます。")
-    // 佐藤 花子は、業務のプッシュ通知をオンにしている（標準はオフ）
-    await expect(page.getByTestId("notification-matrix-type-business")).toContainText("プッシュ通知は、あなたが選んだ設定です（標準：受け取らない）")
+    // 佐藤 花子は、業務のプッシュ通知をオンにしている（標準はオフ）。値は Switch で示し、「あなたが選んだ設定です」の文を置かない（v0.1.2 から）
+    await expect(sw(page, "business.push")).toBeChecked()
+    await expect(page.getByTestId("notification-matrix-type-business")).not.toContainText("あなたが選んだ設定です")
     await sw(page, "system.email").click()
     await expect(page.getByTestId("notification-live")).toHaveText("システム：メールの設定を保存しました")
     const saved = await cell(page, "system.email")
     expect(saved.user).toBe(true)
     expect(saved.effective).toBe(true)
-    await expect(page.getByTestId("notification-matrix-type-system")).toContainText("メールは、あなたが選んだ設定です（標準：受け取らない）")
+    await expect(sw(page, "system.email")).toBeChecked()
+    await expect(page.getByTestId("notification-matrix-type-system")).not.toContainText("あなたが選んだ設定です")
   })
 
   test("mandatory and organization-enforced items cannot be changed; the personal value is kept", async ({ page }) => {
@@ -214,12 +216,16 @@ test.describe("notifications: digest and quiet hours", { tag: "@webkit" }, () =>
     expect(await control(page).requests("settings.notifications.schedule")).toBe(0)
   })
 
-  test("device permission and delivery are explained separately from the setting", async ({ page }) => {
+  test("device permission is explained separately from the setting, and no note says that delivery is simulated", async ({ page }) => {
     await openNotifications(page)
     // 許可がないことと、端末の許可を変える場所（回復の方法）だけを示す。設定がオンのまま保存されていることと、どの通知が届かないかは、
     // 許可がないこととスイッチで分かるため書かない
     await expect(page.getByTestId("notification-device-permission")).toHaveText("この端末では、プッシュ通知が許可されていません。端末の許可は、ブラウザや OS の設定で変えます。")
-    await expect(page.getByTestId("notification-delivery-note")).toContainText("メールとプッシュ通知は送信しません")
+    // 模擬の処理であることの注記は置かない（v0.1.2 から）。この画面は受け取り方を保存するだけで、メールを送る操作ではない。
+    // 模擬であることは、枠の「検証用の操作（模擬のデータ。製品の画面ではありません）」と、メールを送る操作の画面が示す
+    await expect(page.getByTestId("notification-delivery-note")).toHaveCount(0)
+    await expect(page.locator("[data-setting-section=channels]")).not.toContainText("送信しません")
+    await expect(page.getByText("検証用の操作（模擬のデータ。製品の画面ではありません）")).toBeVisible()
     // 保存の方式（この節は即時保存、次の節は明示的な保存）は示す。標準に従う項目と選んだ項目の違いは、行の表示と「標準に戻す」の件数で示す
     await expect(page.locator("[data-setting-section=channels]").locator("[data-slot=section-description]").first()).toHaveText("変更はすぐに保存されます。")
     await expect(page.locator("[data-setting-section=channels]")).not.toContainText("変えていない項目は、組織の標準")
@@ -264,5 +270,18 @@ test.describe("notifications in English", { tag: "@webkit" }, () => {
     })
     await expect(page.getByTestId("notification-matrix-lock-security.email")).toHaveCount(0)
     await expect(page.getByTestId("notification-matrix-lock-security.in-app")).toHaveText(`In app: ${productReason}`)
+  })
+
+  test("the quiet hours summary is one sentence with the times; no capital letter follows a comma", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/pages-notification-settings")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId("schedule-quiet")).not.toBeChecked()
+    await page.getByTestId("schedule-quiet").click()
+    // v0.1.1 は "From 22:00 to the next day at 07:00, Email and push notifications are paused. …"（カンマの後が大文字。F2）
+    const summary = "Email and push notifications are paused from 22:00 to 07:00 the next day. In-app and security notifications still arrive during this time."
+    await expect(page.getByTestId("schedule-quiet-summary")).toHaveText(summary)
+    await expect(page.getByTestId("schedule-quiet-summary")).not.toContainText(/, [A-Z]/)
+    await expect(page.getByTestId("schedule-quiet")).toHaveAccessibleDescription(summary)
   })
 })

@@ -121,7 +121,10 @@ export type ScheduleText = {
   digestNote: string
   /** 控える時間の設定の名前 */
   quietLabel: string
-  /** 控える時間に起きること（「通知を控えます。」） */
+  /**
+   * 控える時間に起きること（「通知を控えます。」/ "Notifications are paused."）。英語の画面では、文の終わりの句点の前に
+   * 時刻を入れて示す（"Notifications are paused from 22:00 to 07:00 the next day."）
+   */
   quietEffect: string
   /** 控える時間の補足（控えない通知など） */
   quietNote: string
@@ -241,15 +244,15 @@ function ChannelSection({ record, types, channels, scopeKey, saveChannel, verify
   const permissionChannels = channels.filter((c) => c.requiresDevicePermission)
 
   const rowNote = (type: string) => {
-    // 個人の設定が、標準と異なる項目と、固定の間も保持している個人の値を示す
+    // 固定（製品の必須、組織のポリシー）の間も保持している個人の値だけを示す（Switch の値と異なり、Switch からは分からないため）。
+    // 固定のない項目で個人の値を選んだことの文（「プッシュ通知は、あなたが選んだ設定です（標準：受け取らない）。」）は置かない。
+    // 値は Switch で分かり、標準と異なる項目の数は「標準に戻す」で分かる（v0.1.2 から。読む文を減らす）
     const parts: string[] = []
     for (const channel of channels) {
       const { record: c, user, lock } = cellOf(type, channel.id)
       if (!c) continue
       if (lock) {
         if (user !== null && user !== lock.value) parts.push(en ? `Your ${channel.label} choice (${user ? "receive" : "do not receive"}) is retained and will apply when the policy is removed.` : `${channel.label}のあなたの設定（${user ? "受け取る" : "受け取らない"}）は保持しており、固定が外れると使われます。`)
-      } else if (user !== null) {
-        parts.push(en ? `${channel.label} is your choice (default: ${c.standard ? "receive" : "do not receive"}).` : `${channel.label}は、あなたが選んだ設定です（標準：${c.standard ? "受け取る" : "受け取らない"}）。`)
       }
     }
     return parts.length ? parts.map((p) => <p key={p}>{p}</p>) : null
@@ -261,7 +264,7 @@ function ChannelSection({ record, types, channels, scopeKey, saveChannel, verify
         <SectionHeading>
           <SectionTitle>{en ? "Notification types and channels" : "通知の種類と受け取り方"}</SectionTitle>
           <SectionDescription>
-            {/* 保存の方法（この節は即時保存、次の節は明示的な保存）だけを示す。標準に従う項目と選んだ項目の違いは、各行の表示と「標準に戻す」の件数で示す */}
+            {/* 保存の方法（この節は即時保存、次の節は明示的な保存）だけを示す。標準と異なる項目の数は「標準に戻す」の件数で示す */}
             {en ? "Changes are saved immediately." : "変更はすぐに保存されます。"}
             {readNote && (en ? ` ${readNote}` : readNote)}
           </SectionDescription>
@@ -408,8 +411,10 @@ function ScheduleSection({ record, scopeKey, saveSchedule, verifySchedule, timeO
               </FieldItem>
               {dependent.active && (
                 <FieldDescription id={quietNoteId} className="-mt-2 ps-8" data-testid="schedule-quiet-summary">
-                  {/* タイムゾーンは、節の説明（「時刻の判定には、組織のタイムゾーンを使います：…」）で 1 回だけ示す */}
-                  {en ? `From ${quiet.start} to ${crosses ? "the next day at " : ""}${quiet.end}, ${text.quietEffect} ${text.quietNote}` : `${quiet.start}〜${crosses ? "翌日の " : ""}${quiet.end} は、${text.quietEffect}${text.quietNote}`}
+                  {/* タイムゾーンは、節の説明（「時刻の判定には、組織のタイムゾーンを使います：…」）で 1 回だけ示す。
+                      英語は、起きること（quietEffect の文）の終わりの句点の前に時刻を入れる（"Notifications are paused from 22:00 to 07:00 the next day."）。
+                      v0.1.1 までは "From 22:00 to the next day at 07:00, Notifications are paused." で、カンマの後が大文字になった */}
+                  {en ? `${text.quietEffect.trim().replace(/\.$/, "")} from ${quiet.start} to ${quiet.end}${crosses ? " the next day" : ""}.${text.quietNote ? ` ${text.quietNote}` : ""}` : `${quiet.start}〜${crosses ? "翌日の " : ""}${quiet.end} は、${text.quietEffect}${text.quietNote}`}
                 </FieldDescription>
               )}
             </Field>

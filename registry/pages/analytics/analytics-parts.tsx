@@ -293,7 +293,7 @@ function AnalyticsConditions<F extends AnalyticsFilterValues>({
       {hidden.length > 0 && (
         <DataTableAppliedFilters
           filters={hidden}
-          labels={en ? { group: "Applied filters", remove: (label, value) => `Remove ${label}: ${value} filter`, clearAll: "Clear all" } : undefined}
+          labels={en ? { group: "Applied filters", separator: ": ", remove: (label, value) => `Remove ${label}: ${value} filter`, clearAll: "Clear all" } : undefined}
           onClearAll={() => {
             analysis.setFilters((cur) => ({ ...cur, ...Object.fromEntries(more.map((f) => [f.key, []])) }))
             refocusMore()
@@ -315,10 +315,24 @@ function RegionSelect<V extends string>({ label, value, options, onChange, testI
     <div className="flex min-w-0 flex-col gap-1">
       <span id={id} className="text-caption text-muted-foreground">
         {label}
+        {/* 領域の最小の幅（192px）を決める、高さのない見えない要素。領域が狭い場合は、領域の幅まで縮む（max-w-full）。Trigger に
+            min-w-48 を置くと、192px より狭い領域からはみ出した。Trigger に min-w-[min(12rem,100%)] を置くと、幅が内容で決まる領域では
+            割合が解決できず、日本語の短い選択肢（「解約率」）の幅まで縮んだ。Trigger は領域の幅に広がる */}
+        <span aria-hidden="true" data-slot="region-select-min-width" className="block h-0 w-48 max-w-full" />
       </span>
       <Select items={options as { value: V; label: string }[]} value={value} onValueChange={(v) => onChange(v as V)}>
-        <SelectTrigger aria-labelledby={id} size="sm" className={cn("w-48 max-w-full text-ui", className)} data-testid={testId}>
-          <SelectValue />
+        {/* 幅は、最も長い選択肢に合わせる（最小 192px は、上の見えない要素が決める）。固定の幅 w-48 では、英語の "Customer churn rate"
+            が 2 行に折り返した（P4）。選択肢の名前を見えない要素として重ね（grid の同じ区画）、幅だけを決める。狭い領域では縮み、値は
+            折り返す（overflow-hidden の要素は、最小の幅に寄与しない） */}
+        <SelectTrigger aria-labelledby={id} size="sm" className={cn("w-auto max-w-full text-ui", className)} data-testid={testId}>
+          <span className="grid min-w-0 flex-1">
+            <SelectValue className="col-start-1 row-start-1" />
+            {options.map((o) => (
+              <span key={o.value} aria-hidden="true" data-slot="region-select-sizer" className="invisible col-start-1 row-start-1 h-0 overflow-hidden whitespace-nowrap">
+                {o.label}
+              </span>
+            ))}
+          </span>
         </SelectTrigger>
         <SelectContent>
           {options.map((o) => (
@@ -642,10 +656,11 @@ type TrendRow = {
 // 設定のキーは、グラフの系列の dataKey と同じにする（凡例と Tooltip が、このキーで名前を引く）
 const trendConfig = {
   currentLine: { label: "現在の期間", color: "var(--chart-1)", indicator: "line" },
-  partialLine: { label: "集計の途中の区間", color: "var(--chart-1)", indicator: "dashed" },
-  baselineLine: { label: "比較期間", color: "var(--border-strong)", indicator: "dashed" },
+  // 凡例の印の間隔（dash）は、下の Line の strokeDasharray と同じ（印が線と同じ見た目になる）
+  partialLine: { label: "集計の途中の区間", color: "var(--chart-1)", indicator: "dashed", dash: "2 3" },
+  baselineLine: { label: "比較期間", color: "var(--border-strong)", indicator: "dashed", dash: "4 4" },
   // 予測（Pattern では chart-3 の破線）と区別する色
-  target: { label: "目標", color: "var(--chart-4)", indicator: "dashed" },
+  target: { label: "目標", color: "var(--chart-4)", indicator: "dashed", dash: "6 4" },
 } satisfies ChartConfig
 const englishBucketReasons: Record<string, string> = {
   "現在の期間に対応する区間がありません": "No matching interval in the current period",

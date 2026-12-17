@@ -280,10 +280,11 @@ function naturalUnit(range: DayRange, ctx: Ctx): PeriodUnit | null {
   return null
 }
 
+/** 期間の文。日本語は「2026/11/01〜2026/11/25」、英語（locale が en で始まる）は「11/01/2026 – 11/25/2026」（v0.1.2 から。英語に「〜」を使わない） */
 function describeRange(range: DayRange, locale = "ja-JP") {
   return range.from.getTime() === range.to.getTime()
     ? formatDate(range.from, locale)
-    : `${formatDate(range.from, locale)}〜${formatDate(range.to, locale)}`
+    : `${formatDate(range.from, locale)}${locale.startsWith("en") ? " – " : "〜"}${formatDate(range.to, locale)}`
 }
 
 // ---------------------------------------------------------------- バックエンドへ渡す期間

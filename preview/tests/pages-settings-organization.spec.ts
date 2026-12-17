@@ -194,6 +194,16 @@ test.describe("organization in English", { tag: "@webkit" }, () => {
     await expect(page.locator("[data-setting-section=basics]")).not.toContainText("Also used for quiet hours.")
   })
 
+  test("a member sees the business hours with an en dash (not 〜)", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/pages-organization-settings")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await control(page).signInAs("usr_takahashi")
+    const hours = page.getByTestId("basics-readonly").locator("[data-setting-id=org-business-hours]")
+    await expect(hours).toContainText(/\d{1,2}:\d{2}–\d{1,2}:\d{2}/)
+    await expect(page.getByTestId("basics-readonly")).not.toContainText("〜")
+  })
+
   test("changing an organization standard is saved per item and is inherited by members who did not choose", async ({ page, isMobile }) => {
     await openOrganization(page)
     await page.getByTestId("org-notification-matrix-switch-system.email").click()

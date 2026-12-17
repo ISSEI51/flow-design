@@ -83,7 +83,7 @@ function OperationalReady() {
         days: [{ key: "2026-11-25", label: "11/25", fullLabel: "2026/11/25", values: { processed: 3, received: 6 }, inProgress: true }],
         jobs: { running: 1, queued: 1, needsReview: 1 },
       })}
-      queue={ready({ total: 1, rows: [{ id: "r1", title: "検品の会社", detail: "プラン", statusLabel: "受付", receivedLabel: "2026/11/25 09:00 受付" }] })}
+      queue={ready({ total: 1, rows: [{ id: "r1", title: "検品の会社", detail: "プラン", statusLabel: "受付", receivedLabel: "2026/11/25 09:00 申込" }] })}
       queueActions={{ presentation: { mode: "enabled", reason: null }, onApprove: noop, onReject: async () => undefined, onCheck: noop }}
       jobs={ready({ items: [{ id: "j1", name: "検品の処理", state: "unknown" as const, progress: { done: 1, total: 2 }, startedLabel: "2026/11/25 09:00 開始", check: { onCheck: noop, checking: false } }] })}
       held={{ queue: { count: 1, onShow: noop } }}

@@ -419,7 +419,7 @@ function BasicsSection(props: ContentProps) {
                 [en ? "Time zone" : "タイムゾーン", zoneLabel(record.basics.timeZone), "org-time-zone"],
                 [en ? "Week starts on" : "週の始まり", days[record.basics.weekStartsOn] ?? "", "org-week-start"],
                 [en ? "Fiscal year starts in" : "会計年度の開始月", months[record.basics.fiscalYearStartMonth - 1] ?? "", "org-fiscal-year"],
-                [en ? "Business hours" : "業務時間", `${record.basics.businessHours.start}〜${record.basics.businessHours.end}`, "org-business-hours"],
+                [en ? "Business hours" : "業務時間", `${record.basics.businessHours.start}${en ? "–" : "〜"}${record.basics.businessHours.end}`, "org-business-hours"],
               ] as const
             ).map(([label, value, id]) => (
               <div key={id} className="contents" data-setting-id={id}>

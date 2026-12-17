@@ -110,10 +110,18 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     // 増減を示さず、比較期間の値だけを参考に示す
     await expect(page.getByTestId("comparison-key-revenue")).toContainText("比較できません")
     await expect(page.getByTestId("comparison-key-revenue")).not.toContainText("%")
+    // 指標の選択の幅は最小 192px。日本語の選択肢（「解約率」など）は短いが、その幅には縮めない（6fff871 では、最小の幅の割合が
+    // 解決できず、日本語の Trigger が選択肢の幅まで縮んだ）。広い画面で確かめ、元の画面の幅に戻す
+    const viewport = page.viewportSize()!
+    await page.setViewportSize({ width: 1280, height: 900 })
+    expect(Math.round((await page.getByTestId("comparison-metric").boundingBox())!.width), "the Japanese trigger at 1280px").toBeGreaterThanOrEqual(192)
+    await page.setViewportSize(viewport)
     // 詳しい理由と比較の方式（同じ経過日数）は、期間と比較の選択の下に 1 回だけ示す（開発者向けの文を示さない）。
     // 表示中の値が選んだ期間と比較の結果である間は、見出しで繰り返さない（Issue #50。strategic-dashboard と同じ規則）
     const conditions = page.getByTestId("analytics-conditions")
-    await expect(conditions.locator("[data-slot=comparison-unfair]")).toHaveText("今日のデータは集計の途中のため、比較期間の確定した値と公平に比べられません")
+    // 理由は短い 1 行（全文「今日のデータは集計の途中のため、比較期間の確定した値と公平に比べられません」は 2 行に折り返した。v0.1.2 から）
+    await expect(conditions.locator("[data-slot=comparison-unfair]")).toHaveText("増減は示しません（今日は集計の途中）")
+    expect(await lineCount(conditions.locator("[data-slot=comparison-unfair]"))).toBe(1)
     await expect(conditions.locator("[data-slot=comparison-range]")).toContainText("（同じ経過日数）")
     await expect(page.getByTestId("comparison-unfair")).toHaveCount(0)
     await expect(page.getByTestId("comparison-periods")).toHaveCount(0)
@@ -149,6 +157,24 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     const targetReasonEn = page.getByTestId("comparison-target").locator("[id$=-reason]")
     await expect(targetReasonEn).toHaveText("Select a completed month to compare.")
     expect(await lineCount(targetReasonEn)).toBe(1)
+    // 詳細の表の比較期間は、英語では en ダッシュ（「10/01/2026〜10/25/2026」の「〜」を使わない）
+    await expect(page.getByTestId("comparison-detail-table")).toContainText("10/01/2026 – 10/25/2026")
+    await expect(page.getByTestId("comparison-detail-table")).not.toContainText("〜")
+    // 指標の選択は 1 行に収める（"Customer churn / rate" と折り返さない）。幅は最も長い選択肢に合わせる
+    const metricValue = page.getByTestId("comparison-metric").locator("[data-slot=select-value]")
+    if ((await metricValue.innerText()) !== "Customer churn rate") {
+      await page.getByTestId("comparison-metric").click()
+      await page.getByRole("option", { name: "Customer churn rate", exact: true }).click({ scroll: "none" })
+    }
+    await expect(metricValue).toHaveText("Customer churn rate")
+    for (const width of [1440, 1280]) {
+      await page.setViewportSize({ width, height: 900 })
+      expect(await lineCount(metricValue), `${width}px`).toBe(1)
+    }
+    // 最小の幅（192px）は、領域がそれより狭い場合は領域の幅まで縮む（Trigger の min-w-48 では、160px の領域から 32px はみ出した）
+    const trigger = page.getByTestId("comparison-metric")
+    await trigger.evaluate((el) => { (el.parentElement as HTMLElement).style.width = "160px" })
+    expect(Math.round((await trigger.boundingBox())!.width), "the trigger in a 160px region").toBeLessThanOrEqual(160)
   })
 
   for (const locale of ["ja", "en"] as const) {
@@ -183,7 +209,7 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
       await waitForStaleLine(summary)
       await expect(staleText(summary)).toHaveText(
         en
-          ? "Showing: 11/01/2026 – 11/25/2026 · No filters · vs. 10/01/2026 – 10/25/2026 (same elapsed days) · Not compared (today in progress)"
+          ? "Showing: 11/01/2026 – 11/25/2026 · No filters · vs. 10/01/2026 – 10/25/2026 (same elapsed days) · No change shown (today in progress)"
           : "表示中：2026/11/01〜2026/11/25 ・ 絞り込みなし ・ 前月 2026/10/01〜2026/10/25（同じ経過日数） ・ 増減は示しません（今日は集計の途中）"
       )
       // 範囲の区切りは、選択と同じ（英語は " – "。「〜」を使わない）
@@ -218,6 +244,8 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
       const en = locale === "en"
       // 先月（31 日間）を、期間を指定した 9/1〜9/30（30 日間）と比べる：日数が異なるため、期間の合計と率は比べない（独立したレビューの M1、unfairCustom）。
       // 取得を止めた間に今月へ変えると、表示中の結果の理由を更新中の表示に添える。英語も短い形にし、見出しの右の 1 行に収める。
+      // 1280px の英語は、CI（Linux の Chromium、DejaVu Sans）で "(different number of days)" の文が見出しの下に折り返し、
+      // 内容が 30px 下がった（run 50043214610）。macOS の文字では収まるため、この位置の検品は CI で失敗した。
       // 今月（集計の途中）と 9/1〜9/30 を比べた新しい結果は、見出しに自身の行（比較の文）を持つ。結果が届いた後の位置は、
       // その条件を直接開いた場合の位置と比べる（更新中の表示が出ている間は、条件を変えた時点の位置と比べる）
       const summary = page.getByTestId("comparison-summary")
@@ -237,7 +265,7 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
             await page.getByRole("option", { name: en ? "This month" : "今月", exact: true }).click({ scroll: "none" })
           },
           en
-            ? "Showing: 10/01/2026 – 10/31/2026 · No filters · vs. 09/01/2026 – 09/30/2026 · Totals and rates not compared (different number of days)"
+            ? "Showing: 10/01/2026 – 10/31/2026 · No filters · vs. 09/01/2026 – 09/30/2026 · No change shown for totals and rates (different lengths)"
             : "表示中：2026/10/01〜2026/10/31 ・ 絞り込みなし ・ 期間を指定 2026/09/01〜2026/09/30 ・ 期間の合計と率の増減は示しません（日数が異なる）",
           `the key differences at ${width}px`,
           result
@@ -264,16 +292,16 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     expect(unfairReason(inProgress)).toMatch(/^今日のデータは集計の途中/)
     const today = { cumulative: inProgress, point: inProgress }
     expect(unfairNote(today, true, "ja")).toBe("増減は示しません（今日は集計の途中）。")
-    expect(unfairNote(today, true, "en")).toBe("Not compared (today in progress).")
+    expect(unfairNote(today, true, "en")).toBe("No change shown (today in progress).")
     expect(staleUnfairNote(today, true, "ja")).toBe("増減は示しません（今日は集計の途中）")
-    expect(staleUnfairNote(today, true, "en")).toBe("Not compared (today in progress)")
+    expect(staleUnfairNote(today, true, "en")).toBe("No change shown (today in progress)")
     // 先月（31 日間）を 9/1〜9/30（30 日間）と比べた結果：期間の合計と率だけが、日数が異なるため公平でない（独立したレビューの M1）
     const custom = comparisonRange({ period: lastMonth, mode: "custom", custom: { from: makeDate(2026, 9, 1)!, to: makeDate(2026, 9, 30)! }, context })
     expect(unfairReason(custom)).toMatch(/^比較期間と分析の対象の日数が異なります/)
     const days = { cumulative: custom, point: { status: "none" as const } }
     expect(unfairNote(days, false, "ja")).toBe("期間の合計と率の増減は示しません（日数が異なる）。")
-    expect(unfairNote(days, false, "en")).toBe("Totals and rates not compared (different number of days).")
-    expect(staleUnfairNote(days, false, "en")).toBe("Totals and rates not compared (different number of days)")
+    expect(unfairNote(days, false, "en")).toBe("No change shown for totals and rates (different lengths).")
+    expect(staleUnfairNote(days, false, "en")).toBe("No change shown for totals and rates (different lengths)")
   })
 
   test("targets: only for a whole month; missing is not zero; a zero target is compared", async ({ page }) => {

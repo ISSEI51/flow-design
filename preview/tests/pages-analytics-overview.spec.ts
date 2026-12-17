@@ -7,7 +7,7 @@ import { saveReadyFailure, type ReadyFailure } from "./analytics-ready-failure-p
 import { expectVisuallyHidden } from "./helpers"
 import { countIntlCalls, intlCallsAtReady } from "./intl-calls"
 import { collectPageErrors } from "./page-errors"
-import { contentFromHeading, contentOffset, directPosition, expectRefetchKeepsPosition, expectSamePosition, staleText, waitForStaleLine } from "./refetch-layout"
+import { contentFromHeading, contentOffset, directPosition, expectRefetchKeepsPosition, expectSamePosition, lineCount, staleText, waitForStaleLine } from "./refetch-layout"
 
 // Analysis Overview（#/pages-analysis-overview）のブラウザでの検品。
 // 値は、画面に固定せず、模擬のバックエンドの応答（同じ期間と条件）と照合する。応答の順序は、保留と解放で決める。
@@ -370,7 +370,8 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await open(page, "?route=analytics.overview&period=this-month&comparison=previous-month")
     // 理由は、比較の選択の下に 1 回だけ示す。表示中の結果が選んだ比較の結果である間は、主要な指標の注記で繰り返さない（Issue #50）
     const conditionsUnfair = page.getByTestId("analytics-conditions").locator("[data-slot=comparison-unfair]")
-    await expect(conditionsUnfair).toHaveText("今日のデータは集計の途中のため、比較期間の確定した値と公平に比べられません")
+    await expect(conditionsUnfair).toHaveText("増減は示しません（今日は集計の途中）")
+    expect(await lineCount(conditionsUnfair)).toBe(1)
     await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
     await expect(page.getByTestId("overview-unfair")).toHaveCount(0)
     // 指標ごとには理由を繰り返さない
@@ -439,7 +440,7 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
             await page.getByRole("option", { name: en ? "This month" : "今月", exact: true }).click({ scroll: "none" })
           },
           en
-            ? "Showing: 10/01/2026 – 10/31/2026 · No filters · Totals and rates not compared (different number of days)"
+            ? "Showing: 10/01/2026 – 10/31/2026 · No filters · No change shown for totals and rates (different lengths)"
             : "表示中：2026/10/01〜2026/10/31 ・ 絞り込みなし ・ 期間の合計と率の増減は示しません（日数が異なる）",
           `the key metrics at ${width}px`,
           result
@@ -460,7 +461,48 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await page.getByTestId("overview-breakdown-bars").getByRole("button", { name: /^Filter trend and details to Standard/ }).click()
     const chips = page.getByTestId("overview-breakdown").getByRole("group", { name: "Applied filters" })
     await expect(chips.getByRole("button", { name: /^Remove .+: Standard filter$/ })).toBeVisible()
+    // Chip の文字の区切りは、英語では ": "（全角のコロン「：」を使わない）
+    await expect(chips.getByRole("button", { name: /^Remove .+: Standard filter$/ })).toHaveText(/^[^：]+: Standard$/)
     await expect(page.getByTestId("overview-breakdown").getByRole("group", { name: "適用中の条件" })).toHaveCount(0)
+    // 指標の選択は 1 行に収める（"Customer churn / rate" と折り返さない）。幅は最も長い選択肢に合わせる
+    const metricValue = page.getByTestId("overview-metric").locator("[data-slot=select-value]")
+    if ((await metricValue.innerText()) !== "Customer churn rate") {
+      await page.getByTestId("overview-metric").click()
+      await page.getByRole("option", { name: "Customer churn rate", exact: true }).click({ scroll: "none" })
+    }
+    await expect(metricValue).toHaveText("Customer churn rate")
+    for (const width of [1440, 1280]) {
+      await page.setViewportSize({ width, height: 900 })
+      expect(await lineCount(metricValue), `${width}px`).toBe(1)
+    }
+  })
+
+  test("English: the breakdown detail separates the comparison value and the base with \" · \", not the Japanese middle dot", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/pages-analysis-overview?route=analytics.overview&metric=customer-churn-rate")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId("overview-breakdown")).toHaveAttribute("data-status", "ready")
+    // v0.1.1 は "Same period last year 2.0% ・ Base 50"（日本語の「・」。独立レビュー S1）
+    const detail = page.getByTestId("overview-breakdown-bars").locator("li [id$=-detail]").first()
+    await expect(detail).toHaveText(/^.+ \d.* · Base \d.*$/)
+    await expect(page.getByTestId("overview-breakdown-bars")).not.toContainText("・")
+  })
+
+  test("the legend marks the in-progress interval with the same dotted pattern as its line, not as a solid bar (N2)", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/#/pages-analysis-overview?route=analytics.overview&period=this-month&comparison=previous-month")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
+    const item = page.locator("[data-slot=chart-legend] li").filter({ hasText: "集計の途中の区間" })
+    await expect(item).toBeVisible()
+    // グラフの点線（集計の途中の区間）の間隔
+    const line = page.locator('path.recharts-line-curve[stroke="var(--color-partialLine)"]')
+    await expect(line).toHaveAttribute("stroke-dasharray", "2 3")
+    // 凡例の印は、同じ間隔の線（CSS の破線の枠は、幅 12px では実線と同じに見えた）
+    await expect(item.locator("[data-slot=chart-indicator] line")).toHaveAttribute("stroke-dasharray", "2 3")
+    expect((await item.locator("[data-slot=chart-indicator]").boundingBox())!.width).toBeGreaterThanOrEqual(16)
+    // 現在の期間の線の印は、実線のまま（破線の印にしない）
+    await expect(page.locator("[data-slot=chart-legend] li").filter({ hasText: "現在の期間" }).locator("[data-slot=chart-indicator]")).toHaveAttribute("data-kind", "line")
   })
 
   test("keyboard: the breakdown selection works with Space; removing it returns focus to the row; scroll is restored after drilling down", async ({ page }) => {

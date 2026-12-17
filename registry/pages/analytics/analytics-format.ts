@@ -288,18 +288,22 @@ function shownComparisonPlacement(
 }
 
 /**
- * 公平でない比較の短い理由。「増減は示しません（…）」/ "Not compared (…)" の括弧の中の語句。
+ * 公平でない比較の短い理由。「増減は示しません（…）」/ "No change shown (…)" の括弧の中の語句。
  * reason は comparisonRange の reason（利用者に示す文）。比較の選択の下（ComparisonSelect）には、選んだ比較の理由の全文を示している。
  * 表示中の結果の理由を選択の下で確かめられない間（更新中の表示、再取得に失敗した後の注記）と、Strategic Dashboard の指標ごとの理由に使う。
  * 3 つの Page（Comparison Report、Analysis Overview、Strategic Dashboard）で、同じ状態には同じ語を使う。
  * 更新中の表示は見出しの右の 1 行に収める（行が増えると、下の内容が動く）ため、語句は短くする。
  * 1280px の画面の Comparison Report の「主要な差」の見出しの右は 952px で、Linux の Chromium の文字（DejaVu Sans 12px）では
- * 英語の全文の理由（"Changes in period totals and rates are not shown because …"）が折り返した（CI の run 49397553410、独立したレビューの M1）
+ * 英語の全文の理由（"Changes in period totals and rates are not shown because …"）が折り返した（CI の run 49397553410、独立したレビューの M1）。
+ * 更新中の表示の幅は、「更新中」の表示（16px の印、8px の間隔、"Refreshing" の 64px）、8px の間隔、文の幅の合計である。
+ * 日数が異なる理由を "different number of days" とした文（"… · No change shown for totals and rates (different number of days)"）は
+ * DejaVu Sans 12px の字幅の計算で合計 956px になり、CI では見出しの下に折り返した（run 50043214610）。英語は、選択の下の全文
+ * （"… have different lengths."）と同じ語の "different lengths" にする（同じ計算で合計 906px）
  */
 function unfairReasonShort(reason: string, locale: "ja" | "en" = "ja") {
   const ja = locale !== "en"
   if (reason.startsWith("今日のデータは集計の途中") || reason.startsWith("今日は集計の途中")) return ja ? "今日は集計の途中" : "today in progress"
-  if (reason.startsWith("比較期間と分析の対象の日数が異なります") || /^比較先は \d+ 日間しかありません/.test(reason)) return ja ? "日数が異なる" : "different number of days"
+  if (reason.startsWith("比較期間と分析の対象の日数が異なります") || /^比較先は \d+ 日間しかありません/.test(reason)) return ja ? "日数が異なる" : "different lengths"
   if (/^比較先の営業日が \d+ 日しかありません/.test(reason)) return ja ? "営業日の数が異なる" : "different number of business days"
   if (reason === "比較先の期間が、同じ経過時間より短くなります") return ja ? "比較期間が短い" : "comparison period too short"
   if (reason.startsWith("集計済みの時刻が分析の対象の始まり以前")) return ja ? "比べる経過時間がない" : "no elapsed time to compare"
@@ -310,7 +314,7 @@ function unfairReasonShort(reason: string, locale: "ja" | "en" = "ja") {
 }
 
 /**
- * 表示中の結果の公平でない比較を示す、短い文（「増減は示しません（今日は集計の途中）」/ "Not compared (today in progress)"）。
+ * 表示中の結果の公平でない比較を示す、短い文（「増減は示しません（今日は集計の途中）」/ "No change shown (today in progress)"）。
  * 指標の値には「比較できません」だけを示している。「増減なし」（変化がない）と読める文にしない。
  * cumulative：期間の合計と率の比較期間、point：時点の指標の比較期間。片方だけが公平でない場合は、どちらの指標かを先頭に示す。
  * 今日を含む期間（inProgress）は、集計の途中の値と、比較期間の確定した値を比べることになる（理由は「今日は集計の途中」）。
@@ -322,9 +326,11 @@ function staleUnfairNote(ranges: { cumulative: ComparisonRange; point: Compariso
   if (!c && !p) return null
   const en = locale === "en"
   const short = (value: string) => unfairReasonShort(inProgress ? "今日は集計の途中" : value, locale)
-  const phrase = (what: string | null, value: string) => (en ? `${what ? `${what} not` : "Not"} compared (${short(value)})` : `${what ?? ""}増減は示しません（${short(value)}）`)
+  // 英語は日本語と同じ語順の意味（「期間の合計と率の増減は示しません」→ "No change shown for totals and rates"）。
+  // 更新中の表示の幅は unfairReasonShort の説明を参照（Comparison Report の 1280px で、見出しの右の 952px に収める）
+  const phrase = (what: string | null, value: string) => (en ? `No change shown${what ? ` for ${what}` : ""} (${short(value)})` : `${what ?? ""}増減は示しません（${short(value)}）`)
   if (c && p && short(c) === short(p)) return phrase(null, c)
-  return [c && phrase(en ? "Totals and rates" : "期間の合計と率の", c), p && phrase(en ? "Point-in-time metrics" : "時点の指標の", p)].filter(Boolean).join(en ? " · " : " ・ ")
+  return [c && phrase(en ? "totals and rates" : "期間の合計と率の", c), p && phrase(en ? "point-in-time metrics" : "時点の指標の", p)].filter(Boolean).join(en ? " · " : " ・ ")
 }
 
 /**

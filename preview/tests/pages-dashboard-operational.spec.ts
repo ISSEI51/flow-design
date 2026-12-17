@@ -583,6 +583,14 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("ops-focus-missing")).toBeVisible()
   })
 
+  test("the received time of an application does not repeat the status word", async ({ page }) => {
+    await open(page)
+    // 状態の「受付」と、日時の語を重ねない（v0.1.1 は「受付・2026/11/25 09:00 受付・…」。独立レビュー F3）
+    const caption = page.getByTestId("ops-queue-list").locator("[data-application-id]").first().locator("p").nth(1)
+    await expect(caption).toHaveText(/^(受付|確認中)・\d{4}\/\d{1,2}\/\d{1,2} \d{2}:\d{2} 申込・.+$/)
+    await expect(page.getByTestId("ops-queue-list")).not.toContainText(/受付・[^・]*受付/)
+  })
+
   test("fits the width on narrow screens (no horizontal page scroll)", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 800 })
     await open(page)
@@ -605,6 +613,8 @@ test.describe("Operational Dashboard in English", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("ops-processed").locator('[data-slot="metric-target"]')).toContainText("Daily target 12")
     await expect(page.getByTestId("ops-business-hours")).not.toContainText("as of")
     await expect(page.getByTestId("ops-business-hours")).toHaveText(/^Business hours \(.+\) elapsed: \d+%$/)
+    // 英語の時刻の範囲は en ダッシュ（「09:00〜18:00」の「〜」を使わない）
+    await expect(page.getByTestId("ops-business-hours")).toHaveText(/\(\d{1,2}:\d{2}–\d{1,2}:\d{2}\)/)
     await expect(page.getByTestId("ops-pace")).toHaveCount(0)
     const daily = page.getByTestId("ops-daily")
     await expect(daily.locator('[data-slot="daily-bars-title"]')).toHaveText("Applications in the last 7 days")
@@ -615,6 +625,22 @@ test.describe("Operational Dashboard in English", { tag: "@webkit" }, () => {
     await expect(unknown).toContainText("Cannot confirm the result of")
     await expect(unknown).toContainText("Check its status before trying again.")
     await expect(unknown).not.toContainText("It is unknown whether the job finished.")
+  })
+
+  test("separators are English; the submitted time does not repeat the status word", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto(`/?locale=en${BASE}`)
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    // 日本語の「・」「：」を英語の文に混ぜない（v0.1.1 は "Critical・…"、"Received・Received 11/25/2026 09:00・…"。独立レビュー S1、F3）
+    const issues = page.getByTestId("ops-issue-list")
+    await expect(issues.locator("li").first()).toBeVisible()
+    await expect(issues.locator("li").first().locator("span[aria-hidden=true]")).toHaveText("·")
+    await expect(issues).not.toContainText(/[・：]/)
+    const queue = page.getByTestId("ops-queue-list")
+    const caption = queue.locator("[data-application-id]").first().locator("p").nth(1)
+    await expect(caption).toHaveText(/^(Received|In review) · Submitted \d{1,2}\/\d{1,2}\/\d{4} \d{2}:\d{2} · .+$/)
+    await expect(queue).not.toContainText("・")
+    await expect(queue).not.toContainText(/Received\s*[·・]\s*Received/)
   })
 
   test("a region that could not be fetched offers retry with an English name", async ({ page }) => {

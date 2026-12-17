@@ -74,7 +74,7 @@ type StrategicMetric = {
     baselineLabel: string
     /**
      * 公平に比較できない理由。ある場合は増減率を示さない。短い語句（「今日は集計の途中」/ "today in progress"）。
-     * 指標の「比較できません（…）」と、領域の「増減は示しません（…）」/ "Not compared (…)" の括弧の中に示す。
+     * 指標の「比較できません（…）」と、領域の「増減は示しません（…）」/ "No change shown (…)" の括弧の中に示す。
      * Analytics の Pages と同じ語にする（analytics-format.ts の unfairReasonShort）
      */
     incomparableReason: string | null
@@ -479,7 +479,7 @@ function CrossFilterNote({ crossFilter, onCleared, chip = true, totals = true, l
             },
           },
         ]}
-        labels={locale === "en" ? { group: "Applied filters", remove: (label, value) => `Remove ${label}: ${value} filter` } : undefined}
+        labels={locale === "en" ? { group: "Applied filters", separator: ": ", remove: (label, value) => `Remove ${label}: ${value} filter` } : undefined}
       />
       )}
     </div>
@@ -552,14 +552,15 @@ function StrategicDashboard({
   const conditionsShowReason = selectedReason !== null && (resultCurrent || selectedReason === resultReason)
   // 再取得の間は、注記を再取得の前と同じに保つ（行を足さず、下の内容の位置を変えない）。再取得の前に条件の下に理由があり、
   // 注記を置いていなかった場合（resultReason が文字列）と、再取得の前がわからない場合は、表示中の結果の理由を更新中の表示（「表示中：…」）に添える。
-  // 再取得に失敗した間は、従来どおり注記に示す（失敗の表示で配置が変わり、更新中の表示がないため）
-  // 文は Analytics の Pages（Comparison Report、Analysis Overview）と同じ短い形（「増減は示しません（今日は集計の途中）」/ "Not compared (today in progress)"）。
+  // 再取得に失敗した間は、指標の値を示している場合（同じ条件の再取得の失敗。warning）だけ注記に示す。新しい条件の取得の失敗（error）では、
+  // 領域は失敗の表示だけで値を示さないため、値についての注記を置かない（独立したレビューの N1）
+  // 文は Analytics の Pages（Comparison Report、Analysis Overview）と同じ短い形（「増減は示しません（今日は集計の途中）」/ "No change shown (today in progress)"）。
   // 比較の名前（前月比）は、指標の比較の値（「前月 …」「9/30時点 …」）で分かるため繰り返さない。
   // 更新中の表示は見出しの右の 1 行に収める（行が増えると、下の内容が動く）。1280px の画面で、"Change vs. previous month is not shown (…)" を添えた文は
   // Linux の Chromium の文字（DejaVu Sans 12px）で 968px になり、折り返した（CI の run 49397553410）
-  const reasonText = sharedReason && !conditionsShowReason ? (en ? `Not compared (${sharedReason})` : `増減は示しません（${sharedReason}）`) : null
+  const reasonText = sharedReason && !conditionsShowReason ? (en ? `No change shown (${sharedReason})` : `増減は示しません（${sharedReason}）`) : null
   const reasonInStale = reasonText !== null && st === "refreshing" && resultReason !== null
-  const reasonNote = reasonText !== null && !reasonInStale ? reasonText : null
+  const reasonNote = reasonText !== null && !reasonInStale && st !== "error" ? reasonText : null
   const staleReasonText = reasonInStale ? reasonText : null
   return (
     <div ref={pageRoot} className="min-w-0">

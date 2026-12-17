@@ -104,6 +104,7 @@ export type ActivityItem = {
   at: number
   actorName: string | null
   summary: string
+  /** 変更の前後の値。日付は "YYYY-MM-DD" で渡す（Page が契約の表と同じ日付の形で示す）。null は未設定 */
   changes: { label: string; before: string | null; after: string | null }[]
 }
 export type ActivityPage = { items: ActivityItem[]; hasMore: boolean }

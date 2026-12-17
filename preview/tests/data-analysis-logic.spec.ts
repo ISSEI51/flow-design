@@ -26,6 +26,7 @@ import { isValidTimeZone, localTimeAt } from "../../registry/patterns/analysis-t
 import { compareValues, describeComparison, evaluateChange, formatDifference, getTargetProgress } from "../../registry/patterns/comparison"
 import { drillBucketPeriod, drillPeriodFor, drillRangeFor, groupOther } from "../../registry/patterns/drill-down"
 import { formatMetricValue } from "../../registry/patterns/metric-format"
+import { MetricTarget } from "../../registry/patterns/metric"
 import { accountDetail, churnByPlan, churnByTerm, churnedAccountList, churnTrend, mrrTrend, overviewData, retentionSummary, withScope } from "../src/data/data-analysis/analysis-model"
 import * as S from "../src/data/data-analysis/subscriptions"
 import { paramsFromQuery, queryFromParams, singleRegionQuery } from "../src/pages/data-analysis/analysis-route"
@@ -166,6 +167,25 @@ test.describe("Comparison", () => {
     expect(getTargetProgress({ value: -1, target: -5 })).toMatchObject({ status: "ready", ratio: null })
     expect(getTargetProgress({ value: 5, target: null })).toEqual({ status: "invalid", reason: "target-missing" })
     expect(getTargetProgress({ value: null, target: 5 })).toEqual({ status: "invalid", reason: "value-missing" })
+  })
+
+  test("MetricTarget: a rate that rounds to 100.0% is replaced by the difference, so met and not met look different", () => {
+    // 状態の文（「目標に達しました」）を画面に置かないため（v0.1.2 から）、丸めて 100.0% になる未達（99.96件）と達成（100.04件）は、
+    // 達成率では区別できない。その場合は差を示す。読み上げの値も同じ。目標とちょうど同じ値と、ほかの達成率はそのまま
+    const shown = (value: number, locale = "ja-JP") => {
+      const format = locale === "en-US" ? { maximumFractionDigits: 2, locale } : { unit: "件", maximumFractionDigits: 2, locale }
+      const html = renderToString(createElement(MetricTarget, { value, target: 100, format, label: locale === "en-US" ? "Goal" : "目標" }))
+      const value_ = html.match(/data-slot="progress-value"[^>]*>(.*?)<\/span>/)?.[1] ?? null
+      const aria = html.match(/aria-valuetext="([^"]*)"/)?.[1] ?? null
+      return { value: value_, aria }
+    }
+    expect(shown(99.96)).toEqual({ value: "あと 0.04件", aria: "目標 100件、あと 0.04件" })
+    expect(shown(100.04)).toEqual({ value: "0.04件 超過", aria: "目標 100件、達成（0.04件 超過）" })
+    expect(shown(99.96, "en-US").value).toBe("0.04 remaining")
+    expect(shown(100.04, "en-US").value).toBe("0.04 above")
+    expect(shown(100).value).toBe("100.0%")
+    expect(shown(99.9).value).toBe("99.9%")
+    expect(shown(112).value).toBe("112.0%")
   })
 })
 

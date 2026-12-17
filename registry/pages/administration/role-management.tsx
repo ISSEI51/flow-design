@@ -78,6 +78,11 @@ export type RoleItem<P extends string = string, R extends string = string> = {
   version: number
 }
 
+/** 英語の件数（"1 member"、"2 members"）。1 件だけ単数形にする */
+function englishCount(count: number, noun: string): string {
+  return `${count.toLocaleString("en-US")} ${count === 1 ? noun : `${noun}s`}`
+}
+
 /** System names are product copy. Custom names and descriptions are user input. */
 function roleName(role: RoleItem, locale: PageLocale): string {
   return role.kind === "system" ? translatePageText(locale, role.name) : role.name
@@ -448,7 +453,7 @@ function RoleList<P extends string, R extends string>({
                   <span className="text-ui font-medium [overflow-wrap:anywhere]">{roleName(r, locale)}</span>
                   <span className="text-caption text-muted-foreground">
                     {locale === "en"
-                      ? `${r.kind === "system" ? "Standard" : "Organization-created"} · ${r.memberCount.toLocaleString("en-US")} members`
+                      ? `${r.kind === "system" ? "Standard" : "Organization-created"} · ${englishCount(r.memberCount, "member")}`
                       : `${r.kind === "system" ? "標準" : "組織が作成"}・${r.memberCount}人`}</span>
                 </button>
               </li>
@@ -539,16 +544,17 @@ function RoleDetail<P extends string, F extends string, R extends string>(props:
 
       <dl className="flex flex-wrap gap-x-10 gap-y-3 text-ui" data-testid={`${idPrefix}-role-usage`}>
         <div className="flex flex-col gap-0.5">
-          <dt className="text-muted-foreground">{t("メンバー")}</dt>
+          {/* 「メンバー」はロールの名前（Member）にも使うため、英語の見出しは複数形をここで決める */}
+          <dt className="text-muted-foreground">{locale === "en" ? "Members" : "メンバー"}</dt>
           <dd className="flex min-h-6 flex-wrap items-center gap-x-3 tabular-nums">
-            {locale === "en" ? `${role.memberCount.toLocaleString("en-US")} members` : `${role.memberCount}人`}{t(onOpenMembers && role.memberCount > 0 && (
+            {locale === "en" ? englishCount(role.memberCount, "member") : `${role.memberCount}人`}{t(onOpenMembers && role.memberCount > 0 && (
               <Button variant="link" size="sm" className="h-auto p-0" onClick={() => onOpenMembers(role.id)} data-testid={`${idPrefix}-open-members`}>{t("メンバーを見る")}</Button>
             ))}
           </dd>
         </div>
         <div className="flex flex-col gap-0.5">
           <dt className="text-muted-foreground">{t("招待中")}</dt>
-          <dd className="flex min-h-6 items-center tabular-nums">{locale === "en" ? `${role.pendingInvitations.toLocaleString("en-US")} invitations` : `${role.pendingInvitations}件`}</dd>
+          <dd className="flex min-h-6 items-center tabular-nums">{locale === "en" ? englishCount(role.pendingInvitations, "invitation") : `${role.pendingInvitations}件`}</dd>
         </div>
       </dl>
 

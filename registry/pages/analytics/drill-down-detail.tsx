@@ -80,6 +80,9 @@ type DrillDownDetailProps<R extends RowData, S extends string, F extends Analyti
   scrollElement?: () => HTMLElement | null
 }
 
+/** 英語の見出しの先頭の語（"customer" → "Customer"）。明細の単位（detailUnit）は文の途中にも入るため、小文字のまま渡される */
+const sentenceStart = (word: string) => word.charAt(0).toUpperCase() + word.slice(1)
+
 function DrillDownDetail<R extends RowData, S extends string, F extends AnalyticsFilterValues>({
   metric,
   conditions,
@@ -199,7 +202,7 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
           </div>
         )}
         <AnalysisRegion
-          title={<span ref={tableTitle} tabIndex={-1} className="outline-none">{en ? `${metric.detailUnit} list` : `${metric.detailUnit}の一覧`}</span>}
+          title={<span ref={tableTitle} tabIndex={-1} className="outline-none">{en ? `${sentenceStart(metric.detailUnit)} list` : `${metric.detailUnit}の一覧`}</span>}
           status={result.status}
           staleLabel={result.staleLabel}
           stalePrefix={en ? "Showing: " : undefined}

@@ -1694,10 +1694,24 @@ test.describe("Chart", { tag: "@webkit" }, () => {
     await page.mouse.move(b.x + b.width * 0.6, b.y + b.height / 2)
     const tip = multi.locator("[data-slot=chart-tooltip]")
     await expect(tip).toBeVisible()
-    const indicators = await tip.locator("[data-slot=chart-indicator]").evaluateAll((els) => els.map((e) => getComputedStyle(e).borderTopColor))
+    // 破線の印は SVG の線で描く（v0.1.2 から）。色は、線の印は線の stroke、ほかの印は枠の色から読む
+    const indicators = await tip.locator("[data-slot=chart-indicator]").evaluateAll((els) => els.map((e) => {
+      const line = e.querySelector("line")
+      return line ? getComputedStyle(line).stroke : getComputedStyle(e).borderTopColor
+    }))
     const strokes = await multi.locator(".recharts-line-curve").evaluateAll((els) => els.map((e) => getComputedStyle(e).stroke))
     expect(indicators).toHaveLength(3)
     for (let i = 0; i < 3; i++) expect(await sameRgb(page, indicators[i], strokes[i])).toBe(true)
+  })
+
+  test("the solid and dashed legend markers have the same width", async ({ page }) => {
+    await open(page, "chart")
+    const legend = page.getByTestId("chart-line").locator("[data-slot=chart-legend]")
+    const width = (kind: string) => legend.locator(`[data-slot=chart-indicator][data-kind=${kind}]`).evaluate((e) => e.getBoundingClientRect().width)
+    await expect(legend.locator("[data-slot=chart-indicator]")).toHaveCount(2)
+    // 実線の印は 12px、破線の印は 16px で、凡例の文字の位置がそろわなかった（v0.1.1。独立レビューの指摘）
+    expect(await width("line")).toBe(16)
+    expect(await width("dashed")).toBe(16)
   })
 
   test("hidden area and width changes: the chart follows its container", async ({ page, isMobile }) => {

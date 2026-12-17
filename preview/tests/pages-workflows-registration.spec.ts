@@ -229,6 +229,13 @@ test.describe("multi-step registration", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("registration-initial-missing")).toBeVisible()
   })
 
+  test("in English, the start date format error starts with a capital letter", async () => {
+    // 開始日は type="date" の入力で、ブラウザは日付として正しくない値を空にする（HTML の値の正規化）。画面でこの文に届くのは、
+    // 日付の入力に対応しないブラウザだけである。その文を、Page が使う訳（pageText）で確かめる。v0.1.1 は "date format is incorrect"（F1）
+    const { pageText } = await import("@/pages/workflows/locale")
+    expect(pageText("en", "日付の形式が正しくありません")).toBe("Date format is incorrect")
+  })
+
   test("unsaved input is protected; cancel asks first and keeps the input when the user stays", async ({ page }) => {
     await open(page)
     await fillTerms(page)
