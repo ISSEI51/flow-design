@@ -440,7 +440,7 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
             await page.getByRole("option", { name: en ? "This month" : "今月", exact: true }).click({ scroll: "none" })
           },
           en
-            ? "Showing: 10/01/2026 – 10/31/2026 · No filters · No change shown for totals and rates (different number of days)"
+            ? "Showing: 10/01/2026 – 10/31/2026 · No filters · No change shown for totals and rates (different lengths)"
             : "表示中：2026/10/01〜2026/10/31 ・ 絞り込みなし ・ 期間の合計と率の増減は示しません（日数が異なる）",
           `the key metrics at ${width}px`,
           result

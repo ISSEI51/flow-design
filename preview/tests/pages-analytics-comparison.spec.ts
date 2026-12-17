@@ -244,6 +244,8 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
       const en = locale === "en"
       // 先月（31 日間）を、期間を指定した 9/1〜9/30（30 日間）と比べる：日数が異なるため、期間の合計と率は比べない（独立したレビューの M1、unfairCustom）。
       // 取得を止めた間に今月へ変えると、表示中の結果の理由を更新中の表示に添える。英語も短い形にし、見出しの右の 1 行に収める。
+      // 1280px の英語は、CI（Linux の Chromium、DejaVu Sans）で "(different number of days)" の文が見出しの下に折り返し、
+      // 内容が 30px 下がった（run 50043214610）。macOS の文字では収まるため、この位置の検品は CI で失敗した。
       // 今月（集計の途中）と 9/1〜9/30 を比べた新しい結果は、見出しに自身の行（比較の文）を持つ。結果が届いた後の位置は、
       // その条件を直接開いた場合の位置と比べる（更新中の表示が出ている間は、条件を変えた時点の位置と比べる）
       const summary = page.getByTestId("comparison-summary")
@@ -263,7 +265,7 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
             await page.getByRole("option", { name: en ? "This month" : "今月", exact: true }).click({ scroll: "none" })
           },
           en
-            ? "Showing: 10/01/2026 – 10/31/2026 · No filters · vs. 09/01/2026 – 09/30/2026 · No change shown for totals and rates (different number of days)"
+            ? "Showing: 10/01/2026 – 10/31/2026 · No filters · vs. 09/01/2026 – 09/30/2026 · No change shown for totals and rates (different lengths)"
             : "表示中：2026/10/01〜2026/10/31 ・ 絞り込みなし ・ 期間を指定 2026/09/01〜2026/09/30 ・ 期間の合計と率の増減は示しません（日数が異なる）",
           `the key differences at ${width}px`,
           result
@@ -298,8 +300,8 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     expect(unfairReason(custom)).toMatch(/^比較期間と分析の対象の日数が異なります/)
     const days = { cumulative: custom, point: { status: "none" as const } }
     expect(unfairNote(days, false, "ja")).toBe("期間の合計と率の増減は示しません（日数が異なる）。")
-    expect(unfairNote(days, false, "en")).toBe("No change shown for totals and rates (different number of days).")
-    expect(staleUnfairNote(days, false, "en")).toBe("No change shown for totals and rates (different number of days)")
+    expect(unfairNote(days, false, "en")).toBe("No change shown for totals and rates (different lengths).")
+    expect(staleUnfairNote(days, false, "en")).toBe("No change shown for totals and rates (different lengths)")
   })
 
   test("targets: only for a whole month; missing is not zero; a zero target is compared", async ({ page }) => {
