@@ -234,6 +234,10 @@ async function expectMenuFitsTrigger(page: Page, trigger: Locator, menuSelector:
     }
     throw widthError
   }
+  // 左端：トリガーの左端に揃う（align="start"）。外側の動きが終わると位置を計算し直すため（useMenuAnchor）、ずれは
+  // device pixel への丸め（0.5px 以下）だけ。計算し直さない ec5ee0d2 は、開き終わる直前に開く順序で 0.33〜1px ずれたまま
+  // 残った（2026-12-18 の手元の計測。Combobox [webkit]、[webkit-mobile]、Multi Select [desktop]、[webkit]、[webkit-mobile]）
+  expect(Math.abs(m.x - t.x), `menu x ${m.x}, trigger x ${t.x}`).toBeLessThanOrEqual(0.5)
   // 位置：トリガーの上か下に接している（間隔は sideOffset の範囲）
   const gap = m.y >= t.y + t.height ? m.y - (t.y + t.height) : t.y - (m.y + m.height)
   expect(gap).toBeGreaterThanOrEqual(0)
@@ -463,9 +467,138 @@ test.describe("opening a menu just before the outer overlay finishes opening", {
   }
 })
 
+// ---------------------------------------------------------------- メニューの幅の基準：CSS の zoom と scale（item 36 の続き）
+// メニュー（Portal で body の中に置く）の表示上の幅と左端が、トリガーの表示上の幅と左端に一致すること。
+// - 欄を囲む要素の zoom 1.25 と scale 0.8：外側の zoom と動いていない transform は、トリガーの表示上の大きさに含まれ、
+//   メニューにはかからない。ec5ee0d2 は幅を offsetWidth（zoom と transform を含まない）から読み、メニューが欄より
+//   zoom 1.25 で 69〜96px 狭く、scale 0.8 で 69〜77px 広かった（独立レビューの計測）
+// - html と body の zoom 1.25：zoom はメニューにもかかる。幅だけを確かめる。位置は、Floating UI が CSS の zoom を
+//   扱わないため、トリガーからずれる（PR #106 より前から同じ。docs/web/components/select.md の 5 章）
+type MenuTarget = { name: string; page: string; trigger: string; menu: string }
+const menuTargets: MenuTarget[] = [
+  { name: "Select", page: "/#/select", trigger: "[data-testid=select-industry]", menu: "[data-testid=select-industry-content][data-open]" },
+  { name: "Combobox", page: "/#/combobox", trigger: "[data-testid=combobox-basic]", menu: "[data-testid=combobox-basic-content][data-open]" },
+  {
+    name: "Multi Select",
+    page: "/#/multi-select",
+    trigger: "[data-testid=multi-0] [data-slot=multi-select-trigger]",
+    menu: "[data-slot=combobox-content][data-open]",
+  },
+]
+
+/** 欄（Field）、html、body のいずれかに style を足してから、メニューを開く */
+async function openMenuWithStyle(page: Page, target: MenuTarget, where: "field" | "html" | "body", style: string) {
+  await page.goto(target.page)
+  await page.getByRole("heading", { level: 1 }).waitFor()
+  const trigger = page.locator(target.trigger)
+  await trigger.evaluate((el, [where, style]) => {
+    const element = where === "html" ? document.documentElement : where === "body" ? document.body : el.closest("[data-slot=field]")
+    if (!(element instanceof HTMLElement)) throw new Error("no element to style")
+    element.style.cssText += `;${style}`
+  }, [where, style] as const)
+  await trigger.click()
+  const menu = page.locator(target.menu)
+  await openedOverlay(menu)
+  return { trigger, menu }
+}
+
+/** メニューの表示上の幅（最小幅より狭いトリガーは最小幅）と、左端 */
+async function menuGeometry(trigger: Locator, menu: Locator) {
+  const t = (await trigger.boundingBox())!
+  const m = (await menu.boundingBox())!
+  // メニューの最小幅（CSS の px）を、メニューの表示上の大きさの比で、表示上の px に直す
+  const min = await menu.evaluate((el) => {
+    const minWidth = parseFloat(getComputedStyle(el).minWidth) || 0
+    return (minWidth * el.getBoundingClientRect().width) / ((el as HTMLElement).offsetWidth || 1)
+  })
+  return { t, m, expectedWidth: Math.max(t.width, min) }
+}
+
+test.describe("menu width under CSS zoom and scale around the field", { tag: "@webkit" }, () => {
+  const fieldCases = [
+    { condition: "zoom 1.25 on the field", style: "zoom: 1.25" },
+    { condition: "scale 0.8 on the field", style: "scale: 0.8" },
+  ]
+  for (const target of menuTargets) {
+    for (const { condition, style } of fieldCases) {
+      test(`${target.name}: ${condition}`, async ({ page }) => {
+        const { trigger, menu } = await openMenuWithStyle(page, target, "field", style)
+        const { t, m, expectedWidth } = await menuGeometry(trigger, menu)
+        expect(Math.abs(m.width - expectedWidth), `menu ${m.width}px, trigger ${t.width}px`).toBeLessThanOrEqual(1)
+        expect(Math.abs(m.x - t.x), `menu x ${m.x}, trigger x ${t.x}`).toBeLessThanOrEqual(1)
+      })
+    }
+    for (const where of ["html", "body"] as const) {
+      test(`${target.name}: zoom 1.25 on ${where}`, async ({ page }) => {
+        const { trigger, menu } = await openMenuWithStyle(page, target, where, "zoom: 1.25")
+        const { t, m, expectedWidth } = await menuGeometry(trigger, menu)
+        expect(Math.abs(m.width - expectedWidth), `menu ${m.width}px, trigger ${t.width}px`).toBeLessThanOrEqual(1)
+      })
+    }
+  }
+
+  // 小数の幅の欄（device pixel ratio 2）。Base UI は --anchor-width を device pixel に合わせる（基準の左端と右端を丸める）。
+  // --anchor-width が、トリガーの表示上の矩形から同じ計算をした値と一致すること。ec5ee0d2 は整数の offsetWidth を使い、
+  // 300.4px の欄で 0.4px（device pixel ratio 2 で 1 device pixel）ずれた（独立レビューの L1）
+  test.describe("fractional field width at device pixel ratio 2", () => {
+    test.use({ deviceScaleFactor: 2 })
+    for (const target of menuTargets) {
+      test(`${target.name}: width 300.4px`, async ({ page }) => {
+        const { trigger, menu } = await openMenuWithStyle(page, target, "field", "width: 300.4px; max-width: none")
+        const expected = await trigger.evaluate((el) => {
+          const r = el.getBoundingClientRect()
+          const d = devicePixelRatio
+          return (Math.round((r.left + scrollX + r.width) * d) - Math.round((r.left + scrollX) * d)) / d
+        })
+        const anchorWidth = await menu.evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue("--anchor-width")))
+        expect(Math.abs(anchorWidth - expected), `--anchor-width ${anchorWidth}px, snapped trigger width ${expected}px`).toBeLessThanOrEqual(0.01)
+      })
+    }
+  })
+})
+
+// ---------------------------------------------------------------- 外側の動きの終わりの 1px 未満の移動（item 36 の続き）
+// 欄を囲む要素の transform の動きの途中でメニューを開き、動きが終わったときに、メニューの位置を計算し直すこと
+// （select.tsx と combobox.tsx の useMenuAnchor）。動きの終わりの移動を 0.9px にし、動きの後の欄の左端を「px の整数 + 0.05px」に
+// そろえる。Floating UI の autoUpdate（IntersectionObserver）は、計測した位置を px の整数に切り捨てた範囲を監視するため、
+// この移動では通知が来ない。計算し直さない実装（ec5ee0d2）では、メニューの左端が動きの途中の位置（約 0.9px 右）のまま残る。
+// 計算し直すと、ずれは device pixel への丸めだけになる（device pixel ratio 1〜3 で 0.2px 以下）
+test.describe("menu position after the outer animation ends with a sub-pixel move", { tag: "@webkit" }, () => {
+  for (const target of menuTargets) {
+    test(`${target.name}: translate from 0.9px to 0 on the field`, async ({ page }) => {
+      await page.goto(target.page)
+      await page.getByRole("heading", { level: 1 }).waitFor()
+      const trigger = page.locator(target.trigger)
+      await trigger.evaluate((el) => {
+        const field = el.closest("[data-slot=field]")
+        if (!(field instanceof HTMLElement)) throw new Error("no field")
+        const x = el.getBoundingClientRect().x
+        const end = Math.ceil(x) - x + 0.05
+        field.style.translate = `${end}px 0`
+        const animation = field.animate([{ translate: `${end + 0.9}px 0` }, { translate: `${end}px 0` }], { duration: 10000 })
+        animation.pause()
+        window.__fdSubpixelMove = animation
+      })
+      await trigger.click()
+      const menu = page.locator(target.menu)
+      await openedOverlay(menu)
+      const before = { t: (await trigger.boundingBox())!, m: (await menu.boundingBox())! }
+      expect(Math.abs(before.m.x - before.t.x), `while paused: menu x ${before.m.x}, trigger x ${before.t.x}`).toBeLessThanOrEqual(0.5)
+      await page.evaluate(() => window.__fdSubpixelMove!.finish())
+      expect(before.t.x - (await trigger.boundingBox())!.x, "the field moved 0.9px to the left").toBeCloseTo(0.9, 1)
+      await expect
+        .poll(async () => Math.abs((await menu.boundingBox())!.x - (await trigger.boundingBox())!.x), {
+          message: "after the animation ends, the menu's left edge follows the field",
+        })
+        .toBeLessThanOrEqual(0.5)
+    })
+  }
+})
+
 declare global {
   interface Window {
     __fdReference?: ReferenceBackend
     __fdOpeningCapture?: OpeningCapture
+    __fdSubpixelMove?: Animation
   }
 }

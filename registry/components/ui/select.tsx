@@ -66,13 +66,32 @@ function SelectTrigger({
   ...props
 }: SelectPrimitive.Trigger.Props & { size?: "sm" | "default" }) {
   const triggerRef = React.useContext(SelectTriggerRefContext)
+  // 渡された ref と SelectContent が読むトリガーの ref を、1 つの ref にまとめる（ComboboxTrigger と同じ）。描画のたびに関数を
+  // 作り直さない（作り直すと、React が描画のたびに ref を外して付け直す）。後始末の関数を返すため、React は外すときに null で
+  // 呼ばず、この関数を呼ぶ。渡された ref が後始末の関数を返した場合（React 19）はそれを呼び、返さなかった場合は null を渡す
+  // （React が ref を直接扱う場合と同じ）。
+  const mergedRef = React.useCallback(
+    (node: HTMLButtonElement | null) => {
+      if (triggerRef) triggerRef.current = node
+      let cleanup: (() => void) | undefined
+      if (typeof ref === "function") {
+        const result = ref(node)
+        if (typeof result === "function") cleanup = result
+      } else if (ref) {
+        ref.current = node
+      }
+      return () => {
+        if (triggerRef) triggerRef.current = null
+        if (cleanup) cleanup()
+        else if (typeof ref === "function") ref(null)
+        else if (ref) ref.current = null
+      }
+    },
+    [triggerRef, ref]
+  )
   return (
     <SelectPrimitive.Trigger
-      ref={(node) => {
-        if (triggerRef) triggerRef.current = node
-        if (typeof ref === "function") ref(node)
-        else if (ref) ref.current = node
-      }}
+      ref={mergedRef}
       data-slot="select-trigger"
       data-size={size}
       className={cn(
@@ -99,6 +118,97 @@ function SelectTrigger({
   )
 }
 
+// ---- メニューの基準（anchor）。Select、Combobox、Multi Select で同じにする（select.tsx と combobox.tsx に同じ関数を置く）。
+// Base UI の Positioner の anchor に渡す。位置と高さはトリガーの表示上の矩形（getBoundingClientRect）、幅は menuAnchorWidth から読む。
+// 外側の要素の transform の動き（Dialog の開く動きなど）の途中で位置を計算した場合は、その動きが終わったとき（止められたときを
+// 含む）に基準を作り直し、位置を計算し直す。理由：Floating UI の autoUpdate は、transform によるトリガーの移動を
+// IntersectionObserver で受け取る。IntersectionObserver は、前回の計測の位置を px の整数に切り捨てた範囲を監視するため、動きの
+// 終わりの移動が小さい（各辺 1px 未満）と通知が来ず、メニューが動きの途中の位置のまま残る（計算し直さない実装では、
+// Dialog が開き終わる直前に開いたメニューが、横に最大 1.14px ずれたまま残った）。Base UI は、anchor が関数でない場合、
+// 値が変わると Floating UI に渡し直す。Floating UI は、監視を開始し直すときに位置を 1 回計算する。
+// triggerRef が null の場合は undefined を返す（Base UI の既定の基準を使う）。
+function useMenuAnchor(triggerRef: React.RefObject<HTMLElement | null> | null, positionerRef: React.RefObject<HTMLElement | null>) {
+  // 基準を作り直した回数。useMemo の依存にだけ使う
+  const [generation, setGeneration] = React.useState(0)
+  return React.useMemo(() => {
+    if (!triggerRef) return undefined
+    const remeasure = () => setGeneration((n) => n + 1)
+    const watched = new WeakSet<Animation>()
+    let last: DOMRect | undefined
+    return {
+      // Floating UI が監視（ResizeObserver など）に使う要素。監視を開始するとき（メニューを開いた後）に読む
+      get contextElement() {
+        return triggerRef.current ?? undefined
+      },
+      getBoundingClientRect() {
+        const trigger = triggerRef.current
+        if (!trigger) return last ?? new DOMRect()
+        const rect = trigger.getBoundingClientRect()
+        const animations = transformAnimations(trigger)
+        for (const animation of animations) {
+          if (watched.has(animation)) continue
+          watched.add(animation)
+          animation.finished.then(remeasure, remeasure)
+        }
+        last = new DOMRect(rect.x, rect.y, menuAnchorWidth(trigger, rect, animations.length > 0, positionerRef.current), rect.height)
+        return last
+      },
+    }
+  }, [triggerRef, positionerRef, generation])
+}
+
+// メニューの表示上の幅を、トリガーの表示上の幅に合わせる。--anchor-width はメニューの CSS の px で決まるため、次のように求める。
+// - 外側の要素の CSS の zoom と transform（scale など）は、トリガーの表示上の矩形（getBoundingClientRect）に含まれる
+// - メニューにもかかる zoom（html や body の zoom）は、--anchor-width の表示にもかかるため、メニューの zoom で割る
+// - 外側の要素の transform の動きの途中（animating）は、表示上の幅が一時的に違う。動きの後に位置は計算し直すが（useMenuAnchor）、
+//   幅は最初から動きの後の幅にする（item 36）。レイアウトの幅に zoom を掛けた幅を使う。この間は、動いていない transform
+//   （scale など）を含まない
+function menuAnchorWidth(trigger: HTMLElement, rect: DOMRect, animating: boolean, floating: Element | null) {
+  const floatingZoom = effectiveZoom(floating ?? trigger.ownerDocument.body)
+  if (!animating) return rect.width / floatingZoom
+  return (layoutWidth(trigger) * effectiveZoom(trigger)) / floatingZoom
+}
+
+// 要素とその祖先の CSS の zoom の積（Element.currentCSSZoom と同じ値。Safari は 26.4 より前に currentCSSZoom がないため、
+// 計算した値を使う）
+function effectiveZoom(element: Element) {
+  let zoom = 1
+  for (let current: Element | null = element; current; current = current.parentElement) {
+    const value = parseFloat(getComputedStyle(current).zoom)
+    if (Number.isFinite(value) && value > 0) zoom *= value
+  }
+  return zoom
+}
+
+// 要素自身か祖先の、transform（transform、scale、rotate、translate）の動き（CSS の transition と animation、Web Animations）。
+// 止めた動き（paused）を含み、終わった動き（finished）は含まない
+const TRANSFORM_PROPERTIES = ["transform", "scale", "rotate", "translate"]
+function transformAnimations(element: Element) {
+  return element.ownerDocument.getAnimations().filter((animation) => {
+    if (animation.playState === "finished") return false
+    const effect = animation.effect
+    if (!effect || !("getKeyframes" in effect)) return false
+    const keyframeEffect = effect as KeyframeEffect
+    if (keyframeEffect.pseudoElement || !keyframeEffect.target?.contains(element)) return false
+    const properties =
+      "transitionProperty" in animation
+        ? [(animation as CSSTransition).transitionProperty]
+        : keyframeEffect.getKeyframes().flatMap((keyframe) => Object.keys(keyframe))
+    return properties.some((property) => TRANSFORM_PROPERTIES.includes(property))
+  })
+}
+
+// border-box の幅（CSS の px。transform と zoom を含まない）。offsetWidth は整数に丸められるため、計算した値の幅を使う。
+// 計算した値が使えない場合（width が auto など）は offsetWidth を使う
+function layoutWidth(element: HTMLElement) {
+  const style = getComputedStyle(element)
+  let width = parseFloat(style.width)
+  if (style.boxSizing !== "border-box") {
+    width += parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth)
+  }
+  return Number.isFinite(width) && Math.abs(width - element.offsetWidth) < 1 ? width : element.offsetWidth
+}
+
 // 重なり順：z-50（浮かぶ要素の層）。後から開いたモーダル（Dialog、Alert Dialog など）の外側に残った場合は、
 // Base UI がモーダルの外側の要素に付ける data-base-ui-inert の下に入るため、モーダルの層（z-40）に下げる。
 // DOM の順で新しいモーダルの背面に入り、押せなくなる（Base UI は同時に aria-hidden も付ける）。
@@ -116,19 +226,9 @@ function SelectContent({
 }: SelectPrimitive.Popup.Props &
   Pick<SelectPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset" | "alignItemWithTrigger">) {
   const triggerRef = React.useContext(SelectTriggerRefContext)
-  const anchor = React.useCallback(() => {
-    const trigger = triggerRef?.current
-    if (!trigger) return null
-    return {
-      contextElement: trigger,
-      getBoundingClientRect() {
-        const rect = trigger.getBoundingClientRect()
-        // A parent Dialog may still be scaling when Select opens. Its visual width is transient,
-        // while the trigger's layout width remains stable for the popup's --anchor-width.
-        return new DOMRect(rect.x, rect.y, trigger.offsetWidth, rect.height)
-      },
-    }
-  }, [triggerRef])
+  // メニューの基準（anchor）。useMenuAnchor（上を参照）
+  const positionerRef = React.useRef<HTMLDivElement | null>(null)
+  const anchor = useMenuAnchor(triggerRef, positionerRef)
   // 閉じた後（閉じる動きの途中、data-ending-style を含む）は、トリガーの移動と大きさの変化を追わない。
   // disableAnchorTracking は、Floating UI の autoUpdate の ancestorScroll、elementResize、layoutShift を止める。
   // 理由：追うと、閉じる途中にトリガーより上の内容の高さが変わったとき、Floating UI が --available-height を変え、popup の高さ
@@ -142,6 +242,7 @@ function SelectContent({
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Positioner
+        ref={positionerRef}
         anchor={anchor}
         side={side}
         sideOffset={sideOffset}
