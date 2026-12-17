@@ -164,6 +164,34 @@ export const SKIPPED_ACTION_WITH = new Map([
   ["actions/upload-artifact", { name: null, path: null, "if-no-files-found": ["ignore", "warn"], "retention-days": null }],
 ])
 const SKIPPED_STEP_KEYS = { line: null, name: null, id: null, uses: null, with: null, if: ["always()"] }
+// 手順を実行する job の先頭の手順。手元は、どの手順よりも前に checkout を作り、node を確かめ、node_modules を複製する。CI では
+// これらの手順の位置で用意される。このため、これらの手順を消す、後ろに動かす、2 回目を加えると、CI だけが用意のない状態で
+// 手順を実行する（checkout がない、別の node、node_modules がない。checkout の 2 回目は既定の clean: true で git clean -ffdx を実行し、
+// node_modules と作った物を消す）。checkout は 1 番目、setup-node は 2 番目、npm ci（SKIPPED_RUNS）は 3 番目だけを認める。
+// upload-artifact は job に 1 つまでで、name は `<job>-${{ github.run_id }}` だけを認める（同じ run で同じ name を 2 回 upload すると、
+// 2 回目の upload は失敗する）。PR #100 の 4 回目の差分のレビューの D4-1。
+export const STEP_JOB_PREPARATION = ["actions/checkout", "actions/setup-node", "npm ci"]
+export function stepJobStepProblems(id, job) {
+  const problems = []
+  const kind = (step) => step.uses ? step.uses.split("@")[0] : SKIPPED_RUNS.has(step.run) ? "npm ci" : null
+  const kinds = job.steps.map(kind)
+  for (const [index, expected] of STEP_JOB_PREPARATION.slice(0, 2).entries()) {
+    if (kinds[index] !== expected) problems.push(`quality.yml job ${id} step ${index + 1} is ${index >= kinds.length ? "missing" : kinds[index] ?? "a run step"}; local-ci prepares the job as if step ${index + 1} were ${expected}`)
+  }
+  kinds.forEach((kind, index) => {
+    const expected = STEP_JOB_PREPARATION.indexOf(kind)
+    if (expected >= 0 && expected !== index) {
+      problems.push(`${WORKFLOW}:${job.steps[index].line}: ${kind} as step ${index + 1} of job ${id} is not supported by local-ci (it prepares ${kind} before the first step; only step ${expected + 1} is allowed)`)
+    }
+    if (kind === "actions/upload-artifact" && kinds.indexOf(kind) !== index) {
+      problems.push(`${WORKFLOW}:${job.steps[index].line}: a second actions/upload-artifact in job ${id} is not supported by local-ci (two uploads of the same name fail in CI)`)
+    }
+    if (kind === "actions/upload-artifact" && job.steps[index].with?.name !== `${id}-\${{ github.run_id }}`) {
+      problems.push(`${WORKFLOW}:${job.steps[index].line}: actions/upload-artifact name ${JSON.stringify(job.steps[index].with?.name ?? null)} in job ${id} is not supported by local-ci (only ${id}-\${{ github.run_id }}, so that no two uploads in a run share a name)`)
+    }
+  })
+  return problems
+}
 
 // 最上位の key を確かめる（parseWorkflow は jobs: の中だけを読むため、最上位の env: や defaults: は別に確かめる）。
 export function topLevelProblems(text) {
@@ -318,6 +346,7 @@ export function checkCorrespondence(jobs) {
       const job = jobs.get(entry.workflow[0])
       const extra = (job?.keys ?? []).filter((key) => !["needs", "if", "runs-on", "timeout-minutes", "steps", "permissions"].includes(key))
       if (extra.length) problems.push(`quality.yml job ${entry.workflow[0]} uses ${extra.join(", ")}, which local-ci does not apply`)
+      if (job) problems.push(...stepJobStepProblems(entry.workflow[0], job))
     }
   }
   const setupDigest = stepJobsSetupDigest(jobs)

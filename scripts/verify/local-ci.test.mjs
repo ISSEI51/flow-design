@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { checkCorrespondence, jobStatuses, LOCAL_JOBS, localStep, nodeModulesProblems, nodeProblems, parseWorkflow, PLAN_OUTPUTS, PREVIEW_HOLD, REPLACED_JOBS,
-  REPLACED_JOBS_DIGEST, replacedJobsDigest, selectJobs, STEP_JOBS_SETUP_DIGEST, stepJobsSetupDigest, SELECTION_OUTPUTS, SKIPPED_ACTIONS, stepPlans, topLevelProblems, unitTestCommands, WORKFLOW } from "./local-ci.mjs"
+  REPLACED_JOBS_DIGEST, replacedJobsDigest, selectJobs, STEP_JOBS_SETUP_DIGEST, stepJobsSetupDigest, SELECTION_OUTPUTS, SKIPPED_ACTIONS, stepJobStepProblems, stepPlans, topLevelProblems, unitTestCommands, WORKFLOW } from "./local-ci.mjs"
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
 const script = fileURLToPath(new URL("./local-ci.mjs", import.meta.url))
@@ -354,6 +354,32 @@ test("with: values and step keys of a skipped action in the real quality.yml sto
     "        with:\n          name: skills-package-report\n          path: skills/flow-design/report/\n          if-no-files-found: warn\n          retention-days: 3\n" + step))
   assert.equal(stepPlans(warn, new Set(["skills-package"])).get("skills-package").filter((plan) => plan.action === "skip").length, 3)
   assert.equal(stepPlans(jobs, new Set(RUNNABLE_STEP_JOBS)).size, 5)
+})
+
+test("checkout, setup-node and npm ci must be the first steps of a step-run job, once; an upload-artifact name is <job>-run_id", () => {
+  // PR #100 の 4 回目の差分のレビューの D4-1: 手元はこれらを最初の手順の前に用意するため、消す、動かす、2 回目を加えると手元だけが合格した
+  for (const entry of LOCAL_JOBS.filter((item) => item.mode === "steps")) assert.deepEqual(stepJobStepProblems(entry.workflow[0], jobs.get(entry.workflow[0])), [], entry.job)
+  const checkout = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{ github.sha }}\n          fetch-depth: 0\n          persist-credentials: false\n"
+  const setup = "      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0\n        with:\n          node-version-file: .node-version\n"
+  const npmCi = "      - run: npm ci\n"
+  const second = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n"
+  const changes = {
+    "skills-package without checkout": editJob("skills-package", (body) => body.replace(checkout, "")),
+    "skills-package without setup-node": editJob("skills-package", (body) => body.replace(setup, "")),
+    "skills-package checkout after the run step": editJob("skills-package", (body) => body.replace(checkout, "").replace(/\n$/, "").concat(checkout, "\n")),
+    "static: a second checkout after npm ci": editJob("static", (body) => body.replace(npmCi, npmCi + second)),
+    "static: npm ci after npm run quality:source": editJob("static", (body) => body.replace(npmCi, "").replace("      - run: npm run quality:source\n", "      - run: npm run quality:source\n" + npmCi)),
+    "static: setup-node after npm ci": editJob("static", (body) => { const s = body.indexOf("      - uses: actions/setup-node"); const e = body.indexOf(npmCi); return body.slice(0, s) + npmCi + body.slice(s, e) + body.slice(e + npmCi.length) }),
+    "registry-install upload-artifact named like site-browser's": editJob("registry-install", (body) => body.replace("name: registry-install-${{ github.run_id }}", "name: site-browser-${{ github.run_id }}")),
+    "registry-install: a second upload-artifact": editJob("registry-install", (body) => { const s = body.indexOf("      - name: Preserve"); const e = body.indexOf("          retention-days: 7\n", s) + "          retention-days: 7\n".length; assert.ok(s > 0 && e > s); return body.slice(0, e) + body.slice(s, e) + body.slice(e) }),
+  }
+  for (const [what, text] of Object.entries(changes)) {
+    const problems = checkCorrespondence(parseWorkflow(text)).filter((problem) => !problem.startsWith("quality.yml step job settings changed"))
+    assert.ok(problems.length > 0 && problems.every((problem) => /step \d+|actions\/upload-artifact name|a second actions\/upload-artifact/.test(problem)), `${what}: ${problems.join(" | ")}`)
+  }
+  // 実行する手順の追加と、job の最後の upload-artifact は止めない
+  const added = editJob("static", (body) => body.replace("      - run: npm run quality:source\n", "      - run: npm run quality:source\n      - run: echo extra\n"))
+  assert.deepEqual(checkCorrespondence(parseWorkflow(added)), [])
 })
 
 test("static's node --test line runs this test, and just test takes the line from quality.yml", () => {
