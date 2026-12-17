@@ -305,16 +305,21 @@ test.describe("loading does not move pressable controls @webkit", () => {
   // 地域が 1 つの組織（九州支店）と選択肢の取得の失敗で Skeleton が消えると、「プラン」が 1280px で左へ 200px、390px で上へ 78px 動いた。
   // 地域の選択肢（analytics.breakdown）は、ほかの種類をすべて解放した後に解放する（選択肢が決まる前に、ほかの領域の結果が届く順序）
   test("Strategic Dashboard, a workspace with one region (九州支店): プラン and the controls below stay where they were first shown", async ({ page }) => {
-    await page.goto("/#/pages-strategic-dashboard")
+    // 組織を切り替える操作（検証用の操作）は、Reference Application にだけある
+    await page.goto("/#/reference-app?route=dashboard.strategic")
     await page.waitForFunction(() => window.__fdReference !== undefined)
+    await page.evaluate(() => window.__fdReference!.control.signInAs("usr_sato" as never))
     await expect(page.getByTestId("strategic-region-filter")).toBeVisible()
     await quiet(page)
     await page.evaluate((kinds) => {
       const c = window.__fdReference!.control
       for (const k of kinds) c.hold(k)
     }, READ_KINDS)
+    await page.getByTestId("reference-verify").evaluate((el) => {
+      ;(el as HTMLDetailsElement).open = true
+    })
     await page.getByTestId("reference-verify-workspace").selectOption("ws_kyushu")
-    await expect(page.getByTestId("reference-page")).toHaveAttribute("data-scope", /ws_kyushu/)
+    await expect(page.getByTestId("reference-page")).toHaveAttribute("data-scope", "usr_sato@ws_kyushu")
     await heldStable(page)
     const count = await releaseExpectingNoMoves(page, ["analytics.breakdown"])
     expect(count).toBeGreaterThan(0)
@@ -904,16 +909,23 @@ test.describe("refreshing a period that includes today keeps the data-time line'
   }
 
   // 時刻の文を見せないのは、「更新中」と同じ 200ms の後（独立したレビューの M3）。短い再取得で、文を消して戻さない（ちらつかせない）。
-  // 見出しの状態を、DOM の変更ごと（描画の確定ごと）に記録し、再取得が始まってから時刻の文が見えなくなるまでの時間を確かめる。
-  // タイマーは遅れることはあっても早まらないため、下限（150ms）だけを確かめる。修正の前は、再取得が始まった時点で見えなくなった
+  // 見出しと領域の状態を、DOM の変更ごと（描画の確定ごと）に記録し、時刻の文が「更新中」より前に見えなくならないことを確かめる。
+  // 再取得の開始からの時間では確かめない：開始を記録する時刻は、描画の確定より 50〜100ms 遅れることがあった（r2-diag1：
+  // 文と「更新中」は同じ変更で切り替わり、記録した開始からは 102〜155ms だった）。2 つの表示は別のタイマーで切り替わるため、50ms までの差を許す。
+  // 修正の前は、再取得が始まった時点（「更新中」の約 200ms 前）で見えなくなった
   const recordHeader = (page: Page, s: Screen) =>
     page.evaluate(({ region, line, time }) => {
-      const w = window as unknown as { __headerLog: { t: number; status: string | null; line: boolean }[] }
+      const w = window as unknown as { __headerLog: { t: number; status: string | null; line: boolean; stale: boolean }[] }
       w.__headerLog = []
       const snap = () => {
         const r = document.querySelector(`[data-testid="${region}"]`)
         const l = line ? document.querySelector(`[data-testid="${line}"]`) : ([...document.querySelectorAll("[data-testid=drill-conditions] > p")].find((p) => p.textContent?.includes(time)) ?? null)
-        w.__headerLog.push({ t: performance.now(), status: r?.getAttribute("data-status") ?? null, line: Boolean(l && !l.closest("[aria-hidden=true]") && getComputedStyle(l).visibility === "visible") })
+        w.__headerLog.push({
+          t: performance.now(),
+          status: r?.getAttribute("data-status") ?? null,
+          line: Boolean(l && !l.closest("[aria-hidden=true]") && getComputedStyle(l).visibility === "visible"),
+          stale: Boolean(r?.querySelector("[data-slot=analysis-region-stale][data-visible]")),
+        })
       }
       new MutationObserver(snap).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true })
       snap()
@@ -929,13 +941,15 @@ test.describe("refreshing a period that includes today keeps the data-time line'
       await expect(timeLine(page, s)).toHaveCount(0)
       await release(page, s)
       await expectTimeBack(page, s)
-      const log = await page.evaluate(() => (window as unknown as { __headerLog: { t: number; status: string | null; line: boolean }[] }).__headerLog)
+      const log = await page.evaluate(() => (window as unknown as { __headerLog: { t: number; status: string | null; line: boolean; stale: boolean }[] }).__headerLog)
       const start = log.findIndex((e) => e.status === "refreshing")
       expect(start, "再取得の状態を記録していない").toBeGreaterThanOrEqual(0)
       expect(log[start].line, "再取得が始まった時点で、時刻の文が見えない").toBe(true)
       const hidden = log.slice(start).find((e) => !e.line)
+      const stale = log.slice(start).find((e) => e.stale)
       expect(hidden, "再取得の間に、時刻の文を見せない状態にならなかった").toBeDefined()
-      expect(hidden!.t - log[start].t, "時刻の文が、200ms より前に見えなくなった").toBeGreaterThanOrEqual(150)
+      expect(stale, "「更新中」を示した状態を記録していない").toBeDefined()
+      expect(stale!.t - hidden!.t, "時刻の文が、「更新中」より前に見えなくなった").toBeLessThanOrEqual(50)
     })
 
     test(`${s.name}: a refresh without a condition change keeps the data-time line's place; the time returns with the result`, async ({ page }) => {
