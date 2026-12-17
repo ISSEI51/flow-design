@@ -155,7 +155,7 @@ export function CustomerForm({
   const locale = usePreviewLocale()
   const fields = useMemo(() => customerFields(customerId, ws, tr, locale), [customerId, ws, locale])
   // スコープ：ワークスペースとレコード。編集は変更がなければ保存しない（requireChanges）
-  const form = useFormState<CustomerValues>({ initialValues: initial, fields, scopeKey: `${ws}:${customerId ?? "new"}`, requireChanges: mode === "edit" })
+  const form = useFormState<CustomerValues>({ initialValues: initial, fields, scopeKey: `${ws}:${customerId ?? "new"}`, requireChanges: mode === "edit", locale })
   const id = (name: keyof CustomerValues) => `${idPrefix}-${name}`
   const noticeId = `${idPrefix}-save-notice`
   const continueRef = useRef(false)

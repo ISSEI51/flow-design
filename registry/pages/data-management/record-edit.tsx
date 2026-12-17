@@ -289,7 +289,7 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
   const { toast } = useToast()
   const edit = permitOf(props, "edit")
   const fields = React.useMemo(() => customerFormFields(checkName, locale), [checkName, locale])
-  const form = useFormState<CustomerValues>({ initialValues: valuesOfRecord(record), fields, scopeKey: `${scopeKey}:${record.id}`, requireChanges: true })
+  const form = useFormState<CustomerValues>({ initialValues: valuesOfRecord(record), fields, scopeKey: `${scopeKey}:${record.id}`, requireChanges: true, locale })
   // 保存に使う版。保存に成功したら、サーバーが返した版に進める
   const version = React.useRef(record.version)
   // ほかの人の変更：保存されている内容（current）と、入力した値を分けて示す

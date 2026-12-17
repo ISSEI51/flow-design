@@ -775,6 +775,22 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
       expect(await input.evaluate((el) => (el.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" "))).not.toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/)
     }
   })
+
+  // requiredMessage のない必須の項目は、form-state の既定の文を使う。英語の画面では、英語の既定の文（locale: "en"）にする。
+  // 以前は、英語の項目名を入れた日本語の文（"Nameを入力してください"）をページの翻訳が "Enter name" に組み立て直していた（Item 50 PR B）
+  test("English: a required field without its own message shows the English default sentence", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/create-edit")
+    await fast(page)
+    await page.getByTestId("member-open").click()
+    for (const [id, full] of [["#member-name", "Enter the name."], ["#member-email", "Enter the email address."]] as const) {
+      const input = page.locator(id)
+      await input.fill("x")
+      await input.fill("")
+      await input.blur()
+      await expect(page.getByTestId("member-dialog").locator("[data-slot=field]").filter({ has: input }).locator("[data-slot=field-error]")).toHaveText(full)
+    }
+  })
 })
 
 test.describe("Create & Edit in the app", () => {
@@ -1480,6 +1496,23 @@ test.describe("Multi-step Workflow", { tag: "@webkit" }, () => {
     await page.getByTestId("ms-seats-recheck").click()
     await expect(page.getByTestId("ms-seats-status")).toHaveCount(0)
     await expect(page.getByTestId("ms-notice")).not.toContainText("確かめられませんでした")
+  })
+
+  // 確かめられなかった場合の文は、form-state が locale の言語で作る（Item 50 PR B）。以前の英語の画面は、英語の項目名を入れた
+  // 日本語の文をページの翻訳が組み立て直し、"Could not check Number of users right now. Check your connection and try again." だった
+  test("English: a failed seats check is described in an English sentence", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/multi-step")
+    await fast(page)
+    await server(page, (s) => (s.checkMode = "fail"))
+    await choose(page, page.locator("#ms-contractType"), "New contract")
+    await next(page).click()
+    await choose(page, page.locator("#ms-customerId"), /^C-0001 /)
+    await next(page).click()
+    await expect(heading(page)).toHaveText("Contract details")
+    await choose(page, page.locator("#ms-plan"), /^Light/)
+    await page.locator("#ms-seats").fill("8")
+    await expect(page.locator("#ms-seats")).toHaveAccessibleDescription(/Could not check the number of users\. Check your connection, then check again\./)
   })
 
   test("draft: resume restores values and steps and re-validates against current options", async ({ page }) => {
