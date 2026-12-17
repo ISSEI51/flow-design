@@ -179,11 +179,6 @@ export function sourceLanes(verdict) {
 const reject = (reason, details = {}) => ({ ok: false, reason, ...details })
 
 /**
- * Check one earlier Quality run as a source for the candidate. get is the GitHub REST reader of this repository and
- * fetchVerdict downloads and authenticates one verdict artifact. Returns { ok: true, source, comparison } or
- * { ok: false, reason }.
- */
-/**
  * The checks of a run that need no API request. Returns the reason the run cannot be a source, or null. With
  * completed: false, a run that has not completed passes: the search still reads it for failed tests of this run's inputs.
  */
@@ -216,6 +211,11 @@ export function laneArtifactProblems(listing, runId, attempt, lanes) {
   return problems
 }
 
+/**
+ * Check one earlier Quality run as a source for the candidate. get is the GitHub REST reader of this repository and
+ * fetchVerdict downloads and authenticates one verdict artifact. Returns { ok: true, source, comparison } or
+ * { ok: false, reason }.
+ */
 export async function verifySourceRun({ run, get, fetchVerdict, candidate, candidateEntries, now = new Date(), minRemainingMs = 0 }) {
   const identity = runIdentityProblem(run, candidate)
   if (identity) return reject(identity)
