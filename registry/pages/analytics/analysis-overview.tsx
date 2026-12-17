@@ -20,7 +20,7 @@ import { SectionStack } from "@/patterns/section-layout"
 import { ViewSwitcher } from "@/patterns/view-switcher"
 
 import { AnalyticsConditions, AppliedConditionsText, BreakdownBars, DetailTable, Incomparable, RegionSelect, TrendChart, useLeaveLink, usePageRestore } from "./analytics-parts"
-import { baselineName, comparisonShort, dateText, fmt, includesToday, pairFormat, pendingFreshness, regionError, shownComparisonPlacement, staleUnfairNote, unfairNote, unfairReason, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type BreakdownGroup, type DetailColumn, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
+import { baselineName, comparisonFor, comparisonShort, dateText, fmt, includesToday, pairFormat, pendingFreshness, regionError, shownComparisonPlacement, staleUnfairNote, unfairNote, unfairReason, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type BreakdownGroup, type DetailColumn, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
 
 // Flow Design Pages / Analytics / Analysis Overview（分析の概要）
 // 原因と根拠を確かめる画面。考える順：主要な指標 → 推移 → 内訳 → 明細と次の操作。定義は docs/web/pages/analysis-overview.md。
@@ -356,10 +356,10 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
   const s = summary.data
   const st = summary.status
   // 読み込み中（表示する結果がない間）は、要求で決まる行（比較の行、明細への Link の行）の場所を、読み込みの後と同じ大きさで確保する。
+  // 比較の行は、指標の比較期間（comparisonFor：時点の指標は同じ時点）から、読み込みの後と同じ部品で作る。
   // 上の領域の読み込みの後に、下の領域（deferred）のエラーと再試行を動かさない（v0.1.2）。値の幅による比較の文の折り返しと、
   // 応答で決まる行（基準が 0 の理由、時点の指標の比較の日、公平でない比較の注記）は、読み込みの前に分からない（dashboard-layout.md の例外）
   const pending = !s && st !== "error"
-  const pendingCmp = pending && analysis.comparison.status === "ready" ? analysis.comparison : null
   // 公平でない比較の理由は、画面に 1 回だけ示す（指標ごとには「比較できません」だけ）。比較の選択の下に、表示中の結果と同じ理由を
   // 示している間は、ここで繰り返さない。再取得に失敗した間など、表示中の結果の理由が選択の下と異なる場合だけ示す（strategic-dashboard.tsx と同じ規則）。
   // 再取得の間は、注記を再取得の前と同じに保ち（行を足さない）、選択の下にない理由は更新中の表示（「表示中：…」）に添える
@@ -409,6 +409,7 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
             const unfair = Boolean(unfairReason(cmp))
             const range = s?.applied.range
             const drill = range ? link({ metric: m.id, range, filters: s!.applied.filters, member: null }) : null
+            const pendingCmp = pending ? comparisonFor(m.kind, analysis, context) : null
             const pendingDrill = pending && requested ? link({ metric: m.id, range: requested.range, filters: requested.filters, member: null }) : null
             const base = s?.bases?.[m.id]
             return (
@@ -444,8 +445,8 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
                       show={ratio ? "points" : "auto"}
                       data-testid={`overview-comparison-${m.id}`}
                     />
-                  ) : pendingCmp ? (
-                    <ComparisonPlaceholder label={comparisonShort(pendingCmp.mode, locale)} locale={locale} />
+                  ) : pendingCmp?.status === "ready" ? (
+                    <ComparisonPlaceholder spec={m} comparison={pendingCmp} locale={locale} />
                   ) : undefined
                 }
                 // 時点の指標の比較の日は、比較の条件の下に示している比較期間（analysis.comparison）の最終日と異なる場合だけ示す（同じ場合は、
@@ -493,14 +494,35 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
 }
 
 /**
- * 読み込み中の、指標の比較の行の場所（1 行）。読み込みの後と同じ部品（ComparisonValue：矢印と増減の文字）を見えない状態で置く。
+ * 読み込み中の、指標の比較の行の場所。読み込みの後と同じ部品（ComparisonValue：矢印、増減と評価の文字、評価の印、比較期間の名前と値。
+ * 公平に比べられない比較期間では Incomparable）を、要求で決まる部分（指標の比較期間、指標の向き、率か量か、書式）で作り、
+ * 見えない状態で置く（v0.1.2）。値は代わりの値（今の値 2、比較期間の値 1。率は 2% と 1%）。
  * Skeleton を flex にして、部品を Metric の列の中と同じ配置（flex の子）にする（1 行の高さは、文字の行の高さより高い）。
  * 値の幅による折り返しは、読み込みの前に分からない（dashboard-layout.md の例外）
  */
-function ComparisonPlaceholder({ label, locale = "ja" }: { label: string; locale?: "ja" | "en" }) {
+function ComparisonPlaceholder({ spec, comparison, locale = "ja" }: { spec: AnalyticsMetricSpec; comparison: Extract<ComparisonRange, { status: "ready" }>; locale?: "ja" | "en" }) {
+  const en = locale === "en"
+  const ratio = spec.format.style === "ratio"
+  const current = ratio ? 0.02 : 2
+  const baseline = ratio ? 0.01 : 1
+  const format = pairFormat(spec.format, current, baseline)
+  const name = baselineName(comparison, locale) ?? ""
+  const label = comparisonShort(comparison.mode, locale)
   return (
     <Skeleton className="flex w-fit max-w-full rounded-sm" data-slot="metric-comparison-pending">
-      <ComparisonValue result={compareValues({ current: { status: "ready", value: 2 }, baseline: { status: "ready", value: 1 }, kind: "amount" })} label={label} kind="amount" format={{ locale: locale === "en" ? "en-US" : undefined }} />
+      {unfairReason(comparison) ? (
+        <Incomparable label={label} baseline={en ? `(${name} ${fmt(baseline, format)})` : `（${name} ${fmt(baseline, format)}）`} locale={locale} />
+      ) : (
+        <ComparisonValue
+          result={compareValues({ current: { status: "ready", value: current }, baseline: { status: "ready", value: baseline }, kind: ratio ? "ratio" : "amount" })}
+          label={label}
+          baseline={`${name} ${fmt(baseline, format)}`}
+          direction={spec.direction}
+          kind={ratio ? "ratio" : "amount"}
+          format={format}
+          show={ratio ? "points" : "auto"}
+        />
+      )}
     </Skeleton>
   )
 }

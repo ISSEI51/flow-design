@@ -825,6 +825,8 @@ test.describe("a region's error is shown while a region above loads; its retry w
         }
         requestAnimationFrame(tick)
       }, c.region)
+      // 記録が始まってから解放する（最初の記録より前に描画が終わると、その動きを数えられない）
+      await expect.poll(() => page.evaluate(() => (window as unknown as { __n1Samples: unknown[] }).__n1Samples.length)).toBeGreaterThan(0)
       // 上の領域の読み込みが終わると、再試行を押せる。理由は閉じる。押せない間に押した回数だけ、要求は送っていない
       await page.evaluate(async (kind) => {
         const ctl = window.__fdReference!.control
@@ -833,13 +835,15 @@ test.describe("a region's error is shown while a region above loads; its retry w
       }, c.hold)
       await expect(retry).not.toHaveAttribute("aria-disabled")
       await quiet(page)
-      const samples = await page.evaluate(() => {
+      const frames = await page.evaluate(() => {
         const w = window as unknown as { __n1Samples: { top: number; retryTop: number; disabled: boolean }[]; __n1Stop: boolean }
         w.__n1Stop = true
         return w.__n1Samples
       })
+      // 解放の前に記録した位置を、最初の記録にする
+      const samples = [{ top: alertTop, retryTop, disabled: true }, ...frames]
       const final = { top: await top(alert), retryTop: await top(retry) }
-      expect(samples.length, "位置を記録できていない").toBeGreaterThan(1)
+      expect(frames.length, "位置を記録できていない").toBeGreaterThan(1)
       const moves = samples.slice(1).filter((s, i) => Math.abs(s.top - samples[i].top) > 1 || Math.abs(s.retryTop - samples[i].retryTop) > 1)
       // 再試行を押せるようになった後は、失敗の文も再試行も動かない（押した場所に別の操作が来ない）
       const enabledElsewhere = samples.filter((s) => !s.disabled && (Math.abs(s.top - final.top) > 1 || Math.abs(s.retryTop - final.retryTop) > 1))

@@ -261,7 +261,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
               {summary.data ? (
                 <KeyDifferences data={summary.data} metrics={metrics} noComparison={noComparison} locale={locale} />
               ) : (
-                summary.status !== "error" && <KeyDifferencesPending metrics={metrics} noComparison={noComparison} comparison={analysis.comparison.status === "ready" ? analysis.comparison : null} locale={locale} />
+                summary.status !== "error" && <KeyDifferencesPending metrics={metrics} noComparison={noComparison} comparisonOf={(kind) => comparisonFor(kind, analysis, context)} locale={locale} />
               )}
             </AnalysisRegion>
 
@@ -615,40 +615,63 @@ function SeriesContent<M extends string, F extends AnalyticsFilterValues, D exte
 
 /**
  * 主要な差の読み込み中の場所。要求で決まる部分（指標の並び、比較の行）を、読み込みの後と同じ大きさで確保する（v0.1.2）。
+ * 比較の行は、指標の比較期間（comparisonOf：取得と同じ comparisonFor）から作る。
  * 上の領域の読み込みの後に、下の領域（deferred）のエラーと再試行を動かさない。値の幅による比較の文の折り返しは、読み込みの前に分からない
  */
-function KeyDifferencesPending<M extends string>({ metrics, noComparison, comparison, locale = "ja" }: { metrics: readonly AnalyticsMetricSpec<M>[]; noComparison: boolean; comparison: Extract<ComparisonRange, { status: "ready" }> | null; locale?: "ja" | "en" }) {
+function KeyDifferencesPending<M extends string>({ metrics, noComparison, comparisonOf, locale = "ja" }: { metrics: readonly AnalyticsMetricSpec<M>[]; noComparison: boolean; comparisonOf: (kind: AnalyticsMetricSpec["kind"]) => ComparisonRange; locale?: "ja" | "en" }) {
   const en = locale === "en"
   return (
     <div className="flex flex-col gap-6" data-slot="key-differences-pending">
       {noComparison && <p className="text-ui text-muted-foreground">{en ? "Select a comparison period to see differences." : "比較の対象を選ぶと、差を示します。"}</p>}
       <MetricGroup>
-        {metrics.map((m) => (
-          <Metric
-            key={m.id}
-            label={m.label}
-            size="secondary"
-            value={{ status: "loading" }}
-            format={m.format}
-            comparison={
-              !noComparison && comparison ? <ComparisonPlaceholder label={comparisonShort(comparison.mode, locale)} locale={locale} /> : undefined
-            }
-          />
-        ))}
+        {metrics.map((m) => {
+          const cmp = comparisonOf(m.kind)
+          return (
+            <Metric
+              key={m.id}
+              label={m.label}
+              size="secondary"
+              value={{ status: "loading" }}
+              format={m.format}
+              comparison={!noComparison && cmp.status === "ready" ? <ComparisonPlaceholder spec={m} comparison={cmp} locale={locale} /> : undefined}
+            />
+          )
+        })}
       </MetricGroup>
     </div>
   )
 }
 
 /**
- * 読み込み中の、指標の比較の行の場所（1 行）。読み込みの後と同じ部品（ComparisonValue：矢印と増減の文字）を見えない状態で置く。
+ * 読み込み中の、指標の比較の行の場所。読み込みの後と同じ部品（ComparisonValue：矢印、増減と評価の文字、評価の印、比較期間の名前と値。
+ * 公平に比べられない比較期間では Incomparable）を、要求で決まる部分（指標の比較期間、指標の向き、率か量か、書式）で作り、
+ * 見えない状態で置く（v0.1.2）。値は代わりの値（今の値 2、比較期間の値 1。率は 2% と 1%）。
  * Skeleton を flex にして、部品を Metric の列の中と同じ配置（flex の子）にする（1 行の高さは、文字の行の高さより高い）。
  * 値の幅による折り返しは、読み込みの前に分からない（dashboard-layout.md の例外）
  */
-function ComparisonPlaceholder({ label, locale = "ja" }: { label: string; locale?: "ja" | "en" }) {
+function ComparisonPlaceholder({ spec, comparison, locale = "ja" }: { spec: AnalyticsMetricSpec; comparison: Extract<ComparisonRange, { status: "ready" }>; locale?: "ja" | "en" }) {
+  const en = locale === "en"
+  const ratio = spec.format.style === "ratio"
+  const current = ratio ? 0.02 : 2
+  const baseline = ratio ? 0.01 : 1
+  const format = pairFormat(spec.format, current, baseline)
+  const name = baselineName(comparison, locale) ?? ""
+  const label = comparisonShort(comparison.mode, locale)
   return (
     <Skeleton className="flex w-fit max-w-full rounded-sm" data-slot="metric-comparison-pending">
-      <ComparisonValue result={compareValues({ current: { status: "ready", value: 2 }, baseline: { status: "ready", value: 1 }, kind: "amount" })} label={label} kind="amount" format={{ locale: locale === "en" ? "en-US" : undefined }} />
+      {unfairReason(comparison) ? (
+        <Incomparable label={label} baseline={en ? `(${name} ${fmt(baseline, format)})` : `（${name} ${fmt(baseline, format)}）`} locale={locale} />
+      ) : (
+        <ComparisonValue
+          result={compareValues({ current: { status: "ready", value: current }, baseline: { status: "ready", value: baseline }, kind: ratio ? "ratio" : "amount" })}
+          label={label}
+          baseline={`${name} ${fmt(baseline, format)}`}
+          direction={spec.direction}
+          kind={ratio ? "ratio" : "amount"}
+          format={format}
+          show={ratio ? "points" : "auto"}
+        />
+      )}
     </Skeleton>
   )
 }
