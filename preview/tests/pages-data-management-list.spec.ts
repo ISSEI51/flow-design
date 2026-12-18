@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { expect, test, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
-import { animationsDone, openedOverlay, pressedInside, recordPress } from "./helpers"
+import { openedOverlay, pressedInside, recordPress } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Data Management：Data List（#/pages-data-list）の検品。
@@ -367,7 +367,7 @@ test.describe("Data List: selection and bulk actions", () => {
     await expect(dialog.getByRole("button", { name: "1件の担当者を変更" })).toHaveAttribute("aria-disabled", "true")
     // 単一選択は Select。確認の Dialog が開き終わってから開き、一覧が閉じてから実行する（利用者の操作の順序。
     // 動きが重なると ResizeObserver の通知の持ち越しが記録される。docs/web/components/overlays.md の「7. 検品」→「ページの例外の記録」）
-    await animationsDone(dialog)
+    await openedOverlay(dialog)
     await expect(dialog.getByRole("combobox", { name: "新しい担当者" })).toBeVisible()
     await page.getByTestId("data-list-bulk-owner-choice").click()
     await page.getByRole("option", { name: "高橋 健" }).click({ scroll: "none" })
@@ -386,7 +386,7 @@ test.describe("Data List: selection and bulk actions", () => {
     const dialog = page.getByRole("alertdialog")
     const choice = dialog.getByRole("combobox", { name: "新しい担当者" })
     await page.getByTestId("data-list-bulk-owner").click()
-    await animationsDone(dialog)
+    await openedOverlay(dialog)
     await expect(choice).toContainText("担当者を選ぶ")
     // キーボードで選ぶ。1 回目の Escape は一覧だけを閉じ、2 回目で確認を閉じる
     await choice.focus()
@@ -400,7 +400,7 @@ test.describe("Data List: selection and bulk actions", () => {
     await expect(dialog).toHaveCount(0)
     // 開き直すと、未選択から始まる（前に選びかけた値で実行しない）
     await page.getByTestId("data-list-bulk-owner").click()
-    await animationsDone(dialog)
+    await openedOverlay(dialog)
     await expect(choice).toContainText("担当者を選ぶ")
     await expect(dialog.getByRole("button", { name: "1件の担当者を変更" })).toHaveAttribute("aria-disabled", "true")
     await choice.click()
@@ -427,7 +427,7 @@ test.describe("Data List: selection and bulk actions", () => {
     await page.locator("[data-slot=data-table] tbody [role=checkbox]").first().click()
     await page.getByTestId("data-list-bulk-owner").click()
     const dialog = page.getByRole("alertdialog")
-    await animationsDone(dialog)
+    await openedOverlay(dialog)
     const choice = dialog.getByRole("combobox", { name: "新しい担当者" })
     const run = dialog.getByRole("button", { name: /^1件の担当者を/ })
     await expect(choice).toBeDisabled()
@@ -458,7 +458,7 @@ test.describe("Data List: selection and bulk actions", () => {
     await page.locator("[data-slot=data-table] tbody [role=checkbox]").first().click()
     await page.getByTestId("data-list-bulk-owner").click()
     const dialog = page.getByRole("alertdialog")
-    await animationsDone(dialog)
+    await openedOverlay(dialog)
     const choice = dialog.getByRole("combobox", { name: "新しい担当者" })
     await expect(dialog.getByTestId("data-list-bulk-owner-note")).toHaveText("担当者の候補を取得できませんでした。選べるのは「未設定にする」だけです")
     await expect(choice).toHaveAccessibleDescription(/担当者の候補を取得できませんでした/)
@@ -656,7 +656,7 @@ test.describe("Data List: mobile", () => {
     await open(page)
     await page.getByTestId("data-list-filters-open").click()
     const drawer = page.getByTestId("data-list-filters")
-    await animationsDone(drawer)
+    await openedOverlay(drawer)
     await drawer.getByTestId("data-list-filter-status").click()
     await page.getByRole("option", { name: "すべて" }).click({ scroll: "none" })
     await expect(page.getByRole("listbox")).toBeHidden()
