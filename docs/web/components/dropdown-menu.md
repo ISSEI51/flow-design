@@ -93,7 +93,12 @@
 | → ← | サブメニューを開く、閉じる |
 | Escape、外側のクリック | 閉じる |
 
-- 開いている間は、背景のスクロールと背景の操作を止める（Base UI の Menu の既定 `modal`）。
+- 開いている間は、背景の操作を止める（Base UI の Menu の既定 `modal`）。背景のスクロールは、マウスとキーボードで開いたときに止める。タップで開いたときは、Base UI はメニューが画面の幅に近い場合（左右の空きの合計が 20px 以下）だけ止める。メニューの外で指を動かすと、メニューは閉じる（Base UI。10px を超えて動かしたとき）。
+- メニューの上のホイールとタッチのスクロールは、メニューの中のスクロールが端に達しても文書に続けない（`overscroll-behavior: contain`、`overscroll-contain`。Popover、Combobox の一覧、Command、Dialog、Drawer、Sheet、Sidebar のスクロールする領域と同じ）。タップで開いたメニューでも、メニューの上で指を動かして文書が動き、メニューと項目が指の下で動くことはない。
+  - v0.1.1 までは指定がなく、タップで開いたメニューの上で指を上へ 200px 動かすと、文書が 185px スクロールし、メニューは開いたままトリガーと一緒に動いた（2026-12-19 の手元の計測。Pixel 7 のエミュレーションの Chromium、CDP の `Input.dispatchTouchEvent`。PR #117 の independent review は、`Input.synthesizeScrollGesture` で 201px を測った）。同じ条件で、タップで開いた Select（背景のスクロールを止める）、Combobox（一覧に `overscroll-contain`）、Popover（`overscroll-contain`）では、文書は動かなかった。
+  - 制限：WebKit（Safari）は、中にスクロールする範囲がない要素（内容が収まるメニュー）では `overscroll-behavior` を扱わない（[Popover](popover.md) の制限と同じ。macOS の WebKit のホイールで計測）。iPhone の Safari でタップで開いた、内容が収まるメニューの上で指を動かすと、文書がスクロールすると考えられる（推測。Playwright は mobile WebKit にタッチのスクロールを送れないため、確かめていない）。
+  - 縦と横の両方に効く。Chromium では、メニューの上の横のスクロールとスワイプは、ブラウザーの戻る・進むにならない（Popover と同じ。計測していない）。
+  - 検品：`preview/tests/overlays.spec.ts` の `a touch scroll over a menu opened by a tap does not scroll the page`（Chromium のタッチの画面）。
 - ポインターを重ねた項目は `accent` の面だけで示し、キーで移った項目には加えて内側の枠を出す。キー操作の後にポインターを動かすと枠を消し、キーを押すと戻す。規則と理由は [overlays.md](overlays.md#6-キー操作のハイライト)。
 - 選択中の CheckboxItem と RadioItem は Check で示す。フォーカスの枠とは別に示すため、両者を区別できる。
 - `DropdownMenuCheckboxItem` で続けて切り替えさせたい場合は、`closeOnClick={false}` を指定する。
