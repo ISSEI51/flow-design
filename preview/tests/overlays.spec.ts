@@ -626,6 +626,27 @@ test.describe("Popover", { tag: "@webkit" }, () => {
       if (size === "scrolls") await expect.poll(() => popup.evaluate((el) => el.scrollTop)).toBeGreaterThanOrEqual(range - 1)
     })
   }
+
+  // タッチのスクロールも、文書に続けない。内容が収まる Popover の上で、指を上へ 200px 動かす（Chromium の CDP の touch の
+  // scroll gesture。Playwright は WebKit にタッチのスクロールを送れない）
+  test("a touch scroll inside does not scroll the page", async ({ page, browserName, isMobile }) => {
+    test.skip(!isMobile || browserName !== "chromium", "タッチのスクロールは Chromium の CDP で送る（タッチの画面の project だけ）")
+    await open(page, "popover")
+    const trigger = page.getByTestId("popover-filter-trigger")
+    await trigger.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 16))
+    await trigger.click()
+    const popup = page.getByTestId("popover-filter")
+    await settle(popup)
+    expect(await popup.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0)
+    const html = page.locator("html")
+    const before = await settledScrollTop(html)
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(before + 120)
+    const b = await box(popup)
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send("Input.synthesizeScrollGesture", { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2), xDistance: 0, yDistance: -200, gestureSourceType: "touch", speed: 800 })
+    expect(await settledScrollTop(html)).toBe(before)
+    await expect(popup).toBeVisible()
+  })
 })
 
 test.describe("Dropdown Menu", { tag: "@webkit" }, () => {

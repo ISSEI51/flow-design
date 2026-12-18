@@ -23,9 +23,10 @@ function PopoverClose(props: PopoverPrimitive.Close.Props) {
 // Base UI がモーダルの外側の要素に付ける data-base-ui-inert の下に入るため、モーダルの層（z-40）に下げる。
 // DOM の順で新しいモーダルの背面に入り、押せなくなる（Base UI は同時に aria-hidden も付ける）。
 // 中の scroll（高さの上限は --available-height）が端に達しても、ホイールとタッチの scroll を文書に続けない（overscroll-contain。
-// Combobox、Command、Dialog、Drawer、Sidebar、Sheet の scroll する領域と同じ）。文書が scroll すると、Popover は位置を計算し
-// 直し、高さ、中の scroll の位置、向きが変わる。制限：WebKit は、中に scroll する範囲がない（内容が収まる）Popover では
-// overscroll-behavior を扱わず、ホイールで文書が scroll する（docs/web/components/popover.md）。
+// 縦と横の両方。横のスワイプによる戻る・進むも止まる。Combobox、Command、Dialog、Drawer、Sidebar、Sheet の scroll する領域と同じ）。文書が scroll すると、Popover は
+// 位置を計算し直し、高さ、中の scroll の位置、向きが変わる。制限：WebKit は、中に scroll する範囲がない（内容が収まる）Popover
+// では overscroll-behavior を扱わず、ホイールで文書が scroll する。中の要素で scroll させる場合は、その要素にも
+// overscroll-contain を付ける（docs/web/components/popover.md）。
 function PopoverContent({
   className,
   align = "center",
