@@ -262,7 +262,7 @@ function DataTable<TData extends RowData>({
   // 固定した列の幅を、横にスクロールする領域の scroll-padding にする。Tab などでフォーカスした要素が、固定した列の下に
   // 隠れないように、ブラウザーが固定した列の外までスクロールする（WCAG 2.2 の 2.4.11）。固定した列の見出しは列幅の区切り
   // より上に描くため（pinStyle）、余白がないと、固定した列の下でフォーカスした区切りが見えない。
-  // 一部が固定した列の外に出ている要素は、Chromium がスクロールしないため、revealFocused で動かす。
+  // 一部が固定した列の外に出ている要素と、フォーカスしたまま動いた要素は、keepRevealed で動かす。
   // 値は描画ごとに表の状態（列幅、固定、表示）から求めるため、列幅の変更と固定の切り替えに従う。
   const pinnedStart = table.getStartTotalSize()
   const pinnedEnd = table.getEndTotalSize()
@@ -323,29 +323,102 @@ function DataTable<TData extends RowData>({
     )
   }
 
-  // キーボードでフォーカスした、固定しない列のセルの中の要素は、全体が固定した列の間（scroll-padding の内側）に入るまで、
-  // 表を横にスクロールする。Chromium は一部が見えている要素をフォーカスしてもスクロールしないため、固定した列の外に少しだけ
-  // 出た要素（列幅の区切り、並べ替えのボタン）は、中心が固定した列の下に残る。WebKit はスクロールする。
-  // - 表の外側の要素の横のスクロールだけを変える。ページなどの外側の要素は動かさない（scrollIntoView は外側の要素も縦に動かす）。
-  // - ポインターの押下（:focus-visible にならない）では動かさない。押した要素が押した位置から動かないようにする。
-  const revealFocused = (event: React.FocusEvent<HTMLTableElement>) => {
-    if (pinnedStart === 0 && pinnedEnd === 0) return
-    const target = event.target
-    if (!(target instanceof HTMLElement)) return
+  // キーボードで操作している、固定しない列のセルの中の要素を、全体が固定した列の間（scroll-padding の内側）に入れたままにする。
+  // ブラウザーは、全体が固定した列の下にある要素をフォーカスしたときだけスクロールする。Chromium は一部が見えている要素を
+  // フォーカスしてもスクロールせず（中心が固定した列の下に残る）、どのブラウザーも、フォーカスしたまま要素が動いたとき
+  // （← → キーで列幅を変えた区切り、Enter で元の幅に戻した区切り）はスクロールしない。
+  // - 対象：Tab と Shift+Tab でフォーカスした要素（フォーカスのとき）と、フォーカスしたままキーを押した要素（押した時点の位置を記録）。
+  //   ポインターで押した要素と、スクリプトでフォーカスした要素（focus({ preventScroll: true }) で位置を戻す製品の処理など）は動かさない。
+  // - 表の描画のたびに（useLayoutEffect）、対象の要素の表の中の位置と幅、固定した列の幅、表の幅を前回と比べ、変わっていれば動かす。
+  //   キーごとの処理ではなく描画の後に比べるため、列幅の変更、元の幅に戻す操作、並べ替え、列の固定と表示の切り替えのどれで
+  //   動いても、新しい幅で描いた後、表示する前に動かす。ユーザーが表をスクロールしただけでは位置は変わらないため、動かさない。
+  // - 表の外側の要素の横のスクロールだけを変える（scrollIntoView は外側の要素も縦に動かす）。CSS の scroll-behavior: smooth を
+  //   指定しても、すぐに動かす（動いている途中のスクロールと、WebKit のフォーカスによるスクロールが打ち消し合わないようにする）。
+  // - 見えている範囲より広い要素は、両端を越えたまま動かさない。
+  const tableRef = React.useRef<HTMLTableElement>(null)
+  const keyboardTarget = React.useRef<{ element: HTMLElement; box: string } | null>(null)
+  const tabbing = React.useRef(false)
+  const hasPinned = pinnedStart > 0 || pinnedEnd > 0
+  React.useEffect(() => {
+    if (!hasPinned) return
+    // Tab のフォーカスの移動は、keydown の既定の動作として、同じタスクの中で起こる。次のタスクで印を消す。
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Tab") return
+      tabbing.current = true
+      clearTimeout(timer)
+      timer = setTimeout(() => (tabbing.current = false))
+    }
+    document.addEventListener("keydown", onKeyDown, true)
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true)
+      clearTimeout(timer)
+      tabbing.current = false
+    }
+  }, [hasPinned])
+
+  // 固定しない列の、この表のセルの中の要素だけを対象にする。固定した列の要素は、スクロールの位置によらず見えている。
+  const inScrollingCell = (target: EventTarget | null): target is HTMLElement => {
+    if (!hasPinned || !(target instanceof HTMLElement)) return false
     const cell = target.closest<HTMLElement>("th, td")
-    if (!cell || cell.closest("table") !== event.currentTarget || cell.style.position === "sticky") return
-    if (!target.matches(":focus-visible")) return
-    const container = event.currentTarget.parentElement
-    if (!container) return
+    return Boolean(cell && cell.closest("table") === tableRef.current && cell.style.position !== "sticky")
+  }
+
+  // 要素の位置（表の中の位置。スクロールでは変わらない）と、全体を固定した列の間に入れるのに必要な横のスクロールの量。
+  const measure = (element: HTMLElement) => {
+    const container = tableRef.current?.parentElement
+    if (!container) return null
     const rtl = getComputedStyle(container).direction === "rtl"
-    const box = container.getBoundingClientRect()
-    const left = box.left + container.clientLeft + (rtl ? pinnedEnd : pinnedStart)
-    const right = box.left + container.clientLeft + container.clientWidth - (rtl ? pinnedStart : pinnedEnd)
-    const rect = target.getBoundingClientRect()
+    const origin = container.getBoundingClientRect().left + container.clientLeft
+    const left = rtl ? pinnedEnd : pinnedStart
+    const right = container.clientWidth - (rtl ? pinnedStart : pinnedEnd)
+    const rect = element.getBoundingClientRect()
+    const start = rect.left - origin
+    const end = rect.right - origin
+    const box = [start + container.scrollLeft, rect.width, left, right].map(Math.round).join(" ")
     // 全体が見えている要素と、見えている範囲より広く両端を越える要素は動かさない。
-    if ((rect.left >= left && rect.right <= right) || (rect.left < left && rect.right > right)) return
-    const toStart = Math.floor(rect.left - left)
-    container.scrollBy({ left: rect.left < left ? toStart : Math.min(Math.ceil(rect.right - right), toStart) })
+    const inside = (start >= left && end <= right) || (start < left && end > right)
+    const toStart = Math.floor(start - left)
+    const delta = inside ? 0 : start < left ? toStart : Math.min(Math.ceil(end - right), toStart)
+    return { container, box, delta }
+  }
+
+  const keepRevealed = (element: HTMLElement, onlyIfMoved: boolean) => {
+    const m = measure(element)
+    if (!m) return
+    const previous = keyboardTarget.current
+    keyboardTarget.current = { element, box: m.box }
+    if (onlyIfMoved && previous?.element === element && previous.box === m.box) return
+    if (m.delta) m.container.scrollBy({ left: m.delta, behavior: "instant" })
+  }
+
+  React.useLayoutEffect(() => {
+    const target = keyboardTarget.current
+    if (!target) return
+    if (target.element !== document.activeElement || !inScrollingCell(target.element)) {
+      keyboardTarget.current = null
+      return
+    }
+    keepRevealed(target.element, true)
+  })
+
+  const tableFocusHandlers = {
+    onFocus: (event: React.FocusEvent<HTMLTableElement>) => {
+      if (tabbing.current && inScrollingCell(event.target)) keepRevealed(event.target, false)
+      else keyboardTarget.current = null
+    },
+    onBlur: (event: React.FocusEvent<HTMLTableElement>) => {
+      if (event.target === keyboardTarget.current?.element) keyboardTarget.current = null
+    },
+    onKeyDown: (event: React.KeyboardEvent<HTMLTableElement>) => {
+      // Tab はフォーカスが移るため、移った先のフォーカスで判断する。
+      if (event.key === "Tab" || event.target !== document.activeElement || !inScrollingCell(event.target)) return
+      const m = measure(event.target)
+      if (m) keyboardTarget.current = { element: event.target, box: m.box }
+    },
+    onPointerDown: () => {
+      keyboardTarget.current = null
+    },
   }
 
   const handleRowClick = (event: React.MouseEvent<HTMLTableRowElement>, row: DataTableRow<TData>) => {
@@ -437,7 +510,8 @@ function DataTable<TData extends RowData>({
         // 表示中の幅（cqw）を、本文の中の状態表示の幅に使う。
         containerClassName={cn("@container", containerClassName)}
         containerStyle={pinnedScrollPadding}
-        onFocus={revealFocused}
+        ref={tableRef}
+        {...tableFocusHandlers}
         // 幅を固定した列では、文節（auto-phrase）がセルの幅を超えるときだけ、文節の途中でも折り返す。
         className={cn(fixed && "table-fixed [&_td]:[overflow-wrap:anywhere]", className)}
         style={fixed ? { width: `max(100%, ${table.getTotalSize()}px)` } : undefined}
