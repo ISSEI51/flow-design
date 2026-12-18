@@ -42,14 +42,72 @@ function Combobox<Value, Multiple extends boolean | undefined = false>(
     triggerRef.current = node
     setHasTrigger(node !== null)
   }, [])
+  const keepOpenOnRelease = useReleaseOverPressedTrigger()
+  const { onOpenChange } = props
+  const handleOpenChange = React.useCallback<NonNullable<typeof onOpenChange>>(
+    (open, details) => {
+      keepOpenOnRelease(open, details)
+      if (details.isCanceled) return
+      onOpenChange?.(open, details)
+    },
+    [keepOpenOnRelease, onOpenChange]
+  )
   // 読み取り専用のときは開かない。値は欄で確認できる。
   return (
     <ComboboxTriggerRegisterContext.Provider value={registerTrigger}>
       <ComboboxTriggerRefContext.Provider value={hasTrigger ? triggerRef : null}>
-        <ComboboxPrimitive.Root filter={searchItemFilter} {...props} open={props.readOnly ? false : props.open} />
+        <ComboboxPrimitive.Root
+          filter={searchItemFilter}
+          {...props}
+          onOpenChange={handleOpenChange}
+          open={props.readOnly ? false : props.open}
+        />
       </ComboboxTriggerRefContext.Provider>
     </ComboboxTriggerRegisterContext.Provider>
   )
+}
+
+// Base UI の Combobox.Trigger は、押した時点（mousedown）でメニューを開く。検索欄がメニューの中にある場合は、離した時点
+// （mouseup）に次の 2 つをどちらも満たすと、開くのを取り消して閉じる（reason "cancel-open"。押したまま外へ動かして離す操作のため）。
+// - 離した位置の要素が、トリガー、メニューの Positioner、一覧のどれの中でもない
+// - ポインターが、離した時点のトリガーの矩形（周りに 5px）の外にある
+// メニューが開くと、Base UI はメニューの中の検索欄にフォーカスを移す（preventScroll を指定しない）。検索欄が表示領域の外に
+// あると文書がスクロールし、トリガーがポインターの下から移る。このスクロールが離す前に起き、スクロールの後のポインターの下が
+// トリガーでもメニューでもなければ、ポインターを動かしていなくても、開いたメニューが離した時点で閉じる。スクロールの後の
+// ポインターの下にメニュー（検索欄など）が来た場合は閉じない。
+// - 例：html や body の CSS の zoom で、メニューが欄から離れた表示領域の外に置かれる場合（docs/web/components/select.md の
+//   5 章の制限）。body の transform: scale でも、desktop の Chromium で同じスクロールが起きた（PR #124 の独立レビューの計測）
+// - 計測：main の CI run 50345534904（2026-12-18）の Multi Select [webkit-mobile]（html の zoom 1.25）で、Playwright の
+//   クリックの押下と離す操作の間にスクロールが入り、メニューが閉じた（CI の 44 回中 1 回）。手元の Linux の WebKit（CI と
+//   同じ版、webkit-mobile）で、押したまま 150ms 待ってから離すと 9 回中 9 回閉じた（Multi Select の html と body の
+//   zoom 1.25、Combobox の html の zoom 1.25、各 3 回）
+// そこで、離した位置が「押した時点の」トリガーの矩形（周りに 5px。Base UI と同じ）の中なら、取り消しを止める。押してから離す
+// までの間にトリガーが動いた理由（スクロール、上の内容の高さの変化など）は問わない。押した時点の矩形の外で離した場合は、
+// 従来どおり Base UI の上の判定で閉じるかどうかが決まる。
+// 押した時点の矩形は、トリガーの押下（mousedown。タッチの互換の mousedown を含む）で開いたときに、Base UI が渡す押下を受けた
+// 要素（details.trigger。押下を処理する Combobox.Trigger の要素で、ComboboxTrigger と Multi Select のトリガーの要素）から
+// 記録する。Base UI は押下の次のフレームで開くため、検索欄へのフォーカス（開いた後）によるスクロールの前の矩形になる。
+// キーボードで開いた場合は記録しない。
+const RELEASE_BOUNDARY_OFFSET = 5
+function useReleaseOverPressedTrigger() {
+  const pressedRect = React.useRef<DOMRect | null>(null)
+  return React.useCallback((open: boolean, details: ComboboxPrimitive.Root.OpenChangeEventDetails) => {
+    const event: Partial<MouseEvent> | undefined = details.event
+    if (open) {
+      pressedRect.current =
+        details.reason === "trigger-press" && event?.type === "mousedown" ? (details.trigger?.getBoundingClientRect() ?? null) : null
+      return
+    }
+    const rect = pressedRect.current
+    if (details.reason !== "cancel-open" || !rect) return
+    // instanceof MouseEvent は使わない。別の window（iframe など）の文書で起きたイベントは、その window の MouseEvent の
+    // インスタンスになり、false になるため。座標の値があるかで判定する（Base UI の判定と同じく clientX と clientY を読む）。
+    const x = event?.clientX
+    const y = event?.clientY
+    if (typeof x !== "number" || typeof y !== "number") return
+    const d = RELEASE_BOUNDARY_OFFSET
+    if (x >= rect.left - d && x <= rect.right + d && y >= rect.top - d && y <= rect.bottom + d) details.cancel()
+  }, [])
 }
 
 // キー操作のハイライト（docs/web/components/overlays.md の「キー操作のハイライト」）。
@@ -558,6 +616,7 @@ export {
   ComboboxTrigger,
   ComboboxTriggerRefContext,
   ComboboxValue,
+  useReleaseOverPressedTrigger,
   keyHighlight as comboboxKeyHighlight,
   pointerHandlers as comboboxPointerHandlers,
   triggerClassName as comboboxTriggerClassName,
