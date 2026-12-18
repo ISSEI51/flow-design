@@ -448,6 +448,19 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     })
   }
 
+  // 推移のグラフの説明（支援技術に伝える文）：指標の定義の文と線の読み方の文の間に、英語では空白を入れる。以前は
+  // "….The period containing today is still being aggregated …" とつながっていた（analytics-parts.tsx の TrendChart）
+  test("English: the trend chart description separates its sentences with a space", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/pages-analysis-overview?route=analytics.overview&period=this-month&comparison=previous-month")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
+    const chart = page.getByTestId("overview-trend-content-chart")
+    await expect(chart).toHaveAccessibleDescription(/\. The period containing today is still being aggregated \(dashed line and hollow point\)\./)
+    const description = await chart.evaluate((el) => document.getElementById(el.getAttribute("aria-describedby")!.split(" ")[0])!.textContent!)
+    expect(description, "two sentences are joined without a space").not.toMatch(/[a-z)][.!?][A-Z]/)
+  })
+
   test("English: the unfair reason is stated once, and the breakdown chip has English names", async ({ page }) => {
     await page.goto("about:blank")
     await page.goto("/?locale=en#/pages-analysis-overview?route=analytics.overview&period=this-month&comparison=previous-month")

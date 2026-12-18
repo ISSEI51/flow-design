@@ -1802,6 +1802,28 @@ test.describe("Multi-step Workflow", { tag: "@webkit" }, () => {
     await expect(page.locator("#ms-seats")).toHaveAccessibleDescription(/Could not check the number of users\. Check your connection, then check again\./)
   })
 
+  // 次への近くの理由の文（SaveBlockerNotice）も、英語では項目名を文の途中の形にする（先頭だけが大文字の名前を小文字にし、the を付ける）。
+  // 以前は "Could not check Number of users" だった（PR #108 の独立レビューの P2。form-layout.tsx）
+  test("English: the reason near Next names the field that could not be checked mid-sentence", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/multi-step")
+    await fast(page)
+    await server(page, (s) => (s.checkMode = "fail"))
+    await choose(page, page.locator("#ms-contractType"), "New contract")
+    await next(page).click()
+    await choose(page, page.locator("#ms-customerId"), /^C-0001 /)
+    await next(page).click()
+    await expect(heading(page)).toHaveText("Contract details")
+    await choose(page, page.locator("#ms-plan"), /^Light/)
+    await page.locator("#ms-seats").fill("8")
+    // 確かめられなかった結果が届くまで待つ（結果は利用人数の入力欄の説明になる。上のテスト）
+    await expect(page.locator("#ms-seats")).toHaveAccessibleDescription(/Could not check the number of users\./)
+    // ms-notice は SaveBlockerNotice。最初の段落が理由の文（項目へ移動するボタンは、ラベルのまま）。この手順には、ほかに入力を終えて
+    // いない項目が 1 つある（"1 field incomplete"）ため、確かめられなかった項目は 2 つ目の文になる
+    const notice = page.getByTestId("ms-notice").locator(":scope > p").first()
+    await expect(notice).toHaveText("1 field incomplete. Could not check the number of users")
+  })
+
   test("draft: resume restores values and steps and re-validates against current options", async ({ page }) => {
     await page.getByTestId("ms-seed-draft").click()
     const draft = page.getByTestId("ms-draft")

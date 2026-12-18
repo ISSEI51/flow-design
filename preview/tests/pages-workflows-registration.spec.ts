@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
 import { collectPageErrors } from "./page-errors"
+import { actWhileRuleErrorAppears } from "./rule-error-layout"
 
 // Workflows：Multi-step Registration（契約の登録。#/pages-contract-registration）のブラウザでの検品。
 // 模擬のバックエンドは window.__fdReference から操作する（応答の順序は、保留と解放で決める。固定の時間で待たない）。
@@ -343,4 +344,35 @@ test.describe("multi-step registration", { tag: "@webkit" }, () => {
     await expect(notice).toContainText("登録されたかを確認するまで、もう一度は登録できません")
     await expect(notice).toContainText("権限を確認できませんでした。確かめ直すと登録できます")
   })
+})
+
+// Item 50：追加の席数と開始日の規則のエラーは、配置を変えずに示す。どちらも値を変えた時点で出る（席数は入力ごと、日付は値の確定ごと）。
+// 以前はエラーの文が入力欄の下に入り、項目が高くなって、下の契約期間の選択肢、月額、次へが動いた。短い文はラベルの行の終わり、
+// アイコンは入力欄の中、全文は入力欄の説明。席数の上限のエラーは、下の説明（上限）が規則を示すため、短い文を置かない
+test.describe("Contract registration: seat and start-date rule errors do not move the controls below (item 50)", { tag: "@webkit" }, () => {
+  const formatDay = (value: string, locale: "ja" | "en") => {
+    const [y, m, d] = value.split("-")
+    return locale === "en" ? `${m}/${d}/${y}` : `${y}/${m}/${d}`
+  }
+  const CASES = [
+    { locale: "ja", field: "extraSeats", value: "1.5", below: "registration-termId-annual", short: () => "半角数字で入力", full: () => "追加の席数は 0 以上の整数で入力してください" },
+    { locale: "ja", field: "extraSeats", value: "999", plan: "light", below: "registration-termId-annual", short: () => null, full: () => "ライトの追加の席数は 5 席までです。プランか席数を変えてください" },
+    { locale: "ja", field: "startDate", value: "2020-01-01", below: "registration-next", short: (min: string, max: string) => `${formatDay(min, "ja")}〜${formatDay(max, "ja")}`, full: (min: string, max: string) => `開始日は ${formatDay(min, "ja")} から ${formatDay(max, "ja")} までの日付を入力してください` },
+    { locale: "ja", field: "startDate", value: "", below: "registration-next", short: () => "入力してください", full: () => "開始日を入力してください" },
+    { locale: "en", field: "extraSeats", value: "1.5", below: "registration-termId-annual", short: () => "Digits only", full: () => "Please enter the number of additional seats as an integer greater than or equal to 0." },
+    { locale: "en", field: "startDate", value: "2020-01-01", below: "registration-next", short: (min: string, max: string) => `${formatDay(min, "en")}–${formatDay(max, "en")}`, full: (min: string, max: string) => `Enter a start date from ${formatDay(min, "en")} through ${formatDay(max, "en")}.` },
+  ] as const
+  for (const c of CASES) {
+    const plan = "plan" in c ? c.plan : null
+    test(`${c.locale}: ${c.field} = "${c.value}"${plan ? ` with the ${plan} plan` : ""}: the field keeps its height and ${c.below} stays`, async ({ page }) => {
+      await page.goto(`/${c.locale === "en" ? "?locale=en" : ""}${BASE}?route=workflow.contract-registration&customerId=${CUSTOMER}`)
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      await expect(page.getByTestId("registration-heading")).toBeVisible()
+      if (plan) await page.getByTestId(`registration-planId-${plan}`).click()
+      const control = page.locator(`#registration-${c.field}`)
+      const min = (await page.locator("#registration-startDate").getAttribute("min"))!
+      const max = (await page.locator("#registration-startDate").getAttribute("max"))!
+      await actWhileRuleErrorAppears(page, control, page.getByTestId(c.below), () => control.fill(c.value), { short: c.short(min, max), full: c.full(min, max) })
+    })
+  }
 })

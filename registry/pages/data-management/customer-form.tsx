@@ -5,7 +5,7 @@ import { CircleAlert, LoaderCircle, RotateCw } from "lucide-react"
 import { pageText, usePageLocale, usePageText } from "./locale"
 
 import { Button } from "@/components/ui/button"
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldRequiredMark, FieldSet, FieldLegend } from "@/components/ui/field"
+import { Field, FieldControl, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLabelRow, FieldRequiredMark, FieldSet, FieldLegend } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
@@ -22,6 +22,9 @@ import { labelOf, type CustomerValues, type Option, type OwnerOption } from "./c
 
 const NAME_MAX = 80
 const NOTE_MAX = 2000
+// 連絡先の形式の規則（項目の定義と、規則のエラーの判定で使う）
+const EMAIL_FORMAT = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const PHONE_FORMAT = /^[0-9-]{10,13}$/
 
 /** 会社名の規則のエラーの全文（項目の定義と、ラベルの行の短い文の判定で使う） */
 const nameRuleMessages = (locale: "ja" | "en") => ({
@@ -50,12 +53,12 @@ export function customerFormFields(checkName: (name: string, context: { signal: 
     email: {
       label: t("メールアドレス"),
       normalize: (v) => v.trim(),
-      validate: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? null : t("メールアドレスの形式が正しくありません（例：yamada@example.com）")),
+      validate: (v) => (EMAIL_FORMAT.test(v.trim()) ? null : t("メールアドレスの形式が正しくありません（例：yamada@example.com）")),
     },
     phone: {
       label: t("電話番号"),
       normalize: (v) => v.trim(),
-      validate: (v) => (/^[0-9-]{10,13}$/.test(v.trim()) ? null : t("電話番号は、数字とハイフンで入力してください（例：03-1234-5678）")),
+      validate: (v) => (PHONE_FORMAT.test(v.trim()) ? null : t("電話番号は、数字とハイフンで入力してください（例：03-1234-5678）")),
     },
     note: { label: t("メモ"), validate: (v) => (v.length > NOTE_MAX ? (locale === "en" ? `Notes must be ${NOTE_MAX.toLocaleString("en-US")} characters or fewer.` : `メモは ${NOTE_MAX.toLocaleString("ja-JP")} 文字以内で入力してください`) : null) },
   }
@@ -159,7 +162,36 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
     const active = document.activeElement
     if (!active || active === document.body) document.getElementById(id("name"))?.focus()
   })
-  const suggested = suggestRegion && form.error("phone") === null && form.values.phone.trim() !== "" ? suggestRegion(form.values.phone.trim()) : null
+  // 連絡先とメモの規則のエラー（形式、文字数）も、会社名と同じく配置を変えずに示す（Item 50）。ラベルの行の終わりの短い文（直し方）、
+  // 入力欄の中のアイコン、全文は入力欄の説明（sr-only の FieldError）。Blur で出るため、次の欄や保存のボタンを押した瞬間に出る。
+  // 規則のエラーかは値で決める（サーバーのエラーは規則に合う値に返るため、入力欄の下に示す）
+  const ruleShort = {
+    email: locale === "en" ? "e.g. you@example.com" : "例：you@example.com",
+    phone: locale === "en" ? "e.g. 03-1234-5678" : "例：03-1234-5678",
+    note: locale === "en" ? `${NOTE_MAX.toLocaleString("en-US")} characters or fewer` : `${NOTE_MAX.toLocaleString("ja-JP")} 文字以内にしてください`,
+  }
+  const breaksRule = {
+    email: !EMAIL_FORMAT.test(form.values.email.trim()),
+    phone: !PHONE_FORMAT.test(form.values.phone.trim()),
+    note: form.values.note.length > NOTE_MAX,
+  }
+  const detail = (name: keyof typeof ruleShort) => {
+    const error = form.error(name)
+    const rule = error !== null && breaksRule[name]
+    return {
+      rule,
+      short: rule ? ruleShort[name] : null,
+      error: error && <FieldError className={rule ? "sr-only" : undefined} data-testid={`${idPrefix}-${name}-error`}>{error}</FieldError>,
+    }
+  }
+  const email = detail("email")
+  const phone = detail("phone")
+  const note = detail("note")
+  // 推定は、電話番号が規則に合う間だけ示す（保存できない理由に電話番号がない）。表示中のエラーの有無で決めると、入力中は規則に合わない
+  // 番号でも示し、Blur でエラーが出た瞬間に地域の項目の推定（説明とボタン、1280px で 48px、393px で 73px）が消えて、その下の項目
+  // （押しているメモなど）が上へ動いた（WebKit。Chromium は scroll anchoring で打ち消すが、地域の項目が画面に見える場合は動く）
+  const phoneValid = !form.blockers.some((b) => b.name === "phone")
+  const suggested = suggestRegion && phoneValid && form.values.phone.trim() !== "" ? suggestRegion(form.values.phone.trim()) : null
   const suggestion = suggested && suggested !== form.values.region && regionOptions.some((o) => o.value === suggested) ? suggested : null
 
   return (
@@ -304,25 +336,37 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
               {err("contactName")}
             </Field>
             <Field invalid={!!form.error("email")}>
-              <FieldLabel>
-                {t("メールアドレス")}
-              </FieldLabel>
-              <Input {...form.inputProps("email")} id={id("email")} type="email" autoComplete="off" inputMode="email" className="sm:max-w-80" />
-              {err("email")}
+              <FieldLabelRow status={email.short} className="sm:max-w-80" data-testid={`${idPrefix}-email-label-row`}>
+                <FieldLabel>
+                  {t("メールアドレス")}
+                </FieldLabel>
+              </FieldLabelRow>
+              <FieldControl invalid={email.rule} className="sm:max-w-80">
+                <Input {...form.inputProps("email")} id={id("email")} type="email" autoComplete="off" inputMode="email" data-testid={`${idPrefix}-email`} />
+              </FieldControl>
+              {email.error}
             </Field>
             <Field invalid={!!form.error("phone")}>
-              <FieldLabel>
-                {t("電話番号")}
-              </FieldLabel>
-              <Input {...form.inputProps("phone")} id={id("phone")} type="tel" autoComplete="off" inputMode="tel" className="sm:max-w-60" data-testid={`${idPrefix}-phone`} />
-              {err("phone")}
+              <FieldLabelRow status={phone.short} className="sm:max-w-64" data-testid={`${idPrefix}-phone-label-row`}>
+                <FieldLabel>
+                  {t("電話番号")}
+                </FieldLabel>
+              </FieldLabelRow>
+              <FieldControl invalid={phone.rule} className="sm:max-w-64">
+                <Input {...form.inputProps("phone")} id={id("phone")} type="tel" autoComplete="off" inputMode="tel" data-testid={`${idPrefix}-phone`} />
+              </FieldControl>
+              {phone.error}
             </Field>
             <Field invalid={!!form.error("note")}>
-              <FieldLabel>
-                {t("メモ")}
-              </FieldLabel>
-              <Textarea {...form.inputProps("note")} id={id("note")} rows={4} />
-              {err("note")}
+              <FieldLabelRow status={note.short} data-testid={`${idPrefix}-note-label-row`}>
+                <FieldLabel>
+                  {t("メモ")}
+                </FieldLabel>
+              </FieldLabelRow>
+              <FieldControl invalid={note.rule}>
+                <Textarea {...form.inputProps("note")} id={id("note")} rows={4} data-testid={`${idPrefix}-note`} />
+              </FieldControl>
+              {note.error}
             </Field>
           </FieldGroup>
         </FieldSet>

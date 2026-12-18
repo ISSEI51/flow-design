@@ -6,7 +6,7 @@ import * as React from "react"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Field, FieldControl, FieldError, FieldGroup, FieldLabel, FieldLabelRow } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { MinimalShell } from "@/patterns/app-shell"
@@ -75,6 +75,9 @@ export type InitialSetupPageProps = {
   testId?: string
 }
 
+/** 組織名の文字数の上限（項目の定義と、規則のエラーの判定で使う） */
+const NAME_MAX = 60
+
 const monthLabel = (m: number, locale: "ja" | "en" = "ja") =>
   locale === "en" ? new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(Date.UTC(2000, m - 1, 1))) : `${m} 月`
 
@@ -129,7 +132,7 @@ function InitialSetupContent({
         required: true,
         requiredMessage: t("組織名を入力してください"),
         normalize: (v) => v.trim(),
-        validate: (v) => (v.trim().length > 60 ? t(`組織名は 60 文字以内で入力してください（入力：${v.trim().length} 文字）`) : null),
+        validate: (v) => (v.trim().length > NAME_MAX ? t(`組織名は ${NAME_MAX} 文字以内で入力してください（入力：${v.trim().length} 文字）`) : null),
       },
       // 選択肢から選ぶ項目。既定値があるが、再開する値（initialValues）で空になる場合がある
       timeZone: { label: t("タイムゾーン"), required: true, requiredMessage: t("タイムゾーンを選んでください") },
@@ -259,6 +262,12 @@ function InitialSetupContent({
     return e ? <FieldError>{t(e)}</FieldError> : null
   }
   const stepBlockers = form.blockers.filter((b) => stepFields[step].includes(b.name))
+  // 組織名の規則のエラー（未入力、文字数）は、配置を変えずに示す（Item 50。Record Create の会社名と同じ）。Blur で出るため、次へを押した
+  // 瞬間（mousedown）に出る。入力欄の下に文を足すと、押している次へが動き、押した操作が失われる。ラベルの行の終わりの短い文（直し方）、
+  // 入力欄の中のアイコン、全文は入力欄の説明（sr-only の FieldError）。規則のエラーかは値で決める（サーバーのエラーは、入力欄の下に示す）
+  const nameError = form.error("name")
+  const nameValue = form.values.name.trim()
+  const nameRule = nameError === null ? null : nameValue === "" ? ("required" as const) : nameValue.length > NAME_MAX ? ("too-long" as const) : null
 
   return (
     <MinimalShell skipLinkLabel={locale === "en" ? "Skip to main content" : undefined}>
@@ -301,11 +310,15 @@ function InitialSetupContent({
             </div>
 
             {t(step === "organization" && (
-              <Field invalid={!!form.error("name")}>
-                <FieldLabel>{t("組織名")}</FieldLabel>
-                <Input {...form.inputProps("name")} id={fieldId("name")} autoComplete="organization" data-testid={`${testId}-name`} />
+              <Field invalid={!!nameError}>
+                <FieldLabelRow status={nameRule && t(nameRule === "required" ? "入力してください" : `${NAME_MAX} 文字以内にしてください`)} data-testid={`${testId}-name-label-row`}>
+                  <FieldLabel>{t("組織名")}</FieldLabel>
+                </FieldLabelRow>
+                <FieldControl invalid={nameRule !== null}>
+                  <Input {...form.inputProps("name")} id={fieldId("name")} autoComplete="organization" data-testid={`${testId}-name`} />
+                </FieldControl>
                 {/* 説明は置かない。会社名と部署名のどちらでもよく、あとで組織の設定で変更できるため、入力する内容と結果を変えない */}
-                {t(err("name"))}
+                {t(nameError && <FieldError className={nameRule ? "sr-only" : undefined} data-testid={`${testId}-name-error`}>{t(nameError)}</FieldError>)}
               </Field>
             ))}
 
