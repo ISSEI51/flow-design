@@ -192,6 +192,17 @@ test.describe("Record Create", () => {
     await expect(page.locator("[data-slot=save-blocker-notice]")).not.toContainText(/[぀-ヿ一-鿿]/)
     await expect(submit(page, "record-create")).not.toHaveAccessibleDescription(/[぀-ヿ一-鿿]/)
   })
+
+  // 項目のボタンは、その項目の操作部品へフォーカスを移す（focusFormControl）。地域の id は Select のトリガー（button）に付き、
+  // そのトリガーへ移る
+  test("the detail buttons move the focus to the region Select trigger and the company name input", { tag: "@webkit" }, async ({ page }) => {
+    await open(page, "#/pages-record-create")
+    const notice = page.locator("#record-create-notice")
+    await notice.locator("button[data-blocker=region]").click()
+    await expect(page.locator("#record-create-region")).toBeFocused()
+    await notice.locator("button[data-blocker=name]").click()
+    await expect(page.locator("#record-create-name")).toBeFocused()
+  })
 })
 
 test.describe("Record Edit", () => {

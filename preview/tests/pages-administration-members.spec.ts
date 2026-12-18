@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
 import { openedOverlay } from "./helpers"
@@ -14,6 +14,8 @@ collectPageErrors(test)
 declare global {
   interface Window {
     __fdReference?: ReferenceBackend
+    // click が続かないタップの pointerup と、次の pointerdown の時刻（performance.now()）
+    __fdPressTimes?: { up?: number; down?: number }
   }
 }
 
@@ -985,12 +987,12 @@ test.describe("invite: email rule errors that appear on blur do not move the pre
         await expect(notice).toHaveAttribute("data-held", "")
         await expect(role).toHaveAttribute("aria-disabled", "true")
         await expect(role).toHaveAccessibleName(c.role.before)
+        // 理由でなくなったロールの項目のボタンは、押しても何もしない（ロールの選択肢へ移らず、フォーカスはボタンに残る）
         await role.focus()
         await page.keyboard.press("Enter")
         await expect(role).toBeFocused()
         // 保持の間にメールアドレスを正しい値にする（メールアドレスも理由でなくなる）。理由でなくなった項目のボタンは、押しても何もしない：
-        // 入力欄へ移らず、フォーカスはボタンに残る（ロールの移動先はフォーカスを受けない要素のため、ロールのボタンではこの違いが
-        // 見えない）
+        // 入力欄へ移らず、フォーカスはボタンに残る
         await control.fill("pr119.new@example.com")
         await expect(notice).toHaveAttribute("data-held", "")
         await expect(email).toHaveAttribute("aria-disabled", "true")
@@ -1005,6 +1007,141 @@ test.describe("invite: email rule errors that appear on blur do not move the pre
       // 離した時点で保持が終わり、今の項目だけを示す（理由の項目はない）
       await expect(notice).not.toHaveAttribute("data-held", "")
       await expect(notice.locator("button[data-blocker]")).toHaveCount(0)
+    })
+
+    // PR #119 の差分のレビューの nit 1：click が続かないタップの後は、保持が上限の 1 秒まで残る。以前は次の押下の pointerdown で保持を
+    // 終え、保持の間に文が変わっていると、その押下の下で文が変わった（英語では、メールアドレスの項目のボタンへのタップで、種類が
+    // "(needs correction)" になって項目のボタンの行が変わり、click がロールの項目のボタンへ届いた。2 回のうち 2 回）。保持は、次の押下の
+    // 終わり（タッチでは click）まで続く。click が続かないタップ（touchend の preventDefault）と、保持の間の文の変化（キャンセルの
+    // pointerdown でのメールアドレスの Blur）は、どちらもページのスクリプトで起こす（実際の操作で両方が起きるかは確かめていない）
+    test(`${locale}: after a tap on Cancel that gets no click, a tap on the email detail button reaches it and moves the focus to the email field`, async ({ page, isMobile }) => {
+      test.skip(!isMobile, "touch taps need a touch project (mobile, webkit-mobile)")
+      const c = pressFor(locale)
+      const { control, notice, cancel } = await openInvite(page, c.locale)
+      const email = notice.locator("button[data-blocker=email]")
+      await expect(email).toHaveAccessibleName(c.email.before)
+      await installNoClickTap(cancel)
+      await tapCenter(page, cancel)
+      await expect(control).toHaveAttribute("aria-invalid", "true")
+      await expect(notice).toHaveAttribute("data-held", "")
+      const box = await email.boundingBox()
+      await page.touchscreen.tap(box!.x + box!.width / 2, box!.y + box!.height / 2)
+      await expect(control).toBeFocused()
+      // 次の押下は、最初のタップを離してから 1 秒の上限より前に始まった（保持が続いている間の押下を確かめた）
+      expect(await pressGap(page)).toBeLessThan(1000)
+      await expect(notice).not.toHaveAttribute("data-held", "")
+      await expect(email).toHaveAccessibleName(c.email.after)
+      await expect(page.getByRole("alertdialog")).toHaveCount(0)
+    })
+
+    // 上限の 1 秒は、次の押下の間は数えない（次の押下を離した時点から数え直す）。1 秒より長く押しても、押している間に文が変わらない
+    test(`${locale}: after a tap on Cancel that gets no click, a press on the email detail button longer than 1 second reaches it`, async ({ page, isMobile, browserName }) => {
+      test.skip(!isMobile || browserName !== "chromium", "touch presses of a set length use CDP touch events (mobile)")
+      const c = pressFor(locale)
+      const { control, notice, cancel } = await openInvite(page, c.locale)
+      const email = notice.locator("button[data-blocker=email]")
+      await installNoClickTap(cancel)
+      await tapCenter(page, cancel)
+      await expect(notice).toHaveAttribute("data-held", "")
+      const box = (await email.boundingBox())!
+      const cdp = await page.context().newCDPSession(page)
+      const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] })
+      // 最初のタップから 1 秒を過ぎるまで押し続ける（押している間も、見える文は保つ）
+      await page.evaluate(() => new Promise((r) => setTimeout(r, 1200)))
+      await expect(notice).toHaveAttribute("data-held", "")
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+      await expect(control).toBeFocused()
+      expect(await pressGap(page)).toBeLessThan(1000)
+      await expect(notice).not.toHaveAttribute("data-held", "")
+    })
+  }
+})
+
+/**
+ * 次のタップを、click が続かないタップにする（touchend の preventDefault）。押した時点（pointerdown）で、メールアドレスを Blur する。
+ * このタップの pointerup と、その後の最初の pointerdown の時刻を記録する
+ */
+async function installNoClickTap(cancel: Locator) {
+  await cancel.evaluate((b) => {
+    const control = b.closest("[data-testid=members-invite-dialog]")!.querySelector<HTMLElement>("[data-testid=members-invite-email]")!
+    const times: { up?: number; down?: number } = {}
+    window.__fdPressTimes = times
+    b.addEventListener("pointerdown", () => control.blur(), { once: true })
+    b.addEventListener("touchend", (e) => e.preventDefault(), { once: true })
+    b.addEventListener(
+      "pointerup",
+      () => {
+        times.up = performance.now()
+        window.addEventListener("pointerdown", () => (times.down = performance.now()), { capture: true, once: true })
+      },
+      { once: true }
+    )
+  })
+}
+
+/** click が続かないタップを離してから、次の押下までの時間（ミリ秒） */
+const pressGap = (page: Page) => page.evaluate(() => window.__fdPressTimes!.down! - window.__fdPressTimes!.up!)
+
+async function tapCenter(page: Page, target: Locator) {
+  const box = (await target.boundingBox())!
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+}
+
+// PR #119 の差分のレビューの 4：ロールの id は Radio Group の要素（role="radiogroup"）に付き、その要素はフォーカスを受けない。以前の
+// focusFormControl はその要素に focus() を呼ぶだけで、ロールの項目のボタンと、ロールだけが足りない状態の Enter での送信では、
+// フォーカスが移らなかった（5a94e20d から。v0.1.0 と v0.1.1 にもある）。選ばれているロール、なければ最初の選べるロールへ移る。
+// 項目のボタンは、メールアドレスの入力の直後に押す（実際の順序）。押した時点の Blur で種類が「入力の途中」から「修正が必要」に
+// 変わる。以前は項目のボタンの押下では文を保たず、英語では項目のボタンの行が変わって押したボタンが動き、押下が項目のボタンの一覧に
+// 届いた（393x1000、4 つの project のすべて。holdWhilePressed は、理由の文の中のボタンの押下でも文を保つ）
+test.describe("invite: the detail buttons and Enter move the focus to the field, including the role radio group", { tag: "@webkit" }, () => {
+  async function openTyped(page: Page, locale: "ja" | "en") {
+    await page.setViewportSize({ width: 393, height: 1000 })
+    await page.goto(`/${locale === "en" ? "?locale=en" : ""}${BASE}`)
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await page.getByTestId("members-invite").click()
+    const dialog = page.getByTestId("members-invite-dialog")
+    await openedOverlay(dialog)
+    const control = dialog.getByTestId("members-invite-email")
+    await control.fill("x")
+    await control.fill("name")
+    await expect(control).toBeFocused()
+    await expect(control).not.toHaveAttribute("aria-invalid", "true")
+    return { dialog, control, notice: dialog.getByTestId("members-invite-notice") }
+  }
+  /** 押す。タッチの project はタップ、ほかはマウス。どちらもボタンの中央 */
+  async function pressCenter(page: Page, target: Locator, isMobile: boolean) {
+    const box = (await target.boundingBox())!
+    if (isMobile) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+    else await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  }
+  const firstRole = (dialog: Locator) => dialog.getByRole("radiogroup").getByRole("radio", { disabled: false }).first()
+  for (const locale of ["ja", "en"] as const) {
+    test(`${locale}: right after typing the email, a press on the role detail button reaches it and moves the focus to the first role that can be chosen`, async ({ page, isMobile }) => {
+      const { dialog, control, notice } = await openTyped(page, locale)
+      await pressCenter(page, notice.locator("button[data-blocker=roleId]"), isMobile)
+      await expect(firstRole(dialog)).toBeFocused()
+      await expect(control).toHaveAttribute("aria-invalid", "true")
+      await expect(notice).not.toHaveAttribute("data-held", "")
+      // フォーカスが移った後は、もう一方の項目のボタンへも移れる
+      await pressCenter(page, notice.locator("button[data-blocker=email]"), isMobile)
+      await expect(control).toBeFocused()
+    })
+
+    test(`${locale}: right after typing the email, a press on the email detail button reaches it and moves the focus to the email field`, async ({ page, isMobile }) => {
+      const { control, notice } = await openTyped(page, locale)
+      await pressCenter(page, notice.locator("button[data-blocker=email]"), isMobile)
+      await expect(control).toHaveAttribute("aria-invalid", "true")
+      await expect(control).toBeFocused()
+      await expect(notice).not.toHaveAttribute("data-held", "")
+    })
+
+    test(`${locale}: Enter in the email field with only the role missing moves the focus to the first role that can be chosen`, async ({ page }) => {
+      const { dialog, control, notice } = await openTyped(page, locale)
+      await control.fill("pr-e.focus@example.com")
+      await expect(notice.locator("button[data-blocker]")).toHaveCount(1)
+      await control.press("Enter")
+      await expect(firstRole(dialog)).toBeFocused()
     })
   }
 })
