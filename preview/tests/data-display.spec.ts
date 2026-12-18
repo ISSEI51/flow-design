@@ -368,6 +368,7 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     // その他の条件は Popover の中に置く
     await c.getByRole("button", { name: /その他の条件/ }).click()
     const popover = page.locator("[data-slot=popover-content]")
+    await openedOverlay(popover)
     await expect(popover.getByRole("heading", { name: "その他の条件" })).toBeVisible()
     await popover.getByRole("checkbox", { name: "関東" }).click()
     await page.keyboard.press("Escape")
@@ -713,7 +714,13 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     await open(page, "data-table")
     const c = client(page)
     const headers = () => c.locator("[data-slot=data-table] thead th").allTextContents()
+    const popover = page.locator("[data-slot=popover-content]")
     await c.getByRole("button", { name: /列の表示/ }).click()
+    // 開く動き（拡大）が終わるまで待ってから、中を押す。動きの間に押すと、Playwright は "not stable" で押し直し、
+    // 押し直すたびに文書を scroll する（Popover は文書の scroll を止めない）。scroll の後に Popover の高さ
+    // （上限は --available-height）が変わると、中の scroll が戻ってボタンが動き、Playwright が測った位置の押下が外れる
+    // （PR #111 の CI の run 50172668755 [mobile]：固定を外すボタンが 59px 下へ動き、押下は見出しに当たった）
+    await openedOverlay(popover)
     const options = page.getByRole("list", { name: "列の設定" })
     // 識別に必要な列は隠せない
     await expect(options.getByRole("checkbox", { name: /会社名/ })).toBeDisabled()
@@ -758,6 +765,7 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     expect(await css(firstName, "position")).toBe("sticky")
     // 固定を外す
     await c.getByRole("button", { name: /列の表示/ }).click()
+    await openedOverlay(popover)
     await options.getByRole("button", { name: "会社名を左端に固定" }).click()
     await expect(options.getByRole("button", { name: "会社名を左端に固定" })).toHaveAttribute("aria-pressed", "false")
     expect(await css(firstName, "position")).not.toBe("sticky")
@@ -1840,6 +1848,7 @@ test.describe("screenshots", () => {
     await open(page, "data-table")
     const c = client(page)
     await c.getByRole("button", { name: /その他の条件/ }).click()
+    await openedOverlay(page.locator("[data-slot=popover-content]"))
     await page.locator("[data-slot=popover-content]").getByRole("checkbox", { name: "関東" }).click()
     await page.keyboard.press("Escape")
     await c.locator("th", { hasText: "月額" }).getByRole("button").click()
