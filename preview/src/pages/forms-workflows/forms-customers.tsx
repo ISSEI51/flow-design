@@ -268,6 +268,7 @@ export function CustomersScreen({ nav, ws, restore }: { nav: Nav; ws: string; re
         header: ({ table }) => <DataTablePageCheckbox table={table} label={tr("このページの行をすべて選択")} />,
         cell: ({ row }) => <DataTableRowCheckbox row={row} label={locale === "en" ? `Select ${customerName(row.original)}` : `${customerName(row.original)}を選択`} />,
         size: 48,
+        minSize: 48,
         enableSorting: false,
         enableHiding: false,
         enableResizing: false,
@@ -300,6 +301,7 @@ export function CustomersScreen({ nav, ws, restore }: { nav: Nav; ws: string; re
         id: "actions",
         header: () => <span className="sr-only">{tr("操作")}</span>,
         size: 64,
+        minSize: 64,
         cell: ({ row }) => (
           <DropdownMenu>
             <DropdownMenuTrigger
