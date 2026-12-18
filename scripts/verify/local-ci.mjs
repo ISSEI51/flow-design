@@ -45,9 +45,10 @@
 //     origin/main を merge した commit で just ci を実行すれば、CI と同じ merge の内容を検品できる）。手順は手元の macOS で実行し、CI は Ubuntu で実行する
 //     （大文字と小文字を区別しない file system、BSD の sed や date などの tool、PATH の bash の版が違う）。fetch-depth: 0 のない
 //     checkout では、CI は 1 つの commit だけを持ち、手元の checkout はすべての履歴を持つ。手順の環境変数は、呼び出した shell の
-//     環境（just が set dotenv-load で読む .env の値と TZ を含む）に CI=true と RUNNER_TEMP を加えたもので、GITHUB_ACTIONS などの
-//     GITHUB_* と、RUNNER_TEMP 以外の RUNNER_* はない。upload-artifact は、" : < > | * ? と CR、LF を含む file の path を拒んで
-//     失敗する（actions/toolkit の upload の検証からの推測）が、手元は file 名を確かめずに写す。
+//     環境（just が set dotenv-load で読む .env の値と TZ を含む）に CI=true と RUNNER_TEMP を加えたもので、local-ci は
+//     GITHUB_ACTIONS などの GITHUB_* と、RUNNER_TEMP 以外の RUNNER_* を設定しない（呼び出した shell や .env にあれば、
+//     そのまま渡る）。upload-artifact は、" : < > | * ? と CR、LF を含む file の path を拒んで失敗する（actions/toolkit の
+//     upload の検証からの推測）が、手元は file 名を確かめずに写す。
 //   - 各 job は、HEAD の別の checkout（`git worktree add --detach`、一時ディレクトリ）で実行する。CI と同じく、job ごとに
 //     別の checkout にする（registry/dist、site/dist、preview/dist を複数の job が同時に書くため）。確定していない変更は
 //     実行の対象にならない（記録の dirty に件数を出す）。checkout は終了時に消す。
@@ -124,7 +125,7 @@ export const REPLACED_JOBS = LOCAL_JOBS.filter((entry) => entry.mode !== "steps"
 // Dependabot（.github/dependabot.yml の github-actions）が、これらの job の `uses: actions/...@<sha>` の行を変える PR では、
 // static の job の local-ci.test.mjs が、この値を更新するまで失敗する。手元はこれらの action を使わない（plan、full-pair.sh、
 // summary のどれも action を実行しない）ため、変わった行が `uses:` の行だけであることを確かめて、同じ branch で値を更新する。
-export const REPLACED_JOBS_DIGEST = "475625d581efd606dc61b71f8bed30b87058fed961c4c35794855d8c3ae507f0"
+export const REPLACED_JOBS_DIGEST = "1dbe6e3f1e6a894224f77d772490b6f7d1fb46a7f4016516ca64428226561d77"
 // 手順を実行する job（mode が steps）の key のうち、local-ci が適用しないもの。値が変わると CI の結果だけが変わりうる
 // （例: needs: に skipped になりうる job を加えると、GitHub はその job も skipped にし、quality-summary が失敗する。runs-on: の
 // 別の OS、短い timeout-minutes:、permissions: の不足も CI だけが失敗する）。その行（入れ子の行を含む。空行、行末の空白、

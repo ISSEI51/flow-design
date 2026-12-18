@@ -114,7 +114,7 @@ digest の更新の手順は、`local-ci.mjs` のそれぞれの値の上の注�
 - job の key の値と、その入れ子の行のブロックの文字列（`|` と `>`）。手順の値の `|` 以外のブロックの文字列と、最初の行より浅いブロックの行。
 - anchor（`&`）、alias（`*`）、tag（`!`）、merge key（`<<:`）、複雑な key（`? `）。
 - 手順の値の flow の `[]` と `{}`、予約された文字で始まる値、`: ` を含む値、escape のある `""`、閉じない引用符。
-- 引用符のない手順の値のうち、GitHub の runner と同じ文字列を確実に求められない数: 有効数字が 15 桁を超える数、指数表記になる大きさの数（1e15 以上、0.00001 以下）、`-0`、8 桁を超えるか Int32 を超える `0x` の 16 進、11 桁を超えるか Int32 を超える `0o` の 8 進、`.inf`、`.nan`。
+- 引用符のない手順の値のうち、GitHub の runner と同じ文字列を確実に求められない数: 有効数字が 15 桁を超える数、指数表記になる大きさの数（0 でなく絶対値が 0.0001 未満、または 1e15 以上）、`-0`、8 桁を超えるか Int32 を超える `0x` の 16 進、11 桁を超えるか Int32 を超える `0o` の 8 進、`.inf`、`.nan`。
 
 引用符のない手順の値のうち、YAML 1.2 の core schema で null、bool、数になるものは、GitHub の runner と同じ文字列にする（runner は型の付いた値として読み、文字列が要る key では、null を空の文字列、bool を `true` か `false`、数を double の `ToString("G15")` にする。actions/runner の `YamlObjectReader.cs` と `TemplateReader.cs`）。例: `env:` の `X_VERSION: 3.10` は、CI でも手元でも `3.1` になる。`1.0` は `1`、`010` は `10`、`1e3` は `1000`、`0x10` は `16`、`0o10` は `8`、`~` と `null` は空の文字列、`True` は `true`。書いたとおりの文字列を渡すには、引用符で囲む（`X_VERSION: "3.10"`）。
 
@@ -127,7 +127,7 @@ key ではなく、手元と CI の実行の環境の違いである。
 - 履歴: fetch-depth: 0 のない checkout（static、registry-install、site-browser、skills-fixtures）では、CI は 1 つの commit だけを持つ。手元の checkout（`git worktree add --detach`）はすべての履歴を持つため、履歴を読む手順は CI だけで失敗しうる。
 - 確定していない変更: 手元は HEAD だけを検品し、作業ツリーの確定していない変更を含まない（記録の dirty に件数を出す）。
 - 順序: CI は registry-install と site-browser を static の成功の後に始める。手元は同時に始める。
-- 環境変数: 手元の手順の環境は、呼び出した shell の環境（`just` が `set dotenv-load` で読む `.env` の値と、`TZ` を含む）に、`CI=true` と `RUNNER_TEMP` を加えたものである。`GITHUB_ACTIONS` などの `GITHUB_*` と、`RUNNER_TEMP` 以外の `RUNNER_*` はない。CI の runner では `GITHUB_ACTIONS=true` などが設定され、時間帯は runner のもの（Ubuntu の image では UTC。推測）である。これらを読むようにスクリプトを変えると、手元と CI で結果が変わりうる。
+- 環境変数: 手元の手順の環境は、呼び出した shell の環境（`just` が `set dotenv-load` で読む `.env` の値と、`TZ` を含む）に、`CI=true` と `RUNNER_TEMP` を加えたものである。local-ci は `GITHUB_ACTIONS` などの `GITHUB_*` と、`RUNNER_TEMP` 以外の `RUNNER_*` を設定しない（呼び出した shell や `.env` にあれば、そのまま渡る）。CI の runner では `GITHUB_ACTIONS=true` などが設定され、時間帯は runner のもの（Ubuntu の image では UTC。推測）である。これらを読むようにスクリプトを変えると、手元と CI で結果が変わりうる。
 - upload-artifact の file 名: upload-artifact は、`"`、`:`、`<`、`>`、`|`、`*`、`?`、CR、LF を含む file の path を拒み、その手順と job が失敗する（actions/toolkit の `path-and-artifact-name-validation.ts` からの推測）。手元は file 名を確かめずに checkout の中の path を写し、`${{ runner.temp }}` の下の path は job の記録の runner-temp/ に残す。スクリプトがこれらの文字を含む file 名（例: 時刻の `T06:00:00Z`）を upload する path に書くと、CI だけが失敗しうる。
 - 時間: job と手順の timeout-minutes: は手元で適用しない（job の値は `STEP_JOBS_SETUP_DIGEST` で比べ、手順の timeout-minutes: は止める）。
 - preview: 手元は 9 つの lane と GitHub の判定の代わりに `full-pair.sh` を実行する（`local-ci.mjs` の先頭）。
