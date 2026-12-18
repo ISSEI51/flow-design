@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Pages の共通の基盤の、個別のプレビューの枠（ReferencePreview）とルーター（useReferenceRouter）の検品。
@@ -223,6 +224,10 @@ test.describe("list records and arrival", () => {
     await open(page)
     // layout の Popover（通知センターの代わり）の中のリンクで移動する。Popover は開いたまま
     await page.getByTestId("harness-menu").click()
+    // Popover が開き終わってから押す。待つのは Popover（data-starting-style と開く動き（拡大）は Popover にあり、中のリンクには
+    // ない）。開く途中に押すと、Playwright は "not stable" で 3 回押し直し、4 回目にリンクを画面の上端へ scroll してから押す
+    // （320×480 で文書が 77px scroll した。2026-12-18 の手元の記録）
+    await openedOverlay(page.locator("[data-slot=popover-content]"))
     await page.getByTestId("harness-menu-list").click()
     await expect(page.getByTestId("harness-list")).toHaveAttribute("data-entry", "1")
     await expect(page.getByTestId("harness-menu-list")).toBeVisible()
