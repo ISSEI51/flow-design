@@ -917,6 +917,15 @@ test("plan step: on an unresolved range a skills job runs when the commit tracks
     assert.deepEqual([result.outputs.skills, result.outputs.skills_fixtures, result.outputs.unselected_jobs],
       ["true", "false", JSON.stringify([NO_SKILLS_AREAS[1]])])
     assert.match(result.stdout, /^::warning title=Quality plan selects every check::.*\. Not selected, because they have no file to check: skills-fixtures \(the commit tracks no file under docs\/agent-skills\/fixtures\/\)$/m)
+    // Run from a subdirectory, the plan still reads the whole tree of the commit (git ls-tree --full-tree; review of
+    // PR #113's delta, N-a). Without --full-tree, git lists only preview/'s files, and skills-package is left out.
+    const fromSubdirectory = spawnSync(process.execPath, [join(f.dir, "scripts/quality/plan.mjs"), "--event", "workflow_dispatch",
+      "--head", f.git("rev-parse", "HEAD")], { cwd: join(f.dir, "preview"), encoding: "utf8",
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, GITHUB_API_URL: "http://127.0.0.1:9" } })
+    assert.equal(fromSubdirectory.status, 0, fromSubdirectory.stderr)
+    const subdirectoryPlan = JSON.parse(fromSubdirectory.stdout.split("\n")[0])
+    assert.deepEqual([subdirectoryPlan.range.source, subdirectoryPlan.skills, subdirectoryPlan.skillsFixtures, subdirectoryPlan.unselectedJobs],
+      ["unresolved", true, false, [NO_SKILLS_AREAS[1]]])
     // A fixture file without the react-host files that skills-fixtures needs: both jobs run (and skills-fixtures fails).
     f.write("docs/agent-skills/fixtures/README.md", "fixtures\n")
     f.commit("fixtures")

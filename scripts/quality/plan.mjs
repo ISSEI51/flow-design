@@ -195,9 +195,10 @@ export function resolveRange({ event, head, prHead, before, previous, git }) {
   return unresolved(`event ${JSON.stringify(event ?? null)} has no defined range`)
 }
 
-// The files tracked in a commit, relative to the repository root (git ls-tree; the working tree is not read).
+// The files tracked in a commit, relative to the repository root (git ls-tree; the working tree is not read). --full-tree
+// lists the whole tree also when cwd is a subdirectory; without it, git lists only that subdirectory's files.
 export function trackedFilesOf(commit, cwd) {
-  return execFileSync("git", ["ls-tree", "-r", "--name-only", "-z", commit], { cwd, encoding: "utf8",
+  return execFileSync("git", ["ls-tree", "-r", "--full-tree", "--name-only", "-z", commit], { cwd, encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 }).split("\0").filter(Boolean)
 }
 
