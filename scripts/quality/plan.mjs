@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process"
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { previousRunBaseFromEnv } from "./plan-base.mjs"
 
@@ -184,13 +185,40 @@ export function resolveRange({ event, head, prHead, before, previous, git }) {
   return unresolved(`event ${JSON.stringify(event ?? null)} has no defined range`)
 }
 
-/** The plan for a resolved range's files, or every check when the range is unresolved. */
-export function planFromRange(range, files, { attempt } = {}) {
+// The files that the skills jobs of quality.yml need before their first step can pass: skills-package runs
+// skills/flow-design/scripts/check-package.mjs; skills-fixtures caches npm with the react-host package-lock.json, runs
+// scripts/verify/check-skill-fixtures.mjs and copies the react-host fixture with its prepare-button.mjs. Main has
+// neither skills/ nor docs/agent-skills/: run 50188000567 (an unresolved range) failed both jobs at those steps.
+export const SKILLS_JOB_FILES = Object.freeze({
+  "skills-package": ["skills/flow-design/scripts/check-package.mjs"],
+  "skills-fixtures": ["scripts/verify/check-skill-fixtures.mjs", "docs/agent-skills/fixtures/react-host/package-lock.json",
+    "docs/agent-skills/fixtures/react-host/scripts/prepare-button.mjs"],
+})
+
+/**
+ * The skills jobs for an unresolved range: each one only when every file it needs exists in the checkout (exists(path),
+ * path relative to the repository root). unselectedJobs lists each job left out and the missing files.
+ */
+export function unresolvedSkillsScope(exists) {
+  const unselectedJobs = []
+  const available = (job) => {
+    const missing = SKILLS_JOB_FILES[job].filter((file) => !exists(file))
+    if (missing.length) unselectedJobs.push({ job, reason: `${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not in the checkout` })
+    return missing.length === 0
+  }
+  return { skills: available("skills-package"), skillsFixtures: available("skills-fixtures"), unselectedJobs }
+}
+
+/**
+ * The plan for a resolved range's files, or every check when the range is unresolved (the skills jobs only when their
+ * files are in the checkout: unresolvedSkillsScope). exists(path) checks a path relative to the repository root.
+ */
+export function planFromRange(range, files, { attempt, exists = (file) => existsSync(file) } = {}) {
   const resolved = range.base !== null
   const scope = resolved ? classify(files) : { full: true, preview: true, site: true, registry: true }
   const dateCandidate = resolved && scope.full && dateOnlyPlan({ files, event: range.event, attempt })
   const previewGroups = resolved ? classifyPreviewGroups(files) : [...allPreviewGroups]
-  const skillsScope = resolved ? classifySkills(files) : { skills: true, skillsFixtures: true }
+  const skillsScope = resolved ? { ...classifySkills(files), unselectedJobs: [] } : unresolvedSkillsScope(exists)
   const lanes = scopedLanes({ ...scope, previewGroups })
   return { base: range.base, head: range.head,
     range: { event: range.event, source: range.source, reason: range.reason, ...(range.push ? { push: range.push } : {}) },
@@ -228,11 +256,16 @@ if (directRun) {
   }
   const files = range.base === null ? [] : git(["diff", "--no-renames", "--name-only", "-z",
     range.source === "explicit" ? `${range.base}...${range.head}` : `${range.base}..${range.head}`]).split("\0").filter(Boolean)
-  const plan = planFromRange(range, files, { attempt: Number(process.env.GITHUB_RUN_ATTEMPT) })
+  const root = git(["rev-parse", "--show-toplevel"]).trim()
+  const plan = planFromRange(range, files, { attempt: Number(process.env.GITHUB_RUN_ATTEMPT), exists: (file) => existsSync(join(root, file)) })
   console.log(JSON.stringify(plan))
   const escape = (text) => text.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A")
   if (range.base === null && process.env.GITHUB_ACTIONS === "true") {
     console.log(`::warning title=Quality plan selects every check::${escape(range.reason)}`)
+  }
+  if (plan.unselectedJobs.length && process.env.GITHUB_ACTIONS === "true") {
+    console.log(`::notice title=Quality plan leaves out jobs whose files are missing::${escape(plan.unselectedJobs
+      .map((item) => `${item.job}: ${item.reason}`).join("; "))}`)
   }
   if (range.base !== null && range.push && process.env.GITHUB_ACTIONS === "true") {
     const run = range.push.baseRun

@@ -4,7 +4,8 @@
 // 使い方（リポジトリの中で）:
 //   node scripts/verify/local-ci.mjs [plan | <job>,<job>...] [--with-preview] [--dry-run]
 //     plan（既定）: CI と同じ plan（scripts/quality/plan.mjs、origin/main との merge-base から HEAD までの差分）が選ぶ job。
-//       origin/main がなく範囲を決められない場合は、CI と同じくすべての job。ただし preview は、--with-preview を付けた
+//       origin/main がなく範囲を決められない場合は、CI と同じくすべての job（skills-package と skills-fixtures は、CI と
+//       同じく、使う file が checkout にある場合だけ）。ただし preview は、--with-preview を付けた
 //       場合だけ実行する（共有の排他ロックを全件の 2 回の実行の間持つため。下の PREVIEW_HOLD）。付けない場合、plan が選んだ
 //       preview は not-run と記録し、全体の結果は incomplete（終了コード 3）になる
 //     <job>,<job>...: 指定した job だけ（static、registry-install、site-browser、skills-package、skills-fixtures、preview）。
@@ -75,6 +76,8 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, c
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+
+import { unresolvedSkillsScope } from "../quality/plan.mjs"
 
 export const WORKFLOW = ".github/workflows/quality.yml"
 const SELF = fileURLToPath(import.meta.url)
@@ -636,10 +639,14 @@ export function localStep(step, { runnerTemp, platform = process.platform }) {
   return { name, action: "run", command: [...shell, step.run], env }
 }
 
-// plan の結果（plan.mjs の JSON。null は範囲を決められなかった場合で、CI と同じくすべてを選ぶ）と引数から、
-// CI が実行する job（planned）と、手元で実行する job（run）を決める。plan では、preview は withPreview の場合だけ run に入る。
-export function selectJobs(argument, plan, { withPreview = false } = {}) {
-  const planned = plan === null ? new Set(RUNNABLE) : new Set(LOCAL_JOBS.filter((entry) => entry.select?.(plan)).map((entry) => entry.job))
+// plan の結果（plan.mjs の JSON。null は範囲を決められなかった場合で、CI と同じくすべてを選ぶ。ただし skills の 2 つの
+// job は、CI と同じく、使う file が checkout にある場合だけ選ぶ：unresolvedSkills は plan.mjs の unresolvedSkillsScope の
+// 結果）と引数から、CI が実行する job（planned）と、手元で実行する job（run）を決める。plan では、preview は
+// withPreview の場合だけ run に入る。
+export function selectJobs(argument, plan, { withPreview = false, unresolvedSkills = { skills: true, skillsFixtures: true } } = {}) {
+  const planned = plan === null
+    ? new Set(RUNNABLE.filter((job) => (job !== "skills-package" || unresolvedSkills.skills) && (job !== "skills-fixtures" || unresolvedSkills.skillsFixtures)))
+    : new Set(LOCAL_JOBS.filter((entry) => entry.select?.(plan)).map((entry) => entry.job))
   if (argument === "plan") return { planned, run: new Set([...planned].filter((job) => job !== "preview" || withPreview)) }
   if (withPreview) throw new Error("--with-preview applies only to plan; name preview in the job list instead")
   const names = argument.split(",").map((name) => name.trim()).filter(Boolean)
@@ -761,7 +768,8 @@ async function main(args) {
     try { base = git(["merge-base", "HEAD", "origin/main"], root) } catch {}
     const plan = base ? JSON.parse(execFileSync(process.execPath, ["scripts/quality/plan.mjs", base, head], { cwd: root, encoding: "utf8" })) : null
     try {
-      selection = { plan, ...selectJobs(argument, plan, { withPreview }) }
+      const unresolvedSkills = plan ? undefined : unresolvedSkillsScope((file) => existsSync(join(root, file)))
+      selection = { plan, unselectedJobs: unresolvedSkills?.unselectedJobs ?? [], ...selectJobs(argument, plan, { withPreview, unresolvedSkills }) }
       plans = stepPlans(jobs, selection.run)
     } catch (error) { problems.push(error.message) }
   }
@@ -769,8 +777,9 @@ async function main(args) {
     emit({ event: "summary", status: "error", head, node: nodeRecord, problems })
     return 2
   }
-  const { plan, planned, run } = selection
-  const planReason = plan ? null : "origin/main is not available; every job is selected, as in CI for an unresolved range"
+  const { plan, planned, run, unselectedJobs } = selection
+  const planReason = plan ? null : "origin/main is not available; every job is selected, as in CI for an unresolved range" +
+    (unselectedJobs.length ? ` (left out: ${unselectedJobs.map((item) => `${item.job}: ${item.reason}`).join("; ")})` : "")
   const out = join(root, ".just", "ci", `${new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z")}-${head.slice(0, 8)}`)
   const planSummary = plan && { base: plan.base, files: plan.files.length, full: plan.full, preview: plan.preview, site: plan.site,
     registry: plan.registry, skills: plan.skills, skillsFixtures: plan.skillsFixtures, scopedLanes: plan.scopedLanes, dateCandidate: plan.dateCandidate }
