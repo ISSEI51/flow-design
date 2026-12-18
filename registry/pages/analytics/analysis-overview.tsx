@@ -4,11 +4,12 @@ import * as React from "react"
 import type { RowData } from "@tanstack/react-table"
 
 import { DataTableAppliedFilters } from "@/components/ui/data-table"
+import { Skeleton } from "@/components/ui/skeleton"
 import { toDateString } from "@/lib/date"
 import { GranularitySelect } from "@/patterns/analysis-controls"
 import type { ComparisonMode, ComparisonRange, Granularity, PeriodContext, RelativePeriodId } from "@/patterns/analysis-period"
 import { useCrossFilter } from "@/patterns/analysis-query"
-import { AnalysisRegion, AnalysisScopeNote } from "@/patterns/analysis-region"
+import { AnalysisRegion, AnalysisScopeNote, revealOrder } from "@/patterns/analysis-region"
 import { compareValues } from "@/patterns/comparison"
 import { DataRegionError } from "@/patterns/data-states"
 import { DrillDownLink, type AnalysisPosition } from "@/patterns/drill-down"
@@ -19,7 +20,7 @@ import { SectionStack } from "@/patterns/section-layout"
 import { ViewSwitcher } from "@/patterns/view-switcher"
 
 import { AnalyticsConditions, AppliedConditionsText, BreakdownBars, DetailTable, Incomparable, RegionSelect, TrendChart, useLeaveLink, usePageRestore } from "./analytics-parts"
-import { baselineName, comparisonShort, dateText, fmt, includesToday, pairFormat, regionError, shownComparisonPlacement, staleUnfairNote, unfairNote, unfairReason, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type BreakdownGroup, type DetailColumn, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
+import { baselineName, comparisonShort, dateText, fmt, includesToday, pairFormat, pendingFreshness, regionError, shownComparisonPlacement, staleUnfairNote, unfairNote, unfairReason, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type BreakdownGroup, type DetailColumn, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
 
 // Flow Design Pages / Analytics / Analysis Overview（分析の概要）
 // 原因と根拠を確かめる画面。考える順：主要な指標 → 推移 → 内訳 → 明細と次の操作。定義は docs/web/pages/analysis-overview.md。
@@ -189,6 +190,10 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
   }
   const comparison = comparisonLink ? leave(comparisonLink) : null
   const trendSpec = metrics.find((m) => m.id === trend.data?.metric) ?? spec
+  // 上の領域が読み込み中の間は、下の領域の操作と内容を出さない（読み込みの後に、押せる操作を動かさない）
+  const [, trendDeferred, breakdownDeferred, detailsDeferred] = revealOrder([summary.status, trend.status, breakdown.status, details.status])
+  // 最初の取得の前に、見出しの条件の文と同じ大きさの場所を確保する（要求した条件で大きさを決める）
+  const requested = period.status === "ready" ? { range: { from: toDateString(period.range.from), to: toDateString(period.range.to) }, filters: analysis.query.filters } : undefined
 
   return (
     <PageLayout width="wide" data-testid="analysis-overview">
@@ -198,7 +203,7 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
             <PageHeaderTitle>{title}</PageHeaderTitle>
             {description && <PageHeaderDescription>{description}</PageHeaderDescription>}
             {/* 期間は、ページの条件（期間の選択の下）に示すため、見出しでは繰り返さない。適用中の絞り込みと、集計の途中の期間の時刻だけを示す */}
-            <AppliedConditionsText applied={summary.data?.applied} fields={filterFields} freshness={freshness} showRange={false} locale={locale} data-testid="overview-applied" />
+            <AppliedConditionsText applied={summary.data?.applied} requested={requested} failed={summary.status === "error"} refreshing={summary.status === "refreshing"} fields={filterFields} freshness={freshness} pendingFreshness={requested ? pendingFreshness(requested.range, context) : null} showRange={false} locale={locale} data-testid="overview-applied" />
           </PageHeaderContent>
         </PageHeader>
 
@@ -224,8 +229,10 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
                 stalePrefix={en ? "Showing: " : undefined}
                 refreshLabel={en ? "Refreshing" : undefined}
                 retryLabel={en ? "Try again" : undefined}
+                retryWaitLabel={en ? "You can retry after the sections above load" : undefined}
                 divider
                 status={trend.status}
+                deferred={trendDeferred}
                 staleLabel={trend.staleLabel}
                 error={regionError(trend, en ? "Could not load trend" : "推移を取得できませんでした", locale)}
                 conditions={selectionNote ? <AnalysisScopeNote>{selectionNote}</AnalysisScopeNote> : null}
@@ -271,10 +278,12 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
                 stalePrefix={en ? "Showing: " : undefined}
                 refreshLabel={en ? "Refreshing" : undefined}
                 retryLabel={en ? "Try again" : undefined}
+                retryWaitLabel={en ? "You can retry after the sections above load" : undefined}
                 divider
                 // 区分を選べることと、選ぶと何が起きるかは、棒のボタンの表示と名前（「スタンダードで推移と明細を絞り込む」）で示し、常時の説明を置かない。
                 // 主要な指標が全体の値のままであることは、区分を選んでいる間だけ示す（selection の表示。README 原則 04）
                 status={breakdown.status}
+                deferred={breakdownDeferred}
                 staleLabel={breakdown.staleLabel}
                 error={regionError(breakdown, en ? "Could not load breakdown" : "内訳を取得できませんでした", locale)}
                 conditions={selection && <DataTableAppliedFilters filters={[{ id: "cross", label: dimensionLabel(selection.field), value: selection.label, onRemove: clearSelection }]} labels={en ? { group: "Applied filters", remove: (label, value) => `Remove ${label}: ${value} filter` } : undefined} />}
@@ -299,8 +308,10 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
                 stalePrefix={en ? "Showing: " : undefined}
                 refreshLabel={en ? "Refreshing" : undefined}
                 retryLabel={en ? "Try again" : undefined}
+                retryWaitLabel={en ? "You can retry after the sections above load" : undefined}
                 divider
                 status={details.status}
+                deferred={detailsDeferred}
                 staleLabel={details.staleLabel}
                 error={regionError(details, en ? "Could not load details" : "明細を取得できませんでした", locale)}
                 conditions={selectionNote ? <AnalysisScopeNote>{selectionNote}</AnalysisScopeNote> : null}
@@ -354,6 +365,7 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
       stalePrefix={en ? "Showing: " : undefined}
       refreshLabel={en ? "Refreshing" : undefined}
       retryLabel={en ? "Try again" : undefined}
+      retryWaitLabel={en ? "You can retry after the sections above load" : undefined}
       error={regionError(summary, en ? "Could not load key metrics" : "主要な指標を取得できませんでした", locale)}
       conditions={
         <>
@@ -441,9 +453,18 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
       )}
       {comparisonLink && (
         <div className="mt-8">
-          <DrillDownLink origin="summary:comparison" href={comparisonLink.href} onClick={comparisonLink.onClick} data-testid="overview-comparison-link">
-            {en ? "Compare periods with the same conditions" : "同じ条件で期間を比較する"}
-          </DrillDownLink>
+          {/* 指標の読み込み中は、同じ大きさの Skeleton にする（指標の高さが変わる間、押せる場所に置かない） */}
+          {st === "loading" || st === "idle" ? (
+            <Skeleton className="w-fit max-w-full rounded-sm">
+              <DrillDownLink origin="summary:comparison" href={comparisonLink.href}>
+                {en ? "Compare periods with the same conditions" : "同じ条件で期間を比較する"}
+              </DrillDownLink>
+            </Skeleton>
+          ) : (
+            <DrillDownLink origin="summary:comparison" href={comparisonLink.href} onClick={comparisonLink.onClick} data-testid="overview-comparison-link">
+              {en ? "Compare periods with the same conditions" : "同じ条件で期間を比較する"}
+            </DrillDownLink>
+          )}
         </div>
       )}
     </AnalysisRegion>

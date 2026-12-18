@@ -223,6 +223,7 @@
         "page-layout",
         "period-comparison",
         "section-layout",
+        "skeleton",
         "support-lib-date",
         "support-pages-analytics-analytics-format",
         "support-pages-analytics-analytics-parts",
@@ -772,6 +773,7 @@
         "page-layout",
         "period-comparison",
         "section-layout",
+        "skeleton",
         "support-lib-date",
         "support-pages-analytics-analytics-format",
         "support-pages-analytics-analytics-parts",
@@ -886,7 +888,9 @@
       "registryDependencies": [
         "data-states",
         "foundation",
+        "popover",
         "section-layout",
+        "skeleton",
         "support-lib-utils"
       ],
       "npmDependencies": [
@@ -1231,6 +1235,7 @@
         "metric-overview",
         "page-header",
         "page-layout",
+        "period-comparison",
         "sheet",
         "skeleton",
         "support-pages-analytics-analytics-format",
@@ -1789,6 +1794,7 @@
         "period-comparison",
         "popover",
         "progress",
+        "skeleton",
         "support-lib-utils",
         "support-patterns-metric-format"
       ],
@@ -2145,6 +2151,7 @@
         "page-layout",
         "permission-states",
         "section-layout",
+        "skeleton",
         "support-lib-utils",
         "support-pages-dashboard-dashboard-parts",
         "switch",
@@ -2463,6 +2470,7 @@
         "section-layout",
         "select",
         "settings",
+        "skeleton",
         "support-pages-settings-settings-frame",
         "unsaved-changes"
       ],
@@ -3475,6 +3483,7 @@
         "button",
         "chart",
         "checkbox",
+        "data-states",
         "data-table",
         "drill-down",
         "foundation",
@@ -3483,6 +3492,7 @@
         "popover",
         "search-and-filter",
         "select",
+        "skeleton",
         "support-lib-utils",
         "support-pages-analytics-analytics-format",
         "support-patterns-metric-format",
@@ -3846,6 +3856,7 @@
         "permission-states",
         "section-layout",
         "settings",
+        "skeleton",
         "unsaved-changes"
       ],
       "npmDependencies": [

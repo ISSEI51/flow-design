@@ -1278,23 +1278,38 @@ test.describe("Integration review", () => {
     await expect(page.getByTestId("business-trend")).toHaveAttribute("data-status", "ready", { timeout: 5000 })
   })
 
-  test("the stale label wraps instead of being cut, and describes the region", async ({ page, isMobile }) => {
+  // item 45（v0.1.2）で変更：表示中の結果の条件は、見出しの行に並べない（狭い画面で折り返して見出しが高くなり、下の操作が動くため）。
+  // 全文は「更新中」を押して開く Popover で示し、領域の aria-describedby で関連付ける。title 属性に頼らない
+  test("the stale label keeps the header unchanged; its full text opens from 更新中 and describes the region", async ({ page, isMobile }) => {
     if (!isMobile) await page.setViewportSize({ width: 320, height: 900 })
     await openApp(page, "page=business")
     const region = page.getByTestId("business-overview")
     await expect(region).toHaveAttribute("data-status", "ready")
-    await server(page, (s) => (s.latency.default = 1500))
+    const contentOffset = () => region.evaluate((el) => el.querySelector("[data-region-content]")!.getBoundingClientRect().top - el.getBoundingClientRect().top)
+    const offset = await contentOffset()
+    await server(page, (s) => (s.latency.default = 5000))
     await chooseOption(page, page.getByTestId("analysis-region-filter"), "近畿")
-    const label = region.locator("[data-slot=analysis-region-stale] span[id]")
+    const stale = region.locator("[data-slot=analysis-region-stale]")
+    await expect(stale).toHaveAttribute("data-visible", "true")
+    const label = stale.locator("span[id]")
     await expect(label).toHaveText("表示中：2026/11/01〜2026/11/25・絞り込みなしの結果（前の条件）")
-    // 省略せずに折り返す（全文が見える）。title 属性に頼らない
-    const style = await label.evaluate((el) => ({ ws: getComputedStyle(el).whiteSpace, to: getComputedStyle(el).textOverflow, cut: el.scrollWidth > el.clientWidth + 1, title: el.getAttribute("title") }))
-    expect(style).toEqual({ ws: "normal", to: "clip", cut: false, title: null })
+    // 見出しの行は変わらない（内容の位置が同じ）
+    expect(Math.abs((await contentOffset()) - offset)).toBeLessThan(1)
+    // 全文は「更新中」を押して開く Popover で、省略せずに示す
+    const trigger = stale.getByRole("button", { name: "更新中" })
+    await expect(trigger).not.toHaveAttribute("title")
+    await trigger.click()
+    const detail = page.locator("[data-slot=analysis-region-stale-detail]")
+    await expect(detail).toHaveText("表示中：2026/11/01〜2026/11/25・絞り込みなしの結果（前の条件）")
+    const style = await detail.locator("p").evaluate((el) => ({ ws: getComputedStyle(el).whiteSpace, cut: el.scrollWidth > el.clientWidth + 1, title: el.getAttribute("title") }))
+    expect(style).toEqual({ ws: "normal", cut: false, title: null })
     // 領域の説明として関連付ける
     const id = await label.getAttribute("id")
     expect((await region.getAttribute("aria-describedby"))?.split(" ")).toContain(id)
     expect(await region.locator("[data-region-content]").evaluate((el) => getComputedStyle(el).opacity)).toBe("1")
-    await expect(region).toHaveAttribute("data-status", "ready", { timeout: 5000 })
+    // 再取得が終わると、Popover を閉じる
+    await expect(region).toHaveAttribute("data-status", "ready", { timeout: 10_000 })
+    await expect(detail).toHaveCount(0)
     await expect(region).not.toHaveAttribute("aria-describedby", /.+/)
   })
 

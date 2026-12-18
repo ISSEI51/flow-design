@@ -164,6 +164,18 @@ function shownFreshness(range: { to: DateString } | null | undefined, freshness:
   }
 }
 
+/**
+ * 最初の結果が届く前に、集計の時刻の文（「… 時点の集計」）の場所を確保するための時刻。要求した期間が今日を含む場合だけ返す
+ * （結果が届くと、shownFreshness が時刻を示す）。時刻の文は Skeleton の中で見えず、値は示さない。
+ * 文字数は時刻によらない（instantText は 2 桁の表記、画面は tabular-nums）。
+ * 時刻は、今日の日付の 0:00（UTC+14）。どのタイムゾーンでも日付は今日か前日になり、shownFreshness の判断で外れない
+ */
+function pendingFreshness(range: { from: DateString; to: DateString } | null | undefined, context: Pick<PeriodContext, "today" | "timeZone">): Freshness | null {
+  if (!includesToday(range, context)) return null
+  const t = context.today
+  return { asOf: Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) - 14 * 60 * 60 * 1000, timeZone: context.timeZone ?? "UTC" }
+}
+
 /** 絞り込みの条件の文。制限のない項目は書かない。すべて制限なしなら null */
 function filterText<F extends AnalyticsFilterValues>(filters: F, fields: readonly AnalyticsFilterField[], locale: "ja" | "en" = "ja") {
   const parts = fields
@@ -388,6 +400,7 @@ export {
   instantText,
   niceTicks,
   pairFormat,
+  pendingFreshness,
   rangeText,
   regionError,
   shownBySelection,

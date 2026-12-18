@@ -3,6 +3,8 @@
 import * as React from "react"
 import { CalendarRange, Filter } from "lucide-react"
 
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Skeleton } from "@/components/ui/skeleton"
 import { useDelayedFlag, type BrowseDataStatus } from "@/patterns/browse-data"
 import { DataRefreshIndicator, DataRegionError, LoadingReveal } from "@/patterns/data-states"
 import { Section, SectionActions, SectionDescription, SectionHeader, SectionHeading, SectionTitle } from "@/patterns/section-layout"
@@ -16,9 +18,14 @@ import { cn } from "@/lib/utils"
 // - Card で囲まない。区切りは余白、文字の強弱、必要な場合だけ細い境界線（divider）。
 // - 個別の操作（集計単位、表示形式）は actions で見出しの右に置く。ページ全体の条件はここに置かない。
 // - 全体条件と異なる条件（例外の期間、個別の絞り込み）は、conditions に AnalysisScopeNote を渡して、見出しの近くで示す。
-// - 再取得の間は前の結果を薄くせずに残し、200ms 後から「更新中」と、表示中の結果の条件（staleLabel）を示す。
+// - 再取得の間は前の結果を薄くせずに残し、200ms 後から、見出しの右の確保した場所に「更新中」を示す。
 //   操作の制限など安全性に必要な処理は、製品が status（useBrowseData の canOperate）ですぐに行う。
-//   条件の文は省略せずに折り返し、領域の aria-describedby で関連付ける（title 属性だけに頼らない）。
+//   表示中の結果の条件（staleLabel）は、「更新中」を押して開く Popover で全文を示し、領域の aria-describedby で関連付ける。
+//   見出しの行には並べない（狭い画面で折り返して見出しが高くなり、下の操作が動くため）。title 属性だけに頼らない。
+//   「更新中」か Popover にフォーカスがある間に再取得が終わったら、フォーカスを領域の見出しへ移す（見えなくなる要素に残さない）。
+// - 上の領域が読み込み中の間は、下の領域を deferred にする（revealOrder）。操作は同じ大きさの Skeleton にし、内容は出さない。
+//   読み込みが終わって上の領域の高さが変わっても、押せる操作が動かない（押した場所に別の操作が来ない）。
+//   deferred の領域の取得の失敗は、待たずに示す。再試行は、位置が決まるまで押せる無効（aria-disabled）にし、押すと理由を示す（v0.1.2）。
 
 function AnalysisRegion({
   title,
@@ -31,6 +38,8 @@ function AnalysisRegion({
   stalePrefix = "表示中：",
   refreshLabel = "更新中",
   retryLabel = "再試行",
+  retryWaitLabel = "上の領域の読み込みの後に再試行できます",
+  deferred = false,
   children,
   className,
   ...props
@@ -60,15 +69,44 @@ function AnalysisRegion({
   refreshLabel?: React.ReactNode
   /** エラー領域の再試行ボタン。未指定時は従来の日本語を表示する */
   retryLabel?: string
+  /** deferred の間に、再試行を押したときに示す理由（v0.1.2）。未指定時は日本語を表示する */
+  retryWaitLabel?: string
+  /**
+   * 上の領域が読み込み中で、この領域の位置がまだ決まらない（revealOrder）。
+   * 読み込み中として示し、操作（actions）は同じ大きさの Skeleton にして押せなくし、内容は出さない。
+   * エラーは待たずに示す（ほかの領域の状態に依存させない）。再試行は、位置が決まるまで押せる無効（aria-disabled）にし、押すと理由を示す
+   */
+  deferred?: boolean
 }) {
-  const loading = status === "loading" || status === "idle"
+  // 内容を表示できない失敗（destructive）。deferred の間も、エラーは読み込み中にしない（aria-busy で読み上げを遅らせない）
+  const failed = Boolean(error) && error?.variant !== "warning"
+  const loading = (deferred && !failed) || status === "loading" || status === "idle"
   // 更新中の表示は 200ms 遅らせ、短い再取得（リアルタイムの更新など）でちらつかせない。
   // 数値と文字のコントラストを保つため、内容を薄くしない。更新中であることと、表示中の結果の条件を文字で示す。
   const stale = useDelayedFlag(status === "refreshing", 200)
-  const showContent = !error || error.variant === "warning"
+  const showContent = !deferred && (!error || error.variant === "warning")
   // 表示中の結果の条件を、領域の説明として関連付ける（aria-describedby）。表示している間だけ参照する
   const staleId = `analysis-region-stale-${React.useId().replace(/[^a-zA-Z0-9_-]/g, "")}`
   const staleShown = Boolean(stale && staleLabel)
+  // 条件の Popover。再取得が終わったら閉じる（次の再取得で、開いたまま現れない。内容が変わった後の文を残さない）
+  const [open, setOpen] = React.useState(false)
+  if (open && !staleShown) setOpen(false)
+  // 再取得が終わると「更新中」は見えなくなり、フォーカスを受けられない（ブラウザはフォーカスを body へ移す）。
+  // 「更新中」か Popover にフォーカスがある場合は、領域の見出しへ移す（同じ領域の、見えている要素）
+  const titleRef = React.useRef<HTMLHeadingElement>(null)
+  const staleRowRef = React.useRef<HTMLParagraphElement>(null)
+  const staleShownRef = React.useRef(staleShown)
+  const focusableTitle = React.useCallback(() => {
+    const heading = titleRef.current
+    if (heading && !heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1")
+    return heading
+  }, [])
+  React.useLayoutEffect(() => {
+    staleShownRef.current = staleShown
+    if (stale) return
+    const active = document.activeElement
+    if (active && staleRowRef.current?.contains(active)) focusableTitle()?.focus({ preventScroll: true })
+  }, [stale, staleShown, focusableTitle])
   const describedBy = [props["aria-describedby"], staleShown ? staleId : null].filter(Boolean).join(" ") || undefined
   return (
     <Section
@@ -81,39 +119,104 @@ function AnalysisRegion({
     >
       <SectionHeader>
         <SectionHeading>
-          <SectionTitle>{title}</SectionTitle>
+          <SectionTitle ref={titleRef}>{title}</SectionTitle>
           {description && <SectionDescription>{description}</SectionDescription>}
           {conditions}
         </SectionHeading>
-        <SectionActions>
-          {/* 見出しの右に置き、場所を確保する（更新中の表示の出し入れで、内容の位置を動かさない） */}
+        <RegionActions deferred={deferred && Boolean(actions)}>
+          {/*
+            見出しの右に「更新中」の場所を確保する。表示の出し入れで、見出しの高さと幅、内容の位置を変えない。
+            表示中の結果の条件（staleLabel）は、この行に並べない（どの幅でも折り返さず、下の操作を動かさない）。
+            全文は、「更新中」を押して開く Popover（タッチ、キーボード）と、領域の aria-describedby（支援技術）で確かめられる。
+            title 属性だけに頼らない
+          */}
           <p
+            ref={staleRowRef}
             data-slot="analysis-region-stale"
             data-visible={stale || undefined}
-            className={cn("flex min-w-0 max-w-full flex-wrap items-center gap-x-2 text-caption text-muted-foreground", !stale && "invisible")}
+            className={cn("flex min-w-0 max-w-full items-center text-caption text-muted-foreground", !stale && "invisible")}
           >
-            <DataRefreshIndicator active={status === "refreshing"} className="shrink-0 text-caption">{refreshLabel}</DataRefreshIndicator>
-            {/*
-              条件の文は省略せずに折り返す。狭い画面でも、タッチ、キーボード、支援技術で全文を確かめられる（title だけに頼らない）。
-              領域の aria-describedby からも参照する
-            */}
+            {staleLabel ? (
+              <Popover open={open && staleShown} onOpenChange={setOpen}>
+                <PopoverTrigger
+                  aria-describedby={staleShown ? staleId : undefined}
+                  data-slot="analysis-region-stale-trigger"
+                  className="group/stale relative inline-flex shrink-0 rounded-sm outline-none focus-visible:focus-ring pointer-coarse:after:absolute pointer-coarse:after:-inset-2 pointer-coarse:after:content-['']"
+                >
+                  <DataRefreshIndicator
+                    active={status === "refreshing"}
+                    className="text-caption underline decoration-dotted underline-offset-4 group-hover/stale:text-foreground"
+                  >
+                    {refreshLabel}
+                  </DataRefreshIndicator>
+                </PopoverTrigger>
+                <PopoverContent
+                  align="end"
+                  // Escape や外側を押して閉じた場合は「更新中」へ戻す。再取得が終わって閉じた場合は、見出しへ移す
+                  finalFocus={() => (staleShownRef.current ? true : focusableTitle())}
+                  data-slot="analysis-region-stale-detail"
+                >
+                  <p className="text-ui [overflow-wrap:anywhere] [word-break:auto-phrase]">
+                    {stalePrefix}{staleLabel}
+                  </p>
+                </PopoverContent>
+              </Popover>
+            ) : (
+              <DataRefreshIndicator active={status === "refreshing"} className="shrink-0 text-caption">{refreshLabel}</DataRefreshIndicator>
+            )}
             {staleShown && (
-              <span id={staleId} className="min-w-0 [overflow-wrap:anywhere] [word-break:auto-phrase]">
+              <span id={staleId} className="sr-only">
                 {stalePrefix}{staleLabel}
               </span>
             )}
           </p>
           {actions}
-        </SectionActions>
+        </RegionActions>
       </SectionHeader>
-      {error && <DataRegionError title={error.title} description={error.description} onRetry={error.onRetry} retryLabel={retryLabel} variant={error.variant} />}
+      {/* エラーは、上の領域の読み込みを待たずに示す。再試行は、領域の位置が決まるまで押せない（押すと理由を示す） */}
+      {error && <DataRegionError title={error.title} description={error.description} onRetry={error.onRetry} retryLabel={retryLabel} retryBlocked={deferred ? retryWaitLabel : null} variant={error.variant} />}
       {showContent && (
         <LoadingReveal loading={loading} data-region-content="" data-stale={status === "refreshing" || undefined}>
           {children}
         </LoadingReveal>
       )}
+      {/* deferred の間は、取得済みの内容も出さない（押せる操作を、位置が決まる前に置かない）。読み込み中であることを Skeleton で示す */}
+      {deferred && !failed && (
+        <LoadingReveal loading data-region-content="">
+          <Skeleton className="h-40 w-full" />
+        </LoadingReveal>
+      )}
     </Section>
   )
+}
+
+/**
+ * 領域の操作の行。deferred の間は、同じ配置の Skeleton に操作を見えない状態で置く（大きさは読み込みの後と同じ。押せない）。
+ * 切り替えても、見出しの行の高さと幅は変わらない
+ */
+function RegionActions({ deferred, children }: { deferred: boolean; children: React.ReactNode }) {
+  if (!deferred) return <SectionActions>{children}</SectionActions>
+  // SectionActions と同じ配置（Skeleton の中身は display: contents で、この配置に並ぶ）
+  return (
+    <Skeleton data-pending="" className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
+      {children}
+    </Skeleton>
+  )
+}
+
+/**
+ * 上から順に、領域を出してよいかを決める（読み込みの順序）。
+ * 取得している途中（loading）の領域より下の領域は deferred（true）。上の領域の読み込みが終わってから、操作と内容を出す。
+ * 再取得（refreshing）と失敗（error）は、高さが決まっているため止めない。
+ * 取得しない領域（idle。条件や権限で取得を始めない）も止めない（下の領域を出さないままにしない）
+ */
+function revealOrder(statuses: readonly BrowseDataStatus[]): boolean[] {
+  let blocked = false
+  return statuses.map((status) => {
+    const deferred = blocked
+    if (status === "loading") blocked = true
+    return deferred
+  })
 }
 
 /**
@@ -145,4 +248,4 @@ function AnalysisScopeNote({
   )
 }
 
-export { AnalysisRegion, AnalysisScopeNote }
+export { AnalysisRegion, AnalysisScopeNote, revealOrder }

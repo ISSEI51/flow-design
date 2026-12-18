@@ -10,7 +10,7 @@ import { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, Tabl
 import { DataTableAppliedFilters } from "@/components/ui/data-table"
 import { AnalysisPeriodFilter, ComparisonSelect, GranularitySelect } from "@/patterns/analysis-controls"
 import type { AnalysisPeriod, ComparisonMode, ComparisonRange, Granularity, PeriodContext, RelativePeriodId, ResolvedPeriod } from "@/patterns/analysis-period"
-import { AnalysisRegion, AnalysisScopeNote } from "@/patterns/analysis-region"
+import { AnalysisRegion, AnalysisScopeNote, revealOrder } from "@/patterns/analysis-region"
 import type { BrowseDataStatus } from "@/patterns/browse-data"
 import { compareValues, formatDifference, type EvaluationDirection } from "@/patterns/comparison"
 import type { Loadable } from "@/patterns/data-states"
@@ -182,6 +182,12 @@ type StrategicConditions = {
   min?: Date
   /** 製品の絞り込み（地域、プランなど）。ページ全体の条件のグループの中に置く */
   filters?: React.ReactNode
+  /**
+   * 絞り込みの選択肢を取得中で、置く絞り込みの数が決まっていない（v0.1.2）。条件の行の高さが変わる場合があるため、
+   * 決まるまで、下の領域（主要な指標から）を deferred にする（押せる操作を、位置が決まる前に置かない）。
+   * 置くかが取得の後に決まる絞り込みは、filters の最後に置く（前の操作を動かさない）
+   */
+  filtersPending?: boolean
   /** 条件を自動で変えたこと、復元した条件を変えたことの知らせ */
   notice?: string | null
 }
@@ -561,6 +567,15 @@ function StrategicDashboard({
   const reasonInStale = reasonText !== null && st === "refreshing" && resultReason !== null
   const reasonNote = reasonText !== null && !reasonInStale ? reasonText : null
   const staleReasonText = reasonInStale ? reasonText : null
+  // 上の領域が読み込み中の間は、下の領域の操作と内容を出さない（読み込みの後に、押せる操作を動かさない）。
+  // 内訳は並べて置くが、狭い画面では縦に並ぶため、左（上）から順に出す。
+  // 絞り込みの選択肢の取得中は、条件の行の高さが決まらないため、主要な指標から出さない（filtersPending）
+  const order = revealOrder([c.filtersPending ? "loading" : "ready", st, trend.status, bridge?.status ?? "ready", ...breakdowns.map((b) => b.region.status), "ready"])
+  const overviewDeferred = order[1]
+  const trendDeferred = order[2]
+  const bridgeDeferred = order[3]
+  const breakdownDeferred = order.slice(4, 4 + breakdowns.length)
+  const restDeferred = order[4 + breakdowns.length]
   return (
     <div ref={pageRoot} className="min-w-0">
     <PageLayout width="wide" className={className} data-testid="strategic-dashboard">
@@ -608,6 +623,7 @@ function StrategicDashboard({
           {...regionLabelsOf(locale)}
           title={en ? "Key metrics" : "主要な指標"}
           status={st}
+          deferred={overviewDeferred}
           staleLabel={overview.staleLabel && reasonInStale ? <>{overview.staleLabel}{en ? " · " : "・"}<span data-testid="strategic-comparison-stale">{staleReasonText}</span></> : overview.staleLabel}
           error={regionErrorOf(overview, en ? "Key metrics" : "主要な指標", locale)}
           conditions={
@@ -660,6 +676,7 @@ function StrategicDashboard({
           title={en ? `${trendData?.metricLabel ?? "Metric"} trend` : trendData ? `${withNo(trendData.metricLabel)}推移` : "推移"}
           divider
           status={trend.status}
+          deferred={trendDeferred}
           staleLabel={trend.staleLabel}
           error={regionErrorOf(trend, en ? "Trend" : "推移", locale)}
           actions={
@@ -697,6 +714,7 @@ function StrategicDashboard({
             description={bridgeDescription || undefined}
             divider
             status={bridge.status}
+            deferred={bridgeDeferred}
             staleLabel={bridge.staleLabel}
             error={regionErrorOf(bridge, bridgeTitle, locale)}
             data-testid="strategic-bridge"
@@ -724,8 +742,8 @@ function StrategicDashboard({
               </span>
             )}
             <PageColumns layout="equal">
-              {breakdowns.map((b) => (
-                <BreakdownRegion key={b.id} breakdown={b} crossFilter={crossFilter} applied={appliesTo(b.id)} totalsNote={!appliesTo("trend")} onCleared={onCleared} hintId={hintId} locale={locale} />
+              {breakdowns.map((b, i) => (
+                <BreakdownRegion key={b.id} breakdown={b} deferred={breakdownDeferred[i]} crossFilter={crossFilter} applied={appliesTo(b.id)} totalsNote={!appliesTo("trend")} onCleared={onCleared} hintId={hintId} locale={locale} />
               ))}
             </PageColumns>
           </AnalysisRegion>
@@ -733,7 +751,7 @@ function StrategicDashboard({
 
         {/* 4 確認が必要な事項：実際の判断の対象がある場合だけ */}
         {attention.length > 0 && (
-          <AnalysisRegion title={en ? "Needs attention" : "確認が必要な事項"} divider status="ready" data-testid="strategic-attention">
+          <AnalysisRegion title={en ? "Needs attention" : "確認が必要な事項"} divider status="ready" deferred={restDeferred} data-testid="strategic-attention">
             <ul className="flex max-w-3xl flex-col divide-y divide-border">
               {attention.map((a) => (
                 <li key={a.id} data-attention-id={a.id} className="flex flex-col gap-1 py-4 first:pt-0">
@@ -755,7 +773,7 @@ function StrategicDashboard({
 
         {/* 5 次の操作 */}
         {actions.length > 0 && (
-          <AnalysisRegion title={en ? "Next actions" : "次の操作"} divider status="ready" data-testid="strategic-actions">
+          <AnalysisRegion title={en ? "Next actions" : "次の操作"} divider status="ready" deferred={restDeferred} data-testid="strategic-actions">
             <ul className="flex flex-col gap-4">
               {actions.map((a) => (
                 <li key={a.id} className="flex flex-col gap-1">
@@ -800,6 +818,7 @@ function TrendMetricSelect({ controls, label = "指標" }: { controls: Strategic
 function BreakdownRegion({
   locale = "ja",
   breakdown: b,
+  deferred = false,
   crossFilter,
   applied,
   totalsNote,
@@ -807,6 +826,8 @@ function BreakdownRegion({
   hintId,
 }: {
   breakdown: StrategicBreakdownRegion
+  /** 上の領域が読み込み中で、位置がまだ決まらない（revealOrder） */
+  deferred?: boolean
   crossFilter?: StrategicCrossFilter
   applied: boolean
   /** 主要な指標が全体の値であることを、この領域の注記に示す（推移を絞り込んでいない場合。推移を絞り込んでいる場合は推移に示す） */
@@ -825,6 +846,7 @@ function BreakdownRegion({
       {...regionLabelsOf(locale)}
       title={b.title}
       status={b.region.status}
+      deferred={deferred}
       staleLabel={b.region.staleLabel}
       error={regionErrorOf(b.region, b.title, locale)}
       conditions={crossFilter && applied ? <CrossFilterNote crossFilter={crossFilter} onCleared={onCleared} totals={totalsNote} locale={locale} /> : null}
