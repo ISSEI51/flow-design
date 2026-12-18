@@ -1140,7 +1140,6 @@ export const interactionTranslations: Record<string, string> = {
   "請求書の送付先を経理部に変えるには": "To change the destination of the  to the accounting department",
   "請求書の送付先を見る": "See the sender of the ",
   "請求書の送付方法": "How to send an ",
-  "請求書の送付方法を 1 つ以上選んでください": "Choose one or more ways to send an ",
   "請求書の送信を中止しました": "Disco ed sending s",
   "請求書へ移動した": "Fixed an ",
   "請求書をまとめて送信してから一覧に戻る": "Send s together and then return to the list",

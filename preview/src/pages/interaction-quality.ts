@@ -33,7 +33,7 @@ export const interactionQuality: Record<string, string> = {
   "請求書の送付先を入力してください": "Enter the invoice recipient.",
   "請求書の送付先を見る": "View the invoice recipient",
   "請求書の送付方法": "Invoice delivery method",
-  "請求書の送付方法を 1 つ以上選んでください": "Choose at least one invoice delivery method.",
+  "請求書の送付方法を 1 つ以上選んでください": "Select at least one invoice delivery method.",
   "請求書へ移動した": "Moved to invoices",
   "請求書を送信": "Send invoices",
   "請求書を送信しています": "Sending invoices",

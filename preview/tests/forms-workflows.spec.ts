@@ -686,7 +686,7 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
   // エラーが出なかった（独立レビュー M3）
   const FORMAT = {
     ja: { short: "「@」の後を確認", full: "メールアドレスの形式が正しくありません（例：yamada@example.com）", notice: "1 項目に修正が必要です" },
-    en: { short: "Fix the domain", full: "Enter a valid email address, such as yamada@example.com", notice: "1 field needs correction" },
+    en: { short: "Fix the domain", full: "Enter a valid email address, such as yamada@example.com.", notice: "1 field needs correction" },
   } as const
   for (const locale of ["ja", "en"] as const) {
     test(`invite email (${locale}): pressing 招待する with an invalid address shows the format error without moving the field or the button; focus returns to the address; nothing is sent`, async ({ page, browserName, isMobile }) => {
@@ -812,8 +812,9 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
       "../src/pages/system-account/locale.tsx",
       "../src/pages/app-structure/structure-screens.tsx",
     ]
-    // 「確認のため、…」（確認の入力）や「」を入力してください」（文の一部）は未入力のエラーではないので、読点、句点、括弧を含むキーは除く
-    const entry = /"([^"」「、。]+を(?:(?:入力|選択)して|選んで)ください)"(?::\s*|,\s*)"((?:[^"\\]|\\.)*)"/g
+    // 「確認のため、…」（確認の入力）や「」を入力してください」（文の一部）は未入力のエラーではないので、読点、句点、括弧を含むキーは除く。
+    // 「〜を 1 つ以上選んでください」も含める（PR #119 のレビューの N1。以前の形は、を の直後に動詞が続くキーだけを拾った）
+    const entry = /"([^"」「、。]+を(?: ?1 つ以上)?(?:(?:入力|選択)して|選んで)ください)"(?::\s*|,\s*)"((?:[^"\\]|\\.)*)"/g
     const style = /^(?:Enter|Select) (?:the|a|an|your|at least one) [^.]+\.$/
     const found: string[] = []
     const bad: string[] = []
@@ -829,8 +830,24 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
       "../src/pages/interaction-quality.ts: 請求書の送付先を入力してください",
       "../src/pages/forms-workflows/forms-copy.ts: 顧客コードを入力してください",
       "../src/pages/app-structure/structure-screens.tsx: 会社名を入力してください",
+      "../src/pages/interaction-quality.ts: 請求書の送付方法を 1 つ以上選んでください",
     ]))
     expect(found.length).toBeGreaterThan(20)
+    expect(bad).toEqual([])
+  })
+
+  // PR #119 のレビューの N3：Forms & Workflows のフォームの英語の形式のエラー（入力欄の説明の全文）は、未入力のエラーと同じく句点で
+  // 終える（例："Enter digits and hyphens, such as 03-1234-5678."）。以前は句点がなかった。ラベルの行の末尾の短い文（"Enter 7 digits"、
+  // "Add \"@\""）は文ではないので、句点を付けない（対象にしない）。日本語の文が「（例：…）」で終わるエラーと、例のない 2 つのエラーを確かめる
+  test("English: every format error in the Forms & Workflows copy ends with a period (PR #119 review N3)", () => {
+    const source = readFileSync(new URL("../src/pages/forms-workflows/forms-copy.ts", import.meta.url), "utf8")
+    const entries = new Map([...source.matchAll(/^\s*"((?:[^"\\]|\\.)*)":\s*"((?:[^"\\]|\\.)*)",?$/gm)].map(([, ja, en]) => [ja, en]))
+    const withExample = [...entries.keys()].filter((ja) => /（例：[^）]+）$/.test(ja))
+    const checked = [...withExample, "終了日は開始日と同じか、後の日付にしてください", "利用人数は 1〜999 の整数で入力してください"]
+    // 空の照合で通らないように、既知のエラーが含まれることを確かめる
+    expect(withExample).toEqual(expect.arrayContaining(["電話番号は数字とハイフンで入力してください（例：03-1234-5678）", "郵便番号は 7 桁の数字で入力してください（例：100-0001）"]))
+    expect(withExample.length).toBeGreaterThanOrEqual(7)
+    const bad = checked.filter((ja) => !/^[A-Z].*[^.]\.$/.test(entries.get(ja) ?? "")).map((ja) => `${ja} → ${entries.get(ja)}`)
     expect(bad).toEqual([])
   })
 
@@ -839,7 +856,7 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
   // 2 行）、押している契約のプランの Select が 21px 動いた（一覧は開いたまま）。Blur は、プランの Select を押した時点（mousedown）で起きる
   for (const locale of ["ja", "en"] as const) {
     test(`${locale}: a postal-code format error that appears when the plan Select is pressed does not move the Select`, async ({ page, isMobile }) => {
-      const FULL = { ja: "郵便番号は 7 桁の数字で入力してください（例：100-0001）", en: "Enter a seven-digit postal code, such as 100-0001" }[locale]
+      const FULL = { ja: "郵便番号は 7 桁の数字で入力してください（例：100-0001）", en: "Enter a seven-digit postal code, such as 100-0001." }[locale]
       const SHORT = { ja: "7 桁の数字で入力", en: "Enter 7 digits" }[locale]
       for (const size of isMobile ? [null] : [{ width: 393, height: 852 }, { width: 1280, height: 900 }]) {
         if (size) await page.setViewportSize(size)
@@ -2283,7 +2300,7 @@ test.describe("item 50 PR D: rule errors that appear on blur do not move the pre
   // Create & Edit の顧客のフォーム（検証画面の顧客の登録と編集と同じ部品）
   const CUSTOMER: RuleCase[] = (["ja", "en"] as const).flatMap((locale) => {
     const t = <T,>(ja: T, en: T) => (locale === "en" ? en : ja)
-    const emailFull = t("メールアドレスの形式が正しくありません。「@」の後にドメイン名を入力してください（例：yamada@example.com）", "Enter a valid email address with a domain after @, such as yamada@example.com")
+    const emailFull = t("メールアドレスの形式が正しくありません。「@」の後にドメイン名を入力してください（例：yamada@example.com）", "Enter a valid email address with a domain after @, such as yamada@example.com.")
     return [
       { locale, field: "#ce-company", value: "", press: "#ce-lastName", short: REQUIRED[locale], full: t("会社名を入力してください", "Enter the company name.") },
       { locale, field: "#ce-lastName", value: "", press: "#ce-firstName", short: REQUIRED[locale], full: t("姓を入力してください", "Enter the last name.") },
@@ -2291,9 +2308,9 @@ test.describe("item 50 PR D: rule errors that appear on blur do not move the pre
       { locale, field: "#ce-email", value: "", press: "#ce-phone", short: REQUIRED[locale], full: t("メールアドレスを入力してください", "Enter the email address.") },
       { locale, field: "#ce-email", value: "yamada", press: "#ce-phone", short: t("「@」を入力", "Add \"@\""), full: emailFull },
       { locale, field: "#ce-email", value: "yamada@example", press: "#ce-phone", short: t("「@」の後を確認", "Fix the domain"), full: emailFull },
-      { locale, field: "#ce-phone", value: "03 1234 5678", press: "#ce-zip", short: t("例：03-1234-5678", "e.g. 03-1234-5678"), full: t("電話番号は数字とハイフンで入力してください（例：03-1234-5678）", "Enter digits and hyphens, such as 03-1234-5678") },
+      { locale, field: "#ce-phone", value: "03 1234 5678", press: "#ce-zip", short: t("例：03-1234-5678", "e.g. 03-1234-5678"), full: t("電話番号は数字とハイフンで入力してください（例：03-1234-5678）", "Enter digits and hyphens, such as 03-1234-5678.") },
       { locale, field: "#ce-start", before: [["#ce-start", "2027-04-01"]], value: "", commit: true, below: "#ce-note", short: REQUIRED[locale], full: t("契約の開始日を入力してください", "Enter the contract start date.") },
-      { locale, field: "#ce-end", before: [["#ce-start", "2027-04-01"]], value: "2027-03-01", commit: true, below: "#ce-note", short: t("開始日以降にしてください", "Start date or later"), full: t("終了日は開始日と同じか、後の日付にしてください", "End date must be on or after the start date") },
+      { locale, field: "#ce-end", before: [["#ce-start", "2027-04-01"]], value: "2027-03-01", commit: true, below: "#ce-note", short: t("開始日以降にしてください", "Start date or later"), full: t("終了日は開始日と同じか、後の日付にしてください", "End date must be on or after the start date.") },
       // 備考は、入力欄の下の文字数（「201 / 200文字」）が上限を示すため、短い文を置かない。次は保存のボタン（押せない間は Blur が起きない）
       { locale, field: "#ce-note", value: "あ".repeat(201), below: "[data-testid=ce-submit]", short: null, full: t("備考は 200 文字以内で入力してください（現在 201 文字）", "Enter no more than 200 characters (currently 201).") },
     ]
@@ -2312,7 +2329,7 @@ test.describe("item 50 PR D: rule errors that appear on blur do not move the pre
     const t = <T,>(ja: T, en: T) => (locale === "en" ? en : ja)
     return [
       { locale, field: "#member-name", value: "", press: "#member-email", short: REQUIRED[locale], full: t("名前を入力してください", "Enter the name.") },
-      { locale, field: "#member-email", value: "yamada", press: "[data-testid=member-dialog] [data-slot=dialog-footer] button:not([type=submit])", short: t("「@」を入力", "Add \"@\""), full: t("メールアドレスの形式が正しくありません（例：yamada@example.com）", "Enter a valid email address, such as yamada@example.com") },
+      { locale, field: "#member-email", value: "yamada", press: "[data-testid=member-dialog] [data-slot=dialog-footer] button:not([type=submit])", short: t("「@」を入力", "Add \"@\""), full: t("メールアドレスの形式が正しくありません（例：yamada@example.com）", "Enter a valid email address, such as yamada@example.com.") },
     ]
   })
   for (const c of MEMBER) {
@@ -2330,7 +2347,7 @@ test.describe("item 50 PR D: rule errors that appear on blur do not move the pre
   // Form Layout の請求先
   const BILLING: RuleCase[] = (["ja", "en"] as const).flatMap((locale) => {
     const t = <T,>(ja: T, en: T) => (locale === "en" ? en : ja)
-    const emailFull = t("メールアドレスの形式が正しくありません（例：keiri@example.com）", "Enter a valid email address, such as keiri@example.com")
+    const emailFull = t("メールアドレスの形式が正しくありません（例：keiri@example.com）", "Enter a valid email address, such as keiri@example.com.")
     return [
       { locale, field: "#fl-lastName", value: "", press: "#fl-firstName", short: REQUIRED[locale], full: t("姓を入力してください", "Enter the last name.") },
       { locale, field: "#fl-firstName", value: "", press: "#fl-email", short: REQUIRED[locale], full: t("名を入力してください", "Enter the first name.") },
@@ -2341,12 +2358,12 @@ test.describe("item 50 PR D: rule errors that appear on blur do not move the pre
       { locale, field: "#fl-email", value: "keiri@", press: "#fl-limit", short: t("「@」の後を入力", "Add a domain"), full: emailFull },
       { locale, field: "#fl-email", value: "keiri@@example.com", press: "#fl-limit", short: t("「@」を 1 つに", "Use one \"@\""), full: emailFull },
       { locale, field: "#fl-email", value: "kei ri@example.com", press: "#fl-limit", short: t("空白なしで入力", "Remove spaces"), full: emailFull },
-      { locale, field: "#fl-zip", value: "12", press: "#fl-address", short: t("7 桁の数字で入力", "Enter 7 digits"), full: t("郵便番号は 7 桁の数字で入力してください（例：100-0001）", "Enter a seven-digit postal code, such as 100-0001") },
+      { locale, field: "#fl-zip", value: "12", press: "#fl-address", short: t("7 桁の数字で入力", "Enter 7 digits"), full: t("郵便番号は 7 桁の数字で入力してください（例：100-0001）", "Enter a seven-digit postal code, such as 100-0001.") },
       { locale, field: "#fl-address", value: "", press: "#fl-limit", short: REQUIRED[locale], full: t("住所を入力してください", "Enter the address.") },
       { locale, field: "#fl-start", before: [["#fl-start", "2027-04-01"]], value: "", commit: true, below: "#fl-limit", short: REQUIRED[locale], full: t("開始日を入力してください", "Enter the start date.") },
-      { locale, field: "#fl-end", before: [["#fl-start", "2027-04-01"]], value: "2027-03-01", commit: true, below: "#fl-limit", short: t("開始日以降にしてください", "Start date or later"), full: t("終了日は開始日と同じか、後の日付にしてください", "End date must be on or after the start date") },
+      { locale, field: "#fl-end", before: [["#fl-start", "2027-04-01"]], value: "2027-03-01", commit: true, below: "#fl-limit", short: t("開始日以降にしてください", "Start date or later"), full: t("終了日は開始日と同じか、後の日付にしてください", "End date must be on or after the start date.") },
       // 上限の金額の次は通貨の Select と登録のボタン（押せない間は Blur が起きない）。Blur で出し、登録のボタンが動かないことを確かめる
-      { locale, field: "#fl-limit", value: "5万", below: "[data-testid=fl-submit]", short: t("半角数字で入力", "Digits only"), full: t("金額は半角の数字で入力してください（例：50000）", "Enter the amount in digits, such as 50000") },
+      { locale, field: "#fl-limit", value: "5万", below: "[data-testid=fl-submit]", short: t("半角数字で入力", "Digits only"), full: t("金額は半角の数字で入力してください（例：50000）", "Enter the amount in digits, such as 50000.") },
     ]
   })
   for (const c of BILLING) {
@@ -2363,7 +2380,7 @@ test.describe("item 50 PR D: rule errors that appear on blur do not move the pre
     const t = <T,>(ja: T, en: T) => (locale === "en" ? en : ja)
     return [
       { locale, field: "#ms-start", before: [["#ms-start", "2027-04-01"]], value: "", commit: true, below: "[data-testid=ms-next]", short: REQUIRED[locale], full: t("開始日を入力してください", "Enter the start date.") },
-      { locale, payment: "invoice" as const, field: "#ms-billingEmail", value: "keiri", below: "[data-testid=ms-next]", short: t("「@」を入力", "Add \"@\""), full: t("メールアドレスの形式が正しくありません（例：keiri@example.com）", "Enter a valid email address, such as keiri@example.com") },
+      { locale, payment: "invoice" as const, field: "#ms-billingEmail", value: "keiri", below: "[data-testid=ms-next]", short: t("「@」を入力", "Add \"@\""), full: t("メールアドレスの形式が正しくありません（例：keiri@example.com）", "Enter a valid email address, such as keiri@example.com.") },
       { locale, payment: "invoice" as const, field: "#ms-billingEmail", value: "", below: "[data-testid=ms-next]", short: REQUIRED[locale], full: t("請求書の送付先を入力してください", "Enter the invoice recipient.") },
       { locale, payment: "card" as const, field: "#ms-cardHolder", value: "", below: "[data-testid=ms-next]", short: REQUIRED[locale], full: t("カードの名義を入力してください", "Enter the name on card.") },
     ]
@@ -2409,16 +2426,16 @@ test.describe("item 50 PR D: rule errors that appear on blur do not move the pre
   // 検証画面の連絡先の変更（Sheet）と設定。電話番号の次はキャンセル（未保存の入力があるため、破棄の確認が開く）
   const APP: (RuleCase & { query: string })[] = (["ja", "en"] as const).flatMap((locale) => {
     const t = <T,>(ja: T, en: T) => (locale === "en" ? en : ja)
-    const phoneFull = t("電話番号は数字とハイフンで入力してください（例：03-1234-5678）", "Enter digits and hyphens, such as 03-1234-5678")
+    const phoneFull = t("電話番号は数字とハイフンで入力してください（例：03-1234-5678）", "Enter digits and hyphens, such as 03-1234-5678.")
     const phoneShort = t("例：03-1234-5678", "e.g. 03-1234-5678")
     return [
-      { locale, query: "page=customer&id=cu-1", field: "#contact-email", value: "yamada", press: "#contact-phone", short: t("「@」を入力", "Add \"@\""), full: t("メールアドレスの形式が正しくありません（例：yamada@example.com）", "Enter a valid email address, such as yamada@example.com") },
+      { locale, query: "page=customer&id=cu-1", field: "#contact-email", value: "yamada", press: "#contact-phone", short: t("「@」を入力", "Add \"@\""), full: t("メールアドレスの形式が正しくありません（例：yamada@example.com）", "Enter a valid email address, such as yamada@example.com.") },
       { locale, query: "page=customer&id=cu-1", field: "#contact-email", value: "", press: "#contact-phone", short: REQUIRED[locale], full: t("メールアドレスを入力してください", "Enter the email address.") },
       { locale, query: "page=customer&id=cu-1", field: "#contact-phone", value: "03 1234 5678", press: "[data-testid=contact-sheet] [data-slot=sheet-footer] button:not([type=submit])", short: phoneShort, full: phoneFull },
       { locale, query: "page=settings", field: "#settings-company-name", value: "", press: "#settings-company-phone", short: REQUIRED[locale], full: t("会社名を入力してください", "Enter the company name.") },
       { locale, query: "page=settings", field: "#settings-company-phone", value: "03 1234 5678", press: "#settings-billing-recipient", short: phoneShort, full: phoneFull },
       { locale, query: "page=settings", field: "#settings-billing-recipient", value: "", press: "#settings-billing-email", short: REQUIRED[locale], full: t("宛名を入力してください", "Enter the billing contact.") },
-      { locale, query: "page=settings", field: "#settings-billing-email", value: "keiri@example", below: "[data-testid=settings-billing-save]", short: t("「@」の後を確認", "Fix the domain"), full: t("メールアドレスの形式が正しくありません（例：keiri@example.com）", "Enter a valid email address, such as keiri@example.com") },
+      { locale, query: "page=settings", field: "#settings-billing-email", value: "keiri@example", below: "[data-testid=settings-billing-save]", short: t("「@」の後を確認", "Fix the domain"), full: t("メールアドレスの形式が正しくありません（例：keiri@example.com）", "Enter a valid email address, such as keiri@example.com.") },
     ]
   })
   for (const c of APP) {
@@ -2466,7 +2483,7 @@ test.describe("item 50 PR D: a footer notice keeps only its visible text while a
       labelRow: "[data-testid=member-email-label-row]",
       text: {
         ja: { before: "あと 2 項目を入力すると保存できます", after: "未入力の項目が 1 つ、修正が必要な項目が 1 つあります", short: "「@」を入力", full: "メールアドレスの形式が正しくありません（例：yamada@example.com）" },
-        en: { before: "Complete 2 fields and you can save", after: "1 field incomplete; 1 field needs correction", short: "Add \"@\"", full: "Enter a valid email address, such as yamada@example.com" },
+        en: { before: "Complete 2 fields and you can save", after: "1 field incomplete; 1 field needs correction", short: "Add \"@\"", full: "Enter a valid email address, such as yamada@example.com." },
       },
     },
     {
@@ -2483,7 +2500,7 @@ test.describe("item 50 PR D: a footer notice keeps only its visible text while a
       labelRow: "[data-testid=contact-phone-label-row]",
       text: {
         ja: { before: "あと 1 項目を入力すると保存できます", after: "1 項目に修正が必要です", short: "例：03-1234-5678", full: "電話番号は数字とハイフンで入力してください（例：03-1234-5678）" },
-        en: { before: "Complete 1 field and you can save", after: "1 field needs correction", short: "e.g. 03-1234-5678", full: "Enter digits and hyphens, such as 03-1234-5678" },
+        en: { before: "Complete 1 field and you can save", after: "1 field needs correction", short: "e.g. 03-1234-5678", full: "Enter digits and hyphens, such as 03-1234-5678." },
       },
     },
   ]
