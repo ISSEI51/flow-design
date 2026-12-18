@@ -1066,8 +1066,12 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     }
     await expect(status).toBeFocused()
     // ドラッグ（マウス）も同じ範囲で止まる。624px から右へ 40px 動かすと 640px。Enter で列の定義の幅（128px）に戻してから、
-    // 左へ 80px 動かすと 80px。どちらも、キーで動かした区切り（表の見えている範囲にある）を押す
+    // 左へ 80px 動かすと 80px。どちらも、キーで動かした区切り（表の見えている範囲にある）を押す。
+    // ドラッグの前に、文字の選択を解除する。WebKit では、区切りのドラッグが見出しの文字を選択する（v0.1.0 から。selectstart の
+    // 対象は th）。Linux の WebKit（CI）は、選択した範囲の中の区切りを押して動かすと、選択した文字のドラッグを始め、ページに
+    // ポインターの移動が届かなくなる（2 回目のドラッグが 128 → 108px で止まった。run 50333151187）。この検品は幅の範囲を確かめる
     const drag = async (dx: number) => {
+      await page.evaluate(() => document.getSelection()?.removeAllRanges())
       const s = await settledBox(status)
       await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2)
       await page.mouse.down()
@@ -1088,6 +1092,48 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     await expect(company).toHaveAttribute("aria-valuenow", "160")
     await page.keyboard.press("End")
     await expect(company).toHaveAttribute("aria-valuenow", "640")
+  })
+
+  // 上限のない列（製品が dataTableDefaults.defaultColumn を含めずに defaultColumn を渡し、列に maxSize がないとき）では、End は
+  // 幅を変えず、表を広げない。End で最大の幅にするだけの版（57a52d62）では、幅が Number.MAX_SAFE_INTEGER px になり、表が
+  // ブラウザーの扱える最大の幅（33,554,432px）になった。← → と Home は、上限がなくても同じように動く。
+  test("End leaves the width unchanged on a column without maxSize", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 })
+    await open(page, "data-table?max-size=none")
+    const c = client(page)
+    await expect(count(c, "client")).toHaveText(`${fmt(customers.length)}件`)
+    const header = c.getByRole("checkbox", { name: "このページの行をすべて選択" })
+    await header.evaluate((el) => el.scrollIntoView({ block: "center" }))
+    await settledBox(header)
+    const status = c.getByRole("separator", { name: "契約状況の列幅" })
+    const statusHead = c.locator("thead th", { has: page.getByRole("separator", { name: "契約状況の列幅" }) })
+    const table = c.locator("[data-slot=table-container] table").first()
+    // 前提: 列の定義の minSize（80px、URL の defaultColumn）はあり、maxSize はない（TanStack Table の既定の上限なし）
+    await expect(status).toHaveAttribute("aria-valuenow", "128")
+    await expect(status).toHaveAttribute("aria-valuemin", "80")
+    await expect(status).toHaveAttribute("aria-valuemax", String(Number.MAX_SAFE_INTEGER))
+    const tableWidth = async () => Math.round((await box(table)).width)
+    const widthBefore = await tableWidth()
+    await status.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+    const scrollY = await page.evaluate(() => window.scrollY)
+    await page.keyboard.press("End")
+    await expect.poll(tableWidth, "table width after End").toBe(widthBefore)
+    await expect(status).toHaveAttribute("aria-valuenow", "128")
+    expect(Math.round((await box(statusHead)).width)).toBe(128)
+    await expect(status).toBeFocused()
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrollY)
+    // [押すキー, 押した後の幅]
+    for (const [key, width] of [
+      ["Shift+ArrowRight", "192"],
+      ["End", "192"],
+      ["Home", "80"],
+      ["End", "80"],
+    ] as const) {
+      await page.keyboard.press(key)
+      await expect(status, key).toHaveAttribute("aria-valuenow", width)
+      await expect.poll(async () => Math.round((await box(statusHead)).width), key).toBe(Number(width))
+    }
+    await expect(status).toBeFocused()
   })
 
   // 右端に固定した列の手前の区切りで Home と End を押しても、表は左端までスクロールせず、区切りは固定した列の下に隠れない。
@@ -1130,7 +1176,7 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
   // 表を描かずに表の外側の要素の幅だけが変わっても（ウィンドウの幅の変更）、キーボードでフォーカスした区切りは右端に固定した列の
   // 下に隠れない。表を描いたときだけ比べる版（22a803a8）では、右端に固定した列の 1 px 手前に置いた担当者の列幅に Tab で移ってから
   // ウィンドウの幅を 8、20、40 px 狭めると、区切りが右端に固定した列の下に入った（4 つのブラウザー）。DataTable は、キーボードで
-  // 操作している要素を記録している間、表の外側の要素の大きさを監視する（ResizeObserver）。ユーザーのスクロールは戻さない。
+  // 操作している要素を記録している間、表の外側の要素の大きさを監視する（ResizeObserver）。ユーザーがスクロールしただけでは動かさない。
   test("a keyboard-focused separator stays out from under end-pinned columns when the viewport narrows", async ({ page }) => {
     await page.setViewportSize({ width: 393, height: 659 })
     await open(page, "data-table?pin-end=actions")

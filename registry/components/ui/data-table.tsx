@@ -336,7 +336,8 @@ function DataTable<TData extends RowData>({
   //   キーごとの処理ではなく描画の後に比べるため、列幅の変更、元の幅に戻す操作、並べ替え、列の固定と表示の切り替えのどれで
   //   動いても、新しい幅で描いた後、表示する前に動かす。ユーザーが表をスクロールしただけでは位置は変わらないため、動かさない。
   // - 対象を記録している間は、表の外側の要素の大きさも監視し（ResizeObserver）、表を描かずに表の幅が変わったとき（ウィンドウの
-  //   幅の変更）も同じように比べる。スクロールでは通知されない。
+  //   幅の変更）も同じように比べる。スクロールでは通知されないため、ユーザーがスクロールしただけでは動かさない。その後に
+  //   表の外側の要素の幅が変わったときは、ユーザーのスクロールで固定した列の下に入った要素も動かす。
   // - 表の外側の要素の横のスクロールだけを変える（scrollIntoView は外側の要素も縦に動かす）。CSS の scroll-behavior: smooth を
   //   指定しても、すぐに動かす（動いている途中のスクロールと、WebKit のフォーカスによるスクロールが打ち消し合わないようにする）。
   // - 見えている範囲より広い要素は、両端を越えたまま動かさない。
@@ -618,6 +619,8 @@ function DataTableColumnHeader<TData extends RowData, TValue extends CellData>({
 
 // 列の幅を変える区切り。ドラッグ、タッチに加え、フォーカスして ← → キーで 16px ずつ（Shift で 64px）変え、Home で最小、
 // End で最大の幅にする（APG の Window Splitter）。ダブルクリックと Enter で元の幅に戻す。
+// 上限のない列（maxSize がない列）では、End は幅を変えない。Number.MAX_SAFE_INTEGER px にすると、表がブラウザーの扱える最大の幅
+// （Chromium と WebKit で 33,554,432px）になる。
 // Home と End は既定の動作を止める。止めないと、WebKit が表を左端までスクロールし、区切りが右端に固定した列の下や表の外に出る。
 function DataTableResizeHandle<TData extends RowData>({ header, label }: { header: Header<DataTableFeatures, TData, any>; label?: string }) {
   const column = header.column
@@ -650,8 +653,9 @@ function DataTableResizeHandle<TData extends RowData>({ header, label }: { heade
         if (e.key === "ArrowLeft") resize(size - step)
         else if (e.key === "ArrowRight") resize(size + step)
         else if (e.key === "Home") resize(min)
-        else if (e.key === "End") resize(max)
-        else if (e.key === "Enter") column.resetSize()
+        else if (e.key === "End") {
+          if (max < Number.MAX_SAFE_INTEGER) resize(max)
+        } else if (e.key === "Enter") column.resetSize()
         else return
         e.preventDefault()
       }}
