@@ -230,7 +230,27 @@ test.describe("import", { tag: "@webkit" }, () => {
     await page.getByTestId("import-next").click()
     await expect(page.getByTestId("import-heading")).toHaveText("データの検証")
     await page.getByTestId("import-next").click()
-    await page.getByTestId("import-run").click()
+    // 実行のボタンを押している間（pointerdown から click まで）、ボタンは動かず、理由の領域（理由がない）の style も変わらない。
+    // PR #93 の後の main では、FormActions が押した時点で理由の領域に今の高さを最小の高さとして書き（縦に積む配置で 0px、横に並べる
+    // 配置で 48px）、webkit-mobile で pointerdown と mousedown の間に文書のスクロールの位置が 140 から 0 に変わって、ボタンが 140px
+    // 下へ動き、離した位置がボタンの外になった（ジョブが始まらない。main aeed530b で 40 回のうち 8 回）。style は、FormActions の
+    // pointerdown の処理（document の capture）の後（mousedown 以降）に読む
+    const run = page.getByTestId("import-run")
+    await expect(run).toBeEnabled()
+    await run.evaluate((button) => {
+      const slot = button.closest("[data-slot=form-actions]")!.querySelector<HTMLElement>("[data-slot=form-actions-notice]")!
+      const log: { type: string; top: number; minHeight: string; onRun: boolean }[] = []
+      ;(window as unknown as { __runPress: typeof log }).__runPress = log
+      for (const type of ["pointerdown", "mousedown", "pointerup", "click"])
+        window.addEventListener(type, (e) => log.push({ type, top: button.getBoundingClientRect().top, minHeight: slot.style.minHeight, onRun: button.contains(e.target as Node) }), { capture: true, once: true })
+    })
+    await run.click()
+    const press = await page.evaluate(() => (window as unknown as { __runPress: { type: string; top: number; minHeight: string; onRun: boolean }[] }).__runPress)
+    expect(press.map((p) => p.type), "the events of the press on the run button").toEqual(["pointerdown", "mousedown", "pointerup", "click"])
+    const moved = press.map((p) => `${p.type} ${Math.round((p.top - press[0].top) * 10) / 10}px`)
+    expect(press.every((p) => Math.abs(p.top - press[0].top) < 0.5), `the run button moved while it was pressed (${moved.join(", ")})`).toBe(true)
+    expect(press.map((p) => p.onRun), "the press ended outside the run button").toEqual([true, true, true, true])
+    expect(press.map((p) => p.minHeight), "the style of the empty notice area changed while the run button was pressed").toEqual(["", "", "", ""])
     await expect(page).toHaveURL(/jobId=job_\d+/)
     const jobId = new URL(page.url()).hash.match(/jobId=(job_\d+)/)![1]
     await page.evaluate((ms) => window.__fdReference!.clock.advance(ms), JOB_STEP_MS)

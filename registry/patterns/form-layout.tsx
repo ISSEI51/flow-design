@@ -187,7 +187,15 @@ function useNoticeArrangement(
       // 場合がある（以前は副ボタンでも保ち、pointerup が届かないと、以前の理由の高さの空きが残った。PR #93 の独立レビュー L3）
       if (event.button !== 0) return
       window.clearTimeout(timer)
-      if (!pressing.current) slot.style.minHeight = `${slot.getBoundingClientRect().height}px`
+      if (!pressing.current) {
+        // 領域が CSS の最小の高さ（縦に積む配置では 0、横に並べる配置ではボタンの高さ）にある間は、それより低くならないので保たない
+        // （style を書かない）。以前は今の高さ（理由がない領域では 0px か 48px）を書き、webkit-mobile で、pointerdown と mousedown の
+        // 間に文書のスクロールの位置が 140 から 0 に変わって、押したボタンが 140px 下へ動き、離した位置がボタンの外になった（取り込みの
+        // 実行のボタン。pages-app-flows.spec.ts の import。main aeed530b で 40 回のうち 8 回）
+        const height = slot.getBoundingClientRect().height
+        const floor = parseFloat(getComputedStyle(slot).minHeight) || 0
+        if (height > floor + 0.5) slot.style.minHeight = `${height}px`
+      }
       pressing.current = true
     }
     const up = () => {
