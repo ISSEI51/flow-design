@@ -15,25 +15,32 @@
 //     not count;
 //   - the first run that counts gives the base. plan.mjs then requires the base to be in the clone and an ancestor of
 //     the pushed head.
+// GitHub requests (githubRequest in github-artifact.mjs) are retried twice on HTTP 5xx and network errors, and each
+// attempt ends after REQUEST_TIMEOUT_MS.
 // When the base cannot be determined, the result has base null and a reason, and plan.mjs selects every check: the token
-// or the run identity is missing, a GitHub request fails or returns invalid data, the current run does not match the
+// or the run identity is missing, a GitHub request fails (4xx, or 5xx or a network error after the retries) or returns
+// invalid data, the current run does not match the
 // pushed head, the summary artifact of a completed run has expired, is duplicated or fails verification, its verdict
 // does not match the run or does not record selectedJobsConcluded (summaries made before this rule), or no earlier
 // run among the newest 100 earlier main push runs counts.
-import { verifiedArtifact } from "./github-artifact.mjs"
+import { githubRequest, verifiedArtifact } from "./github-artifact.mjs"
 
 export const REPOSITORY = "ISSEI51/flow-design"
 // The token is sent only to GitHub's REST API, or to a stub on the loopback address in tests.
 const API_ROOT = /^(?:https:\/\/api\.github\.com|http:\/\/127\.0\.0\.1:[0-9]{1,5})$/
 const SHA = /^[a-f0-9]{40}$/
 const positive = (value) => Number.isSafeInteger(value) && value > 0
+// The limit of each attempt of a GitHub request, including the body (the run list and the summary ZIP are small).
+export const REQUEST_TIMEOUT_MS = 30_000
 
-export function githubGet({ api, token, fetchImpl = fetch }) {
+// retry: githubRequest's options (delaysMs, log, sleep, timeoutMs), for tests.
+export function githubGet({ api, token, fetchImpl = fetch, retry = {} }) {
   return async (path) => {
-    const response = await fetchImpl(`${api}/repos/${REPOSITORY}${path}`, { headers: {
-      Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" } })
-    if (!response.ok) throw new Error(`GitHub API ${path} returned HTTP ${response.status}`)
-    return response.json()
+    const result = await githubRequest(`${api}/repos/${REPOSITORY}${path}`, { headers: {
+      Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+    read: (response) => response.json(), label: `GET ${path}`, fetchImpl, timeoutMs: REQUEST_TIMEOUT_MS, ...retry })
+    if (!result.ok) throw new Error(`GitHub API ${path} returned HTTP ${result.status}`)
+    return result.body
   }
 }
 
@@ -110,17 +117,17 @@ export async function previousRunBase({ get, fetchSummary, runId, head }) {
 }
 
 /** previousRunBase with the workflow environment: GITHUB_TOKEN, GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID. */
-export async function previousRunBaseFromEnv({ env, head, fetchImpl = fetch }) {
+export async function previousRunBaseFromEnv({ env, head, fetchImpl = fetch, retry = {} }) {
   const fail = (reason) => ({ base: null, baseRun: null, passedOver: [], reason })
   const api = env.GITHUB_API_URL || "https://api.github.com"
   if (!env.GITHUB_TOKEN) return fail("GITHUB_TOKEN is not set, so the earlier runs cannot be read")
   if (!API_ROOT.test(api)) return fail(`GITHUB_API_URL ${JSON.stringify(api)} is not the GitHub REST API`)
   if (env.GITHUB_REPOSITORY !== REPOSITORY) return fail(`GITHUB_REPOSITORY ${JSON.stringify(env.GITHUB_REPOSITORY ?? null)} is not ${REPOSITORY}`)
   if (!/^[1-9][0-9]*$/.test(env.GITHUB_RUN_ID ?? "")) return fail(`GITHUB_RUN_ID ${JSON.stringify(env.GITHUB_RUN_ID ?? null)} is not a run ID`)
-  const get = githubGet({ api, token: env.GITHUB_TOKEN, fetchImpl })
+  const get = githubGet({ api, token: env.GITHUB_TOKEN, fetchImpl, retry })
   const fetchSummary = async ({ run, listing }) => (await verifiedArtifact({ repository: REPOSITORY, token: env.GITHUB_TOKEN,
     get: async () => listing, fetchImpl, api, runId: run.id, attempt: run.run_attempt, sha: run.head_sha,
-    prefix: "quality-summary", file: "verdict.json" })).content
+    prefix: "quality-summary", file: "verdict.json", retry: { timeoutMs: REQUEST_TIMEOUT_MS, ...retry } })).content
   try {
     return await previousRunBase({ get, fetchSummary, runId: env.GITHUB_RUN_ID, head })
   } catch (error) { return fail(`the earlier runs could not be searched: ${error.message}`) }

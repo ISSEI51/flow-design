@@ -12,7 +12,7 @@ function needs(flags = {}) {
   const value = Object.fromEntries(names.map((name) => [name, { result: "skipped", outputs: {} }]))
   value.plan = { result: "success", outputs: {
     full: "false", preview: "false", site: "false", registry: "false",
-    skills: "false", skills_fixtures: "false", date_only: "", scoped_lanes: "[]", ...flags,
+    skills: "false", skills_fixtures: "false", unselected_jobs: "[]", date_only: "", scoped_lanes: "[]", ...flags,
   } }
   value.static.result = "success"
   return value
@@ -36,6 +36,69 @@ test("site-only scope passes with exact skip results", () => {
   const result = run(value)
   assert.equal(result.code, 0)
   assert.equal(result.verdict.verdict, "pass")
+})
+
+// An unresolved range whose commit tracks no file of the skills areas (scripts/quality/plan.mjs unresolvedSkillsScope):
+// every check except the two skills jobs, which the plan names with the reason.
+const LEFT_OUT = [
+  { job: "skills-package", reason: "the commit tracks no file under skills/flow-design/ or docs/agent-skills/, and no site/content/agent-skills.json" },
+  { job: "skills-fixtures", reason: "the commit tracks no file under docs/agent-skills/fixtures/" }]
+function unresolvedRun(unselected = LEFT_OUT, flags = {}) {
+  const value = needs({ full: "true", preview: "true", site: "true", registry: "true", unselected_jobs: JSON.stringify(unselected), ...flags })
+  for (const name of ["site-browser", "registry-install", "preview-full", "preview-full-lane", "preview-full-run1"]) value[name].result = "success"
+  value["preview-full-reuse"] = { result: "success", outputs: { reuse: "false" } }
+  return value
+}
+
+test("the verdict records the skills jobs that an unresolved range left out, and why (review of PR #113, N1)", () => {
+  let result = run(unresolvedRun(), { GITHUB_EVENT_NAME: "push" })
+  assert.equal(result.code, 0, JSON.stringify(result.verdict.problems))
+  assert.deepEqual(result.verdict.unselectedJobs, LEFT_OUT)
+  assert.equal(result.verdict.selectedJobsConcluded, true)
+  assert.deepEqual([result.verdict.results["skills-package"], result.verdict.results["skills-fixtures"]], ["skipped", "skipped"])
+  // One job left out, the other selected and run.
+  const one = unresolvedRun([LEFT_OUT[1]], { skills: "true" })
+  one["skills-package"].result = "success"
+  result = run(one, { GITHUB_EVENT_NAME: "push" })
+  assert.equal(result.code, 0, JSON.stringify(result.verdict.problems))
+  assert.deepEqual(result.verdict.unselectedJobs, [LEFT_OUT[1]])
+  // A run that selected its jobs by changed files records an empty list.
+  result = run(needs())
+  assert.equal(result.code, 0)
+  assert.deepEqual(result.verdict.unselectedJobs, [])
+})
+
+test("an invalid list of left-out jobs fails closed", () => {
+  const selectedButLeftOut = unresolvedRun(LEFT_OUT, { skills: "true" })
+  selectedButLeftOut["skills-package"].result = "success"
+  const cases = [
+    ["missing", (() => { const v = unresolvedRun(); delete v.plan.outputs.unselected_jobs; return v })(), /unselected_jobs: expected a JSON list, got missing/],
+    ["not JSON", unresolvedRun(), /unselected_jobs: /, "skills-package"],
+    ["not a list", unresolvedRun(), /unselected_jobs: expected a JSON list, got \{\}/, "{}"],
+    ["an unknown job", unresolvedRun([{ job: "static", reason: "x" }]), /unselected_jobs: invalid entry \{"job":"static","reason":"x"\}/],
+    ["a prototype key as job", unresolvedRun([{ job: "toString", reason: "x" }]), /unselected_jobs: invalid entry/],
+    ["a job that is not a string", unresolvedRun([{ job: 1, reason: "x" }]), /unselected_jobs: invalid entry \{"job":1,"reason":"x"\}/],
+    ["an entry that is not an object", unresolvedRun(["skills-package"]), /unselected_jobs: invalid entry "skills-package"/],
+    ["a null entry", unresolvedRun([null]), /unselected_jobs: invalid entry null/],
+    ["a list as entry", unresolvedRun([["skills-package", "x"]]), /unselected_jobs: invalid entry \["skills-package","x"\]/],
+    ["a missing reason", unresolvedRun([{ job: "skills-package" }]), /unselected_jobs: invalid entry \{"job":"skills-package"\}/],
+    ["a reason that is not a string", unresolvedRun([{ job: "skills-package", reason: 1 }]), /unselected_jobs: invalid entry/],
+    ["an empty reason", unresolvedRun([{ job: "skills-package", reason: "" }]), /unselected_jobs: invalid entry/],
+    ["an extra key", unresolvedRun([{ ...LEFT_OUT[0], files: [] }]), /unselected_jobs: invalid entry/],
+    ["a job twice", unresolvedRun([LEFT_OUT[0], LEFT_OUT[0]]), /unselected_jobs: invalid entry/],
+    ["a job that was selected", selectedButLeftOut, /unselected_jobs: skills-package is left out, but skills is true/],
+    ["a job whose output is missing", (() => { const v = unresolvedRun([LEFT_OUT[0]]); delete v.plan.outputs.skills; return v })(),
+      /unselected_jobs: skills-package is left out, but skills is missing/],
+    ["a scoped run", needs({ unselected_jobs: JSON.stringify([LEFT_OUT[1]]) }), /unselected_jobs: jobs are left out only on an unresolved range/],
+  ]
+  for (const [name, value, problem, raw] of cases) {
+    if (raw !== undefined) value.plan.outputs.unselected_jobs = raw
+    const result = run(value, { GITHUB_EVENT_NAME: "push" })
+    assert.equal(result.code, 1, name)
+    assert.match(result.verdict.problems.join("\n"), problem, name)
+    assert.equal(result.verdict.selectedJobsConcluded, false, name)
+    assert.deepEqual(result.verdict.unselectedJobs, [], name)
+  }
 })
 
 test("a missing applicable job fails closed", () => {
