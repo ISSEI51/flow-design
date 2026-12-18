@@ -104,9 +104,27 @@ function useNoticeArrangement(
   const measured = React.useRef<{ row: boolean; pinned: boolean; anchor: NoticeAnchor; notice: number; buttons: number; shown: boolean } | null>(null)
   // ポインターを押している間（押してから、離した後の click まで）
   const pressing = React.useRef(false)
+  // 押す前に、保持（押している間に文の領域を低くしない最小の高さ）を書いておく。押していない間は、文の領域の inline の min-height を、
+  // 領域の自身の高さ（inline の値を外して測った高さ）にしておき、押した時点（pointerdown）から click までは style を書かない。
+  // webkit-mobile では、押している間に style を書くと、その後のレイアウトで文書のスクロールの位置が 140 から 0 に変わることがあり、
+  // 押したボタンが 140px 下へ動いて、離した位置がボタンの外になった（PR #93 の後の main は pointerdown で今の高さを書き、PR #115 の
+  // 最初の版も、領域が CSS の最小の高さより高い場合は書いていた。PR #115 の独立レビュー M1）。
+  // CSS の最小の高さ（縦に積む配置では 0、横に並べる配置ではボタンの高さ）にある間は、inline の値を置かない。保持がある間は、測るために
+  // 一時的に外して同じ処理の中で戻し、測った値が変わった場合だけ新しい値にする（描画の前に戻すため、画面には出ない）
+  const fit = React.useCallback(() => {
+    const slot = noticeRef.current
+    if (!slot || pressing.current) return
+    const held = slot.style.minHeight
+    if (held) slot.style.minHeight = ""
+    const height = slot.getBoundingClientRect().height
+    const floor = parseFloat(getComputedStyle(slot).minHeight) || 0
+    const next = height > floor + 0.5 ? `${height}px` : ""
+    if (slot.style.minHeight !== next) slot.style.minHeight = next
+  }, [noticeRef])
   // 並びを変える時点でフォーカスがあった、操作の領域の中の要素
   const focused = React.useRef<HTMLElement | null>(null)
-  const evaluate = React.useCallback(() => {
+  // 置き方を確かめる（保持は書かない。スクロールの通知と、ResizeObserver の通知の中から呼ぶ）
+  const arrange = React.useCallback(() => {
     const bar = barRef.current
     const slot = noticeRef.current
     const buttonsEl = bar?.querySelector<HTMLElement>("[data-slot=form-actions-buttons]")
@@ -157,6 +175,11 @@ function useNoticeArrangement(
     current.current = next
     setArrangement(next)
   }, [barRef, noticeRef])
+  // 保持を合わせ直してから、置き方を確かめる
+  const evaluate = React.useCallback(() => {
+    fit()
+    arrange()
+  }, [fit, arrange])
   // 並びを変えて移した要素（ボタンか文）にフォーカスがあった場合は戻す（DOM の中で移すと、ブラウザはフォーカスを外す）。evaluate より先に行う
   React.useLayoutEffect(() => {
     const el = focused.current
@@ -170,14 +193,25 @@ function useNoticeArrangement(
     const bar = barRef.current
     const slot = noticeRef.current
     if (!bar || !slot) return
-    const observer = new ResizeObserver(evaluate)
+    // 大きさの変化の通知の中では、保持を書き直さない。書くと同じ通知の中で操作の領域の高さが変わり、"ResizeObserver loop completed
+    // with undelivered notifications" になる（forms-workflows.spec.ts の webkit。PR #115 の独立レビューの試作 B）。置き方だけをすぐに
+    // 確かめ、保持は次の描画の前に合わせ直す（幅の変化で文の行の数が変わった場合など）
+    let frame = 0
+    const observer = new ResizeObserver(() => {
+      arrange()
+      window.cancelAnimationFrame(frame)
+      frame = window.requestAnimationFrame(evaluate)
+    })
     observer.observe(bar)
     observer.observe(slot)
-    return () => observer.disconnect()
-  }, [evaluate, barRef, noticeRef])
-  // 押している間（文書のどこかでポインターを押してから、離した後の click まで）は、理由の領域を低くしない（最小の高さを、押した時点の
-  // 高さに保つ）。スクロールの範囲の末尾まで見ている間に領域が低くなると、ブラウザがスクロールの位置を範囲に合わせて戻し、領域より上の
-  // すべて（保存のボタン、開いている一覧）が下へ動く。高くなる変化は、そのまま示す（上端の位置を変えない）
+    return () => {
+      observer.disconnect()
+      window.cancelAnimationFrame(frame)
+    }
+  }, [evaluate, arrange, barRef, noticeRef])
+  // 押している間（文書のどこかでポインターを押してから、離した後の click まで）は、理由の領域を低くしない（押す前に書いた最小の高さ
+  // を、押している間は書き直さない。fit）。スクロールの範囲の末尾まで見ている間に領域が低くなると、ブラウザがスクロールの位置を範囲に
+  // 合わせて戻し、領域より上のすべて（保存のボタン、開いている一覧）が下へ動く。高くなる変化は、そのまま示す（上端の位置を変えない）
   React.useEffect(() => {
     const slot = noticeRef.current
     if (!slot) return
@@ -187,24 +221,17 @@ function useNoticeArrangement(
       // 場合がある（以前は副ボタンでも保ち、pointerup が届かないと、以前の理由の高さの空きが残った。PR #93 の独立レビュー L3）
       if (event.button !== 0) return
       window.clearTimeout(timer)
-      if (!pressing.current) {
-        // 領域が CSS の最小の高さ（縦に積む配置では 0、横に並べる配置ではボタンの高さ）にある間は、それより低くならないので保たない
-        // （style を書かない）。以前は今の高さ（理由がない領域では 0px か 48px）を書き、webkit-mobile で、pointerdown と mousedown の
-        // 間に文書のスクロールの位置が 140 から 0 に変わって、押したボタンが 140px 下へ動き、離した位置がボタンの外になった（取り込みの
-        // 実行のボタン。pages-app-flows.spec.ts の import。main aeed530b で 40 回のうち 8 回）
-        const height = slot.getBoundingClientRect().height
-        const floor = parseFloat(getComputedStyle(slot).minHeight) || 0
-        if (height > floor + 0.5) slot.style.minHeight = `${height}px`
-      }
+      // style は書かない（保持は押す前に書いてある。fit）。以前は今の高さを書き、webkit-mobile で、pointerdown と mousedown の間に
+      // 文書のスクロールの位置が 140 から 0 に変わって、押したボタンが 140px 下へ動き、離した位置がボタンの外になった（取り込みの
+      // 実行のボタン。pages-app-flows.spec.ts の import。main aeed530b で 40 回のうち 8 回）
       pressing.current = true
     }
     const up = () => {
       if (!pressing.current) return
       window.clearTimeout(timer)
-      // pointerup の後に届く click を先に済ませてから戻す
+      // pointerup の後に届く click を先に済ませてから、保持を領域の自身の高さに合わせ直す（押している間に文が短くなった場合の空きを残さない）
       timer = window.setTimeout(() => {
         pressing.current = false
-        slot.style.minHeight = ""
         evaluate()
       }, 0)
     }
@@ -213,6 +240,13 @@ function useNoticeArrangement(
     const move = (event: PointerEvent) => {
       if (event.buttons === 0) up()
     }
+    // FormActions が描画されない文の変化（文の部品の中の状態の変化）と、ResizeObserver が通知しない変化（保持した領域の中で文が短く
+    // なった場合）も、保持を合わせ直す。保持の書き込み（領域の style）は除く
+    const changes = new MutationObserver((records) => {
+      if (records.every((r) => r.type === "attributes" && r.target === slot && r.attributeName === "style")) return
+      evaluate()
+    })
+    changes.observe(slot, { childList: true, subtree: true, characterData: true, attributes: true })
     document.addEventListener("pointerdown", down, true)
     window.addEventListener("pointerup", up, true)
     window.addEventListener("pointercancel", up, true)
@@ -228,6 +262,7 @@ function useNoticeArrangement(
       window.removeEventListener("pointermove", move, true)
       window.removeEventListener("contextmenu", up, true)
       window.removeEventListener("blur", up)
+      changes.disconnect()
       pressing.current = false
       slot.style.minHeight = ""
     }
@@ -239,13 +274,14 @@ function useNoticeArrangement(
     const container = scrollContainerOf(bar)
     const target: HTMLElement | Window =
       container === document.scrollingElement || container === document.documentElement || container === document.body ? window : container
-    target.addEventListener("scroll", evaluate, { passive: true })
+    // スクロールは文の領域の高さを変えないため、置き方だけを確かめる（保持を測り直さない）
+    target.addEventListener("scroll", arrange, { passive: true })
     window.addEventListener("resize", evaluate)
     return () => {
-      target.removeEventListener("scroll", evaluate)
+      target.removeEventListener("scroll", arrange)
       window.removeEventListener("resize", evaluate)
     }
-  }, [sticky, evaluate, barRef])
+  }, [sticky, evaluate, arrange, barRef])
   return arrangement
 }
 
