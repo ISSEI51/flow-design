@@ -2753,9 +2753,9 @@ test.describe("item 50 PR D: a footer notice keeps only its visible text while a
     })
   }
 
-  // タッチのタップの後に click が続かない場合（長押しや、タップの取り消し）は、離してから 1 秒で保持を終える。次の押下（pointerdown）が
-  // あれば、その時点で終える。click を止めるため、この確認だけで、キャンセルの touchend を preventDefault する（互換のマウスの
-  // イベントと click が送られない）。Blur は互換の mousedown で起きなくなるため、キャンセルの pointerdown で入力欄の Blur を起こす。
+  // タッチのタップの後に click が続かない場合（長押しや、タップの取り消し）は、離してから 1 秒で保持を終える。1 秒より前に次の押下が
+  // 始まれば、保持はその押下の終わり（タッチでは click）まで続く。click を止めるため、この確認だけで、キャンセルの touchend を
+  // preventDefault する（互換のマウスのイベントと click が送られない）。Blur は互換の mousedown で起きなくなるため、キャンセルの pointerdown で入力欄の Blur を起こす。
   // 保っていることは touchend の捕捉で読み（タップの後の確認の時間に左右されない）、離した時刻（pointerup）と保持の終わりの時刻
   // （data-held が外れた時刻）を記録する
   async function tapWithoutClick(page: Page, o: Overlay, locale: "ja" | "en") {
@@ -2804,20 +2804,38 @@ test.describe("item 50 PR D: a footer notice keeps only its visible text while a
       await expect(page.getByRole("alertdialog")).toHaveCount(0)
     })
 
-    test(`Create & Edit, add member Dialog, ${locale}: after a touch tap that no click follows, the next pointerdown ends the hold at once`, async ({ page, isMobile }) => {
+    // 次の押下（面の見出しへのタップ）が 1 秒より前に始まると、保持はその押下の click まで続く。以前は次の pointerdown で保持を終え、
+    // その押下の下で文が変わった（PR #119 の差分のレビュー：英語の招待の Dialog で、メールアドレスの項目のボタンへのタップが、ロールの
+    // 項目のボタンへ届いた）。見出しの pointerup の捕捉で見えている文と保持を読み、保持の終わりの時刻を、見出しの pointerup の時刻と
+    // 比べる（その押下の click で終わる。その押下を離した時点から数え直す 1 秒の上限で終わったのではない）
+    test(`Create & Edit, add member Dialog, ${locale}: after a touch tap that no click follows, the hold continues through the next tap and ends at its click`, async ({ page, isMobile }) => {
       test.skip(!isMobile, "touch taps need a touch project (mobile, webkit-mobile)")
       const o = overlayNamed("Create & Edit, add member Dialog")
       const { root, notice } = await tapWithoutClick(page, o, locale)
-      // 次の押下（面の見出し）。見出しの pointerup の捕捉で、見えている文を読む
       await notice.evaluate((n) => {
-        const w = window as unknown as { __fdAtNextUp?: (string | null)[] }
+        const w = window as unknown as { __fdAtNextUp?: { text: string | null; held: boolean; at: number }[] }
         w.__fdAtNextUp = []
-        window.addEventListener("pointerup", () => w.__fdAtNextUp!.push(n.querySelector("p[aria-hidden=true]")?.textContent ?? null), { capture: true, once: true })
+        window.addEventListener(
+          "pointerup",
+          () => w.__fdAtNextUp!.push({ text: n.querySelector("p[aria-hidden=true]")?.textContent ?? null, held: n.hasAttribute("data-held"), at: performance.now() }),
+          { capture: true, once: true }
+        )
       })
       const title = (await root.locator("[data-slot=dialog-title], [data-slot=sheet-title]").boundingBox())!
       await page.touchscreen.tap(title.x + 8, title.y + title.height / 2)
-      expect(await page.evaluate(() => (window as unknown as { __fdAtNextUp: unknown[] }).__fdAtNextUp)).toEqual([o.text[locale].after])
       await expect(notice).not.toHaveAttribute("data-held", "")
+      expect(await visibleText(notice)).toBe(o.text[locale].after)
+      const { upAt, nextUp, endAt } = await page.evaluate(() => {
+        const w = window as unknown as { __fdUpAt: number; __fdAtNextUp: { text: string | null; held: boolean; at: number }[]; __fdHeldEndAt: number }
+        return { upAt: w.__fdUpAt, nextUp: w.__fdAtNextUp, endAt: w.__fdHeldEndAt }
+      })
+      // 次の押下は、最初のタップを離してから 1 秒より前に始まった。その pointerup の時点では、押した時点の文を保っている
+      expect(nextUp.map(({ text, held }) => ({ text, held }))).toEqual([{ text: o.text[locale].before, held: true }])
+      expect(nextUp[0].at - upAt, "the next tap was released this many ms after the first release").toBeLessThan(1000)
+      expect(endAt - nextUp[0].at, "the hold ended this many ms after the next release").toBeGreaterThanOrEqual(0)
+      expect(endAt - nextUp[0].at, "the hold ended this many ms after the next release").toBeLessThan(990)
+      expect(await clicks(page)).toBe(1)
+      await expect(page.getByRole("alertdialog")).toHaveCount(0)
     })
   }
 })

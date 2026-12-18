@@ -376,3 +376,25 @@ test.describe("Contract registration: seat and start-date rule errors do not mov
     })
   }
 })
+
+// 次へに進めない状態で送信すると（入力欄での Enter。次へは Focusable Disabled で、押しても送信しない）、この手順の最初の問題の項目へ
+// フォーカスを移す（focusFormControl）。プランと契約期間の id は Radio Group の中の要素（選択肢を並べる div）に付き、フォーカスを
+// 受けない。以前はその要素に focus() を呼ぶだけで、フォーカスは移らなかった（PR #119 の差分のレビューの 4 の確認で見つけた、招待の
+// ロールと同じ原因）。最初の選べる選択肢へ移る。開始日（日付の入力欄）は、その入力欄へ移る
+test.describe("Enter on the terms step moves the focus to the first field that blocks it: radio groups and a date input", { tag: "@webkit" }, () => {
+  test("the plan, then the term (first choices), then the start date", async ({ page }) => {
+    await open(page)
+    await expect(page.getByTestId("registration-heading")).toHaveText("契約の内容")
+    const seats = page.getByTestId("registration-extraSeats")
+    await seats.press("Enter")
+    await expect(page.locator("#registration-planId").getByRole("radio").first()).toBeFocused()
+    await page.getByTestId("registration-planId-standard").click()
+    await seats.press("Enter")
+    await expect(page.locator("#registration-termId").getByRole("radio").first()).toBeFocused()
+    await page.getByTestId("registration-termId-annual").click()
+    await page.getByTestId("registration-startDate").fill("")
+    await seats.press("Enter")
+    await expect(page.getByTestId("registration-startDate")).toBeFocused()
+    await expect(page.getByTestId("registration-heading")).toHaveText("契約の内容")
+  })
+})

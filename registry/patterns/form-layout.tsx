@@ -405,21 +405,38 @@ function FormActions({
   )
 }
 
+// フォーカスを受ける要素（tabindex が -1 の要素を含む）と、そのうち操作できないもの
+const focusableSelector = "input:not([type=hidden]), select, textarea, button, a[href], [tabindex], [contenteditable=true]"
+const inoperable = (el: Element) => el.matches(":disabled, [data-disabled], [aria-disabled=true], [aria-hidden=true]")
+
 /**
- * Field の中の操作部品にフォーカスを移す。エラーの概要や、保存できない理由のボタンから使う。
- * Checkbox と Switch の id は Base UI が隠れた input に付けるため、同じ Field の操作部品を探す。
+ * id の要素から、フォーカスを移す操作部品を決める。
+ * - Checkbox と Switch：id は Base UI が隠れた input に付けるため、同じ Field の操作部品。
+ * - フォーカスを受ける要素（入力欄、Select と Combobox のトリガー、tabindex を付けたまとまり）：その要素。
+ * - フォーカスを受けない要素：中の操作できる部品。Radio Group（id がグループの要素 role="radiogroup" か、選択肢を囲む要素に付く）では、
+ *   選ばれている選択肢、なければ最初の選べる選択肢（Tab キーでグループに入ったときと同じ選択肢）。Checkbox を並べたまとまりなどでは、
+ *   最初の操作できる部品。
+ */
+function focusTargetOf(el: HTMLElement) {
+  if (el instanceof HTMLInputElement && el.getAttribute("aria-hidden") === "true")
+    return el.closest("[data-slot=field], [data-slot=field-item]")?.querySelector<HTMLElement>("[role=checkbox],[role=switch],[role=radio]") ?? null
+  if (el.matches(focusableSelector)) return el
+  const controls = [...el.querySelectorAll<HTMLElement>(focusableSelector)].filter((c) => !inoperable(c))
+  return controls.find((c) => c.getAttribute("role") === "radio" && c.getAttribute("aria-checked") === "true") ?? controls[0] ?? null
+}
+
+/**
+ * Field の中の操作部品にフォーカスを移す。エラーの概要や、保存できない理由のボタンから使う。移す先は focusTargetOf。
+ * フォーカスが移った場合に true を返す。
  */
 function focusFormControl(id: string) {
   const el = document.getElementById(id)
   if (!el) return false
-  const target =
-    el instanceof HTMLInputElement && el.getAttribute("aria-hidden") === "true"
-      ? el.closest("[data-slot=field], [data-slot=field-item]")?.querySelector<HTMLElement>("[role=checkbox],[role=switch],[role=radio]")
-      : el
+  const target = focusTargetOf(el)
   if (!target) return false
   target.focus({ preventScroll: true })
   target.scrollIntoView({ block: "center" })
-  return true
+  return document.activeElement === target
 }
 
 // 見えている理由の文。summary と unknownText は文、items は detail の項目のボタン（項目名と種類。first は「最初の項目へ移動」だけを置く場合）
@@ -443,18 +460,24 @@ const touchClickWaitMs = 1000
 
 /**
  * SaveBlockerNotice の holdWhilePressed。理由の文を置いた Dialog か Sheet の下端（理由の文が下端の中にあれば、その下端。本文に
- * 置いた場合は、同じ Dialog か Sheet の下端）のボタンを主ボタンで押している間に文が変わったら、押した時点の文を返す。それ以外は
- * null（今の文を示す）。
+ * 置いた場合は、同じ Dialog か Sheet の下端）のボタンか、理由の文の中のボタン（detail の項目のボタン、「最初の項目へ移動」）を
+ * 主ボタンで押している間に文が変わったら、押した時点の文を返す。それ以外は null（今の文を示す）。
+ * 理由の文の中のボタンも保つのは、入力の直後に項目のボタンを押すと、押した時点の Blur で種類が変わり（「入力の途中」から
+ * 「修正が必要」）、項目のボタンの行が変わって、押したボタンが動いたため（英語の招待の Dialog、393x1000。ロールとメールアドレスの
+ * 項目のボタンへの押下が、4 つの project のすべてで項目のボタンの一覧に届き、フォーカスが移らなかった）。
  * 押した時点（pointerdown）では ref に文を控えるだけで、再描画せず、DOM に何も書かない（WebKit は押している間の DOM の変更の後の
  * レイアウトで文書のスクロール位置を変えることがある。PR #115 のレビュー）。押している間に入力欄の Blur で文が変わると、その描画で
  * 控えた文を返し、見える文は変わらない。
  * 終わり：
- * - マウスとペン：pointerup、pointercancel、lostpointercapture の早いもの（click は待たない。ボタンの外で離した場合や、押下が
- *   取り消された場合も、その時点で今の文を示す）。マウスでは、入力欄の Blur は mousedown（pointerdown の直後）で起きる。
+ * - マウスとペン（pointerType が touch 以外。ペンはマウスと同じに扱う）：pointerup、pointercancel、lostpointercapture の早いもの
+ *   （click は待たない。ボタンの外で離した場合や、押下が取り消された場合も、その時点で今の文を示す）。マウスでは、入力欄の Blur は
+ *   mousedown（pointerdown の直後）で起きる。
  * - タッチ：指を離した後の click（Blur は、pointerup と touchend の後の互換の mousedown で起き、click の前に文が変わる。
  *   pointerup で終えると、mousedown と mouseup の間に文とボタンの位置が変わり、タップが失われた。PR #119 のレビューの M1）。
- *   click が続かない場合のために、pointercancel、次の pointerdown、離してから touchClickWaitMs の経過でも終える。
- * - どちらも：どのボタンも押していないマウスの移動と、ウィンドウの blur（ほかのウィンドウで離して pointerup が届かなかった押下）。
+ *   click が続かない場合のために、pointercancel と、離してから touchClickWaitMs の経過でも終える。
+ * - click の前に次の押下が始まった場合（click が続かなかったタッチの後）は、保持をその押下の終わり（その押下の種類の終わり）まで
+ *   続ける。次の押下の時点で終えると、その押下の下で文が変わり、押した要素が動く。
+ * - どれも：どのボタンも押していないマウスの移動と、ウィンドウの blur（ほかのウィンドウで離して pointerup が届かなかった押下）。
  */
 function usePressedFooterHold(rootRef: React.RefObject<HTMLDivElement | null>, enabled: boolean, text: NoticeText) {
   const [, rerender] = React.useReducer((n: number) => n + 1, 0)
@@ -479,12 +502,21 @@ function usePressedFooterHold(rootRef: React.RefObject<HTMLDivElement | null>, e
       pressed.current = null
       if (!sameNoticeText(kept, latest.current)) rerender()
     }
-    // window の捕捉で先に受け、前の押下の保持を終える（タッチの保持が click の前に次の押下で終わる場合）。下端の捕捉が後に続き、
-    // 下端のボタンの押下なら新しく保つ
+    // 終わっていない保持（click が続かなかったタッチ）がある間の次の押下。window の捕捉で先に受ける。ここで保持を終えると、
+    // 次の押下の下で文が変わり、押した要素が動いた（PR #119 の差分のレビュー：英語の招待で、メールアドレスの項目のボタンへのタップが
+    // ロールへ届いた）。保持はこの押下の間も続け、この押下の終わり（この押下の種類の終わり）で終える。上限の時間は止め、この押下を
+    // 離した時点から数え直す（上限の時間が、この押下の間に過ぎて文が変わらない）
+    const next = (event: Event) => {
+      if (!pressed.current) return
+      window.clearTimeout(touchTimer)
+      touchTimer = undefined
+      touch = (event as PointerEvent).pointerType === "touch"
+    }
+    // 下端と理由の文の捕捉が後に続く。その中のボタンの押下なら保つ。続いている保持があれば、その文のまま保つ（見える文を変えない）
     const down = (event: Event) => {
       const e = event as PointerEvent
       if (e.button !== 0 || !e.isPrimary || !(e.target instanceof Element) || !e.target.closest("button")) return
-      pressed.current = latest.current
+      pressed.current ??= latest.current
       touch = e.pointerType === "touch"
     }
     // pointerup と lostpointercapture。タッチは click まで保ち、上限の時間だけを数え始める
@@ -499,8 +531,9 @@ function usePressedFooterHold(rootRef: React.RefObject<HTMLDivElement | null>, e
     const move = (event: PointerEvent) => {
       if (event.buttons === 0 && event.pointerType !== "touch") end()
     }
-    window.addEventListener("pointerdown", end, true)
-    footer.addEventListener("pointerdown", down, true)
+    const pressable = footer.contains(root) ? [footer] : [footer, root]
+    window.addEventListener("pointerdown", next, true)
+    for (const el of pressable) el.addEventListener("pointerdown", down, true)
     window.addEventListener("pointerup", release, true)
     window.addEventListener("lostpointercapture", release, true)
     window.addEventListener("pointercancel", end, true)
@@ -508,8 +541,8 @@ function usePressedFooterHold(rootRef: React.RefObject<HTMLDivElement | null>, e
     window.addEventListener("pointermove", move, true)
     window.addEventListener("blur", end)
     return () => {
-      window.removeEventListener("pointerdown", end, true)
-      footer.removeEventListener("pointerdown", down, true)
+      window.removeEventListener("pointerdown", next, true)
+      for (const el of pressable) el.removeEventListener("pointerdown", down, true)
       window.removeEventListener("pointerup", release, true)
       window.removeEventListener("lostpointercapture", release, true)
       window.removeEventListener("pointercancel", end, true)
@@ -563,7 +596,7 @@ const englishList = (items: string[]) =>
  * reason：項目以外の、保存できない理由。指定すると、項目の理由の代わりに示す（Focusable Disabled の保存ボタンの
  * aria-describedby の参照先を空にしない）。unknown は画面に示し、submitting と composing は支援技術にだけ伝える。
  * 理由がないときは、何も表示しない（要素は残し、aria-describedby の参照先を保つ）。
- * holdWhilePressed：下端の操作を押している間、見えている理由の文を押した時点の文に保つ（usePressedFooterHold）。
+ * holdWhilePressed：下端の操作か、理由の文の中のボタンを押している間、見えている理由の文を押した時点の文に保つ（usePressedFooterHold）。
  */
 function SaveBlockerNotice<V extends FormValues>({
   blockers,
@@ -607,9 +640,10 @@ function SaveBlockerNotice<V extends FormValues>({
    * 下端のボタンを押した時点（pointerdown）に入力欄の Blur で規則のエラーが現れると、理由の文が変わり（「あと N 項目を入力すると」から
    * 「修正が必要な項目が」へ）、行の数が変わる。中央に置く Dialog は高さの変化の半分だけ、下端に付く Sheet は変化の分だけ、
    * 押しているボタンが動き、離した位置がボタンの外になって押した操作が失われた。
-   * 指定すると、同じ下端のボタンを主ボタンで押している間（マウスとペンは pointerdown から、pointerup、pointercancel、
-   * lostpointercapture の早いものまで。タッチは、指を離した後の click まで。click が続かない場合は、pointercancel、次の
-   * pointerdown、離してから 1 秒の早いものまで）は、見えている文を押した時点の文に保つ。押した時点では DOM に何も書かず、押している
+   * 指定すると、同じ下端のボタンか、理由の文の中のボタン（項目のボタン。入力の直後に押すと、Blur で種類が変わって項目のボタンの
+   * 行が変わる）を主ボタンで押している間（マウスとペンは pointerdown から、pointerup、pointercancel、lostpointercapture の
+   * 早いものまで。タッチは、指を離した後の click まで。click が続かない場合は、pointercancel か、離してから 1 秒まで。その前に
+   * 次の押下が始まれば、その押下の終わりまで）は、見えている文を押した時点の文に保つ。押した時点では DOM に何も書かず、押している
    * 間に文が変わったときだけ、その描画で押した時点の文を示す。保つのは見えている文だけ：要約の文（summary と unknown の文）と、
    * detail の項目のボタンの見える文（項目、順序、項目名と種類。PR #119 のレビューの L1 と N2。招待の Dialog の英語では、種類が
    * 「入力の途中」から「修正が必要」に変わると項目のボタンが 2 行になり、要約の文だけを保つとキャンセルが 22px 動く）。
@@ -669,9 +703,9 @@ function SaveBlockerNotice<V extends FormValues>({
   // 項目のボタンの名前は、項目名と種類の間に空白を置く（保持しない場合の名前と同じ。ボタンは inline-flex で、項目名と種類の span は
   // flex の子のため、名前の計算で空白が入る）。
   // 項目のボタンは、押されたときの今の状態で動く。保持で押した時点の項目を示している間に押されても、今も理由の項目ならその項目へ
-  // 移動し、理由でなくなった項目なら何もしない（「最初の項目へ移動」は、今の最初の項目へ移動する）。保持は、押した下端のボタンの
-  // pointerup（マウス）か click（タッチ）、ほかのポインターの pointerdown で終わるため、ポインターでは保持の間に項目のボタンを
-  // 押せない。キーボードで押した場合に備える
+  // 移動し、理由でなくなった項目なら何もしない（「最初の項目へ移動」は、今の最初の項目へ移動する）。保持の間に項目のボタンが
+  // 押されるのは、項目のボタン自身の押下（押した時点の Blur で文が変わる）、キーボードで押した場合、click が続かなかったタッチの後の
+  // 次の押下（保持はその押下の終わりまで続く）
   const currentOf = (name: string) => ordered.find((b) => String(b.name) === name)
   const go = (name: string) => {
     const b = currentOf(name)
