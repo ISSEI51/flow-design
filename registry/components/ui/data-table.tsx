@@ -617,6 +617,12 @@ function DataTableColumnHeader<TData extends RowData, TValue extends CellData>({
   )
 }
 
+// 区切りをマウスとペンで押したときのフォーカス。既定の動作を止めた押下と同じく、ページも表もスクロールせず（preventScroll）、
+// フォーカスの枠も出さない（focusVisible: false。スクリプトでフォーカスを移すと、ポインターでまだ押していないページやキーボードの
+// 操作の後では、Chromium と WebKit が :focus-visible に一致させ、区切りと枠を表示したままにする）。focusVisible を扱わない
+// ブラウザーでは枠が出る。focusVisible は古い TypeScript の FocusOptions にないため、オブジェクトの literal を直接渡さない。
+const POINTER_FOCUS = { preventScroll: true, focusVisible: false }
+
 // 列の幅を変える区切り。ドラッグ、タッチに加え、フォーカスして ← → キーで 16px ずつ（Shift で 64px）変え、Home で最小、
 // End で最大の幅にする（APG の Window Splitter）。ダブルクリックと Enter で元の幅に戻す。
 // 上限のない列（maxSize がない列）では、End は幅を変えない。Number.MAX_SAFE_INTEGER px にすると、表がブラウザーの扱える最大の幅
@@ -644,7 +650,17 @@ function DataTableResizeHandle<TData extends RowData>({ header, label }: { heade
       tabIndex={0}
       data-slot="data-table-resize-handle"
       data-resizing={column.getIsResizing() || undefined}
-      onMouseDown={handler}
+      // マウスとペンの押下は、既定の動作（文字の選択の開始、選択した文字のドラッグの開始、フォーカスの移動）を止め、フォーカスだけを
+      // 区切りに移す（POINTER_FOCUS）。止めないと、WebKit は user-select: none の区切りの押下からも文字の選択を始め、ドラッグの間に
+      // 見出しの文字を選択する（TanStack Table は mousedown と mousemove の既定の動作を止めない）。Linux の WebKit は、選択した
+      // 範囲の中で区切りを押して動かすと、選択した文字のドラッグを始める。ページにポインターの移動と mouseup が届かず、列は幅を
+      // 変えている状態（data-resizing）のまま残り、次の押下も同じになった（v0.1.0 から v0.1.1 まで）。
+      // タッチ（onTouchStart）は変えない。区切りは touch-none で、TanStack Table が touchmove と touchend の既定の動作を止める。
+      onMouseDown={(e) => {
+        e.preventDefault()
+        e.currentTarget.focus(POINTER_FOCUS)
+        handler(e)
+      }}
       onTouchStart={handler}
       onDoubleClick={() => column.resetSize()}
       onClick={(e) => e.stopPropagation()}
