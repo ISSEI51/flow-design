@@ -42,13 +42,63 @@ function Combobox<Value, Multiple extends boolean | undefined = false>(
     triggerRef.current = node
     setHasTrigger(node !== null)
   }, [])
+  const keepOpenOnRelease = useReleaseOverPressedTrigger(triggerRef)
+  const { onOpenChange } = props
+  const handleOpenChange = React.useCallback<NonNullable<typeof onOpenChange>>(
+    (open, details) => {
+      keepOpenOnRelease(open, details)
+      if (details.isCanceled) return
+      onOpenChange?.(open, details)
+    },
+    [keepOpenOnRelease, onOpenChange]
+  )
   // 読み取り専用のときは開かない。値は欄で確認できる。
   return (
     <ComboboxTriggerRegisterContext.Provider value={registerTrigger}>
       <ComboboxTriggerRefContext.Provider value={hasTrigger ? triggerRef : null}>
-        <ComboboxPrimitive.Root filter={searchItemFilter} {...props} open={props.readOnly ? false : props.open} />
+        <ComboboxPrimitive.Root
+          filter={searchItemFilter}
+          {...props}
+          onOpenChange={handleOpenChange}
+          open={props.readOnly ? false : props.open}
+        />
       </ComboboxTriggerRefContext.Provider>
     </ComboboxTriggerRegisterContext.Provider>
+  )
+}
+
+// Base UI の Combobox.Trigger は、押した時点（mousedown）でメニューを開き、離した時点（mouseup）に、ポインターの下の要素が
+// トリガーでもメニューでもなく、ポインターが「離した時点の」トリガーの矩形（周りに 5px）の外にあれば、開くのを取り消す
+// （reason "cancel-open"。押したまま外へ動かして離す操作のため）。
+// メニューが開くと、Base UI はメニューの中の検索欄にフォーカスを移す。検索欄が表示領域の外にあると、文書がスクロールする
+// （フォーカスの preventScroll を指定しない）。押してから離すまでの間にこのスクロールが入ると、ポインターを動かしていなくても、
+// トリガーがポインターの下から移り、開いたメニューが離した時点で閉じる。例：html や body の CSS の zoom で、メニューが欄から
+// 離れた表示領域の外に置かれる場合（docs/web/components/select.md の 5 章の制限）。main の CI run 50345534904（2026-12-18）の
+// Multi Select [webkit-mobile] で、Playwright のクリックの押下と離す操作の間にスクロールが入り、メニューが閉じた。利用者の
+// マウスのクリック（押下は数十〜百数十 ms）では、ほぼ毎回この順序になる。
+// そこで、離した位置が「押した時点の」トリガーの矩形（周りに 5px。Base UI と同じ）の中なら、取り消しを止める。押したまま、
+// 押した時点の矩形の外へ動かして離した場合は、従来どおり取り消す。押した時点の矩形は、トリガーの押下（mousedown。タッチの
+// 互換の mousedown を含む）で開いたときに記録する。Base UI は、押下の次のフレームで開くため、メニューの検索欄へのフォーカス
+// （開いた後）によるスクロールの前の矩形になる。キーボードで開いた場合は記録しない。
+const RELEASE_BOUNDARY_OFFSET = 5
+function useReleaseOverPressedTrigger(triggerRef: React.RefObject<HTMLElement | null>) {
+  const pressedRect = React.useRef<DOMRect | null>(null)
+  return React.useCallback(
+    (open: boolean, details: ComboboxPrimitive.Root.OpenChangeEventDetails) => {
+      const event = details.event
+      if (open) {
+        pressedRect.current =
+          details.reason === "trigger-press" && event?.type === "mousedown" ? (triggerRef.current?.getBoundingClientRect() ?? null) : null
+        return
+      }
+      const rect = pressedRect.current
+      if (details.reason !== "cancel-open" || !rect || !(event instanceof MouseEvent)) return
+      const d = RELEASE_BOUNDARY_OFFSET
+      const inside =
+        event.clientX >= rect.left - d && event.clientX <= rect.right + d && event.clientY >= rect.top - d && event.clientY <= rect.bottom + d
+      if (inside) details.cancel()
+    },
+    [triggerRef]
   )
 }
 
@@ -558,6 +608,7 @@ export {
   ComboboxTrigger,
   ComboboxTriggerRefContext,
   ComboboxValue,
+  useReleaseOverPressedTrigger,
   keyHighlight as comboboxKeyHighlight,
   pointerHandlers as comboboxPointerHandlers,
   triggerClassName as comboboxTriggerClassName,

@@ -72,7 +72,7 @@
     - 理由：Floating UI の自動の位置の更新（`autoUpdate`）は、`transform` による欄の移動を IntersectionObserver で受け取る。IntersectionObserver は、最後に計測した欄の位置を px の整数に切り捨てた範囲を監視するため、動きの終わりの移動が小さい（各辺 1px 未満）と通知が来ず、メニューが動きの途中の位置のまま残る。計算し直さない実装では、Dialog が開き終わる直前に Combobox や Multi Select を開くと、メニューの左端が欄から 0.33〜1.14px ずれたまま残った（2026-12-18 の手元の計測。ec5ee0d2 で 0.33〜1px、位置の計算が同じ途中の版の mobile で 1.14px）。計算し直した後のずれは、device pixel への丸め（0.5px 以下）だけになる。
   - 制限：動きと、動いていない `transform`（欄を囲む要素の `scale: 0.8` など）が同時にある場合、動きの間の幅は、動いていない `transform` を含まない。動きが終わると計算し直し、欄の幅に合う。
   - 制限：欄か欄を囲む要素の `transform` の動きが一時停止したまま再開されない場合（祖先に `animation-play-state: paused` を指定する CSS など）、その動きは終わらないため、メニューの幅は欄のレイアウトの幅のままで、欄の表示上の幅と一致しない（動きが再開して終わるか、取り消されると、計算し直す）。
-  - 制限：html や body の `zoom` では、幅は欄と一致するが、位置は欄からずれる。Floating UI が CSS の `zoom` を扱わないためで、PR #106 より前から同じである。
+  - 制限：html や body の `zoom` では、幅は欄と一致するが、位置は欄からずれる。Floating UI が CSS の `zoom` を扱わないためで、PR #106 より前から同じである。Floating UI が表示上の座標で求めた位置に、メニューにもかかる `zoom` が掛かるため、欄が文書の下の方にあるほど、メニューは欄から下に離れる（CI run 50345534904 の Multi Select [webkit-mobile]、`zoom` 1.25：メニューの `translate` は 3104px で、表示上は欄の下端から約 780px 下）。メニューが表示領域の外に置かれると、Combobox と Multi Select の検索欄へのフォーカスで文書がスクロールする（Select はメニュー自体にフォーカスを移し、スクロールしない）。このスクロールで開いたメニューが閉じないことは、Combobox が扱う（[combobox.md](combobox.md) の 5 章）。
   - 制限：欄を囲む要素が回転している（`rotate` など）場合、表示上の幅は、回転した欄を囲む矩形の幅になり、欄の幅より広い。
   - 制限：Shadow DOM の中の欄では、Shadow DOM の外の要素（ホストとその祖先）の動きと `zoom` を見つけない。祖先をたどる処理（`Node.contains`、`parentElement`）が Shadow DOM の境界を越えないため。外側の動きの間は表示上の幅を使い、動きの後に計算し直さない。
   - これらの関数は `select.tsx` と `combobox.tsx` に同じ内容で置く（どちらの Registry item も、もう一方に依存しないため）。`scripts/registry/verify.mjs` が、2 つが同じことを確かめる。

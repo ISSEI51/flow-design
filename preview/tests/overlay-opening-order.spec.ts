@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 import { writeFileSync } from "node:fs"
 
-import { openedOverlay, revealOption } from "./helpers"
+import { openedOverlay, revealOption, settledBox } from "./helpers"
 import type { ReferenceBackend } from "../src/reference"
 import { collectPageErrors } from "./page-errors"
 import { noteWidthFailure, saveWidthFailure } from "./overlay-width-failure"
@@ -555,6 +555,91 @@ test.describe("menu width under CSS zoom and scale around the field", { tag: "@w
       })
     }
   })
+})
+
+// ---------------------------------------------------------------- 押してから離すまでの文書のスクロール（item 36 の続き）
+// Combobox と Multi Select は、トリガーを押した時点で開き、メニューの中の検索欄にフォーカスを移す。検索欄が表示領域の外に
+// あると文書がスクロールし、トリガーがポインターの下から移る。Base UI は、離した位置が「離した時点の」トリガーの外なら開くのを
+// 取り消す（cancel-open）。ポインターを動かさずに離した場合は、メニューが開いたままであること（combobox.tsx の
+// useReleaseOverPressedTrigger）。
+// - html の zoom 1.25 では、メニューは欄から離れた位置に置かれる（Floating UI が CSS の zoom を扱わない。select.md の 5 章の
+//   制限）。欄の前に高さ 3000px の要素を足し、どの project でもメニューが表示領域の外に置かれるようにする
+// - 押す前に、トリガーを表示領域の上の方（上端から約 160px）に置く。フォーカスによるスクロールの後に、ポインターの下が
+//   メニューにならないようにするため（2026-12-19 の手元の計測：macOS の WebKit と Chromium は検索欄を表示領域の中央付近へ、
+//   Linux の WebKit（CI と同じ版）は下端付近へスクロールした。中央へのスクロールでは、表示領域の中央付近で押したポインターの
+//   下に検索欄が来て、Base UI は取り消さなかった）
+// - 押したまま、検索欄にフォーカスが移り、文書がスクロールし、ポインターの下がトリガーでもメニューでもなくなったことを確かめて
+//   から離す。利用者のマウスのクリック（押下は数十〜百数十 ms）と同じ順序である。Playwright の click は押下と離す操作の間が
+//   短く、この順序になるかは実行ごとに変わる（main の CI run 50345534904 の「Multi Select: zoom 1.25 on html」[webkit-mobile]。
+//   変更前の実装では、この順序で離すとメニューが閉じた）
+// - 対照：押したまま、押した時点のトリガーの外（右）へ動かして離すと、従来どおり閉じる
+test.describe("release after the menu's search field scrolls the page during the press", { tag: "@webkit" }, () => {
+  for (const target of menuTargets.filter((t) => t.name !== "Select")) {
+    test(`${target.name}: releasing without moving keeps the menu open`, async ({ page }) => {
+      await page.goto(target.page)
+      await page.getByRole("heading", { level: 1 }).waitFor()
+      const trigger = page.locator(target.trigger)
+      await trigger.evaluate((el) => {
+        const field = el.closest("[data-slot=field]")
+        if (!(field instanceof HTMLElement)) throw new Error("no field")
+        const spacer = document.createElement("div")
+        spacer.style.height = "3000px"
+        field.before(spacer)
+        document.documentElement.style.zoom = "1.25"
+      })
+      await trigger.evaluate((el) => {
+        el.scrollIntoView({ block: "start" })
+        window.scrollBy(0, -160)
+      })
+      const box = await settledBox(trigger)
+      const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      expect(
+        await trigger.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), point),
+        "the press point is over the trigger"
+      ).toBe(true)
+      const scrollBefore = await page.evaluate(() => scrollY)
+      await page.mouse.move(point.x, point.y)
+      await page.mouse.down()
+      const menu = page.locator(target.menu)
+      const search = menu.locator("[data-slot=combobox-input]")
+      await expect(search).toBeFocused()
+      await expect
+        .poll(() => page.evaluate(() => scrollY), { message: "focusing the search field scrolled the page" })
+        .not.toBe(scrollBefore)
+      // 離す位置の下は、トリガーでもメニューでもない（Base UI が取り消す条件）
+      const under = await trigger.evaluate((el, { x, y }) => {
+        const hit = document.elementFromPoint(x, y)
+        const popup = document.querySelector("[data-slot=combobox-content][data-open]")
+        return { trigger: !!hit && el.contains(hit), menu: !!hit && !!popup?.parentElement?.contains(hit) }
+      }, point)
+      expect(under, "the trigger and the menu moved away from the pointer").toEqual({ trigger: false, menu: false })
+      await page.mouse.up()
+      // 離した後の mouseup と click の処理が終わるまで待つ
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+      await openedOverlay(menu)
+      await expect(search).toBeFocused()
+    })
+
+    test(`${target.name}: moving off the pressed trigger before releasing closes the menu`, async ({ page }) => {
+      await page.goto(target.page)
+      await page.getByRole("heading", { level: 1 }).waitFor()
+      const trigger = page.locator(target.trigger)
+      await trigger.scrollIntoViewIfNeeded()
+      const box = await settledBox(trigger)
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await page.mouse.down()
+      const menu = page.locator(target.menu)
+      await expect(menu.locator("[data-slot=combobox-input]")).toBeFocused()
+      // トリガーの右の 12px（Base UI と useReleaseOverPressedTrigger の 5px の余白の外）。メニューは欄の左端にそろうため、
+      // メニューの外でもある
+      const viewport = page.viewportSize()!
+      const off = { x: Math.min(box.x + box.width + 12, viewport.width - 2), y: box.y + box.height / 2 }
+      expect(off.x, "a point right of the trigger inside the viewport").toBeGreaterThan(box.x + box.width + 5)
+      await page.mouse.move(off.x, off.y)
+      await page.mouse.up()
+      await expect(page.locator(target.menu)).toHaveCount(0)
+    })
+  }
 })
 
 // ---------------------------------------------------------------- 外側の動きの終わりの 1px 未満の移動（item 36 の続き）

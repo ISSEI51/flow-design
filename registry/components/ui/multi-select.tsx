@@ -13,6 +13,7 @@ import {
   ComboboxList,
   ComboboxStatus,
   ComboboxTriggerRefContext,
+  useReleaseOverPressedTrigger,
   type ComboboxSearchStatus,
 } from "@/components/ui/combobox"
 import { matchesSearch } from "@/lib/search"
@@ -143,6 +144,9 @@ function MultiSelect({
   // 解除した後のフォーカスの移動先。次の項目の解除ボタン、なければトリガー。
   const removeRefs = React.useRef<(HTMLButtonElement | null)[]>([])
   const triggerRef = React.useRef<HTMLButtonElement>(null)
+  // 押してから離すまでに、メニューの検索欄へのフォーカスで文書がスクロールしても、押した位置で離せば開いたままにする
+  // （combobox.tsx の useReleaseOverPressedTrigger）
+  const keepOpenOnRelease = useReleaseOverPressedTrigger(triggerRef)
   const pendingFocus = React.useRef<number | null>(null)
   React.useLayoutEffect(() => {
     if (pendingFocus.current === null) return
@@ -162,7 +166,9 @@ function MultiSelect({
       items={items}
       value={value}
       onValueChange={(next) => setValue(max !== undefined ? next.slice(0, max) : next)}
-      onOpenChange={(open) => {
+      onOpenChange={(open, details) => {
+        keepOpenOnRelease(open, details)
+        if (details.isCanceled) return
         if (open) setPinned(value)
       }}
       onInputValueChange={(q, details) => {

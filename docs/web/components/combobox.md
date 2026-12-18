@@ -82,6 +82,8 @@
 - 絞り込みの既定は、`label` と `keywords` の部分一致である（[advanced.md](advanced.md#検索の仕様)）。独自の方法は `filter` で渡す。
 - サーバー側で検索する場合は `filter={null}` にし、`useComboboxSearch` の `onQueryChange` を `onInputValueChange` に渡す。待ち時間、古い結果の破棄、閉じた後とアンマウントの後の扱い、再試行は [advanced.md](advanced.md#非同期の検索の責務) を参照する。選んだ項目が検索結果に含まれなくても欄に表示できるよう、製品は選んだ項目を `items` に残す。
 - 無効（`disabled`）と読み取り専用（`readOnly`）では開かない。
+- マウスで欄を押すと、押した時点で開き、検索欄にフォーカスが移る。押したまま欄の外へ動かして離すと、開くのを取り消して閉じる（Base UI の動き）。検索欄が表示領域の外にあると、フォーカスで文書がスクロールし、ポインターを動かしていなくても、離した時点の欄の位置がポインターから外れる。Base UI は離した時点の欄の位置で判定するため、`Combobox` は、離した位置が押した時点の欄の矩形（周りに 5px。Base UI と同じ余白）の中なら、取り消しを止めて開いたままにする（`useReleaseOverPressedTrigger`。Multi Select も同じ）。
+  - 理由：html や body の `zoom` では、メニューが欄から離れた表示領域の外に置かれることがある（[select.md](select.md) の 5 章の制限）。押してから離すまでの間に描画が入ると（利用者のマウスのクリックではほぼ毎回）、開いたメニューが離した時点で閉じた。main の CI run 50345534904（2026-12-18）の Multi Select [webkit-mobile] で、Playwright のクリックで観測した。
 - `name` を指定すると、隠れた入力欄で値（`{ value, label }` の場合は `value`）を送信する。
 - 一覧を開いたまま、後からモーダル（Dialog、Alert Dialog など）が開いた場合、一覧はモーダルの層（z-40）に下がり、新しいモーダルの背面に入って押せなくなる（Select、Popover と同じ。[overlays.md](overlays.md) の「重なり順」）。Patterns Integration Review で追加した（OVL-3）。Multi Select も同じ。
 - メニューの表示上の幅は欄の表示上の幅に合わせ、位置は欄の表示上の座標を基準にする。幅の計算（欄を囲む要素の `zoom` と `transform`、html や body の `zoom`、外側の動きの間）と制限は Select と同じ（[select.md](select.md)）。`ComboboxContent` は、`Combobox.Positioner` の公開 `anchor` API に VirtualElement を渡す。欄の要素は `ComboboxTriggerRefContext` で渡す。`Combobox` は `ComboboxTrigger` が描画されている間だけ設定し、Multi Select は自身のトリガーを渡す。渡されない場合（`ComboboxTrigger` を使わず、検索欄をメニューの外に置く構成など）は `anchor` を指定せず、Base UI の既定の基準（検索欄がメニューの外にある場合は `Combobox.InputGroup`、なければ `Combobox.Input`）を使う。API: [Base UI Combobox — Positioner](https://base-ui.com/react/components/combobox#positioner)。
