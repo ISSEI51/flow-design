@@ -79,7 +79,10 @@
   - 2026-12-18 の手元の計測（Playwright 1.65.1。Popover の上でホイールを 120px ずつ 8 回）：指定がない場合、文書は 600〜960px スクロールした（中にスクロールする範囲がある場合は、中が端に達した後）。指定した後は、Chromium（1280×900、1280×300、Pixel 7 のエミュレーション）で 0px だった。Chromium のタッチのスクロール（Pixel 7 のエミュレーション、内容が収まる Popover の上で指を上へ 200px）は、指定がない場合は文書が 195〜201px スクロールし、指定した後は動かなかった。
   - 制限：WebKit（Safari）は、中にスクロールする範囲がない Popover（内容が収まる場合）では `overscroll-behavior` を扱わず、Popover の上のホイールで文書がスクロールする（1280×900 で 960px）。中にスクロールする範囲がある場合（1280×300）は、文書は動かなかった。iPhone のエミュレーション（mobile WebKit）は、Playwright がホイールとタッチのスクロールを送れないため確かめていない。
   - 縦と横の両方に効く（`overscroll-contain`。上の部品と同じ）。Popup は `overflow-y: auto` のため `overflow-x` も `auto` になり、横もスクロールの領域になる。そのため、Popover の上の横のスクロール（Shift とホイール、トラックパッドの横の動き）は文書に続かず、ポインターが Popover の上にある間は、ブラウザーの横のスワイプによる戻る・進むも起きない（CSS Overscroll Behavior の仕様で、`contain` はスクロールの連鎖とナビゲーションを止める。計測していない）。
-  - 検品：`preview/tests/overlays.spec.ts` の `a wheel inside does not scroll the page`（fits、scrolls）と `a touch scroll inside does not scroll the page`（Chromium のタッチの画面）。
+  - Popover の中の要素でスクロールさせる場合（中の要素に `max-h-*` と `overflow-y-auto` を付ける構成）は、その要素にも `overscroll-contain` を付ける。中の要素が端に達した後のスクロールは Popup に移る。Popup にスクロールする範囲がない場合、WebKit は上の制限により Popup の指定を扱わず、文書がスクロールする。Registry では、分析の絞り込みの一覧（`analytics-parts.tsx` の `analytics-filter-fields`）と通知センターの一覧（`notification-center.tsx` の `notification-scroll`）が付けている。
+    - 2026-12-18 の手元の計測（1280 幅で高さ 900、700、500、ホイールを 120px ずつ 10 回）：中の要素に指定がない場合、WebKit では文書がスクロールした（分析の「その他の条件」で 98 → 969〜1178、通知センターで 2673 → 3514〜3754）。中の要素に指定した後は、WebKit でも文書は動かなかった。Chromium は、Popup に指定がある状態で、中の要素の指定の有無によらず文書が動かなかった（通知センターの Popup は `overflow-hidden`。Popup に指定がない状態では計測していない）。
+    - 中の要素にもスクロールする範囲がない場合（内容が収まる場合）は、上の制限と同じく、WebKit では文書がスクロールする（上の計測からの推測）。
+  - 検品：`preview/tests/overlays.spec.ts` の `a wheel inside does not scroll the page`（fits、scrolls）と `a touch scroll inside does not scroll the page`（Chromium のタッチの画面）。中の要素の指定は、`pages-analytics-comparison.spec.ts` の `a wheel over the filter list in a Popover does not scroll the page` と `system-account-notifications.spec.ts` の `a wheel over the list in the Popover does not scroll the page`（どちらも WebKit で、指定がない場合に失敗する）。
 - 中で Select を開いた場合、Escape は Select だけを閉じる。
 - 画面の端では、はみ出さないように位置と向きを変える（Base UI）。
 - 動きを減らす設定では、大きさを変えず、透明度だけで開閉する。

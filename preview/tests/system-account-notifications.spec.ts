@@ -441,6 +441,36 @@ test.describe("Notification center", () => {
     expect(await chevron.evaluate((el) => getComputedStyle(el).transitionProperty)).toBe("all")
     expect(await chevron.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe("0s")
   })
+
+  // Popover の中の一覧が端に達した後のホイールを、文書に続けない（一覧の overscroll-contain）。Popup（overflow-hidden）には
+  // スクロールする範囲がなく、WebKit は範囲がない要素の overscroll-behavior を扱わないため、Popup の指定だけでは、WebKit で
+  // 文書がスクロールした（1280×900 で 2673 → 3754。docs/web/components/popover.md）。
+  test("a wheel over the list in the Popover does not scroll the page", { tag: "@webkit" }, async ({ page, isMobile }) => {
+    test.skip(isMobile, "モバイルの通知センターは Sheet（モーダル）。ホイールは desktop の画面で送る")
+    await openPage(page)
+    const trigger = centerDemo(page).getByTestId("ntf-trigger")
+    await trigger.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 16))
+    const center = await openCenter(page)
+    expect(await center.getAttribute("data-slot")).toBe("popover-content")
+    const list = center.locator("[data-slot=notification-scroll]")
+    const scrollRange = (el: Element) => el.scrollHeight - el.clientHeight
+    expect(await center.evaluate(scrollRange)).toBe(0)
+    const range = await list.evaluate(scrollRange)
+    expect(range).toBeGreaterThan(40)
+    const html = page.locator("html")
+    const before = await settledScrollTop(html)
+    // 文書は、ホイールの 1 回分（120px）より長く下へスクロールできる（続けば、検品が見落とさない）
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(before + 120)
+    const b = (await list.boundingBox())!
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+    for (let i = 0; i < 8; i++) {
+      await page.mouse.wheel(0, 120)
+      await page.waitForTimeout(80)
+    }
+    // 文書は動かず、一覧は端までスクロールする（ホイールが一覧に届いた）
+    expect(await settledScrollTop(html)).toBe(before)
+    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThanOrEqual(range - 1)
+  })
 })
 
 // ------------------------------------------------------------------ 専用のページ

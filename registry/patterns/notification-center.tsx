@@ -66,7 +66,7 @@ type NotificationCenterProps<T extends NotificationLike> = Pick<
   footer?: React.ReactNode
   /** 一覧のスクロールの領域。位置の復元に使う */
   scrollRef?: React.Ref<HTMLDivElement>
-  /** 一覧のスクロールの領域の className（Popover では max-h-* と overflow-y-auto） */
+  /** 一覧のスクロールの領域の className（Popover では max-h-* と overflow-y-auto。overscroll-contain は部品が付ける） */
   scrollClassName?: string
   /** 初回の読み込みの Skeleton の行の数 */
   loadingRows?: number
@@ -297,7 +297,11 @@ function NotificationCenter<T extends NotificationLike>({
         ref={scrollRef}
         data-slot="notification-scroll"
         aria-busy={feed.status === "loading" || feed.status === "refreshing" || undefined}
-        className={cn("mt-2 min-h-0 min-w-0", scrollClassName)}
+        // overscroll-contain：一覧が端に達した後のホイールとタッチのスクロールを、文書に続けない。Popover の中で一覧を
+        // スクロールさせる場合（scrollClassName の overflow-y-auto）、Popup（overflow-hidden）にはスクロールする範囲がなく、
+        // WebKit は範囲がない要素の overscroll-behavior を扱わないため、Popup の指定だけでは文書がスクロールする
+        // （docs/web/components/popover.md）。スクロールの領域でない場合（Sheet の中）は効果がない。
+        className={cn("mt-2 min-h-0 min-w-0 overscroll-contain", scrollClassName)}
         onFocus={() => (listFocused.current = true)}
         onBlur={(event) => {
           const el = event.target

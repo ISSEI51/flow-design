@@ -425,6 +425,7 @@ useEffect(() => {
 </Popover>
 ```
 
+- 一覧のスクロールの領域（`notification-scroll`）には、部品が `overscroll-contain` を付ける。一覧が端に達した後のホイールとタッチのスクロールを文書に続けないため。Popup（`overflow-hidden`）にはスクロールする範囲がなく、WebKit は範囲がない要素の `overscroll-behavior` を扱わないため、Popover の指定だけでは文書がスクロールする（[Popover](../components/popover.md) の 5）。
 - Popover の高さは `--available-height` から決めず、固定の上限にする。位置の再計算で高さが変わると、ResizeObserver の通知が続く（Chromium の `ResizeObserver loop completed with undelivered notifications` を確認した）。
 - プレビュー：`#/notifications`。画面の部品は [`preview/src/pages/system-account/notification-screens.tsx`](../../../preview/src/pages/system-account/notification-screens.tsx)（`NotificationHeaderCenter`、`NotificationInbox`、`NotificationSettingsMatrix`、`useMockNotificationFeed`）。模擬のサーバーは [`notifications-server.ts`](../../../preview/src/data/system-account/notifications-server.ts)（`window.__fdSaNotificationsServer`）。
 
