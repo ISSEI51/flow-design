@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { test } from "node:test"
@@ -8,7 +9,7 @@ import { fileURLToPath } from "node:url"
 import { parse } from "@babel/parser"
 import { LANE_SCOPES, RUNTIME_DIAGNOSTIC_TYPES, TRACE_PROFILES, TRACE_PROFILE_LANES, collectScoped, commandMain, decide, inputHashes, inspectLane, laneTrace,
   laneTraceProfile, recordRunnerInfo, requireCurrentLaneArtifacts, requireScopedLaneArtifacts, runtimeDiagnostic, runtimeSkipFromSource, scopedCoverageProblems,
-  scopedDecision, scopedPlan, selectJobs, selectScopedJobs, staticJobProblems } from "./parallel-full-ci.mjs"
+  scopedDecision, scopedPlan, getJson, selectJobs, selectScopedJobs, staticJobProblems } from "./parallel-full-ci.mjs"
 import { enginesForLane } from "../verify/measure-runtime-versions.mjs"
 import { captureRunnerInfo } from "../verify/runner-info.mjs"
 import { LANES, hash, lanesForPlanGroups, listLaneCheckout, plannedGroupTests, selectionEvidence, selectionFromListings, testIdentity,
@@ -1975,4 +1976,40 @@ test("the scoped matrix runs the full lane steps for the plan's lanes and keeps 
   // the full path keeps its jobs and check names
   for (const name of ["preview-full-run1", "preview-full-review", "preview-full", "quality-summary"]) jobBlock(name)
   assert.doesNotMatch(workflow, /scoped-ci\.sh/)
+})
+
+// getJson (the REST reader of the judges): HTTP 5xx is retried twice and logged; 4xx is not retried.
+test("getJson retries HTTP 5xx twice with a log line each time, and does not retry 4xx", async () => {
+  const run = async (statuses) => {
+    const requests = []
+    const server = createServer((request, response) => {
+      const status = statuses[Math.min(requests.length, statuses.length - 1)]
+      requests.push({ url: request.url, authorization: request.headers.authorization })
+      response.writeHead(status, { "content-type": "application/json" })
+      response.end(JSON.stringify(status === 200 ? { total_count: 0, jobs: [] } : { message: `stub ${status}` }))
+    })
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))
+    const lines = []
+    const get = getJson("fixture-token", "ISSEI51/flow-design", { api: `http://127.0.0.1:${server.address().port}`,
+      retry: { log: (line) => lines.push(line), sleep: async () => {} } })
+    try {
+      return { result: await get("/actions/runs/4747/attempts/1/jobs?per_page=100"), requests, lines }
+    } catch (error) { return { error, requests, lines } } finally { await new Promise((resolve) => server.close(resolve)) }
+  }
+  const retried = await run([500, 200])
+  assert.deepEqual(retried.result, { total_count: 0, jobs: [] })
+  assert.equal(retried.requests.length, 2)
+  assert.ok(retried.requests.every((request) => request.url === "/repos/ISSEI51/flow-design/actions/runs/4747/attempts/1/jobs?per_page=100" &&
+    request.authorization === "Bearer fixture-token"))
+  assert.deepEqual(retried.lines, ["GitHub request GET /actions/runs/4747/attempts/1/jobs?per_page=100 failed with HTTP 500; retry 1 of 2 in 2000 ms"])
+  const always = await run([502])
+  assert.equal(always.error?.message, "GitHub API /actions/runs/4747/attempts/1/jobs?per_page=100 returned HTTP 502")
+  assert.equal(always.requests.length, 3)
+  assert.equal(always.lines.length, 2)
+  for (const status of [403, 404]) {
+    const client = await run([status, 200])
+    assert.equal(client.error?.message, `GitHub API /actions/runs/4747/attempts/1/jobs?per_page=100 returned HTTP ${status}`)
+    assert.equal(client.requests.length, 1)
+    assert.deepEqual(client.lines, [])
+  }
 })

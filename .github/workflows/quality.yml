@@ -40,6 +40,7 @@ jobs:
       # (scripts/quality/plan-base.mjs reads the runs and their quality-summary artifacts with the
       # token), so a push whose run was cancelled while pending stays in the next range; before is
       # only recorded. An unresolved range selects every check and records the reason.
+      # Only a push reads the API, so a pull_request run's step gets an empty token.
       # fetch-depth 0 above keeps the first parent and the push base in the clone.
       - id: scope
         env:
@@ -47,7 +48,7 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
-          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
         run: node scripts/quality/plan.mjs --event "$EVENT_NAME" --head "$HEAD_SHA" --pr-head "$PR_HEAD_SHA" --before "$PUSH_BEFORE"
       # A source-shaped candidate alone does not skip the seven stages. The
       # baseline GitHub artifacts and both clean builds must pass first.

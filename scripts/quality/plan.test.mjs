@@ -8,6 +8,7 @@ import { dirname, join } from "node:path"
 import test from "node:test"
 import { LANES_BY_PREVIEW_GROUP, classify, classifyPreviewGroups, classifySkills, dateOnlyPlan, planFromRange, resolveRange, scopedLanes } from "./plan.mjs"
 import { LANES, PLAN_GROUPS, lanesForPlanGroups } from "./parallel-selection.mjs"
+import { previousRunBase, previousRunBaseFromEnv, REQUEST_TIMEOUT_MS } from "./plan-base.mjs"
 
 // plan.mjs and the modules it imports; a checkout runs them without node_modules.
 const PLAN_MODULES = ["plan.mjs", "plan-base.mjs", "github-artifact.mjs"]
@@ -310,12 +311,19 @@ function planStep() {
   assert.ok(run && !run.startsWith("|") && !run.startsWith(">"), "plan step run must be one line")
   return { env, run }
 }
-// `${{ a || b }}` of github.* paths: the first non-empty value, or an empty string.
+// `${{ ... }}` of github.* paths. `a || b`: the first non-empty value, or an empty string. `p == 'x' && a || ''`: a when
+// the path p equals x, otherwise an empty string (GitHub's && and || return one of their operands).
 const evaluate = (text, context) => text.replace(/\$\{\{\s*(.+?)\s*\}\}/g, (_, expression) => {
-  for (const part of expression.split("||").map((value) => value.trim())) {
+  const read = (part) => {
     assert.match(part, /^github(?:\.[a-z_]+)+$/, `unsupported expression ${part}`)
-    const value = part.split(".").slice(1).reduce((node, key) => node?.[key], context)
-    if (value !== undefined && value !== null && value !== "") return String(value)
+    return part.split(".").slice(1).reduce((node, key) => node?.[key], context)
+  }
+  const present = (value) => value !== undefined && value !== null && value !== ""
+  const guarded = /^(github(?:\.[a-z_]+)+) == '([a-z_]+)' && (github(?:\.[a-z_]+)+) \|\| ''$/.exec(expression)
+  if (guarded) return read(guarded[1]) === guarded[2] && present(read(guarded[3])) ? String(read(guarded[3])) : ""
+  for (const part of expression.split("||").map((value) => value.trim())) {
+    const value = read(part)
+    if (present(value)) return String(value)
   }
   return ""
 })
@@ -415,7 +423,8 @@ const everyCheck = (result, reason, label = "") => {
 
 // GitHub REST API stub for the plan step of a push (scripts/quality/plan-base.mjs). runs[0] is the current run.
 // summaries maps a run ID to its quality-summary artifact: { verdict, expired, corrupt } (corrupt: the served ZIP bytes
-// differ from the listed digest). fail maps a path prefix (below /repos/ISSEI51/flow-design) to an HTTP status.
+// differ from the listed digest). fail maps a path prefix (below /repos/ISSEI51/flow-design) to an HTTP status; flaky maps a
+// prefix to { status, times }: the first `times` requests under it get `status`, later ones the normal answer.
 const WORKFLOW_ID = 439191392 // Quality
 const mainRun = (id, number, headSha, { status = "completed", conclusion = "success", attempt = 1 } = {}) => ({ id, run_number: number,
   run_attempt: attempt, head_sha: headSha, status, conclusion: status === "completed" ? conclusion : null, event: "push",
@@ -423,7 +432,7 @@ const mainRun = (id, number, headSha, { status = "completed", conclusion = "succ
 const summaryOf = (run, concluded) => ({ schema: 1, runId: String(run.id), runAttempt: String(run.run_attempt), sha: run.head_sha,
   verdict: concluded ? "pass" : "fail", problems: [], selectedJobs: ["plan", "static"], selectedJobsConcluded: concluded })
 const counted = (run) => ({ [run.id]: { verdict: summaryOf(run, true) } })
-async function githubStub({ runs, summaries = {}, fail = {} }) {
+async function githubStub({ runs, summaries = {}, fail = {}, flaky = {} }) {
   const dir = mkdtempSync(join(tmpdir(), "flow-quality-plan-github-"))
   const requests = []
   const listings = new Map()
@@ -451,6 +460,9 @@ async function githubStub({ runs, summaries = {}, fail = {} }) {
     if (request.headers.authorization !== "Bearer fixture-token") return send(401, { message: "Bad credentials" })
     const path = request.url.slice("/repos/ISSEI51/flow-design".length)
     for (const [prefix, status] of Object.entries(fail)) if (path.startsWith(prefix)) return send(status, { message: "stub failure" })
+    for (const [prefix, rule] of Object.entries(flaky)) {
+      if (path.startsWith(prefix) && rule.times > 0) { rule.times--; return send(rule.status, { message: "stub flaky failure" }) }
+    }
     let match
     if ((match = /^\/actions\/runs\/([0-9]+)$/.exec(path))) {
       const run = runs.find((item) => item.id === Number(match[1]))
@@ -473,8 +485,8 @@ async function githubStub({ runs, summaries = {}, fail = {} }) {
     close: async () => { await new Promise((resolve) => server.close(resolve)); rmSync(dir, { recursive: true, force: true }) } }
 }
 // The plan step of a push of `head`, with the GitHub stub serving `runs` (runs[0] is the current run).
-async function pushPlan(dir, { head, before, runs, summaries, fail, env = {}, context = {} }) {
-  const stub = await githubStub({ runs, summaries, fail })
+async function pushPlan(dir, { head, before, runs, summaries, fail, flaky, env = {}, context = {} }) {
+  const stub = await githubStub({ runs, summaries, fail, flaky })
   try {
     const result = await runPlanStep(dir, { ...pushContext(head, before), ...context },
       { GITHUB_API_URL: stub.url, GITHUB_RUN_ID: String(runs[0].id), GITHUB_RUN_NUMBER: String(runs[0].run_number), ...env })
@@ -647,14 +659,15 @@ test("plan step: a push selects every check when its base cannot be determined",
     const previous = mainRun(301, 31, f.root)
     const elsewhere = mainRun(301, 31, discarded)
     const cases = [
-      ["the current run cannot be read", { fail: { "/actions/runs/302": 503 } },
+      // HTTP 5xx is retried twice (3 requests, 2 s and 8 s apart) before the plan gives up; 4xx is not retried.
+      ["the current run cannot be read (5xx after the retries)", { fail: { "/actions/runs/302": 503 }, requests: ["/actions/runs/302", 3] },
         /^the current run could not be read: GitHub API \/actions\/runs\/302 returned HTTP 503$/],
-      ["the run list cannot be read", { fail: { "/actions/workflows/": 500 } },
-        /^the earlier runs could not be listed: GitHub API \/actions\/workflows\/439191392\/runs\?branch=main&event=push&per_page=100 returned HTTP 500$/],
-      ["the artifact list cannot be read", { fail: { "/actions/runs/301/artifacts": 500 } },
-        /^the artifacts of run 301 could not be listed: GitHub API \/actions\/runs\/301\/artifacts\?per_page=100 returned HTTP 500$/],
-      ["the summary cannot be downloaded", { fail: { "/actions/artifacts/": 500 } },
-        /^quality-summary-301-1 of run 301 could not be read: GitHub artifact [0-9]+ download returned HTTP 500$/],
+      ["the run list cannot be read (4xx)", { fail: { "/actions/workflows/": 403 }, requests: ["/actions/workflows/", 1] },
+        /^the earlier runs could not be listed: GitHub API \/actions\/workflows\/439191392\/runs\?branch=main&event=push&per_page=100 returned HTTP 403$/],
+      ["the artifact list cannot be read (4xx)", { fail: { "/actions/runs/301/artifacts": 404 }, requests: ["/actions/runs/301/artifacts", 1] },
+        /^the artifacts of run 301 could not be listed: GitHub API \/actions\/runs\/301\/artifacts\?per_page=100 returned HTTP 404$/],
+      ["the summary cannot be downloaded (4xx)", { fail: { "/actions/artifacts/": 410 }, requests: ["/actions/artifacts/", 1] },
+        /^quality-summary-301-1 of run 301 could not be read: GitHub artifact [0-9]+ download returned HTTP 410$/],
       ["the token is missing", { context: { token: "" } }, /^GITHUB_TOKEN is not set, so the earlier runs cannot be read$/],
       ["the API root is not GitHub", { env: { GITHUB_API_URL: "http://example.invalid" } },
         /^GITHUB_API_URL "http:\/\/example\.invalid" is not the GitHub REST API$/],
@@ -683,6 +696,11 @@ test("plan step: a push selects every check when its base cannot be determined",
       try {
         everyCheck(result, reason, label)
         assert.equal(result.plan.range.push.before, f.root, label)
+        if (change.requests) {
+          const [prefix, count] = change.requests
+          assert.equal(result.requests.filter((request) => request.url.startsWith(`/repos/ISSEI51/flow-design${prefix}`)).length, count, label)
+          assert.equal(result.stderr.split("\n").filter((line) => line.startsWith("GitHub request ")).length, count - 1, label)
+        }
       } catch (error) {
         failures.push(`${label}: full=${result.plan?.full} files=${JSON.stringify(result.plan?.files)} source=${result.plan?.range?.source} ` +
           `reason=${JSON.stringify(result.plan?.range?.reason ?? null)}`)
@@ -690,6 +708,143 @@ test("plan step: a push selects every check when its base cannot be determined",
     }
     assert.deepEqual(failures, [])
   } finally { rmSync(f.dir, { recursive: true, force: true }) }
+})
+
+test("plan step: a GitHub 5xx while the base is searched is retried and logged, and the push keeps its scoped plan", async () => {
+  const f = rangeFixture()
+  try {
+    f.write(SPEC_A, "push A\n"); f.commit("push A")
+    f.write(SPEC_B, "push B\n")
+    const pushed = f.commit("push B")
+    const previous = mainRun(101, 11, f.root)
+    // The run list (githubGet) and the summary download (verifiedArtifact) each fail once.
+    const result = await pushPlan(f.dir, { head: pushed, before: f.root, runs: [mainRun(102, 12, pushed, { status: "in_progress" }), previous],
+      summaries: counted(previous), flaky: { "/actions/workflows/": { status: 502, times: 1 }, "/actions/artifacts/": { status: 503, times: 1 } } })
+    scopedSpecs(result, f.root)
+    assert.equal(result.plan.range.source, "push-previous-run")
+    assert.deepEqual(result.stderr.split("\n").filter((line) => line.startsWith("GitHub request ")).map((line) => line.replace(/artifact [0-9]+/, "artifact <id>")), [
+      "GitHub request GET /actions/workflows/439191392/runs?branch=main&event=push&per_page=100 failed with HTTP 502; retry 1 of 2 in 2000 ms",
+      "GitHub request artifact <id> download failed with HTTP 503; retry 1 of 2 in 2000 ms"])
+  } finally { rmSync(f.dir, { recursive: true, force: true }) }
+})
+
+// previousRunBase with a GitHub API held in memory. runs[0] is the current run; artifacts maps a run ID to its artifact
+// list (default: the summary of its latest attempt); verdicts maps an artifact name to its verdict.json object.
+const SHA_1 = "1".repeat(40)
+const SHA_2 = "2".repeat(40)
+const SHA_3 = "3".repeat(40)
+async function baseOf({ runs, artifacts = {}, verdicts = {} }) {
+  const summaryName = (run) => `quality-summary-${run.id}-${run.run_attempt}`
+  const listingOf = (run) => artifacts[run.id] ?? { total_count: 1, artifacts: [{ id: run.id * 10, name: summaryName(run), expired: false }] }
+  const get = async (path) => {
+    let match
+    if ((match = /^\/actions\/runs\/([0-9]+)$/.exec(path))) return runs.find((run) => run.id === Number(match[1]))
+    if (path.startsWith(`/actions/workflows/${WORKFLOW_ID}/runs?`)) return { total_count: runs.length, workflow_runs: runs }
+    if ((match = /^\/actions\/runs\/([0-9]+)\/artifacts\?per_page=100$/.exec(path))) return listingOf(runs.find((run) => run.id === Number(match[1])))
+    throw new Error(`unexpected path ${path}`)
+  }
+  const fetchSummary = async ({ run }) => JSON.stringify(verdicts[summaryName(run)] ?? summaryOf(run, true))
+  return previousRunBase({ get, fetchSummary, runId: runs[0].id, head: runs[0].head_sha })
+}
+
+test("push base: the summary of the run's latest attempt decides, also after a re-run (run_attempt 2)", async () => {
+  const current = mainRun(503, 53, SHA_3, { status: "in_progress" })
+  const rerun = mainRun(502, 52, SHA_2, { attempt: 2 })
+  const older = mainRun(501, 51, SHA_1)
+  const attempt1 = { ...rerun, run_attempt: 1 }
+  // Only the attempt 2 summary exists and it counts: the base is the re-run's head.
+  let result = await baseOf({ runs: [current, rerun, older] })
+  assert.equal(result.reason, null)
+  assert.equal(result.base, SHA_2)
+  assert.deepEqual(result.baseRun, { id: 502, number: 52, attempt: 2, headSha: SHA_2, status: "completed", conclusion: "success" })
+  // Both attempts left a summary. Attempt 1 concluded, attempt 2 did not: the latest attempt decides, so the run is passed over.
+  result = await baseOf({ runs: [current, rerun, older],
+    artifacts: { 502: { total_count: 2, artifacts: [{ id: 5021, name: "quality-summary-502-1", expired: false }, { id: 5022, name: "quality-summary-502-2", expired: false }] } },
+    verdicts: { "quality-summary-502-1": summaryOf(attempt1, true), "quality-summary-502-2": summaryOf(rerun, false) } })
+  assert.equal(result.base, SHA_1)
+  assert.deepEqual(result.passedOver.map((run) => [run.id, run.attempt, run.reason]), [[502, 2, "not every selected job ended in success or failure"]])
+  // An attempt 2 verdict that names attempt 1 does not belong to the run's latest attempt.
+  result = await baseOf({ runs: [current, rerun, older], verdicts: { "quality-summary-502-2": summaryOf(attempt1, true) } })
+  assert.equal(result.base, null)
+  assert.equal(result.reason, `quality-summary-502-2 of run 502 does not belong to run 502 attempt 2 at ${SHA_2}`)
+})
+
+test("push base: the newest earlier run by run number counts first, whatever the API's order", async () => {
+  const current = mainRun(503, 53, SHA_3, { status: "in_progress" })
+  const result = await baseOf({ runs: [current, mainRun(501, 51, SHA_1), mainRun(502, 52, SHA_2)] })
+  assert.equal(result.base, SHA_2)
+  assert.equal(result.baseRun.id, 502)
+})
+
+test("push base: invalid or incomplete GitHub data leaves the base undetermined (every check), not passed over", async () => {
+  const current = mainRun(503, 53, SHA_3, { status: "in_progress" })
+  const earlier = mainRun(502, 52, SHA_2)
+  const older = mainRun(501, 51, SHA_1)
+  const summary = (id, extra = {}) => ({ id, name: "quality-summary-502-1", expired: false, ...extra })
+  const cases = [
+    ["the current run is a pull_request run", { runs: [{ ...current, event: "pull_request" }, earlier, older] },
+      `the current run 503 is not a main push run of ${SHA_3} with a workflow and a run number`],
+    ["the current run is on another branch", { runs: [{ ...current, head_branch: "other" }, earlier, older] },
+      `the current run 503 is not a main push run of ${SHA_3} with a workflow and a run number`],
+    ["the newest earlier run has an invalid head SHA", { runs: [current, { ...earlier, head_sha: "abc" }, older] },
+      "run #52 has an invalid ID, attempt, head SHA or status"],
+    ["the newest earlier run has no attempt", { runs: [current, { ...earlier, run_attempt: 0 }, older] },
+      "run #52 has an invalid ID, attempt, head SHA or status"],
+    ["the artifact list has more artifacts than it lists", { runs: [current, earlier, older], artifacts: { 502: { total_count: 101, artifacts: [summary(5021)] } } },
+      "the artifact list of run 502 is incomplete"],
+    ["two artifacts have the summary's name", { runs: [current, earlier, older], artifacts: { 502: { total_count: 2, artifacts: [summary(5021), summary(5022)] } } },
+      "run 502 has 2 artifacts named quality-summary-502-1"],
+    ["the summary's expired field is missing", { runs: [current, earlier, older], artifacts: { 502: { total_count: 1, artifacts: [summary(5021, { expired: undefined })] } } },
+      "quality-summary-502-1 of run 502 has expired, so whether its selected jobs concluded cannot be determined"],
+    ["the summary's expired field is null", { runs: [current, earlier, older], artifacts: { 502: { total_count: 1, artifacts: [summary(5021, { expired: null })] } } },
+      "quality-summary-502-1 of run 502 has expired, so whether its selected jobs concluded cannot be determined"],
+  ]
+  const failures = []
+  for (const [label, change, reason] of cases) {
+    const result = await baseOf(change)
+    if (result.base !== null || result.reason !== reason) failures.push(`${label}: base=${result.base} reason=${JSON.stringify(result.reason)}`)
+  }
+  assert.deepEqual(failures, [])
+})
+
+test("push base: every GitHub request of the plan step, the summary download included, ends after REQUEST_TIMEOUT_MS (30 s)", async () => {
+  const current = mainRun(503, 53, SHA_3, { status: "in_progress" })
+  const previous = mainRun(502, 52, SHA_2)
+  const stub = await githubStub({ runs: [current, previous], summaries: counted(previous) })
+  const timeouts = []
+  const signals = []
+  const original = AbortSignal.timeout
+  AbortSignal.timeout = (ms) => { timeouts.push(ms); return original.call(AbortSignal, ms) }
+  try {
+    const result = await previousRunBaseFromEnv({ head: SHA_3,
+      env: { GITHUB_TOKEN: "fixture-token", GITHUB_API_URL: stub.url, GITHUB_REPOSITORY: "ISSEI51/flow-design", GITHUB_RUN_ID: "503" },
+      fetchImpl: (url, options) => { signals.push([new URL(url).pathname, options?.signal instanceof AbortSignal]); return fetch(url, options) } })
+    assert.equal(result.base, SHA_2)
+  } finally { AbortSignal.timeout = original; await stub.close() }
+  assert.equal(REQUEST_TIMEOUT_MS, 30_000)
+  assert.deepEqual(signals, [
+    ["/repos/ISSEI51/flow-design/actions/runs/503", true],
+    [`/repos/ISSEI51/flow-design/actions/workflows/${WORKFLOW_ID}/runs`, true],
+    ["/repos/ISSEI51/flow-design/actions/runs/502/artifacts", true],
+    ["/repos/ISSEI51/flow-design/actions/artifacts/17134392093/zip", true]])
+  assert.deepEqual(timeouts, [30_000, 30_000, 30_000, 30_000])
+})
+
+test("push base: each GitHub request ends after its timeout, is retried, and an unanswered search leaves the base undetermined", async () => {
+  const requests = []
+  const server = createServer((request) => { requests.push(request.url) }) // never answers
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))
+  const lines = []
+  try {
+    const result = await previousRunBaseFromEnv({ head: SHA_3,
+      env: { GITHUB_TOKEN: "fixture-token", GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`, GITHUB_REPOSITORY: "ISSEI51/flow-design", GITHUB_RUN_ID: "503" },
+      retry: { timeoutMs: 100, log: (line) => lines.push(line), sleep: async () => {} } })
+    assert.equal(result.base, null)
+    assert.equal(result.reason, "the current run could not be read: GitHub request GET /actions/runs/503 failed after 3 attempts: no response within 100 ms")
+    assert.deepEqual(requests, ["/repos/ISSEI51/flow-design/actions/runs/503", "/repos/ISSEI51/flow-design/actions/runs/503", "/repos/ISSEI51/flow-design/actions/runs/503"])
+    assert.deepEqual(lines, ["GitHub request GET /actions/runs/503 failed with no response within 100 ms; retry 1 of 2 in 2000 ms",
+      "GitHub request GET /actions/runs/503 failed with no response within 100 ms; retry 2 of 2 in 8000 ms"])
+  } finally { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)) }
 })
 
 test("plan step: a merge commit whose first parent is not in a shallow clone selects every check", async () => {
@@ -788,8 +943,11 @@ test("plan step derives the range from the checked-out commit, not from the even
   const { env, run } = planStep()
   assert.doesNotMatch(JSON.stringify({ env, run }), /pull_request\.base/)
   assert.equal(env.HEAD_SHA, "${{ github.sha }}")
-  // The push base is read from the earlier runs with the job's token (actions: read).
-  assert.equal(env.GITHUB_TOKEN, "${{ github.token }}")
+  // The push base is read from the earlier runs with the job's token (actions: read). A pull request's plan does not
+  // read the API, so its step gets an empty token.
+  assert.equal(env.GITHUB_TOKEN, "${{ github.event_name == 'push' && github.token || '' }}")
+  assert.equal(evaluate(env.GITHUB_TOKEN, { ...pushContext("a".repeat(40), "b".repeat(40)), token: "fixture-token" }), "fixture-token")
+  assert.equal(evaluate(env.GITHUB_TOKEN, { ...prContext("a".repeat(40), "b".repeat(40), "c".repeat(40)), token: "fixture-token" }), "")
   assert.match(workflowText, /\n {2}plan:\n {4}runs-on: [^\n]+\n {4}permissions:\n {6}contents: read\n {6}actions: read\n/)
   assert.match(workflowText, /- uses: actions\/checkout@[a-f0-9]{40} # v[0-9.]+\n {8}with:\n {10}fetch-depth: 0\n {10}persist-credentials: false\n(?: {6}#.*\n)* {6}- id: scope\n/)
 })
