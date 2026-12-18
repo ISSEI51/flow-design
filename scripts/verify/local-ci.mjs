@@ -5,7 +5,7 @@
 //   node scripts/verify/local-ci.mjs [plan | <job>,<job>...] [--with-preview] [--dry-run]
 //     plan（既定）: CI と同じ plan（scripts/quality/plan.mjs、origin/main との merge-base から HEAD までの差分）が選ぶ job。
 //       origin/main がなく範囲を決められない場合は、CI と同じくすべての job（skills-package と skills-fixtures は、CI と
-//       同じく、使う file が checkout にある場合だけ）。ただし preview は、--with-preview を付けた
+//       同じく、HEAD がその job の領域の file を 1 つでも追跡する場合だけ）。ただし preview は、--with-preview を付けた
 //       場合だけ実行する（共有の排他ロックを全件の 2 回の実行の間持つため。下の PREVIEW_HOLD）。付けない場合、plan が選んだ
 //       preview は not-run と記録し、全体の結果は incomplete（終了コード 3）になる
 //     <job>,<job>...: 指定した job だけ（static、registry-install、site-browser、skills-package、skills-fixtures、preview）。
@@ -77,7 +77,7 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
-import { unresolvedSkillsScope } from "../quality/plan.mjs"
+import { trackedFilesOf, unresolvedSkillsScope } from "../quality/plan.mjs"
 
 export const WORKFLOW = ".github/workflows/quality.yml"
 const SELF = fileURLToPath(import.meta.url)
@@ -108,14 +108,16 @@ const RUNNABLE = LOCAL_JOBS.filter((entry) => entry.select).map((entry) => entry
 
 // quality.yml の plan の outputs（完全一致。値の変更、追加、削除は終了コード 2）。選択の条件（LOCAL_JOBS の conditions）が
 // 使う 7 つは、plan.mjs（id: scope の手順）の同じ名前の出力でなければならない。手元の選択は plan.mjs の JSON の同じ値を
-// 使うため、別の出力を割り当てると CI だけが別の job を実行する（PR #100 の差分のレビューの L3）。ほかの 3 つは preview の
-// job が使う（手元では full-pair.sh が代わり、使わない）。
+// 使うため、別の出力を割り当てると CI だけが別の job を実行する（PR #100 の差分のレビューの L3）。ほかの 4 つのうち、
+// preview_groups、date_only、base_sha は preview の job が使い（手元では full-pair.sh が代わり、使わない）、unselected_jobs は
+// quality-summary が verdict に記録する（手元では、範囲を決められない場合の planReason に同じ job と理由を書く）。
 export const SELECTION_OUTPUTS = ["full", "preview", "scoped_lanes", "site", "registry", "skills", "skills_fixtures"]
 export const PLAN_OUTPUTS = {
   ...Object.fromEntries(SELECTION_OUTPUTS.map((name) => [name, `\${{ steps.scope.outputs.${name} }}`])),
   preview_groups: "${{ steps.scope.outputs.preview_groups }}",
   date_only: "${{ steps.date_ready.outputs.date_only }}",
   base_sha: "${{ steps.scope.outputs.base_sha }}",
+  unselected_jobs: "${{ steps.scope.outputs.unselected_jobs }}",
 }
 // local-ci が quality.yml の手順を実行せず、手元の別の処理が代わる job（mode が steps でないもの）: plan（plan.mjs を
 // merge-base から HEAD の範囲で実行する）、preview の 7 つ（scripts/verify/full-pair.sh）、quality-summary（下の summary）。
@@ -128,7 +130,7 @@ export const REPLACED_JOBS = LOCAL_JOBS.filter((entry) => entry.mode !== "steps"
 // Dependabot（.github/dependabot.yml の github-actions）が、これらの job の `uses: actions/...@<sha>` の行を変える PR では、
 // static の job の local-ci.test.mjs が、この値を更新するまで失敗する。手元はこれらの action を使わない（plan、full-pair.sh、
 // summary のどれも action を実行しない）ため、変わった行が `uses:` の行だけであることを確かめて、同じ branch で値を更新する。
-export const REPLACED_JOBS_DIGEST = "1dbe6e3f1e6a894224f77d772490b6f7d1fb46a7f4016516ca64428226561d77"
+export const REPLACED_JOBS_DIGEST = "171bb33962e1271dcedf42ce37417839681b96e40405450958e2572259aa78ea"
 // 手順を実行する job（mode が steps）の key のうち、local-ci が適用しないもの。値が変わると CI の結果だけが変わりうる
 // （例: needs: に skipped になりうる job を加えると、GitHub はその job も skipped にし、quality-summary が失敗する。runs-on: の
 // 別の OS、短い timeout-minutes:、permissions: の不足も CI だけが失敗する）。その行（入れ子の行を含む。空行、行末の空白、
@@ -640,8 +642,8 @@ export function localStep(step, { runnerTemp, platform = process.platform }) {
 }
 
 // plan の結果（plan.mjs の JSON。null は範囲を決められなかった場合で、CI と同じくすべてを選ぶ。ただし skills の 2 つの
-// job は、CI と同じく、使う file が checkout にある場合だけ選ぶ：unresolvedSkills は plan.mjs の unresolvedSkillsScope の
-// 結果）と引数から、CI が実行する job（planned）と、手元で実行する job（run）を決める。plan では、preview は
+// job は、CI と同じく、HEAD がその job の領域の file を 1 つでも追跡する場合だけ選ぶ：unresolvedSkills は plan.mjs の
+// unresolvedSkillsScope の結果）と引数から、CI が実行する job（planned）と、手元で実行する job（run）を決める。plan では、preview は
 // withPreview の場合だけ run に入る。
 export function selectJobs(argument, plan, { withPreview = false, unresolvedSkills = { skills: true, skillsFixtures: true } } = {}) {
   const planned = plan === null
@@ -768,7 +770,8 @@ async function main(args) {
     try { base = git(["merge-base", "HEAD", "origin/main"], root) } catch {}
     const plan = base ? JSON.parse(execFileSync(process.execPath, ["scripts/quality/plan.mjs", base, head], { cwd: root, encoding: "utf8" })) : null
     try {
-      const unresolvedSkills = plan ? undefined : unresolvedSkillsScope((file) => existsSync(join(root, file)))
+      // CI の plan と同じく HEAD が追跡する file で決める（job は HEAD を checkout して実行し、作業ツリーの変更は実行しない）。
+      const unresolvedSkills = plan ? undefined : unresolvedSkillsScope(trackedFilesOf("HEAD", root))
       selection = { plan, unselectedJobs: unresolvedSkills?.unselectedJobs ?? [], ...selectJobs(argument, plan, { withPreview, unresolvedSkills }) }
       plans = stepPlans(jobs, selection.run)
     } catch (error) { problems.push(error.message) }

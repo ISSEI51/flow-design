@@ -6,7 +6,6 @@ import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 
-import { SKILLS_JOB_FILES } from "../quality/plan.mjs"
 import { checkCorrespondence, jobStatuses, LOCAL_JOBS, localStep, nodeModulesProblems, nodeProblems, parseWorkflow, PLAN_OUTPUTS, PREVIEW_HOLD, REPLACED_JOBS,
   REPLACED_JOBS_DIGEST, replacedJobsDigest, RUN_STEP_KEYS, selectJobs, SELECTION_OUTPUTS, SKIPPED_ACTION_WITH, SKIPPED_ACTIONS, SKIPPED_STEP_KEYS,
   SKIPPED_STEPS_DIGEST, skippedStepsDigest, STEP_JOB_KEYS, STEP_JOBS_SETUP_DIGEST, stepJobsSetupDigest, stepJobStepProblems, stepPlans, TOP_LEVEL_KEYS,
@@ -277,7 +276,7 @@ test("job selection follows the plan as quality.yml's conditions do; preview run
   assert.deepEqual(select("plan", plan({ full: true, preview: true, site: true, registry: true })),
     { planned: ["static", "registry-install", "site-browser", "preview"], run: ["static", "registry-install", "site-browser"] })
   assert.equal(selectJobs("plan", null).planned.size, 6, "an unresolved range selects every job, as in CI")
-  // As in CI (plan.mjs unresolvedSkillsScope), an unresolved range leaves out a skills job whose files are not in the checkout.
+  // As in CI (plan.mjs unresolvedSkillsScope), an unresolved range leaves out a skills job when HEAD tracks no file of its area.
   assert.deepEqual([...selectJobs("plan", null, { unresolvedSkills: { skills: false, skillsFixtures: false } }).planned],
     ["static", "registry-install", "site-browser", "preview"])
   assert.deepEqual([...selectJobs("plan", null, { unresolvedSkills: { skills: true, skillsFixtures: false } }).planned],
@@ -851,7 +850,7 @@ test("--dry-run prints JSON lines: the plan, then each requested job with its ru
 
 test("--dry-run of the plan leaves preview out unless --with-preview, which first states the expected hold of the shared lock", () => {
   // A repository with only quality.yml and .node-version, and no origin/main: the range is unresolved, so the plan selects
-  // every job, preview among them, as in CI, except the skills jobs whose files are not in the checkout (plan.mjs
+  // every job, preview among them, as in CI, except a skills job when HEAD tracks no file of its area (plan.mjs
   // unresolvedSkillsScope). (The plan of this repository depends on the branch.)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "local-ci-plan-")))
   try {
@@ -867,22 +866,30 @@ test("--dry-run of the plan leaves preview out unless --with-preview, which firs
       assert.equal(result.status, 0, result.stdout + result.stderr)
       return result.stdout.trim().split("\n").map((line) => JSON.parse(line))
     }
+    const commit = (message) => {
+      git("add", "-A")
+      git("-c", "user.name=local-ci test", "-c", "user.email=local-ci@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", message)
+    }
+    const write = (file) => { mkdirSync(dirname(join(dir, file)), { recursive: true }); writeFileSync(join(dir, file), "fixture\n") }
+    const noSkills = "origin/main is not available; every job is selected, as in CI for an unresolved range (left out: " +
+      "skills-package: the commit tracks no file under skills/flow-design/ or docs/agent-skills/, and no site/content/agent-skills.json; " +
+      "skills-fixtures: the commit tracks no file under docs/agent-skills/fixtures/)"
     let [start, ...rest] = dryRun()
-    assert.equal(start.planReason, "origin/main is not available; every job is selected, as in CI for an unresolved range (left out: " +
-      "skills-package: skills/flow-design/scripts/check-package.mjs is not in the checkout; skills-fixtures: " +
-      "scripts/verify/check-skill-fixtures.mjs, docs/agent-skills/fixtures/react-host/package-lock.json, " +
-      "docs/agent-skills/fixtures/react-host/scripts/prepare-button.mjs are not in the checkout)")
+    assert.equal(start.planReason, noSkills)
     assert.deepEqual(start.planned, ["static", "registry-install", "site-browser", "preview"])
     assert.deepEqual(start.notRun, ["preview"])
     assert.deepEqual(rest.map((record) => record.job), ["static", "registry-install", "site-browser"])
-    // With the files of both skills jobs in the checkout, the plan selects them too.
-    for (const file of Object.values(SKILLS_JOB_FILES).flat()) {
-      mkdirSync(dirname(join(dir, file)), { recursive: true })
-      writeFileSync(join(dir, file), "fixture\n")
-    }
-    git("add", ".")
-    git("-c", "user.name=local-ci test", "-c", "user.email=local-ci@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "skills")
+    // Files that only the working tree has do not count, as in CI: the jobs run on a checkout of HEAD (review of PR #113, L1).
+    for (const file of ["skills/flow-design/scripts/check-package.mjs", "docs/agent-skills/fixtures/react-host/package-lock.json"]) write(file)
+    ;[start] = dryRun()
+    assert.equal(start.dirty, 2)
+    assert.equal(start.planReason, noSkills)
+    assert.deepEqual(start.planned, ["static", "registry-install", "site-browser", "preview"])
+    // With a tracked file in each skills area, the plan selects both jobs, also when the working tree has deleted the files.
+    commit("skills")
+    for (const file of ["skills", "docs"]) rmSync(join(dir, file), { recursive: true })
     ;[start, ...rest] = dryRun()
+    assert.equal(start.dirty, 2)
     assert.equal(start.planReason, "origin/main is not available; every job is selected, as in CI for an unresolved range")
     assert.deepEqual(start.planned, ["static", "registry-install", "site-browser", "skills-package", "skills-fixtures", "preview"])
     assert.deepEqual(start.notRun, ["preview"])

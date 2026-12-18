@@ -6,7 +6,7 @@ import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import test from "node:test"
-import { LANES_BY_PREVIEW_GROUP, SKILLS_JOB_FILES, classify, classifyPreviewGroups, classifySkills, dateOnlyPlan, planFromRange, resolveRange, scopedLanes } from "./plan.mjs"
+import { LANES_BY_PREVIEW_GROUP, SKILLS_AREAS, classify, classifyPreviewGroups, classifySkills, dateOnlyPlan, planFromRange, resolveRange, scopedLanes } from "./plan.mjs"
 import { LANES, PLAN_GROUPS, lanesForPlanGroups } from "./parallel-selection.mjs"
 
 // plan.mjs and the modules it imports; a checkout runs them without node_modules.
@@ -80,6 +80,7 @@ test("checkout without node_modules plans ordinary PR/main and a date candidate"
       assert.deepEqual(plan.scopedLanes, [])
       assert.equal(lines.skills, String(plan.skills))
       assert.equal(lines.skills_fixtures, String(plan.skillsFixtures))
+      assert.equal(lines.unselected_jobs, "[]")
       return { plan, lines }
     }
     writeFileSync(join(dir, "README.md"), "ordinary change\n")
@@ -400,16 +401,16 @@ const scopedSpecs = (result, base) => {
   assert.equal(result.outputs.scoped_lanes, JSON.stringify(COMPONENTS_AND_PATTERNS))
   assert.equal(result.outputs.base_sha, base)
 }
-// The jobs an unresolved range leaves out when the checkout has neither skills/ nor docs/agent-skills/ (main; rangeFixture).
-const NO_SKILLS_FILES = [
-  { job: "skills-package", reason: "skills/flow-design/scripts/check-package.mjs is not in the checkout" },
-  { job: "skills-fixtures", reason: "docs/agent-skills/fixtures/react-host/package-lock.json, " +
-    "docs/agent-skills/fixtures/react-host/scripts/prepare-button.mjs are not in the checkout" }]
-const NO_SKILLS_NOTICE = "::notice title=Quality plan leaves out jobs whose files are missing::skills-package: " +
-  "skills/flow-design/scripts/check-package.mjs is not in the checkout; skills-fixtures: docs/agent-skills/fixtures/react-host/" +
-  "package-lock.json, docs/agent-skills/fixtures/react-host/scripts/prepare-button.mjs are not in the checkout"
-// Every check of an unresolved range. The skills jobs are selected only when their files are in the checkout
-// (skillsFiles: the fixture has them); otherwise the plan says which jobs it left out and why.
+// The jobs an unresolved range leaves out when the commit tracks no file of their areas (main; rangeFixture), and the
+// warning that states them.
+const NO_SKILLS_AREAS = [
+  { job: "skills-package", reason: "the commit tracks no file under skills/flow-design/ or docs/agent-skills/, and no site/content/agent-skills.json" },
+  { job: "skills-fixtures", reason: "the commit tracks no file under docs/agent-skills/fixtures/" }]
+const NO_SKILLS_WARNING = ". Not selected, because they have no file to check: skills-package (the commit tracks no file under " +
+  "skills/flow-design/ or docs/agent-skills/, and no site/content/agent-skills.json); skills-fixtures (the commit tracks no file " +
+  "under docs/agent-skills/fixtures/)"
+// Every check of an unresolved range. skillsFiles: the commit tracks files of both skills areas, so both jobs are selected;
+// otherwise the plan, its unselected_jobs output and the one warning say which jobs it left out and why.
 const everyCheck = (result, reason, label = "", { skillsFiles = false } = {}) => {
   assert.equal(result.status, 0, `${label} ${result.stderr}`)
   assert.equal(result.plan.full, true, label)
@@ -418,13 +419,14 @@ const everyCheck = (result, reason, label = "", { skillsFiles = false } = {}) =>
   assert.deepEqual(result.plan.scopedLanes, [], label)
   assert.equal(result.plan.range.source, "unresolved", label)
   assert.match(result.plan.range.reason, reason, label)
+  const unselected = skillsFiles ? [] : NO_SKILLS_AREAS
   for (const [key, value] of Object.entries({ full: "true", preview: "true", site: "true", registry: "true", skills: String(skillsFiles),
-    skills_fixtures: String(skillsFiles), scoped_lanes: "[]", preview_groups: "Components,Patterns,Pages,SSR", date_candidate: "false", base_sha: "" }))
+    skills_fixtures: String(skillsFiles), unselected_jobs: JSON.stringify(unselected), scoped_lanes: "[]",
+    preview_groups: "Components,Patterns,Pages,SSR", date_candidate: "false", base_sha: "" }))
     assert.equal(result.outputs[key], value, `${label} ${key}`)
-  assert.match(result.stdout, /^::warning title=Quality plan selects every check::/m, label)
-  assert.deepEqual(result.plan.unselectedJobs, skillsFiles ? [] : NO_SKILLS_FILES, label)
-  assert.deepEqual(result.stdout.split("\n").filter((line) => line.startsWith("::notice title=Quality plan leaves out")),
-    skillsFiles ? [] : [NO_SKILLS_NOTICE], label)
+  assert.deepEqual(result.plan.unselectedJobs, unselected, label)
+  const annotations = result.stdout.split("\n").filter((line) => line.startsWith("::"))
+  assert.deepEqual(annotations, [`::warning title=Quality plan selects every check::${result.plan.range.reason}${skillsFiles ? "" : NO_SKILLS_WARNING}`], label)
 }
 
 // GitHub REST API stub for the plan step of a push (scripts/quality/plan-base.mjs). runs[0] is the current run.
@@ -742,50 +744,126 @@ test("plan step: an event other than pull_request and push has no range and sele
   } finally { rmSync(f.dir, { recursive: true, force: true }) }
 })
 
-test("plan step: an unresolved range selects a skills job only when its files are in the checkout (run 50188000567)", async () => {
+test("plan step: on an unresolved range a skills job runs when the commit tracks a file of its area (run 50188000567)", async () => {
   const f = rangeFixture()
+  const dispatch = () => runPlanStep(f.dir, { event_name: "workflow_dispatch", sha: f.git("rev-parse", "HEAD"), event: {} })
   try {
-    const { merge } = pullRequest(f, { advanceBase: false })
-    // Main has neither skills/ nor docs/agent-skills/: both jobs are left out, with the missing files (everyCheck).
-    everyCheck(await runPlanStep(f.dir, { event_name: "workflow_dispatch", sha: merge, event: {} }), /has no defined range$/, "no skills files")
-    // The files of skills-package only.
-    for (const file of SKILLS_JOB_FILES["skills-package"]) f.write(file, "skills\n")
-    f.commit("skills package")
-    let result = await runPlanStep(f.dir, { event_name: "workflow_dispatch", sha: f.git("rev-parse", "HEAD"), event: {} })
-    assert.equal(result.outputs.skills, "true")
-    assert.equal(result.outputs.skills_fixtures, "false")
-    assert.deepEqual(result.plan.unselectedJobs, [NO_SKILLS_FILES[1]])
-    // The files of both jobs.
-    for (const file of SKILLS_JOB_FILES["skills-fixtures"]) f.write(file, "fixtures\n")
-    f.commit("skills fixtures")
-    result = await runPlanStep(f.dir, { event_name: "workflow_dispatch", sha: f.git("rev-parse", "HEAD"), event: {} })
-    everyCheck(result, /has no defined range$/, "skills files", { skillsFiles: true })
+    pullRequest(f, { advanceBase: false })
+    // Main has neither skills/ nor docs/agent-skills/: both jobs are left out (everyCheck), not run without their files.
+    everyCheck(await dispatch(), /has no defined range$/, "no skills files")
+    // A file that only the working tree has does not count: the jobs check out the commit.
+    f.write("docs/agent-skills/fixtures/README.md", "untracked\n")
+    everyCheck(await dispatch(), /has no defined range$/, "untracked fixture")
+    rmSync(join(f.dir, "docs"), { recursive: true })
+    // One tracked file of the skills-package area, none of the fixtures area.
+    f.write("site/content/agent-skills.json", "{}\n")
+    f.commit("agent skills page")
+    let result = await dispatch()
+    assert.deepEqual([result.outputs.skills, result.outputs.skills_fixtures, result.outputs.unselected_jobs],
+      ["true", "false", JSON.stringify([NO_SKILLS_AREAS[1]])])
+    assert.match(result.stdout, /^::warning title=Quality plan selects every check::.*\. Not selected, because they have no file to check: skills-fixtures \(the commit tracks no file under docs\/agent-skills\/fixtures\/\)$/m)
+    // A fixture file without the react-host files that skills-fixtures needs: both jobs run (and skills-fixtures fails).
+    f.write("docs/agent-skills/fixtures/README.md", "fixtures\n")
+    f.commit("fixtures")
+    everyCheck(await dispatch(), /has no defined range$/, "partial skills tree", { skillsFiles: true })
   } finally { rmSync(f.dir, { recursive: true, force: true }) }
 })
 
-test("an unresolved range checks the files of each skills job; a resolved range keeps the selection by changed files", () => {
+// The files of PR #44's tree (f4262e99, Agent Skills) in the two skills areas, and the checker of skills-fixtures. Each case
+// of the independent review of PR #113 (deletion-case/result.json) removes one file that a skills job needs.
+const PR44_SKILLS_FILES = [
+  ...["LICENSE", "SKILL.md", "references/design.md", "references/implementation.md", "references/philosophy.md", "references/registry.md",
+    "references/review.md", "scripts/check-package.mjs"].map((name) => `skills/flow-design/${name}`),
+  ...["architecture", "compatibility", "design-knowledge", "installation", "integration-review", "overview", "registry-integration", "review",
+    "validation"].map((name) => `docs/agent-skills/${name}.md`),
+  ...["README.md", "bad-ui/index.html", "billing/copy.js", "billing/index.html", "billing/mock-api.js", "brand-extension/index.html",
+    "brand-extension/mock-api.js", "button/index.html", "csv-import/index.html", "csv-import/mock-api.js", "csv-import/sample-invalid.csv",
+    "csv-import/sample-valid.csv", "customers/index.html", "dashboard/data.json", "dashboard/index.html", "react-host/.gitignore",
+    "react-host/components.json", "react-host/index.html", "react-host/package-lock.json", "react-host/package.json",
+    "react-host/samples/sample-invalid.csv", "react-host/samples/sample-valid.csv", "react-host/scripts/prepare-button.mjs",
+    "react-host/src/App.tsx", "react-host/src/dashboard-data.json", "react-host/src/index.css", "react-host/src/main.tsx",
+    "react-host/src/vite-env.d.ts", "react-host/tsconfig.json", "react-host/vite.config.ts", "review-only/index.html", "style.css"]
+    .map((name) => `docs/agent-skills/fixtures/${name}`),
+  "site/content/agent-skills.json", "scripts/verify/check-skill-fixtures.mjs", "scripts/verify/check-skill-fixtures.test.mjs",
+]
+
+test("an unresolved range runs a skills job whose needed file was deleted, so the job fails (review of PR #113, M1)", () => {
+  const unresolved = { event: "push", base: null, head: "a".repeat(40), source: "unresolved", reason: "fixture" }
+  assert.equal(PR44_SKILLS_FILES.length, 52)
+  for (const removed of [null, "skills/flow-design/scripts/check-package.mjs", "scripts/verify/check-skill-fixtures.mjs",
+    "docs/agent-skills/fixtures/react-host/package-lock.json", "docs/agent-skills/fixtures/react-host/scripts/prepare-button.mjs"]) {
+    const trackedFiles = ["README.md", "scripts/quality/plan.mjs", ...PR44_SKILLS_FILES.filter((file) => file !== removed)]
+    const plan = planFromRange(unresolved, [], { trackedFiles })
+    assert.deepEqual([plan.skills, plan.skillsFixtures, plan.unselectedJobs], [true, true, []], `removed ${removed}`)
+    // A resolved range whose diff is that deletion selects the same jobs, except for the checker under scripts/, which
+    // selects every check but not skills-fixtures (classifySkills; unchanged).
+    if (removed && !removed.startsWith("scripts/")) {
+      const resolved = planFromRange({ ...unresolved, base: "b".repeat(40), source: "push-previous-run" }, [removed], { trackedFiles: [] })
+      assert.equal(resolved.skills, true, `resolved, removed ${removed}`)
+    }
+  }
+  // Only when no file of an area is tracked is its job left out.
+  const withoutSkillsPackage = PR44_SKILLS_FILES.filter((file) => !file.startsWith("skills/flow-design/") && !file.startsWith("docs/agent-skills/") &&
+    file !== "site/content/agent-skills.json")
+  assert.deepEqual(planFromRange(unresolved, [], { trackedFiles: withoutSkillsPackage }).unselectedJobs, NO_SKILLS_AREAS)
+  const withoutFixtures = PR44_SKILLS_FILES.filter((file) => !file.startsWith("docs/agent-skills/fixtures/"))
+  const plan = planFromRange(unresolved, [], { trackedFiles: withoutFixtures })
+  assert.deepEqual([plan.skills, plan.skillsFixtures, plan.unselectedJobs], [true, false, [NO_SKILLS_AREAS[1]]])
+})
+
+test("an unresolved range needs the tracked files; a resolved range keeps the selection by changed files", () => {
   const unresolved = { event: "workflow_dispatch", base: null, head: "a".repeat(40), source: "unresolved", reason: "no range" }
-  const present = new Set()
-  const exists = (file) => present.has(file)
-  let plan = planFromRange(unresolved, [], { exists })
-  assert.deepEqual([plan.skills, plan.skillsFixtures, plan.unselectedJobs], [false, false, [
-    { job: "skills-package", reason: "skills/flow-design/scripts/check-package.mjs is not in the checkout" },
-    { job: "skills-fixtures", reason: "scripts/verify/check-skill-fixtures.mjs, docs/agent-skills/fixtures/react-host/package-lock.json, " +
-      "docs/agent-skills/fixtures/react-host/scripts/prepare-button.mjs are not in the checkout" }]])
-  // One missing file is enough to leave a job out.
-  for (const file of [...SKILLS_JOB_FILES["skills-package"], ...SKILLS_JOB_FILES["skills-fixtures"].slice(1)]) present.add(file)
-  plan = planFromRange(unresolved, [], { exists })
-  assert.deepEqual([plan.skills, plan.skillsFixtures, plan.unselectedJobs], [true, false,
-    [{ job: "skills-fixtures", reason: "scripts/verify/check-skill-fixtures.mjs is not in the checkout" }]])
-  present.add(SKILLS_JOB_FILES["skills-fixtures"][0])
-  plan = planFromRange(unresolved, [], { exists })
-  assert.deepEqual([plan.full, plan.site, plan.registry, plan.skills, plan.skillsFixtures, plan.unselectedJobs], [true, true, true, true, true, []])
-  // A resolved range does not look at the checkout: a skills change selects the skills jobs, and nothing is left out.
+  assert.throws(() => planFromRange(unresolved, []), /an unresolved range needs the tracked files of the commit/)
+  let plan = planFromRange(unresolved, [], { trackedFiles: [] })
+  assert.deepEqual([plan.full, plan.site, plan.registry, plan.skills, plan.skillsFixtures, plan.unselectedJobs], [true, true, true, false, false, NO_SKILLS_AREAS])
+  // Each area alone.
+  for (const [file, skills, skillsFixtures] of [["skills/flow-design/SKILL.md", true, false], ["docs/agent-skills/overview.md", true, false],
+    ["site/content/agent-skills.json", true, false], ["docs/agent-skills/fixtures/style.css", true, true],
+    ["scripts/verify/check-skill-fixtures.mjs", false, false], ["skills/other/SKILL.md", false, false], ["docs/agent-skills.md", false, false]]) {
+    plan = planFromRange(unresolved, [], { trackedFiles: [file] })
+    assert.deepEqual([plan.skills, plan.skillsFixtures], [skills, skillsFixtures], file)
+    assert.deepEqual(plan.unselectedJobs, NO_SKILLS_AREAS.filter((item) => item.job === "skills-package" ? !skills : !skillsFixtures), file)
+  }
+  // A resolved range does not look at the tracked files: a skills change selects the skills jobs, and nothing is left out.
   const resolved = { event: "pull_request", base: "b".repeat(40), head: "a".repeat(40), source: "pull-request-merge", reason: null }
-  plan = planFromRange(resolved, ["skills/flow-design/SKILL.md"], { exists: () => false })
+  plan = planFromRange(resolved, ["skills/flow-design/SKILL.md"], { trackedFiles: [] })
   assert.deepEqual([plan.skills, plan.skillsFixtures, plan.unselectedJobs], [true, false, []])
-  plan = planFromRange(resolved, ["docs/web/pages/reference-contract.md"], { exists: () => true })
+  plan = planFromRange(resolved, ["docs/web/pages/reference-contract.md"], { trackedFiles: PR44_SKILLS_FILES })
   assert.deepEqual([plan.skills, plan.skillsFixtures, plan.unselectedJobs], [false, false, []])
+  plan = planFromRange(resolved, ["docs/web/pages/reference-contract.md"])
+  assert.deepEqual([plan.skills, plan.skillsFixtures, plan.unselectedJobs], [false, false, []])
+})
+
+// The paths that the skills jobs read in quality.yml lie in the areas of plan.mjs (SKILLS_AREAS), and each job runs on the
+// output of its area. On an unresolved range a job runs when the commit tracks any file of its area, so an input inside the
+// area that is missing makes the job fail; an input outside the area would not be seen. The only one outside is the checker
+// of skills-fixtures, scripts/verify/check-skill-fixtures.mjs, a tracked script (a change to it selects every check).
+test("the paths that the skills jobs read in quality.yml lie in their areas (review of PR #113, L2)", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/quality.yml", import.meta.url), "utf8")
+  const outsideArea = { "skills-package": [], "skills-fixtures": ["scripts/verify/check-skill-fixtures.mjs"] }
+  assert.deepEqual(Object.keys(SKILLS_AREAS), ["skills-package", "skills-fixtures"])
+  for (const [job, area] of Object.entries(SKILLS_AREAS)) {
+    const block = workflow.match(new RegExp(`^  ${job}:\\n((?:    .*\\n|\\n)*)`, "m"))?.[1]
+    assert.ok(block, `quality.yml has job ${job}`)
+    assert.match(block, new RegExp(`^    if: needs\\.plan\\.outputs\\.${area.output} == 'true'$`, "m"), job)
+    assert.match(workflow, new RegExp(`^      ${area.output}: \\$\\{\\{ steps\\.scope\\.outputs\\.${area.output} \\}\\}$`, "m"), job)
+    // Shell variables: a repository path, or a directory under $RUNNER_TEMP (not read from the repository).
+    const variables = new Map([...block.matchAll(/^ *(\w+)=(\S+)$/gm)].map(([, name, value]) => [name, value.replace(/^"|"$/g, "")]))
+    const paths = new Set()
+    for (const line of block.split("\n").filter((text) => !/^ *(?:- )?uses:/.test(text) && !/^ *#/.test(text))) {
+      const rest = line.replace(/"?\$\{?(\w+)\}?((?:\/[\w.-]+)*)"?/g, (_, name, suffix) => {
+        const value = name === "RUNNER_TEMP" ? "$RUNNER_TEMP" : variables.get(name)
+        assert.ok(value !== undefined, `${job}: variable ${name} has no assignment in the job`)
+        if (!value.startsWith("$RUNNER_TEMP")) paths.add(`${value}${suffix}`)
+        return " "
+      })
+      for (const [path] of rest.matchAll(/(?<![\w$\/.-])[\w.-]+(?:\/[\w.-]+)+/g)) paths.add(path)
+    }
+    const inArea = (path) => area.pattern.test(path) || area.pattern.test(`${path}/`)
+    assert.ok([...paths].some(inArea), `${job} reads a file of its area: ${[...paths].join(", ")}`)
+    assert.deepEqual([...paths].filter((path) => !inArea(path)).sort(), outsideArea[job], `${job}: paths outside its area (the commit tracks ${area.noFiles} otherwise)`)
+  }
+  for (const path of Object.values(outsideArea).flat()) assert.ok(existsSync(new URL(`../../${path}`, import.meta.url)), path)
 })
 
 test("plan step: a push base that is not in the clone states whether the clone is shallow", async () => {

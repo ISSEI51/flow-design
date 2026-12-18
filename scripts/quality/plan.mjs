@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process"
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs"
-import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { previousRunBaseFromEnv } from "./plan-base.mjs"
 
@@ -25,10 +24,21 @@ function knownAgentDocsPath(file) {
     || file === "docs/agent-skills/fixtures/react-host/.gitignore"
 }
 
+// The area of each skills job of quality.yml: the files whose change selects it (classifySkills), the plan field and the
+// plan job output that select it, and the words for a commit without a file of the area (noFiles). skills-package checks the Agent Skill package and the pages
+// that describe it; skills-fixtures builds the fixtures. plan.test.mjs binds the paths the two jobs read in quality.yml
+// to these areas.
+export const SKILLS_AREAS = Object.freeze({
+  "skills-package": Object.freeze({ field: "skills", output: "skills",
+    pattern: /^(?:skills\/flow-design\/|docs\/agent-skills\/|site\/content\/agent-skills\.json$)/,
+    noFiles: "no file under skills/flow-design/ or docs/agent-skills/, and no site/content/agent-skills.json" }),
+  "skills-fixtures": Object.freeze({ field: "skillsFixtures", output: "skills_fixtures", pattern: /^docs\/agent-skills\/fixtures\//,
+    noFiles: "no file under docs/agent-skills/fixtures/" }),
+})
+
 export function classifySkills(files) {
-  const skill = files.some(file => /^(?:skills\/flow-design\/|docs\/agent-skills\/|site\/content\/agent-skills\.json$)/.test(file))
-  const fixtures = files.some(file => file.startsWith("docs/agent-skills/fixtures/"))
-  return { skills: skill, skillsFixtures: fixtures }
+  const selects = (job) => files.some((file) => SKILLS_AREAS[job].pattern.test(file))
+  return { skills: selects("skills-package"), skillsFixtures: selects("skills-fixtures") }
 }
 
 export function classify(files) {
@@ -185,44 +195,46 @@ export function resolveRange({ event, head, prHead, before, previous, git }) {
   return unresolved(`event ${JSON.stringify(event ?? null)} has no defined range`)
 }
 
-// The files that the skills jobs of quality.yml need before their first step can pass: skills-package runs
-// skills/flow-design/scripts/check-package.mjs; skills-fixtures caches npm with the react-host package-lock.json, runs
-// scripts/verify/check-skill-fixtures.mjs and copies the react-host fixture with its prepare-button.mjs. Main has
-// neither skills/ nor docs/agent-skills/: run 50188000567 (an unresolved range) failed both jobs at those steps.
-export const SKILLS_JOB_FILES = Object.freeze({
-  "skills-package": ["skills/flow-design/scripts/check-package.mjs"],
-  "skills-fixtures": ["scripts/verify/check-skill-fixtures.mjs", "docs/agent-skills/fixtures/react-host/package-lock.json",
-    "docs/agent-skills/fixtures/react-host/scripts/prepare-button.mjs"],
-})
-
-/**
- * The skills jobs for an unresolved range: each one only when every file it needs exists in the checkout (exists(path),
- * path relative to the repository root). unselectedJobs lists each job left out and the missing files.
- */
-export function unresolvedSkillsScope(exists) {
-  const unselectedJobs = []
-  const available = (job) => {
-    const missing = SKILLS_JOB_FILES[job].filter((file) => !exists(file))
-    if (missing.length) unselectedJobs.push({ job, reason: `${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not in the checkout` })
-    return missing.length === 0
-  }
-  return { skills: available("skills-package"), skillsFixtures: available("skills-fixtures"), unselectedJobs }
+// The files tracked in a commit, relative to the repository root (git ls-tree; the working tree is not read).
+export function trackedFilesOf(commit, cwd) {
+  return execFileSync("git", ["ls-tree", "-r", "--name-only", "-z", commit], { cwd, encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 }).split("\0").filter(Boolean)
 }
 
 /**
- * The plan for a resolved range's files, or every check when the range is unresolved (the skills jobs only when their
- * files are in the checkout: unresolvedSkillsScope). exists(path) checks a path relative to the repository root.
+ * The skills jobs for an unresolved range: classifySkills over every file tracked in the checked-out commit (trackedFiles),
+ * as if each had changed. So a job runs when any file of its area is tracked, and a deleted or renamed file that it needs
+ * makes it fail, as on a resolved range. A job is left out only when no file of its area is tracked (main before Agent
+ * Skills: run 50188000567 failed both jobs because they ran without their files); unselectedJobs names it and why.
  */
-export function planFromRange(range, files, { attempt, exists = (file) => existsSync(file) } = {}) {
+export function unresolvedSkillsScope(trackedFiles) {
+  const scope = classifySkills(trackedFiles)
+  const unselectedJobs = Object.entries(SKILLS_AREAS).filter(([, area]) => !scope[area.field])
+    .map(([job, area]) => ({ job, reason: `the commit tracks ${area.noFiles}` }))
+  return { ...scope, unselectedJobs }
+}
+
+/**
+ * The plan for a resolved range's files, or every check when the range is unresolved. On an unresolved range the skills
+ * jobs follow unresolvedSkillsScope(trackedFiles), the files tracked in the checked-out commit.
+ */
+export function planFromRange(range, files, { attempt, trackedFiles } = {}) {
   const resolved = range.base !== null
+  if (!resolved && !Array.isArray(trackedFiles)) throw new Error("an unresolved range needs the tracked files of the commit")
   const scope = resolved ? classify(files) : { full: true, preview: true, site: true, registry: true }
   const dateCandidate = resolved && scope.full && dateOnlyPlan({ files, event: range.event, attempt })
   const previewGroups = resolved ? classifyPreviewGroups(files) : [...allPreviewGroups]
-  const skillsScope = resolved ? { ...classifySkills(files), unselectedJobs: [] } : unresolvedSkillsScope(exists)
+  const skillsScope = resolved ? { ...classifySkills(files), unselectedJobs: [] } : unresolvedSkillsScope(trackedFiles)
   const lanes = scopedLanes({ ...scope, previewGroups })
   return { base: range.base, head: range.head,
     range: { event: range.event, source: range.source, reason: range.reason, ...(range.push ? { push: range.push } : {}) },
     files, ...scope, ...skillsScope, previewGroups, scopedLanes: lanes, dateCandidate }
+}
+
+// The warning of an unresolved range: the reason, and the skills jobs left out because no file of their area is tracked.
+function everyCheckWarning(plan) {
+  const leftOut = plan.unselectedJobs.map((item) => `${item.job} (${item.reason})`).join("; ")
+  return `${plan.range.reason}${leftOut ? `. Not selected, because they have no file to check: ${leftOut}` : ""}`
 }
 
 const usage = "usage: node scripts/quality/plan.mjs --event <pull_request|push> --head <sha> [--pr-head <sha>] [--before <sha>]\n" +
@@ -256,16 +268,13 @@ if (directRun) {
   }
   const files = range.base === null ? [] : git(["diff", "--no-renames", "--name-only", "-z",
     range.source === "explicit" ? `${range.base}...${range.head}` : `${range.base}..${range.head}`]).split("\0").filter(Boolean)
-  const root = git(["rev-parse", "--show-toplevel"]).trim()
-  const plan = planFromRange(range, files, { attempt: Number(process.env.GITHUB_RUN_ATTEMPT), exists: (file) => existsSync(join(root, file)) })
+  // The plan job and the skills jobs check out the same commit (github.sha), so HEAD's tree is the tree those jobs check.
+  const plan = planFromRange(range, files, { attempt: Number(process.env.GITHUB_RUN_ATTEMPT),
+    trackedFiles: range.base === null ? trackedFilesOf("HEAD") : undefined })
   console.log(JSON.stringify(plan))
   const escape = (text) => text.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A")
   if (range.base === null && process.env.GITHUB_ACTIONS === "true") {
-    console.log(`::warning title=Quality plan selects every check::${escape(range.reason)}`)
-  }
-  if (plan.unselectedJobs.length && process.env.GITHUB_ACTIONS === "true") {
-    console.log(`::notice title=Quality plan leaves out jobs whose files are missing::${escape(plan.unselectedJobs
-      .map((item) => `${item.job}: ${item.reason}`).join("; "))}`)
+    console.log(`::warning title=Quality plan selects every check::${escape(everyCheckWarning(plan))}`)
   }
   if (range.base !== null && range.push && process.env.GITHUB_ACTIONS === "true") {
     const run = range.push.baseRun
@@ -279,6 +288,7 @@ if (directRun) {
     appendFileSync(process.env.GITHUB_OUTPUT, `preview_groups=${plan.previewGroups.join(",")}\n`)
     appendFileSync(process.env.GITHUB_OUTPUT, `scoped_lanes=${JSON.stringify(plan.scopedLanes)}\n`)
     appendFileSync(process.env.GITHUB_OUTPUT, `skills=${plan.skills}\nskills_fixtures=${plan.skillsFixtures}\n`)
+    appendFileSync(process.env.GITHUB_OUTPUT, `unselected_jobs=${JSON.stringify(plan.unselectedJobs)}\n`)
     appendFileSync(process.env.GITHUB_OUTPUT, `date_candidate=${plan.dateCandidate}\nbase_sha=${plan.base ?? ""}\n`)
   }
 }
