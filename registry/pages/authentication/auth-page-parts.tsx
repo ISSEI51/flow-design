@@ -6,7 +6,7 @@ import * as React from "react"
 import { Check, Circle } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
+import { Field, FieldControl, FieldDescription, FieldError, FieldLabel, FieldLabelRow } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { authErrorCopy, type AuthFormErrorValue } from "@/patterns/auth-feedback"
 import { checkEmailFormat, checkVerificationCode, evaluatePasswordRequirements, type PasswordRequirement, type VerificationCodeFormat } from "@/patterns/auth-flow"
@@ -203,6 +203,15 @@ const emailMessages = {
   "missing-domain": "「@」の後にドメイン名を入力してください（例：example.com）",
   space: "空白を取り除いてください",
 } as const
+// ラベルの行の終わりに示す、規則のエラーの短い文（直し方）。全文は入力欄の説明で伝える（Item 50）
+const emailShort = {
+  empty: "入力してください",
+  "missing-at": "「@」を入力",
+  "fullwidth-at": "「@」を半角に",
+  "missing-local": "「@」の前を入力",
+  "missing-domain": "「@」の後を入力",
+  space: "空白なしで入力",
+} as const
 
 /** メールアドレスの明らかな誤りの文。正しければ null */
 export function emailErrorOf(value: string) {
@@ -259,39 +268,48 @@ export function EmailField({
   const t = usePageText()
   // 一度でも入力したか。入力せずにフォーカスが通り過ぎただけでは、誤りを示さない
   const dirty = React.useRef(false)
+  // 形式の誤りは、配置を変えずに示す（Item 50。Record Create の会社名と同じ）。Blur で出るため、次の欄やボタンを押した瞬間（mousedown）に
+  // 出る。入力欄の下に文を足すと、押している欄やボタンが動き、押した操作が失われる。ラベルの行の終わりの短い文（直し方）、入力欄の中の
+  // アイコン、全文は入力欄の説明（sr-only の FieldError）。形式の誤りかは値で決める（送信の時にサーバーが返した誤りは、入力欄の下に示す）
+  const check = checkEmailFormat(value)
+  const rule = error !== null && !check.ok && error === emailMessages[check.reason] ? check.reason : null
   return (
     <Field invalid={!!error}>
-      <FieldLabel>{t(label)}</FieldLabel>
-      <Input
-        ref={inputRef}
-        // type="email" はモバイルのキーボードのため。ブラウザの形式の検証は使わない（form の noValidate）
-        type="email"
-        name="email"
-        autoComplete={autoComplete}
-        autoCapitalize="none"
-        spellCheck={false}
-        required
-        readOnly={readOnly}
-        value={value}
-        data-testid={testId}
-        onChange={(e) => {
-          dirty.current = true
-          onValueChange(e.target.value)
-          // 誤りを表示している間だけ、入力ごとに確かめ直す。IME で変換中は確かめない
-          if (error && !(e.nativeEvent as InputEvent).isComposing) onErrorChange(emailErrorOf(e.target.value))
-        }}
-        onCompositionEnd={(e) => {
-          if (error) onErrorChange(emailErrorOf(e.currentTarget.value))
-        }}
-        onBlur={(e) => {
-          if (readOnly || (!dirty.current && !error)) return
-          const message = emailErrorOf(e.currentTarget.value)
-          if (message && message !== error) announce(message)
-          onErrorChange(message)
-        }}
-      />
+      <FieldLabelRow status={rule && t(emailShort[rule])} data-testid={testId && `${testId}-label-row`}>
+        <FieldLabel>{t(label)}</FieldLabel>
+      </FieldLabelRow>
+      <FieldControl invalid={rule !== null}>
+        <Input
+          ref={inputRef}
+          // type="email" はモバイルのキーボードのため。ブラウザの形式の検証は使わない（form の noValidate）
+          type="email"
+          name="email"
+          autoComplete={autoComplete}
+          autoCapitalize="none"
+          spellCheck={false}
+          required
+          readOnly={readOnly}
+          value={value}
+          data-testid={testId}
+          onChange={(e) => {
+            dirty.current = true
+            onValueChange(e.target.value)
+            // 誤りを表示している間だけ、入力ごとに確かめ直す。IME で変換中は確かめない
+            if (error && !(e.nativeEvent as InputEvent).isComposing) onErrorChange(emailErrorOf(e.target.value))
+          }}
+          onCompositionEnd={(e) => {
+            if (error) onErrorChange(emailErrorOf(e.currentTarget.value))
+          }}
+          onBlur={(e) => {
+            if (readOnly || (!dirty.current && !error)) return
+            const message = emailErrorOf(e.currentTarget.value)
+            if (message && message !== error) announce(message)
+            onErrorChange(message)
+          }}
+        />
+      </FieldControl>
       {t(description && <FieldDescription>{t(description)}</FieldDescription>)}
-      {t(error && <FieldError>{t(error)}</FieldError>)}
+      {t(error && <FieldError className={rule ? "sr-only" : undefined} data-testid={testId && `${testId}-error`}>{t(error)}</FieldError>)}
     </Field>
   )
 }

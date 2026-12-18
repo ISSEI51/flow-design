@@ -36,6 +36,8 @@
 | `FieldSet`、`FieldLegend` | 項目のまとまりと、その名前 | Base UI `Fieldset` |
 | `FieldGroup` | 項目を 16px の間隔で並べる | `div` |
 | `FieldRequiredMark`、`FieldOptionalMark` | 必須の `*`、任意の「任意」 | `span` |
+| `FieldLabelRow` | ラベルの行。`status` に渡したエラーの短い文を、行の終わりに 1 行で示す（収まらない部分は省く。読み上げない） | `div` |
+| `FieldControl` | 入力欄（Input、Textarea）を 1 つ囲む。`invalid` の間、入力欄の中の末尾にエラーのアイコンを示す。アイコンの位置の余白は常に取る | `div` |
 
 ### 互換のために提供する部品
 
@@ -63,6 +65,8 @@ shadcn/ui のコードを移すときのために提供する。Flow Design の�
 - `disabled` を指定すると、中の入力欄とラベルが無効の見た目になる。
 - `FieldError` に文字を渡したときは常に表示する（Base UI の `match={true}`）。文字を渡さない場合は、Base UI の検証結果に従う。
 - `className="sr-only"` の `FieldError` も、入力欄の説明になる。エラーをラベルの行の短い文で示す場合に使う（Blur で現れるエラーが、押している操作や開いている一覧を動かさないため。Item 43。[forms.md](forms.md#4-エラー)）。
+- 規則のエラー（未入力、文字数、形式、範囲）は、`FieldLabelRow` の短い文、`FieldControl` のアイコン、`sr-only` の `FieldError` の全文で示す（Item 50）。エラーが出ても項目の高さは変わらない。短い文は製品が決める（全文から作らない）。保存の時にサーバーが返したエラーは、入力欄の下に見える `FieldError` で示す。
+- `FieldControl` は、中の入力欄の末尾の余白を 44px（`pe-11`）にする。エラーとフォーカスで余白を変えない（Textarea の折り返しと高さ、日付の入力欄のカレンダーのボタンの位置を変えない。WebKit は、フォーカスのある入力欄の余白が変わるとページをスクロールする）。アイコンは 1 行目の中央に置く。
 
 ```tsx
 <Field name="email" invalid={!!error}>
@@ -70,6 +74,20 @@ shadcn/ui のコードを移すときのために提供する。Flow Design の�
   <Input type="email" required autoComplete="email" />
   <FieldDescription>請求書の送付先になる</FieldDescription>
   {error && <FieldError>{error}</FieldError>}
+</Field>
+```
+
+規則のエラーを配置を変えずに示す場合（`rule` は、製品が値から判定した規則のエラーの種類）。
+
+```tsx
+<Field invalid={!!error}>
+  <FieldLabelRow status={rule === "format" ? "例：you@example.com" : null}>
+    <FieldLabel>メールアドレス</FieldLabel>
+  </FieldLabelRow>
+  <FieldControl invalid={rule !== null} className="sm:max-w-80">
+    <Input type="email" autoComplete="email" />
+  </FieldControl>
+  {error && <FieldError className={rule ? "sr-only" : undefined}>{error}</FieldError>}
 </Field>
 ```
 

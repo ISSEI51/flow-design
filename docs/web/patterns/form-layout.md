@@ -44,7 +44,7 @@
 | 末尾の操作ボタン | `<FormActions>` | 標準 |
 | 固定した操作ボタン | `<FormActions sticky>` | 長いフォーム、Sheet。画面の幅が 640px 以上のときだけ画面の下に固定する |
 | 左に置くラベル | 部品を用意していない | 横幅が十分にあり、項目の数が多い専門的な業務の画面など、上下の移動を減らす理由がある場合だけ |
-| 幅を狭めた入力欄 | 入力欄の `className`（例：顧客コード `max-w-48`、郵便番号 `max-w-40`、電話番号 `max-w-60`） | 短い数値、コード、単位。入力した内容が見えなくなるほど狭めない |
+| 幅を狭めた入力欄 | 入力欄の `className`（例：顧客コード `max-w-48`、郵便番号 `max-w-40`、電話番号 `max-w-64`） | 短い数値、コード、単位。入力した内容が見えなくなるほど狭めない |
 
 ## 動作
 
@@ -126,6 +126,7 @@
 - Focusable Disabled の保存ボタンの `aria-describedby` の参照先を空にしない。項目の理由がなく、保存の結果が不明、保存中、変換中のために押せない場合は、`reason` を渡す（例：`reason={form.status === "unknown" ? "unknown" : form.submitting ? "submitting" : form.composing ? "composing" : undefined}`）。以前は `hidden={form.submitting || form.composing}` で理由を消していたため、結果が不明の間と保存中に、保存ボタンの説明が空になっていた（検品：「edit with an unknown result: the focusable disabled save button is described by the reason and does not save」）。`hidden` は互換のため残す。確定した仕様（変換中は理由を画面に示さない）は変えず、支援技術への説明だけを加えた（検品：「IME composition is not validated and blocks saving until committed」は、画面の文がないことと、保存ボタンの説明を確かめる）。変更の記録：`reason` は追加の API。代替案（製品が別の要素に文を書き、`aria-describedby` に複数の id を渡す）は、製品ごとに文と参照がずれるため標準にしない。
 
 - 文は上の表の順に 1 つだけ示す。「保存できます」の部分は `goal` で変える（ステップでは「次へ進めます」）。
+- `locale="en"` の文では、項目の名前を文の途中に置く形にする。先頭だけが大文字の名前は小文字にし、the を付ける（"Could not check the number of users. Check again and you can save"）。略語の名前（"URL"）はそのまま。form-state の既定の英語の文と同じ規則。以前は "Could not check Number of users" だった。
 - 確認中を画面に示さない理由（Item 43）：確認の結果は通信の後に届く。画面に示した行が、結果が届いたときに消えると、ボタンの上に理由を置く配置（`FormActions` の幅が 32rem 未満）で保存ボタンが 21px 上へ動き、ボタンの下側を押していた操作が失われた。確認中は、項目の入力欄の中の Loading で示す（[forms.md](../components/forms.md) のエラー）。確認の結果が保存できない理由になる場合（重複、確かめられなかった）は、これまでどおり行が現れる。行が現れても、ボタンは動かない（上の「操作ボタン」。Item 50）。
 - `detail` と `onFocusField` を渡すと、該当する項目へ移動するボタンを置く。理由の項目が `detailLimit`（既定 3）以下なら項目ごとに並べ（「会社名（未入力）」「顧客コード（確認できなかった）」）、超える場合は「最初の項目（会社名）へ移動」だけを置く。修正が必要な項目、確認できなかった項目、未入力と入力の途中の項目の順に並べる。
 - 変更のない編集のフォームで、押せない理由を画面に足さない方式は、v0.1 でも維持する（[create-and-edit.md](create-and-edit.md) の「変更のない編集のフォーム」）。

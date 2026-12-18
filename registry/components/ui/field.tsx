@@ -192,6 +192,57 @@ function FieldError({ className, children, match, ...props }: FieldPrimitive.Err
   )
 }
 
+// 規則のエラー（未入力、文字数、形式）を、配置を変えずに示す部品（Item 43、Item 50。docs/web/components/forms.md の「エラー」）。
+// 別の操作を押した mousedown で Blur が起き、そこでエラーが現れる。入力欄の下に文を足すと、押している操作が動き、押した操作が失われる。
+// - FieldLabelRow：ラベルの行の終わりに、エラーの短い文（直し方）を示す。折り返さない。読み上げない（全文は入力欄の説明で伝える）。
+// - FieldControl：入力欄の中の末尾に、エラーのアイコンを示す。アイコンの幅の余白は、エラーの有無とフォーカスに関係なく常に取る。
+// - 全文は className="sr-only" の FieldError（入力欄の説明）。サーバーが返したエラーは、これまでどおり入力欄の下の FieldError。
+// 短い文は製品が決める（全文から作らない）。どの規則のエラーかは、製品が値から判定する。
+
+/** ラベルの行。status（エラーの短い文）は行の終わりに置き、収まらない部分は省く。行の高さは変えない */
+function FieldLabelRow({ className, status, children, ...props }: React.ComponentProps<"div"> & { status?: React.ReactNode }) {
+  return (
+    <div
+      data-slot="field-label-row"
+      className={cn("flex min-w-0 items-center justify-between gap-3 *:data-[slot=field-label]:shrink-0", className)}
+      {...props}
+    >
+      {children}
+      {status ? (
+        <span aria-hidden="true" data-slot="field-status" className="min-w-0 truncate text-ui leading-snug text-destructive">
+          {status}
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * 入力欄（Input、Textarea）を 1 つ囲み、invalid の間、入力欄の中の末尾にエラーのアイコンを示す。
+ * アイコンの位置の余白（padding-inline-end）は常に取り、エラーとフォーカスで変えない。余白が変わると、Textarea は折り返しが変わって
+ * 高さが変わり（field-sizing: content）、日付の入力欄はカレンダーのボタンが動く。WebKit は、フォーカスのある入力欄の余白が変わると、
+ * その入力欄が見えるようにページをスクロールする（Item 43）。アイコンは 1 行目の中央に置く
+ */
+function FieldControl({ className, invalid = false, children, ...props }: React.ComponentProps<"div"> & { invalid?: boolean }) {
+  return (
+    <div
+      data-slot="field-control"
+      data-invalid={invalid || undefined}
+      className={cn("relative min-w-0 *:data-[slot=input]:pe-11 *:data-[slot=textarea]:pe-11", className)}
+      {...props}
+    >
+      {children}
+      {invalid && (
+        <CircleAlert
+          aria-hidden="true"
+          data-slot="field-control-icon"
+          className="pointer-events-none absolute end-4 top-[min(50%,1.5rem)] size-5 -translate-y-1/2 text-destructive"
+        />
+      )}
+    </div>
+  )
+}
+
 // 必須・任意の表示。どちらを使うかはフォーム全体で決める（docs/web/components/forms.md）。
 // 必須は required 属性で支援技術に伝わるため、記号は読み上げない。
 function FieldRequiredMark({ className, ...props }: React.ComponentProps<"span">) {
@@ -213,11 +264,13 @@ function FieldOptionalMark({ className, children = "任意", ...props }: React.C
 export {
   Field,
   FieldContent,
+  FieldControl,
   FieldDescription,
   FieldError,
   FieldGroup,
   FieldItem,
   FieldLabel,
+  FieldLabelRow,
   FieldLegend,
   FieldOptionalMark,
   FieldRequiredMark,

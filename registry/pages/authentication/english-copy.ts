@@ -727,4 +727,13 @@ export const englishCopy: Record<string, string> = {
   "約": "about",
   "行": "line",
   "関": "Seki",
+  // ラベルの行の終わりに示す、規則のエラーの短い文（Item 50）
+  "入力してください": "Required",
+  "__0__ 文字以内にしてください": "≤ __0__ characters",
+  "登録済みの名前です": "Already registered",
+  "「@」を入力": "Add \"@\"",
+  "「@」を半角に": "Half-width \"@\"",
+  "「@」の前を入力": "Text before \"@\"",
+  "「@」の後を入力": "Add a domain",
+  "空白なしで入力": "Remove spaces",
 }
