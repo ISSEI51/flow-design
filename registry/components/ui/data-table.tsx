@@ -259,6 +259,18 @@ function DataTable<TData extends RowData>({
     [onRowOpen, openRow, activeRowId, status, locked]
   )
 
+  // 固定した列の幅を、横にスクロールする領域の scroll-padding にする。Tab などでフォーカスした要素が、固定した列の下に
+  // 隠れないように、ブラウザーが固定した列の外までスクロールする（WCAG 2.2 の 2.4.11）。固定した列の見出しは列幅の区切り
+  // より上に描くため（pinStyle）、余白がないと、固定した列の下でフォーカスした区切りが見えない。
+  // 一部が固定した列の外に出ている要素と、フォーカスしたまま動いた要素は、keepRevealed で動かす。
+  // 値は描画ごとに表の状態（列幅、固定、表示）から求めるため、列幅の変更と固定の切り替えに従う。
+  const pinnedStart = table.getStartTotalSize()
+  const pinnedEnd = table.getEndTotalSize()
+  const pinnedScrollPadding: React.CSSProperties | undefined =
+    pinnedStart > 0 || pinnedEnd > 0
+      ? { scrollPaddingInlineStart: pinnedStart || undefined, scrollPaddingInlineEnd: pinnedEnd || undefined }
+      : undefined
+
   const pinStyle = (column: Column<DataTableFeatures, TData, any>, isHeader: boolean): React.CSSProperties | undefined => {
     const pinned = column.getIsPinned()
     const style: React.CSSProperties = {}
@@ -267,7 +279,18 @@ function DataTable<TData extends RowData>({
     if (pinned === "end") style.insetInlineEnd = column.getAfter("end")
     if (pinned) {
       style.position = "sticky"
-      style.zIndex = 1
+      // 固定した列の見出しは、固定しない列の列幅の区切り（DataTableResizeHandle の z-[2]）より上に描く。
+      // 固定しない列の見出しは重なりの単位（stacking context）を作らないため、区切りの z-index は表の中で比べられる。
+      // 見出しが z-index 1 だと、横にスクロールして固定した列の下に入った列の区切りが固定した列の上に出て、
+      // 全選択や並べ替えの押下を区切りが受け取る。TableScrollArea の影（z-[3]）は表より後ろの要素のため、同じ値でも見出しの上に描く。
+      style.zIndex = isHeader ? 3 : 1
+      // セルとその中の要素の scroll-margin（pinClass）。幅は、セルの中央にある要素で、余白を含む範囲の中央が、
+      // 表の見えている範囲（scroll-padding の内側）の中央に来る値。表の幅（100cqw）は、表の外側の要素を @container にして求める。
+      const offset =
+        pinned === "start" ? pinnedStart - pinnedEnd - 2 * column.getStart("start") : pinnedEnd - pinnedStart - 2 * column.getAfter("end")
+      const margin = `max(0px, calc(100cqw + ${offset - column.getSize()}px))`
+      if (pinned === "start") style.scrollMarginInlineEnd = margin
+      else style.scrollMarginInlineStart = margin
     }
     return Object.keys(style).length ? style : undefined
   }
@@ -281,6 +304,121 @@ function DataTable<TData extends RowData>({
     }
     if (pinned === "end") return table.getEndVisibleLeafColumns()[0]?.id === column.id ? "border-s border-s-border" : undefined
     return undefined
+  }
+
+  // 固定した列のセルの中の要素には、スクロールする側（左端に固定した列では inline-end）に scroll-margin を付ける（幅は pinStyle）。
+  // 固定した列はスクロールの位置によらず見えているが、表の scroll-padding（pinnedScrollPadding）の範囲にある。余白がないと、
+  // その中の要素をキーボードでフォーカスするたびに、ブラウザーが表を横にスクロールする（行を Tab で進むたびに表が左右に動く）。
+  // - Chromium は、余白を含む範囲が表の見えている範囲の全体を覆うため、スクロールしない。
+  // - WebKit は、要素が scroll-padding の範囲にあると、余白を含む範囲を見えている範囲の中央に置く。セルの中央にある要素
+  //   （行の選択の Checkbox）ではスクロールしない。セルの中央からずれた要素（左寄せのリンク、列幅の区切り）では、ずれの分だけ表が動く。
+  // 幅はセルで px に求め、中の要素は inherit で受け取る。中の要素が 100cqw を求めると、セルの中にコンテナー（container-type）を
+  // 置いたときに、その中の要素ではそのコンテナーの幅になる。
+  const pinClass = (column: Column<DataTableFeatures, TData, any>) => {
+    const pinned = column.getIsPinned()
+    return cn(
+      pinEdge(column),
+      pinned === "start" && "[&_*]:[scroll-margin-inline-end:inherit]",
+      pinned === "end" && "[&_*]:[scroll-margin-inline-start:inherit]"
+    )
+  }
+
+  // キーボードで操作している、固定しない列のセルの中の要素を、全体が固定した列の間（scroll-padding の内側）に入れたままにする。
+  // ブラウザーは、全体が固定した列の下にある要素をフォーカスしたときだけスクロールする。Chromium は一部が見えている要素を
+  // フォーカスしてもスクロールせず（中心が固定した列の下に残る）、どのブラウザーも、フォーカスしたまま要素が動いたとき
+  // （← → キーで列幅を変えた区切り、Enter で元の幅に戻した区切り）はスクロールしない。
+  // - 対象：Tab と Shift+Tab でフォーカスした要素（フォーカスのとき）と、フォーカスしたままキーを押した要素（押した時点の位置を記録）。
+  //   ポインターで押した要素と、スクリプトでフォーカスした要素（focus({ preventScroll: true }) で位置を戻す製品の処理など）は動かさない。
+  // - 表の描画のたびに（useLayoutEffect）、対象の要素の表の中の位置と幅、固定した列の幅、表の幅を前回と比べ、変わっていれば動かす。
+  //   キーごとの処理ではなく描画の後に比べるため、列幅の変更、元の幅に戻す操作、並べ替え、列の固定と表示の切り替えのどれで
+  //   動いても、新しい幅で描いた後、表示する前に動かす。ユーザーが表をスクロールしただけでは位置は変わらないため、動かさない。
+  // - 表の外側の要素の横のスクロールだけを変える（scrollIntoView は外側の要素も縦に動かす）。CSS の scroll-behavior: smooth を
+  //   指定しても、すぐに動かす（動いている途中のスクロールと、WebKit のフォーカスによるスクロールが打ち消し合わないようにする）。
+  // - 見えている範囲より広い要素は、両端を越えたまま動かさない。
+  const tableRef = React.useRef<HTMLTableElement>(null)
+  const keyboardTarget = React.useRef<{ element: HTMLElement; box: string } | null>(null)
+  const tabbing = React.useRef(false)
+  const hasPinned = pinnedStart > 0 || pinnedEnd > 0
+  React.useEffect(() => {
+    if (!hasPinned) return
+    // Tab のフォーカスの移動は、keydown の既定の動作として、同じタスクの中で起こる。次のタスクで印を消す。
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Tab") return
+      tabbing.current = true
+      clearTimeout(timer)
+      timer = setTimeout(() => (tabbing.current = false))
+    }
+    document.addEventListener("keydown", onKeyDown, true)
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true)
+      clearTimeout(timer)
+      tabbing.current = false
+    }
+  }, [hasPinned])
+
+  // 固定しない列の、この表のセルの中の要素だけを対象にする。固定した列の要素は、スクロールの位置によらず見えている。
+  const inScrollingCell = (target: EventTarget | null): target is HTMLElement => {
+    if (!hasPinned || !(target instanceof HTMLElement)) return false
+    const cell = target.closest<HTMLElement>("th, td")
+    return Boolean(cell && cell.closest("table") === tableRef.current && cell.style.position !== "sticky")
+  }
+
+  // 要素の位置（表の中の位置。スクロールでは変わらない）と、全体を固定した列の間に入れるのに必要な横のスクロールの量。
+  const measure = (element: HTMLElement) => {
+    const container = tableRef.current?.parentElement
+    if (!container) return null
+    const rtl = getComputedStyle(container).direction === "rtl"
+    const origin = container.getBoundingClientRect().left + container.clientLeft
+    const left = rtl ? pinnedEnd : pinnedStart
+    const right = container.clientWidth - (rtl ? pinnedStart : pinnedEnd)
+    const rect = element.getBoundingClientRect()
+    const start = rect.left - origin
+    const end = rect.right - origin
+    const box = [start + container.scrollLeft, rect.width, left, right].map(Math.round).join(" ")
+    // 全体が見えている要素と、見えている範囲より広く両端を越える要素は動かさない。
+    const inside = (start >= left && end <= right) || (start < left && end > right)
+    const toStart = Math.floor(start - left)
+    const delta = inside ? 0 : start < left ? toStart : Math.min(Math.ceil(end - right), toStart)
+    return { container, box, delta }
+  }
+
+  const keepRevealed = (element: HTMLElement, onlyIfMoved: boolean) => {
+    const m = measure(element)
+    if (!m) return
+    const previous = keyboardTarget.current
+    keyboardTarget.current = { element, box: m.box }
+    if (onlyIfMoved && previous?.element === element && previous.box === m.box) return
+    if (m.delta) m.container.scrollBy({ left: m.delta, behavior: "instant" })
+  }
+
+  React.useLayoutEffect(() => {
+    const target = keyboardTarget.current
+    if (!target) return
+    if (target.element !== document.activeElement || !inScrollingCell(target.element)) {
+      keyboardTarget.current = null
+      return
+    }
+    keepRevealed(target.element, true)
+  })
+
+  const tableFocusHandlers = {
+    onFocus: (event: React.FocusEvent<HTMLTableElement>) => {
+      if (tabbing.current && inScrollingCell(event.target)) keepRevealed(event.target, false)
+      else keyboardTarget.current = null
+    },
+    onBlur: (event: React.FocusEvent<HTMLTableElement>) => {
+      if (event.target === keyboardTarget.current?.element) keyboardTarget.current = null
+    },
+    onKeyDown: (event: React.KeyboardEvent<HTMLTableElement>) => {
+      // Tab はフォーカスが移るため、移った先のフォーカスで判断する。
+      if (event.key === "Tab" || event.target !== document.activeElement || !inScrollingCell(event.target)) return
+      const m = measure(event.target)
+      if (m) keyboardTarget.current = { element: event.target, box: m.box }
+    },
+    onPointerDown: () => {
+      keyboardTarget.current = null
+    },
   }
 
   const handleRowClick = (event: React.MouseEvent<HTMLTableRowElement>, row: DataTableRow<TData>) => {
@@ -313,7 +451,7 @@ function DataTable<TData extends RowData>({
     body = Array.from({ length: loadingRowCount }, (_, i) => (
       <TableRow key={`loading-${i}`} aria-hidden="true" data-slot="data-table-loading-row">
         {leafColumns.map((column) => (
-          <TableCell key={column.id} style={pinStyle(column, false)} className={pinEdge(column)}>
+          <TableCell key={column.id} style={pinStyle(column, false)} className={pinClass(column)}>
             {/* 読み込み後の文字の行と同じ高さの Skeleton。行全体は aria-hidden にし、読み込み中は aria-busy と状態の文で伝える。 */}
             <Skeleton className="h-4 w-3/4 max-w-40 rounded-sm" />
           </TableCell>
@@ -347,7 +485,7 @@ function DataTable<TData extends RowData>({
                 key={cell.id}
                 align={meta?.align}
                 style={pinStyle(cell.column, false)}
-                className={cn(pinEdge(cell.column), meta?.cellClassName)}
+                className={cn(pinClass(cell.column), meta?.cellClassName)}
               >
                 <FlexRender cell={cell} />
               </TableCell>
@@ -371,6 +509,9 @@ function DataTable<TData extends RowData>({
         aria-busy={status === "loading" || status === "refreshing" || undefined}
         // 表示中の幅（cqw）を、本文の中の状態表示の幅に使う。
         containerClassName={cn("@container", containerClassName)}
+        containerStyle={pinnedScrollPadding}
+        ref={tableRef}
+        {...tableFocusHandlers}
         // 幅を固定した列では、文節（auto-phrase）がセルの幅を超えるときだけ、文節の途中でも折り返す。
         className={cn(fixed && "table-fixed [&_td]:[overflow-wrap:anywhere]", className)}
         style={fixed ? { width: `max(100%, ${table.getTotalSize()}px)` } : undefined}
@@ -393,7 +534,7 @@ function DataTable<TData extends RowData>({
                     aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}
                     data-pinned={column.getIsPinned() || undefined}
                     style={pinStyle(column, true)}
-                    className={cn("group/head", resizable && "relative", pinEdge(column), meta?.headerClassName)}
+                    className={cn("group/head", resizable && "relative", pinClass(column), meta?.headerClassName)}
                   >
                     {header.isPlaceholder ? null : <FlexRender header={header} />}
                     {resizable && !header.isPlaceholder && <DataTableResizeHandle header={header} label={announcementLabels?.resize?.(columnLabel(column))} />}

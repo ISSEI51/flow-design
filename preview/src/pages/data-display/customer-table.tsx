@@ -66,7 +66,13 @@ import { englishAppliedFilterLabels, englishColumnOptionLabels, englishPaginatio
 
 const ownerOptions = owners.map((o) => ({ value: o, label: o }))
 const narrowHidden: ColumnVisibilityState = { seats: false, phone: false, renewalDate: false }
-const initialPinning: ColumnPinningState = { start: ["select", "company"], end: [] }
+// 最初に固定する列は、ページの URL でも指定できる（#/data-table?pin-end=actions、pin-start=select,status）。列の設定は
+// 左端への固定だけを切り替えるため、右端に固定した列の動作（キーボードでフォーカスした要素が隠れないこと）を確かめるときに使う。
+function initialPinning(): ColumnPinningState {
+  const params = new URLSearchParams(window.location.hash.split("?")[1] ?? "")
+  const list = (name: string, fallback: string[]) => params.get(name)?.split(",").filter(Boolean) ?? fallback
+  return { start: list("pin-start", ["select", "company"]), end: list("pin-end", []) }
+}
 
 type Filters = { search: string; status: ContractStatus | null; owner: string | null; regions: string[] }
 const noFilters: Filters = { search: "", status: null, owner: null, regions: [] }

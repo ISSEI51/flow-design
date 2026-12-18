@@ -773,6 +773,326 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     expect(await css(firstName, "position")).not.toBe("sticky")
   })
 
+  // 横にスクロールして固定した列の下に入った列の区切り（列幅の区切り、z-[2]）は、固定した列の見出しより下に描く。
+  // 上に描くと、区切りが全選択のセルの押下を受け取る。main の push の run 50229050497 [webkit-mobile] では、
+  // 全選択の押下を「担当者の列幅」が受け取り、Playwright が押し直した。
+  test("a resize handle scrolled under the pinned columns does not receive presses on them", async ({ page, isMobile }) => {
+    // 狭い画面の並び（会社名 168px、一部の列を隠す）で確かめる。どのプロジェクトでも同じ寸法になり、
+    // 固定しない列の区切りが全選択のセルの下に入る位置まで横にスクロールできる
+    await page.setViewportSize({ width: 393, height: 659 })
+    await open(page, "data-table")
+    const c = client(page)
+    await expect(count(c, "client")).toHaveText(`${fmt(customers.length)}件`)
+    const header = c.getByRole("checkbox", { name: "このページの行をすべて選択" })
+    await header.evaluate((el) => el.scrollIntoView({ block: "center" }))
+    await settledBox(header)
+    const scroller = c.locator("[data-slot=table-container]").first()
+    // 横のスクロールの位置を 2px ずつ変え、固定しない列の区切りと固定した列の見出しが重なる範囲の中央で、
+    // いちばん上の要素がその見出しの中にあることを確かめる。全選択のセルの中に区切り全体が入る位置を 1 つ記録する
+    const scan = await scroller.evaluate((el) => {
+      const heads = [...el.querySelectorAll<HTMLElement>("thead th[data-pinned]")]
+      const handles = [...el.querySelectorAll<HTMLElement>("thead th:not([data-pinned]) [data-slot=data-table-resize-handle]")]
+      const covered: string[] = []
+      let checked = 0
+      let press: { scrollLeft: number; label: string } | null = null
+      for (let s = 0; s <= el.scrollWidth - el.clientWidth; s += 2) {
+        el.scrollLeft = s
+        for (const th of heads) {
+          const p = th.getBoundingClientRect()
+          for (const h of handles) {
+            const r = h.getBoundingClientRect()
+            const left = Math.max(p.left, r.left)
+            const right = Math.min(p.right, r.right)
+            if (right - left < 2) continue
+            checked++
+            const hit = document.elementFromPoint((left + right) / 2, (r.top + r.bottom) / 2)
+            if (hit?.closest("th") !== th) covered.push(`scrollLeft ${s}: ${h.getAttribute("aria-label")} over ${th.textContent || "select"}`)
+            if (!press && th.querySelector("[role=checkbox]") && r.left >= p.left + 4 && r.right <= p.right - 4)
+              press = { scrollLeft: s, label: h.getAttribute("aria-label")! }
+          }
+        }
+      }
+      el.scrollLeft = 0
+      return { heads: heads.length, handles: handles.length, checked, covered, press }
+    })
+    expect(scan.heads).toBe(2)
+    expect(scan.handles).toBeGreaterThan(0)
+    expect(scan.checked).toBeGreaterThan(0)
+    expect(scan.covered.length, scan.covered.slice(0, 5).join("\n")).toBe(0)
+    // 区切りが全選択のセルの中にある位置で押すと、列幅ではなく全選択が切り替わる。
+    // Playwright の押し直し（位置を変えるスクロール）を避けるため、座標で押す
+    expect(scan.press).not.toBeNull()
+    const { scrollLeft, label } = scan.press!
+    await scroller.evaluate((el, s) => (el.scrollLeft = s), scrollLeft)
+    const handle = c.getByRole("separator", { name: label })
+    const h = await settledBox(handle)
+    const width = (await handle.getAttribute("aria-valuenow"))!
+    if (isMobile) await page.touchscreen.tap(h.x + h.width / 2, h.y + h.height / 2)
+    else await page.mouse.click(h.x + h.width / 2, h.y + h.height / 2)
+    await expect(header).toHaveAttribute("aria-checked", "true")
+    await expect(c.getByText("50件を選択中")).toBeVisible()
+    await expect(handle).toHaveAttribute("aria-valuenow", width)
+  })
+
+  // 横にスクロールした表で、キーボードでフォーカスした見出しの操作部品は、固定した列の下に隠れない（WCAG 2.2 の 2.4.11）。
+  // 固定した列の見出しは列幅の区切りより上に描く。ブラウザーは、表の中の見えている範囲にある要素をフォーカスしてもスクロール
+  // せず、範囲の外の要素は近い端にそろえる。固定した列の幅の scroll-padding がないと、その端は固定した列に覆われる。
+  // PR #120 のレビュー：scroll-padding のない 75c25cda では、Tab で 1 個、Shift+Tab で 3 個の区切りが固定した列の下に隠れた。
+  test("keyboard focus in the header is not hidden under the pinned columns", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 })
+    await open(page, "data-table")
+    const c = client(page)
+    await expect(count(c, "client")).toHaveText(`${fmt(customers.length)}件`)
+    const header = c.getByRole("checkbox", { name: "このページの行をすべて選択" })
+    await header.evaluate((el) => el.scrollIntoView({ block: "center" }))
+    await settledBox(header)
+    const handles = await c.locator("thead [data-slot=data-table-resize-handle]").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")!))
+    expect(handles.length).toBeGreaterThan(1)
+    // フォーカスによるスクロールが止まってから（表の scrollLeft とフォーカスした要素の位置が 2 フレーム続けて同じ）、
+    // フォーカスした要素が見出しの中にあるか、名前、中心でいちばん上の要素がその要素（の中）かを返す
+    const focused = () =>
+      c.locator("[data-slot=table-container]").first().evaluate(async (sc) => {
+        const read = () => {
+          const a = document.activeElement as HTMLElement | null
+          const b = a?.getBoundingClientRect()
+          return { a, b, key: `${sc.scrollLeft} ${b?.left} ${b?.top}` }
+        }
+        let prev = read().key
+        for (let i = 0, same = 0; i < 60 && same < 2; i++) {
+          await new Promise((r) => requestAnimationFrame(r))
+          const cur = read().key
+          same = cur === prev ? same + 1 : 0
+          prev = cur
+        }
+        const { a, b } = read()
+        if (!a || !b || !a.closest("thead") || !sc.contains(a)) return { inHeader: false, name: "", scrollLeft: sc.scrollLeft, visible: false }
+        const hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2)
+        return {
+          inHeader: true,
+          name: a.getAttribute("aria-label") ?? a.textContent?.trim() ?? a.tagName,
+          scrollLeft: sc.scrollLeft,
+          visible: hit === a || a.contains(hit),
+        }
+      })
+    // 見出しの操作部品を Tab で順に進み、見出しを出たら Shift+Tab で全選択まで戻る。WebKit の Tab はボタンを飛ばすため、
+    // 進む部品の数はブラウザーで異なる。どちらの向きでも、すべての区切りに止まることを確かめる
+    const walk = async (key: "Tab" | "Shift+Tab") => {
+      const seen: string[] = []
+      const hidden: string[] = []
+      for (let i = 0; i < 20; i++) {
+        await page.keyboard.press(key)
+        const s = await focused()
+        if (!s.inHeader) break
+        seen.push(s.name)
+        if (!s.visible) hidden.push(`${s.name} at scrollLeft ${s.scrollLeft}`)
+        if (s.name === "このページの行をすべて選択") break
+      }
+      return { seen, hidden }
+    }
+    await header.focus()
+    const forward = await walk("Tab")
+    expect(forward.seen).toEqual(expect.arrayContaining(handles))
+    expect(forward.hidden).toEqual([])
+    const backward = await walk("Shift+Tab")
+    expect(backward.seen).toEqual(expect.arrayContaining(handles))
+    expect(backward.seen.at(-1)).toBe("このページの行をすべて選択")
+    expect(backward.hidden).toEqual([])
+  })
+
+  // Chromium は、一部が見えている要素をフォーカスしてもスクロールしない。固定した列の外に 1 px か 4 px だけ出た区切りに
+  // Tab で移ると、scroll-padding と scroll-margin だけの版（b665f917）では、desktop と mobile で区切りの中心が固定した列の
+  // 下に残った。DataTable が表を横にスクロールして、区切りの全体を固定した列の外に出す（keepRevealed）。ページは縦に動かない。
+  test("keyboard focus on a control partly past the pinned columns scrolls it out from under them", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 })
+    await open(page, "data-table")
+    const c = client(page)
+    await expect(count(c, "client")).toHaveText(`${fmt(customers.length)}件`)
+    const header = c.getByRole("checkbox", { name: "このページの行をすべて選択" })
+    await header.evaluate((el) => el.scrollIntoView({ block: "center" }))
+    await settledBox(header)
+    const scroller = c.locator("[data-slot=table-container]").first()
+    const prev = c.getByRole("separator", { name: "会社名の列幅" })
+    const target = c.getByRole("separator", { name: "契約状況の列幅" })
+    for (const k of [1, 4]) {
+      // 契約状況の列幅の inline-end が固定した列の端から k px 外に出る位置まで表をスクロールし、前の区切り（固定した列）から Tab で移る
+      await prev.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+      expect(await placePastPinned(scroller, "契約状況の列幅", k)).toBe(k)
+      const scrollY = await page.evaluate(() => window.scrollY)
+      await page.keyboard.press("Tab")
+      await expect(target).toBeFocused()
+      const s = await settledFocus(scroller)
+      expect(s, `k = ${k}`).toMatchObject({ topmost: true, pastPinned: true, insideEnd: true })
+      expect(await page.evaluate(() => window.scrollY)).toBe(scrollY)
+    }
+  })
+
+  // ポインターで押した要素は動かさない（押した位置から逃げない）。タップでは区切りにフォーカスが
+  // 移らない（列幅の変更の touchend が既定の動作を止める）ため、どのプロジェクトでもマウスで押す。
+  test("a pointer press on a control partly past the pinned columns does not scroll the table", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 })
+    await open(page, "data-table")
+    const c = client(page)
+    await expect(count(c, "client")).toHaveText(`${fmt(customers.length)}件`)
+    const header = c.getByRole("checkbox", { name: "このページの行をすべて選択" })
+    await header.evaluate((el) => el.scrollIntoView({ block: "center" }))
+    await settledBox(header)
+    const scroller = c.locator("[data-slot=table-container]").first()
+    const target = c.getByRole("separator", { name: "契約状況の列幅" })
+    expect(await placePastPinned(scroller, "契約状況の列幅", 4)).toBe(4)
+    const before = await scroller.evaluate((el) => el.scrollLeft)
+    const width = await target.getAttribute("aria-valuenow")
+    // 固定した列の外に出ている 4 px の中央を押す
+    const point = await scroller.evaluate((sc) => {
+      const pinned = [...sc.querySelectorAll("thead th[data-pinned=start]")].reduce((s, th) => s + th.getBoundingClientRect().width, 0)
+      const r = sc.querySelector('thead [aria-label="契約状況の列幅"]')!.getBoundingClientRect()
+      return { x: sc.getBoundingClientRect().left + pinned + 2, y: (r.top + r.bottom) / 2 }
+    })
+    await page.mouse.click(point.x, point.y)
+    await expect(target).toBeFocused()
+    await settledBox(target)
+    expect(await scroller.evaluate((el) => el.scrollLeft)).toBe(before)
+    await expect(target).toHaveAttribute("aria-valuenow", width!)
+  })
+
+  // フォーカスしたまま区切りが動いても、固定した列の下に隠れない。キーボードで列幅を変えると、フォーカスは区切りに残り、
+  // フォーカスのイベントは起こらない。フォーカスのときだけ動かす版（b1930501）では、固定した列の外に 1 px 出た区切りに Tab で
+  // 移ってから ← を押すと区切りが x −16..0、Shift+← で −64..−48 になり、4 つのブラウザーで固定した列の見出しの下に隠れた
+  // （x は固定した列の端から）。64px 広げた区切りを Enter で元の幅に戻したときも同じ。DataTable は、表を描いた後に区切りの
+  // 位置を前回と比べ、変わっていれば表を横にスクロールする（keepRevealed）。
+  // [押すキー, 先に Shift+→ で広げるか, 押した後の幅]
+  for (const [key, widen, width] of [
+    ["ArrowLeft", false, "112"],
+    ["Shift+ArrowLeft", false, "64"],
+    ["Enter", true, "128"],
+  ] as const) {
+    test(`keyboard resizing keeps the focused separator out from under the pinned columns: ${widen ? "Shift+ArrowRight, then " : ""}${key}`, async ({ page }) => {
+      await page.setViewportSize({ width: 393, height: 659 })
+      await open(page, "data-table")
+      const c = client(page)
+      await expect(count(c, "client")).toHaveText(`${fmt(customers.length)}件`)
+      const header = c.getByRole("checkbox", { name: "このページの行をすべて選択" })
+      await header.evaluate((el) => el.scrollIntoView({ block: "center" }))
+      await settledBox(header)
+      const scroller = c.locator("[data-slot=table-container]").first()
+      const prev = c.getByRole("separator", { name: "会社名の列幅" })
+      const target = c.getByRole("separator", { name: "契約状況の列幅" })
+      if (widen) {
+        await target.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+        await page.keyboard.press("Shift+ArrowRight")
+        await expect(target).toHaveAttribute("aria-valuenow", "192")
+      }
+      // 契約状況の列幅の inline-end が固定した列の端から 1 px 外に出る位置まで表をスクロールし、前の区切り（固定した列）から Tab で移る
+      await prev.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+      expect(await placePastPinned(scroller, "契約状況の列幅", 1)).toBe(1)
+      const scrollY = await page.evaluate(() => window.scrollY)
+      await page.keyboard.press("Tab")
+      await expect(target).toBeFocused()
+      expect(await settledFocus(scroller), `${key}: after Tab`).toMatchObject({ topmost: true, pastPinned: true, insideEnd: true })
+      await page.keyboard.press(key)
+      await expect(target).toHaveAttribute("aria-valuenow", width)
+      await expect(target).toBeFocused()
+      expect(await settledFocus(scroller), `${key}`).toMatchObject({ topmost: true, pastPinned: true, insideEnd: true })
+      expect(await page.evaluate(() => window.scrollY)).toBe(scrollY)
+    })
+  }
+
+  // 右端に固定した列に向かって列幅を広げても、区切りは右端に固定した列の下に隠れない。デモの列の設定は左端への固定だけを
+  // 切り替えるため、URL で操作の列（64px）を右端に固定する。固定しない列の見えている範囲は 65px になる。
+  // 担当者の列幅の inline-end を右端に固定した列の端から 1 px 内側に置き、Tab で移ってから → を押す。b1930501 では、区切りが
+  // 右端に固定した列の見出しの下に入った。
+  test("keyboard resizing toward end-pinned columns keeps the focused separator out from under them", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 })
+    await open(page, "data-table?pin-end=actions")
+    const c = client(page)
+    await expect(count(c, "client")).toHaveText(`${fmt(customers.length)}件`)
+    const header = c.getByRole("checkbox", { name: "このページの行をすべて選択" })
+    await header.evaluate((el) => el.scrollIntoView({ block: "center" }))
+    await settledBox(header)
+    const scroller = c.locator("[data-slot=table-container]").first()
+    expect(await scroller.evaluate((sc) => sc.querySelectorAll("thead th[data-pinned=end]").length)).toBe(1)
+    const prev = c.getByRole("separator", { name: "契約状況の列幅" })
+    const target = c.getByRole("separator", { name: "担当者の列幅" })
+    await prev.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+    expect(await placeBeforeEndPinned(scroller, "担当者の列幅", 1)).toBe(1)
+    const scrollY = await page.evaluate(() => window.scrollY)
+    await page.keyboard.press("Tab")
+    await expect(target).toBeFocused()
+    expect(await settledFocus(scroller), "after Tab").toMatchObject({ topmost: true, pastPinned: true, insideEnd: true })
+    await page.keyboard.press("ArrowRight")
+    await expect(target).toHaveAttribute("aria-valuenow", "144")
+    expect(await settledFocus(scroller), "ArrowRight").toMatchObject({ topmost: true, pastPinned: true, insideEnd: true })
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrollY)
+  })
+
+  // スクリプトでフォーカスした要素では、表を動かさない。製品は、表の横の位置を戻してから focus({ preventScroll: true }) で
+  // フォーカスを戻すことがある（registry/patterns/list-detail.ts）。キーボードで操作した後のスクリプトのフォーカスは
+  // :focus-visible になるため、:focus-visible で判断した版（b1930501）では、表が 124 から 112 に動いた。
+  test("script focus with preventScroll on a control partly past the pinned columns does not scroll the table", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 })
+    await open(page, "data-table")
+    const c = client(page)
+    await expect(count(c, "client")).toHaveText(`${fmt(customers.length)}件`)
+    const header = c.getByRole("checkbox", { name: "このページの行をすべて選択" })
+    await header.evaluate((el) => el.scrollIntoView({ block: "center" }))
+    await settledBox(header)
+    const scroller = c.locator("[data-slot=table-container]").first()
+    // キーボードで固定した列の区切りに移る（その後のスクリプトのフォーカスが :focus-visible になる）
+    const prev = c.getByRole("separator", { name: "会社名の列幅" })
+    const target = c.getByRole("separator", { name: "契約状況の列幅" })
+    await prev.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+    await page.keyboard.press("Shift")
+    expect(await placePastPinned(scroller, "契約状況の列幅", 4)).toBe(4)
+    const before = await scroller.evaluate((el) => el.scrollLeft)
+    await target.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+    await expect(target).toBeFocused()
+    expect(await target.evaluate((el) => el.matches(":focus-visible"))).toBe(true)
+    await settledBox(target)
+    expect(await scroller.evaluate((el) => el.scrollLeft)).toBe(before)
+  })
+
+  // 固定した列の中の要素をキーボードでフォーカスしても、表は横にスクロールしない。固定した列は表の scroll-padding の範囲に
+  // あるため、セルの中の要素に scroll-margin がないと、ブラウザーが表を左へスクロールする（行を Tab で進むたびに表が左右に動く）。
+  // WebKit は余白を含む範囲を表の見えている範囲の中央に置くため、セルの中央からずれた要素では、ずれの分だけ表が動く（pinClass）。
+  // scrollLeft 200 から行の選択の Checkbox に Tab で移ると、scroll-margin のない版（8bf2dcb8）では 4 つのブラウザーで 0、
+  // 余白が表の幅（100cqw）だけの版（cb84f6a4）では WebKit で 116 になった。
+  test("keyboard focus on a pinned row control does not scroll the table", async ({ page, browserName }) => {
+    await page.setViewportSize({ width: 393, height: 659 })
+    await open(page, "data-table")
+    const c = client(page)
+    await expect(count(c, "client")).toHaveText(`${fmt(customers.length)}件`)
+    const rows = bodyRows(c)
+    await rows.nth(3).evaluate((el) => el.scrollIntoView({ block: "center" }))
+    await settledBox(rows.nth(3))
+    const scroller = c.locator("[data-slot=table-container]").first()
+    // 3 行目の行の操作のボタン（最後の列）を、スクロールせずにフォーカスする。表を途中まで横にスクロールしてから、
+    // Tab で 4 行目の選択の Checkbox（左端に固定した列の中央）に移る。どのブラウザーでも動かない
+    await rows.nth(2).getByRole("button", { name: /の操作$/ }).evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+    await scroller.evaluate((el) => (el.scrollLeft = 200))
+    const checkbox = rows.nth(3).getByRole("checkbox")
+    await page.keyboard.press("Tab")
+    await expect(checkbox).toBeFocused()
+    await settledBox(checkbox)
+    expect(await scroller.evaluate((el) => el.scrollLeft)).toBe(200)
+    // 次に、4 行目の会社名のボタン（左端に固定した列、左寄せ）に移る。WebKit の Tab は会社名のボタンに止まらないため、
+    // Option + Tab を使う。Chromium は動かない。WebKit は、ボタンの中心とセルの中心の差を超えて動かない
+    const trigger = rows.nth(3).locator("[data-slot=data-table-row-trigger]")
+    await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab")
+    await expect(trigger).toBeFocused()
+    await settledBox(trigger)
+    expect(await trigger.evaluate((el) => getComputedStyle(el.closest("td")!).position)).toBe("sticky")
+    const moved = Math.abs((await scroller.evaluate((el) => el.scrollLeft)) - 200)
+    if (browserName === "webkit") {
+      const offset = await trigger.evaluate((el) => {
+        const b = el.getBoundingClientRect()
+        const cell = el.closest("td")!.getBoundingClientRect()
+        return Math.abs((b.left + b.right) / 2 - (cell.left + cell.right) / 2)
+      })
+      expect(moved).toBeLessThanOrEqual(Math.ceil(offset) + 1)
+    } else {
+      expect(moved).toBe(0)
+    }
+  })
+
   test("pagination: range, page size, next", async ({ page, isMobile }) => {
     await open(page, "data-table")
     const c = client(page)
@@ -1885,3 +2205,60 @@ test.describe("screenshots", () => {
     await page.locator("article").screenshot({ path: `${dir}/pagination-article.png` })
   })
 })
+
+// 見出しの要素の inline-end が、左端に固定した列の端から k px 外に出る位置まで表をスクロールする。外に出た幅（px）を返す。
+const placePastPinned = (scroller: Locator, label: string, k: number) =>
+  scroller.evaluate(
+    (sc, { label, k }) => {
+      const pinned = [...sc.querySelectorAll("thead th[data-pinned=start]")].reduce((s, th) => s + th.getBoundingClientRect().width, 0)
+      const el = sc.querySelector(`thead [aria-label="${label}"]`)!
+      sc.scrollLeft = 0
+      const left = sc.getBoundingClientRect().left
+      sc.scrollLeft = el.getBoundingClientRect().right - left - (pinned + k)
+      return Math.round(el.getBoundingClientRect().right - left - pinned)
+    },
+    { label, k }
+  )
+
+// 見出しの要素の inline-end が、右端に固定した列の端から k px 内側に来る位置まで表をスクロールする。内側の幅（px）を返す。
+const placeBeforeEndPinned = (scroller: Locator, label: string, k: number) =>
+  scroller.evaluate(
+    (sc, { label, k }) => {
+      const pinned = [...sc.querySelectorAll("thead th[data-pinned=end]")].reduce((s, th) => s + th.getBoundingClientRect().width, 0)
+      const el = sc.querySelector(`thead [aria-label="${label}"]`)!
+      const end = () => sc.getBoundingClientRect().left + sc.clientLeft + sc.clientWidth - pinned
+      sc.scrollLeft = 0
+      sc.scrollLeft = el.getBoundingClientRect().right - (end() - k)
+      return Math.round(end() - el.getBoundingClientRect().right)
+    },
+    { label, k }
+  )
+
+// フォーカスによるスクロールが止まってから（scrollLeft とフォーカスした要素の位置が 2 フレーム続けて同じ）、フォーカスした要素が
+// 中心でいちばん上の要素か、全体が左端に固定した列より後ろにあるか、全体が表の見えている範囲の終わり（右端に固定した列が
+// あればその端）より前にあるかを返す
+const settledFocus = (scroller: Locator) =>
+  scroller.evaluate(async (sc) => {
+    const read = () => {
+      const b = document.activeElement!.getBoundingClientRect()
+      return { b, key: `${sc.scrollLeft} ${b.left} ${b.top}` }
+    }
+    let prev = read().key
+    for (let i = 0, same = 0; i < 60 && same < 2; i++) {
+      await new Promise((r) => requestAnimationFrame(r))
+      const cur = read().key
+      same = cur === prev ? same + 1 : 0
+      prev = cur
+    }
+    const a = document.activeElement!
+    const { b } = read()
+    const box = sc.getBoundingClientRect()
+    const width = (side: string) => [...sc.querySelectorAll(`thead th[data-pinned=${side}]`)].reduce((s, th) => s + th.getBoundingClientRect().width, 0)
+    const hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2)
+    return {
+      topmost: hit === a || a.contains(hit),
+      pastPinned: b.left - box.left >= width("start") - 0.5,
+      insideEnd: b.right - box.left <= sc.clientLeft + sc.clientWidth - width("end") + 0.5,
+      scrollLeft: sc.scrollLeft,
+    }
+  })
