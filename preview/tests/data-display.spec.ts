@@ -717,9 +717,11 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     const popover = page.locator("[data-slot=popover-content]")
     await c.getByRole("button", { name: /列の表示/ }).click()
     // 開く動き（拡大）が終わるまで待ってから、中を押す。動きの間に押すと、Playwright は "not stable" で押し直し、
-    // 押し直すたびに文書を scroll する（Popover は文書の scroll を止めない）。scroll の後に Popover の高さ
-    // （上限は --available-height）が変わると、中の scroll が戻ってボタンが動き、Playwright が測った位置の押下が外れる
-    // （PR #111 の CI の run 50172668755 [mobile]：固定を外すボタンが 59px 下へ動き、押下は見出しに当たった）
+    // 押し直すたびに文書を scroll する（Popover は文書の scroll を止めない）。scroll の後に Popover は位置を計算し直し、
+    // 高さ（上限は --available-height）が変わると中の scroll が戻り、向きが変わると Popover ごと移って、ボタンが動き、
+    // Playwright が測った位置の押下が外れる（PR #111 の CI の run 50172668755 [mobile]：押す位置は y = 24.37 で決まり、
+    // ボタンはその後に約 82 へ動いた。手元では、測った後、押す前に止める再現（PR #114）で、mobile は中の scroll が戻って
+    // ボタンが 59px 下へ動き、押下は見出しに当たった。desktop は高さが変わらず、向きが right から bottom に変わって 52px 動いた）
     await openedOverlay(popover)
     const options = page.getByRole("list", { name: "列の設定" })
     // 識別に必要な列は隠せない

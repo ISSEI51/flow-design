@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { expect, test, type Page, type TestInfo } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
-import { animationsDone } from "./helpers"
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Administration のスクリーンショット（preview/screenshots/<project>/pages-administration-*.png。Git の管理外）。
@@ -44,12 +44,12 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
       const row = page.getByTestId("members-list").getByRole("row").filter({ hasText: "高橋 健" })
       await row.getByRole("button", { name: "高橋 健", exact: true }).click()
       await expect(page.getByTestId("members-sheet-owned")).toHaveText(/件$/)
-      await animationsDone(page.getByTestId("members-sheet"))
+      await openedOverlay(page.getByTestId("members-sheet"))
       await shot(`members-sheet${w.name}`, false)
       await page.getByTestId("members-sheet-role").click()
       await page.getByTestId("members-role-option-rol_hq_viewer").click()
       await expect(page.getByTestId("members-role-impact")).toBeVisible()
-      await animationsDone(page.getByTestId("members-role-dialog"))
+      await openedOverlay(page.getByTestId("members-role-dialog"))
       await shot(`members-role-dialog${w.name}`, false)
       await page.getByTestId("members-role-dialog").getByRole("button", { name: "キャンセル" }).click()
       await page.keyboard.press("Escape")
@@ -57,7 +57,7 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
       await expect(page.getByTestId("members-sheet")).toBeHidden()
       await page.getByTestId("members-invite").click()
       await expect(page.getByTestId("members-invite-dialog")).toBeVisible()
-      await animationsDone(page.getByTestId("members-invite-dialog"))
+      await openedOverlay(page.getByTestId("members-invite-dialog"))
       await shot(`members-invite${w.name}`, false)
     }
   })
@@ -96,7 +96,7 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
       await page.getByTestId("roles-editor-perm-check-customers.view").click()
       await page.getByTestId("roles-editor-save").click()
       await expect(page.getByTestId("roles-impact-members")).toBeVisible()
-      await animationsDone(page.getByTestId("roles-impact-dialog"))
+      await openedOverlay(page.getByTestId("roles-impact-dialog"))
       await shot(`roles-impact${w.name}`, false)
       await page.getByTestId("roles-impact-dialog").getByRole("button", { name: "キャンセル" }).click()
       // 編集をやめる（未保存の変更を破棄する）

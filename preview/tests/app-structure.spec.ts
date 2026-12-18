@@ -814,7 +814,7 @@ test.describe("screenshots", () => {
       await openApp(page, "customers")
       await page.getByRole("button", { name: "メニュー", exact: true }).click()
       await page.getByRole("dialog").waitFor()
-      await animationsDone(page.getByRole("dialog"))
+      await openedOverlay(page.getByRole("dialog"))
       await page.screenshot({ path: `${dir}/structure-menu-open.png` })
       return
     }

@@ -4,6 +4,7 @@ import { formatMetricValue } from "@/patterns/metric-format"
 
 import type { ReferenceBackend } from "../src/reference"
 import { saveReadyFailure, type ReadyFailure } from "./analytics-ready-failure-probe"
+import { openedOverlay, settledScrollTop } from "./helpers"
 import { countIntlCalls, intlCallsAtReady } from "./intl-calls"
 import { collectPageErrors } from "./page-errors"
 import { contentFromHeading, contentOffset, directPosition, expectRefetchKeepsPosition, expectSamePosition, lineCount, staleText, waitForStaleLine } from "./refetch-layout"
@@ -297,6 +298,7 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("comparison-target-revenue")).toHaveText("未設定")
     // 絞り込んだ値は、組織の全体の目標と比べない
     await page.getByTestId("analytics-filter-plans-trigger").click()
+    await openedOverlay(page.getByTestId("analytics-filter-plans-popover"))
     await page.getByTestId("analytics-filter-plans-popover").getByRole("checkbox").first().click()
     await page.getByTestId("analytics-filter-plans-popover").getByRole("button", { name: "適用する" }).click()
     await expect(target.getByRole("switch")).toBeDisabled()
@@ -362,5 +364,38 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     expect(calls, "summary が ready になった時点の回数を記録できていない").not.toBeNull()
     expect.soft(calls!.dateTimeFormats, "Intl.DateTimeFormat を作った回数").toBeLessThanOrEqual(350)
     expect.soft(calls!.formatToParts, "formatToParts を呼んだ回数").toBeLessThanOrEqual(5_500)
+  })
+
+  // 絞り込みの Popover は、中の一覧（max-h-[60vh]）でスクロールする。一覧が端に達した後のホイールを、文書に続けない
+  // （一覧の overscroll-contain）。Popup にはスクロールする範囲がなく、WebKit は範囲がない要素の overscroll-behavior を扱わない
+  // ため、Popup の指定だけでは、WebKit で文書がスクロールした（1280×500 で 98 → 1178。docs/web/components/popover.md）。
+  test("a wheel over the filter list in a Popover does not scroll the page", async ({ page, isMobile }) => {
+    test.skip(isMobile, "ホイールは desktop の画面で送る（Playwright は mobile WebKit でホイールを送れない）")
+    // 一覧がスクロールする高さ（60vh = 300px）
+    await page.setViewportSize({ width: 1280, height: 500 })
+    await open(page)
+    const trigger = page.getByTestId("analytics-filter-more-trigger")
+    await trigger.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 16))
+    await trigger.click()
+    const popup = page.getByTestId("analytics-filter-more-popover")
+    await openedOverlay(popup)
+    const list = popup.locator("[data-slot=analytics-filter-fields]")
+    const scrollRange = (el: Element) => el.scrollHeight - el.clientHeight
+    expect(await popup.evaluate(scrollRange)).toBe(0)
+    const range = await list.evaluate(scrollRange)
+    expect(range).toBeGreaterThan(40)
+    const html = page.locator("html")
+    const before = await settledScrollTop(html)
+    // 文書は、ホイールの 1 回分（120px）より長く下へスクロールできる（続けば、検品が見落とさない）
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(before + 120)
+    const b = (await list.boundingBox())!
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+    for (let i = 0; i < 8; i++) {
+      await page.mouse.wheel(0, 120)
+      await page.waitForTimeout(80)
+    }
+    // 文書は動かず、一覧は端までスクロールする（ホイールが一覧に届いた）
+    expect(await settledScrollTop(html)).toBe(before)
+    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThanOrEqual(range - 1)
   })
 })

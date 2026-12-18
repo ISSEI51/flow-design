@@ -172,7 +172,10 @@ function FilterPopover<F extends AnalyticsFilterValues>({
           </span>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-72" data-testid={testId ? `${testId}-popover` : undefined}>
-          <div className="flex max-h-[60vh] flex-col gap-4 overflow-y-auto">
+          {/* 一覧が端に達した後のホイールとタッチのスクロールを、文書に続けない（overscroll-contain）。Popover の Popup には
+              スクロールする範囲がなく、WebKit は範囲がない要素の overscroll-behavior を扱わないため、Popup の指定だけでは
+              文書がスクロールする（docs/web/components/popover.md） */}
+          <div data-slot="analytics-filter-fields" className="flex max-h-[60vh] flex-col gap-4 overflow-y-auto overscroll-contain">
             {fields.map((f) => (
               <fieldset key={f.key} className="flex flex-col gap-1">
                 <legend className="mb-1 text-ui font-semibold">{f.label}</legend>
