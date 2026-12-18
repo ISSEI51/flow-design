@@ -144,9 +144,9 @@ function MultiSelect({
   // 解除した後のフォーカスの移動先。次の項目の解除ボタン、なければトリガー。
   const removeRefs = React.useRef<(HTMLButtonElement | null)[]>([])
   const triggerRef = React.useRef<HTMLButtonElement>(null)
-  // 押してから離すまでに、メニューの検索欄へのフォーカスで文書がスクロールしても、押した位置で離せば開いたままにする
-  // （combobox.tsx の useReleaseOverPressedTrigger）
-  const keepOpenOnRelease = useReleaseOverPressedTrigger(triggerRef)
+  // 押してから離すまでにトリガーが動いても（メニューの検索欄へのフォーカスによる文書のスクロールなど）、押した時点のトリガーの
+  // 矩形の中で離せば開いたままにする（combobox.tsx の useReleaseOverPressedTrigger）
+  const keepOpenOnRelease = useReleaseOverPressedTrigger()
   const pendingFocus = React.useRef<number | null>(null)
   React.useLayoutEffect(() => {
     if (pendingFocus.current === null) return
