@@ -998,20 +998,26 @@ test("an unresolved range needs the tracked files; a resolved range keeps the se
   assert.deepEqual([plan.skills, plan.skillsFixtures, plan.unselectedJobs], [false, false, []])
 })
 
-// The repository paths that a job of quality.yml names (review of PR #113, L2; its delta review, L-a):
-// - paths with a slash, file names with a known extension and dotfiles, also at the repository root;
+// The repository paths that a job of quality.yml names (review of PR #113, L2; its delta review, L-a; review of PR #116, T1):
+// - paths with a slash, file names with an extension (a dot and a letter, then letters, digits, _ or -) and dotfiles,
+//   also at the repository root;
 // - the values of path keys (cache-dependency-path, node-version-file, working-directory, path);
+// - the directory argument of cd, pushd, --prefix, --cwd and -C, which can be a bare name (cd fixture, npm --prefix preview);
 // - shell variables that the job assigns (a value under $RUNNER_TEMP is not a repository path).
-// A ${{ }} expression outside ref:, a multi-line path value and a variable that the job does not assign stop the check,
-// because the paths they build are not known here. Files that a command reads without naming them (npm reads
-// package.json in its directory, a script reads its own inputs) are not seen.
+// A ${{ }} expression outside ref:, an if: other than the job's plan output, a multi-line path value and a variable that
+// the job does not assign stop the check,
+// because the paths they build are not known here. Not seen: files that a command reads without naming them (npm reads
+// package.json in its directory, a script reads its own inputs), and other bare names without an extension (cat LICENSE).
 const workflowJob = (workflow, job) => workflow.match(new RegExp(`^  ${job}:\\n((?:    .*\\n|\\n)*)`, "m"))?.[1]
 function jobPaths(job, block) {
   const lines = block.split("\n").filter((text) => !/^ *(?:- )?uses:/.test(text) && !/^ *#/.test(text))
   const variables = new Map([...block.matchAll(/^ *(\w+)=(\S+)$/gm)].map(([, name, value]) => [name, value.replace(/^"|"$/g, "")]))
   const paths = new Set()
   for (const line of lines) {
-    if (line.includes("${{") && !/^ *ref: \$\{\{ github\.sha \}\}$/.test(line)) throw new Error(`${job}: a \${{ }} expression is not checked: ${line.trim()}`)
+    // The checkout's ref and the job's condition on its plan output are the expressions that are allowed; they name no path.
+    if (/^ *ref: \$\{\{ github\.sha \}\}$/.test(line) || /^    if: needs\.plan\.outputs\.\w+ == 'true'$/.test(line)) continue
+    if (/^ *(?:- )?if:/.test(line)) throw new Error(`${job}: an if: expression is not checked: ${line.trim()}`)
+    if (line.includes("${{")) throw new Error(`${job}: a \${{ }} expression is not checked: ${line.trim()}`)
     const key = line.match(/^ *(?:- )?((?:[\w-]+-)?(?:path|file|directory)): *(.*)$/)
     if (key) {
       if (/^[|>]/.test(key[2])) throw new Error(`${job}: a multi-line ${key[1]} is not checked`)
@@ -1024,8 +1030,9 @@ function jobPaths(job, block) {
       return " "
     })
     for (const pattern of [/(?<![\w$\/.-])[\w.-]+(?:\/[\w.-]+)+/g,
-      /(?<![\w$\/.-])[\w-]+(?:\.[\w-]+)*\.(?:mjs|cjs|js|jsx|ts|tsx|json|md|csv|html|css|ya?ml|lock|sh|toml|txt)(?![\w.\/-])/g,
+      /(?<![\w$\/.-])[\w-]+(?:\.[\w-]+)*\.[A-Za-z][\w-]*(?![\w.\/-])/g,
       /(?<![\w$\/.-])\.\w[\w.-]*(?![\w.\/-])/g]) for (const [path] of rest.matchAll(pattern)) paths.add(path)
+    for (const [, path] of rest.matchAll(/(?:^|[\s;&|(])(?:cd|pushd|--prefix|--cwd|-C)(?:\s+|=)["']?([\w.-][\w.\/-]*)/g)) paths.add(path)
   }
   return [...paths].sort()
 }
@@ -1062,6 +1069,16 @@ test("the paths that the skills jobs read in quality.yml lie in their areas (rev
   assert.deepEqual(added((b) => b.replace(lock, "cache-dependency-path: 'fixture.lock'\n")), ["fixture.lock"])
   assert.deepEqual(added((b) => b.replace(build, `${build}          node check.mjs\n          cat .npmrc\n`)), [".npmrc", "check.mjs"])
   assert.deepEqual(added((b) => b.replace("    timeout-minutes: 30\n", "    timeout-minutes: 30\n    defaults:\n      run:\n        working-directory: fixture\n")), ["fixture"])
+  // A bare directory name as a command's directory argument, and an extension that is not a common one (review of PR #116, T1).
+  assert.deepEqual(added((b) => b.replace(build, `${build}          cd fixture && npm ci\n`)), ["fixture"])
+  assert.deepEqual(added((b) => b.replace(build, `${build}          npm --prefix preview ci\n`)), ["preview"])
+  assert.deepEqual(added((b) => b.replace(build, `${build}          npm ci --prefix=site\n          pushd "vendor"\n          git -C registry status\n`)),
+    ["registry", "site", "vendor"])
+  assert.deepEqual(added((b) => b.replace(build, `${build}          bun install --frozen-lockfile fixture.lockb\n`)), ["fixture.lockb"])
+  // The checkout's ref and the job's if: are the expressions that are allowed, and name no path; another if: stops the check.
+  assert.equal(before.some((path) => /github|needs/.test(path)), false)
+  assert.throws(() => pathsOf((b) => b.replace("      - name: Build an isolated React fixture\n", "      - name: Build an isolated React fixture\n        if: hashFiles('package-lock.json') != ''\n")),
+    /an if: expression is not checked/)
   assert.throws(() => pathsOf((b) => b.replace(build, `${build}          node \${{ github.workspace }}/vendor/x.mjs\n`)), /a \$\{\{ \}\} expression is not checked/)
   assert.throws(() => pathsOf((b) => b.replace(lock, "cache-dependency-path: |\n            package-lock.json\n")), /a multi-line cache-dependency-path is not checked/)
   assert.throws(() => pathsOf((b) => b.replace(build, `${build}          test -f "$FIXTURE_ROOT/package.json"\n`)), /variable FIXTURE_ROOT has no assignment in the job/)

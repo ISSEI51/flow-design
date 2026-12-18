@@ -6,7 +6,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { githubRequest, RETRY_DELAYS_MS, selectArtifact, verifiedArtifact } from "./github-artifact.mjs"
+import { DOWNLOAD_TIMEOUT_MS, downloadTimeoutMs, githubRequest, REQUEST_TIMEOUT_MS, RequestDeadlineError, RETRY_DELAYS_MS, selectArtifact,
+  verifiedArtifact } from "./github-artifact.mjs"
 
 const sha = "a".repeat(40)
 const identity = { repository: "ISSEI51/flow-design", token: "fixture-token", runId: "4747", attempt: "1", sha, suffix: "run1" }
@@ -91,7 +92,8 @@ test("a quality-summary artifact has no suffix and is downloaded from the given 
 })
 
 // A loopback server whose n-th request gets steps[n] (the last step repeats): a status, or "reset" (the socket closes
-// before a response), "cut" (a 200 whose body stops after 10 of its bytes), "hang" (no response) or "zip" (the bytes).
+// before a response), "cut" (a 200 whose body stops after 10 of its bytes), "hang" (no response), "stall" (a 200 whose
+// body stops after 10 of its bytes, with the connection kept open) or "zip" (the bytes).
 async function sequenceServer(steps, bytes) {
   const requests = []
   const server = createServer((request, response) => {
@@ -99,6 +101,7 @@ async function sequenceServer(steps, bytes) {
     requests.push({ url: request.url, step, authorization: request.headers.authorization })
     if (step === "reset") return request.socket.destroy()
     if (step === "hang") return
+    if (step === "stall") { response.writeHead(200, { "content-length": String(bytes.length) }); return response.write(bytes.subarray(0, 10)) }
     if (step === "cut") {
       response.writeHead(200, { "content-length": String(bytes.length) })
       response.write(bytes.subarray(0, 10))
@@ -203,6 +206,14 @@ test("a connection reset, a body cut off and a timeout are retried; the 3rd netw
       await verifiedArtifact({ ...args, api: server.url, retry: { ...retry, timeoutMs: 200 } })
       assert.deepEqual(lines, ["GitHub request artifact 709 download failed with no response within 200 ms; retry 1 of 2 in 2000 ms"])
     } finally { await server.close() }
+    // The headers arrive and the body stalls: the timeout says so.
+    server = await sequenceServer(["stall", "zip"], bytes)
+    try {
+      const { lines, retry } = retryRecorder()
+      await verifiedArtifact({ ...args, api: server.url, retry: { ...retry, timeoutMs: 200 } })
+      assert.deepEqual(lines, ["GitHub request artifact 709 download failed with no complete response body within 200 ms (the headers arrived); " +
+        "retry 1 of 2 in 2000 ms"])
+    } finally { await server.close() }
     server = await sequenceServer(["reset"], bytes)
     try {
       const { lines, retry } = retryRecorder()
@@ -224,4 +235,91 @@ test("githubRequest does not retry an invalid URL or a body that is complete but
     assert.equal(server.requests.length, 1)
   } finally { await server.close() }
   assert.deepEqual(lines, [])
+})
+
+// A fetch stub that records each call's options and answers from steps: "timeout" (the TimeoutError that fetch throws when
+// the signal ends the attempt), or a Response.
+function fetchRecorder(steps) {
+  const calls = []
+  const fetchImpl = async (url, options) => {
+    calls.push({ url, options })
+    const step = steps[Math.min(calls.length - 1, steps.length - 1)]
+    if (step === "timeout") throw new DOMException("The operation was aborted due to timeout", "TimeoutError")
+    return step()
+  }
+  return { calls, fetchImpl }
+}
+
+test("every attempt has a timeout: 30 s for a request, and 90 s and 1 s per MB of the listed size for an artifact download", async () => {
+  assert.equal(REQUEST_TIMEOUT_MS, 30_000)
+  assert.equal(DOWNLOAD_TIMEOUT_MS, 90_000)
+  assert.equal(downloadTimeoutMs(2_400_000), 92_400)
+  const { lines, retry } = retryRecorder()
+  const json = fetchRecorder(["timeout", () => Response.json({ ok: true })])
+  const result = await githubRequest("https://api.github.com/x", { read: (response) => response.json(), label: "GET /x", fetchImpl: json.fetchImpl, ...retry })
+  assert.deepEqual(result, { ok: true, status: 200, body: { ok: true } })
+  assert.ok(json.calls.every((call) => call.options.signal instanceof AbortSignal))
+  assert.deepEqual(lines, [`GitHub request GET /x failed with no response within ${REQUEST_TIMEOUT_MS} ms; retry 1 of 2 in 2000 ms`])
+  // verifiedArtifact sets the download's limit from the listed size (selectArtifact checked it).
+  const dir = mkdtempSync(join(tmpdir(), "flow-artifact-timeout-test-"))
+  try {
+    const { bytes, args } = summaryArtifact(dir)
+    const zip = fetchRecorder(["timeout", () => new Response(bytes, { status: 200 })])
+    const download = retryRecorder()
+    await verifiedArtifact({ ...args, fetchImpl: zip.fetchImpl, retry: download.retry })
+    assert.ok(zip.calls.every((call) => call.options.signal instanceof AbortSignal))
+    assert.deepEqual(download.lines, [`GitHub request artifact 709 download failed with no response within ${downloadTimeoutMs(bytes.length)} ms; ` +
+      "retry 1 of 2 in 2000 ms"])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test("a deadline ends a request: no attempt after it and no retry that would start after it; onRetry runs before each retry", async () => {
+  const clock = { now: 1_000_000 }
+  const now = () => clock.now
+  // The deadline has passed: nothing is sent.
+  const passed = fetchRecorder([() => Response.json({})])
+  await assert.rejects(githubRequest("https://api.github.com/x", { read: (response) => response.json(), label: "GET /x", fetchImpl: passed.fetchImpl,
+    deadline: clock.now, now }), (error) => error instanceof RequestDeadlineError && /^GitHub request GET \/x was not sent: its deadline has passed$/.test(error.message))
+  assert.equal(passed.calls.length, 0)
+  // An HTTP 503 with 1,500 ms left: the 2,000 ms wait would end after the deadline, so there is no retry and no wait.
+  const unavailable = fetchRecorder([() => new Response("busy", { status: 503 })])
+  const { lines, waits, retry } = retryRecorder()
+  const retries = []
+  await assert.rejects(githubRequest("https://api.github.com/x", { read: (response) => response.json(), label: "GET /x", fetchImpl: unavailable.fetchImpl,
+    deadline: clock.now + 1500, now, onRetry: (attempt) => retries.push(attempt), ...retry }),
+  (error) => error instanceof RequestDeadlineError && error.message === "GitHub request GET /x failed with HTTP 503; no retry, because a retry after the " +
+    "2000 ms wait would start at or after its deadline")
+  assert.equal(unavailable.calls.length, 1)
+  assert.deepEqual([lines, waits, retries], [[], [], []])
+  // With 2,500 ms left, the retry runs; onRetry is called before it.
+  const once = fetchRecorder([() => new Response("busy", { status: 503 }), () => Response.json({ ok: 1 })])
+  const result = await githubRequest("https://api.github.com/x", { read: (response) => response.json(), label: "GET /x", fetchImpl: once.fetchImpl,
+    deadline: clock.now + 2500, now, onRetry: (attempt) => retries.push(attempt), ...retry })
+  assert.deepEqual([result.body, retries, waits], [{ ok: 1 }, [1], [2000]])
+  // An error that onRetry throws ends the request before the retry.
+  const refused = fetchRecorder([() => new Response("busy", { status: 503 })])
+  await assert.rejects(githubRequest("https://api.github.com/x", { read: (response) => response.json(), fetchImpl: refused.fetchImpl,
+    onRetry: () => { throw new Error("budget reached") }, ...retry }), /^Error: budget reached$/)
+  assert.equal(refused.calls.length, 1)
+})
+
+test("an attempt that hangs ends at the deadline, not at its 30 s timeout, and the request is not retried", async () => {
+  const server = await sequenceServer(["hang"], Buffer.alloc(0))
+  try {
+    const { lines, retry } = retryRecorder()
+    const started = Date.now()
+    await assert.rejects(githubRequest(`${server.url}/x`, { read: (response) => response.json(), label: "GET /x", deadline: started + 300, ...retry }),
+      (error) => error instanceof RequestDeadlineError && /^GitHub request GET \/x reached its deadline: no response within (29\d|300) ms$/.test(error.message))
+    assert.ok(Date.now() - started < 5000)
+    assert.equal(server.requests.length, 1)
+    assert.deepEqual(lines, [])
+  } finally { await server.close() }
+})
+
+test("githubRequest passes fetch's redirect option", async () => {
+  const stub = fetchRecorder([() => Response.json({})])
+  await githubRequest("https://api.github.com/x", { read: (response) => response.json(), fetchImpl: stub.fetchImpl, redirect: "error" })
+  assert.equal(stub.calls[0].options.redirect, "error")
+  await githubRequest("https://api.github.com/x", { read: (response) => response.json(), fetchImpl: stub.fetchImpl })
+  assert.equal("redirect" in stub.calls[1].options, false)
 })

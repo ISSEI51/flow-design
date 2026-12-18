@@ -2013,3 +2013,18 @@ test("getJson retries HTTP 5xx twice with a log line each time, and does not ret
     assert.deepEqual(client.lines, [])
   }
 })
+
+test("each attempt of getJson ends after 30 s by default, so a request without a response fails in about 100 s", async () => {
+  const calls = []
+  const lines = []
+  const fetchImpl = async (url, options) => {
+    calls.push(options)
+    throw new DOMException("The operation was aborted due to timeout", "TimeoutError")
+  }
+  const get = getJson("fixture-token", "ISSEI51/flow-design", { retry: { fetchImpl, log: (line) => lines.push(line), sleep: async () => {} } })
+  await assert.rejects(get("/actions/runs/4747"),
+    /^Error: GitHub request GET \/actions\/runs\/4747 failed after 3 attempts: no response within 30000 ms$/)
+  assert.equal(calls.length, 3)
+  assert.ok(calls.every((options) => options.signal instanceof AbortSignal))
+  assert.equal(lines.length, 2)
+})
