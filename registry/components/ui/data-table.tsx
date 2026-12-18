@@ -262,6 +262,7 @@ function DataTable<TData extends RowData>({
   // 固定した列の幅を、横にスクロールする領域の scroll-padding にする。Tab などでフォーカスした要素が、固定した列の下に
   // 隠れないように、ブラウザーが固定した列の外までスクロールする（WCAG 2.2 の 2.4.11）。固定した列の見出しは列幅の区切り
   // より上に描くため（pinStyle）、余白がないと、固定した列の下でフォーカスした区切りが見えない。
+  // 一部が固定した列の外に出ている要素は、Chromium がスクロールしないため、revealFocused で動かす。
   // 値は描画ごとに表の状態（列幅、固定、表示）から求めるため、列幅の変更と固定の切り替えに従う。
   const pinnedStart = table.getStartTotalSize()
   const pinnedEnd = table.getEndTotalSize()
@@ -283,11 +284,13 @@ function DataTable<TData extends RowData>({
       // 見出しが z-index 1 だと、横にスクロールして固定した列の下に入った列の区切りが固定した列の上に出て、
       // 全選択や並べ替えの押下を区切りが受け取る。TableScrollArea の影（z-[3]）は表より後ろの要素のため、同じ値でも見出しの上に描く。
       style.zIndex = isHeader ? 3 : 1
-      // セルの中の要素の scroll-margin（pinClass）の幅。セルの中央にある要素で、余白を含む範囲の中央が、
-      // 表の見えている範囲（scroll-padding の内側）の中央に来る。表の幅（100cqw）は、表の外側の要素を @container にして求める。
+      // セルとその中の要素の scroll-margin（pinClass）。幅は、セルの中央にある要素で、余白を含む範囲の中央が、
+      // 表の見えている範囲（scroll-padding の内側）の中央に来る値。表の幅（100cqw）は、表の外側の要素を @container にして求める。
       const offset =
         pinned === "start" ? pinnedStart - pinnedEnd - 2 * column.getStart("start") : pinnedEnd - pinnedStart - 2 * column.getAfter("end")
-      ;(style as Record<string, string | number>)["--data-table-pin-margin"] = `max(0px, calc(100cqw + ${offset - column.getSize()}px))`
+      const margin = `max(0px, calc(100cqw + ${offset - column.getSize()}px))`
+      if (pinned === "start") style.scrollMarginInlineEnd = margin
+      else style.scrollMarginInlineStart = margin
     }
     return Object.keys(style).length ? style : undefined
   }
@@ -306,16 +309,43 @@ function DataTable<TData extends RowData>({
   // 固定した列のセルの中の要素には、スクロールする側（左端に固定した列では inline-end）に scroll-margin を付ける（幅は pinStyle）。
   // 固定した列はスクロールの位置によらず見えているが、表の scroll-padding（pinnedScrollPadding）の範囲にある。余白がないと、
   // その中の要素をキーボードでフォーカスするたびに、ブラウザーが表を横にスクロールする（行を Tab で進むたびに表が左右に動く）。
-  // - Chromium は、余白を含む範囲が表の見えている範囲の両端を越えるため、スクロールしない（scrollIntoView の nearest）。
+  // - Chromium は、余白を含む範囲が表の見えている範囲の全体を覆うため、スクロールしない。
   // - WebKit は、要素が scroll-padding の範囲にあると、余白を含む範囲を見えている範囲の中央に置く。セルの中央にある要素
   //   （行の選択の Checkbox）ではスクロールしない。セルの中央からずれた要素（左寄せのリンク、列幅の区切り）では、ずれの分だけ表が動く。
+  // 幅はセルで px に求め、中の要素は inherit で受け取る。中の要素が 100cqw を求めると、セルの中にコンテナー（container-type）を
+  // 置いたときに、その中の要素ではそのコンテナーの幅になる。
   const pinClass = (column: Column<DataTableFeatures, TData, any>) => {
     const pinned = column.getIsPinned()
     return cn(
       pinEdge(column),
-      pinned === "start" && "[&_*]:scroll-me-(--data-table-pin-margin)",
-      pinned === "end" && "[&_*]:scroll-ms-(--data-table-pin-margin)"
+      pinned === "start" && "[&_*]:[scroll-margin-inline-end:inherit]",
+      pinned === "end" && "[&_*]:[scroll-margin-inline-start:inherit]"
     )
+  }
+
+  // キーボードでフォーカスした、固定しない列のセルの中の要素は、全体が固定した列の間（scroll-padding の内側）に入るまで、
+  // 表を横にスクロールする。Chromium は一部が見えている要素をフォーカスしてもスクロールしないため、固定した列の外に少しだけ
+  // 出た要素（列幅の区切り、並べ替えのボタン）は、中心が固定した列の下に残る。WebKit はスクロールする。
+  // - 表の外側の要素の横のスクロールだけを変える。ページなどの外側の要素は動かさない（scrollIntoView は外側の要素も縦に動かす）。
+  // - ポインターの押下（:focus-visible にならない）では動かさない。押した要素が押した位置から動かないようにする。
+  const revealFocused = (event: React.FocusEvent<HTMLTableElement>) => {
+    if (pinnedStart === 0 && pinnedEnd === 0) return
+    const target = event.target
+    if (!(target instanceof HTMLElement)) return
+    const cell = target.closest<HTMLElement>("th, td")
+    if (!cell || cell.closest("table") !== event.currentTarget || cell.style.position === "sticky") return
+    if (!target.matches(":focus-visible")) return
+    const container = event.currentTarget.parentElement
+    if (!container) return
+    const rtl = getComputedStyle(container).direction === "rtl"
+    const box = container.getBoundingClientRect()
+    const left = box.left + container.clientLeft + (rtl ? pinnedEnd : pinnedStart)
+    const right = box.left + container.clientLeft + container.clientWidth - (rtl ? pinnedStart : pinnedEnd)
+    const rect = target.getBoundingClientRect()
+    // 全体が見えている要素と、見えている範囲より広く両端を越える要素は動かさない。
+    if ((rect.left >= left && rect.right <= right) || (rect.left < left && rect.right > right)) return
+    const toStart = Math.floor(rect.left - left)
+    container.scrollBy({ left: rect.left < left ? toStart : Math.min(Math.ceil(rect.right - right), toStart) })
   }
 
   const handleRowClick = (event: React.MouseEvent<HTMLTableRowElement>, row: DataTableRow<TData>) => {
@@ -407,6 +437,7 @@ function DataTable<TData extends RowData>({
         // 表示中の幅（cqw）を、本文の中の状態表示の幅に使う。
         containerClassName={cn("@container", containerClassName)}
         containerStyle={pinnedScrollPadding}
+        onFocus={revealFocused}
         // 幅を固定した列では、文節（auto-phrase）がセルの幅を超えるときだけ、文節の途中でも折り返す。
         className={cn(fixed && "table-fixed [&_td]:[overflow-wrap:anywhere]", className)}
         style={fixed ? { width: `max(100%, ${table.getTotalSize()}px)` } : undefined}
