@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { pressWhileRuleErrorAppears } from "./rule-error-layout"
 
@@ -542,6 +543,7 @@ test.describe("member management", () => {
     const tanaka = d.members.find((m) => m.userId === "usr_tanaka" && m.workspaceId === "ws_hq")!
     await open(page, `${BASE}?route=admin.members&open=${tanaka.id}`)
     const sheet = page.getByTestId("members-sheet")
+    await openedOverlay(sheet)
     await expect(sheet.getByRole("heading", { name: "田中 美咲" })).toBeVisible()
     await sheet.getByTestId("members-sheet-open-role").click()
     await expect(page.getByRole("heading", { level: 1, name: "ロール" })).toBeVisible()
@@ -618,6 +620,7 @@ test.describe("member management", () => {
   test("a conflict from the sheet is shown inside the sheet as well, and not in another member's sheet", async ({ page }) => {
     await open(page)
     await row(page, "田中 美咲").getByRole("button", { name: "田中 美咲", exact: true }).click()
+    await openedOverlay(page.getByTestId("members-sheet"))
     await page.getByTestId("members-sheet-deactivate").click()
     await page.evaluate(() => window.__fdReference!.control.setMemberStatus("ws_hq", "usr_tanaka", "deactivated"))
     await page.getByTestId("members-confirm").getByRole("button", { name: "利用を停止" }).click()
@@ -637,6 +640,7 @@ test.describe("member management", () => {
     await page.getByTestId("members-confirm").getByRole("button", { name: "利用を停止" }).click()
     await page.getByTestId("members-confirm").getByRole("button", { name: "閉じる" }).click()
     await row(page, "高橋 健").getByRole("button", { name: "高橋 健", exact: true }).click()
+    await openedOverlay(page.getByTestId("members-sheet"))
     const status = page.getByTestId("members-sheet-status")
     await expect(status).toContainText("田中 美咲の利用の停止が完了したかを確認できていません")
     await expect(page.getByTestId("members-sheet-reason")).toContainText("田中 美咲の利用の停止の状態を確認するまで")
@@ -656,6 +660,7 @@ test.describe("member management", () => {
     await page.getByTestId("members-confirm").getByRole("button", { name: "利用を停止" }).click()
     await page.getByTestId("members-confirm").getByRole("button", { name: "閉じる" }).click()
     await row(page, "高橋 健").getByRole("button", { name: "高橋 健", exact: true }).click()
+    await openedOverlay(page.getByTestId("members-sheet"))
     await page.evaluate(() => window.__fdReference!.control.hold("operations.status", "before-respond"))
     await page.getByTestId("members-sheet-status").getByRole("button", { name: "状態を確認" }).click()
     await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().filter((h) => h.kind === "operations.status").length)).toBe(1)
@@ -674,6 +679,7 @@ test.describe("member management", () => {
     await page.getByTestId("members-confirm").getByRole("button", { name: "利用を停止" }).click()
     await page.getByTestId("members-confirm").getByRole("button", { name: "閉じる" }).click()
     await row(page, "高橋 健").getByRole("button", { name: "高橋 健", exact: true }).click()
+    await openedOverlay(page.getByTestId("members-sheet"))
     await page.evaluate(() => window.__fdReference!.control.hold("operations.status", "before-respond"))
     await page.getByTestId("members-sheet-status").getByRole("button", { name: "状態を確認" }).click()
     await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().filter((h) => h.kind === "operations.status").length)).toBe(1)
@@ -696,6 +702,7 @@ test.describe("member management", () => {
     await expect(page.getByTestId("members-unknown")).toContainText("小林 直樹を組織から除外する操作が完了したかを確認できていません")
     await page.evaluate(() => window.__fdReference!.control.failNext("operations.status", "network-before"))
     await row(page, "高橋 健").getByRole("button", { name: "高橋 健", exact: true }).click()
+    await openedOverlay(page.getByTestId("members-sheet"))
     await page.getByTestId("members-sheet-status").getByRole("button", { name: "状態を確認" }).click()
     await expect(page.getByTestId("members-sheet-notice")).toHaveText("小林 直樹を組織から除外する操作の状態を確認できませんでした。時間をおいて、もう一度確認してください。")
     // 照会できなかったため、結果が不明のまま（もう一度照会できる）
@@ -726,6 +733,7 @@ test.describe("member management", () => {
     await page.getByTestId("members-confirm").getByRole("button", { name: "利用を停止" }).click()
     await page.getByTestId("members-confirm").getByRole("button", { name: "閉じる" }).click()
     await row(page, "高橋 健").getByRole("button", { name: "高橋 健", exact: true }).click()
+    await openedOverlay(page.getByTestId("members-sheet"))
     // 照会の後の一覧の取得し直しが失敗する（行が一時的になくなる）
     await page.evaluate(() => window.__fdReference!.control.failNext("members.list", "unavailable"))
     await page.getByTestId("members-sheet-status").getByRole("button", { name: "状態を確認" }).click()
@@ -754,6 +762,7 @@ test.describe("member management", () => {
   test("moves the focus to the replacing control after deactivating from the sheet, and to the search after removing", async ({ page }) => {
     await open(page)
     await row(page, "田中 美咲").getByRole("button", { name: "田中 美咲", exact: true }).click()
+    await openedOverlay(page.getByTestId("members-sheet"))
     await page.getByTestId("members-sheet-deactivate").click()
     await page.getByTestId("members-confirm").getByRole("button", { name: "利用を停止" }).click()
     await expect(page.getByTestId("members-sheet-reactivate")).toBeFocused()

@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test"
 
 import { DEMO_PASSWORD, demoAccounts, type ReferenceBackend } from "../src/reference"
+import { openedOverlay } from "./helpers"
 
 // Reference Application（#/reference-app）の検品の共通の処理（spec ではない）。
 // 模擬のバックエンドは、ページの中の window.__fdReference から操作する。応答の順序は保留と解放で決める（遅延を長くしない）。
@@ -49,6 +50,7 @@ export async function openFromSidebar(page: Page, name: string) {
   const sidebar = page.getByTestId("app-sidebar")
   const mobile = (page.viewportSize()?.width ?? 1280) < 768
   if (mobile) await page.getByTestId("app-sidebar-trigger").click()
+  if (mobile) await openedOverlay(page.locator("[data-slot=sidebar][data-mobile=true]"))
   await page.locator("[data-slot=sidebar]").getByRole("link", { name, exact: true }).click()
   if (mobile) await expect(page.locator("[data-slot=sidebar][data-mobile=true]")).toHaveCount(0)
   else await expect(sidebar).toBeVisible()
@@ -84,5 +86,6 @@ export async function expectNoHorizontalScroll(page: Page) {
 export async function openAccountMenu(page: Page) {
   const mobile = (page.viewportSize()?.width ?? 1280) < 768
   if (mobile) await page.getByTestId("app-sidebar-trigger").click()
+  if (mobile) await openedOverlay(page.locator("[data-slot=sidebar][data-mobile=true]"))
   await page.getByTestId("app-account-menu").click()
 }

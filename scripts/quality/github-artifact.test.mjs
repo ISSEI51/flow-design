@@ -63,3 +63,28 @@ test("PR artifact metadata uses the authenticated PR head while ZIP belongs to t
     await assert.rejects(verifiedArtifact({ ...args, attempt: "2" }))
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+test("a quality-summary artifact has no suffix and is downloaded from the given API root", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "flow-summary-artifact-test-"))
+  try {
+    writeFileSync(join(dir, "verdict.json"), '{"selectedJobsConcluded":true}\n')
+    execFileSync("zip", ["-q", "artifact.zip", "verdict.json"], { cwd: dir })
+    const bytes = readFileSync(join(dir, "artifact.zip"))
+    const item = { id: 708, name: "quality-summary-4747-1", digest: `sha256:${createHash("sha256").update(bytes).digest("hex")}`,
+      size_in_bytes: bytes.length, expired: false, workflow_run: { id: 4747, head_sha: sha } }
+    const urls = []
+    const fetchImpl = async (url) => { urls.push(url); return new Response(bytes, { status: 200 }) }
+    const summary = { repository: "ISSEI51/flow-design", token: "fixture-token", runId: "4747", attempt: "1", sha, prefix: "quality-summary",
+      get: async () => ({ total_count: 1, artifacts: [item] }), fetchImpl, api: "http://127.0.0.1:8123", file: "verdict.json" }
+    const result = await verifiedArtifact(summary)
+    assert.equal(result.content, '{"selectedJobsConcluded":true}\n')
+    assert.deepEqual(urls, ["http://127.0.0.1:8123/repos/ISSEI51/flow-design/actions/artifacts/708/zip"])
+    // The default root is GitHub's REST API.
+    await verifiedArtifact({ ...summary, api: undefined })
+    assert.equal(urls[1], "https://api.github.com/repos/ISSEI51/flow-design/actions/artifacts/708/zip")
+    // quality-summary takes no suffix, and its name has none.
+    await assert.rejects(verifiedArtifact({ ...summary, suffix: "verdict" }), /artifact request identity or token is missing/)
+    await assert.rejects(verifiedArtifact({ ...summary, get: async () => ({ total_count: 1, artifacts: [{ ...item, name: "quality-summary-4747-1-verdict" }] }) }),
+      /expected one GitHub artifact named quality-summary-4747-1/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

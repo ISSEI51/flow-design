@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { expect, test, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
-import { animationsDone, pressedInside, recordPress } from "./helpers"
+import { animationsDone, openedOverlay, pressedInside, recordPress } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Data Management：Data List（#/pages-data-list）の検品。
@@ -239,6 +239,7 @@ test.describe("Data List: quick view", () => {
   test("the non-modal sheet switches between rows without closing and keeps `open` in the URL", { tag: "@webkit" }, async ({ page }) => {
     await open(page)
     await rowNames(page).nth(1).click()
+    await openedOverlay(sheet(page))
     await expect(sheet(page)).toBeVisible()
     const second = await rowNames(page).nth(1).textContent()
     await expect(sheet(page).getByRole("heading", { level: 2 })).toHaveText(second!)
@@ -251,6 +252,7 @@ test.describe("Data List: quick view", () => {
       // 閉じる動きが終わってから、次の行を押す（全幅の Sheet が、閉じる間は行を覆う）
       await expect(sheet(page)).toHaveCount(0)
       await rowNames(page).nth(2).click()
+      await openedOverlay(sheet(page))
     }
     await expect(sheet(page).getByRole("heading", { level: 2 })).toHaveText(third)
     await sheet(page).getByRole("button", { name: "詳細を閉じる" }).click()
@@ -628,6 +630,9 @@ test.describe("Data List: mobile", () => {
     await expect(page.getByTestId("data-list-filter-standing")).toHaveCount(0)
     await page.getByTestId("data-list-filters-open").click()
     const drawer = page.getByTestId("data-list-filters")
+    // Drawer が下から開き終わってから押す。開く途中に押すと、Playwright の確認（安定）が通った後でも Drawer が動いていて、
+    // チェックボックスが切り替わらないことがある（PR #103 の CI、run 50087522701 の [webkit-mobile]）。
+    await openedOverlay(drawer)
     await drawer.getByRole("checkbox", { name: "契約中" }).click()
     await drawer.getByTestId("data-list-filters-apply").click()
     await expect(drawer).toHaveCount(0)

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { hold, listReady, openApp, pi, release, requests, row, setConfig, sidebarGo } from "./patterns-integration-helpers"
 
@@ -14,6 +15,7 @@ const unsavedDialog = (page: Page) => page.locator("[data-slot=unsaved-changes-d
 async function editFromList(page: Page, name: string) {
   await row(page, name).getByRole("button", { name, exact: true }).click()
   const sheet = page.getByTestId("customer-sheet")
+  await openedOverlay(sheet)
   await expect(sheet).toBeVisible()
   await sheet.getByRole("button", { name: "編集" }).click()
   await expect(editForm(page)).toBeVisible()
@@ -79,6 +81,7 @@ test.describe("Patterns integration: browse and edit", () => {
     const trigger = target.getByRole("button", { name: "株式会社ウミネコ運輸", exact: true })
     await trigger.click()
     const sheet = page.getByTestId("customer-sheet")
+    await openedOverlay(sheet)
     await expect(sheet.getByRole("heading", { name: "株式会社ウミネコ運輸" })).toBeVisible()
     await expect(sheet.getByTestId("sheet-mrr")).toHaveText("98,000円")
     await expect(trigger).toHaveAttribute("aria-expanded", "true")
@@ -91,6 +94,7 @@ test.describe("Patterns integration: browse and edit", () => {
     await openApp(page, { route: "page=customers" })
     await listReady(page)
     await row(page, "株式会社ウミネコ運輸").getByRole("button", { name: "株式会社ウミネコ運輸", exact: true }).click()
+    await openedOverlay(page.getByTestId("customer-sheet"))
     await page.getByTestId("customer-sheet").getByRole("button", { name: "詳細ページを開く" }).click()
     await expect(page).toHaveURL(/page=customer&id=c03/)
     await expect(page.getByRole("heading", { name: "株式会社ウミネコ運輸", level: 1 })).toBeFocused()
@@ -122,6 +126,7 @@ test.describe("Patterns integration: browse and edit", () => {
     await expect(page.getByText("11–20 / 24件")).toBeVisible()
     const name = (await page.getByRole("row").nth(3).getByRole("button").first().textContent())!.trim()
     await row(page, name).getByRole("button", { name, exact: true }).click()
+    await openedOverlay(page.getByTestId("customer-sheet"))
     await page.getByTestId("customer-sheet").getByRole("button", { name: "詳細ページを開く" }).click()
     await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible()
 
@@ -137,6 +142,7 @@ test.describe("Patterns integration: browse and edit", () => {
     await page.getByRole("button", { name: "次へ" }).click()
     await expect(page.getByText("11–20 / 24件")).toBeVisible()
     await row(page, "株式会社サクラ通信").getByRole("button", { name: "株式会社サクラ通信", exact: true }).click()
+    await openedOverlay(page.getByTestId("customer-sheet"))
     await page.getByTestId("customer-sheet").getByRole("button", { name: "詳細ページを開く" }).click()
     await expect(page.getByRole("heading", { name: "株式会社サクラ通信", level: 1 })).toBeVisible()
     await sidebarGo(page, "顧客")
@@ -173,6 +179,7 @@ test.describe("Patterns integration: browse and edit", () => {
     await makeDirty(page)
     await page.getByTestId("notifications-trigger").click()
     const center = page.getByTestId("notifications-center")
+    await openedOverlay(center)
     await center.locator("[data-row-focus]").filter({ hasText: "株式会社アオバ商事の契約が更新されました" }).click()
     await expect(center).toBeHidden()
     const dialog = unsavedDialog(page)
@@ -218,6 +225,7 @@ test.describe("Patterns integration: browse and edit", () => {
     await makeDirty(page, "通知を開く前の入力")
     await expect(page.getByTestId("notifications-trigger")).toHaveAccessibleName("お知らせ、未読 2 件")
     await page.getByTestId("notifications-trigger").click()
+    await openedOverlay(page.getByTestId("notifications-center"))
     await page.getByTestId("notifications-center").locator("[data-row-focus]").filter({ hasText: "株式会社アオバ商事の契約が更新されました" }).click()
     await unsavedDialog(page).getByRole("button", { name: "編集を続ける" }).click()
     await expect(unsavedDialog(page)).toBeHidden()

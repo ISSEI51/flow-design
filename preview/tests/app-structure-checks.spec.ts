@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { animationsDone, closeToasts, css, sameColor, settledBox, toastsOver, toastsSettled, token } from "./helpers"
+import { animationsDone, closeToasts, css, openedOverlay, sameColor, settledBox, toastsOver, toastsSettled, token } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // App Structure v0.1 の境界の条件の検品。検品用の画面（#/structure-checks?case=...）と、営業管理の検証画面を操作する。
@@ -205,6 +205,7 @@ test.describe("App Shell: focus after navigation", { tag: "@webkit" }, () => {
   async function navigate(page: Page, isMobile: boolean, name: string) {
     if (isMobile) {
       await page.getByRole("button", { name: "メニュー", exact: true }).click()
+      await openedOverlay(page.getByRole("dialog", { name: "メニュー" }))
       await page.getByRole("dialog", { name: "メニュー" }).getByRole("link", { name }).click()
       await expect(page.getByRole("dialog")).toHaveCount(0)
     } else {

@@ -5,6 +5,7 @@ import { expect, test, type Page } from "@playwright/test"
 import { createElement } from "react"
 import { renderToString } from "react-dom/server"
 import type { ViteDevServer } from "vite"
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { createSsrServer } from "./ssr-server"
 
@@ -116,6 +117,7 @@ test.describe("SSR (App Structure)", { tag: "@webkit" }, () => {
       await expect(page.locator("[data-slot=bottom-nav]")).toBeVisible()
       await page.locator("[data-slot=sidebar-trigger]").click()
       const dialog = page.getByRole("dialog", { name: "メニュー" })
+      await openedOverlay(dialog)
       await expect(dialog).toBeVisible()
       await dialog.getByRole("link", { name: "請求書" }).click()
       await expect(page.getByRole("dialog")).toHaveCount(0)
