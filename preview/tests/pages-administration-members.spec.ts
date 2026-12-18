@@ -1095,10 +1095,12 @@ async function tapCenter(page: Page, target: Locator) {
 // 変わる。以前は項目のボタンの押下では文を保たず、英語では項目のボタンの行が変わって押したボタンが動き、押下が項目のボタンの一覧に
 // 届いた（393x1000、4 つの project のすべて。holdWhilePressed は、理由の文の中のボタンの押下でも文を保つ）
 test.describe("invite: the detail buttons and Enter move the focus to the field, including the role radio group", { tag: "@webkit" }, () => {
-  async function openTyped(page: Page, locale: "ja" | "en") {
+  /** user を渡すと、招待を開く前にその利用者に切り替える */
+  async function openTyped(page: Page, locale: "ja" | "en", user?: string) {
     await page.setViewportSize({ width: 393, height: 1000 })
     await page.goto(`/${locale === "en" ? "?locale=en" : ""}${BASE}`)
     await page.waitForFunction(() => window.__fdReference !== undefined)
+    if (user) await switchUser(page, user)
     await page.getByTestId("members-invite").click()
     const dialog = page.getByTestId("members-invite-dialog")
     await openedOverlay(dialog)
@@ -1144,4 +1146,21 @@ test.describe("invite: the detail buttons and Enter move the focus to the field,
       await expect(firstRole(dialog)).toBeFocused()
     })
   }
+
+  // 管理者が開いた招待では、最初のロール（所有者）は無効で選べない。フォーカスは無効の選択肢を飛ばして、管理者のロールへ移る。
+  // 所有者が開くと 5 つのロールがすべて選べるため、上の試験では無効の選択肢を除く処理を確かめられない（PR #121 のレビューの L1。
+  // 除く処理を消すと、この試験は 4 つの project で失敗する）
+  test("ja: as an administrator (the owner role cannot be chosen), the role detail button and Enter move the focus to the administrator role", async ({ page, isMobile }) => {
+    const { dialog, control, notice } = await openTyped(page, "ja", "usr_suzuki")
+    const radios = dialog.getByRole("radiogroup").getByRole("radio")
+    await expect(radios.first()).toBeDisabled()
+    await expect(dialog.getByTestId("members-invite-role-rol_hq_owner").getByRole("radio")).toBeDisabled()
+    const admin = dialog.getByTestId("members-invite-role-rol_hq_admin").getByRole("radio")
+    await pressCenter(page, notice.locator("button[data-blocker=roleId]"), isMobile)
+    await expect(admin).toBeFocused()
+    await control.fill("pr-f.admin@example.com")
+    await expect(notice.locator("button[data-blocker]")).toHaveCount(1)
+    await control.press("Enter")
+    await expect(admin).toBeFocused()
+  })
 })
