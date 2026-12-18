@@ -1244,7 +1244,10 @@ test.describe("the company-name check does not move an open Select list (#66)", 
 
   // PR #115 の独立レビュー：幅が変わって文の行の数が変わった後も、保持は領域の自身の高さに合う（大きさの変化の通知の中では書かず、
   // 次の描画の前に合わせ直す）。理由の領域に長い文を置き、狭くすると文の行が増え、広くすると減る（Record Create の理由の文は、1280px
-  // と 240px で同じ 69px だった）
+  // と 240px で同じ 69px だった）。
+  // 横に並べる配置と縦に積む配置の間の変化は、置き方が変わって FormActions が描き直され、描画の後の確認でも合わせ直す。そのため、縦に
+  // 積む配置のまま幅だけを変える（360px と 240px）場合も確かめる。この場合は置き方が変わらず描き直されないため、合わせ直すのは
+  // ResizeObserver の後の次の描画の前だけ（PR #115 の差分のレビュー L1。それを外した変異では、以前のこのテストは 8 回とも通った）
   test("Record Create: after a width change, the notice height hold equals the area's own height", { tag: "@webkit" }, async ({ page }) => {
     const prefix = "record-create"
     await page.setViewportSize({ width: 1280, height: 900 })
@@ -1265,6 +1268,10 @@ test.describe("the company-name check does not move an open Select list (#66)", 
         return fits ? "fits" : `inline ${inline || "none"}, own ${Math.round(own * 10) / 10}px`
       })
     const ownHeight = () => slot.evaluate((el: HTMLElement) => el.getBoundingClientRect().height)
+    // 置き方：揃える端（data-anchor）と、文がボタンより前か
+    const arrangement = () =>
+      bar.locator("[data-anchor]").evaluate((el) => ({ anchor: el.getAttribute("data-anchor"), noticeFirst: el.firstElementChild?.getAttribute("data-slot") === "form-actions-notice" }))
+    const width = (w: string) => bar.evaluate((el: HTMLElement, v) => (el.style.width = v), w)
     await slot.evaluate((el: HTMLElement) => {
       const long = document.createElement("p")
       long.dataset.testBlock = ""
@@ -1273,11 +1280,24 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     })
     await expect.poll(state).toBe("fits")
     const wide = await ownHeight()
-    await bar.evaluate((el: HTMLElement) => (el.style.width = "240px"))
-    await expect.poll(state, { message: "the hold does not equal the area's own height after the bar got narrower" }).toBe("fits")
+    // 縦に積む配置へ（置き方が変わる）
+    await width("360px")
+    await expect.poll(state, { message: "the hold does not equal the area's own height after the bar became stacked" }).toBe("fits")
+    const stacked = await ownHeight()
+    const stackedArrangement = await arrangement()
+    // 縦に積む配置のまま狭くする（置き方は変わらない）
+    await width("240px")
+    await expect.poll(state, { message: "the hold does not equal the area's own height after the stacked bar got narrower" }).toBe("fits")
+    expect(await arrangement(), "the arrangement changed between 360 and 240 px (the test needs the same arrangement)").toEqual(stackedArrangement)
     const narrow = await ownHeight()
-    expect(narrow, "the notice did not get taller in the narrower bar").toBeGreaterThan(wide + 10)
-    await bar.evaluate((el: HTMLElement) => (el.style.width = ""))
+    expect(narrow, "the notice did not get taller in the narrower bar").toBeGreaterThan(stacked + 10)
+    // 縦に積む配置のまま広くする
+    await width("360px")
+    await expect.poll(state, { message: "space was left after the stacked bar got wider" }).toBe("fits")
+    expect(await arrangement(), "the arrangement changed between 240 and 360 px (the test needs the same arrangement)").toEqual(stackedArrangement)
+    expect(await ownHeight()).toBeCloseTo(stacked, 0)
+    // 元の幅（横に並べる配置）へ
+    await width("")
     await expect.poll(state, { message: "space was left after the bar got wider" }).toBe("fits")
     expect(await ownHeight()).toBeCloseTo(wide, 0)
   })
