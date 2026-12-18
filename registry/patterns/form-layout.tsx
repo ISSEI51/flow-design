@@ -378,6 +378,70 @@ function focusFormControl(id: string) {
   return true
 }
 
+type NoticeText = { summary: string; unknownText: string }
+
+const overlayFooter = "[data-slot=dialog-footer], [data-slot=sheet-footer]"
+
+/**
+ * SaveBlockerNotice の holdWhilePressed。理由の文を置いた Dialog か Sheet の下端（理由の文が下端の中にあれば、その下端）の
+ * ボタンを主ボタンで押している間に文が変わったら、押した時点の文を返す。それ以外は null（今の文を示す）。
+ * 押した時点（pointerdown）では ref に文を控えるだけで、再描画せず、DOM に何も書かない（WebKit は押している間の DOM の変更の後の
+ * レイアウトで文書のスクロール位置を変えることがある。PR #115 のレビュー）。押している間に入力欄の Blur で文が変わると、その描画で
+ * 控えた文を返し、見える文は変わらない。終わりは pointerup、pointercancel、lostpointercapture の早いもの（click は待たない。
+ * ボタンの外で離した場合や、スクロールで押下が取り消された場合も、その時点で今の文を示す）。ほかのウィンドウで離して pointerup が
+ * 届かなかった押下は、どのボタンも押していないポインターの移動とウィンドウの blur で終える。
+ */
+function usePressedFooterHold(rootRef: React.RefObject<HTMLDivElement | null>, enabled: boolean, text: NoticeText) {
+  const [, rerender] = React.useReducer((n: number) => n + 1, 0)
+  const pressed = React.useRef<NoticeText | null>(null)
+  const latest = React.useRef(text)
+  React.useLayoutEffect(() => {
+    latest.current = text
+  })
+  React.useEffect(() => {
+    const root = rootRef.current
+    if (!enabled || !root) return
+    const footer = root.closest(overlayFooter) ?? root.closest("[data-slot=dialog-content], [data-slot=sheet-content]")?.querySelector(overlayFooter)
+    if (!footer) return
+    const down = (event: Event) => {
+      const e = event as PointerEvent
+      if (e.button !== 0 || !e.isPrimary || !(e.target instanceof Element) || !e.target.closest("button")) return
+      pressed.current = latest.current
+    }
+    const end = () => {
+      const kept = pressed.current
+      if (!kept) return
+      pressed.current = null
+      if (!sameNoticeText(kept, latest.current)) rerender()
+    }
+    const move = (event: PointerEvent) => {
+      if (event.buttons === 0) end()
+    }
+    footer.addEventListener("pointerdown", down, true)
+    window.addEventListener("pointerup", end, true)
+    window.addEventListener("pointercancel", end, true)
+    window.addEventListener("lostpointercapture", end, true)
+    window.addEventListener("pointermove", move, true)
+    window.addEventListener("blur", end)
+    return () => {
+      footer.removeEventListener("pointerdown", down, true)
+      window.removeEventListener("pointerup", end, true)
+      window.removeEventListener("pointercancel", end, true)
+      window.removeEventListener("lostpointercapture", end, true)
+      window.removeEventListener("pointermove", move, true)
+      window.removeEventListener("blur", end)
+      pressed.current = null
+    }
+  }, [rootRef, enabled])
+  // 控えた文は ref にあり、押している間の描画（Blur で文が変わったとき）でだけ読む。
+  const kept = enabled ? pressed.current : null
+  return kept && !sameNoticeText(kept, text) ? kept : null
+}
+
+function sameNoticeText(a: NoticeText, b: NoticeText) {
+  return a.summary === b.summary && a.unknownText === b.unknownText
+}
+
 const kindLabel = { missing: "未入力", incomplete: "入力の途中", invalid: "修正が必要", checking: "確認中", "check-failed": "確認できなかった" } as const
 const englishKindLabel: Record<keyof typeof kindLabel, string> = {
   missing: "missing",
@@ -406,6 +470,7 @@ const englishList = (items: string[]) =>
  * reason：項目以外の、保存できない理由。指定すると、項目の理由の代わりに示す（Focusable Disabled の保存ボタンの
  * aria-describedby の参照先を空にしない）。unknown は画面に示し、submitting と composing は支援技術にだけ伝える。
  * 理由がないときは、何も表示しない（要素は残し、aria-describedby の参照先を保つ）。
+ * holdWhilePressed：下端の操作を押している間、見えている理由の文を押した時点の文に保つ（usePressedFooterHold）。
  */
 function SaveBlockerNotice<V extends FormValues>({
   blockers,
@@ -417,6 +482,7 @@ function SaveBlockerNotice<V extends FormValues>({
   unchanged = false,
   reason,
   onFocusField,
+  holdWhilePressed = false,
   className,
   ...props
 }: Omit<React.ComponentProps<"div">, "children"> & {
@@ -443,6 +509,19 @@ function SaveBlockerNotice<V extends FormValues>({
    */
   reason?: "unknown" | "submitting" | "composing"
   onFocusField?: (name: FormBlocker<V>["name"]) => void
+  /**
+   * 中央に置く Dialog と、下端に付く Sheet で、理由の文を下端（DialogFooter、SheetFooter）か本文に置く場合に指定する（Item 50）。
+   * 下端のボタンを押した時点（pointerdown）に入力欄の Blur で規則のエラーが現れると、理由の文が変わり（「あと N 項目を入力すると」から
+   * 「修正が必要な項目が」へ）、行の数が変わる。中央に置く Dialog は高さの変化の半分だけ、下端に付く Sheet は変化の分だけ、
+   * 押しているボタンが動き、離した位置がボタンの外になって押した操作が失われた。
+   * 指定すると、同じ下端のボタンを主ボタンで押している間（pointerdown から、pointerup、pointercancel、lostpointercapture の
+   * 早いものまで）は、見えている文を押した時点の文に保つ。押した時点では DOM に何も書かず、押している間に文が変わったときだけ、
+   * その描画で押した時点の文を示す。保つのは見えている文だけで、支援技術に伝える文（保存ボタンの
+   * aria-describedby の参照先）はすぐに変わる。項目のエラー（短い文、アイコン、入力欄の説明）と、保存ボタンを押せるかは、保たない。
+   * キーボードの操作は保たない（Tab でボタンへ移った時点で Blur が起き、押す前に文が変わる）。FormActions の中では指定しない
+   * （FormActions は、理由の文をボタンの下か横に置き、押している間は領域を低くしない）。
+   */
+  holdWhilePressed?: boolean
 }) {
   const goal = goalOverride ?? (locale === "en" ? "you can save" : "保存できます")
   const list = hidden || reason ? [] : blockers
@@ -475,11 +554,19 @@ function SaveBlockerNotice<V extends FormValues>({
         ? `Checking ${englishList(checking.map((b) => englishLabel(b.label)))}`
         : `${checking.map((b) => b.label).join("、")}を確認しています`
       : ""
+  const unknownText = reason === "unknown" ? (locale === "en" ? `Check whether your changes were saved; then ${goal}` : `保存されたかを確かめると${goal}`) : ""
+  const rootRef = React.useRef<HTMLDivElement>(null)
+  const held = usePressedFooterHold(rootRef, holdWhilePressed, { summary, unknownText })
+  // holdWhilePressed の場合は、見える文（aria-hidden）と支援技術に伝える文（sr-only、いつも今の文）を分ける。保つ間と保たない間で
+  // DOM の形を変えないため、押していない間も同じ形にする
+  const shown = held ?? { summary, unknownText }
+  const spoken = holdWhilePressed ? [summary, unknownText].filter(Boolean).join(locale === "en" ? ". " : "。") : ""
   return (
-    <div data-slot="save-blocker-notice" className={cn("flex min-w-0 flex-col gap-2 text-ui", className)} {...props}>
-      {summary && <p className="text-muted-foreground [word-break:auto-phrase]">{summary}</p>}
+    <div ref={rootRef} data-slot="save-blocker-notice" data-held={held ? "" : undefined} className={cn("flex min-w-0 flex-col gap-2 text-ui", className)} {...props}>
+      {shown.summary && <p aria-hidden={holdWhilePressed || undefined} className="text-muted-foreground [word-break:auto-phrase]">{shown.summary}</p>}
+      {spoken && <p className="sr-only">{spoken}</p>}
       {checkingText && <p className="sr-only">{checkingText}</p>}
-      {reason === "unknown" && <p className="text-muted-foreground [word-break:auto-phrase]">{locale === "en" ? `Check whether your changes were saved; then ${goal}` : `保存されたかを確かめると${goal}`}</p>}
+      {shown.unknownText && <p aria-hidden={holdWhilePressed || undefined} className="text-muted-foreground [word-break:auto-phrase]">{shown.unknownText}</p>}
       {reason === "submitting" && <p className="sr-only">{locale === "en" ? "Saving" : "保存しています"}</p>}
       {reason === "composing" && <p className="sr-only">{locale === "en" ? "Composing text. The entered value will be checked when composition ends." : "文字を変換しています。確定すると、入力した値を確かめます"}</p>}
       {!summary && !reason && unchanged && !hidden && <p className="sr-only">{locale === "en" ? `No changes. Make a change and ${goal}` : `変更がありません。変更すると${goal}`}</p>}

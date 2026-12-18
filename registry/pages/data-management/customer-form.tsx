@@ -53,7 +53,7 @@ export function customerFormFields(checkName: (name: string, context: { signal: 
     email: {
       label: t("メールアドレス"),
       normalize: (v) => v.trim(),
-      validate: (v) => (EMAIL_FORMAT.test(v.trim()) ? null : t("メールアドレスの形式が正しくありません（例：yamada@example.com）")),
+      validate: (v) => (EMAIL_FORMAT.test(v.trim()) ? null : t("メールアドレスの形式が正しくありません（例：you@example.com）")),
     },
     phone: {
       label: t("電話番号"),

@@ -872,7 +872,7 @@ test.describe("invite: email rule errors that appear on blur do not move the pre
     { locale: "ja", value: "", short: "入力してください", full: "メールアドレスを入力してください" },
     { locale: "en", value: "name＠example.com", short: "Half-width \"@\"", full: "Please change \"@\" to half-width \"@\"" },
     { locale: "en", value: "name@", short: "Add a domain", full: "Please enter after \"@\"" },
-    { locale: "en", value: "@example.com", short: "Text before \"@\"", full: "Please enter the part before \"@\"" },
+    { locale: "en", value: "@example.com", short: "Add before \"@\"", full: "Please enter the part before \"@\"" },
     { locale: "en", value: "name", short: "Add \"@\"", full: "Enter a valid email address, such as name@example.com." },
     { locale: "en", value: "na me@example.com", short: "Remove spaces", full: "please remove white space" },
   ] as const

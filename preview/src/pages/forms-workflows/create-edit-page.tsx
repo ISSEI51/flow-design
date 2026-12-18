@@ -5,7 +5,7 @@ import { CircleAlert, LoaderCircle } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Field, FieldControl, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLabelRow } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { useToast } from "@/components/ui/toast"
 import { cn } from "@/lib/utils"
@@ -22,14 +22,16 @@ import { DemoFrame, Mock, Rules } from "../data-browsing/doc-parts"
 import { CustomerForm, emptyCustomer } from "./customer-form"
 import { ServerModes } from "./doc-parts"
 import { AutosaveMemo, InstantSwitch } from "./forms-screens"
+import { EMAIL_FORMAT_SHORT, REQUIRED_SHORT, emailFormatRule, shortText } from "./rule-shorts"
 
 type MemberValues = { name: string; email: string }
+const MEMBER_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const memberFields = (tr: (text: string) => string): FormFields<MemberValues> => ({
   name: { label: tr("名前"), required: true },
   email: {
     label: tr("メールアドレス"),
     required: true,
-    validate: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? null : tr("メールアドレスの形式が正しくありません（例：yamada@example.com）")),
+    validate: (v) => (MEMBER_EMAIL.test(v) ? null : tr("メールアドレスの形式が正しくありません（例：yamada@example.com）")),
   },
 })
 
@@ -46,6 +48,32 @@ function MemberDialog() {
     setOpen(false)
     form.reset({ name: "", email: "" })
   }
+  // 規則のエラー（未入力、形式）は、配置を変えずに示す（Item 50。docs/web/components/forms.md の「エラー」）。Blur で出るため、次の欄や
+  // 「追加する」を押した瞬間に出る。以前は入力欄の下に文が入り、項目が高くなって、押している操作が動いた。ラベルの行の終わりの短い文
+  // （直し方）、入力欄の中のアイコン、全文は入力欄の説明（sr-only の FieldError）。規則のエラーかは値で決める
+  const memberRule = (name: "name" | "email") => {
+    const error = form.error(name)
+    const value = form.values[name]
+    const kind =
+      error === null
+        ? undefined
+        : value.trim() === ""
+          ? REQUIRED_SHORT
+          : name === "email" && !MEMBER_EMAIL.test(value)
+            ? EMAIL_FORMAT_SHORT[emailFormatRule(value) ?? "incomplete-domain"]
+            : undefined
+    return {
+      rule: kind !== undefined,
+      short: kind ? shortText(kind, locale) : null,
+      error: error && (
+        <FieldError className={kind ? "sr-only" : undefined} data-testid={`member-${name}-error`}>
+          {tr(error)}
+        </FieldError>
+      ),
+    }
+  }
+  const nameRule = memberRule("name")
+  const emailRule = memberRule("email")
   const save = form.handleSubmit((v) => saveSettingsForm<MemberValues>("member", v), {
     onBlocked: (b) => b[0] && focusFormControl(`member-${b[0].name}`),
     onSuccess: (v) => {
@@ -66,14 +94,22 @@ function MemberDialog() {
             <form id="member-form" noValidate onSubmit={(e) => void save(e)} onKeyDown={(e) => submitOnEnter(e, save)}>
               <FieldGroup>
                 <Field invalid={!!form.error("name")}>
-                  <FieldLabel>{tr("名前")}</FieldLabel>
-                  <Input {...form.inputProps("name")} id="member-name" autoComplete="name" />
-                  {form.error("name") && <FieldError>{tr(form.error("name")!)}</FieldError>}
+                  <FieldLabelRow status={nameRule.short} data-testid="member-name-label-row">
+                    <FieldLabel>{tr("名前")}</FieldLabel>
+                  </FieldLabelRow>
+                  <FieldControl invalid={nameRule.rule}>
+                    <Input {...form.inputProps("name")} id="member-name" autoComplete="name" />
+                  </FieldControl>
+                  {nameRule.error}
                 </Field>
                 <Field invalid={!!form.error("email")}>
-                  <FieldLabel>{tr("メールアドレス")}</FieldLabel>
-                  <Input {...form.inputProps("email")} id="member-email" type="email" autoComplete="email" />
-                  {form.error("email") && <FieldError data-testid="member-email-error">{tr(form.error("email")!)}</FieldError>}
+                  <FieldLabelRow status={emailRule.short} data-testid="member-email-label-row">
+                    <FieldLabel>{tr("メールアドレス")}</FieldLabel>
+                  </FieldLabelRow>
+                  <FieldControl invalid={emailRule.rule}>
+                    <Input {...form.inputProps("email")} id="member-email" type="email" autoComplete="email" />
+                  </FieldControl>
+                  {emailRule.error}
                 </Field>
               </FieldGroup>
             </form>
@@ -84,7 +120,7 @@ function MemberDialog() {
             )}
           </DialogBody>
           <DialogFooter>
-            <SaveBlockerNotice id="member-notice" blockers={form.blockers} reason={form.status === "unknown" ? "unknown" : form.submitting ? "submitting" : undefined} locale={locale} className="w-full sm:w-auto sm:flex-1" />
+            <SaveBlockerNotice id="member-notice" holdWhilePressed blockers={form.blockers} reason={form.status === "unknown" ? "unknown" : form.submitting ? "submitting" : undefined} locale={locale} className="w-full sm:w-auto sm:flex-1" />
             <Button variant="secondary" disabled={form.submitting} onClick={() => (form.isDirty ? setConfirm(true) : close())}>{tr("キャンセル")}</Button>
             <Button type="submit" form="member-form" loading={form.submitting} disabled={!form.canSubmit} focusableWhenDisabled aria-describedby="member-notice" data-testid="member-submit">{tr("追加する")}</Button>
           </DialogFooter>
@@ -141,14 +177,13 @@ function InviteExample() {
   // 最大 200px、英語で最大 211px）に広げていた。フォーカスのある入力欄の余白が変わると WebKit がその入力欄へスクロールし（独立レビュー
   // F1）、入力できる幅も狭くなった。ラベルを「メールアドレス」にし（招待のフォームの中で意味が通る）、短い文がラベルの行に収まるように
   // して（393px で、日本語は 284px、英語は 291px を使う。行の幅は 361px）、ほかの非同期の検証の項目と同じ配置にする。
-  // 形式の例は短い値にする（320px の行は 288px。Linux の CI のフォント（DejaVu Sans）で、短い文に使える幅は 178px、「e.g. you@example.com」は
-  // 165px、「例：you@example.com」は 162px。以前の「Format: name@example.com」（207px）と「形式：name@example.com」（190px）は、320px で省かれた。
-  // PR #93 の独立レビュー M1）
   const emailError = form.error("email")
   const emailAsync = form.asyncMessage("email")
   // 入力の規則のエラー（未入力、形式）も、同じ場所に短い文で示す。Blur で出るため、「招待する」を押した瞬間（mousedown）に出る
   // （「招待する」は押せない間も押せる状態のままにする。下の Button を参照）。入力欄の下に出すと、押している「招待する」が動き、
-  // 離した位置がボタンの外になって押した操作が失われる（Item 43）。短い文は直し方を書く（形式のエラーは、正しい形式の例）。
+  // 離した位置がボタンの外になって押した操作が失われる（Item 43）。短い文は直し方を書く。形式のエラーは、誤りの種類ごとの直し方にする
+  // （Preview のほかのメールアドレスの項目と同じ。rule-shorts.ts）。以前は正しい形式の例（「例：you@example.com」）を示し、全文の例
+  // （yamada@example.com）と違っていた（PR #112 の独立レビュー N4）。
   // 規則のエラーかは、値で決める（サーバーのエラーは、形式の正しい値に返るため、入力欄の下に示す）
   const emailValue = form.values.email.trim()
   const emailRule = emailError === null ? null : emailValue === "" ? ("required" as const) : !INVITE_EMAIL.test(emailValue) ? ("format" as const) : null
@@ -158,7 +193,7 @@ function InviteExample() {
       : status === "unverified"
         ? { kind: "unverified" as const, short: tr("招待するときに確認"), full: tr(emailAsync ?? "") }
         : emailRule
-          ? { kind: "rule" as const, short: tr(emailRule === "required" ? "入力してください" : "例：you@example.com"), full: tr(emailError!) }
+          ? { kind: "rule" as const, short: shortText(emailRule === "required" ? REQUIRED_SHORT : EMAIL_FORMAT_SHORT[emailFormatRule(emailValue) ?? "incomplete-domain"], locale), full: tr(emailError!) }
           : null
   // 入力欄の下に示すのは、サーバーのエラー（招待の時に返る）だけ
   const fieldError = result?.kind === "duplicate" || result?.kind === "rule" ? null : emailError

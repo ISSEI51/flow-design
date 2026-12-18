@@ -137,6 +137,8 @@ test.describe("profile: explicit save of the name", { tag: "@webkit" }, () => {
   // 移動の確認の文：未保存の単位（パスワードの変更）の文と、保存の結果が不明な単位（氏名）の文を続けて示す。英語の文の間には
   // 空白を入れ、日本語の「。」の後には入れない。以前は英語の文を空白なしでつなぎ、"…will be lost.Could not confirm…" だった
   // （PR #108 の独立レビューの P1。unsaved-changes.tsx）
+  // 英語の文は、項目名を引用符で囲み、主語を changes にする（PR #112 の独立レビュー N6。以前は "Unsaved changes in Password change will be
+  // lost. Could not confirm whether Name were saved."。数が合わず、項目名と文の区切りが分からなかった。reference-preview.tsx）
   for (const locale of ["en", "ja"] as const) {
     test(`${locale}: the leave confirmation joins the unsaved and the unknown sentences as the language does`, async ({ page }) => {
       await page.goto("about:blank")
@@ -154,7 +156,7 @@ test.describe("profile: explicit save of the name", { tag: "@webkit" }, () => {
       const dialog = page.getByRole("alertdialog")
       await expect(dialog).toBeVisible()
       await expect(dialog.locator("[data-slot=alert-dialog-description]")).toHaveText(locale === "en"
-        ? "Unsaved changes in Password change will be lost. Could not confirm whether Name were saved. Check before leaving."
+        ? "Changes to “Password change” have not been saved. Could not confirm whether changes to “Name” were saved. Check before leaving."
         : "「パスワードの変更」の変更は保存されていません。「氏名」は、保存されたかを確認できていません。移動する前に、保存されたかを確かめてください。")
     })
   }

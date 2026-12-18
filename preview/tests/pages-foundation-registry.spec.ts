@@ -215,7 +215,8 @@ const translators = new Set(["t", "tr", "pageText", "translatePageText"])
  *   同じファイルの const（object のプロパティと、object を返す関数を含む）。同じ名前の宣言が複数ある場合と、それ以外の式は解決しない（null）。
  * - 翻訳の関数を通るか：t と tr は、ファイルの中のすべての宣言が usePageText() か、import した pageText・translatePageText を返す関数で
  *   あるもの。pageText と translatePageText は import したもの。
- * - useFormState の呼び出し：locale を渡しているか（既定の文の言語。null は引数を読み取れない）
+ * - useFormState の呼び出し：locale を渡しているか（既定の文の言語。null は引数を読み取れない。"fixed" は固定の値（"ja" など）で、
+ *   画面の言語に従わない）
  */
 function fieldRulesOf(source: string, fileName: string) {
   const program = parseAst(source, { lang: fileName.endsWith(".tsx") ? "tsx" : "ts" }) as unknown as AstNode
@@ -373,7 +374,11 @@ function fieldRulesOf(source: string, fileName: string) {
     const object = options ? deref(options) : null
     if (!object || object.type !== "ObjectExpression") return { line: lineOf(call.start ?? 0), locale: null }
     const { props, unresolved } = propsOf(object)
-    return { line: lineOf(call.start ?? 0), locale: props.has("locale") ? true : unresolved ? null : false }
+    // 値も確かめる（PR #112 の独立レビュー N5）。キーだけを確かめると、英語の画面を受け取るページの locale: "ja" も通る
+    const value = props.get("locale")
+    const resolved = value ? deref(value) : null
+    const fixed = resolved !== null && ((resolved.type === "Literal" && typeof resolved.value === "string") || (resolved.type === "TemplateLiteral" && (resolved.expressions as unknown[]).length === 0))
+    return { line: lineOf(call.start ?? 0), locale: value ? (fixed ? ("fixed" as const) : true) : unresolved ? null : false }
   })
   return { fields, unreadable, formStates }
 }
@@ -414,7 +419,7 @@ function fieldRuleViolations(file: string, source: string, english = englishOf(f
       const en = english(message)
       return japanese.test(en) ? [`${where}: the English requiredMessage contains Japanese: ${en}`] : []
     }),
-    ...formStates.filter((s) => s.locale !== true).map(({ line, locale }) => `${rel(file)}:${line}: ${locale === null ? "useFormState options that this check cannot read" : "useFormState without locale (its default texts would be Japanese on English screens)"}`),
+    ...formStates.filter((s) => s.locale !== true).map(({ line, locale }) => `${rel(file)}:${line}: ${locale === null ? "useFormState options that this check cannot read" : locale === "fixed" ? "useFormState with a fixed locale (its default texts would not follow the page locale)" : "useFormState without locale (its default texts would be Japanese on English screens)"}`),
   ]
 }
 
@@ -479,7 +484,13 @@ test.describe("page field rules", () => {
     const formState = (options: string) => `${head}const form = useFormState({ initialValues, fields: {}${options} })\n`
     expect(fieldRuleViolations(file, formState(""))).toEqual([at(4, "useFormState without locale (its default texts would be Japanese on English screens)")])
     expect(fieldRuleViolations(file, formState(", locale"))).toEqual([])
-    expect(fieldRuleViolations(file, formState(', locale: "en"'))).toEqual([])
+    expect(fieldRuleViolations(file, formState(", locale: props.locale"))).toEqual([])
+    // 固定の値は、画面の言語に従わない（PR #112 の独立レビュー N5。以前は locale のキーだけを確かめ、locale: "ja" も通った）
+    const fixedLocale = "useFormState with a fixed locale (its default texts would not follow the page locale)"
+    expect(fieldRuleViolations(file, formState(', locale: "ja"'))).toEqual([at(4, fixedLocale)])
+    expect(fieldRuleViolations(file, formState(', locale: "en"'))).toEqual([at(4, fixedLocale)])
+    expect(fieldRuleViolations(file, formState(", locale: `ja`"))).toEqual([at(4, fixedLocale)])
+    expect(fieldRuleViolations(file, `${head}const locale = "ja"\nconst form = useFormState({ initialValues, fields: {}, locale })\n`)).toEqual([at(5, fixedLocale)])
     expect(fieldRuleViolations(file, `${head}const form = useFormState<V>(options)\n`)).toEqual([at(4, "useFormState options that this check cannot read")])
   })
 })

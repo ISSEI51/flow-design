@@ -294,8 +294,8 @@ export function FormsApp() {
   return (
     <UnsavedChangesProvider labels={locale === "en" ? {
       title: "Discard changes?",
-      description: (names) => names.length ? `Changes to ${names.join(", ")} have not been saved.` : "Your entries will not be saved.",
-      unknownDescription: (names) => `Could not confirm whether ${names.length ? names.join(", ") : "your changes"} were saved. Check before leaving.`,
+      description: (names) => names.length ? `Changes to ${names.map((n) => `“${n}”`).join(", ")} have not been saved.` : "Your entries will not be saved.",
+      unknownDescription: (names) => `Could not confirm whether ${names.length ? `changes to ${names.map((n) => `“${n}”`).join(", ")}` : "your changes"} were saved. Check before leaving.`,
       keepEditing: "Keep editing",
       discard: "Discard changes",
       saveAndLeave: "Save and leave",

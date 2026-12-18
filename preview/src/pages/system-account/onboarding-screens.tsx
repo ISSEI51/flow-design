@@ -8,7 +8,7 @@ import { Search } from "lucide-react"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
-import { Field, FieldDescription, FieldError, FieldItem, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
+import { Field, FieldControl, FieldDescription, FieldError, FieldItem, FieldLabel, FieldLabelRow, FieldLegend, FieldSet } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
@@ -38,6 +38,7 @@ import {
   type ProductScreen,
 } from "../../data/system-account/onboarding-data"
 import type { DataSpace, OnboardingApi, SetupDraft } from "../../data/system-account/onboarding-server"
+import { EMAIL_FORMAT_SHORT, REQUIRED_SHORT, emailFormatRule, shortText } from "../forms-workflows/rule-shorts"
 
 // Onboarding の画面の部品（プレビュー）。統合の検証画面でも使えるよう、利用者（OnboardingViewer）、模擬のサーバーの関数（api）、
 // コールバックを props で受け取る。状態は api（模擬のサーバー）に保存し、部品は保存しない。
@@ -1193,6 +1194,9 @@ const parseInvites = (s: string) =>
 /** フォームの値。skipInvite は、任意の招待の手順をスキップした（入力していても送信しない） */
 type SetupValues = SetupDraft["values"] & { skipInvite: boolean }
 
+/** 招待のメールアドレスの形式（空白なし、「@」が 1 つ、前と後に文字がある）に合わない最初の値 */
+const firstBadInvite = (v: string) => parseInvites(v).find((x) => !/^[^\s@]+@[^\s@]+$/.test(x))
+
 const setupFields: FormFields<SetupValues> = {
   name: { label: "組織名", required: true, requiredMessage: "組織名を入力してください", normalize: (v) => v.trim() },
   usage: { label: "使い方" },
@@ -1201,7 +1205,7 @@ const setupFields: FormFields<SetupValues> = {
     // 自分だけで使う場合と、スキップした場合は、検証と送信から除く（値は残す）
     active: (v) => v.usage === "team" && !v.skipInvite,
     validate: (v) => {
-      const bad = parseInvites(v).find((x) => !/^[^\s@]+@[^\s@]+$/.test(x))
+      const bad = firstBadInvite(v)
       return bad ? `「${bad}」はメールアドレスの形式ではありません` : null
     },
   },
@@ -1527,10 +1531,30 @@ function SetupForm({
   }
 
   const stepBlockers = form.blockers.filter((b) => stepFields[step].includes(b.name))
-  const err = (name: keyof SetupValues) => {
-    const e = form.error(name)
-    return e ? <FieldError>{t(e)}</FieldError> : null
+  // 組織名と招待のメールアドレスの規則のエラー（未入力、形式）は、配置を変えずに示す（Item 50。docs/web/components/forms.md の「エラー」）。
+  // Blur で出るため、次の操作（「次へ」など）を押した瞬間に出る。以前は入力欄の下に文が入り、項目が高くなって、押している操作が動いた。
+  // ラベルの行の終わりの短い文（直し方）、入力欄の中のアイコン、全文は入力欄の説明（sr-only の FieldError）。規則のエラーかは値で決める。
+  // 招待のメールアドレスの短い文は、全文が示す最初の誤った値の直し方（形式の誤りの種類ごと。Preview のほかのメールアドレスと同じ）
+  const ruleOf = (name: "name" | "invites") => {
+    if (name === "name") return form.values.name.trim() === "" ? REQUIRED_SHORT : undefined
+    const bad = firstBadInvite(form.values.invites)
+    return bad === undefined ? undefined : EMAIL_FORMAT_SHORT[emailFormatRule(bad, { dot: false }) ?? "missing-at"]
   }
+  const rule = (name: "name" | "invites") => {
+    const error = form.error(name)
+    const kind = error === null ? undefined : ruleOf(name)
+    return {
+      rule: kind !== undefined,
+      short: kind ? shortText(kind, locale) : null,
+      error: error && (
+        <FieldError className={kind ? "sr-only" : undefined} data-testid={`onb-setup-${name}-error`}>
+          {t(error)}
+        </FieldError>
+      ),
+    }
+  }
+  const nameRule = rule("name")
+  const invitesRule = rule("invites")
 
   return (
     <div className="flex w-full max-w-[32rem] min-w-0 flex-col gap-6" data-testid="onb-setup" data-step={step}>
@@ -1572,10 +1596,14 @@ function SetupForm({
         <T>{step === "org" && (
           <div className="flex flex-col gap-6">
             <Field invalid={!!form.error("name")}>
-              <FieldLabel><T>組織名</T></FieldLabel>
-              <Input {...form.inputProps("name")} id={fieldId("name")} autoComplete="organization" data-testid="onb-setup-name" />
+              <FieldLabelRow status={nameRule.short} data-testid="onb-setup-name-label-row">
+                <FieldLabel><T>組織名</T></FieldLabel>
+              </FieldLabelRow>
+              <FieldControl invalid={nameRule.rule}>
+                <Input {...form.inputProps("name")} id={fieldId("name")} autoComplete="organization" data-testid="onb-setup-name" />
+              </FieldControl>
               <FieldDescription><T>会社名や部署名など。あとで組織の設定で変更できます。</T></FieldDescription>
-              {err("name")}
+              {nameRule.error}
             </Field>
             <Field>
               <FieldSet render={<RadioGroup value={form.values.usage} onValueChange={(v) => form.setValue("usage", v as "team" | "solo", { commit: true })} />}>
@@ -1598,7 +1626,12 @@ function SetupForm({
 
         <T>{step === "invite" && (
           <Field invalid={!!form.error("invites")}>
-            <FieldLabel><T>招待するメンバーのメールアドレス</T></FieldLabel>
+            {/* ラベルは「メールアドレス」にする（手順の見出し「メンバーを招待」の下で意味が通る）。以前の「招待するメンバーのメールアドレス」は、
+                320px でラベルの行に短い文（エラーの直し方）が収まらなかった */}
+            <FieldLabelRow status={invitesRule.short} data-testid="onb-setup-invites-label-row">
+              <FieldLabel>{locale === "en" ? "Email addresses" : "メールアドレス"}</FieldLabel>
+            </FieldLabelRow>
+            <FieldControl invalid={invitesRule.rule}>
             <Textarea
               {...form.inputProps("invites")}
               onChange={(e) => {
@@ -1610,8 +1643,9 @@ function SetupForm({
               rows={3}
               data-testid="onb-setup-invites"
             />
+            </FieldControl>
             <FieldDescription><T>複数の場合は改行かカンマで区切ります。招待のメールは模擬の処理で、実際には送信しません。あとでメンバーの画面からも招待できます。</T></FieldDescription>
-            {err("invites")}
+            {invitesRule.error}
           </Field>
         )}</T>
 

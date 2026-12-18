@@ -30,7 +30,7 @@ export const interactionQuality: Record<string, string> = {
   "担当者 3 名：山田 花子、佐藤 健、Hanako Yamada": "Three owners: Hanako Yamada, Ken Sato, and Hanako Yamada",
   "線で区切る": "Separate with a line",
   "請求書の送付先になる": "Used as the invoice recipient",
-  "請求書の送付先を入力してください": "Enter the invoice recipient",
+  "請求書の送付先を入力してください": "Enter the invoice recipient.",
   "請求書の送付先を見る": "View the invoice recipient",
   "請求書の送付方法": "Invoice delivery method",
   "請求書の送付方法を 1 つ以上選んでください": "Choose at least one invoice delivery method.",

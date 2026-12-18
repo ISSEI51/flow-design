@@ -25,7 +25,7 @@
 | 必須・任意 | `FieldOptionalMark`、`FieldRequiredMark` | 少ない方に印を付け、フォームの上に凡例を置く |
 | 補足 | FieldDescription | 入力の形式や制約など、判断に必要なことだけ |
 | 操作ボタン | `FormActions` | フォームの末尾。キャンセル（Secondary）を左、保存（Primary）を右 |
-| 保存できない理由 | `SaveBlockerNotice`（`blockers`、`hidden`、`reason`、`detail`、`detailLimit`、`goal`、`unchanged`、`onFocusField`） | 操作ボタンの近く。下の「保存できない理由」と [create-and-edit.md](create-and-edit.md) |
+| 保存できない理由 | `SaveBlockerNotice`（`blockers`、`hidden`、`reason`、`detail`、`detailLimit`、`goal`、`unchanged`、`onFocusField`、`holdWhilePressed`） | 操作ボタンの近く。下の「保存できない理由」と [create-and-edit.md](create-and-edit.md) |
 | フォーカスの移動 | `focusFormControl(id)` | 理由の一覧やエラーから、該当する入力欄へ移る |
 
 ### 列とまとまり
@@ -129,6 +129,13 @@
 - `locale="en"` の文では、項目の名前を文の途中に置く形にする。先頭だけが大文字の名前は小文字にし、the を付ける（"Could not check the number of users. Check again and you can save"）。略語の名前（"URL"）はそのまま。form-state の既定の英語の文と同じ規則。以前は "Could not check Number of users" だった。
 - 確認中を画面に示さない理由（Item 43）：確認の結果は通信の後に届く。画面に示した行が、結果が届いたときに消えると、ボタンの上に理由を置く配置（`FormActions` の幅が 32rem 未満）で保存ボタンが 21px 上へ動き、ボタンの下側を押していた操作が失われた。確認中は、項目の入力欄の中の Loading で示す（[forms.md](../components/forms.md) のエラー）。確認の結果が保存できない理由になる場合（重複、確かめられなかった）は、これまでどおり行が現れる。行が現れても、ボタンは動かない（上の「操作ボタン」。Item 50）。
 - `detail` と `onFocusField` を渡すと、該当する項目へ移動するボタンを置く。理由の項目が `detailLimit`（既定 3）以下なら項目ごとに並べ（「会社名（未入力）」「顧客コード（確認できなかった）」）、超える場合は「最初の項目（会社名）へ移動」だけを置く。修正が必要な項目、確認できなかった項目、未入力と入力の途中の項目の順に並べる。
+- `holdWhilePressed`（Item 50）：中央に置く Dialog と、下端に付く Sheet で、押している間に行の数が変わりうる理由の文に指定する。対象は、理由の文を下端（`DialogFooter`、`SheetFooter`）か本文に置き、下端のボタンを押した時点（`pointerdown` の後の Blur）で項目の規則のエラーが現れる場合。エラーが現れると、文は「あと N 項目を入力すると…」から「…修正が必要…」に変わり、行の数が変わる。中央に置く Dialog は高さの変化の半分だけ、下端に付く Sheet は変化の分だけ、押しているキャンセルが動く（計測：Create & Edit の担当者の追加の Dialog で 10〜42.5px、4 つの project のすべて。顧客の連絡先の Sheet で 15〜36px、mobile と webkit-mobile）。離した位置がボタンの外になると、押した操作が失われる。
+  - 保つのは、見えている文だけ。同じ下端のボタンを主ボタンで押した時点（`pointerdown`）の文を、`pointerup`、`pointercancel`、`lostpointercapture` の早いものまで示す（`click` は待たない。ボタンの外で離した場合も、その時点で今の文を示す）。キーボードの操作は保たない。
+  - 押した時点では DOM に何も書かない（再描画もしない）。押している間に文が変わったときだけ、その描画で押した時点の文を示す（`data-held`）。WebKit は、押している間の DOM の変更の後のレイアウトで、文書のスクロール位置を変えることがある（PR #115 のレビュー）。
+  - 支援技術に伝える文（保存ボタンの `aria-describedby` の参照先）は保たない。見える文は `aria-hidden` にし、今の文を `sr-only` で置く。保つ間と保たない間で DOM の形を変えないため、押していない間も同じ形にする。
+  - 項目のエラー（ラベルの行の短い文、入力欄の中のアイコン、入力欄の説明の全文）と、保存ボタンを押せるかは、決して保たない。Blur の時点で変わる。
+  - `FormActions` の中では指定しない（`FormActions` は、文をボタンの下か横に置き、押している間は文の領域を低くしない。上の「操作ボタン」）。
+  - 押しているボタンが動かない配置では指定しない。Member Management の招待の Dialog（registry）は、理由の文を本文（`DialogBody`）に置く。計測（4 つの project、日本語と英語、4 種類の入力の 32 通り）では、キャンセルの移動はすべて 0px だった。文の高さが変わったのは mobile と webkit-mobile の 12 通り（69px から 90px、90px から 113px）で、どれも Dialog が画面の高さの上限に達していて、Dialog の高さは変わらなかった（増えた分は、Dialog の中のスクロールする内容が長くなる）。このため指定していない。
 - 変更のない編集のフォームで、押せない理由を画面に足さない方式は、v0.1 でも維持する（[create-and-edit.md](create-and-edit.md) の「変更のない編集のフォーム」）。
 
 ### 検証
@@ -156,6 +163,7 @@
 
 - `FormRow` は状態を持たない。
 - `FormActions` は、タッチ操作の端末での入力中かどうか（`typing`）と、理由の文の置き方（文とボタンの順序、揃える端。上の「操作ボタン」）だけを持つ。押している間に文の領域を低くしないための高さは、描画の状態ではなく、文の領域の `min-height`（押した時点の高さ。離した後の `click` の後に戻す）で保つ。
+- `SaveBlockerNotice` の `holdWhilePressed` は、押した時点の文を ref に控える（描画の状態にしない。押した時点では再描画せず、DOM に何も書かない）。押している間に文が変わったときだけ、その描画で控えた文を示す。離した時点では、示していた文が今の文と違う場合だけ描き直す。支援技術に伝える文は、いつも今の文（上の「保存できない理由」）。
 - 項目の表示の条件、値、エラーは `useFormState` が持つ（`isActive`、`values`、`error`）。表示の条件は描画のたびに現在の値から計算する。
 
 ## アクセシビリティ
