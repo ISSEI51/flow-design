@@ -4,6 +4,7 @@ import { formatMetricValue } from "@/patterns/metric-format"
 
 import type { ReferenceBackend } from "../src/reference"
 import { saveReadyFailure, type ReadyFailure } from "./analytics-ready-failure-probe"
+import { openedOverlay } from "./helpers"
 import { countIntlCalls, intlCallsAtReady } from "./intl-calls"
 import { collectPageErrors } from "./page-errors"
 import { contentFromHeading, contentOffset, directPosition, expectRefetchKeepsPosition, expectSamePosition, lineCount, staleText, waitForStaleLine } from "./refetch-layout"
@@ -297,6 +298,7 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("comparison-target-revenue")).toHaveText("未設定")
     // 絞り込んだ値は、組織の全体の目標と比べない
     await page.getByTestId("analytics-filter-plans-trigger").click()
+    await openedOverlay(page.getByTestId("analytics-filter-plans-popover"))
     await page.getByTestId("analytics-filter-plans-popover").getByRole("checkbox").first().click()
     await page.getByTestId("analytics-filter-plans-popover").getByRole("button", { name: "適用する" }).click()
     await expect(target.getByRole("switch")).toBeDisabled()

@@ -139,7 +139,7 @@ test.describe("Data List: conditions, URL and pages", () => {
     // 重なると ResizeObserver の通知の持ち越しが記録される。docs/web/components/overlays.md の「7. 検品」→「ページの例外の記録」）
     await expect(page.getByRole("listbox")).toBeHidden()
     await page.getByTestId("data-list-more").click()
-    await animationsDone(page.locator("[data-slot=popover-content]"))
+    await openedOverlay(page.locator("[data-slot=popover-content]"))
     await page.getByRole("checkbox", { name: "九州・沖縄" }).click()
     // 単一選択（表示する顧客）は Select（Popover の中でも、選んだ後に Popover を閉じない）
     await page.getByTestId("data-list-filter-status").click()
@@ -180,6 +180,7 @@ test.describe("Data List: conditions, URL and pages", () => {
   test("columns can be shown or hidden and the row height changes", async ({ page }) => {
     await open(page)
     await page.getByTestId("data-list-view-options").click()
+    await openedOverlay(page.locator("[data-slot=popover-content]"))
     await page.getByRole("checkbox", { name: "担当者" }).click()
     await page.getByRole("checkbox", { name: "メールアドレス" }).click()
     await page.getByTestId("data-list-density").click()
@@ -511,6 +512,7 @@ test.describe("Data List: export", () => {
   test("exporting personal data asks first", async ({ page }) => {
     await open(page)
     await page.getByTestId("data-list-view-options").click()
+    await openedOverlay(page.locator("[data-slot=popover-content]"))
     await page.getByRole("checkbox", { name: "メールアドレス" }).click()
     await page.keyboard.press("Escape")
     await page.getByTestId("data-list-export").click()

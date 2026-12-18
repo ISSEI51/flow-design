@@ -551,6 +551,7 @@ test.describe("Popover", { tag: "@webkit" }, () => {
     await open(page, "popover")
     const trigger = page.getByTestId("popover-filter-trigger")
     await trigger.click()
+    await settle(page.getByTestId("popover-filter"))
     await page.getByTestId("popover-filter").getByRole("checkbox", { name: "休止中" }).click()
     await page.getByTestId("popover-filter-apply").click()
     await expect(page.getByTestId("popover-filter")).toBeHidden()
