@@ -397,4 +397,32 @@ test.describe("Enter on the terms step moves the focus to the first field that b
     await expect(page.getByTestId("registration-startDate")).toBeFocused()
     await expect(page.getByTestId("registration-heading")).toHaveText("契約の内容")
   })
+
+  // ページを開いた後でサーバーが選んだプランを提供しなくなると、登録でサーバーはプランの項目のエラーを返し、画面は契約の内容の手順へ
+  // 戻る。プランは選ばれたまま、プランの項目が理由に残る。Enter での送信は、最初の選択肢ではなく選ばれているプランへフォーカスを移す
+  // （PR #121 のレビューの L1。選ばれている選択肢を先に選ぶ処理を消すと、この試験は 4 つの project で失敗する）
+  test("when the server rejects the chosen plan, Enter on the terms step moves the focus to the chosen plan, not the first one", async ({ page }) => {
+    await open(page)
+    await expect(page.getByTestId("registration-heading")).toHaveText("契約の内容")
+    await fillTerms(page, { plan: "enterprise" })
+    await page.getByTestId("registration-next").click()
+    await expect(page.getByTestId("registration-review")).toBeVisible()
+    await page.evaluate(() => {
+      const d = window.__fdReference!.control.data()
+      const i = d.plans.findIndex((p) => p.id === "enterprise")
+      if (i < 0) throw new Error("the enterprise plan is missing from the fixture")
+      d.plans.splice(i, 1)
+    })
+    await page.getByTestId("registration-submit").click()
+    await expect(page.getByTestId("registration-heading")).toHaveText("契約の内容")
+    await expect(page.getByTestId("registration-planId-error")).toBeVisible()
+    const plans = page.locator("#registration-planId").getByRole("radio")
+    const enterprise = page.getByTestId("registration-planId-enterprise")
+    await expect(enterprise).toHaveAttribute("aria-checked", "true")
+    // 選ばれているプランは最初の選択肢ではない（最初の選択肢へ移る処理と区別するための条件）
+    await expect(plans.first()).not.toHaveAttribute("aria-checked", "true")
+    await page.getByTestId("registration-extraSeats").press("Enter")
+    await expect(enterprise).toBeFocused()
+    await expect(page.getByTestId("registration-heading")).toHaveText("契約の内容")
+  })
 })
