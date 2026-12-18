@@ -1070,6 +1070,7 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     // ドラッグの前に、文字の選択を解除する。WebKit では、区切りのドラッグが見出しの文字を選択する（v0.1.0 から。selectstart の
     // 対象は th）。Linux の WebKit（CI）は、選択した範囲の中の区切りを押して動かすと、選択した文字のドラッグを始め、ページに
     // ポインターの移動が届かなくなる（2 回目のドラッグが 128 → 108px で止まった。run 50333151187）。この検品は幅の範囲を確かめる
+    // ためのもので、文字の選択とそれによるドラッグの停止は確かめない（製品の既存の問題。PR #122 で後続として記録した）。
     const drag = async (dx: number) => {
       await page.evaluate(() => document.getSelection()?.removeAllRanges())
       const s = await settledBox(status)

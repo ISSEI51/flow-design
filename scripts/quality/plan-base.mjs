@@ -16,22 +16,21 @@
 //   - the first run that counts gives the base. plan.mjs then requires the base to be in the clone and an ancestor of
 //     the pushed head.
 // GitHub requests (githubRequest in github-artifact.mjs) are retried twice on HTTP 5xx and network errors, and each
-// attempt ends after REQUEST_TIMEOUT_MS.
+// attempt, the summary download included, ends after github-artifact.mjs's REQUEST_TIMEOUT_MS (30 s; the run list and the
+// summary ZIP are small).
 // When the base cannot be determined, the result has base null and a reason, and plan.mjs selects every check: the token
 // or the run identity is missing, a GitHub request fails (4xx, or 5xx or a network error after the retries) or returns
 // invalid data, the current run does not match the
 // pushed head, the summary artifact of a completed run has expired, is duplicated or fails verification, its verdict
 // does not match the run or does not record selectedJobsConcluded (summaries made before this rule), or no earlier
 // run among the newest 100 earlier main push runs counts.
-import { githubRequest, verifiedArtifact } from "./github-artifact.mjs"
+import { githubRequest, REQUEST_TIMEOUT_MS, verifiedArtifact } from "./github-artifact.mjs"
 
 export const REPOSITORY = "ISSEI51/flow-design"
 // The token is sent only to GitHub's REST API, or to a stub on the loopback address in tests.
 const API_ROOT = /^(?:https:\/\/api\.github\.com|http:\/\/127\.0\.0\.1:[0-9]{1,5})$/
 const SHA = /^[a-f0-9]{40}$/
 const positive = (value) => Number.isSafeInteger(value) && value > 0
-// The limit of each attempt of a GitHub request, including the body (the run list and the summary ZIP are small).
-export const REQUEST_TIMEOUT_MS = 30_000
 
 // retry: githubRequest's options (delaysMs, log, sleep, timeoutMs), for tests.
 export function githubGet({ api, token, fetchImpl = fetch, retry = {} }) {

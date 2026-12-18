@@ -296,11 +296,20 @@ test("a deadline ends a request: no attempt after it and no retry that would sta
   const result = await githubRequest("https://api.github.com/x", { read: (response) => response.json(), label: "GET /x", fetchImpl: once.fetchImpl,
     deadline: clock.now + 2500, now, onRetry: (attempt) => retries.push(attempt), ...retry })
   assert.deepEqual([result.body, retries, waits], [{ ok: 1 }, [1], [2000]])
-  // An error that onRetry throws ends the request before the retry.
+  // onRetry runs before the retry line and the wait (review of PR #118, N3).
+  const order = []
+  const ordered = fetchRecorder([() => new Response("busy", { status: 503 }), () => Response.json({ ok: 2 })])
+  await githubRequest("https://api.github.com/x", { read: (response) => response.json(), label: "GET /x", fetchImpl: ordered.fetchImpl,
+    onRetry: (attempt) => order.push(`onRetry ${attempt}`), log: () => order.push("log"), sleep: async (ms) => { order.push(`wait ${ms}`) } })
+  assert.deepEqual(order, ["onRetry 1", "log", "wait 2000"])
+  // An error that onRetry throws ends the request before the retry, with no retry line and no wait: a search that has used
+  // its request budget does not log a retry and wait for it.
   const refused = fetchRecorder([() => new Response("busy", { status: 503 })])
+  const quiet = retryRecorder()
   await assert.rejects(githubRequest("https://api.github.com/x", { read: (response) => response.json(), fetchImpl: refused.fetchImpl,
-    onRetry: () => { throw new Error("budget reached") }, ...retry }), /^Error: budget reached$/)
+    onRetry: () => { throw new Error("budget reached") }, ...quiet.retry }), /^Error: budget reached$/)
   assert.equal(refused.calls.length, 1)
+  assert.deepEqual([quiet.lines, quiet.waits], [[], []])
 })
 
 test("an attempt that hangs ends at the deadline, not at its 30 s timeout, and the request is not retried", async () => {
