@@ -90,7 +90,7 @@ const table = useTable({
 | 表 | `DataTable` | [Table](table.md) と同じ。見出し 40px、行 48px |
 | 並べ替えのボタン | `DataTableColumnHeader` | 高さ 32px、角丸 8px、文字 12px・太さ 500、16px のアイコン |
 | 列幅の区切り | `DataTableResizeHandle` | 幅 16px、見出しの高さ。2px × 20px の `border-strong` の線。見出しのホバー、フォーカス、指の操作の端末で表示する。列幅は `layout="fixed"` のときだけ描画に反映されるため、`auto` の表には区切りを表示しない |
-| 固定した列の端 | `DataTable` | 1px の `border` の線。固定した列の見出しは、横にスクロールして固定した列の下に入った列の区切りより上に描く（区切りが固定した列の押下を受け取らない） |
+| 固定した列の端 | `DataTable` | 1px の `border` の線。固定した列の見出しは、横にスクロールして固定した列の下に入った列の区切りより上に描く（区切りが固定した列の押下を受け取らない）。キーボードでフォーカスした区切りは、表の `scroll-padding` で固定した列の外に出す（5. Behavior の「列の設定」） |
 | ページ送り | `DataTablePagination` | [Pagination](pagination.md) の `PaginationControls` |
 
 ## 4. Variants
@@ -239,6 +239,11 @@ const table = useTable({
 - 並び替えはドラッグに頼らず、ボタンで行う。移動した後も、押したボタンにフォーカスを残す。固定した列は移動できない。
 - 識別に必要な列（会社名など）は、列の定義で `enableHiding: false` にする。Checkbox は選択済みのまま無効になり、「（常に表示）」と示す。
 - 列の幅は、`DataTableResizeHandle` をドラッグするか、フォーカスして ← → キーで 16px ずつ（Shift を押すと 64px ずつ）変える。Enter とダブルクリックで元の幅に戻す。`role="separator"` で、`aria-valuenow` に現在の幅が入る。幅は `minSize`（既定 80px）から `maxSize`（既定 640px）の範囲になる。
+- 列を固定した表では、`DataTable` が表の外側の要素（`data-slot="table-container"`）の `scroll-padding-inline-start` と `scroll-padding-inline-end` に、左端と右端に固定した列の幅の合計を設定する。キーボードでフォーカスした要素（列幅の区切り、並べ替えのボタン、セルの中のリンクなど）が固定した列の下に隠れないように、ブラウザーが固定した列の外までスクロールする（WCAG 2.2 の 2.4.11 Focus Not Obscured (Minimum)）。値は列幅の変更、列の固定と表示の切り替えに従う。
+- 固定した列のセルの中の要素には、スクロールする側（左端に固定した列では `scroll-margin-inline-end`、右端に固定した列では `scroll-margin-inline-start`）に `scroll-margin` を付ける。固定した列はスクロールの位置によらず見えているが、`scroll-padding` の範囲にあるため、余白がないと、行を Tab で進むたびにブラウザーが表を左右にスクロールする。
+  - 余白の幅は、表の幅（`100cqw`）と、固定した列の幅と位置から、列ごとに求める。セルの中央にある要素で、余白を含む範囲の中央が、表の見えている範囲（`scroll-padding` の内側）の中央に来る。
+  - Chromium は、余白を含む範囲が見えている範囲の両端を越えるため、表をスクロールしない。
+  - WebKit（Safari）は、余白を含む範囲を見えている範囲の中央に置く。セルの中央にある要素（行の選択の Checkbox）では表は動かない。セルの中央からずれた要素（左寄せの会社名のボタン、列幅の区切り）では、ずれの分だけ表が動く。
 - ユーザーごとの列の設定の保存は、製品が行う。
 
 ### 狭い画面

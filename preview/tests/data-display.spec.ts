@@ -834,6 +834,114 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     await expect(handle).toHaveAttribute("aria-valuenow", width)
   })
 
+  // 横にスクロールした表で、キーボードでフォーカスした見出しの操作部品は、固定した列の下に隠れない（WCAG 2.2 の 2.4.11）。
+  // 固定した列の見出しは列幅の区切りより上に描く。ブラウザーは、表の中の見えている範囲にある要素をフォーカスしてもスクロール
+  // せず、範囲の外の要素は近い端にそろえる。固定した列の幅の scroll-padding がないと、その端は固定した列に覆われる。
+  // PR #120 のレビュー：scroll-padding のない 75c25cda では、Tab で 1 個、Shift+Tab で 3 個の区切りが固定した列の下に隠れた。
+  test("keyboard focus in the header is not hidden under the pinned columns", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 })
+    await open(page, "data-table")
+    const c = client(page)
+    await expect(count(c, "client")).toHaveText(`${fmt(customers.length)}件`)
+    const header = c.getByRole("checkbox", { name: "このページの行をすべて選択" })
+    await header.evaluate((el) => el.scrollIntoView({ block: "center" }))
+    await settledBox(header)
+    const handles = await c.locator("thead [data-slot=data-table-resize-handle]").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")!))
+    expect(handles.length).toBeGreaterThan(1)
+    // フォーカスによるスクロールが止まってから（表の scrollLeft とフォーカスした要素の位置が 2 フレーム続けて同じ）、
+    // フォーカスした要素が見出しの中にあるか、名前、中心でいちばん上の要素がその要素（の中）かを返す
+    const focused = () =>
+      c.locator("[data-slot=table-container]").first().evaluate(async (sc) => {
+        const read = () => {
+          const a = document.activeElement as HTMLElement | null
+          const b = a?.getBoundingClientRect()
+          return { a, b, key: `${sc.scrollLeft} ${b?.left} ${b?.top}` }
+        }
+        let prev = read().key
+        for (let i = 0, same = 0; i < 60 && same < 2; i++) {
+          await new Promise((r) => requestAnimationFrame(r))
+          const cur = read().key
+          same = cur === prev ? same + 1 : 0
+          prev = cur
+        }
+        const { a, b } = read()
+        if (!a || !b || !a.closest("thead") || !sc.contains(a)) return { inHeader: false, name: "", scrollLeft: sc.scrollLeft, visible: false }
+        const hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2)
+        return {
+          inHeader: true,
+          name: a.getAttribute("aria-label") ?? a.textContent?.trim() ?? a.tagName,
+          scrollLeft: sc.scrollLeft,
+          visible: hit === a || a.contains(hit),
+        }
+      })
+    // 見出しの操作部品を Tab で順に進み、見出しを出たら Shift+Tab で全選択まで戻る。WebKit の Tab はボタンを飛ばすため、
+    // 進む部品の数はブラウザーで異なる。どちらの向きでも、すべての区切りに止まることを確かめる
+    const walk = async (key: "Tab" | "Shift+Tab") => {
+      const seen: string[] = []
+      const hidden: string[] = []
+      for (let i = 0; i < 20; i++) {
+        await page.keyboard.press(key)
+        const s = await focused()
+        if (!s.inHeader) break
+        seen.push(s.name)
+        if (!s.visible) hidden.push(`${s.name} at scrollLeft ${s.scrollLeft}`)
+        if (s.name === "このページの行をすべて選択") break
+      }
+      return { seen, hidden }
+    }
+    await header.focus()
+    const forward = await walk("Tab")
+    expect(forward.seen).toEqual(expect.arrayContaining(handles))
+    expect(forward.hidden).toEqual([])
+    const backward = await walk("Shift+Tab")
+    expect(backward.seen).toEqual(expect.arrayContaining(handles))
+    expect(backward.seen.at(-1)).toBe("このページの行をすべて選択")
+    expect(backward.hidden).toEqual([])
+  })
+
+  // 固定した列の中の要素をキーボードでフォーカスしても、表は横にスクロールしない。固定した列は表の scroll-padding の範囲に
+  // あるため、セルの中の要素に scroll-margin がないと、ブラウザーが表を左へスクロールする（行を Tab で進むたびに表が左右に動く）。
+  // WebKit は余白を含む範囲を表の見えている範囲の中央に置くため、セルの中央からずれた要素では、ずれの分だけ表が動く（pinClass）。
+  // scrollLeft 200 から行の選択の Checkbox に Tab で移ると、scroll-margin のない版（8bf2dcb8）では 4 つのブラウザーで 0、
+  // 余白が表の幅（100cqw）だけの版（cb84f6a4）では WebKit で 116 になった。
+  test("keyboard focus on a pinned row control does not scroll the table", async ({ page, browserName }) => {
+    await page.setViewportSize({ width: 393, height: 659 })
+    await open(page, "data-table")
+    const c = client(page)
+    await expect(count(c, "client")).toHaveText(`${fmt(customers.length)}件`)
+    const rows = bodyRows(c)
+    await rows.nth(3).evaluate((el) => el.scrollIntoView({ block: "center" }))
+    await settledBox(rows.nth(3))
+    const scroller = c.locator("[data-slot=table-container]").first()
+    // 3 行目の行の操作のボタン（最後の列）を、スクロールせずにフォーカスする。表を途中まで横にスクロールしてから、
+    // Tab で 4 行目の選択の Checkbox（左端に固定した列の中央）に移る。どのブラウザーでも動かない
+    await rows.nth(2).getByRole("button", { name: /の操作$/ }).evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+    await scroller.evaluate((el) => (el.scrollLeft = 200))
+    const checkbox = rows.nth(3).getByRole("checkbox")
+    await page.keyboard.press("Tab")
+    await expect(checkbox).toBeFocused()
+    await settledBox(checkbox)
+    expect(await scroller.evaluate((el) => el.scrollLeft)).toBe(200)
+    // 次に、4 行目の会社名のボタン（左端に固定した列、左寄せ）に移る。WebKit の Tab は会社名のボタンに止まらないため、
+    // Option + Tab を使う。Chromium は動かない。WebKit は、ボタンの中心とセルの中心の差を超えて動かない
+    const trigger = rows.nth(3).locator("[data-slot=data-table-row-trigger]")
+    await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab")
+    await expect(trigger).toBeFocused()
+    await settledBox(trigger)
+    expect(await trigger.evaluate((el) => getComputedStyle(el.closest("td")!).position)).toBe("sticky")
+    const moved = Math.abs((await scroller.evaluate((el) => el.scrollLeft)) - 200)
+    if (browserName === "webkit") {
+      const offset = await trigger.evaluate((el) => {
+        const b = el.getBoundingClientRect()
+        const cell = el.closest("td")!.getBoundingClientRect()
+        return Math.abs((b.left + b.right) / 2 - (cell.left + cell.right) / 2)
+      })
+      expect(moved).toBeLessThanOrEqual(Math.ceil(offset) + 1)
+    } else {
+      expect(moved).toBe(0)
+    }
+  })
+
   test("pagination: range, page size, next", async ({ page, isMobile }) => {
     await open(page, "data-table")
     const c = client(page)

@@ -259,6 +259,17 @@ function DataTable<TData extends RowData>({
     [onRowOpen, openRow, activeRowId, status, locked]
   )
 
+  // 固定した列の幅を、横にスクロールする領域の scroll-padding にする。Tab などでフォーカスした要素が、固定した列の下に
+  // 隠れないように、ブラウザーが固定した列の外までスクロールする（WCAG 2.2 の 2.4.11）。固定した列の見出しは列幅の区切り
+  // より上に描くため（pinStyle）、余白がないと、固定した列の下でフォーカスした区切りが見えない。
+  // 値は描画ごとに表の状態（列幅、固定、表示）から求めるため、列幅の変更と固定の切り替えに従う。
+  const pinnedStart = table.getStartTotalSize()
+  const pinnedEnd = table.getEndTotalSize()
+  const pinnedScrollPadding: React.CSSProperties | undefined =
+    pinnedStart > 0 || pinnedEnd > 0
+      ? { scrollPaddingInlineStart: pinnedStart || undefined, scrollPaddingInlineEnd: pinnedEnd || undefined }
+      : undefined
+
   const pinStyle = (column: Column<DataTableFeatures, TData, any>, isHeader: boolean): React.CSSProperties | undefined => {
     const pinned = column.getIsPinned()
     const style: React.CSSProperties = {}
@@ -272,6 +283,11 @@ function DataTable<TData extends RowData>({
       // 見出しが z-index 1 だと、横にスクロールして固定した列の下に入った列の区切りが固定した列の上に出て、
       // 全選択や並べ替えの押下を区切りが受け取る。TableScrollArea の影（z-[3]）は表より後ろの要素のため、同じ値でも見出しの上に描く。
       style.zIndex = isHeader ? 3 : 1
+      // セルの中の要素の scroll-margin（pinClass）の幅。セルの中央にある要素で、余白を含む範囲の中央が、
+      // 表の見えている範囲（scroll-padding の内側）の中央に来る。表の幅（100cqw）は、表の外側の要素を @container にして求める。
+      const offset =
+        pinned === "start" ? pinnedStart - pinnedEnd - 2 * column.getStart("start") : pinnedEnd - pinnedStart - 2 * column.getAfter("end")
+      ;(style as Record<string, string | number>)["--data-table-pin-margin"] = `max(0px, calc(100cqw + ${offset - column.getSize()}px))`
     }
     return Object.keys(style).length ? style : undefined
   }
@@ -285,6 +301,21 @@ function DataTable<TData extends RowData>({
     }
     if (pinned === "end") return table.getEndVisibleLeafColumns()[0]?.id === column.id ? "border-s border-s-border" : undefined
     return undefined
+  }
+
+  // 固定した列のセルの中の要素には、スクロールする側（左端に固定した列では inline-end）に scroll-margin を付ける（幅は pinStyle）。
+  // 固定した列はスクロールの位置によらず見えているが、表の scroll-padding（pinnedScrollPadding）の範囲にある。余白がないと、
+  // その中の要素をキーボードでフォーカスするたびに、ブラウザーが表を横にスクロールする（行を Tab で進むたびに表が左右に動く）。
+  // - Chromium は、余白を含む範囲が表の見えている範囲の両端を越えるため、スクロールしない（scrollIntoView の nearest）。
+  // - WebKit は、要素が scroll-padding の範囲にあると、余白を含む範囲を見えている範囲の中央に置く。セルの中央にある要素
+  //   （行の選択の Checkbox）ではスクロールしない。セルの中央からずれた要素（左寄せのリンク、列幅の区切り）では、ずれの分だけ表が動く。
+  const pinClass = (column: Column<DataTableFeatures, TData, any>) => {
+    const pinned = column.getIsPinned()
+    return cn(
+      pinEdge(column),
+      pinned === "start" && "[&_*]:scroll-me-(--data-table-pin-margin)",
+      pinned === "end" && "[&_*]:scroll-ms-(--data-table-pin-margin)"
+    )
   }
 
   const handleRowClick = (event: React.MouseEvent<HTMLTableRowElement>, row: DataTableRow<TData>) => {
@@ -317,7 +348,7 @@ function DataTable<TData extends RowData>({
     body = Array.from({ length: loadingRowCount }, (_, i) => (
       <TableRow key={`loading-${i}`} aria-hidden="true" data-slot="data-table-loading-row">
         {leafColumns.map((column) => (
-          <TableCell key={column.id} style={pinStyle(column, false)} className={pinEdge(column)}>
+          <TableCell key={column.id} style={pinStyle(column, false)} className={pinClass(column)}>
             {/* 読み込み後の文字の行と同じ高さの Skeleton。行全体は aria-hidden にし、読み込み中は aria-busy と状態の文で伝える。 */}
             <Skeleton className="h-4 w-3/4 max-w-40 rounded-sm" />
           </TableCell>
@@ -351,7 +382,7 @@ function DataTable<TData extends RowData>({
                 key={cell.id}
                 align={meta?.align}
                 style={pinStyle(cell.column, false)}
-                className={cn(pinEdge(cell.column), meta?.cellClassName)}
+                className={cn(pinClass(cell.column), meta?.cellClassName)}
               >
                 <FlexRender cell={cell} />
               </TableCell>
@@ -375,6 +406,7 @@ function DataTable<TData extends RowData>({
         aria-busy={status === "loading" || status === "refreshing" || undefined}
         // 表示中の幅（cqw）を、本文の中の状態表示の幅に使う。
         containerClassName={cn("@container", containerClassName)}
+        containerStyle={pinnedScrollPadding}
         // 幅を固定した列では、文節（auto-phrase）がセルの幅を超えるときだけ、文節の途中でも折り返す。
         className={cn(fixed && "table-fixed [&_td]:[overflow-wrap:anywhere]", className)}
         style={fixed ? { width: `max(100%, ${table.getTotalSize()}px)` } : undefined}
@@ -397,7 +429,7 @@ function DataTable<TData extends RowData>({
                     aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}
                     data-pinned={column.getIsPinned() || undefined}
                     style={pinStyle(column, true)}
-                    className={cn("group/head", resizable && "relative", pinEdge(column), meta?.headerClassName)}
+                    className={cn("group/head", resizable && "relative", pinClass(column), meta?.headerClassName)}
                   >
                     {header.isPlaceholder ? null : <FlexRender header={header} />}
                     {resizable && !header.isPlaceholder && <DataTableResizeHandle header={header} label={announcementLabels?.resize?.(columnLabel(column))} />}
