@@ -145,8 +145,10 @@ const defaultUser = { userId: "usr_sato", workspaceId: WORKSPACE_HQ }
 
 const englishUnsavedLabels = {
   title: "Discard changes?",
-  description: (labels: string[]) => labels.length ? `Unsaved changes in ${labels.join(", ")} will be lost.` : "Your input will not be saved.",
-  unknownDescription: (labels: string[]) => `Could not confirm whether ${labels.length ? labels.join(", ") : "your changes"} were saved. Check before leaving.`,
+  // 項目名は引用符で囲む（日本語の「」と同じ）。主語を changes にし、"whether Name were saved" の数の不一致をなくす（PR #112 のレビュー N6）。
+  // 文は Forms の例（forms-app.tsx、unsaved-changes-page.tsx）と同じ
+  description: (labels: string[]) => labels.length ? `Changes to ${labels.map((l) => `“${l}”`).join(", ")} have not been saved.` : "Your input will not be saved.",
+  unknownDescription: (labels: string[]) => `Could not confirm whether ${labels.length ? `changes to ${labels.map((l) => `“${l}”`).join(", ")}` : "your changes"} were saved. Check before leaving.`,
   keepEditing: "Keep editing",
   discard: "Discard changes",
   saveAndLeave: "Save and leave",

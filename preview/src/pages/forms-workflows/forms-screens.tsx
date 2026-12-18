@@ -1,8 +1,9 @@
 import { useFormsConfirmationLabels, useFormsDiscardLabels, useFormsText } from "./forms-copy"
+import { EMAIL_FORMAT_SHORT, PHONE_SHORT, REQUIRED_SHORT, emailFormatRule, shortText, type ShortText } from "./rule-shorts"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
-import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Field, FieldContent, FieldControl, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLabelRow } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Switch } from "@/components/ui/switch"
@@ -192,15 +193,38 @@ function MissingCustomer({ nav, ws }: { nav: Nav; ws: string }) {
 
 // ---------------------------------------------------------------- 詳細（Sheet の編集と Inline の編集）
 type ContactValues = { email: string; phone: string }
+const EMAIL_FORMAT = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const PHONE_FORMAT = /^[0-9-]{10,13}$/
 const contactFields = (tr: (text: string) => string): FormFields<ContactValues> => ({
   email: {
     label: tr("メールアドレス"),
     required: true,
     normalize: (v) => v.trim().toLowerCase(),
-    validate: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? null : tr("メールアドレスの形式が正しくありません（例：yamada@example.com）")),
+    validate: (v) => (EMAIL_FORMAT.test(v.trim()) ? null : tr("メールアドレスの形式が正しくありません（例：yamada@example.com）")),
   },
-  phone: { label: tr("電話番号"), validate: (v) => (/^[0-9-]{10,13}$/.test(v) ? null : tr("電話番号は数字とハイフンで入力してください（例：03-1234-5678）")) },
+  phone: { label: tr("電話番号"), validate: (v) => (PHONE_FORMAT.test(v) ? null : tr("電話番号は数字とハイフンで入力してください（例：03-1234-5678）")) },
 })
+
+// 規則のエラー（未入力、形式）は、配置を変えずに示す（Item 50。docs/web/components/forms.md の「エラー」）。Blur で出るため、次の欄や
+// 保存のボタンを押した瞬間に出る。以前は入力欄の下に文が入り、項目が高くなって、押している操作が動いた。ラベルの行の終わりの短い文
+// （直し方）、入力欄の中のアイコン、全文は入力欄の説明（sr-only の FieldError）。規則のエラーかは値で決め（kind）、規則に合う値の
+// エラー（サーバーが保存の時に返したエラー）は、これまでどおり入力欄の下に示す
+const requiredRule = (value: string): ShortText | undefined => (value.trim() === "" ? REQUIRED_SHORT : undefined)
+const emailRule = (value: string): ShortText | undefined =>
+  value.trim() === "" ? REQUIRED_SHORT : EMAIL_FORMAT.test(value) ? undefined : EMAIL_FORMAT_SHORT[emailFormatRule(value) ?? "incomplete-domain"]
+const phoneRule = (value: string): ShortText | undefined => (value !== "" && !PHONE_FORMAT.test(value) ? PHONE_SHORT : undefined)
+function ruleShown(error: string | null, kind: ShortText | undefined, locale: "ja" | "en", tr: (text: string) => string, testId: string) {
+  const rule = error !== null && kind !== undefined
+  return {
+    rule,
+    short: rule ? shortText(kind, locale) : null,
+    error: error && (
+      <FieldError className={rule ? "sr-only" : undefined} data-testid={testId}>
+        {tr(error)}
+      </FieldError>
+    ),
+  }
+}
 
 export function CustomerDetailScreen({ nav, id, ws }: { nav: Nav; id: string; ws: string }) {
   const tr = useFormsText()
@@ -379,7 +403,12 @@ function ContactSheet({
     fields: contactFields(tr),
     scopeKey: `${ws}:${customer.id}`,
     requireChanges: true,
+    // 必須の項目が空の文を、form-state の既定の文にする（英語は "Enter the {label}."）
+    locale,
   })
+  // メールアドレスは、前後の空白を除いて確かめる（validate と同じ）
+  const contactEmail = ruleShown(form.error("email"), emailRule(form.values.email.trim()), locale, tr, "contact-email-error")
+  const contactPhone = ruleShown(form.error("phone"), phoneRule(form.values.phone), locale, tr, "contact-phone-error")
   const [confirm, setConfirm] = useState(false)
   useEffect(() => {
     if (open) form.reset({ email: customer.email, phone: customer.phone })
@@ -418,21 +447,29 @@ function ContactSheet({
           <form id="contact-form" noValidate onSubmit={(e) => void save(e)} onKeyDown={(e) => submitOnEnter(e, save)}>
             <FieldGroup>
               <Field invalid={!!form.error("email")}>
-                <FieldLabel>{tr("メールアドレス")}</FieldLabel>
-                <Input {...form.inputProps("email")} id="contact-email" type="email" />
-                {form.error("email") && <FieldError>{tr(form.error("email")!)}</FieldError>}
+                <FieldLabelRow status={contactEmail.short} data-testid="contact-email-label-row">
+                  <FieldLabel>{tr("メールアドレス")}</FieldLabel>
+                </FieldLabelRow>
+                <FieldControl invalid={contactEmail.rule}>
+                  <Input {...form.inputProps("email")} id="contact-email" type="email" />
+                </FieldControl>
+                {contactEmail.error}
               </Field>
               <Field invalid={!!form.error("phone")}>
-                <FieldLabel>{tr("電話番号")}</FieldLabel>
-                <Input {...form.inputProps("phone")} id="contact-phone" type="tel" />
-                {form.error("phone") && <FieldError>{tr(form.error("phone")!)}</FieldError>}
+                <FieldLabelRow status={contactPhone.short} data-testid="contact-phone-label-row">
+                  <FieldLabel>{tr("電話番号")}</FieldLabel>
+                </FieldLabelRow>
+                <FieldControl invalid={contactPhone.rule}>
+                  <Input {...form.inputProps("phone")} id="contact-phone" type="tel" />
+                </FieldControl>
+                {contactPhone.error}
               </Field>
             </FieldGroup>
           </form>
           {form.formError && <p role="alert" className="text-ui text-destructive">{tr(form.formError)}</p>}
         </SheetBody>
         <SheetFooter>
-          <SaveBlockerNotice id="contact-notice" blockers={form.blockers} unchanged={!form.isDirty} locale={locale} className="w-full" />
+          <SaveBlockerNotice id="contact-notice" holdWhilePressed blockers={form.blockers} unchanged={!form.isDirty} locale={locale} className="w-full" />
           <Button variant="secondary" disabled={form.submitting} onClick={() => (form.isDirty ? setConfirm(true) : close())}>{tr("キャンセル")}</Button>
           <Button type="submit" form="contact-form" loading={form.submitting} disabled={!form.canSubmit || !form.isDirty} focusableWhenDisabled aria-describedby="contact-notice">{tr("保存する")}</Button>
         </SheetFooter>
@@ -469,7 +506,7 @@ function SettingsForm<V extends FormValues>({
   description?: string
   initial: V
   fields: FormFields<V>
-  children: (form: FormState<V>, id: (n: keyof V) => string) => ReactNode
+  children: (form: FormState<V>, id: (n: keyof V) => string, locale: "ja" | "en") => ReactNode
 }) {
   const tr = useFormsText()
   const locale = usePreviewLocale()
@@ -477,7 +514,8 @@ function SettingsForm<V extends FormValues>({
   // スコープはワークスペース。保存中に切り替わった場合、古い保存の結果で新しいワークスペースの値と通知を変えない
   // ワークスペースごとにサーバーが保存している値から始める（保存したことがなければ initial）
   const stored = () => ({ ...initial, ...readSetting<Partial<V>>(ws, `form-${kind}`, {}) })
-  const form = useFormState<V>({ initialValues: stored(), fields, scopeKey: ws, requireChanges: true })
+  // locale を渡し、必須の項目が空の文を form-state の既定の文にする（英語は "Enter the {label}."）
+  const form = useFormState<V>({ initialValues: stored(), fields, scopeKey: ws, requireChanges: true, locale })
   const id = (n: keyof V) => `settings-${kind}-${String(n)}`
   const lastWs = useRef(ws)
   useEffect(() => {
@@ -501,7 +539,7 @@ function SettingsForm<V extends FormValues>({
         </SectionHeading>
       </SectionHeader>
       <form noValidate onSubmit={(e) => void save(e)} onKeyDown={(e) => submitOnEnter(e, save)} className="flex max-w-[40rem] flex-col gap-6">
-        <FieldGroup>{children(form, id)}</FieldGroup>
+        <FieldGroup>{children(form, id, locale)}</FieldGroup>
         {form.formError && <p role="alert" className="text-ui text-destructive">{tr(form.formError)}</p>}
         <FormActions
           notice={
@@ -644,23 +682,35 @@ export function SettingsScreen({ ws }: { ws: string }) {
           initial={{ name: "株式会社フロー", phone: "03-0000-1111" }}
           fields={{
             name: { label: tr("会社名"), required: true },
-            phone: { label: tr("代表の電話番号"), validate: (v) => (/^[0-9-]{10,13}$/.test(v) ? null : tr("電話番号は数字とハイフンで入力してください（例：03-1234-5678）")) },
+            phone: { label: tr("代表の電話番号"), validate: (v) => (PHONE_FORMAT.test(v) ? null : tr("電話番号は数字とハイフンで入力してください（例：03-1234-5678）")) },
           }}
         >
-          {(form, id) => (
-            <>
-              <Field invalid={!!form.error("name")}>
-                <FieldLabel>{tr("会社名")}</FieldLabel>
-                <Input {...text(form, "name", id("name"))} />
-                {form.error("name") && <FieldError>{tr(form.error("name")!)}</FieldError>}
-              </Field>
-              <Field invalid={!!form.error("phone")}>
-                <FieldLabel>{tr("代表の電話番号")}</FieldLabel>
-                <Input {...text(form, "phone", id("phone"))} type="tel" className="max-w-60" />
-                {form.error("phone") && <FieldError>{tr(form.error("phone")!)}</FieldError>}
-              </Field>
-            </>
-          )}
+          {(form, id, locale) => {
+            const name = ruleShown(form.error("name"), requiredRule(form.values.name), locale, tr, `${id("name")}-error`)
+            const phone = ruleShown(form.error("phone"), phoneRule(form.values.phone), locale, tr, `${id("phone")}-error`)
+            return (
+              <>
+                <Field invalid={!!form.error("name")}>
+                  <FieldLabelRow status={name.short} data-testid={`${id("name")}-label-row`}>
+                    <FieldLabel>{tr("会社名")}</FieldLabel>
+                  </FieldLabelRow>
+                  <FieldControl invalid={name.rule}>
+                    <Input {...text(form, "name", id("name"))} />
+                  </FieldControl>
+                  {name.error}
+                </Field>
+                <Field invalid={!!form.error("phone")}>
+                  <FieldLabelRow status={phone.short} className="max-w-64" data-testid={`${id("phone")}-label-row`}>
+                    <FieldLabel>{tr("代表の電話番号")}</FieldLabel>
+                  </FieldLabelRow>
+                  <FieldControl invalid={phone.rule} className="max-w-64">
+                    <Input {...text(form, "phone", id("phone"))} type="tel" />
+                  </FieldControl>
+                  {phone.error}
+                </Field>
+              </>
+            )
+          }}
         </SettingsForm>
         <SettingsForm<BillingValues>
           ws={ws}
@@ -670,23 +720,35 @@ export function SettingsScreen({ ws }: { ws: string }) {
           initial={{ recipient: "株式会社フロー 経理部", email: "keiri@example.com" }}
           fields={{
             recipient: { label: tr("宛名"), required: true },
-            email: { label: tr("送付先のメールアドレス"), required: true, validate: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? null : tr("メールアドレスの形式が正しくありません（例：keiri@example.com）")) },
+            email: { label: tr("送付先のメールアドレス"), required: true, validate: (v) => (EMAIL_FORMAT.test(v) ? null : tr("メールアドレスの形式が正しくありません（例：keiri@example.com）")) },
           }}
         >
-          {(form, id) => (
-            <>
-              <Field invalid={!!form.error("recipient")}>
-                <FieldLabel>{tr("宛名")}</FieldLabel>
-                <Input {...text(form, "recipient", id("recipient"))} />
-                {form.error("recipient") && <FieldError>{tr(form.error("recipient")!)}</FieldError>}
-              </Field>
-              <Field invalid={!!form.error("email")}>
-                <FieldLabel>{tr("送付先のメールアドレス")}</FieldLabel>
-                <Input {...text(form, "email", id("email"))} type="email" />
-                {form.error("email") && <FieldError>{tr(form.error("email")!)}</FieldError>}
-              </Field>
-            </>
-          )}
+          {(form, id, locale) => {
+            const recipient = ruleShown(form.error("recipient"), requiredRule(form.values.recipient), locale, tr, `${id("recipient")}-error`)
+            const email = ruleShown(form.error("email"), emailRule(form.values.email), locale, tr, `${id("email")}-error`)
+            return (
+              <>
+                <Field invalid={!!form.error("recipient")}>
+                  <FieldLabelRow status={recipient.short} data-testid={`${id("recipient")}-label-row`}>
+                    <FieldLabel>{tr("宛名")}</FieldLabel>
+                  </FieldLabelRow>
+                  <FieldControl invalid={recipient.rule}>
+                    <Input {...text(form, "recipient", id("recipient"))} />
+                  </FieldControl>
+                  {recipient.error}
+                </Field>
+                <Field invalid={!!form.error("email")}>
+                  <FieldLabelRow status={email.short} data-testid={`${id("email")}-label-row`}>
+                    <FieldLabel>{tr("送付先のメールアドレス")}</FieldLabel>
+                  </FieldLabelRow>
+                  <FieldControl invalid={email.rule}>
+                    <Input {...text(form, "email", id("email"))} type="email" />
+                  </FieldControl>
+                  {email.error}
+                </Field>
+              </>
+            )
+          }}
         </SettingsForm>
         <Section>
           <SectionHeader>

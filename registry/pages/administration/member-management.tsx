@@ -1995,6 +1995,7 @@ function InviteDialog<P extends string, R extends string>({
                 hidden={form.submitting || form.composing}
                 goal={t("招待できます")}
                 detail
+                holdWhilePressed
                 onFocusField={(name) => focusFormControl(`${idPrefix}-invite-${String(name)}`)}
                 data-testid={`${idPrefix}-invite-notice`}
               />

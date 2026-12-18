@@ -121,6 +121,71 @@ export async function pressWhileRuleErrorAppears(page: Page, control: Locator, t
   await expectShortFitsAt320(page, control)
 }
 
+export type TapRecord = {
+  type: string
+  /** target の上端と高さ（画面の座標） */
+  top: number
+  height: number
+  /** イベントの対象が target か、その中の要素か */
+  onTarget: boolean
+  /** notice の見えている文（p[aria-hidden=true]）と data-held。notice を渡さない場合は null */
+  text: string | null
+  held: boolean | null
+}
+
+/**
+ * タッチのタップ（page.touchscreen.tap。タッチの project で使う）で、control に規則のエラーがまだ出ていない状態の target を、
+ * target の高さの at の位置（0〜1）でタップする。PR #119 のレビューの M1：タッチのタップでは、Blur は pointerup と touchend の後の
+ * 互換の mousedown で起き、mouseup はその後の配置で当たり判定をする。mousedown と mouseup の間に target が動くか高さが変わると、
+ * 離した位置が target の外になり、click は target に届かない（共通の祖先に届く）。マウスで押す確認（pressWhileRuleErrorAppears）は、
+ * Blur が pointerup の前に起きるため、これを見つけられなかった。
+ * window の捕捉で、pointerdown から click までの各イベントの時点の target の位置と高さ、notice の見えている文と data-held を記録する。
+ * 確かめること：エラーが現れる、pointerdown から mouseup まで target の上端と高さが変わらない、click が target に届く。
+ * click の時点の位置は確かめない（click の対象は mouseup の時点で決まっている。holdWhilePressed は click の捕捉で保持を終え、文を変える）
+ */
+export async function tapWhileRuleErrorAppears(page: Page, control: Locator, target: Locator, notice: Locator | null, at = 0.2) {
+  await expect(control).toBeFocused()
+  await expect(control).not.toHaveAttribute("aria-invalid", "true")
+  await frames(page)
+  await target.evaluate((t, n) => {
+    const w = window as unknown as { __fdTap?: TapRecord[]; __fdTapStop?: () => void }
+    const records: TapRecord[] = []
+    w.__fdTap = records
+    const record = (e: Event) => {
+      const r = t.getBoundingClientRect()
+      records.push({
+        type: e.type,
+        top: r.top,
+        height: r.height,
+        onTarget: e.target instanceof Node && t.contains(e.target),
+        text: n ? (n.querySelector("p[aria-hidden=true]")?.textContent ?? null) : null,
+        held: n ? n.hasAttribute("data-held") : null,
+      })
+    }
+    const types = ["pointerdown", "pointerup", "touchend", "mousedown", "mouseup", "click"]
+    for (const type of types) window.addEventListener(type, record, true)
+    w.__fdTapStop = () => types.forEach((type) => window.removeEventListener(type, record, true))
+  }, notice ? await notice.elementHandle() : null)
+  const box = (await target.boundingBox())!
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height * at)
+  await expect(control).toHaveAttribute("aria-invalid", "true")
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __fdTap: TapRecord[] }).__fdTap.some((r) => r.type === "click")), { message: "the tap dispatched no click" }).toBe(true)
+  const records = await page.evaluate(() => {
+    const w = window as unknown as { __fdTap: TapRecord[]; __fdTapStop: () => void }
+    w.__fdTapStop()
+    return w.__fdTap
+  })
+  const types = records.map((r) => r.type)
+  // タッチのタップの順序（Chromium と WebKit）：pointerdown、pointerup、touchend、互換の mousedown（Blur）、mouseup、click
+  expect(types, "the tap did not dispatch the touch and compatibility mouse events in order").toEqual(["pointerdown", "pointerup", "touchend", "mousedown", "mouseup", "click"])
+  const down = records[0]
+  for (const r of records.slice(1, -1)) {
+    expect({ event: r.type, top: r.top, height: r.height }, `the tapped control moved or changed height by ${r.type}`).toEqual({ event: r.type, top: down.top, height: down.height })
+  }
+  expect(records.at(-1)!.onTarget, "the tap did not reach the control (the click went to another element)").toBe(true)
+  return records
+}
+
 const paddingEnd = (control: Locator) => control.evaluate((el) => getComputedStyle(el).paddingInlineEnd)
 
 /** 押す操作を画面の中央に置く（下端の固定の操作の帯に重ならない。WebKit は、帯に一部が隠れた入力欄を押すと、フォーカスで入力欄が見えるようにスクロールする） */

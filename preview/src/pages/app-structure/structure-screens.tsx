@@ -510,7 +510,7 @@ export function CustomerNewScreen({ href, go, onCreated }: { href: Href; go: Go;
     e.preventDefault()
     const company = String(new FormData(e.currentTarget).get("company") ?? "").trim()
     if (!company) {
-      setError(localizedCopy("会社名を入力してください", "Enter a company name."))
+      setError(localizedCopy("会社名を入力してください", "Enter the company name."))
       companyRef.current?.focus()
       return
     }

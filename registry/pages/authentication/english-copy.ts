@@ -733,7 +733,7 @@ export const englishCopy: Record<string, string> = {
   "登録済みの名前です": "Already registered",
   "「@」を入力": "Add \"@\"",
   "「@」を半角に": "Half-width \"@\"",
-  "「@」の前を入力": "Text before \"@\"",
+  "「@」の前を入力": "Add before \"@\"",
   "「@」の後を入力": "Add a domain",
   "空白なしで入力": "Remove spaces",
 }

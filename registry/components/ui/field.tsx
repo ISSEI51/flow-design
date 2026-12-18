@@ -221,14 +221,17 @@ function FieldLabelRow({ className, status, children, ...props }: React.Componen
  * 入力欄（Input、Textarea）を 1 つ囲み、invalid の間、入力欄の中の末尾にエラーのアイコンを示す。
  * アイコンの位置の余白（padding-inline-end）は常に取り、エラーとフォーカスで変えない。余白が変わると、Textarea は折り返しが変わって
  * 高さが変わり（field-sizing: content）、日付の入力欄はカレンダーのボタンが動く。WebKit は、フォーカスのある入力欄の余白が変わると、
- * その入力欄が見えるようにページをスクロールする（Item 43）。アイコンは 1 行目の中央に置く
+ * その入力欄が見えるようにページをスクロールする（Item 43）。アイコンは 1 行目の中央に置く。
+ * 電話番号（type="tel"）の入力欄を囲む場合は、囲みを左から右の向き（direction: ltr）にする。Chromium は、右から左の文書でも
+ * type="tel" の入力欄を左から右で表示するため、入力欄の末尾の余白は右に残り、囲みの末尾（end-4）に置いたアイコンは左に移って、
+ * 番号の先頭の数字に重なった（PR #112 の独立レビュー N1）。囲みの向きをそろえると、アイコンは余白の側に置かれる
  */
 function FieldControl({ className, invalid = false, children, ...props }: React.ComponentProps<"div"> & { invalid?: boolean }) {
   return (
     <div
       data-slot="field-control"
       data-invalid={invalid || undefined}
-      className={cn("relative min-w-0 *:data-[slot=input]:pe-11 *:data-[slot=textarea]:pe-11", className)}
+      className={cn("relative min-w-0 *:data-[slot=input]:pe-11 *:data-[slot=textarea]:pe-11 has-[>input[type=tel]]:[direction:ltr]", className)}
       {...props}
     >
       {children}

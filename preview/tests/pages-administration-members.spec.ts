@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test"
 import type { ReferenceBackend } from "../src/reference"
 import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
-import { pressWhileRuleErrorAppears } from "./rule-error-layout"
+import { pressWhileRuleErrorAppears, tapWhileRuleErrorAppears } from "./rule-error-layout"
 
 // Administration / Member Management の検品（#/pages-member-management）。
 // 模擬のバックエンドは window.__fdReference から操作する。応答の順序は保留と解放、失敗は failNext で起こす（固定の時間で待たない）。
@@ -872,7 +872,7 @@ test.describe("invite: email rule errors that appear on blur do not move the pre
     { locale: "ja", value: "", short: "入力してください", full: "メールアドレスを入力してください" },
     { locale: "en", value: "name＠example.com", short: "Half-width \"@\"", full: "Please change \"@\" to half-width \"@\"" },
     { locale: "en", value: "name@", short: "Add a domain", full: "Please enter after \"@\"" },
-    { locale: "en", value: "@example.com", short: "Text before \"@\"", full: "Please enter the part before \"@\"" },
+    { locale: "en", value: "@example.com", short: "Add before \"@\"", full: "Please enter the part before \"@\"" },
     { locale: "en", value: "name", short: "Add \"@\"", full: "Enter a valid email address, such as name@example.com." },
     { locale: "en", value: "na me@example.com", short: "Remove spaces", full: "please remove white space" },
   ] as const
@@ -888,6 +888,123 @@ test.describe("invite: email rule errors that appear on blur do not move the pre
       const role = dialog.getByTestId("members-invite-role-rol_hq_viewer")
       await pressWhileRuleErrorAppears(page, control, role, c)
       await expect(role.getByRole("radio")).toHaveAttribute("aria-checked", "true")
+    })
+  }
+
+  // PR #119 のレビューの L1 と M1：キャンセルを押した時点（マウスは mousedown、タッチは指を離した後の互換の mousedown）に、メールアドレスの
+  // 規則のエラーが現れ、本文の理由の文（SaveBlockerNotice、detail あり）が変わる。ダイアログが最大の高さより低い場合（393x1000。project の
+  // 大きさでは最大の高さで、本文がスクロールするため、キャンセルは動かなかった）は、中央に置くダイアログが高さの変化の半分だけ動いた
+  // （計測、fe9c6334、Blur だけ）：
+  // - 日本語：要約の文が 1 行から 2 行（21px から 42px）。キャンセルが 10.5px 動いた。
+  // - 英語：要約の文は 2 行から 1 行になるが、項目のボタンの行が 1 行から 2 行（40px から 84px。"(needs correction)" で Role が次の行へ
+  //   移る）。キャンセルが 11.5px 動いた。要約の文だけを保つと、2 行の要約の文と 2 行の項目のボタンが重なって 22px 動く。
+  // holdWhilePressed で、押している間とタップの後の click までは、要約の文と項目のボタンの見える文を押した時点の文に保つ
+  const PRESS = [
+    {
+      locale: "ja",
+      short: "「@」を入力",
+      full: "メールアドレスの形式で入力してください（例：name@example.com）",
+      after: "未入力の項目が 1 つ、修正が必要な項目が 1 つあります",
+      email: { before: "メールアドレス （入力の途中）", after: "メールアドレス （修正が必要）" },
+      role: { before: "ロール （未入力）" },
+    },
+    {
+      locale: "en",
+      short: "Add \"@\"",
+      full: "Enter a valid email address, such as name@example.com.",
+      after: "1 field incomplete; 1 field needs correction",
+      email: { before: "email address (incomplete)", after: "email address (needs correction)" },
+      role: { before: "Role (missing)" },
+    },
+  ] as const
+  const pressFor = (locale: "ja" | "en") => PRESS.find((c) => c.locale === locale)!
+  async function openInvite(page: Page, locale: "ja" | "en") {
+    await page.setViewportSize({ width: 393, height: 1000 })
+    await page.goto(`/${locale === "en" ? "?locale=en" : ""}${BASE}`)
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await page.getByTestId("members-invite").click()
+    const dialog = page.getByTestId("members-invite-dialog")
+    await openedOverlay(dialog)
+    const control = dialog.getByTestId("members-invite-email")
+    await control.fill("x")
+    await control.fill("name")
+    const notice = dialog.getByTestId("members-invite-notice")
+    return { dialog, control, notice, cancel: dialog.locator("[data-slot=dialog-footer] button:not([type=submit])") }
+  }
+  // CI の判定（scripts/quality/parallel-skip-source.mjs）が実行時の skip を確かめられるように、1 段の for...of で言語を直接並べ、
+  // 期待する文は test の中で引く
+  for (const locale of ["ja", "en"] as const) {
+    test(`${locale}: a mouse press on Cancel at 393x1000 while the email error appears does not move Cancel, and reaches it`, async ({ page }) => {
+      const c = pressFor(locale)
+      const { control, cancel } = await openInvite(page, c.locale)
+      await pressWhileRuleErrorAppears(page, control, cancel, c)
+      // 変更があるので、変更の破棄の確認が開く
+      await expect(page.getByRole("alertdialog")).toBeVisible()
+    })
+
+    test(`${locale}: a touch tap on Cancel at 20% of its height at 393x1000 while the email error appears reaches Cancel, and Cancel does not move`, async ({ page, isMobile }) => {
+      test.skip(!isMobile, "touch taps need a touch project (mobile, webkit-mobile)")
+      const c = pressFor(locale)
+      const { control, cancel, notice } = await openInvite(page, c.locale)
+      await tapWhileRuleErrorAppears(page, control, cancel, notice, 0.2)
+      await expect(page.getByRole("alertdialog")).toBeVisible()
+    })
+
+    // 押している間（保持の間）は、項目のボタンの見える文（aria-hidden）だけを押した時点の文に保つ。ボタンの名前（sr-only）、要約の文の
+    // 支援技術に伝える文は、すぐに今の文になる（1 回だけ読まれる）。保持で示しているだけの項目のボタンは、押されると今の状態で動く：
+    // 今も理由の項目ならその項目へ移動し、理由でなくなった項目（保持の間にキーボードでロールを選んだ場合、メールアドレスを正しい値に
+    // した場合）は何もしない（aria-disabled）
+    test(`${locale}: during a press on Cancel, the detail buttons keep their visible text, their accessible names are current, and a stale button does nothing`, async ({ page }) => {
+      const c = pressFor(locale)
+      const { dialog, control, notice, cancel } = await openInvite(page, c.locale)
+      const email = notice.locator("button[data-blocker=email]")
+      const role = notice.locator("button[data-blocker=roleId]")
+      await expect(email).toHaveAccessibleName(c.email.before)
+      await expect(role).toHaveAccessibleName(c.role.before)
+      const visibleOf = (button: typeof email) => button.locator(":scope > [aria-hidden=true]")
+      const box = (await cancel.boundingBox())!
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await page.mouse.down()
+      try {
+        await expect(control).toHaveAttribute("aria-invalid", "true")
+        await expect(notice).toHaveAttribute("data-held", "")
+        // 見える文は押した時点、名前は今の文
+        await expect(visibleOf(email)).toHaveText(c.email.before.replace(/ (?=[（(])/, ""))
+        await expect(email).toHaveAccessibleName(c.email.after)
+        await expect(role).toHaveAccessibleName(c.role.before)
+        await expect(notice.locator("p.sr-only").first()).toHaveText(c.after)
+        // 今も理由の項目のボタン：キーボードで押すと、メールアドレスの入力欄へ移る
+        await email.focus()
+        await page.keyboard.press("Enter")
+        await expect(control).toBeFocused()
+        await expect(notice).toHaveAttribute("data-held", "")
+        // 保持の間にキーボードでロールを選ぶ（ロールは理由でなくなる）。見える項目のボタンは押した時点のまま
+        await dialog.getByTestId("members-invite-role-rol_hq_viewer").getByRole("radio").focus()
+        await page.keyboard.press("Space")
+        await expect(dialog.getByTestId("members-invite-role-rol_hq_viewer").getByRole("radio")).toHaveAttribute("aria-checked", "true")
+        await expect(notice).toHaveAttribute("data-held", "")
+        await expect(role).toHaveAttribute("aria-disabled", "true")
+        await expect(role).toHaveAccessibleName(c.role.before)
+        await role.focus()
+        await page.keyboard.press("Enter")
+        await expect(role).toBeFocused()
+        // 保持の間にメールアドレスを正しい値にする（メールアドレスも理由でなくなる）。理由でなくなった項目のボタンは、押しても何もしない：
+        // 入力欄へ移らず、フォーカスはボタンに残る（ロールの移動先はフォーカスを受けない要素のため、ロールのボタンではこの違いが
+        // 見えない）
+        await control.fill("pr119.new@example.com")
+        await expect(notice).toHaveAttribute("data-held", "")
+        await expect(email).toHaveAttribute("aria-disabled", "true")
+        await expect(email).toHaveAccessibleName(c.email.before)
+        await email.focus()
+        await page.keyboard.press("Enter")
+        await expect(email).toBeFocused()
+        await page.mouse.move(box.x + box.width / 2, box.y - 200)
+      } finally {
+        await page.mouse.up()
+      }
+      // 離した時点で保持が終わり、今の項目だけを示す（理由の項目はない）
+      await expect(notice).not.toHaveAttribute("data-held", "")
+      await expect(notice.locator("button[data-blocker]")).toHaveCount(0)
     })
   }
 })

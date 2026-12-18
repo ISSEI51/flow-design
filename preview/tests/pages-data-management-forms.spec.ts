@@ -1244,7 +1244,10 @@ test.describe("the company-name check does not move an open Select list (#66)", 
 
   // PR #115 の独立レビュー：幅が変わって文の行の数が変わった後も、保持は領域の自身の高さに合う（大きさの変化の通知の中では書かず、
   // 次の描画の前に合わせ直す）。理由の領域に長い文を置き、狭くすると文の行が増え、広くすると減る（Record Create の理由の文は、1280px
-  // と 240px で同じ 69px だった）
+  // と 240px で同じ 69px だった）。
+  // 横に並べる配置と縦に積む配置の間の変化は、置き方が変わって FormActions が描き直され、描画の後の確認でも合わせ直す。そのため、縦に
+  // 積む配置のまま幅だけを変える（360px と 240px）場合も確かめる。この場合は置き方が変わらず描き直されないため、合わせ直すのは
+  // ResizeObserver の後の次の描画の前だけ（PR #115 の差分のレビュー L1。それを外した変異では、以前のこのテストは 8 回とも通った）
   test("Record Create: after a width change, the notice height hold equals the area's own height", { tag: "@webkit" }, async ({ page }) => {
     const prefix = "record-create"
     await page.setViewportSize({ width: 1280, height: 900 })
@@ -1265,6 +1268,10 @@ test.describe("the company-name check does not move an open Select list (#66)", 
         return fits ? "fits" : `inline ${inline || "none"}, own ${Math.round(own * 10) / 10}px`
       })
     const ownHeight = () => slot.evaluate((el: HTMLElement) => el.getBoundingClientRect().height)
+    // 置き方：揃える端（data-anchor）と、文がボタンより前か
+    const arrangement = () =>
+      bar.locator("[data-anchor]").evaluate((el) => ({ anchor: el.getAttribute("data-anchor"), noticeFirst: el.firstElementChild?.getAttribute("data-slot") === "form-actions-notice" }))
+    const width = (w: string) => bar.evaluate((el: HTMLElement, v) => (el.style.width = v), w)
     await slot.evaluate((el: HTMLElement) => {
       const long = document.createElement("p")
       long.dataset.testBlock = ""
@@ -1273,11 +1280,24 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     })
     await expect.poll(state).toBe("fits")
     const wide = await ownHeight()
-    await bar.evaluate((el: HTMLElement) => (el.style.width = "240px"))
-    await expect.poll(state, { message: "the hold does not equal the area's own height after the bar got narrower" }).toBe("fits")
+    // 縦に積む配置へ（置き方が変わる）
+    await width("360px")
+    await expect.poll(state, { message: "the hold does not equal the area's own height after the bar became stacked" }).toBe("fits")
+    const stacked = await ownHeight()
+    const stackedArrangement = await arrangement()
+    // 縦に積む配置のまま狭くする（置き方は変わらない）
+    await width("240px")
+    await expect.poll(state, { message: "the hold does not equal the area's own height after the stacked bar got narrower" }).toBe("fits")
+    expect(await arrangement(), "the arrangement changed between 360 and 240 px (the test needs the same arrangement)").toEqual(stackedArrangement)
     const narrow = await ownHeight()
-    expect(narrow, "the notice did not get taller in the narrower bar").toBeGreaterThan(wide + 10)
-    await bar.evaluate((el: HTMLElement) => (el.style.width = ""))
+    expect(narrow, "the notice did not get taller in the narrower bar").toBeGreaterThan(stacked + 10)
+    // 縦に積む配置のまま広くする
+    await width("360px")
+    await expect.poll(state, { message: "space was left after the stacked bar got wider" }).toBe("fits")
+    expect(await arrangement(), "the arrangement changed between 240 and 360 px (the test needs the same arrangement)").toEqual(stackedArrangement)
+    expect(await ownHeight()).toBeCloseTo(stacked, 0)
+    // 元の幅（横に並べる配置）へ
+    await width("")
     await expect.poll(state, { message: "space was left after the bar got wider" }).toBe("fits")
     expect(await ownHeight()).toBeCloseTo(wide, 0)
   })
@@ -1737,18 +1757,18 @@ test.describe("a company-name rule error that appears on blur does not move the 
 // Item 50：連絡先とメモの規則のエラー（形式、文字数）も、会社名と同じく配置を変えずに示す。Blur で出るため、別の欄を押した
 // mousedown の時点で出る。以前はエラーの文が入力欄の下に入り、項目が約 28px 高くなって、押している次の欄が動いた
 // （離した位置が外れ、押した操作が失われる）。短い文はラベルの行の終わり、アイコンは入力欄の中、全文は入力欄の説明。
-// メモは最後の項目で、次はフォームの操作の帯（キャンセル、登録する）。帯の保存できない理由の文（SaveBlockerNotice）は、エラーが
-// 現れると文が変わり、英語では 2 行になってキャンセルが動く（Item 43 の残りの課題と同じ。この PR では変えない）。
-// そのため、メモのエラーは上の電話番号を押して出し、項目の高さが変わらないことを確かめる。
+// メモは最後の項目で、次はフォームの操作の帯のキャンセル。帯の保存できない理由の文（SaveBlockerNotice）は、エラーが現れると文が変わる
+// が、押している間は帯の高さを保つ（PR #93 の FormActions）ため、キャンセルは動かない。メモのエラーはキャンセルを押して出し、
+// キャンセルに click が届くこと（未保存の入力の確認が開く）を確かめる（PR #112 の独立レビュー N2。以前は上の電話番号を押していた）。
 test.describe("Record Create: contact and note rule errors that appear on blur do not move the pressed control (item 50)", { tag: "@webkit" }, () => {
   const CASES = [
-    { locale: "ja", field: "email", value: "yamada", press: "#record-create-phone", short: "例：you@example.com", full: "メールアドレスの形式が正しくありません（例：yamada@example.com）" },
+    { locale: "ja", field: "email", value: "yamada", press: "#record-create-phone", short: "例：you@example.com", full: "メールアドレスの形式が正しくありません（例：you@example.com）" },
     { locale: "ja", field: "phone", value: "03 1234 5678", press: "#record-create-note", short: "例：03-1234-5678", full: "電話番号は、数字とハイフンで入力してください（例：03-1234-5678）" },
-    { locale: "ja", field: "note", value: "あ".repeat(2001), press: "#record-create-phone", short: "2,000 文字以内にしてください", full: "メモは 2,000 文字以内で入力してください" },
-    { locale: "en", field: "email", value: "yamada", press: "#record-create-phone", short: "e.g. you@example.com", full: "Enter a valid email address, such as yamada@example.com." },
+    { locale: "ja", field: "note", value: "あ".repeat(2001), press: "[data-testid=record-create-cancel]", short: "2,000 文字以内にしてください", full: "メモは 2,000 文字以内で入力してください" },
+    { locale: "en", field: "email", value: "yamada", press: "#record-create-phone", short: "e.g. you@example.com", full: "Enter a valid email address, such as you@example.com." },
     // 電話番号のラベルの行は 256px（640px 以上）。英語のラベルと短い文が、Linux の CI のフォントでも収まる幅
     { locale: "en", field: "phone", value: "03 1234 5678", press: "#record-create-note", short: "e.g. 03-1234-5678", full: "Use digits and hyphens, such as 03-1234-5678." },
-    { locale: "en", field: "note", value: "a".repeat(2001), press: "#record-create-phone", short: "2,000 characters or fewer", full: "Notes must be 2,000 characters or fewer." },
+    { locale: "en", field: "note", value: "a".repeat(2001), press: "[data-testid=record-create-cancel]", short: "2,000 characters or fewer", full: "Notes must be 2,000 characters or fewer." },
   ] as const
   for (const c of CASES) {
     test(`${c.locale}: the ${c.field} error appears while ${c.press} is pressed; the field keeps its height, the pressed control stays and receives the click`, async ({ page }) => {
@@ -1757,7 +1777,33 @@ test.describe("Record Create: contact and note rule errors that appear on blur d
       const control = page.locator(`#record-create-${c.field}`)
       await control.fill(c.value)
       await pressWhileRuleErrorAppears(page, control, page.locator(c.press), c)
-      await expect(page.locator(c.press)).toBeFocused()
+      // キャンセルは、未保存の入力があるため、移動の前に確認を開く。ほかの欄は、押した欄にフォーカスが移る
+      if (c.field === "note") await expect(page.getByRole("alertdialog")).toBeVisible()
+      else await expect(page.locator(c.press)).toBeFocused()
     })
   }
+
+  // 右から左の文書でも、電話番号（type="tel"）のエラーのアイコンは入力欄の末尾の余白に置き、番号の先頭の数字に重ねない。
+  // Chromium は、右から左の文書でも type="tel" の入力欄を左から右で表示する（末尾の余白は右）。以前は FieldControl の囲みが右から左の
+  // ままで、囲みの末尾（end-4）のアイコンが左に移り、先頭の数字に重なった（PR #112 の独立レビュー N1）
+  test("right-to-left document: the phone error icon sits in the end padding of the phone input, not over the digits", async ({ page }) => {
+    await open(page, "?locale=en#/pages-record-create")
+    await page.getByTestId("record-create-show-details").click()
+    await page.evaluate(() => (document.documentElement.dir = "rtl"))
+    const phone = page.locator("#record-create-phone")
+    await phone.fill("03 1234 5678")
+    await phone.blur()
+    await expect(phone).toHaveAttribute("aria-invalid", "true")
+    const icon = page.locator("[data-slot=field]", { has: phone }).locator("[data-slot=field-control-icon]")
+    await expect(icon).toBeVisible()
+    const input = await phone.evaluate((el) => {
+      const style = getComputedStyle(el)
+      const box = el.getBoundingClientRect()
+      return { direction: style.direction, left: box.left, right: box.right, paddingLeft: parseFloat(style.paddingLeft), paddingRight: parseFloat(style.paddingRight) }
+    })
+    const i = (await icon.boundingBox())!
+    // 末尾の余白は、左から右の入力欄では右、右から左の入力欄では左
+    if (input.direction === "ltr") expect(i.x, `the icon is outside the right padding (direction ltr, padding ${input.paddingRight}px)`).toBeGreaterThanOrEqual(input.right - input.paddingRight - 0.5)
+    else expect(i.x + i.width, `the icon is outside the left padding (direction rtl, padding ${input.paddingLeft}px)`).toBeLessThanOrEqual(input.left + input.paddingLeft + 0.5)
+  })
 })
