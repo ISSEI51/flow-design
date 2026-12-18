@@ -101,7 +101,7 @@ jobの数と同時実行は次のとおりである（GitHub Actionsのjobの依
 
 測っていないことは次のとおりである（2026-12-14に、下の実測で更新した）。
 
-- PR #55のtestでのworkers 2の失敗率。診断runのtestはee7c1f8のもので、PR #55の変更を含まない。上の失敗の数はee7c1f8のtestの値である。
+- PR #55のtestでのworkers 2の失敗率。診断runのtestはee7c1f8のもので、PR #55の変更を含まない。上の失敗の数はee7c1f8のtestの値である。率を求めるための反復は行わない（原因が不明な失敗を解消する目的で正式全件を繰り返さないため）。2026-12-11以降の全件のrunはPR #55のtestをworkers 2で実行しており、その失敗は下の「失敗と限定再現」で1件ずつ調べる。残る危険: 低い頻度で失敗するtestは、全件のrunの失敗として現れるまで見つからない。
 
 分けた前の測定と計算の記録（2026-12-11）は次のとおりである。
 
@@ -130,7 +130,16 @@ traceは、3 laneの各1 projectだけを従来と変える。`patterns-chromium
 - 計算: この選択では、完全なtraceで実行の時間が約1.47倍（1,435/975、1,429/973）になる。
 - 事実: 診断のjobの実行以外のstep（checkout、`npm ci`、browserの導入、`lane-start`、upload）は、jobの時間（2,500秒と2,493秒）から2回の実行の時間を引いて、90秒と91秒だった。EPYC 7763でのQualityの `pages-chromium-1` のjobは、上の変更範囲限定のjob 151405405611で1,518秒だった。そのPlaywrightの実行（1,427秒）は、この診断のEPYC 7763の完全なtraceの実行（1,429秒）と2秒違う。Xeon Platinum 8370CでのQualityの `pages-chromium-1` のjobは測っていない。
 - traceは変えない。理由: 完全なtraceは、失敗の時点までの操作、DOMのスナップショット、画面の時系列を残す失敗の証跡であり、`--trace=off` では失敗したtestのtraceが残らない。失敗したtestを再実行してtraceを取る方式は、retry 0の規則と合わず、最初の失敗のtraceも残らない。
-- 所有者の判断が必要な選択肢: (a) 他のChromiumのlaneのprojectにも、画面フレームのないprofile（`chromium-desktop-noscreencast` と同じ方式）を使う。完全なtraceに対する短縮の量はこの選択では測っていない。失敗のtraceから画面の時系列がなくなる。(b) laneの選択を分ける数を増やす。runnerの数とjobの同時実行の数が増える。
+- 所有者の判断が必要な選択肢: (a) 他のChromiumのlaneのprojectにも、画面フレームのないprofile（`chromium-desktop-noscreencast` と同じ方式）を使う。完全なtraceに対する短縮の量はこの選択では測っていない（所有者が(a)を選んでいないため）。失敗のtraceから画面の時系列がなくなる。(b) laneの選択を分ける数を増やす。runnerの数とjobの同時実行の数が増える。
+
+WebKitの期限（30秒）に近い2つのtestは、変えずに記録する（2026-12-19）。`button.spec.ts:250`（buttonVariants on `<a>` › keyboard focus and navigation）は `components-webkit` laneの `webkit` projectで完全なtraceで、`pages-authentication-layout.spec.ts:53`（screenshots › capture）は `pages-webkit` laneの `webkit` projectで画面フレームのないtraceで実行する。所要は各laneの `report.json` の結果の `duration`、CPUは `runner-info.json` の値である。
+
+- 事実（Item 36の最終報告）: WebKitのlaneをworkers 3で実行した全件のrun 10件（2026-12-09〜12-10）では、`button.spec.ts:250` [webkit] が6 run、`pages-authentication-layout.spec.ts:53` [webkit] が4 runで期限を超えた。workers 2で実行した全件のrun 12件（2026-12-10〜12-11）では、2つのtestとも失敗は0件だった。合格の最大は、前者が28,098ミリ秒（期限の94%、run 48730528889、EPYC 7763）、後者が26,148ミリ秒（87%、run 48793556411、EPYC 7763）だった。後者は、EPYC 7763の3 runで85–87%、Xeon 6975P-CとEPYC 9V45の6 runで60–65%だった。
+- 事実: v0.1.1の後の4 run（48795095397、49190892273、49198518588のattempt 1、49211033534。2026-12-11〜12-14）では、`button.spec.ts:250` [webkit] が15,097–25,745ミリ秒（50–86%）、`pages-authentication-layout.spec.ts:53` [webkit] が16,928–23,884ミリ秒（56–80%。最大は79.6%）だった。2つのlaneで期限の80%以上で合格した結果は、`button.spec.ts:250` [webkit] の1件（86%、Xeon Platinum 8573C）だけだった。この8 jobはEPYC 7763に当たっていない。
+- 事実: 2026-12-17T08:01Zから2026-12-18T17:50Zに作られたmainへのpushのQualityのrunのうち、全件の `components-webkit` と `pages-webkit` のlaneのartifactがある24 run（50006038772〜50353783778）では、2つのtestは24 runとも合格した。`button.spec.ts:250` [webkit] は9,791–21,971ミリ秒（33–73%）だった（2026-12-14までのrunより短い原因は調べていない。testは2026-12-10から変わっていない）。`pages-authentication-layout.spec.ts:53` [webkit] は17,475–26,517ミリ秒（58–88%）で、80%以上は4 run（EPYC 7763の3 runで85–88%、Xeon Platinum 8573Cの1 runで83%）だった。この2つのlaneで、ほかに期限の80%以上で合格したtestはなかった。
+- testは変えない。理由: `button.spec.ts:250` は、ページの先頭からTab（WebKitではOption+Tab）を押して、Previewの上部の一覧のすべての項目を通ってリンクに届くことを確かめる。リンクの直前の要素から始めると押す回数は減るが、確かめる内容（先頭からの到達）が変わる。`pages-authentication-layout.spec.ts:53` は1つのtestで認証の画面を順に撮影する。画面の流れごとに分けると、testのIDが変わり、これまでのrunの所要と同じIDで比べられなくなる（台帳はspec file単位のため変わらない）。どちらも所有者の判断が必要である。
+- 残る危険: 遅いrunnerや負荷の高いrunnerで期限を超えると、そのlaneが失敗し、全件のrunが失敗する。`pages-authentication-layout.spec.ts:53` [webkit] は、EPYC 7763で期限の85–88%に達しており、最初に期限を超える候補である（推測）。
+- 所有者の判断が必要な選択肢: (a) `button.spec.ts:250` を、リンクの直前の要素から始めるtestと、先頭からの到達を確かめるtestに分ける。(b) `pages-authentication-layout.spec.ts:53` を画面の流れごとのtestに分ける。(c) `components-webkit` laneの `webkit` projectにも `webkit-desktop-noscreencast` を使う。(c) は2つのうち `button.spec.ts:250` にだけ効き、`components-webkit` laneの `webkit` projectの失敗のtraceから画面の時系列がなくなる。
 
 正式判定は `scripts/quality/parallel-full-ci.mjs` の `lane-start`、`lane-end`、`aggregate`、`judge` が担当する。`lane-start` は現在のcheckoutで台帳とPlaywright JSON列挙を再計算し、9 laneの `selection.json` とPlaywright `--test-list` 用の `selection.txt` を生成する。各IDがちょうど1回だけ対応し、欠落・重複・余分なID・別projectのIDを許容しない。`aggregate` と `judge` は、laneごとの照合に加えて、全laneの保存した `selection.json` を合わせたものが判定するcheckoutの分割とちょうど一致することを確かめる（`fullCoverageProblems`）。2つのlaneが保存した同じID（たとえば `pages-chromium-1` と `pages-chromium-2` の両方にあるID）、どのlaneも保存していないID、分割の外のID、`selection.json` のないlaneは判定の失敗とする。jobの成功表示だけで判定せず、laneの元の終了コード、実行結果、skip、retry、flaky、中断、ログと証跡の完全性を確認する。生の失敗結果は保存したまま、失敗の評価は別の経路で行う。
 
@@ -147,7 +156,7 @@ traceは、3 laneの各1 projectだけを従来と変える。`patterns-chromium
 - scriptは、すべてのURIがUbuntu archive（mirror listのfile、または `archive`、`security`、`ports` の `ubuntu.com` のhost）である `sources.list.d` のfileを残し、他のURIを1つでも含むfileを移す。`/etc/apt/sources.list` は変えない。Ubuntu archiveのURIが1つも残らない場合は移さずに終了コード1で終わり、laneはbrowserの導入の失敗（`browser installation failed: exit 1`）になる。残したfileと移したfileとURIを、job logに1行のJSONで出す。`/etc/apt` がない環境（macOS）では何も変えない。URIのschemeとhostは大文字と小文字を区別せずに比べ、pathは区別する。deb822形式（`.sources`）では、空白かtabで始まる行を前のfieldの続きとして読み、aptが無効にするstanza（`Enabled` の値が、大文字と小文字を区別せずに `no`、`false`、`without`、`off`、`disable` のどれか、または整数の0。aptの `StringToBool` が偽にする値）のURIは数えない（aptが読まないため）。workflowの中で `--with-deps` か `install-deps` でbrowserを導入するstepは、同じjobの中でその前にこのscriptを実行する（`apt-sources.test.mjs` が `.github/workflows/` のすべてのfileで、1行の `run:` と `run: |` のblockの両方を確かめる。scriptの実行は、1行の `run:` の値か `run:` のblockの行として数え、YAMLとshellのcomment、`name:` などの他のkeyの中の文字列は数えない）。
 - 残る危険: Ubuntu archive自体の失敗や遅さは防げない。run 48793556411の `pages-webkit` では、Ubuntu archiveからのpackageの取得が「Fetched 138 MB in 7min 41s (300 kB/s)」で、導入に497.5秒かかった。
 
-browserの導入をcacheしない。上の33 jobで、Playwrightのbrowserの取得（最初の `Downloading` から最後の `downloaded to` まで）は1 jobあたり3.2–11.9秒で、導入の全体は13.2–53.2秒（上の497.5秒の1 jobを除く）だった。残りはaptのpackageの更新と導入である。browserのcacheで減るのは取得の部分だけで、aptのpackageは減らない。cacheの復元にも時間がかかる（測っていない）。時間は、各jobのlogの `PHASE <lane> browser-install-start` と `browser-install-end`（`registry-install` と `site-browser` ではstepの境界）の時刻から求めた。
+browserの導入をcacheしない。上の33 jobで、Playwrightのbrowserの取得（最初の `Downloading` から最後の `downloaded to` まで）は1 jobあたり3.2–11.9秒で、導入の全体は13.2–53.2秒（上の497.5秒の1 jobを除く）だった。残りはaptのpackageの更新と導入である。browserのcacheで減るのは取得の部分だけで、aptのpackageは減らない。cacheの復元にも時間がかかる（測っていない。cacheで減る時間は多くても取得の3.2–11.9秒であり、cacheしないと決めたため、復元の時間は判断を変えない）。時間は、各jobのlogの `PHASE <lane> browser-install-start` と `browser-install-end`（`registry-install` と `site-browser` ではstepの境界）の時刻から求めた。
 
 ### Registryの導入の検品（registry-install）
 
@@ -277,6 +286,14 @@ staticの `full-reuse.test.mjs` は、このrepositoryのlaneの入力で参照�
 ### 失敗と限定再現
 
 失敗したIDと原ログを先に固定する。失敗位置、期待値、実際値、到達済みと未到達の操作を記録し、製品コード・試験コード・環境のどこに原因があるかを調べる。環境由来と判断するときも条件と影響範囲を実測する。原因不明のまま全件を再実行して成功を待たない。製品または試験を修正した場合は新しいSHAの候補として検品する。
+
+原因が分からないまま受け入れている失敗は、Linux WebKitの "Target crashed" である（2026-12-19に記録）。
+
+- 事実: mainへのpushのrun 50229050497（db87d614）の `components-webkit` laneで、`data-display.spec.ts:951` [webkit-mobile] の見出しのcheckboxを押す操作（Playwrightのclick）が28,759ミリ秒かかり、testは期限（30秒）を超えた。次の断言は "Target crashed" で失敗した。traceの画面フレームは押す操作の始めで止まっていた。runnerの空きメモリは11 GB以上だった。押す前に、列幅の区切りが押す位置を覆い、Playwrightがcheckboxを画面の下端へscrollして押し直していた（この重なりはPR #120で直した）。
+- 事実: 2026-12-12から2026-12-18T06:47Zまでの201 runで、"Target crashed" はこの1件で、終了した `components-webkit` のjob 150件のうち1件である。macOSのWebKitでは、同じtestを22回実行して再現しなかった。上の期限に近いtestの記録の24 run（このrunを含む）のWebKitの2 laneの48 jobでも、期限の超過と "Target crashed" はこの1件だけだった。
+- 推測: 押した後にWebKitのweb content processが応答しなくなり、testの終了の処理の間に終わった。直接の原因は分からない。laneは、kernelのlog（`journalctl -k`）やWebKitのcore fileを集めていない。
+- 受け入れる理由: 再現せず、同じ失敗の2件目がない。PR #120で押し直しはなくなったが、それで無応答がなくなったかは示せない。
+- 残る危険: 環境のWebKitの問題であれば、どのWebKitのtestでも、`components-webkit` のjob約150件に1件の割合で同じ失敗が起き、そのlaneと全件のrunが失敗する。原因を調べるには、"Target crashed" の後にrunnerのkernelのlogとcore fileを集める処理をlaneに加える必要がある（加えていない）。
 
 限定再現では、失敗した project と完全なIDを指定した一時的なPlaywright `--test-list` を使う。形式は `[project] › <spec>.spec.ts › <describe> › <title>` で、必要なタイトル階層をすべて書く。共有ロックと空きポートを確認し、出力先を新しく作ってから、次の形で実行する。
 
