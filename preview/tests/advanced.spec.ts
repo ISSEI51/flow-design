@@ -559,20 +559,62 @@ test.describe("Combobox", { tag: "@webkit" }, () => {
   })
 })
 
-// ---------------------------------------------------------------- Combobox の基準と ComboboxTrigger の ref
-// preview/src/ssr/combobox-anchor-harness.tsx を開く（画面には置かない。StrictMode で描画する）。
+// ---------------------------------------------------------------- Combobox の基準と、ComboboxTrigger と SelectTrigger の ref
+// preview/src/ssr/trigger-anchor-harness.tsx を開く（画面には置かない。StrictMode で描画する）。
 async function openAnchorHarness(page: Page) {
   await page.route("**/ssr.html", async (route) => {
     const res = await route.fetch()
-    const body = (await res.text()).replace("/src/ssr/client.tsx", "/src/ssr/combobox-anchor-harness.tsx")
+    const body = (await res.text()).replace("/src/ssr/client.tsx", "/src/ssr/trigger-anchor-harness.tsx")
     await route.fulfill({ response: res, body })
   })
   await page.goto("/ssr.html")
   await page.waitForFunction(() => (window as unknown as { __anchorHarnessReady?: boolean }).__anchorHarnessReady === true)
 }
 
-const harnessLog = (page: Page) =>
-  page.evaluate(() => [...(window as unknown as { __anchorHarness: { log: string[] } }).__anchorHarness.log])
+type RefKind = "combobox" | "select"
+const harnessLog = (page: Page, kind: RefKind) =>
+  page.evaluate((kind) => [...(window as unknown as { __anchorHarness: { logs: Record<string, string[]> } }).__anchorHarness.logs[kind]], kind)
+
+// トリガーに渡した ref は、描画し直しても付け直さない。外すときは、ref が返した後始末の関数（React 19）を呼び、null では呼ばない
+// （React が ref を直接扱う場合と同じ）。描画のたびに新しい関数を ref に渡すと、React が描画のたびに ref を外して付け直し、
+// 後始末の関数を呼ばずに null を渡す（ComboboxTrigger は PR #106 のレビュー、SelectTrigger は fd46e1d7 から）。
+async function expectCallbackRefKept(page: Page, kind: RefKind) {
+  await openAnchorHarness(page)
+  const trigger = page.getByTestId(`ref-${kind}-trigger`)
+  await expect(trigger).toBeVisible()
+  const mounted = await harnessLog(page, kind)
+  // StrictMode の開発版の描画は、付けた後に 1 回外して付け直す（attach、cleanup、attach）
+  expect(mounted.at(-1)).toBe("attach")
+  expect(mounted).not.toContain("null")
+  const rerender = page.getByTestId(`ref-${kind}-rerender`)
+  for (let n = 1; n <= 3; n++) {
+    await rerender.click()
+    await expect(rerender).toContainText(`（${n}）`)
+  }
+  expect(await harnessLog(page, kind)).toEqual(mounted)
+  // 描画し直した後も、メニューの基準がトリガーの登録から作られる。トリガーを囲む要素に、止めた拡大の動き（scale 0.9 → 1 の
+  // 始まりの位置）を付けて開く。登録が残っていれば、メニューの幅（--anchor-width）は動きの後の幅（レイアウトの幅）になる。
+  // 登録がなくなると、Base UI の既定の基準（トリガーの要素）から、表示上の幅（レイアウトの幅の 0.9 倍）になる。
+  const frame = page.getByTestId(`ref-${kind}-frame`)
+  await frame.evaluate((el) => {
+    const animation = el.animate([{ scale: "0.9" }, { scale: "1" }], { duration: 10000 })
+    animation.pause()
+    ;(window as unknown as { __frameAnimation?: Animation }).__frameAnimation = animation
+  })
+  const layoutWidth = await trigger.evaluate((el) => (el as HTMLElement).offsetWidth)
+  expect(layoutWidth - (await box(trigger)).width, "the paused scale narrows the trigger").toBeGreaterThan(20)
+  await trigger.click()
+  const menu = page.getByTestId(`ref-${kind}-content`)
+  await openedOverlay(menu)
+  const anchorWidth = await menu.evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue("--anchor-width")))
+  expect(Math.abs(anchorWidth - layoutWidth)).toBeLessThanOrEqual(1)
+  await page.keyboard.press("Escape")
+  await expect(menu).toBeHidden()
+  await page.evaluate(() => (window as unknown as { __frameAnimation?: Animation }).__frameAnimation?.cancel())
+  await page.getByTestId(`ref-${kind}-unmount`).click()
+  await expect(trigger).toHaveCount(0)
+  expect(await harnessLog(page, kind)).toEqual([...mounted, "cleanup"])
+}
 
 test.describe("Combobox anchor and trigger ref", { tag: "@webkit" }, () => {
   // ComboboxTrigger を使わない構成では、ComboboxContent は anchor を指定せず、Base UI の既定の基準（検索欄がメニューの外に
@@ -596,34 +638,33 @@ test.describe("Combobox anchor and trigger ref", { tag: "@webkit" }, () => {
     expect(Math.abs(m.width - g.width)).toBeLessThanOrEqual(1)
   })
 
-  // ComboboxTrigger に渡した ref は、描画し直しても付け直さない。外すときは、ref が返した後始末の関数（React 19）を呼び、
-  // null では呼ばない（React が ref を直接扱う場合と同じ）。描画のたびに新しい関数を ref に渡すと、React が描画のたびに ref を
-  // 外して付け直し、後始末の関数を呼ばずに null を渡す（PR #106 のレビュー）。
   test("a callback ref on ComboboxTrigger stays attached across re-renders, and its cleanup runs on unmount", async ({ page }) => {
+    await expectCallbackRefKept(page, "combobox")
+  })
+})
+
+test.describe("Select trigger ref", { tag: "@webkit" }, () => {
+  // SelectTrigger を使わず、Base UI の Select.Trigger を直接使う構成では、SelectContent は anchor を指定せず、Base UI の既定の
+  // 基準（Select.Trigger）を使う。SelectTrigger が登録されていないときも基準の VirtualElement を渡すと、トリガーの矩形がなく、
+  // メニューは幅 0 の基準（最小幅）で画面の左上に開いた（登録を足す前の版の手元の確認）。
+  test("without SelectTrigger, the menu aligns to Base UI's Select.Trigger (Base UI's default anchor)", async ({ page }) => {
     await openAnchorHarness(page)
-    const trigger = page.getByTestId("ref-trigger")
-    await expect(trigger).toBeVisible()
-    const mounted = await harnessLog(page)
-    // StrictMode の開発版の描画は、付けた後に 1 回外して付け直す（attach、cleanup、attach）
-    expect(mounted.at(-1)).toBe("attach")
-    expect(mounted).not.toContain("null")
-    const rerender = page.getByTestId("ref-rerender")
-    for (let n = 1; n <= 3; n++) {
-      await rerender.click()
-      await expect(rerender).toContainText(`（${n}）`)
-    }
-    expect(await harnessLog(page)).toEqual(mounted)
-    // 描画し直した後も、Combobox へのトリガーの登録が残る（メニューの幅はトリガーのレイアウトの幅）
+    const trigger = page.getByTestId("primitive-select-trigger")
     await trigger.click()
-    const menu = page.getByTestId("ref-content")
+    const menu = page.getByTestId("primitive-select-content")
     await openedOverlay(menu)
-    const layoutWidth = await trigger.evaluate((el) => (el as HTMLElement).offsetWidth)
-    expect(Math.abs((await box(menu)).width - layoutWidth)).toBeLessThanOrEqual(1)
-    await page.keyboard.press("Escape")
-    await expect(menu).toBeHidden()
-    await page.getByTestId("ref-unmount").click()
-    await expect(trigger).toHaveCount(0)
-    expect(await harnessLog(page)).toEqual([...mounted, "cleanup"])
+    const t = await box(trigger)
+    const m = await box(menu)
+    expect(Math.abs(m.x - t.x), `menu x ${m.x}, trigger x ${t.x}`).toBeLessThanOrEqual(1)
+    expect(Math.abs(m.width - t.width), `menu ${m.width}px, trigger ${t.width}px`).toBeLessThanOrEqual(1)
+    // トリガーの上か下に接している（間隔は sideOffset の範囲）
+    const gap = m.y >= t.y + t.height ? m.y - (t.y + t.height) : t.y - (m.y + m.height)
+    expect(gap).toBeGreaterThanOrEqual(0)
+    expect(gap).toBeLessThanOrEqual(16)
+  })
+
+  test("a callback ref on SelectTrigger stays attached across re-renders, and its cleanup runs on unmount", async ({ page }) => {
+    await expectCallbackRefKept(page, "select")
   })
 })
 
@@ -1219,6 +1260,9 @@ test.describe("Calendar", { tag: "@webkit" }, () => {
 
 // ---------------------------------------------------------------- Date Picker
 
+// 文書のスクロールの位置
+const documentScroll = (page: Page) => page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }))
+
 // Calendar を開く。768px 未満は Drawer、それ以外は Popover。
 async function openCalendar(page: Page, scope: Locator, name = "カレンダーから選ぶ") {
   await scope.getByRole("button", { name }).click()
@@ -1226,6 +1270,8 @@ async function openCalendar(page: Page, scope: Locator, name = "カレンダー�
     ? page.locator("[data-slot=date-picker-drawer][data-open]")
     : page.locator("[data-slot=date-picker-content][data-open]")
   await expect(overlay).toBeVisible()
+  // 768px 未満の Drawer は下から開く。開き終わる前に押すと、押す位置の日付が動いている
+  if (await narrow(page)) await openedOverlay(overlay)
   return overlay
 }
 
@@ -1374,7 +1420,14 @@ test.describe("Date Picker", { tag: "@webkit" }, () => {
       ["今年", new Date(t.getFullYear(), 0, 1), t],
     ] as const) {
       const overlay = await openCalendar(page, scope, "カレンダーから期間を選ぶ")
-      await overlay.getByRole("button", { name: label, exact: true }).click()
+      // 開く動きが終わってから、文書をスクロールせずに押す（Playwright の再試行の scrollIntoView を使わない）。
+      // 開く途中に押すと、最初の試行が "element is not stable" になり、再試行が文書をスクロールする。欄が動くと Popover が
+      // 上下に反転し、押す位置の要素が変わる（Quality run 49486189391：scrollTop 1653 → 1284、Popover が下から上に反転し、
+      // 「今日」が選ばれなかった）。押す間に文書がスクロールしないことを確かめる。
+      await openedOverlay(overlay)
+      const scrollBefore = await documentScroll(page)
+      await overlay.getByRole("button", { name: label, exact: true }).click({ scroll: "none" })
+      expect(await documentScroll(page), `${label}: the click does not scroll the document`).toEqual(scrollBefore)
       await expect(value, label).toHaveText(`送信される値：${iso(from)} 〜 ${iso(to)}`)
       // 閉じる動きが終わってから、次に開く
       await expect(page.locator("[data-slot=date-picker-content], [data-slot=date-picker-drawer]")).toHaveCount(0)

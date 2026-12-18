@@ -238,3 +238,56 @@ test("outside a scoped run, the scoped lanes and judge must be skipped and the p
     }
   }
 })
+
+// selectedJobsConcluded tells the plan of a later main push whether this run's range was checked
+// (scripts/quality/plan-base.mjs): every job the plan selected ended in success or failure.
+test("selectedJobs lists the jobs the plan selected; selectedJobsConcluded needs each of them to end in success or failure", () => {
+  const cases = [
+    ["a site-only run", () => { const v = needs({ site: "true" }); v["site-browser"].result = "success"; return v },
+      ["plan", "static", "site-browser"], true, 0],
+    ["a failed selected job still concluded", () => { const v = needs({ site: "true" }); v["site-browser"].result = "failure"; return v },
+      ["plan", "static", "site-browser"], true, 1],
+    ["static failed, so the selected site-browser was skipped", () => {
+      const v = needs({ site: "true" }); v.static.result = "failure"; return v }, ["plan", "static", "site-browser"], false, 1],
+    ["a selected job was cancelled", () => { const v = needs({ site: "true" }); v["site-browser"].result = "cancelled"; return v },
+      ["plan", "static", "site-browser"], false, 1],
+    ["a skills run", () => { const v = needs({ skills: "true", skills_fixtures: "true" })
+      v["skills-package"].result = "success"; v["skills-fixtures"].result = "success"; return v },
+    ["plan", "static", "skills-package", "skills-fixtures"], true, 0],
+    ["a scoped run", scoped, ["plan", "static", "preview-scoped-lane", "preview-scoped"], true, 0],
+    ["a full run with the nine lanes", () => fullRun("false"), ["plan", "static", "site-browser", "registry-install",
+      "preview-full-reuse", "preview-full-lane", "preview-full-run1", "preview-full"], true, 0],
+    ["a full run that reused an earlier result", () => fullRun("true"),
+      ["plan", "static", "site-browser", "registry-install", "preview-full-reuse", "preview-full"], true, 0],
+    ["a full run whose lanes were cancelled", () => { const v = fullRun("false")
+      for (const name of ["preview-full-lane", "preview-full-run1", "preview-full"]) v[name].result = "cancelled"; return v },
+    ["plan", "static", "site-browser", "registry-install", "preview-full-reuse", "preview-full-lane", "preview-full-run1", "preview-full"], false, 1],
+    ["a raw failure with its protected review", () => { const v = fullRun("false")
+      for (const name of ["preview-full-lane", "preview-full-run1"]) v[name].result = "failure"
+      v["preview-full-run1"].outputs.review_eligible = "true"; v["preview-full-review"].result = "success"; return v },
+    ["plan", "static", "site-browser", "registry-install", "preview-full-reuse", "preview-full-lane", "preview-full-run1",
+      "preview-full-review", "preview-full"], true, 0],
+    ["a date-only run", () => { const v = needs({ full: "true", preview: "true", site: "true", registry: "true", date_only: "true" })
+      for (const name of ["site-browser", "registry-install", "preview-full"]) v[name].result = "success"; return v },
+    ["plan", "static", "site-browser", "registry-install", "preview-full"], true, 0],
+    ["the plan failed and has no outputs", () => { const v = needs(); v.plan = { result: "failure", outputs: {} }
+      v.static.result = "skipped"; return v }, ["plan", "static"], false, 1],
+    ["the plan's outputs are inconsistent", () => { const v = needs({ full: "true" }); return v },
+      ["plan", "static", "preview-full-reuse", "preview-full-lane", "preview-full-run1", "preview-full"], false, 1],
+    // plan and static succeeded, but an output is not true or false: the selection is not known.
+    ["a plan output is not true or false", () => needs({ site: "maybe" }), ["plan", "static"], false, 1],
+  ]
+  for (const [name, make, jobs, concluded, code] of cases) {
+    const result = run(make(), { GITHUB_EVENT_NAME: "push" })
+    assert.equal(result.code, code, `${name}: ${JSON.stringify(result.verdict.problems)}`)
+    assert.deepEqual(result.verdict.selectedJobs, jobs, name)
+    assert.equal(result.verdict.selectedJobsConcluded, concluded, name)
+  }
+  const dir = mkdtempSync(join(tmpdir(), "flow-quality-summary-test-"))
+  try {
+    const invalid = spawnSync(process.execPath, ["scripts/verify/quality-summary.mjs", join(dir, "verdict.json")],
+      { cwd: process.cwd(), encoding: "utf8", env: { ...process.env, NEEDS_JSON: "null" } })
+    assert.equal(invalid.status, 1)
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, "verdict.json"), "utf8")).selectedJobsConcluded, false)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

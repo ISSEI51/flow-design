@@ -46,6 +46,10 @@
 
 複数の通知は 8px の間隔で縦に並べ、新しい通知を下に置く。
 
+通知の並びは、画面の下に置く配置だけに対応する。`Toaster` の `className` で、画面の上端や縦方向の中央に移すことはできない。通知は Viewport の下端から上へ並べ（`ToastItem` の `bottom-0` と `translateY`）、通知の並びの高さ（`--toast-stack-height`）は画面の下端から求めるため、上に移すと通知は画面の外に出て、高さは上限の値になる（上に `top-4 bottom-auto` を付けると、393×659 で通知の上端は −50px、`--toast-stack-height` は 595px（画面の高さ − 4rem）だった。PR #103 の delta review）。40rem 以上の画面で横の位置を変えた場合（左下に置くなど）も、Drawer と Sheet の Footer を避ける処理（下の「対象」）は、通知の範囲を右下の 22.5rem として判断する（`sheet.tsx` と `drawer.tsx` の `updateToastOverlayOffset`）。その範囲の外の Footer（左の Sheet の Footer など）は避けず、通知は Footer と同じ位置に重なる。
+
+40rem は Tailwind の `sm:` の既定の breakpoint で、`Toaster` の class（`sm:inset-x-auto sm:right-6 sm:w-90`）の切り替わる幅と同じ値である。製品が Tailwind の `--breakpoint-sm` を変える場合は、`toast.tsx` の `WIDE_QUERY` と、`sheet.tsx` と `drawer.tsx` の `updateToastOverlayOffset` の `(min-width: 40rem)` も同じ値に変える。変えない場合、たとえば `--breakpoint-sm` が 48rem のとき、40rem から 48rem までの幅では、通知の並びは画面の幅に広がるが、`--toast-stack-height` は設定されず、Footer を避ける処理は通知の範囲を右下の 22.5rem として判断する。
+
 ### 表示上限
 
 同時に表示するのは 3 件まで（`ToastProvider` の `limit`）。上限に達したとき、`useToast` は次のように扱う。自動で消えない通知（失敗、操作つき）を、成功などの一時的な通知で隠さないためである。

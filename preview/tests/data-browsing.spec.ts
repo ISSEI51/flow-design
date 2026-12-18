@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import type { HeldFilter } from "../src/data/data-browsing/company-server"
 import { customers } from "../src/data/data-display/customers"
-import { pressedInside, pressScrollTops, recordPress, settledBox } from "./helpers"
+import { openedOverlay, pressedInside, pressScrollTops, recordPress, settledBox } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / Data Browsing（Search & Filter、List & Detail、Bulk Actions、View Switching、Data States）の検品。
@@ -69,6 +69,7 @@ async function selectStatus(page: Page, label: string) {
   }
   await page.getByTestId("app-list-more").click()
   const drawer = page.getByTestId("app-list-filters")
+  await openedOverlay(drawer)
   await drawer.getByRole("combobox", { name: "契約状況" }).click()
   await page.getByRole("option", { name: label, exact: true }).click({ scroll: "none" })
   await drawer.getByRole("button", { name: "適用する" }).click()
@@ -207,11 +208,13 @@ test.describe("Search & Filter", () => {
     const more = page.getByTestId("app-list-more")
     await more.click()
     const filters = page.getByTestId("app-list-filters")
+    await openedOverlay(filters)
     await filters.getByRole("checkbox", { name: "関東" }).click()
     await page.keyboard.press("Escape")
     await expect(filters).toBeHidden()
     await expect(page.getByTestId("app-list-applied")).toHaveCount(0)
     await more.click()
+    await openedOverlay(filters)
     await expect(filters.getByRole("checkbox", { name: "関東" })).not.toBeChecked()
     await filters.getByRole("checkbox", { name: "関東" }).click()
     await filters.getByRole("checkbox", { name: "近畿" }).click()
@@ -276,6 +279,7 @@ test.describe("Search & Filter", () => {
     await expect(page.getByTestId("app-list-status")).toHaveCount(0)
     await page.getByTestId("app-list-more").click()
     const drawer = page.getByTestId("app-list-filters")
+    await openedOverlay(drawer)
     await expect(drawer).toBeVisible()
     await expect(drawer.getByText("契約状況", { exact: true })).toBeVisible()
     await drawer.getByRole("checkbox", { name: "九州・沖縄" }).click()
@@ -340,6 +344,7 @@ test.describe("List & Detail", () => {
     // 先に開いた C-00001 の詳細の応答を、後で開いた C-00002 の応答より後に返す（順序はテストの側で決める）
     await hold(page, "detail")
     await rows(page).nth(0).getByRole("button", { name: customers[0].company, exact: true }).click()
+    await openedOverlay(sheet(page))
     await expect.poll(() => heldCount(page, { kind: "detail", key: "C-00001" })).toBeGreaterThan(0)
     await rows(page).nth(1).getByRole("button", { name: customers[1].company, exact: true }).click()
     await expect(page.getByTestId("company-detail-title")).toHaveText(customers[1].company)
@@ -364,9 +369,11 @@ test.describe("List & Detail", () => {
   test("modal edit: unsaved changes ask to discard; save failure stays in the sheet; success updates", async ({ page }) => {
     await openApp(page)
     await rows(page).nth(0).getByRole("button", { name: customers[0].company, exact: true }).click()
+    await openedOverlay(sheet(page))
     await expect(page.getByTestId("company-detail-body")).toHaveAttribute("data-detail-id", "C-00001")
     await sheet(page).getByRole("button", { name: "編集" }).click()
     const edit = page.getByTestId("company-edit")
+    await openedOverlay(edit)
     await expect(edit).toBeVisible()
     await expect(page.locator("[data-slot=sheet-overlay]")).toBeVisible()
     await edit.getByTestId("company-edit-note").fill("検品のメモ")
@@ -1332,6 +1339,7 @@ test.describe("v0.1: re-review follow-ups", () => {
 // Sidebar の項目を押す。モバイルは、Header のボタンで Sidebar（Sheet）を開いてから押す。
 async function sidebarLink(page: Page, name: string) {
   if (page.viewportSize()!.width < 768) await page.locator("[data-slot=sidebar-trigger]").first().click()
+  if (page.viewportSize()!.width < 768) await openedOverlay(page.locator("[data-slot=sidebar][data-mobile=true]"))
   await page.locator("[data-slot=sidebar]").getByRole("link", { name, exact: true }).click()
 }
 // 行の操作のメニューから、詳細ページを開く
