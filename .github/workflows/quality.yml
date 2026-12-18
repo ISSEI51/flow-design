@@ -27,6 +27,7 @@ jobs:
       registry: ${{ steps.scope.outputs.registry }}
       skills: ${{ steps.scope.outputs.skills }}
       skills_fixtures: ${{ steps.scope.outputs.skills_fixtures }}
+      unselected_jobs: ${{ steps.scope.outputs.unselected_jobs }}
       date_only: ${{ steps.date_ready.outputs.date_only }}
       base_sha: ${{ steps.scope.outputs.base_sha }}
     steps:
@@ -39,7 +40,8 @@ jobs:
       # is the head of the newest earlier main push run whose selected jobs ran to a conclusion
       # (scripts/quality/plan-base.mjs reads the runs and their quality-summary artifacts with the
       # token), so a push whose run was cancelled while pending stays in the next range; before is
-      # only recorded. An unresolved range selects every check and records the reason.
+      # only recorded. An unresolved range selects every check and records the reason; a skills job only
+      # when the commit tracks a file of its area, else unselected_jobs (and quality-summary) says why not.
       # Only a push reads the API, so a pull_request run's step gets an empty token.
       # fetch-depth 0 above keeps the first parent and the push base in the clone.
       - id: scope
