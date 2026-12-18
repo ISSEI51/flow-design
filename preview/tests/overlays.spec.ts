@@ -551,6 +551,7 @@ test.describe("Popover", { tag: "@webkit" }, () => {
     await open(page, "popover")
     const trigger = page.getByTestId("popover-filter-trigger")
     await trigger.click()
+    await settle(page.getByTestId("popover-filter"))
     await page.getByTestId("popover-filter").getByRole("checkbox", { name: "休止中" }).click()
     await page.getByTestId("popover-filter-apply").click()
     await expect(page.getByTestId("popover-filter")).toBeHidden()
@@ -589,6 +590,72 @@ test.describe("Popover", { tag: "@webkit" }, () => {
     const popup = page.getByTestId("popover-filter")
     await settle(popup)
     expect(await startingStyle(popup, "scale")).toBe("none")
+  })
+
+  // 中のホイールは、Popover の中の scroll が端に達しても、文書の scroll に続けない（overscroll-contain）。文書が scroll すると、
+  // Popover は位置を計算し直し、高さ（上限は --available-height）、中の scroll の位置、向きが変わる。
+  // 中に scroll する範囲がある Popover（scrolls）と、内容が収まる Popover（fits）で確かめる
+  for (const size of ["fits", "scrolls"]) {
+    test(`a wheel inside does not scroll the page (${size})`, async ({ page, browserName, isMobile }) => {
+      test.skip(isMobile && browserName === "webkit", "Playwright は mobile WebKit でホイールを送れない")
+      test.skip(size === "fits" && browserName === "webkit", "WebKit は、中に scroll する範囲がない要素の overscroll-behavior を扱わない（popover.md の制限）")
+      // scrolls：画面を低くして、Popover の高さの上限を内容より小さくする
+      if (size === "scrolls") await page.setViewportSize({ width: page.viewportSize()!.width, height: 300 })
+      await open(page, "popover")
+      const trigger = page.getByTestId("popover-filter-trigger")
+      // トリガーを画面の上端の近くに置く。Popover はトリガーの下か横に開き、文書はさらに下へ scroll できる
+      await trigger.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 16))
+      await trigger.click()
+      const popup = page.getByTestId("popover-filter")
+      await settle(popup)
+      const range = await popup.evaluate((el) => el.scrollHeight - el.clientHeight)
+      if (size === "fits") expect(range).toBe(0)
+      else expect(range).toBeGreaterThan(0)
+      const html = page.locator("html")
+      const before = await settledScrollTop(html)
+      // 文書は、ホイールの 1 回分（120px）より長く下へ scroll できる（続けば、検品が見落とさない）
+      expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(before + 120)
+      const b = await box(popup)
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+      for (let i = 0; i < 8; i++) {
+        await page.mouse.wheel(0, 120)
+        await page.waitForTimeout(80)
+      }
+      // 文書は動かず、中の scroll は端まで進む（ホイールが Popover に届いた）
+      expect(await settledScrollTop(html)).toBe(before)
+      if (size === "scrolls") await expect.poll(() => popup.evaluate((el) => el.scrollTop)).toBeGreaterThanOrEqual(range - 1)
+    })
+  }
+
+  // タッチのスクロールも、文書に続けない。内容が収まる Popover の上で、指を上へ 200px 動かす（touchDrag：Chromium の CDP の
+  // Input.dispatchTouchEvent。Playwright は WebKit にタッチのスクロールを送れない）。
+  // 先に、Popover を開く前に同じ位置で同じ操作をして、文書がスクロールすることを確かめる。タッチのスクロールが効かない環境では、
+  // 文書が動かないことだけを確かめる検品は素通りする（Input.synthesizeScrollGesture は、CI の Linux で一覧も文書も
+  // 動かさなかった：run 50240392553）。
+  test("a touch scroll inside does not scroll the page", async ({ page, browserName, isMobile }) => {
+    test.skip(!isMobile || browserName !== "chromium", "タッチのスクロールは Chromium の CDP で送る（タッチの画面の project だけ）")
+    await open(page, "popover")
+    const trigger = page.getByTestId("popover-filter-trigger")
+    const place = () => trigger.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 16))
+    const html = page.locator("html")
+    const x = Math.round(page.viewportSize()!.width / 2)
+    // 対照：Popover が開く位置（trigger の下）で、開く前に指を上へ 200px 動かすと、文書がスクロールする
+    await place()
+    const t = await box(trigger)
+    const start = await settledScrollTop(html)
+    await touchDrag(page, x, Math.round(t.y + t.height + 120), -200)
+    expect((await settledScrollTop(html)) - start).toBeGreaterThanOrEqual(100)
+    await place()
+    await trigger.click()
+    const popup = page.getByTestId("popover-filter")
+    await settle(popup)
+    expect(await popup.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0)
+    const before = await settledScrollTop(html)
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(before + 200)
+    const b = await box(popup)
+    await touchDrag(page, Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2), -200)
+    expect(await settledScrollTop(html)).toBe(before)
+    await expect(popup).toBeVisible()
   })
 })
 

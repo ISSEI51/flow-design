@@ -6,7 +6,7 @@ import { existsSync, realpathSync } from "node:fs"
 import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path"
-import { verifiedArtifact } from "./github-artifact.mjs"
+import { githubRequest, verifiedArtifact } from "./github-artifact.mjs"
 import { checkIsolatedHttp, compareArtifacts, compareSource, verifyDateOnly } from "./verify-release-date-only.mjs"
 
 const REPOSITORY = "ISSEI51/flow-design"
@@ -19,8 +19,11 @@ const positive = (value) => Number.isSafeInteger(value) && value > 0
 const requireValue = (condition, message) => { if (!condition) throw new Error(message) }
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" } }).trim()
 
-/** Production transport: every metadata response is read from this repository's authenticated GitHub API. */
-export function githubGet(token, fetchImpl = fetch) {
+/**
+ * Production transport: every metadata response is read from this repository's authenticated GitHub API, through
+ * githubRequest (a bounded retry on HTTP 5xx and network errors, 30 s per attempt). retry: githubRequest's options, for tests.
+ */
+export function githubGet(token, fetchImpl = fetch, retry = {}) {
   requireValue(typeof token === "string" && token.length > 0, "GitHub token is required")
   return async (path) => {
     requireValue(path === "/actions/workflows/quality.yml" ||
@@ -29,16 +32,20 @@ export function githubGet(token, fetchImpl = fetch) {
       /^\/actions\/runs\/[1-9]\d*\/attempts\/[1-9]\d*\/jobs\?per_page=100$/.test(path) ||
       /^\/actions\/runs\/[1-9]\d*\/artifacts\?per_page=100$/.test(path) ||
       /^\/git\/commits\/[a-f0-9]{40}$/.test(path), "invalid GitHub API path")
-    const response = await fetchImpl(`${API_ORIGIN}${path}`, {
+    const result = await githubRequest(`${API_ORIGIN}${path}`, {
       redirect: "error",
       headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+      read: (response) => response.json(), label: `GET ${path}`, fetchImpl, ...retry,
     })
-    requireValue(response.ok, `GitHub API ${path} returned HTTP ${response.status}`)
-    return response.json()
+    requireValue(result.ok, `GitHub API ${path} returned HTTP ${result.status}`)
+    return result.body
   }
 }
 
-/** GitHub artifact ZIPs redirect to storage; follow once over HTTPS without any API credential. */
+/**
+ * GitHub artifact ZIPs redirect to storage; follow once over HTTPS without any API credential. The storage request keeps
+ * the caller's signal, so the attempt's timeout (githubRequest) also covers the download from storage.
+ */
 export async function artifactFetchWithoutCredentialForward(fetchImpl, url, options) {
   requireValue(/^https:\/\/api\.github\.com\/repos\/ISSEI51\/flow-design\/actions\/artifacts\/[1-9]\d*\/zip$/.test(url),
     "invalid GitHub artifact URL")
@@ -47,7 +54,7 @@ export async function artifactFetchWithoutCredentialForward(fetchImpl, url, opti
   const location = response.headers.get("location")
   const target = location && new URL(location, url)
   requireValue(target?.protocol === "https:" && !target.username && !target.password, "invalid GitHub artifact redirect")
-  return fetchImpl(target.href, { redirect: "error", headers: { Accept: "application/octet-stream" } })
+  return fetchImpl(target.href, { redirect: "error", headers: { Accept: "application/octet-stream" }, ...(options?.signal ? { signal: options.signal } : {}) })
 }
 
 /**
