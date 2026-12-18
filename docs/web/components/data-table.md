@@ -90,7 +90,7 @@ const table = useTable({
 | 表 | `DataTable` | [Table](table.md) と同じ。見出し 40px、行 48px |
 | 並べ替えのボタン | `DataTableColumnHeader` | 高さ 32px、角丸 8px、文字 12px・太さ 500、16px のアイコン |
 | 列幅の区切り | `DataTableResizeHandle` | 幅 16px、見出しの高さ。2px × 20px の `border-strong` の線。見出しのホバー、フォーカス、指の操作の端末で表示する。列幅は `layout="fixed"` のときだけ描画に反映されるため、`auto` の表には区切りを表示しない |
-| 固定した列の端 | `DataTable` | 1px の `border` の線 |
+| 固定した列の端 | `DataTable` | 1px の `border` の線。固定した列の見出しは、横にスクロールして固定した列の下に入った列の区切りより上に描く（区切りが固定した列の押下を受け取らない） |
 | ページ送り | `DataTablePagination` | [Pagination](pagination.md) の `PaginationControls` |
 
 ## 4. Variants

@@ -771,6 +771,67 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     expect(await css(firstName, "position")).not.toBe("sticky")
   })
 
+  // 横にスクロールして固定した列の下に入った列の区切り（列幅の区切り、z-[2]）は、固定した列の見出しより下に描く。
+  // 上に描くと、区切りが全選択のセルの押下を受け取る。main の push の run 50229050497 [webkit-mobile] では、
+  // 全選択の押下を「担当者の列幅」が受け取り、Playwright が押し直した。
+  test("a resize handle scrolled under the pinned columns does not receive presses on them", async ({ page, isMobile }) => {
+    // 狭い画面の並び（会社名 168px、一部の列を隠す）で確かめる。どのプロジェクトでも同じ寸法になり、
+    // 固定しない列の区切りが全選択のセルの下に入る位置まで横にスクロールできる
+    await page.setViewportSize({ width: 393, height: 659 })
+    await open(page, "data-table")
+    const c = client(page)
+    await expect(count(c, "client")).toHaveText(`${fmt(customers.length)}件`)
+    const header = c.getByRole("checkbox", { name: "このページの行をすべて選択" })
+    await header.evaluate((el) => el.scrollIntoView({ block: "center" }))
+    await settledBox(header)
+    const scroller = c.locator("[data-slot=table-container]").first()
+    // 横のスクロールの位置を 2px ずつ変え、固定しない列の区切りと固定した列の見出しが重なる範囲の中央で、
+    // いちばん上の要素がその見出しの中にあることを確かめる。全選択のセルの中に区切り全体が入る位置を 1 つ記録する
+    const scan = await scroller.evaluate((el) => {
+      const heads = [...el.querySelectorAll<HTMLElement>("thead th[data-pinned]")]
+      const handles = [...el.querySelectorAll<HTMLElement>("thead th:not([data-pinned]) [data-slot=data-table-resize-handle]")]
+      const covered: string[] = []
+      let checked = 0
+      let press: { scrollLeft: number; label: string } | null = null
+      for (let s = 0; s <= el.scrollWidth - el.clientWidth; s += 2) {
+        el.scrollLeft = s
+        for (const th of heads) {
+          const p = th.getBoundingClientRect()
+          for (const h of handles) {
+            const r = h.getBoundingClientRect()
+            const left = Math.max(p.left, r.left)
+            const right = Math.min(p.right, r.right)
+            if (right - left < 2) continue
+            checked++
+            const hit = document.elementFromPoint((left + right) / 2, (r.top + r.bottom) / 2)
+            if (hit?.closest("th") !== th) covered.push(`scrollLeft ${s}: ${h.getAttribute("aria-label")} over ${th.textContent || "select"}`)
+            if (!press && th.querySelector("[role=checkbox]") && r.left >= p.left + 4 && r.right <= p.right - 4)
+              press = { scrollLeft: s, label: h.getAttribute("aria-label")! }
+          }
+        }
+      }
+      el.scrollLeft = 0
+      return { heads: heads.length, handles: handles.length, checked, covered, press }
+    })
+    expect(scan.heads).toBe(2)
+    expect(scan.handles).toBeGreaterThan(0)
+    expect(scan.checked).toBeGreaterThan(0)
+    expect(scan.covered.length, scan.covered.slice(0, 5).join("\n")).toBe(0)
+    // 区切りが全選択のセルの中にある位置で押すと、列幅ではなく全選択が切り替わる。
+    // Playwright の押し直し（位置を変えるスクロール）を避けるため、座標で押す
+    expect(scan.press).not.toBeNull()
+    const { scrollLeft, label } = scan.press!
+    await scroller.evaluate((el, s) => (el.scrollLeft = s), scrollLeft)
+    const handle = c.getByRole("separator", { name: label })
+    const h = await settledBox(handle)
+    const width = (await handle.getAttribute("aria-valuenow"))!
+    if (isMobile) await page.touchscreen.tap(h.x + h.width / 2, h.y + h.height / 2)
+    else await page.mouse.click(h.x + h.width / 2, h.y + h.height / 2)
+    await expect(header).toHaveAttribute("aria-checked", "true")
+    await expect(c.getByText("50件を選択中")).toBeVisible()
+    await expect(handle).toHaveAttribute("aria-valuenow", width)
+  })
+
   test("pagination: range, page size, next", async ({ page, isMobile }) => {
     await open(page, "data-table")
     const c = client(page)

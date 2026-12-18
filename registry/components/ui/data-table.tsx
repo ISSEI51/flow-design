@@ -267,7 +267,11 @@ function DataTable<TData extends RowData>({
     if (pinned === "end") style.insetInlineEnd = column.getAfter("end")
     if (pinned) {
       style.position = "sticky"
-      style.zIndex = 1
+      // 固定した列の見出しは、固定しない列の列幅の区切り（DataTableResizeHandle の z-[2]）より上に描く。
+      // 固定しない列の見出しは重なりの単位（stacking context）を作らないため、区切りの z-index は表の中で比べられる。
+      // 見出しが z-index 1 だと、横にスクロールして固定した列の下に入った列の区切りが固定した列の上に出て、
+      // 全選択や並べ替えの押下を区切りが受け取る。TableScrollArea の影（z-[3]）は表より後ろの要素のため、同じ値でも見出しの上に描く。
+      style.zIndex = isHeader ? 3 : 1
     }
     return Object.keys(style).length ? style : undefined
   }
