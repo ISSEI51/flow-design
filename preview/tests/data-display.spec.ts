@@ -1100,6 +1100,12 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
   // （PR #122 の delta review）。見出しの行全体を選択した状態から区切りを押した場合も、選択した文字をドラッグしない。
   // 区切りの外の見出しの文字は、これまでどおりマウスで選択できる。
   test("a separator drag selects no text, and the next drag resizes the column, also from inside a selection", async ({ page }) => {
+    // 3 回のドラッグ（それぞれ settledBox で区切りの位置が止まるのを待つ）を、1280 × 800 の画面で行うため、時間の上限を 60 秒にする。
+    // CI の run 50406762730 では、webkit は 14.5 秒、webkit-mobile（iPhone 15、device pixel ratio 3）は 31.0 秒かかり、
+    // webkit-mobile は既定の 30 秒を超えた（3 回目のドラッグの後の幅と data-resizing の確認までは通り、次の ArrowLeft の確認の
+    // 途中で時間切れになった。その時刻の runner の CPU 使用率は 92%）。webkit-mobile が遅いのは、1280 × 800 の画面を
+    // device pixel ratio 3 で描くためと考えられる（推測。393 × 659 の前のテストは webkit 9.1 秒、webkit-mobile 11.5 秒）
+    test.setTimeout(60_000)
     await page.setViewportSize({ width: 1280, height: 800 })
     await open(page, "data-table")
     const c = client(page)
