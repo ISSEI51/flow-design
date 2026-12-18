@@ -425,7 +425,10 @@ useEffect(() => {
 </Popover>
 ```
 
-- 一覧のスクロールの領域（`notification-scroll`）には、部品が `overscroll-contain` を付ける。一覧が端に達した後のホイールとタッチのスクロールを文書に続けないため。Popup（`overflow-hidden`）にはスクロールする範囲がなく、WebKit は範囲がない要素の `overscroll-behavior` を扱わないため、Popover の指定だけでは文書がスクロールする（[Popover](../components/popover.md) の 5）。
+- Popover の中では、一覧のスクロールの領域（`notification-scroll`）に、部品が `overscroll-contain` を付ける（`in-[[data-slot=popover-content]]:overscroll-contain`。製品が `scrollClassName` に加える必要はない）。一覧が端に達した後のホイールとタッチのスクロールを文書に続けないため。Popup（`overflow-hidden`）にはスクロールする範囲がなく、WebKit は範囲がない要素の `overscroll-behavior` を扱わないため、Popover の指定だけでは文書がスクロールする（[Popover](../components/popover.md) の 5）。
+- 専用のページの一覧（Popover の外）には付けない。ページの一部の一覧では、一覧が端に達した後（収まる場合は最初から）のスクロールを文書に続ける。Chromium は範囲がない要素の `overscroll-behavior` も扱うため、付けると、収まる一覧の上のホイールで文書が動かない。
+  - 2026-12-18 の計測（`#/notifications` の一覧。`max-h-[30rem] overflow-y-auto`。PR #117 の independent review）：一覧に `overscroll-contain` を付けていた時（7158e4a1）、Chromium では、1280×900 の収まる一覧（407px、範囲 0）の上のホイール 120px × 4 回で文書が 0px（付けない場合 480px）、モバイル（412×839）の一覧（480px、範囲 125px）の上のタッチのスクロール 300px × 4 回で 0px（付けない場合 906px。一覧は 1 回目で端に達した）。WebKit のホイールは、どちらも 481px。
+  - 検品：`system-account-notifications.spec.ts` の `on the page, a wheel over the list scrolls the document` と `on the page, a touch scroll over the list scrolls the document after the list's end`。
 - Popover の高さは `--available-height` から決めず、固定の上限にする。位置の再計算で高さが変わると、ResizeObserver の通知が続く（Chromium の `ResizeObserver loop completed with undelivered notifications` を確認した）。
 - プレビュー：`#/notifications`。画面の部品は [`preview/src/pages/system-account/notification-screens.tsx`](../../../preview/src/pages/system-account/notification-screens.tsx)（`NotificationHeaderCenter`、`NotificationInbox`、`NotificationSettingsMatrix`、`useMockNotificationFeed`）。模擬のサーバーは [`notifications-server.ts`](../../../preview/src/data/system-account/notifications-server.ts)（`window.__fdSaNotificationsServer`）。
 
