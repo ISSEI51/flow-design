@@ -283,12 +283,21 @@ test.describe("import", { tag: "@webkit" }, () => {
   // PR #115 の独立レビュー M1：理由の領域が CSS の最小の高さより高い場合（項目の対応付けの手順の「見出しから登録先を決められない列が
   // …」）も、押している間（pointerdown から click まで）は style を書かない。保持（最小の高さ）は押す前に書いてある。PR #115 の最初の
   // 版は、この場合に pointerdown で最小の高さを書き、webkit-mobile で文書のスクロールの位置が 140 から 0 に変わって、押した操作が
-  // 140px 動いた（独立レビューで、項目の対応付けの手順の 36 回の押下のうち 24 回）。文書のスクロールの位置は、ページのスクリプトで
-  // 末尾にする（利用者のスクロールの代わり。Playwright の click の前のスクロールに頼らない）。文書が 140px ほどスクロールできるのは、
-  // Preview が確かめるための領域（reference-verify）を App Shell の下に置くため。押すのは「戻る」（click で前の手順へ戻る）。3 回押す。
-  // 画面は webkit-mobile と同じ 393 × 659px にする（広い画面では、横に並べる配置で文が 2 行になり、領域が最小の高さ（ボタンの高さ）に収まる）
+  // 140px 動いた（独立レビューで、項目の対応付けの手順の 36 回の押下のうち 24 回）。手順は独立レビューの docmax と同じ：ファイルの選択の
+  // 手順で、文書と App Shell の本文をページのスクリプトで末尾までスクロールし（利用者のスクロールの代わり。Playwright の click の前の
+  // スクロールに頼らない）、「次へ」をマウスで押す。項目の対応付けの手順で、「戻る」を本文の中で見える位置へスクロールし（本文の
+  // スクロールだけ。文書は末尾のまま）、マウスで押す（click で前の手順へ戻る）。テストは、押す前に style も DOM も変えない（押す前の
+  // style の変更は、この状態を解く。独立レビューの layout）。文書が 140px ほどスクロールできるのは、Preview が確かめるための領域
+  // （reference-verify）を App Shell の下に置くため。3 回繰り返す。画面は webkit-mobile と同じ 393 × 659px にする（広い画面では、
+  // 横に並べる配置で文が 2 行になり、領域が最小の高さ（ボタンの高さ）に収まる）
   test("a press while the notice area is taller than its minimum writes no style, and the pressed button does not move with the document scrolled to its end (PR #115 review M1)", async ({ page }) => {
     const twoFrames = () => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+    const pressAt = async (testId: string) => {
+      const box = (await page.getByTestId(testId).boundingBox())!
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await page.mouse.down()
+      await page.mouse.up()
+    }
     await page.setViewportSize({ width: 393, height: 659 })
     await openAppAs(page, "usr_sato", "?route=data.list")
     await listReady(page)
@@ -297,28 +306,38 @@ test.describe("import", { tag: "@webkit" }, () => {
     await page.getByTestId("import-sample").click()
     await expect(page.getByTestId("import-file")).toContainText("9行を読み込みました")
     const heading = page.getByTestId("import-heading")
+    const next = page.getByTestId("import-next")
     const back = page.getByTestId("import-back")
     type Press = { type: string; top: number; minHeight: string; onBack: boolean; docY: number }
     for (let round = 1; round <= 3; round++) {
       await expect(heading).toHaveText("ファイルの選択")
-      await page.getByTestId("import-next").click()
+      await expect(next).toBeEnabled()
+      const atNext = await next.evaluate((button) => {
+        const main = document.querySelector<HTMLElement>("[data-slot=app-shell-main]")!
+        main.scrollTop = main.scrollHeight
+        window.scrollTo(0, document.scrollingElement!.scrollHeight)
+        const r = button.getBoundingClientRect()
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        return { docY: scrollY, onNext: !!hit && button.contains(hit) }
+      })
+      expect(atNext.docY, `round ${round}: the document is not scrolled at the first step`).toBeGreaterThan(0)
+      expect(atNext.onNext, `round ${round}: the point to press is not on Next`).toBe(true)
+      await twoFrames()
+      await pressAt("import-next")
       await expect(heading).toHaveText("項目の対応付け")
       await expect(back).toBeEnabled()
-      // 文書を末尾までスクロールし、「戻る」を App Shell の本文の中で画面の上の方に置く（どちらもページのスクリプト）
+      // 「戻る」を本文の中で見える位置へスクロールする（本文のスクロールだけ）。ほかは読むだけ
       const setup = await back.evaluate((button) => {
         const main = document.querySelector<HTMLElement>("[data-slot=app-shell-main]")!
-        const area = button.closest("[data-slot=form-actions]")!.querySelector<HTMLElement>("[data-slot=form-actions-notice]")!
-        // 領域の CSS の最小の高さ（inline の値を外して読む。押す前で、文書をスクロールする前）
-        const inline = area.style.minHeight
-        area.style.minHeight = ""
-        const floor = parseFloat(getComputedStyle(area).minHeight) || 0
-        area.style.minHeight = inline
-        window.scrollTo(0, document.scrollingElement!.scrollHeight)
-        main.scrollTop += Math.round(button.getBoundingClientRect().top - 200)
+        main.scrollTop += Math.round(button.getBoundingClientRect().top - 250)
         const r = button.getBoundingClientRect()
-        const slot = button.closest("[data-slot=form-actions]")!.querySelector<HTMLElement>("[data-slot=form-actions-notice]")!
+        const bar = button.closest("[data-slot=form-actions]")!
+        const slot = bar.querySelector<HTMLElement>("[data-slot=form-actions-notice]")!
+        const buttons = bar.querySelector<HTMLElement>("[data-slot=form-actions-buttons]")!
+        // CSS の最小の高さ：縦に積む配置では 0、横に並べる配置ではボタンの高さ
+        const row = getComputedStyle(buttons.parentElement!).flexDirection.startsWith("row")
         const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
-        return { docY: scrollY, floor, slotHeight: slot.getBoundingClientRect().height, minHeight: slot.style.minHeight, onBack: !!hit && button.contains(hit) }
+        return { docY: scrollY, floor: row ? buttons.getBoundingClientRect().height : 0, slotHeight: slot.getBoundingClientRect().height, minHeight: slot.style.minHeight, onBack: !!hit && button.contains(hit) }
       })
       await twoFrames()
       // 前提：文書がスクロールしている。理由の領域は、CSS の最小の高さより高い
@@ -332,17 +351,14 @@ test.describe("import", { tag: "@webkit" }, () => {
         for (const type of ["pointerdown", "mousedown", "pointerup", "click"])
           window.addEventListener(type, (e) => log.push({ type, top: button.getBoundingClientRect().top, minHeight: slot.style.minHeight, onBack: button.contains(e.target as Node), docY: scrollY }), { capture: true, once: true })
       })
-      const box = (await back.boundingBox())!
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-      await page.mouse.down()
-      await page.mouse.up()
-      await expect(heading).toHaveText("ファイルの選択")
+      await pressAt("import-back")
       const press = await page.evaluate(() => (window as unknown as { __backPress: Press[] }).__backPress)
       const at = press.map((p) => `${p.type} top ${Math.round((p.top - press[0].top) * 10) / 10}px document ${Math.round(p.docY)}`).join(", ")
       expect(press.map((p) => p.type), `round ${round}: the events of the press on the back button`).toEqual(["pointerdown", "mousedown", "pointerup", "click"])
       expect(press.every((p) => Math.abs(p.top - press[0].top) < 0.5), `round ${round}: the back button moved while it was pressed (${at})`).toBe(true)
       expect(press.map((p) => p.onBack), `round ${round}: the press ended outside the back button`).toEqual([true, true, true, true])
       expect(press.map((p) => p.minHeight), `round ${round}: the style of the notice area changed while the back button was pressed`).toEqual([setup.minHeight, setup.minHeight, setup.minHeight, setup.minHeight])
+      await expect(heading, `round ${round}: the click did not go back to the first step`).toHaveText("ファイルの選択")
     }
   })
 })

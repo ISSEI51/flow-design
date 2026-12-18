@@ -1243,7 +1243,8 @@ test.describe("the company-name check does not move an open Select list (#66)", 
   })
 
   // PR #115 の独立レビュー：幅が変わって文の行の数が変わった後も、保持は領域の自身の高さに合う（大きさの変化の通知の中では書かず、
-  // 次の描画の前に合わせ直す）。狭くすると文の行が増え、広くすると減る
+  // 次の描画の前に合わせ直す）。理由の領域に長い文を置き、狭くすると文の行が増え、広くすると減る（Record Create の理由の文は、1280px
+  // と 240px で同じ 69px だった）
   test("Record Create: after a width change, the notice height hold equals the area's own height", { tag: "@webkit" }, async ({ page }) => {
     const prefix = "record-create"
     await page.setViewportSize({ width: 1280, height: 900 })
@@ -1264,6 +1265,12 @@ test.describe("the company-name check does not move an open Select list (#66)", 
         return fits ? "fits" : `inline ${inline || "none"}, own ${Math.round(own * 10) / 10}px`
       })
     const ownHeight = () => slot.evaluate((el: HTMLElement) => el.getBoundingClientRect().height)
+    await slot.evaluate((el: HTMLElement) => {
+      const long = document.createElement("p")
+      long.dataset.testBlock = ""
+      long.textContent = "幅が変わると行の数が変わる、確かめるための長い文です。".repeat(4)
+      el.appendChild(long)
+    })
     await expect.poll(state).toBe("fits")
     const wide = await ownHeight()
     await bar.evaluate((el: HTMLElement) => (el.style.width = "240px"))
