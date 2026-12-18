@@ -77,10 +77,18 @@ test("an invalid list of left-out jobs fails closed", () => {
     ["not a list", unresolvedRun(), /unselected_jobs: expected a JSON list, got \{\}/, "{}"],
     ["an unknown job", unresolvedRun([{ job: "static", reason: "x" }]), /unselected_jobs: invalid entry \{"job":"static","reason":"x"\}/],
     ["a prototype key as job", unresolvedRun([{ job: "toString", reason: "x" }]), /unselected_jobs: invalid entry/],
+    ["a job that is not a string", unresolvedRun([{ job: 1, reason: "x" }]), /unselected_jobs: invalid entry \{"job":1,"reason":"x"\}/],
+    ["an entry that is not an object", unresolvedRun(["skills-package"]), /unselected_jobs: invalid entry "skills-package"/],
+    ["a null entry", unresolvedRun([null]), /unselected_jobs: invalid entry null/],
+    ["a list as entry", unresolvedRun([["skills-package", "x"]]), /unselected_jobs: invalid entry \["skills-package","x"\]/],
+    ["a missing reason", unresolvedRun([{ job: "skills-package" }]), /unselected_jobs: invalid entry \{"job":"skills-package"\}/],
+    ["a reason that is not a string", unresolvedRun([{ job: "skills-package", reason: 1 }]), /unselected_jobs: invalid entry/],
     ["an empty reason", unresolvedRun([{ job: "skills-package", reason: "" }]), /unselected_jobs: invalid entry/],
     ["an extra key", unresolvedRun([{ ...LEFT_OUT[0], files: [] }]), /unselected_jobs: invalid entry/],
     ["a job twice", unresolvedRun([LEFT_OUT[0], LEFT_OUT[0]]), /unselected_jobs: invalid entry/],
     ["a job that was selected", selectedButLeftOut, /unselected_jobs: skills-package is left out, but skills is true/],
+    ["a job whose output is missing", (() => { const v = unresolvedRun([LEFT_OUT[0]]); delete v.plan.outputs.skills; return v })(),
+      /unselected_jobs: skills-package is left out, but skills is missing/],
     ["a scoped run", needs({ unselected_jobs: JSON.stringify([LEFT_OUT[1]]) }), /unselected_jobs: jobs are left out only on an unresolved range/],
   ]
   for (const [name, value, problem, raw] of cases) {
