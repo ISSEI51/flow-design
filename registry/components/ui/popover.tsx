@@ -22,6 +22,10 @@ function PopoverClose(props: PopoverPrimitive.Close.Props) {
 // 重なり順：z-50（浮かぶ要素の層）。後から開いたモーダル（Dialog、Alert Dialog など）の外側に残った場合は、
 // Base UI がモーダルの外側の要素に付ける data-base-ui-inert の下に入るため、モーダルの層（z-40）に下げる。
 // DOM の順で新しいモーダルの背面に入り、押せなくなる（Base UI は同時に aria-hidden も付ける）。
+// 中の scroll（高さの上限は --available-height）が端に達しても、ホイールとタッチの scroll を文書に続けない（overscroll-contain。
+// Combobox、Command、Dialog、Drawer、Sidebar、Sheet の scroll する領域と同じ）。文書が scroll すると、Popover は位置を計算し
+// 直し、高さ、中の scroll の位置、向きが変わる。制限：WebKit は、中に scroll する範囲がない（内容が収まる）Popover では
+// overscroll-behavior を扱わず、ホイールで文書が scroll する（docs/web/components/popover.md）。
 function PopoverContent({
   className,
   align = "center",
@@ -45,7 +49,7 @@ function PopoverContent({
         <PopoverPrimitive.Popup
           data-slot="popover-content"
           className={cn(
-            "flex w-max max-w-[min(var(--available-width),22.5rem)] max-h-(--available-height) flex-col gap-4 overflow-y-auto p-4",
+            "flex w-max max-w-[min(var(--available-width),22.5rem)] max-h-(--available-height) flex-col gap-4 overflow-y-auto overscroll-contain p-4",
             "rounded-md border border-border bg-popover text-ui text-popover-foreground shadow-popover outline-none",
             "origin-(--transform-origin) transition-[opacity,scale] duration-(--duration-normal) ease-enter data-ending-style:ease-exit",
             "data-starting-style:opacity-0 data-ending-style:opacity-0",

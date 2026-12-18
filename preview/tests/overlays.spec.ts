@@ -591,6 +591,41 @@ test.describe("Popover", { tag: "@webkit" }, () => {
     await settle(popup)
     expect(await startingStyle(popup, "scale")).toBe("none")
   })
+
+  // 中のホイールは、Popover の中の scroll が端に達しても、文書の scroll に続けない（overscroll-contain）。文書が scroll すると、
+  // Popover は位置を計算し直し、高さ（上限は --available-height）、中の scroll の位置、向きが変わる。
+  // 中に scroll する範囲がある Popover（scrolls）と、内容が収まる Popover（fits）で確かめる
+  for (const size of ["fits", "scrolls"]) {
+    test(`a wheel inside does not scroll the page (${size})`, async ({ page, browserName, isMobile }) => {
+      test.skip(isMobile && browserName === "webkit", "Playwright は mobile WebKit でホイールを送れない")
+      test.skip(size === "fits" && browserName === "webkit", "WebKit は、中に scroll する範囲がない要素の overscroll-behavior を扱わない（popover.md の制限）")
+      // scrolls：画面を低くして、Popover の高さの上限を内容より小さくする
+      if (size === "scrolls") await page.setViewportSize({ width: page.viewportSize()!.width, height: 300 })
+      await open(page, "popover")
+      const trigger = page.getByTestId("popover-filter-trigger")
+      // トリガーを画面の上端の近くに置く。Popover はトリガーの下か横に開き、文書はさらに下へ scroll できる
+      await trigger.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 16))
+      await trigger.click()
+      const popup = page.getByTestId("popover-filter")
+      await settle(popup)
+      const range = await popup.evaluate((el) => el.scrollHeight - el.clientHeight)
+      if (size === "fits") expect(range).toBe(0)
+      else expect(range).toBeGreaterThan(0)
+      const html = page.locator("html")
+      const before = await settledScrollTop(html)
+      // 文書は、ホイールの 1 回分（120px）より長く下へ scroll できる（続けば、検品が見落とさない）
+      expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(before + 120)
+      const b = await box(popup)
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+      for (let i = 0; i < 8; i++) {
+        await page.mouse.wheel(0, 120)
+        await page.waitForTimeout(80)
+      }
+      // 文書は動かず、中の scroll は端まで進む（ホイールが Popover に届いた）
+      expect(await settledScrollTop(html)).toBe(before)
+      if (size === "scrolls") await expect.poll(() => popup.evaluate((el) => el.scrollTop)).toBeGreaterThanOrEqual(range - 1)
+    })
+  }
 })
 
 test.describe("Dropdown Menu", { tag: "@webkit" }, () => {
