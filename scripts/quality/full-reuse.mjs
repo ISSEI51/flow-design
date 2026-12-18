@@ -29,7 +29,7 @@ import { createHash } from "node:crypto"
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { verifiedArtifact } from "./github-artifact.mjs"
+import { githubRequest, RequestDeadlineError, verifiedArtifact } from "./github-artifact.mjs"
 import { LANES } from "./parallel-selection.mjs"
 import { checkoutIdentity } from "./preview-full-ci.mjs"
 
@@ -51,8 +51,13 @@ export const MAX_SOURCE_RUNS = 30
 export const SEARCH_EXPIRY_MARGIN_MS = 6 * 3_600_000
 // GITHUB_TOKEN may make 1,000 REST requests an hour per repository, shared with the judges of every running Quality run
 // (parallel-full-ci.mjs). A search sends at most MAX_SEARCH_REQUESTS requests (a repeated GET is answered from a cache and
-// not counted), and it is skipped when fewer than MIN_RATE_REMAINING requests remain before it starts.
+// not counted; each retry of a GET or a download after HTTP 5xx or a network error counts as one more request), and it is
+// skipped when fewer than MIN_RATE_REMAINING requests remain before it starts.
 export const MAX_SEARCH_REQUESTS = 150
+// Every GitHub request of a search ends within this time after the search starts (githubRequest's deadline), so that the
+// search step (timeout-minutes: 6) ends with search.json, and the decide and upload steps keep the proof, when a request
+// hangs. The other work of the step (checkout state, tree listing, rebuild and scan) is local. A search usually takes 25-53 s.
+export const SEARCH_TIME_LIMIT_MS = 240_000
 // The run list of the retention window is read in pages of 100 up to this many pages; a longer list ends the search.
 export const MAX_LIST_PAGES = 10
 export const MIN_RATE_REMAINING = 300
@@ -314,7 +319,10 @@ function artifactAttempt(listing, run, prefix, suffix) {
   return attempts.length ? Math.max(...attempts) : null
 }
 
-/** Thrown when a search would send more than MAX_SEARCH_REQUESTS requests; the search then ends without a source. */
+/**
+ * Thrown when a search would send more than MAX_SEARCH_REQUESTS requests, or when one of its requests reaches the time
+ * limit (SEARCH_TIME_LIMIT_MS); the search then ends without a source.
+ */
 export class SearchBudgetError extends Error {}
 
 /**
@@ -648,32 +656,44 @@ function viteBuild(repo) {
   }
 }
 
-const getJson = (token) => async (path) => {
-  const response = await fetch(`https://api.github.com/repos/${REPOSITORY}${path}`, { headers: {
-    Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" } })
-  if (!response.ok) throw new Error(`GitHub API ${path} returned HTTP ${response.status}`)
-  return response.json()
+const API = "https://api.github.com"
+const apiHeaders = (token) => ({ Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" })
+
+/**
+ * GET of the REST API below /repos/<REPOSITORY>, through githubRequest: a bounded retry on HTTP 5xx and network errors,
+ * 3 attempts of at most 30 s each (REQUEST_TIMEOUT_MS). request: githubRequest's options for every GET (the search's
+ * deadline; fetchImpl, delaysMs, log and sleep in tests). onRetry: see searchRequests.
+ */
+export const getJson = (token, { api = API, request = {} } = {}) => async (path, { onRetry } = {}) => {
+  const result = await githubRequest(`${api}/repos/${REPOSITORY}${path}`, { headers: apiHeaders(token),
+    read: (response) => response.json(), label: `GET ${path}`, ...request, onRetry })
+  if (!result.ok) throw new Error(`GitHub API ${path} returned HTTP ${result.status}`)
+  return result.body
 }
 
 // The artifact list that verifiedArtifact reads goes through get: pass the counted get of searchRequests, so that the list
-// counts against the request limit and is answered from its cache when failureOnSameInputs read it already.
-const verdictFetcher = ({ token, get }) => ({ runId, attempt, metadataSha, prefix = "preview-full", suffix = "verdict", file = `${suffix}.json` }) =>
-  verifiedArtifact({ repository: REPOSITORY, token, get, runId, attempt, sha: metadataSha, metadataSha, prefix, suffix, file })
+// counts against the request limit and is answered from its cache when failureOnSameInputs read it already. The download
+// goes through githubRequest with request's options; onRetry: see searchRequests.
+const verdictFetcher = ({ token, get, api = API, request = {} }) =>
+  ({ runId, attempt, metadataSha, prefix = "preview-full", suffix = "verdict", file = `${suffix}.json`, onRetry }) =>
+    verifiedArtifact({ repository: REPOSITORY, token, get, api, runId, attempt, sha: metadataSha, metadataSha, prefix, suffix, file,
+      retry: { ...request, onRetry } })
 
 /** The core REST limit of the token (GET /rate_limit does not count against it), or null if it cannot be read. */
-const rateLimitOf = (token) => async () => {
+const rateLimitOf = (token, { api = API, request = {} } = {}) => async () => {
   try {
-    const response = await fetch("https://api.github.com/rate_limit", { headers: {
-      Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" } })
-    if (!response.ok) return null
-    const core = (await response.json())?.resources?.core
+    const result = await githubRequest(`${api}/rate_limit`, { headers: apiHeaders(token), read: (response) => response.json(),
+      label: "GET /rate_limit", ...request })
+    const core = result.ok ? result.body?.resources?.core : null
     return Number.isSafeInteger(core?.remaining) ? { limit: core.limit ?? null, remaining: core.remaining, reset: core.reset ?? null } : null
   } catch { return null }
 }
 
 /**
- * The GitHub requests of one search. A repeated GET is answered from a cache. Each GET sent and each artifact download
- * counts against the budget; a request past it throws SearchBudgetError.
+ * The GitHub requests of one search. A repeated GET is answered from a cache. Each GET sent, each artifact download and
+ * each retry of either counts against the budget; a request past it throws SearchBudgetError. get(path, { onRetry }) and
+ * fetchArtifact({ ...args, onRetry }) call onRetry before each retry (githubRequest), which counts it. A request that
+ * reaches the search's deadline (RequestDeadlineError) also throws SearchBudgetError, so the search ends without a source.
  */
 export function searchRequests(get, limit = MAX_SEARCH_REQUESTS) {
   const budget = { limit, used: 0 }
@@ -681,15 +701,18 @@ export function searchRequests(get, limit = MAX_SEARCH_REQUESTS) {
     if (budget.used >= budget.limit) throw new SearchBudgetError(`request budget of ${budget.limit} GitHub API requests reached`)
     budget.used += 1
   }
+  const timeLimit = (error) => {
+    throw error instanceof RequestDeadlineError ? new SearchBudgetError(`time limit of the search reached: ${error.message}`, { cause: error }) : error
+  }
   const cache = new Map()
   return {
     budget,
     // { fresh: true } sends the GET again although it is cached (the second reading of the run list).
     get: async (path, { fresh = false } = {}) => {
-      if (fresh || !cache.has(path)) { spend(); cache.set(path, get(path)) }
+      if (fresh || !cache.has(path)) { spend(); cache.set(path, (async () => get(path, { onRetry: spend }))().catch(timeLimit)) }
       return structuredClone(await cache.get(path))
     },
-    counted: (fetchArtifact) => async (args) => { spend(); return fetchArtifact(args) },
+    counted: (fetchArtifact) => async (args) => { spend(); return (async () => fetchArtifact({ ...args, onRetry: spend }))().catch(timeLimit) },
   }
 }
 
@@ -754,13 +777,17 @@ export async function searchCommand({ dir, env, repo = root, deps = {} }) {
       search.reasons.push("runner image version is not known")
     } else {
       if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is missing")
+      // Every request of the search, the rate limit reads included, ends by this deadline (SEARCH_TIME_LIMIT_MS).
+      // deps.api and deps.request (githubRequest's options) are for tests.
+      const request = { deadline: Date.now() + (deps.timeLimitMs ?? SEARCH_TIME_LIMIT_MS), ...deps.request }
+      const github = { api: deps.api, request }
       // A test that replaces get also replaces the rate limit read (none: unknown), so that no test calls GitHub.
-      const rateLimit = deps.rateLimit ?? (deps.get ? async () => null : rateLimitOf(env.GITHUB_TOKEN))
+      const rateLimit = deps.rateLimit ?? (deps.get ? async () => null : rateLimitOf(env.GITHUB_TOKEN, github))
       search.rateLimit = { before: await rateLimit(), after: null }
-      const requests = searchRequests(deps.get ?? getJson(env.GITHUB_TOKEN), deps.maxRequests)
+      const requests = searchRequests(deps.get ?? getJson(env.GITHUB_TOKEN, github), deps.maxRequests)
       search.requests = requests.budget
       const get = requests.get
-      const fetchVerdict = requests.counted(deps.fetchVerdict ?? verdictFetcher({ token: env.GITHUB_TOKEN, get }))
+      const fetchVerdict = requests.counted(deps.fetchVerdict ?? verdictFetcher({ token: env.GITHUB_TOKEN, get, ...github }))
       if (search.rateLimit.before && search.rateLimit.before.remaining < MIN_RATE_REMAINING) {
         search.reasons.push(`GitHub API requests remaining ${search.rateLimit.before.remaining} is below ${MIN_RATE_REMAINING}; ` +
           "the search is skipped so that the judges of running Quality runs keep their requests")
