@@ -112,11 +112,14 @@ type DataTableRow<TData extends RowData> = Row<DataTableFeatures, TData>
 
 // useTable に渡す既定の設定。並べ替えは 1 列だけ（Shift を押しても複数の列にしない）。
 // 範囲の選択は、Checkbox の onCheckedChange が修飾キーを渡さないため使わない。
+// 列の幅は 80px から 640px（defaultColumn）。TanStack Table は、列の定義に minSize と maxSize がないと 20px と上限なしを入れる。
+// 幅（size）が 80px より狭い列（選択、行の操作）は、列の定義に minSize も書く。書かないと 80px で描く。
 const dataTableDefaults = {
   enableMultiSort: false,
   enableSortingRemoval: true,
   enableRowRangeSelection: false,
   columnResizeMode: "onChange",
+  defaultColumn: { minSize: 80, maxSize: 640 },
 } as const
 
 // 行の型は表ごとに異なるため、Context では unknown として持ち、DataTableRowTrigger で受け渡すだけにする。
@@ -332,11 +335,17 @@ function DataTable<TData extends RowData>({
   // - 表の描画のたびに（useLayoutEffect）、対象の要素の表の中の位置と幅、固定した列の幅、表の幅を前回と比べ、変わっていれば動かす。
   //   キーごとの処理ではなく描画の後に比べるため、列幅の変更、元の幅に戻す操作、並べ替え、列の固定と表示の切り替えのどれで
   //   動いても、新しい幅で描いた後、表示する前に動かす。ユーザーが表をスクロールしただけでは位置は変わらないため、動かさない。
+  // - 対象を記録している間は、表の外側の要素の大きさも監視し（ResizeObserver）、表を描かずに表の幅が変わったとき（ウィンドウの
+  //   幅の変更）も同じように比べる。スクロールでは通知されないため、ユーザーがスクロールしただけでは動かさない。その後に
+  //   表の外側の要素の幅が変わったときは、ユーザーのスクロールで固定した列の下に入った要素も動かす。
   // - 表の外側の要素の横のスクロールだけを変える（scrollIntoView は外側の要素も縦に動かす）。CSS の scroll-behavior: smooth を
   //   指定しても、すぐに動かす（動いている途中のスクロールと、WebKit のフォーカスによるスクロールが打ち消し合わないようにする）。
   // - 見えている範囲より広い要素は、両端を越えたまま動かさない。
   const tableRef = React.useRef<HTMLTableElement>(null)
   const keyboardTarget = React.useRef<{ element: HTMLElement; box: string } | null>(null)
+  const containerObserver = React.useRef<ResizeObserver | null>(null)
+  // ResizeObserver の通知で、最新の描画の値（固定した列の幅など）で比べるために、描画ごとに置き換える。
+  const checkTarget = React.useRef(() => {})
   const tabbing = React.useRef(false)
   const hasPinned = pinnedStart > 0 || pinnedEnd > 0
   React.useEffect(() => {
@@ -383,42 +392,64 @@ function DataTable<TData extends RowData>({
     return { container, box, delta }
   }
 
+  // 対象を記録し、記録している間だけ表の外側の要素の大きさを監視する。
+  const record = (target: { element: HTMLElement; box: string } | null) => {
+    keyboardTarget.current = target
+    if (!target) {
+      containerObserver.current?.disconnect()
+      containerObserver.current = null
+      return
+    }
+    const container = tableRef.current?.parentElement
+    if (containerObserver.current || !container) return
+    containerObserver.current = new ResizeObserver(() => checkTarget.current())
+    containerObserver.current.observe(container)
+  }
+
   const keepRevealed = (element: HTMLElement, onlyIfMoved: boolean) => {
     const m = measure(element)
     if (!m) return
     const previous = keyboardTarget.current
-    keyboardTarget.current = { element, box: m.box }
+    record({ element, box: m.box })
     if (onlyIfMoved && previous?.element === element && previous.box === m.box) return
     if (m.delta) m.container.scrollBy({ left: m.delta, behavior: "instant" })
   }
 
-  React.useLayoutEffect(() => {
+  // 記録した要素を前回の記録と比べる。フォーカスが離れたか、固定しない列のセルの外になったときは記録を消す。
+  const check = () => {
     const target = keyboardTarget.current
     if (!target) return
-    if (target.element !== document.activeElement || !inScrollingCell(target.element)) {
-      keyboardTarget.current = null
-      return
-    }
-    keepRevealed(target.element, true)
+    if (target.element !== document.activeElement || !inScrollingCell(target.element)) record(null)
+    else keepRevealed(target.element, true)
+  }
+  React.useLayoutEffect(() => {
+    checkTarget.current = check
+    check()
   })
+  React.useEffect(
+    () => () => {
+      containerObserver.current?.disconnect()
+      containerObserver.current = null
+      keyboardTarget.current = null
+    },
+    []
+  )
 
   const tableFocusHandlers = {
     onFocus: (event: React.FocusEvent<HTMLTableElement>) => {
       if (tabbing.current && inScrollingCell(event.target)) keepRevealed(event.target, false)
-      else keyboardTarget.current = null
+      else record(null)
     },
     onBlur: (event: React.FocusEvent<HTMLTableElement>) => {
-      if (event.target === keyboardTarget.current?.element) keyboardTarget.current = null
+      if (event.target === keyboardTarget.current?.element) record(null)
     },
     onKeyDown: (event: React.KeyboardEvent<HTMLTableElement>) => {
       // Tab はフォーカスが移るため、移った先のフォーカスで判断する。
       if (event.key === "Tab" || event.target !== document.activeElement || !inScrollingCell(event.target)) return
       const m = measure(event.target)
-      if (m) keyboardTarget.current = { element: event.target, box: m.box }
+      if (m) record({ element: event.target, box: m.box })
     },
-    onPointerDown: () => {
-      keyboardTarget.current = null
-    },
+    onPointerDown: () => record(null),
   }
 
   const handleRowClick = (event: React.MouseEvent<HTMLTableRowElement>, row: DataTableRow<TData>) => {
@@ -586,13 +617,18 @@ function DataTableColumnHeader<TData extends RowData, TValue extends CellData>({
   )
 }
 
-// 列の幅を変える区切り。ドラッグ、タッチに加え、フォーカスして ← → キーで 16px ずつ（Shift で 64px）変える。
-// ダブルクリックと Enter で元の幅に戻す。
+// 列の幅を変える区切り。ドラッグ、タッチに加え、フォーカスして ← → キーで 16px ずつ（Shift で 64px）変え、Home で最小、
+// End で最大の幅にする（APG の Window Splitter）。ダブルクリックと Enter で元の幅に戻す。
+// 上限のない列（maxSize がない列）では、End は幅を変えない。Number.MAX_SAFE_INTEGER px にすると、表がブラウザーの扱える最大の幅
+// （Chromium と WebKit で 33,554,432px）になる。
+// Home と End は既定の動作を止める。止めないと、WebKit が表を左端までスクロールし、区切りが右端に固定した列の下や表の外に出る。
 function DataTableResizeHandle<TData extends RowData>({ header, label }: { header: Header<DataTableFeatures, TData, any>; label?: string }) {
   const column = header.column
   const handler = header.getResizeHandler()
-  const min = column.columnDef.minSize ?? 80
-  const max = column.columnDef.maxSize ?? 640
+  // 列の定義の minSize と maxSize（dataTableDefaults の defaultColumn で 80px と 640px）。TanStack Table は列の定義にない値を
+  // 20px と上限なしにする。列の定義で undefined にしたときも、TanStack Table の getSize と同じ値で幅を制限する。
+  const min = column.columnDef.minSize ?? 20
+  const max = column.columnDef.maxSize ?? Number.MAX_SAFE_INTEGER
   const size = column.getSize()
   const resize = (next: number) =>
     header.getContext().table.setColumnSizing((old) => ({ ...old, [column.id]: Math.min(Math.max(next, min), max) }))
@@ -616,7 +652,10 @@ function DataTableResizeHandle<TData extends RowData>({ header, label }: { heade
         const step = e.shiftKey ? 64 : 16
         if (e.key === "ArrowLeft") resize(size - step)
         else if (e.key === "ArrowRight") resize(size + step)
-        else if (e.key === "Enter") column.resetSize()
+        else if (e.key === "Home") resize(min)
+        else if (e.key === "End") {
+          if (max < Number.MAX_SAFE_INTEGER) resize(max)
+        } else if (e.key === "Enter") column.resetSize()
         else return
         e.preventDefault()
       }}

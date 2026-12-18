@@ -958,11 +958,11 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
   // フォーカスのイベントは起こらない。フォーカスのときだけ動かす版（b1930501）では、固定した列の外に 1 px 出た区切りに Tab で
   // 移ってから ← を押すと区切りが x −16..0、Shift+← で −64..−48 になり、4 つのブラウザーで固定した列の見出しの下に隠れた
   // （x は固定した列の端から）。64px 広げた区切りを Enter で元の幅に戻したときも同じ。DataTable は、表を描いた後に区切りの
-  // 位置を前回と比べ、変わっていれば表を横にスクロールする（keepRevealed）。
+  // 位置を前回と比べ、変わっていれば表を横にスクロールする（keepRevealed）。Shift+← は、最小の幅（80px）で止まる。
   // [押すキー, 先に Shift+→ で広げるか, 押した後の幅]
   for (const [key, widen, width] of [
     ["ArrowLeft", false, "112"],
-    ["Shift+ArrowLeft", false, "64"],
+    ["Shift+ArrowLeft", false, "80"],
     ["Enter", true, "128"],
   ] as const) {
     test(`keyboard resizing keeps the focused separator out from under the pinned columns: ${widen ? "Shift+ArrowRight, then " : ""}${key}`, async ({ page }) => {
@@ -1022,6 +1022,198 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     await expect(target).toHaveAttribute("aria-valuenow", "144")
     expect(await settledFocus(scroller), "ArrowRight").toMatchObject({ topmost: true, pastPinned: true, insideEnd: true })
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollY)
+  })
+
+  // 列幅は、列の定義の minSize から maxSize の範囲で変わる。dataTableDefaults の defaultColumn が、列の定義にない値を 80px と 640px に
+  // する。列の定義に minSize を書いた列（会社名 160px、選択 48px、行の操作 64px）は、その値を使う。defaultColumn のない版
+  // （22a803a8）では TanStack Table の既定（20px と上限なし）が入り、Shift+← で契約状況が 128 → 64 → 20px になり、
+  // Home と End は何もしなかった。ドラッグも同じ範囲で止まる。
+  test("column widths stay between minSize (default 80px) and maxSize (default 640px) with keys and drag", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 })
+    await open(page, "data-table")
+    const c = client(page)
+    await expect(count(c, "client")).toHaveText(`${fmt(customers.length)}件`)
+    const header = c.getByRole("checkbox", { name: "このページの行をすべて選択" })
+    await header.evaluate((el) => el.scrollIntoView({ block: "center" }))
+    await settledBox(header)
+    // 列の定義に minSize を書いた 80px より狭い列は、列の定義の幅のまま
+    const heads = c.locator("thead th")
+    expect(Math.round((await box(heads.first())).width)).toBe(48)
+    expect(Math.round((await box(heads.last())).width)).toBe(64)
+    const status = c.getByRole("separator", { name: "契約状況の列幅" })
+    const company = c.getByRole("separator", { name: "会社名の列幅" })
+    await expect(status).toHaveAttribute("aria-valuenow", "128")
+    await expect(status).toHaveAttribute("aria-valuemin", "80")
+    await expect(status).toHaveAttribute("aria-valuemax", "640")
+    await expect(company).toHaveAttribute("aria-valuemin", "160")
+    await expect(company).toHaveAttribute("aria-valuemax", "640")
+    const statusHead = c.locator("thead th", { has: page.getByRole("separator", { name: "契約状況の列幅" }) })
+    await status.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+    // [押すキー, 押した後の幅]
+    for (const [key, width] of [
+      ["Shift+ArrowLeft", "80"],
+      ["Shift+ArrowLeft", "80"],
+      ["ArrowLeft", "80"],
+      ["End", "640"],
+      ["ArrowRight", "640"],
+      ["Home", "80"],
+      ["End", "640"],
+      ["ArrowLeft", "624"],
+    ] as const) {
+      await page.keyboard.press(key)
+      await expect(status, key).toHaveAttribute("aria-valuenow", width)
+      await expect.poll(async () => Math.round((await box(statusHead)).width), key).toBe(Number(width))
+    }
+    await expect(status).toBeFocused()
+    // ドラッグ（マウス）も同じ範囲で止まる。624px から右へ 40px 動かすと 640px。Enter で列の定義の幅（128px）に戻してから、
+    // 左へ 80px 動かすと 80px。どちらも、キーで動かした区切り（表の見えている範囲にある）を押す。
+    // ドラッグの前に、文字の選択を解除する。WebKit では、区切りのドラッグが見出しの文字を選択する（v0.1.0 から。selectstart の
+    // 対象は th）。Linux の WebKit（CI）は、選択した範囲の中の区切りを押して動かすと、選択した文字のドラッグを始め、ページに
+    // ポインターの移動が届かなくなる（2 回目のドラッグが 128 → 108px で止まった。run 50333151187）。この検品は幅の範囲を確かめる
+    const drag = async (dx: number) => {
+      await page.evaluate(() => document.getSelection()?.removeAllRanges())
+      const s = await settledBox(status)
+      await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(s.x + s.width / 2 + dx, s.y + s.height / 2, { steps: 4 })
+      await page.mouse.up()
+    }
+    await drag(40)
+    await expect(status).toHaveAttribute("aria-valuenow", "640")
+    await status.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+    await page.keyboard.press("Enter")
+    await expect(status).toHaveAttribute("aria-valuenow", "128")
+    await drag(-80)
+    await expect(status).toHaveAttribute("aria-valuenow", "80")
+    expect(Math.round((await box(statusHead)).width)).toBe(80)
+    // 列の定義の minSize（会社名 160px）は、defaultColumn より優先する
+    await company.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+    await page.keyboard.press("Home")
+    await expect(company).toHaveAttribute("aria-valuenow", "160")
+    await page.keyboard.press("End")
+    await expect(company).toHaveAttribute("aria-valuenow", "640")
+  })
+
+  // 上限のない列（製品が dataTableDefaults.defaultColumn を含めずに defaultColumn を渡し、列に maxSize がないとき）では、End は
+  // 幅を変えず、表を広げない。End で最大の幅にするだけの版（57a52d62）では、幅が Number.MAX_SAFE_INTEGER px になり、表が
+  // ブラウザーの扱える最大の幅（33,554,432px）になった。← → と Home は、上限がなくても同じように動く。
+  test("End leaves the width unchanged on a column without maxSize", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 })
+    await open(page, "data-table?max-size=none")
+    const c = client(page)
+    await expect(count(c, "client")).toHaveText(`${fmt(customers.length)}件`)
+    const header = c.getByRole("checkbox", { name: "このページの行をすべて選択" })
+    await header.evaluate((el) => el.scrollIntoView({ block: "center" }))
+    await settledBox(header)
+    const status = c.getByRole("separator", { name: "契約状況の列幅" })
+    const statusHead = c.locator("thead th", { has: page.getByRole("separator", { name: "契約状況の列幅" }) })
+    const table = c.locator("[data-slot=table-container] table").first()
+    // 前提: 列の定義の minSize（80px、URL の defaultColumn）はあり、maxSize はない（TanStack Table の既定の上限なし）
+    await expect(status).toHaveAttribute("aria-valuenow", "128")
+    await expect(status).toHaveAttribute("aria-valuemin", "80")
+    await expect(status).toHaveAttribute("aria-valuemax", String(Number.MAX_SAFE_INTEGER))
+    const tableWidth = async () => Math.round((await box(table)).width)
+    const widthBefore = await tableWidth()
+    await status.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+    const scrollY = await page.evaluate(() => window.scrollY)
+    await page.keyboard.press("End")
+    await expect.poll(tableWidth, "table width after End").toBe(widthBefore)
+    await expect(status).toHaveAttribute("aria-valuenow", "128")
+    expect(Math.round((await box(statusHead)).width)).toBe(128)
+    await expect(status).toBeFocused()
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrollY)
+    // [押すキー, 押した後の幅]
+    for (const [key, width] of [
+      ["Shift+ArrowRight", "192"],
+      ["End", "192"],
+      ["Home", "80"],
+      ["End", "80"],
+    ] as const) {
+      await page.keyboard.press(key)
+      await expect(status, key).toHaveAttribute("aria-valuenow", width)
+      await expect.poll(async () => Math.round((await box(statusHead)).width), key).toBe(Number(width))
+    }
+    await expect(status).toBeFocused()
+  })
+
+  // 右端に固定した列の手前の区切りで Home と End を押しても、表は左端までスクロールせず、区切りは固定した列の下に隠れない。
+  // 区切りは Home で最小（80px）、End で最大（640px）の幅にし、キーの既定の動作を止める。Home と End を扱わない版（22a803a8）では、
+  // WebKit が表を左端（scrollLeft 0）までスクロールし、区切りが右端に固定した列の見出しの下に入った（PR #120 の 3 回目のレビューの
+  // 行列で、左右に固定した表で 32 件、右端だけに固定した表で 16 件）。Chromium ではページが縦にスクロールした。
+  for (const [layout, key] of [
+    ["pin-end=actions", "Home"],
+    ["pin-end=actions", "End"],
+    ["pin-start=&pin-end=actions", "Home"],
+    ["pin-start=&pin-end=actions", "End"],
+  ] as const) {
+    test(`Home and End on a separator next to end-pinned columns resize without scrolling the table: ${layout}, ${key}`, async ({ page }) => {
+      await page.setViewportSize({ width: 393, height: 659 })
+      await open(page, `data-table?${layout}`)
+      const c = client(page)
+      await expect(count(c, "client")).toHaveText(`${fmt(customers.length)}件`)
+      const header = c.getByRole("checkbox", { name: "このページの行をすべて選択" })
+      await header.evaluate((el) => el.scrollIntoView({ block: "center" }))
+      await settledBox(header)
+      const scroller = c.locator("[data-slot=table-container]").first()
+      expect(await scroller.evaluate((sc) => sc.querySelectorAll("thead th[data-pinned=end]").length)).toBe(1)
+      const prev = c.getByRole("separator", { name: "会社名の列幅" })
+      const target = c.getByRole("separator", { name: "契約状況の列幅" })
+      // 契約状況の列幅の inline-end を右端に固定した列の端から 1 px 内側に置き、前の区切りから Tab で移る
+      await prev.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+      expect(await placeBeforeEndPinned(scroller, "契約状況の列幅", 1)).toBe(1)
+      const scrollY = await page.evaluate(() => window.scrollY)
+      await page.keyboard.press("Tab")
+      await expect(target).toBeFocused()
+      expect(await settledFocus(scroller), "after Tab").toMatchObject({ topmost: true, pastPinned: true, insideEnd: true })
+      await page.keyboard.press(key)
+      await expect(target).toBeFocused()
+      expect(await settledFocus(scroller), key).toMatchObject({ topmost: true, pastPinned: true, insideEnd: true })
+      expect(await page.evaluate(() => window.scrollY)).toBe(scrollY)
+      await expect(target).toHaveAttribute("aria-valuenow", key === "Home" ? "80" : "640")
+    })
+  }
+
+  // 表を描かずに表の外側の要素の幅だけが変わっても（ウィンドウの幅の変更）、キーボードでフォーカスした区切りは右端に固定した列の
+  // 下に隠れない。表を描いたときだけ比べる版（22a803a8）では、右端に固定した列の 1 px 手前に置いた担当者の列幅に Tab で移ってから
+  // ウィンドウの幅を 8、20、40 px 狭めると、区切りが右端に固定した列の下に入った（4 つのブラウザー）。DataTable は、キーボードで
+  // 操作している要素を記録している間、表の外側の要素の大きさを監視する（ResizeObserver）。ユーザーがスクロールしただけでは動かさない。
+  test("a keyboard-focused separator stays out from under end-pinned columns when the viewport narrows", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 })
+    await open(page, "data-table?pin-end=actions")
+    const c = client(page)
+    await expect(count(c, "client")).toHaveText(`${fmt(customers.length)}件`)
+    const header = c.getByRole("checkbox", { name: "このページの行をすべて選択" })
+    await header.evaluate((el) => el.scrollIntoView({ block: "center" }))
+    await settledBox(header)
+    const scroller = c.locator("[data-slot=table-container]").first()
+    expect(await scroller.evaluate((sc) => sc.querySelectorAll("thead th[data-pinned=end]").length)).toBe(1)
+    const prev = c.getByRole("separator", { name: "契約状況の列幅" })
+    const target = c.getByRole("separator", { name: "担当者の列幅" })
+    await prev.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+    expect(await placeBeforeEndPinned(scroller, "担当者の列幅", 1)).toBe(1)
+    await page.keyboard.press("Tab")
+    await expect(target).toBeFocused()
+    expect(await settledFocus(scroller), "after Tab").toMatchObject({ topmost: true, pastPinned: true, insideEnd: true })
+    const width = await target.getAttribute("aria-valuenow")
+    for (const narrower of [8, 20, 40]) {
+      await page.setViewportSize({ width: 393 - narrower, height: 659 })
+      await settledFocus(scroller)
+      // 狭めると表の上の内容が高くなり、WebKit（スクロールのアンカーがない）では見出しがウィンドウの下に出る。ページだけを
+      // 縦にスクロールして区切りを画面の中央に戻す（表の横のスクロールは変えない）
+      await target.evaluate((el) => {
+        const r = el.getBoundingClientRect()
+        window.scrollBy({ top: (r.top + r.bottom) / 2 - window.innerHeight / 2, behavior: "instant" })
+      })
+      expect(await settledFocus(scroller), `${narrower} px narrower`).toMatchObject({ topmost: true, pastPinned: true, insideEnd: true })
+    }
+    await expect(target).toBeFocused()
+    await expect(target).toHaveAttribute("aria-valuenow", width!)
+    // ユーザーが表をスクロールして区切りを左端に固定した列の下に入れても、戻さない
+    const scrolled = await scroller.evaluate((sc) => {
+      sc.scrollLeft += 60
+      return sc.scrollLeft
+    })
+    expect(await settledFocus(scroller), "after the scroll by the user").toMatchObject({ pastPinned: false, scrollLeft: scrolled })
   })
 
   // スクリプトでフォーカスした要素では、表を動かさない。製品は、表の横の位置を戻してから focus({ preventScroll: true }) で

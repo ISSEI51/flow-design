@@ -68,10 +68,16 @@ const ownerOptions = owners.map((o) => ({ value: o, label: o }))
 const narrowHidden: ColumnVisibilityState = { seats: false, phone: false, renewalDate: false }
 // 最初に固定する列は、ページの URL でも指定できる（#/data-table?pin-end=actions、pin-start=select,status）。列の設定は
 // 左端への固定だけを切り替えるため、右端に固定した列の動作（キーボードでフォーカスした要素が隠れないこと）を確かめるときに使う。
+const hashParams = () => new URLSearchParams(window.location.hash.split("?")[1] ?? "")
 function initialPinning(): ColumnPinningState {
-  const params = new URLSearchParams(window.location.hash.split("?")[1] ?? "")
+  const params = hashParams()
   const list = (name: string, fallback: string[]) => params.get(name)?.split(",").filter(Boolean) ?? fallback
   return { start: list("pin-start", ["select", "company"]), end: list("pin-end", []) }
+}
+// 列の幅の上限は、ページの URL で外せる（#/data-table?max-size=none）。製品が dataTableDefaults.defaultColumn を含めずに
+// 自分の defaultColumn を渡したとき（列に maxSize がないとき）の区切りの動作を確かめるときに使う。
+function initialDefaultColumn() {
+  return hashParams().get("max-size") === "none" ? { minSize: 80 } : dataTableDefaults.defaultColumn
 }
 
 type Filters = { search: string; status: ContractStatus | null; owner: string | null; regions: string[] }
@@ -128,6 +134,7 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
   // 狭い画面では、固定する会社名の列を細くし、横にスクロールする範囲を残す。
   const [columnSizing, setColumnSizing] = useState<ColumnSizingState>(narrow ? { company: 168 } : {})
   const [columnPinning, setColumnPinning] = useState<ColumnPinningState>(initialPinning)
+  const [defaultColumn] = useState(initialDefaultColumn)
   const [openId, setOpenId] = useState<string | null>(null)
   const [allMatching, setAllMatching] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -207,6 +214,7 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
 
   const table = useTable({
     ...dataTableDefaults,
+    defaultColumn,
     features: dataTableFeatures,
     columns,
     data: mode === "server" ? page.rows : data,
