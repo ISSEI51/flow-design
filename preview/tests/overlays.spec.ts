@@ -627,23 +627,33 @@ test.describe("Popover", { tag: "@webkit" }, () => {
     })
   }
 
-  // タッチのスクロールも、文書に続けない。内容が収まる Popover の上で、指を上へ 200px 動かす（Chromium の CDP の touch の
-  // scroll gesture。Playwright は WebKit にタッチのスクロールを送れない）
+  // タッチのスクロールも、文書に続けない。内容が収まる Popover の上で、指を上へ 200px 動かす（touchDrag：Chromium の CDP の
+  // Input.dispatchTouchEvent。Playwright は WebKit にタッチのスクロールを送れない）。
+  // 先に、Popover を開く前に同じ位置で同じ操作をして、文書がスクロールすることを確かめる。タッチのスクロールが効かない環境では、
+  // 文書が動かないことだけを確かめる検品は素通りする（Input.synthesizeScrollGesture は、CI の Linux で一覧も文書も
+  // 動かさなかった：run 50240392553）。
   test("a touch scroll inside does not scroll the page", async ({ page, browserName, isMobile }) => {
     test.skip(!isMobile || browserName !== "chromium", "タッチのスクロールは Chromium の CDP で送る（タッチの画面の project だけ）")
     await open(page, "popover")
     const trigger = page.getByTestId("popover-filter-trigger")
-    await trigger.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 16))
+    const place = () => trigger.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 16))
+    const html = page.locator("html")
+    const x = Math.round(page.viewportSize()!.width / 2)
+    // 対照：Popover が開く位置（trigger の下）で、開く前に指を上へ 200px 動かすと、文書がスクロールする
+    await place()
+    const t = await box(trigger)
+    const start = await settledScrollTop(html)
+    await touchDrag(page, x, Math.round(t.y + t.height + 120), -200)
+    expect((await settledScrollTop(html)) - start).toBeGreaterThanOrEqual(100)
+    await place()
     await trigger.click()
     const popup = page.getByTestId("popover-filter")
     await settle(popup)
     expect(await popup.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0)
-    const html = page.locator("html")
     const before = await settledScrollTop(html)
-    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(before + 120)
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(before + 200)
     const b = await box(popup)
-    const cdp = await page.context().newCDPSession(page)
-    await cdp.send("Input.synthesizeScrollGesture", { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2), xDistance: 0, yDistance: -200, gestureSourceType: "touch", speed: 800 })
+    await touchDrag(page, Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2), -200)
     expect(await settledScrollTop(html)).toBe(before)
     await expect(popup).toBeVisible()
   })

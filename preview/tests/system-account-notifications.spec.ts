@@ -663,15 +663,24 @@ test.describe("Notification inbox", () => {
     const range = await list.evaluate((el) => el.scrollHeight - el.clientHeight)
     const html = page.locator("html")
     const cdp = await page.context().newCDPSession(page)
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", x: number, y: number) =>
+      cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] })
     // 一覧の上端を画面の上から 60px に置く（文書だけをスクロールする。一覧の中の位置は変わらない）
     const place = () => list.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 60))
-    // 一覧の中央から、指を上へ 300px 動かす
+    // 一覧の中央から、指を上へ 300px 動かす（Input.dispatchTouchEvent を 12 回に分けて 16ms ずつ。overlays.spec.ts の
+    // touchDrag と同じ。Input.synthesizeScrollGesture は、CI の Linux で一覧も文書も動かさなかった：run 50240392553）
     const swipe = async () => {
       const b = (await list.boundingBox())!
+      const x = Math.round(b.x + b.width / 2)
       const y = Math.round(b.y + b.height / 2)
       expect(y - 300).toBeGreaterThanOrEqual(0)
       expect(y).toBeLessThan(page.viewportSize()!.height)
-      await cdp.send("Input.synthesizeScrollGesture", { x: Math.round(b.x + b.width / 2), y, xDistance: 0, yDistance: -300, gestureSourceType: "touch", speed: 800 })
+      await touch("touchStart", x, y)
+      for (let i = 1; i <= 12; i++) {
+        await touch("touchMove", x, y - (300 * i) / 12)
+        await page.waitForTimeout(16)
+      }
+      await touch("touchEnd", x, y - 300)
     }
     // 一覧を端までスクロールする
     for (let i = 0; i < 5 && (await list.evaluate((el) => el.scrollTop)) < range - 1; i++) {

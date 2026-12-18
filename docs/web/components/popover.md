@@ -76,7 +76,7 @@
 
 - 非モーダル。背景を暗くせず、背景のスクロールも止めない。
 - 中のスクロールが端に達しても、ホイールとタッチのスクロール（Chromium ではキーボードのスクロールも）を文書に続けない（`overscroll-behavior: contain`、`overscroll-contain`。Combobox、Command、Dialog、Drawer、Sidebar、Sheet のスクロールする領域と同じ）。文書がスクロールすると、Popover は位置を計算し直し、高さ（上限は `--available-height`）、中のスクロールの位置、向きが変わるため。Popover の外でのスクロールは止めない。
-  - 2026-12-18 の手元の計測（Playwright 1.65.1。Popover の上でホイールを 120px ずつ 8 回）：指定がない場合、文書は 600〜960px スクロールした（中にスクロールする範囲がある場合は、中が端に達した後）。指定した後は、Chromium（1280×900、1280×300、Pixel 7 のエミュレーション）で 0px だった。Chromium のタッチのスクロール（Pixel 7 のエミュレーション、内容が収まる Popover の上で指を上へ 200px）は、指定がない場合は文書が 195〜201px スクロールし、指定した後は動かなかった。
+  - 2026-12-18 の手元の計測（Playwright 1.65.1。Popover の上でホイールを 120px ずつ 8 回）：指定がない場合、文書は 600〜960px スクロールした（中にスクロールする範囲がある場合は、中が端に達した後）。指定した後は、Chromium（1280×900、1280×300、Pixel 7 のエミュレーション）で 0px だった。Chromium のタッチのスクロール（Pixel 7 のエミュレーション、内容が収まる Popover の上で指を上へ 200px。CDP の `Input.dispatchTouchEvent`）は、指定がない場合は文書が 185〜264px スクロールし、指定した後は動かなかった。
   - キーボード：Chromium では、Popover の中にフォーカスがある間のキーボードのスクロール（PageDown、ArrowDown、End など）も、Popover が端に達した後（内容が収まる場合は最初から）は文書に続かない。WebKit（Safari）では変わらず、文書がスクロールする。Popover 自身のスクロールは変わらない。この指定の効果で、上の部品と同じ扱いとする。
     - PR #117 の independent review の計測（overlays の `popover-filter`、中のチェックボックスにフォーカス）：Chromium で指定がない場合、内容が収まる Popover では PageDown で文書が 689px スクロールした。中に範囲がある Popover（113px）では、PageDown で Popover が 0 → 113 にスクロールした後、PageDown で 262px、ArrowDown で 40px、End で 987px スクロールした。指定した後は、どれも 0px（Popover の 0 → 113 は同じ）。WebKit は指定の有無で変わらなかった（内容が収まる場合、PageDown で 662px）。
   - 制限：WebKit（Safari）は、中にスクロールする範囲がない Popover（内容が収まる場合）では `overscroll-behavior` を扱わず、Popover の上のホイールで文書がスクロールする（1280×900 で 960px）。中にスクロールする範囲がある場合（1280×300）は、文書は動かなかった。iPhone のエミュレーション（mobile WebKit）は、Playwright がホイールとタッチのスクロールを送れないため確かめていない。
