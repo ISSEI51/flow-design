@@ -998,36 +998,73 @@ test("an unresolved range needs the tracked files; a resolved range keeps the se
   assert.deepEqual([plan.skills, plan.skillsFixtures, plan.unselectedJobs], [false, false, []])
 })
 
+// The repository paths that a job of quality.yml names (review of PR #113, L2; its delta review, L-a):
+// - paths with a slash, file names with a known extension and dotfiles, also at the repository root;
+// - the values of path keys (cache-dependency-path, node-version-file, working-directory, path);
+// - shell variables that the job assigns (a value under $RUNNER_TEMP is not a repository path).
+// A ${{ }} expression outside ref:, a multi-line path value and a variable that the job does not assign stop the check,
+// because the paths they build are not known here. Files that a command reads without naming them (npm reads
+// package.json in its directory, a script reads its own inputs) are not seen.
+const workflowJob = (workflow, job) => workflow.match(new RegExp(`^  ${job}:\\n((?:    .*\\n|\\n)*)`, "m"))?.[1]
+function jobPaths(job, block) {
+  const lines = block.split("\n").filter((text) => !/^ *(?:- )?uses:/.test(text) && !/^ *#/.test(text))
+  const variables = new Map([...block.matchAll(/^ *(\w+)=(\S+)$/gm)].map(([, name, value]) => [name, value.replace(/^"|"$/g, "")]))
+  const paths = new Set()
+  for (const line of lines) {
+    if (line.includes("${{") && !/^ *ref: \$\{\{ github\.sha \}\}$/.test(line)) throw new Error(`${job}: a \${{ }} expression is not checked: ${line.trim()}`)
+    const key = line.match(/^ *(?:- )?((?:[\w-]+-)?(?:path|file|directory)): *(.*)$/)
+    if (key) {
+      if (/^[|>]/.test(key[2])) throw new Error(`${job}: a multi-line ${key[1]} is not checked`)
+      paths.add(key[2].replace(/^["']|["']$/g, ""))
+    }
+    const rest = line.replace(/"?\$\{?(\w+)\}?((?:\/[\w.-]+)*)"?/g, (_, name, suffix) => {
+      const value = name === "RUNNER_TEMP" ? "$RUNNER_TEMP" : variables.get(name)
+      if (value === undefined) throw new Error(`${job}: variable ${name} has no assignment in the job`)
+      if (!value.startsWith("$RUNNER_TEMP")) paths.add(`${value}${suffix}`)
+      return " "
+    })
+    for (const pattern of [/(?<![\w$\/.-])[\w.-]+(?:\/[\w.-]+)+/g,
+      /(?<![\w$\/.-])[\w-]+(?:\.[\w-]+)*\.(?:mjs|cjs|js|jsx|ts|tsx|json|md|csv|html|css|ya?ml|lock|sh|toml|txt)(?![\w.\/-])/g,
+      /(?<![\w$\/.-])\.\w[\w.-]*(?![\w.\/-])/g]) for (const [path] of rest.matchAll(pattern)) paths.add(path)
+  }
+  return [...paths].sort()
+}
+
 // The paths that the skills jobs read in quality.yml lie in the areas of plan.mjs (SKILLS_AREAS), and each job runs on the
 // output of its area. On an unresolved range a job runs when the commit tracks any file of its area, so an input inside the
-// area that is missing makes the job fail; an input outside the area would not be seen. The only one outside is the checker
-// of skills-fixtures, scripts/verify/check-skill-fixtures.mjs, a tracked script (a change to it selects every check).
-test("the paths that the skills jobs read in quality.yml lie in their areas (review of PR #113, L2)", () => {
+// area that is missing makes the job fail; an input outside the area would not be seen. Outside an area are only files that
+// every tree tracks: .node-version (setup-node) and skills-fixtures' checker, scripts/verify/check-skill-fixtures.mjs (a change
+// to either selects every check).
+test("the paths that the skills jobs read in quality.yml lie in their areas (review of PR #113, L2 and L-a)", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/quality.yml", import.meta.url), "utf8")
-  const outsideArea = { "skills-package": [], "skills-fixtures": ["scripts/verify/check-skill-fixtures.mjs"] }
+  const outsideArea = { "skills-package": [".node-version"], "skills-fixtures": [".node-version", "scripts/verify/check-skill-fixtures.mjs"] }
   assert.deepEqual(Object.keys(SKILLS_AREAS), ["skills-package", "skills-fixtures"])
   for (const [job, area] of Object.entries(SKILLS_AREAS)) {
-    const block = workflow.match(new RegExp(`^  ${job}:\\n((?:    .*\\n|\\n)*)`, "m"))?.[1]
+    const block = workflowJob(workflow, job)
     assert.ok(block, `quality.yml has job ${job}`)
     assert.match(block, new RegExp(`^    if: needs\\.plan\\.outputs\\.${area.output} == 'true'$`, "m"), job)
     assert.match(workflow, new RegExp(`^      ${area.output}: \\$\\{\\{ steps\\.scope\\.outputs\\.${area.output} \\}\\}$`, "m"), job)
-    // Shell variables: a repository path, or a directory under $RUNNER_TEMP (not read from the repository).
-    const variables = new Map([...block.matchAll(/^ *(\w+)=(\S+)$/gm)].map(([, name, value]) => [name, value.replace(/^"|"$/g, "")]))
-    const paths = new Set()
-    for (const line of block.split("\n").filter((text) => !/^ *(?:- )?uses:/.test(text) && !/^ *#/.test(text))) {
-      const rest = line.replace(/"?\$\{?(\w+)\}?((?:\/[\w.-]+)*)"?/g, (_, name, suffix) => {
-        const value = name === "RUNNER_TEMP" ? "$RUNNER_TEMP" : variables.get(name)
-        assert.ok(value !== undefined, `${job}: variable ${name} has no assignment in the job`)
-        if (!value.startsWith("$RUNNER_TEMP")) paths.add(`${value}${suffix}`)
-        return " "
-      })
-      for (const [path] of rest.matchAll(/(?<![\w$\/.-])[\w.-]+(?:\/[\w.-]+)+/g)) paths.add(path)
-    }
+    const paths = jobPaths(job, block)
     const inArea = (path) => area.pattern.test(path) || area.pattern.test(`${path}/`)
-    assert.ok([...paths].some(inArea), `${job} reads a file of its area: ${[...paths].join(", ")}`)
-    assert.deepEqual([...paths].filter((path) => !inArea(path)).sort(), outsideArea[job], `${job}: paths outside its area (the commit tracks ${area.noFiles} otherwise)`)
+    assert.ok(paths.some(inArea), `${job} reads a file of its area: ${paths.join(", ")}`)
+    assert.deepEqual(paths.filter((path) => !inArea(path)), outsideArea[job], `${job}: paths outside its area (the commit tracks ${area.noFiles} otherwise)`)
   }
   for (const path of Object.values(outsideArea).flat()) assert.ok(existsSync(new URL(`../../${path}`, import.meta.url)), path)
+  // The forms that the first version of this test did not see (delta review of PR #113, L-a): each one is a path, or stops
+  // the check.
+  const fixtures = workflowJob(workflow, "skills-fixtures")
+  const lock = "cache-dependency-path: docs/agent-skills/fixtures/react-host/package-lock.json\n"
+  const build = "          npm run build\n"
+  const pathsOf = (edit) => jobPaths("skills-fixtures", edit(fixtures))
+  const before = jobPaths("skills-fixtures", fixtures)
+  const added = (edit) => pathsOf(edit).filter((path) => !before.includes(path))
+  assert.deepEqual(added((b) => b.replace(lock, "cache-dependency-path: package-lock.json\n")), ["package-lock.json"])
+  assert.deepEqual(added((b) => b.replace(lock, "cache-dependency-path: 'fixture.lock'\n")), ["fixture.lock"])
+  assert.deepEqual(added((b) => b.replace(build, `${build}          node check.mjs\n          cat .npmrc\n`)), [".npmrc", "check.mjs"])
+  assert.deepEqual(added((b) => b.replace("    timeout-minutes: 30\n", "    timeout-minutes: 30\n    defaults:\n      run:\n        working-directory: fixture\n")), ["fixture"])
+  assert.throws(() => pathsOf((b) => b.replace(build, `${build}          node \${{ github.workspace }}/vendor/x.mjs\n`)), /a \$\{\{ \}\} expression is not checked/)
+  assert.throws(() => pathsOf((b) => b.replace(lock, "cache-dependency-path: |\n            package-lock.json\n")), /a multi-line cache-dependency-path is not checked/)
+  assert.throws(() => pathsOf((b) => b.replace(build, `${build}          test -f "$FIXTURE_ROOT/package.json"\n`)), /variable FIXTURE_ROOT has no assignment in the job/)
 })
 
 test("plan step: a push base that is not in the clone states whether the clone is shallow", async () => {
