@@ -6,7 +6,7 @@ import { autoMapColumns, createImportColumns, getMappingIssues, importOutcome } 
 import type { HeldFilter, HoldKind } from "../src/data/forms-workflows/server"
 import { closeToasts, coveredPoint, expectMappingChosen, openedOverlay, pressedOnTarget, recordPress, revealOption, toastsOver, toastsSettled } from "./helpers"
 import { collectPageErrors } from "./page-errors"
-import { actWhileRuleErrorAppears, pressWhileRuleErrorAppears } from "./rule-error-layout"
+import { actWhileRuleErrorAppears, pressWhileRuleErrorAppears, tapWhileRuleErrorAppears } from "./rule-error-layout"
 
 // Patterns / Forms & Workflows（Form Layout、Create & Edit、Unsaved Changes、Confirmation、Multi-step Workflow、Import & Export）の検品。
 // 捕捉されなかった例外と、製品のコードから出たコンソールのエラーを失敗にする（page-errors.ts）。
@@ -2504,10 +2504,11 @@ test.describe("item 50 PR D: a footer notice keeps only its visible text while a
       },
     },
   ]
+  const overlayNamed = (name: string) => OVERLAYS.find((o) => o.name === name)!
   async function prepare(page: Page, o: Overlay, locale: "ja" | "en") {
     await o.open(page, locale)
     const root = page.locator(o.root)
-    await expect(root).toBeVisible()
+    await openedOverlay(root)
     const control = root.locator(o.control)
     await control.fill(o.value)
     await expect(control).toBeFocused()
@@ -2586,6 +2587,9 @@ test.describe("item 50 PR D: a footer notice keeps only its visible text while a
       }
     })
 
+    // キーボードで保たないことは、この確認では失敗にならない（Space の押下で保つように変えても通る。PR #119 のレビューの L2）。Tab で
+    // ボタンへ移った時点で入力欄の Blur が起き、Space を押す前に文が変わるため、Space を押している間に保つ文の変化がない。キーボードで
+    // 保たないことは、保持を pointerdown だけで始めるコードで守る
     test(`${o.name}, ${locale}: a keyboard press is not held (Tab to Cancel shows the new text, Space on Cancel does not hold it)`, async ({ page }) => {
       const t = o.text[locale]
       const { control, notice, cancel } = await prepare(page, o, locale)
@@ -2633,6 +2637,187 @@ test.describe("item 50 PR D: a footer notice keeps only its visible text while a
       expect(await visibleText(notice)).toBe(t.after)
       await expect(root).toBeVisible()
       await expect(page.getByRole("alertdialog")).toHaveCount(0)
+    })
+  }
+
+  // PR #119 のレビューの L2：マウスの保持は pointerup で終わる（click を待たない）。window の mouseup の捕捉で見えている文を読む。
+  // pointerup で終えると、React は pointerup の後のマイクロタスクで描画し、mouseup の時点で新しい文を示している。click で終える場合は、
+  // mouseup の時点でまだ押した時点の文を示す（以前の確認は、キャンセルの外で離したため、共通の祖先に届く click で終える変異でも通った）
+  for (const o of OVERLAYS) {
+    for (const locale of ["ja", "en"] as const) {
+      test(`${o.name}, ${locale}: a mouse press on Cancel ends the hold at pointerup; the new text shows at mouseup, and the press reaches Cancel`, async ({ page }) => {
+        const t = o.text[locale]
+        const { control, notice, cancel } = await prepare(page, o, locale)
+        await notice.evaluate((n) => {
+          const w = window as unknown as { __fdAtMouseUp?: { text: string | null; held: boolean }[] }
+          w.__fdAtMouseUp = []
+          window.addEventListener("mouseup", () => w.__fdAtMouseUp!.push({ text: n.querySelector("p[aria-hidden=true]")?.textContent ?? null, held: n.hasAttribute("data-held") }), true)
+        })
+        const box = (await cancel.boundingBox())!
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+        await page.mouse.down()
+        try {
+          await expect(control).toHaveAttribute("aria-invalid", "true")
+          await expect(notice).toHaveAttribute("data-held", "")
+          expect(await visibleText(notice)).toBe(t.before)
+        } finally {
+          await page.mouse.up()
+        }
+        expect(await page.evaluate(() => (window as unknown as { __fdAtMouseUp: unknown[] }).__fdAtMouseUp)).toEqual([{ text: t.after, held: false }])
+        // キャンセルに click が届く（変更があるので、変更の破棄の確認が開く）
+        await expect(page.getByRole("alertdialog")).toBeVisible()
+      })
+    }
+  }
+
+  // PR #119 のレビューの M1：640px 未満では、Dialog と Sheet の下端は子をボタンの行に均等の幅で並べる（*:flex-1）。以前は理由の文が
+  // ボタンの行に入り、ボタンが文の高さまで伸びた（エラーがなくても 63〜126px）。理由の文は 1 行を占め、ボタンは自身の高さのまま。
+  // 見える文がない間は、理由の文は行を作らない（空の行と行の間隔を残さない）。デスクトップの project は幅を 412px にする
+  for (const o of OVERLAYS) {
+    for (const locale of ["ja", "en"] as const) {
+      test(`${o.name}, ${locale}: below 640px the notice takes its own row above the buttons, and the buttons keep their own height`, async ({ page, isMobile }) => {
+        if (!isMobile) await page.setViewportSize({ width: 412, height: 839 })
+        const t = o.text[locale]
+        await o.open(page, locale)
+        const root = page.locator(o.root)
+        await openedOverlay(root)
+        const visible = root.locator(`${o.notice} p[aria-hidden=true]`)
+        const geometry = () =>
+          root.evaluate((r, sel) => {
+            const box = (el: Element) => el.getBoundingClientRect()
+            const footer = r.querySelector("[data-slot=dialog-footer], [data-slot=sheet-footer]")!
+            const n = r.querySelector(sel)!
+            const c = footer.querySelector("button:not([type=submit])")!
+            const s = footer.querySelector("button[type=submit]")!
+            return {
+              footerContentTop: box(footer).top + parseFloat(getComputedStyle(footer).borderTopWidth) + parseFloat(getComputedStyle(footer).paddingTop),
+              notice: { bottom: box(n).bottom, position: getComputedStyle(n).position },
+              cancel: { top: box(c).top, height: box(c).height, minHeight: parseFloat(getComputedStyle(c).minHeight) },
+              submit: { top: box(s).top, height: box(s).height },
+            }
+          }, o.notice)
+        // 見える文がない間（Sheet は変更がない状態）は、理由の文は行を作らない。ボタンの行が下端の内容の先頭に来る
+        // （Dialog は登録のフォームで、開いた時点から未入力の項目の文がある）
+        if (o.root === "[data-testid=contact-sheet]") {
+          await expect(visible).toHaveCount(0)
+          const empty = await geometry()
+          expect(empty.notice.position, "an empty notice takes a row in the footer").toBe("absolute")
+          expect(empty.cancel.top, "an empty notice leaves an empty row and a gap above the buttons").toBeCloseTo(empty.footerContentTop, 0)
+          expect(empty.cancel.height).toBeCloseTo(empty.cancel.minHeight, 0)
+        }
+        await root.locator(o.control).fill(o.value)
+        await expect(visible).toHaveText(t.before)
+        for (const state of ["before", "after"] as const) {
+          if (state === "after") {
+            await root.locator(o.control).blur()
+            await expect(visible).toHaveText(t.after)
+          }
+          const g = await geometry()
+          expect(g.notice.position).toBe("static")
+          expect(g.notice.bottom, `the notice shares the row with the buttons (${state} the blur)`).toBeLessThanOrEqual(g.cancel.top + 0.5)
+          expect(g.submit.top).toBe(g.cancel.top)
+          expect(g.cancel.height, `Cancel is stretched to the height of the notice (${state} the blur)`).toBeCloseTo(g.cancel.minHeight, 0)
+          expect(g.submit.height).toBeCloseTo(g.cancel.minHeight, 0)
+        }
+      })
+    }
+  }
+
+  // PR #119 のレビューの M1：タッチのタップ（タッチの project）。Blur は pointerup と touchend の後の互換の mousedown で起き、click の前に
+  // 理由の文が変わる。以前は保持が pointerup で終わっていたため保たず（36 回のタップで 0 回）、Sheet ではボタンの高さが変わって
+  // キャンセルの上端が 15〜36px 動き、高さの 20% の位置のタップが失われた。Dialog ではキャンセルが高くなった（84px から 105px）。
+  // 保持はタップの後の click まで続き、click の捕捉で終わる（click の後すぐに新しい文を示す。上限の時間を待たない）
+  // CI の判定（scripts/quality/parallel-skip-source.mjs）が実行時の skip を確かめられるように、1 段の for...of で、項目名と言語の組を
+  // 直接並べる（オブジェクトの配列や 2 段のループでは、test の名前と skip の条件を確かめられない）
+  for (const [name, locale] of [
+    ["Create & Edit, add member Dialog", "ja"],
+    ["Create & Edit, add member Dialog", "en"],
+    ["forms app, contact Sheet", "ja"],
+    ["forms app, contact Sheet", "en"],
+  ] as const) {
+    test(`${name}, ${locale}: a touch tap on Cancel at 20% of its height while the rule error appears reaches Cancel, and Cancel does not move`, async ({ page, isMobile }) => {
+      test.skip(!isMobile, "touch taps need a touch project (mobile, webkit-mobile)")
+      const o = overlayNamed(name)
+      const t = o.text[locale]
+      const { control, notice, cancel, spoken } = await prepare(page, o, locale)
+      const records = await tapWhileRuleErrorAppears(page, control, cancel, notice, 0.2)
+      // 互換の mousedown（Blur）から mouseup まで、見えている文は押した時点の文
+      const at = (type: string) => records.find((r) => r.type === type)!
+      expect([at("mousedown").text, at("mouseup").text, at("mouseup").held]).toEqual([t.before, t.before, true])
+      // 支援技術に伝える文は、すぐに変わっている
+      await expect(spoken).toHaveText(t.after)
+      // click の捕捉で保持が終わる（タップが終わった直後に、新しい文を示している）
+      expect(await visibleText(notice)).toBe(t.after)
+      await expect(notice).not.toHaveAttribute("data-held", "")
+      await expect(page.getByRole("alertdialog")).toBeVisible()
+    })
+  }
+
+  // タッチのタップの後に click が続かない場合（長押しや、タップの取り消し）は、離してから 1 秒で保持を終える。次の押下（pointerdown）が
+  // あれば、その時点で終える。click を止めるため、この確認だけで、キャンセルの touchend を preventDefault する（互換のマウスの
+  // イベントと click が送られない）。Blur は互換の mousedown で起きなくなるため、キャンセルの pointerdown で入力欄の Blur を起こす。
+  // 保っていることは touchend の捕捉で読み（タップの後の確認の時間に左右されない）、離した時刻（pointerup）と保持の終わりの時刻
+  // （data-held が外れた時刻）を記録する
+  async function tapWithoutClick(page: Page, o: Overlay, locale: "ja" | "en") {
+    const t = o.text[locale]
+    const prepared = await prepare(page, o, locale)
+    const { control, cancel } = prepared
+    await cancel.evaluate((el, sel) => {
+      const input = document.querySelector<HTMLElement>(sel)!
+      const n = el.closest("[data-slot=dialog-content], [data-slot=sheet-content]")!.querySelector("[data-slot=save-blocker-notice]")!
+      el.addEventListener("pointerdown", () => input.blur())
+      el.addEventListener("touchend", (e) => e.preventDefault())
+      const w = window as unknown as { __fdClicks?: number; __fdUpAt?: number; __fdAtTouchEnd?: { text: string | null; held: boolean }; __fdHeldEndAt?: number }
+      w.__fdClicks = 0
+      window.addEventListener("click", () => void (w.__fdClicks = (w.__fdClicks ?? 0) + 1), true)
+      window.addEventListener("pointerup", () => void (w.__fdUpAt = performance.now()), { capture: true, once: true })
+      window.addEventListener("touchend", () => void (w.__fdAtTouchEnd = { text: n.querySelector("p[aria-hidden=true]")?.textContent ?? null, held: n.hasAttribute("data-held") }), { capture: true, once: true })
+      new MutationObserver((_, observer) => {
+        if (n.hasAttribute("data-held") || w.__fdAtTouchEnd === undefined) return
+        w.__fdHeldEndAt = performance.now()
+        observer.disconnect()
+      }).observe(n, { attributes: true, attributeFilter: ["data-held"] })
+    }, o.control)
+    const box = (await cancel.boundingBox())!
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+    await expect(control).toHaveAttribute("aria-invalid", "true")
+    expect(await page.evaluate(() => (window as unknown as { __fdAtTouchEnd: unknown }).__fdAtTouchEnd)).toEqual({ text: t.before, held: true })
+    return prepared
+  }
+  const clicks = (page: Page) => page.evaluate(() => (window as unknown as { __fdClicks: number }).__fdClicks)
+
+  for (const locale of ["ja", "en"] as const) {
+    test(`Create & Edit, add member Dialog, ${locale}: a touch tap that no click follows ends the hold 1 s after the release`, async ({ page, isMobile }) => {
+      test.skip(!isMobile, "touch taps need a touch project (mobile, webkit-mobile)")
+      const o = overlayNamed("Create & Edit, add member Dialog")
+      const { notice } = await tapWithoutClick(page, o, locale)
+      await expect(notice).not.toHaveAttribute("data-held", "", { timeout: 3000 })
+      expect(await visibleText(notice)).toBe(o.text[locale].after)
+      // 1 秒より前には終えない（click を 300〜350ms 遅らせるブラウザーでも、click の前に終えない）。上限は、遅い環境の描画の遅れを含める
+      const { upAt, endAt } = await page.evaluate(() => {
+        const w = window as unknown as { __fdUpAt: number; __fdHeldEndAt: number }
+        return { upAt: w.__fdUpAt, endAt: w.__fdHeldEndAt }
+      })
+      expect(endAt - upAt, "the hold ended this many ms after the release").toBeGreaterThanOrEqual(990)
+      expect(endAt - upAt, "the hold ended this many ms after the release").toBeLessThan(2500)
+      expect(await clicks(page)).toBe(0)
+      await expect(page.getByRole("alertdialog")).toHaveCount(0)
+    })
+
+    test(`Create & Edit, add member Dialog, ${locale}: after a touch tap that no click follows, the next pointerdown ends the hold at once`, async ({ page, isMobile }) => {
+      test.skip(!isMobile, "touch taps need a touch project (mobile, webkit-mobile)")
+      const o = overlayNamed("Create & Edit, add member Dialog")
+      const { root, notice } = await tapWithoutClick(page, o, locale)
+      // 次の押下（面の見出し）。見出しの pointerup の捕捉で、見えている文を読む
+      await notice.evaluate((n) => {
+        const w = window as unknown as { __fdAtNextUp?: (string | null)[] }
+        w.__fdAtNextUp = []
+        window.addEventListener("pointerup", () => w.__fdAtNextUp!.push(n.querySelector("p[aria-hidden=true]")?.textContent ?? null), { capture: true, once: true })
+      })
+      const title = (await root.locator("[data-slot=dialog-title], [data-slot=sheet-title]").boundingBox())!
+      await page.touchscreen.tap(title.x + 8, title.y + title.height / 2)
+      expect(await page.evaluate(() => (window as unknown as { __fdAtNextUp: unknown[] }).__fdAtNextUp)).toEqual([o.text[locale].after])
+      await expect(notice).not.toHaveAttribute("data-held", "")
     })
   }
 })

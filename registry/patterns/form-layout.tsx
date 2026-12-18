@@ -422,18 +422,39 @@ function focusFormControl(id: string) {
   return true
 }
 
-type NoticeText = { summary: string; unknownText: string }
+// 見えている理由の文。summary と unknownText は文、items は detail の項目のボタン（項目名と種類。first は「最初の項目へ移動」だけを置く場合）
+type NoticeItem = { name: string; label: string; kind: keyof typeof kindLabel }
+type NoticeText = { summary: string; unknownText: string; items: readonly NoticeItem[]; first: boolean }
 
 const overlayFooter = "[data-slot=dialog-footer], [data-slot=sheet-footer]"
 
+// Dialog と Sheet の下端に置いた理由の文の配置（640px 未満）。下端は、子をボタンの行に均等の幅で並べる（*:flex-1）。理由の文が
+// ボタンの行に入ると、ボタンが文の高さまで伸び（エラーがなくても 63〜126px）、文が変わるとボタンの高さと位置が変わって、タップが
+// 失われた（PR #119 のレビューの M1）。理由の文は 1 行を占め、見える文がない間は行を作らない（空の行と行の間隔を残さない。
+// 支援技術に伝える文は残る）。理由の文に付ける className の basis-full は、下端の *:flex-1（:is(.\*\:flex-1>*)）と詳細度が同じで、
+// Tailwind がバリアントの付いたクラスを後に出力するため効かない。そのため、下端の中の理由の文を詳細度の高いセレクター
+// （:is(下端)>理由の文）で指定する。下端の側（DialogFooter、SheetFooter）ではなく、ここに置く（ui の部品は、パターンの部品を知らない）
+const overlayFooterRow = "max-sm:[:is([data-slot=dialog-footer],[data-slot=sheet-footer])>&]:basis-full"
+const overlayFooterNoRow = "max-sm:[:is([data-slot=dialog-footer],[data-slot=sheet-footer])>&]:absolute"
+
+// タッチで押した場合に、pointerup の後で click を待つ上限（ミリ秒）。click が続かないタッチ（長押しなど）で、古い文を残し続けない。
+// ダブルタップの拡大のために click を 300〜350 ミリ秒遅らせるブラウザーでも、click の前に終わらない長さにする
+const touchClickWaitMs = 1000
+
 /**
- * SaveBlockerNotice の holdWhilePressed。理由の文を置いた Dialog か Sheet の下端（理由の文が下端の中にあれば、その下端）の
- * ボタンを主ボタンで押している間に文が変わったら、押した時点の文を返す。それ以外は null（今の文を示す）。
+ * SaveBlockerNotice の holdWhilePressed。理由の文を置いた Dialog か Sheet の下端（理由の文が下端の中にあれば、その下端。本文に
+ * 置いた場合は、同じ Dialog か Sheet の下端）のボタンを主ボタンで押している間に文が変わったら、押した時点の文を返す。それ以外は
+ * null（今の文を示す）。
  * 押した時点（pointerdown）では ref に文を控えるだけで、再描画せず、DOM に何も書かない（WebKit は押している間の DOM の変更の後の
  * レイアウトで文書のスクロール位置を変えることがある。PR #115 のレビュー）。押している間に入力欄の Blur で文が変わると、その描画で
- * 控えた文を返し、見える文は変わらない。終わりは pointerup、pointercancel、lostpointercapture の早いもの（click は待たない。
- * ボタンの外で離した場合や、スクロールで押下が取り消された場合も、その時点で今の文を示す）。ほかのウィンドウで離して pointerup が
- * 届かなかった押下は、どのボタンも押していないポインターの移動とウィンドウの blur で終える。
+ * 控えた文を返し、見える文は変わらない。
+ * 終わり：
+ * - マウスとペン：pointerup、pointercancel、lostpointercapture の早いもの（click は待たない。ボタンの外で離した場合や、押下が
+ *   取り消された場合も、その時点で今の文を示す）。マウスでは、入力欄の Blur は mousedown（pointerdown の直後）で起きる。
+ * - タッチ：指を離した後の click（Blur は、pointerup と touchend の後の互換の mousedown で起き、click の前に文が変わる。
+ *   pointerup で終えると、mousedown と mouseup の間に文とボタンの位置が変わり、タップが失われた。PR #119 のレビューの M1）。
+ *   click が続かない場合のために、pointercancel、次の pointerdown、離してから touchClickWaitMs の経過でも終える。
+ * - どちらも：どのボタンも押していないマウスの移動と、ウィンドウの blur（ほかのウィンドウで離して pointerup が届かなかった押下）。
  */
 function usePressedFooterHold(rootRef: React.RefObject<HTMLDivElement | null>, enabled: boolean, text: NoticeText) {
   const [, rerender] = React.useReducer((n: number) => n + 1, 0)
@@ -447,33 +468,55 @@ function usePressedFooterHold(rootRef: React.RefObject<HTMLDivElement | null>, e
     if (!enabled || !root) return
     const footer = root.closest(overlayFooter) ?? root.closest("[data-slot=dialog-content], [data-slot=sheet-content]")?.querySelector(overlayFooter)
     if (!footer) return
-    const down = (event: Event) => {
-      const e = event as PointerEvent
-      if (e.button !== 0 || !e.isPrimary || !(e.target instanceof Element) || !e.target.closest("button")) return
-      pressed.current = latest.current
-    }
+    let touch = false
+    let touchTimer: number | undefined
     const end = () => {
+      window.clearTimeout(touchTimer)
+      touchTimer = undefined
+      touch = false
       const kept = pressed.current
       if (!kept) return
       pressed.current = null
       if (!sameNoticeText(kept, latest.current)) rerender()
     }
-    const move = (event: PointerEvent) => {
-      if (event.buttons === 0) end()
+    // window の捕捉で先に受け、前の押下の保持を終える（タッチの保持が click の前に次の押下で終わる場合）。下端の捕捉が後に続き、
+    // 下端のボタンの押下なら新しく保つ
+    const down = (event: Event) => {
+      const e = event as PointerEvent
+      if (e.button !== 0 || !e.isPrimary || !(e.target instanceof Element) || !e.target.closest("button")) return
+      pressed.current = latest.current
+      touch = e.pointerType === "touch"
     }
+    // pointerup と lostpointercapture。タッチは click まで保ち、上限の時間だけを数え始める
+    const release = () => {
+      if (!touch) return end()
+      if (pressed.current && touchTimer === undefined) touchTimer = window.setTimeout(end, touchClickWaitMs)
+    }
+    // click で終えるのはタッチの保持だけ（マウスの押下の間に、キーボードで別のボタンを押した click では終えない）
+    const clickEnd = () => {
+      if (touch) end()
+    }
+    const move = (event: PointerEvent) => {
+      if (event.buttons === 0 && event.pointerType !== "touch") end()
+    }
+    window.addEventListener("pointerdown", end, true)
     footer.addEventListener("pointerdown", down, true)
-    window.addEventListener("pointerup", end, true)
+    window.addEventListener("pointerup", release, true)
+    window.addEventListener("lostpointercapture", release, true)
     window.addEventListener("pointercancel", end, true)
-    window.addEventListener("lostpointercapture", end, true)
+    window.addEventListener("click", clickEnd, true)
     window.addEventListener("pointermove", move, true)
     window.addEventListener("blur", end)
     return () => {
+      window.removeEventListener("pointerdown", end, true)
       footer.removeEventListener("pointerdown", down, true)
-      window.removeEventListener("pointerup", end, true)
+      window.removeEventListener("pointerup", release, true)
+      window.removeEventListener("lostpointercapture", release, true)
       window.removeEventListener("pointercancel", end, true)
-      window.removeEventListener("lostpointercapture", end, true)
+      window.removeEventListener("click", clickEnd, true)
       window.removeEventListener("pointermove", move, true)
       window.removeEventListener("blur", end)
+      window.clearTimeout(touchTimer)
       pressed.current = null
     }
   }, [rootRef, enabled])
@@ -483,7 +526,13 @@ function usePressedFooterHold(rootRef: React.RefObject<HTMLDivElement | null>, e
 }
 
 function sameNoticeText(a: NoticeText, b: NoticeText) {
-  return a.summary === b.summary && a.unknownText === b.unknownText
+  return (
+    a.summary === b.summary &&
+    a.unknownText === b.unknownText &&
+    a.first === b.first &&
+    a.items.length === b.items.length &&
+    a.items.every((x, i) => x.name === b.items[i].name && x.label === b.items[i].label && x.kind === b.items[i].kind)
+  )
 }
 
 const kindLabel = { missing: "未入力", incomplete: "入力の途中", invalid: "修正が必要", checking: "確認中", "check-failed": "確認できなかった" } as const
@@ -558,12 +607,18 @@ function SaveBlockerNotice<V extends FormValues>({
    * 下端のボタンを押した時点（pointerdown）に入力欄の Blur で規則のエラーが現れると、理由の文が変わり（「あと N 項目を入力すると」から
    * 「修正が必要な項目が」へ）、行の数が変わる。中央に置く Dialog は高さの変化の半分だけ、下端に付く Sheet は変化の分だけ、
    * 押しているボタンが動き、離した位置がボタンの外になって押した操作が失われた。
-   * 指定すると、同じ下端のボタンを主ボタンで押している間（pointerdown から、pointerup、pointercancel、lostpointercapture の
-   * 早いものまで）は、見えている文を押した時点の文に保つ。押した時点では DOM に何も書かず、押している間に文が変わったときだけ、
-   * その描画で押した時点の文を示す。保つのは見えている文だけで、支援技術に伝える文（保存ボタンの
-   * aria-describedby の参照先）はすぐに変わる。項目のエラー（短い文、アイコン、入力欄の説明）と、保存ボタンを押せるかは、保たない。
-   * キーボードの操作は保たない（Tab でボタンへ移った時点で Blur が起き、押す前に文が変わる）。FormActions の中では指定しない
-   * （FormActions は、理由の文をボタンの下か横に置き、押している間は領域を低くしない）。
+   * 指定すると、同じ下端のボタンを主ボタンで押している間（マウスとペンは pointerdown から、pointerup、pointercancel、
+   * lostpointercapture の早いものまで。タッチは、指を離した後の click まで。click が続かない場合は、pointercancel、次の
+   * pointerdown、離してから 1 秒の早いものまで）は、見えている文を押した時点の文に保つ。押した時点では DOM に何も書かず、押している
+   * 間に文が変わったときだけ、その描画で押した時点の文を示す。保つのは見えている文だけ：要約の文（summary と unknown の文）と、
+   * detail の項目のボタンの見える文（項目、順序、項目名と種類。PR #119 のレビューの L1 と N2。招待の Dialog の英語では、種類が
+   * 「入力の途中」から「修正が必要」に変わると項目のボタンが 2 行になり、要約の文だけを保つとキャンセルが 22px 動く）。
+   * 支援技術に伝える文はすぐに変わる：要約の文（保存ボタンの aria-describedby の参照先、sr-only）と、項目のボタンの名前（見える文は
+   * aria-hidden、今の項目名と種類は sr-only。1 回だけ読まれる）。保持で示しているだけの項目のボタンは、押されると今の状態で動く
+   * （今も理由の項目なら移動し、理由でなくなった項目は何もしない。aria-disabled）。項目のエラー（短い文、アイコン、入力欄の説明）と、
+   * 保存ボタンを押せるかは、保たない。
+   * キーボードの操作は保たない（Tab でボタンへ移った時点で Blur が起き、押す前に文が変わるため、保つ文の変化がない）。FormActions の
+   * 中では指定しない（FormActions は、理由の文をボタンの下か横に置き、押している間は領域を低くしない）。
    */
   holdWhilePressed?: boolean
 }) {
@@ -600,13 +655,44 @@ function SaveBlockerNotice<V extends FormValues>({
       : ""
   const unknownText = reason === "unknown" ? (locale === "en" ? `Check whether your changes were saved; then ${goal}` : `保存されたかを確かめると${goal}`) : ""
   const rootRef = React.useRef<HTMLDivElement>(null)
-  const held = usePressedFooterHold(rootRef, holdWhilePressed, { summary, unknownText })
+  const detailShown = detail && !!onFocusField && ordered.length > 0
+  const first = detailShown && ordered.length > detailLimit
+  const items: NoticeItem[] = detailShown ? (first ? ordered.slice(0, 1) : ordered).map((b) => ({ name: String(b.name), label: b.label, kind: b.kind })) : []
+  const held = usePressedFooterHold(rootRef, holdWhilePressed, { summary, unknownText, items, first })
   // holdWhilePressed の場合は、見える文（aria-hidden）と支援技術に伝える文（sr-only、いつも今の文）を分ける。保つ間と保たない間で
-  // DOM の形を変えないため、押していない間も同じ形にする
-  const shown = held ?? { summary, unknownText }
+  // DOM の形を変えないため、押していない間も同じ形にする。detail の項目のボタンも同じく、見える項目名と種類は押した時点のもの
+  // （aria-hidden）、ボタンの名前（sr-only）は今の項目名と種類にする
+  const shown = held ?? { summary, unknownText, items, first }
   const spoken = holdWhilePressed ? [summary, unknownText].filter(Boolean).join(locale === "en" ? ". " : "。") : ""
+  const kindText = (kind: NoticeItem["kind"]) => (locale === "en" ? `(${englishKindLabel[kind]})` : `（${kindLabel[kind]}）`)
+  const firstText = (label: string) => (locale === "en" ? `Go to first field (${label})` : `最初の項目（${label}）へ移動`)
+  // 項目のボタンの名前は、項目名と種類の間に空白を置く（保持しない場合の名前と同じ。ボタンは inline-flex で、項目名と種類の span は
+  // flex の子のため、名前の計算で空白が入る）。
+  // 項目のボタンは、押されたときの今の状態で動く。保持で押した時点の項目を示している間に押されても、今も理由の項目ならその項目へ
+  // 移動し、理由でなくなった項目なら何もしない（「最初の項目へ移動」は、今の最初の項目へ移動する）。保持は、押した下端のボタンの
+  // pointerup（マウス）か click（タッチ）、ほかのポインターの pointerdown で終わるため、ポインターでは保持の間に項目のボタンを
+  // 押せない。キーボードで押した場合に備える
+  const currentOf = (name: string) => ordered.find((b) => String(b.name) === name)
+  const go = (name: string) => {
+    const b = currentOf(name)
+    if (b) onFocusField?.(b.name)
+  }
+  const goFirst = () => {
+    if (ordered[0]) onFocusField?.(ordered[0].name)
+  }
   return (
-    <div ref={rootRef} data-slot="save-blocker-notice" data-held={held ? "" : undefined} className={cn("flex min-w-0 flex-col gap-2 text-ui", className)} {...props}>
+    <div
+      ref={rootRef}
+      data-slot="save-blocker-notice"
+      data-held={held ? "" : undefined}
+      className={cn(
+        "flex min-w-0 flex-col gap-2 text-ui",
+        overlayFooterRow,
+        !shown.summary && !shown.unknownText && shown.items.length === 0 && overlayFooterNoRow,
+        className
+      )}
+      {...props}
+    >
       {shown.summary && <p aria-hidden={holdWhilePressed || undefined} className="text-muted-foreground [word-break:auto-phrase]">{shown.summary}</p>}
       {spoken && <p className="sr-only">{spoken}</p>}
       {checkingText && <p className="sr-only">{checkingText}</p>}
@@ -614,31 +700,55 @@ function SaveBlockerNotice<V extends FormValues>({
       {reason === "submitting" && <p className="sr-only">{locale === "en" ? "Saving" : "保存しています"}</p>}
       {reason === "composing" && <p className="sr-only">{locale === "en" ? "Composing text. The entered value will be checked when composition ends." : "文字を変換しています。確定すると、入力した値を確かめます"}</p>}
       {!summary && !reason && unchanged && !hidden && <p className="sr-only">{locale === "en" ? `No changes. Make a change and ${goal}` : `変更がありません。変更すると${goal}`}</p>}
-      {detail && onFocusField && ordered.length > detailLimit && (
+      {shown.first && shown.items[0] && (
         <button
           type="button"
-          data-blocker={ordered[0].name}
-          onClick={() => onFocusField(ordered[0].name)}
+          data-blocker={shown.items[0].name}
+          onClick={goFirst}
+          aria-disabled={holdWhilePressed && !ordered[0] ? true : undefined}
           className="inline-flex min-h-10 w-fit items-center rounded-xs text-left text-foreground underline underline-offset-4 outline-none focus-visible:focus-ring"
         >
-          {locale === "en" ? `Go to first field (${ordered[0].label})` : <>最初の項目（{ordered[0].label}）へ移動</>}
+          {holdWhilePressed && ordered[0] ? (
+            <>
+              <span aria-hidden="true">{firstText(shown.items[0].label)}</span>
+              <span className="sr-only">{firstText(ordered[0].label)}</span>
+            </>
+          ) : (
+            firstText(shown.items[0].label)
+          )}
         </button>
       )}
-      {detail && onFocusField && ordered.length > 0 && ordered.length <= detailLimit && (
+      {!shown.first && shown.items.length > 0 && (
         <ul className="flex flex-wrap gap-x-4 gap-y-1">
-          {ordered.map((b) => (
-            <li key={b.name}>
-              <button
-                type="button"
-                data-blocker={b.name}
-                onClick={() => onFocusField(b.name)}
-                className="inline-flex min-h-10 items-center rounded-xs text-left text-foreground outline-none focus-visible:focus-ring"
-              >
+          {shown.items.map((b) => {
+            const current = currentOf(b.name)
+            const visible = (
+              <>
                 <span className="underline underline-offset-4">{b.label}</span>
-                <span className="ml-1 text-muted-foreground">{locale === "en" ? `(${englishKindLabel[b.kind]})` : <>（{kindLabel[b.kind]}）</>}</span>
-              </button>
-            </li>
-          ))}
+                <span className="ml-1 text-muted-foreground">{kindText(b.kind)}</span>
+              </>
+            )
+            return (
+              <li key={b.name}>
+                <button
+                  type="button"
+                  data-blocker={b.name}
+                  onClick={() => go(b.name)}
+                  aria-disabled={holdWhilePressed && !current ? true : undefined}
+                  className="inline-flex min-h-10 items-center rounded-xs text-left text-foreground outline-none focus-visible:focus-ring"
+                >
+                  {holdWhilePressed && current ? (
+                    <>
+                      <span aria-hidden="true">{visible}</span>
+                      <span className="sr-only">{`${current.label} ${kindText(current.kind)}`}</span>
+                    </>
+                  ) : (
+                    visible
+                  )}
+                </button>
+              </li>
+            )
+          })}
         </ul>
       )}
     </div>
