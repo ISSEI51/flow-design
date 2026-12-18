@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test"
 import type { ReferenceBackend } from "../src/reference"
 import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
+import { pressWhileRuleErrorAppears } from "./rule-error-layout"
 
 // Administration / Member Management の検品（#/pages-member-management）。
 // 模擬のバックエンドは window.__fdReference から操作する。応答の順序は保留と解放、失敗は failNext で起こす（固定の時間で待たない）。
@@ -855,4 +856,38 @@ test.describe("member management layout", () => {
     const sheetOverflow = await page.getByTestId("members-sheet").evaluate((el) => el.scrollWidth - el.clientWidth)
     expect(sheetOverflow).toBeLessThanOrEqual(0)
   })
+})
+
+// Item 50：招待のメールアドレスの規則のエラー（未入力、形式）は、配置を変えずに示す。Blur で出るため、ロールを押した mousedown の時点で
+// 出る。以前はエラーの文が入力欄の下に入り、項目が高くなって、押しているロールの選択肢が動いた（離した位置で別のロールが選ばれるか、
+// 何も選ばれない）。短い文はラベルの行の終わり、アイコンは入力欄の中、全文は入力欄の説明。
+// 招待のダイアログのラベルの行は、320px で 240px（すべての形式の理由の短い文が収まることを、320px でも確かめる）
+test.describe("invite: email rule errors that appear on blur do not move the pressed role (item 50)", { tag: "@webkit" }, () => {
+  const CASES = [
+    { locale: "ja", value: "name＠example.com", short: "「@」を半角に", full: "「＠」を半角の「@」にしてください" },
+    { locale: "ja", value: "name@", short: "「@」の後を入力", full: "「@」の後を入力してください" },
+    { locale: "ja", value: "@example.com", short: "「@」の前を入力", full: "「@」の前を入力してください" },
+    { locale: "ja", value: "name", short: "「@」を入力", full: "メールアドレスの形式で入力してください（例：name@example.com）" },
+    { locale: "ja", value: "na me@example.com", short: "空白なしで入力", full: "空白を取り除いてください" },
+    { locale: "ja", value: "", short: "入力してください", full: "メールアドレスを入力してください" },
+    { locale: "en", value: "name＠example.com", short: "Half-width \"@\"", full: "Please change \"@\" to half-width \"@\"" },
+    { locale: "en", value: "name@", short: "Add a domain", full: "Please enter after \"@\"" },
+    { locale: "en", value: "@example.com", short: "Text before \"@\"", full: "Please enter the part before \"@\"" },
+    { locale: "en", value: "name", short: "Add \"@\"", full: "Enter a valid email address, such as name@example.com." },
+    { locale: "en", value: "na me@example.com", short: "Remove spaces", full: "please remove white space" },
+  ] as const
+  for (const c of CASES) {
+    test(`${c.locale}: "${c.value}" shows ${c.short} while a role is pressed; the field keeps its height, the role stays and is chosen`, async ({ page }) => {
+      await page.goto(`/${c.locale === "en" ? "?locale=en" : ""}${BASE}`)
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      await page.getByTestId("members-invite").click()
+      const dialog = page.getByTestId("members-invite-dialog")
+      const control = dialog.getByTestId("members-invite-email")
+      await control.fill("x")
+      await control.fill(c.value)
+      const role = dialog.getByTestId("members-invite-role-rol_hq_viewer")
+      await pressWhileRuleErrorAppears(page, control, role, c)
+      await expect(role.getByRole("radio")).toHaveAttribute("aria-checked", "true")
+    })
+  }
 })

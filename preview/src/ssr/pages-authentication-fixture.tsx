@@ -12,8 +12,10 @@ import { passwordPolicy, REFERENCE_INITIAL_TIME } from "../reference"
 // 時刻は固定の値（now）を渡す（描画の結果が、実行した日時に依存しない）。
 // 1 つの文書に Minimal Shell を 1 つだけ置くため、描画する Page を引数で選ぶ（サーバーとブラウザで同じ値を使う）。
 
-export type AuthSsrPage = "sign-in" | "sign-up" | "sign-up-invited" | "account-recovery" | "initial-setup"
-export const authSsrPages: AuthSsrPage[] = ["sign-in", "sign-up", "sign-up-invited", "account-recovery", "initial-setup"]
+// initial-setup-restored-empty（-en）：再開した値（initialValues）で、選択の項目（タイムゾーン、会計年度の開始月）が空の場合。
+// 選択の項目の必須の文（requiredMessage）を確かめる。プレビューの再開は選んだ値だけを保存するため、この状態は props でだけ起きる
+export type AuthSsrPage = "sign-in" | "sign-up" | "sign-up-invited" | "account-recovery" | "initial-setup" | "initial-setup-restored-empty" | "initial-setup-restored-empty-en"
+export const authSsrPages: AuthSsrPage[] = ["sign-in", "sign-up", "sign-up-invited", "account-recovery", "initial-setup", "initial-setup-restored-empty", "initial-setup-restored-empty-en"]
 
 const never = <T,>(): Promise<T> => new Promise<T>(() => undefined)
 const logo = <span className="text-ui font-semibold">Reference Application</span>
@@ -51,6 +53,21 @@ export function PagesAuthenticationSsrFixture({ page }: { page: AuthSsrPage }) {
             onSignOut={() => undefined}
             defaults={{ timeZone: "Asia/Tokyo", fiscalYearStartMonth: 4 }}
             timeZones={[{ value: "Asia/Tokyo", label: "日本時間（東京）" }]}
+            onCreate={never}
+            onConfirm={never}
+            onCreated={() => undefined}
+          />
+        )}
+        {(page === "initial-setup-restored-empty" || page === "initial-setup-restored-empty-en") && (
+          <InitialSetupPage
+            locale={page === "initial-setup-restored-empty-en" ? "en" : "ja"}
+            logo={logo}
+            account={{ name: "検品 太郎", email: "setup@example.com" }}
+            onSignOut={() => undefined}
+            defaults={{ timeZone: "Asia/Tokyo", fiscalYearStartMonth: 4 }}
+            timeZones={[{ value: "Asia/Tokyo", label: "日本時間（東京）" }]}
+            initialValues={{ name: "検品の組織", timeZone: "", fiscalYearStartMonth: "" }}
+            initialStep="region"
             onCreate={never}
             onConfirm={never}
             onCreated={() => undefined}

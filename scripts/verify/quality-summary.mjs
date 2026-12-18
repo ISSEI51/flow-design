@@ -69,6 +69,31 @@ const site = flag("site")
 const registry = flag("registry")
 const skills = flag("skills")
 const skillsFixtures = flag("skills_fixtures")
+// The skills jobs that the plan left out of an unresolved range because the commit tracks no file of their area
+// (scripts/quality/plan.mjs unresolvedSkillsScope), each with the reason. The verdict records them as unselectedJobs, so
+// it says why a skills job of a run that selects every check was skipped. An entry is valid only for a skills job whose
+// output is false, and only in full scope (an unresolved range).
+const skillsOutputs = { "skills-package": "skills", "skills-fixtures": "skills_fixtures" }
+let unselectedJobs = []
+try {
+  const value = needs.plan?.outputs?.unselected_jobs
+  const list = typeof value === "string" ? JSON.parse(value) : null
+  if (!Array.isArray(list)) throw Error(`expected a JSON list, got ${value ?? "missing"}`)
+  const seen = new Set()
+  for (const item of list) {
+    const valid = item && typeof item === "object" && !Array.isArray(item) && Object.keys(item).sort().join(",") === "job,reason" &&
+      typeof item.job === "string" && Object.hasOwn(skillsOutputs, item.job) && !seen.has(item.job) &&
+      typeof item.reason === "string" && item.reason !== ""
+    if (!valid) throw Error(`invalid entry ${JSON.stringify(item)}`)
+    seen.add(item.job)
+    const output = skillsOutputs[item.job]
+    if (needs.plan.outputs[output] !== "false") throw Error(`${item.job} is left out, but ${output} is ${needs.plan.outputs[output] ?? "missing"}`)
+  }
+  if (list.length && !full) throw Error("jobs are left out only on an unresolved range, which has full scope")
+  unselectedJobs = list
+} catch (error) {
+  planProblem(`plan.outputs.unselected_jobs: ${error.message}`)
+}
 const dateOnlyValue = needs.plan?.outputs?.date_only
 if (dateOnlyValue !== undefined && dateOnlyValue !== "" &&
     dateOnlyValue !== "false" && dateOnlyValue !== "true") {
@@ -194,6 +219,7 @@ const verdict = {
   results: Object.fromEntries(expectedJobs.map((name) => [name, result(name) ?? null])),
   selectedJobs,
   selectedJobsConcluded,
+  unselectedJobs,
 }
 mkdirSync(dirname(resolve(out)), { recursive: true })
 writeFileSync(out, JSON.stringify(verdict, null, 2) + "\n")

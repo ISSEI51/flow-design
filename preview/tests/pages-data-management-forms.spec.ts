@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test"
 import type { ReferenceBackend } from "../src/reference"
 import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
+import { pressWhileRuleErrorAppears } from "./rule-error-layout"
 
 // Data Management：Record Create と Record Edit の検品。
 // 必須の項目と保存の可否、会社名の重複の非同期の確認（失敗と確かめ直し）、IME の変換中、利用者が選ぶ地域の補完、
@@ -1652,4 +1653,32 @@ test.describe("a company-name rule error that appears on blur does not move the 
     // 英語の画面に日本語を混ぜない
     for (const id of [`${prefix}-name-result`, `${prefix}-name-error`]) expect(await page.getByTestId(id).textContent()).not.toMatch(/[぀-ヿ一-鿿]/)
   })
+})
+
+// Item 50：連絡先とメモの規則のエラー（形式、文字数）も、会社名と同じく配置を変えずに示す。Blur で出るため、別の欄を押した
+// mousedown の時点で出る。以前はエラーの文が入力欄の下に入り、項目が約 28px 高くなって、押している次の欄が動いた
+// （離した位置が外れ、押した操作が失われる）。短い文はラベルの行の終わり、アイコンは入力欄の中、全文は入力欄の説明。
+// メモは最後の項目で、次はフォームの操作の帯（キャンセル、登録する）。帯の保存できない理由の文（SaveBlockerNotice）は、エラーが
+// 現れると文が変わり、英語では 2 行になってキャンセルが動く（Item 43 の残りの課題と同じ。この PR では変えない）。
+// そのため、メモのエラーは上の電話番号を押して出し、項目の高さが変わらないことを確かめる。
+test.describe("Record Create: contact and note rule errors that appear on blur do not move the pressed control (item 50)", { tag: "@webkit" }, () => {
+  const CASES = [
+    { locale: "ja", field: "email", value: "yamada", press: "#record-create-phone", short: "例：you@example.com", full: "メールアドレスの形式が正しくありません（例：yamada@example.com）" },
+    { locale: "ja", field: "phone", value: "03 1234 5678", press: "#record-create-note", short: "例：03-1234-5678", full: "電話番号は、数字とハイフンで入力してください（例：03-1234-5678）" },
+    { locale: "ja", field: "note", value: "あ".repeat(2001), press: "#record-create-phone", short: "2,000 文字以内にしてください", full: "メモは 2,000 文字以内で入力してください" },
+    { locale: "en", field: "email", value: "yamada", press: "#record-create-phone", short: "e.g. you@example.com", full: "Enter a valid email address, such as yamada@example.com." },
+    // 電話番号のラベルの行は 256px（640px 以上）。英語のラベルと短い文が、Linux の CI のフォントでも収まる幅
+    { locale: "en", field: "phone", value: "03 1234 5678", press: "#record-create-note", short: "e.g. 03-1234-5678", full: "Use digits and hyphens, such as 03-1234-5678." },
+    { locale: "en", field: "note", value: "a".repeat(2001), press: "#record-create-phone", short: "2,000 characters or fewer", full: "Notes must be 2,000 characters or fewer." },
+  ] as const
+  for (const c of CASES) {
+    test(`${c.locale}: the ${c.field} error appears while ${c.press} is pressed; the field keeps its height, the pressed control stays and receives the click`, async ({ page }) => {
+      await open(page, `${c.locale === "en" ? "?locale=en" : ""}#/pages-record-create`)
+      await page.getByTestId("record-create-show-details").click()
+      const control = page.locator(`#record-create-${c.field}`)
+      await control.fill(c.value)
+      await pressWhileRuleErrorAppears(page, control, page.locator(c.press), c)
+      await expect(page.locator(c.press)).toBeFocused()
+    })
+  }
 })
