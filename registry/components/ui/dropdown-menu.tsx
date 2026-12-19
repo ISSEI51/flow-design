@@ -21,8 +21,15 @@ function DropdownMenuTrigger(props: MenuPrimitive.Trigger.Props) {
   return <MenuPrimitive.Trigger data-slot="dropdown-menu-trigger" {...props} />
 }
 
+// メニューの上のホイールとタッチのスクロールは、中のスクロールが端に達しても文書に続けない（overscroll-contain。Popover、
+// Combobox の一覧、Command、Dialog、Drawer、Sheet、Sidebar のスクロールする領域と同じ）。Base UI の Menu は、マウスと
+// キーボードで開いたときは背景のスクロールを止めるが、タップで開いたときは止めない（画面の幅に近いメニューを除く）。指定が
+// ないと、タップで開いたメニューの上で指を動かすと文書がスクロールし、メニューは開いたままトリガーと一緒に動いた。
+// 制限：macOS の WebKit は、中にスクロールする範囲がない（内容が収まる）要素では overscroll-behavior を扱わない（Playwright の macOS
+// の build のホイールで計測。popover.md）。CI の Linux の WebKit は扱う。iPhone の Safari は macOS の WebKit と同じと考えられる（推測。
+// iPhone では確かめていない）。
 const popupClassName = cn(
-  "max-h-(--available-height) max-w-(--available-width) min-w-48 overflow-x-hidden overflow-y-auto p-2",
+  "max-h-(--available-height) max-w-(--available-width) min-w-48 overflow-x-hidden overflow-y-auto overscroll-contain p-2",
   "rounded-md border border-border bg-popover text-ui text-popover-foreground shadow-menu outline-none",
   "origin-(--transform-origin) transition-[opacity,scale] duration-(--duration-normal) ease-enter data-ending-style:ease-exit",
   "data-starting-style:opacity-0 data-ending-style:opacity-0",

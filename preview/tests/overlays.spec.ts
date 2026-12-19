@@ -826,6 +826,46 @@ test.describe("Dropdown Menu", { tag: "@webkit" }, () => {
     await settle(menu)
     expect(await startingStyle(menu, "scale")).toBe("none")
   })
+
+  // タップで開いたメニューの上で指を動かしても、文書はスクロールしない（overscroll-contain。Popover、Combobox の一覧と同じ）。
+  // Base UI の Menu は、タップで開いたときは背景のスクロールを止めない（画面の幅に近いメニューを除く）。指定のない版（24dbfaa9）
+  // では、メニューの上で指を上へ 200px 動かすと文書が 185px スクロールし、メニューは開いたままトリガーと一緒に動いた
+  // （PR #117 の independent review の D4 では 201px）。メニューの外で指を動かすと、メニューは閉じる（Base UI）。
+  // touchDrag：Chromium の CDP の Input.dispatchTouchEvent（Playwright は WebKit にタッチのスクロールを送れない）。
+  // 先に、メニューを開く前に同じ位置で同じ操作をして、文書がスクロールすることを確かめる（「a touch scroll inside does not
+  // scroll the page」と同じ理由）。
+  test("a touch scroll over a menu opened by a tap does not scroll the page", async ({ page, browserName, isMobile }) => {
+    test.skip(!isMobile || browserName !== "chromium", "タッチのスクロールは Chromium の CDP で送る（タッチの画面の project だけ）")
+    await open(page, "dropdown-menu")
+    const trigger = page.getByTestId("menu-actions-trigger")
+    const place = () => trigger.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 120))
+    const html = page.locator("html")
+    // 対照：メニューが開く位置（トリガーの下）で、開く前に指を上へ 200px 動かすと、文書がスクロールする
+    await place()
+    const t = await box(trigger)
+    const start = await settledScrollTop(html)
+    await touchDrag(page, Math.round(t.x + t.width / 2), Math.round(t.y + t.height + 80), -200)
+    expect((await settledScrollTop(html)) - start).toBeGreaterThanOrEqual(100)
+    await place()
+    await trigger.tap()
+    const menu = page.getByTestId("menu-actions")
+    await settle(menu)
+    // 内容が収まるメニュー（中にスクロールする範囲がない）。Popover のタッチの検品と同じ場合を確かめる。範囲があるメニューでは、
+    // 中のスクロールが端に達するまで文書が動かないため、指定の有無を区別する条件が変わる
+    expect(await menu.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0)
+    // タップで開いたメニューは、背景のスクロールを止めていない（止めていれば、この検品は指定の有無を区別しない）
+    expect(await page.evaluate(() => [getComputedStyle(document.documentElement).overflowY, getComputedStyle(document.body).overflowY])).toEqual(["visible", "visible"])
+    const before = await settledScrollTop(html)
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(before + 200)
+    const tb = await box(trigger)
+    const b = await box(menu)
+    await touchDrag(page, Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2), -200)
+    expect(await settledScrollTop(html)).toBe(before)
+    expect((await box(trigger)).y).toBe(tb.y)
+    await expect(menu).toBeVisible()
+    // 指を動かした操作は、項目を実行しない
+    await expect(page.getByTestId("menu-actions-status")).toHaveText("")
+  })
 })
 
 test.describe("Sheet", { tag: "@webkit" }, () => {
