@@ -8,7 +8,8 @@ import { dirname, join } from "node:path"
 import test from "node:test"
 import { LANES_BY_PREVIEW_GROUP, SKILLS_AREAS, classify, classifyPreviewGroups, classifySkills, dateOnlyPlan, planFromRange, resolveRange, scopedLanes } from "./plan.mjs"
 import { LANES, PLAN_GROUPS, lanesForPlanGroups } from "./parallel-selection.mjs"
-import { previousRunBase, previousRunBaseFromEnv, REQUEST_TIMEOUT_MS } from "./plan-base.mjs"
+import { REQUEST_TIMEOUT_MS } from "./github-artifact.mjs"
+import { previousRunBase, previousRunBaseFromEnv } from "./plan-base.mjs"
 
 // plan.mjs and the modules it imports; a checkout runs them without node_modules.
 const PLAN_MODULES = ["plan.mjs", "plan-base.mjs", "github-artifact.mjs"]
@@ -1002,7 +1003,9 @@ test("an unresolved range needs the tracked files; a resolved range keeps the se
 // - paths with a slash, file names with an extension (a dot and a letter, then letters, digits, _ or -) and dotfiles,
 //   also at the repository root;
 // - the values of path keys (cache-dependency-path, node-version-file, working-directory, path);
-// - the directory argument of cd, pushd, --prefix, --cwd and -C, which can be a bare name (cd fixture, npm --prefix preview);
+// - the directory argument of cd, pushd, --prefix, --cwd and -C, which can be a bare name (cd fixture, npm --prefix preview),
+//   and the workspace of npm's --workspace and -w (npm ci --workspace preview; review of PR #118, N4), read as a directory
+//   (a workspace given by its package name is not a path of the area, so the check fails);
 // - shell variables that the job assigns (a value under $RUNNER_TEMP is not a repository path).
 // A ${{ }} expression outside ref:, an if: other than the job's plan output, a multi-line path value and a variable that
 // the job does not assign stop the check,
@@ -1033,6 +1036,9 @@ function jobPaths(job, block) {
       /(?<![\w$\/.-])[\w-]+(?:\.[\w-]+)*\.[A-Za-z][\w-]*(?![\w.\/-])/g,
       /(?<![\w$\/.-])\.\w[\w.-]*(?![\w.\/-])/g]) for (const [path] of rest.matchAll(pattern)) paths.add(path)
     for (const [, path] of rest.matchAll(/(?:^|[\s;&|(])(?:cd|pushd|--prefix|--cwd|-C)(?:\s+|=)["']?([\w.-][\w.\/-]*)/g)) paths.add(path)
+    // -w is npm's only in an npm command (grep -w is not a directory); --workspaces (every workspace) names none.
+    for (const [command] of rest.matchAll(/(?:^|[\s;&|(])npm\s[^;&|)]*/g))
+      for (const [, path] of command.matchAll(/\s(?:--workspace|-w)(?:\s+|=)["']?([\w.-][\w.\/-]*)/g)) paths.add(path)
   }
   return [...paths].sort()
 }
@@ -1075,6 +1081,9 @@ test("the paths that the skills jobs read in quality.yml lie in their areas (rev
   assert.deepEqual(added((b) => b.replace(build, `${build}          npm ci --prefix=site\n          pushd "vendor"\n          git -C registry status\n`)),
     ["registry", "site", "vendor"])
   assert.deepEqual(added((b) => b.replace(build, `${build}          bun install --frozen-lockfile fixture.lockb\n`)), ["fixture.lockb"])
+  // npm's workspace directory (review of PR #118, N4); -w of another command and --workspaces name no directory.
+  assert.deepEqual(added((b) => b.replace(build, `${build}          npm ci --workspace preview\n          npm run build -w site -w=vendor && grep -w word notes\n` +
+    "          npm ci --workspaces\n")), ["preview", "site", "vendor"])
   // The checkout's ref and the job's if: are the expressions that are allowed, and name no path; another if: stops the check.
   assert.equal(before.some((path) => /github|needs/.test(path)), false)
   assert.throws(() => pathsOf((b) => b.replace("      - name: Build an isolated React fixture\n", "      - name: Build an isolated React fixture\n        if: hashFiles('package-lock.json') != ''\n")),

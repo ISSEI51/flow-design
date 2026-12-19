@@ -1683,7 +1683,8 @@ test("a hung request ends the search at its time limit, with search.json and the
     assert.ok(Date.now() - started < 5000, `${Date.now() - started} ms`)
     assert.equal(search.kind, "none")
     assert.equal(search.rateLimit.before, null)
-    assert.match(search.reasons.join("; "), /^search error: time limit of the search reached: GitHub request GET \/actions\/workflows\/quality\.yml\/runs\?.* was not sent: its deadline has passed$/)
+    // The time limit reached while the run list is read is a stop, as at a later request (review of PR #118, N2).
+    assert.match(search.reasons.join("; "), /^search stopped: time limit of the search reached: GitHub request GET \/actions\/workflows\/quality\.yml\/runs\?.* was not sent: its deadline has passed$/)
     assert.deepEqual(silent.requests.map((entry) => entry.url), ["/rate_limit"])
     assert.ok(existsSync(join(dir2, "search.json")))
   } finally { await silent.close(); rmSync(dir2, { recursive: true, force: true }); rmSync(repo.dir, { recursive: true, force: true }) }
