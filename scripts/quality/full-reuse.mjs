@@ -796,7 +796,9 @@ export async function searchCommand({ dir, env, repo = root, deps = {} }) {
     }
   } catch (error) {
     search.kind = "none"
-    search.reasons.push(`search error: ${String(error?.message ?? error)}`)
+    // The request budget or the time limit can also end the search outside findSource (the run list, the rebuild): it is
+    // recorded as a stop, as findSource records it, and not as an error.
+    search.reasons.push(`${error instanceof SearchBudgetError ? "search stopped" : "search error"}: ${String(error?.message ?? error)}`)
   }
   writeJson(join(dir, "search.json"), search)
   output(env, { kind: search.kind })
