@@ -850,6 +850,9 @@ test.describe("Dropdown Menu", { tag: "@webkit" }, () => {
     await trigger.tap()
     const menu = page.getByTestId("menu-actions")
     await settle(menu)
+    // 内容が収まるメニュー（中にスクロールする範囲がない）。Popover のタッチの検品と同じ場合を確かめる。範囲があるメニューでは、
+    // 中のスクロールが端に達するまで文書が動かないため、指定の有無を区別する条件が変わる
+    expect(await menu.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0)
     // タップで開いたメニューは、背景のスクロールを止めていない（止めていれば、この検品は指定の有無を区別しない）
     expect(await page.evaluate(() => [getComputedStyle(document.documentElement).overflowY, getComputedStyle(document.body).overflowY])).toEqual(["visible", "visible"])
     const before = await settledScrollTop(html)
