@@ -243,6 +243,12 @@ const table = useTable({
   - 幅は、ドラッグでもキーでも、列の定義の `minSize` から `maxSize` の範囲になる。`dataTableDefaults` の `defaultColumn` が、列の定義にない値を 80px と 640px にする（v0.1.2 から。v0.1.1 までは TanStack Table の既定の 20px と上限なしだった）。状態の `columnSizing`（保存した幅、初期値）に範囲の外の幅があるときも、近い方の端の幅で描く。
   - 列の定義にも `defaultColumn` にも `maxSize` がない列は、幅に上限がない（`aria-valuemax` は TanStack Table の上限なしの値 `Number.MAX_SAFE_INTEGER`）。この列では、End は幅を変えない（最大の幅にすると、表がブラウザーの扱える最大の幅になる）。区切りは End の既定の動作だけを止める。
   - 区切りは ← →、Home、End、Enter の既定の動作を止める。区切りでこれらのキーを押しても、ブラウザーは表もページもスクロールしない（止めないと、WebKit は Home と End で表を左端までスクロールし、Chromium はページを縦にスクロールする）。
+  - マウスとペンで区切りを押すと、区切りは押下の既定の動作（文字の選択の開始、選択した文字のドラッグの開始）を止め、フォーカスだけを区切りに移す。表もページもスクロールせず、フォーカスの枠も出さない（`focus({ preventScroll: true, focusVisible: false })`）。区切りのドラッグは見出しの文字を選択せず、見出しの文字を選択した状態から区切りを押しても、選択した文字ではなく列の幅を動かす。区切りの外の見出しの文字は、これまでどおり選択できる。
+    - 押した後にキー（修飾キーだけの押下を除く）を押すと、フォーカスの枠を出し、区切りを表示する（`data-keyboard`。`:focus-visible` と同じ枠と表示）。フォーカスが離れるまで表示し、その後にマウスで押しても消さない（Tab で区切りに移したフォーカスを押したときと同じ）。Chromium は、`focusVisible: false` で移したフォーカスでは、その後にキーを押しても `:focus-visible` に一致させない（フォーカスが離れるまで）ため、`:focus-visible` だけでは枠が出ない。WebKit は、キーの押下で `:focus-visible` に一致させる。
+    - `focusVisible` を扱わないブラウザー（Chrome と Edge の 144 まで、Safari の 18.3 まで。PR #126 の independent review が 2026-12-19 に caniuse で確認）では、区切りを押すたびにフォーカスの枠が出る（v0.1.1 では押しただけでは出なかった）。
+    - iPadOS の Safari の Apple Pencil は、タッチのイベントを送ると考えられる（推測。確かめていない）。その場合、ペンの押下は指と同じ経路（`onTouchStart`）になり、フォーカスを区切りに移さない（指で押したときと同じ）。
+    - v0.1.1 までは押下の既定の動作を止めていなかった（TanStack Table も `mousedown` と `mousemove` の既定の動作を止めない）。WebKit は `user-select: none` の区切りの押下からも文字の選択を始め、ドラッグの間に見出しの文字を選択した（文字のない選択を含む）。Linux の WebKit では、その選択の中で区切りを押した次のドラッグで、選択した文字のドラッグが始まり、ページにポインターの移動と `mouseup` が届かなかった。幅は最初の移動で止まり、列は幅を変えている状態（`data-resizing`）のまま残り、次の押下も同じになった。
+    - タッチの押下は変えていない。区切りは `touch-action: none` で、TanStack Table が `touchmove` と `touchend` の既定の動作を止める。
   - 右から左に書く画面（`dir="rtl"`）では、← → キーとドラッグが、区切りをキーとポインターの向きと逆に動かす（→ キーと右へのドラッグで列が広がり、列の左端にある区切りは左に動く）。v0.1.0 からの動作で、`DataTable` は ← → キーを入れ替えず、TanStack Table の `columnResizeDirection` も設定していない。
 - 列を固定した表では、キーボードでフォーカスした要素（列幅の区切り、並べ替えのボタン、セルの中のリンクなど）が固定した列の下に隠れないように、表を横にスクロールする（WCAG 2.2 の 2.4.11 Focus Not Obscured (Minimum)）。
   - `DataTable` は、表の外側の要素（`data-slot="table-container"`）の `scroll-padding-inline-start` と `scroll-padding-inline-end` に、左端と右端に固定した列の幅の合計を設定する。値は列幅の変更、列の固定と表示の切り替えに従う。全体が固定した列の下にある要素は、ブラウザーが固定した列の外までスクロールする。

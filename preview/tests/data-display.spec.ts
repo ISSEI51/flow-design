@@ -1067,12 +1067,10 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     await expect(status).toBeFocused()
     // ドラッグ（マウス）も同じ範囲で止まる。624px から右へ 40px 動かすと 640px。Enter で列の定義の幅（128px）に戻してから、
     // 左へ 80px 動かすと 80px。どちらも、キーで動かした区切り（表の見えている範囲にある）を押す。
-    // ドラッグの前に、文字の選択を解除する。WebKit では、区切りのドラッグが見出しの文字を選択する（v0.1.0 から。selectstart の
-    // 対象は th）。Linux の WebKit（CI）は、選択した範囲の中の区切りを押して動かすと、選択した文字のドラッグを始め、ページに
-    // ポインターの移動が届かなくなる（2 回目のドラッグが 128 → 108px で止まった。run 50333151187）。この検品は幅の範囲を確かめる
-    // ためのもので、文字の選択とそれによるドラッグの停止は確かめない（製品の既存の問題。PR #122 で後続として記録した）。
+    // 2 回のドラッグの間に文字の選択を解除しない。区切りの押下が文字の選択を始めない版より前（24dbfaa9）は、WebKit のドラッグが
+    // 見出しの文字を選択し、Linux の WebKit（CI）では 2 回目のドラッグが 128 → 108px で止まった（run 50333151187）。
+    // 選択とドラッグの関係は、次のテストが確かめる。
     const drag = async (dx: number) => {
-      await page.evaluate(() => document.getSelection()?.removeAllRanges())
       const s = await settledBox(status)
       await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2)
       await page.mouse.down()
@@ -1093,6 +1091,120 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     await expect(company).toHaveAttribute("aria-valuenow", "160")
     await page.keyboard.press("End")
     await expect(company).toHaveAttribute("aria-valuenow", "640")
+  })
+
+  // 区切りをマウスで押してドラッグしても、文字を選択しない。区切りの mousedown は既定の動作を止め、フォーカスだけを移す（枠は
+  // 出さない）。止めない版（24dbfaa9 まで。v0.1.0 から）では、WebKit がドラッグの間に見出しの文字を選択し（この幅では文字のない
+  // 選択）、Linux の WebKit（CI の build）は、その選択の中で区切りを押した次のドラッグで、選択した文字のドラッグを始めた。
+  // ページにポインターの移動と mouseup が届かず、2 回目のドラッグは 168 → 178px で止まり、data-resizing が残った
+  // （PR #122 の delta review）。見出しの行全体を選択した状態から区切りを押した場合も、選択した文字をドラッグしない。
+  // 区切りの外の見出しの文字は、これまでどおりマウスで選択できる。
+  // device pixel ratio は、すべての project で 1 にする（project の既定は desktop 1、mobile 2.625、webkit 2、webkit-mobile 3）。
+  // CI の WebKit の lane は画面フレームを含む trace を記録し、1280 × 800 の表を大きな device pixel ratio で描くと遅い。
+  // 既定のままの版（043db34f）は、CI で webkit-mobile が 31.0 秒（run 50406762730。既定の時間の上限 30 秒を超えた）と
+  // 44.5 秒（run 50413146615）かかった（webkit は 14.5 秒と 14.7 秒）。手元の Linux の WebKit（CI の build、同じ trace の
+  // 設定）では、webkit-mobile が 57.2 秒、60.0 秒、61.9 秒（時間切れ）から 16.6–17.9 秒に、webkit が 32.8–41.6 秒から
+  // 17.1–17.4 秒になった。device pixel ratio 1 でも、止めない版（24dbfaa9）は webkit と webkit-mobile（macOS と Linux）で
+  // 最初のドラッグの選択の確認で失敗する。
+  test.describe("device pixel ratio 1", () => {
+    test.use({ deviceScaleFactor: 1 })
+    test("a separator drag selects no text, and the next drag resizes the column, also from inside a selection", async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await open(page, "data-table")
+      const c = client(page)
+      await expect(count(c, "client")).toHaveText(`${fmt(customers.length)}件`)
+      const header = c.getByRole("checkbox", { name: "このページの行をすべて選択" })
+      await header.evaluate((el) => el.scrollIntoView({ block: "center" }))
+      await settledBox(header)
+      const status = c.getByRole("separator", { name: "契約状況の列幅" })
+      await expect(status).toHaveAttribute("aria-valuenow", "128")
+      const selection = () =>
+        page.evaluate(() => {
+          const s = document.getSelection()!
+          return { collapsed: s.isCollapsed, text: s.toString() }
+        })
+      const drag = async (dx: number) => {
+        const s = await settledBox(status)
+        await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2)
+        await page.mouse.down()
+        await page.mouse.move(s.x + s.width / 2 + dx, s.y + s.height / 2, { steps: 4 })
+        await page.mouse.up()
+      }
+      // 2 回続けて右へ 40px。[ドラッグの後の幅]
+      for (const width of ["168", "208"]) {
+        await drag(40)
+        await expect(status, width).toHaveAttribute("aria-valuenow", width)
+        await expect(status, width).not.toHaveAttribute("data-resizing")
+        expect(await selection(), width).toEqual({ collapsed: true, text: "" })
+        await expect(status, width).toBeFocused()
+        expect(await status.evaluate((el) => el.matches(":focus-visible")), width).toBe(false)
+        await expect(status, width).toHaveCSS("outline-style", "none")
+      }
+      // 見出しの行全体（区切りを含む）を選択してから、区切りを押して左へ 40px
+      await c.locator("thead").first().evaluate((el) => {
+        const r = document.createRange()
+        r.selectNodeContents(el)
+        getSelection()!.removeAllRanges()
+        getSelection()!.addRange(r)
+      })
+      await drag(-40)
+      await expect(status).toHaveAttribute("aria-valuenow", "168")
+      await expect(status).not.toHaveAttribute("data-resizing")
+      // 押した区切りにフォーカスが残り、続けてキーで幅を変えられる。キーを押すと、フォーカスの枠と区切りを表示する（ポインターを
+      // 見出しの外へ動かしてから確かめる。見出しのホバーでも区切りを表示するため）。Chromium は、focusVisible: false で移した
+      // フォーカスでは、キーを押しても :focus-visible に一致させない。e9f239d4 では、desktop と mobile で枠が出ず、desktop では
+      // 区切りが opacity 0 のままだった（PR #126 の independent review の finding 1）
+      const head = await box(c.locator("thead").first())
+      await page.mouse.move(head.x + 8, head.y + head.height + 200)
+      await expect(status).toHaveCSS("outline-style", "none")
+      // 修飾キーだけの押下では、枠を出さない
+      await page.keyboard.press("Shift")
+      await expect(status).toHaveCSS("outline-style", "none")
+      await page.keyboard.press("ArrowLeft")
+      await expect(status).toHaveAttribute("aria-valuenow", "152")
+      await expect(status).toHaveCSS("outline-style", "solid")
+      await expect(status).toHaveCSS("opacity", "1")
+      const press = async () => {
+        const p = await settledBox(status)
+        await page.mouse.move(p.x + p.width / 2, p.y + p.height / 2)
+        await page.mouse.down()
+        await page.mouse.up()
+        await expect(status).toBeFocused()
+      }
+      // もう一度マウスで押しても（動かさない）、フォーカスが離れるまで枠を残す（Tab で区切りに移したフォーカスを押したときと同じ。
+      // WebKit は、:focus-visible に一致した区切りの押下では一致を保つ）。幅は変わらない
+      await press()
+      await expect(status).toHaveCSS("outline-style", "solid")
+      await expect(status).toHaveAttribute("aria-valuenow", "152")
+      // Tab でフォーカスを離してから押すと、枠を出さない（フォーカスが離れたときに data-keyboard を外す）
+      await page.keyboard.press("Tab")
+      await expect(status).not.toBeFocused()
+      await press()
+      await expect(status).toHaveCSS("outline-style", "none")
+      await expect(status).toHaveAttribute("aria-valuenow", "152")
+      // 区切りの外の見出しの文字の選択：契約状況の文字の先頭を押し、担当者の文字の中央まで動かす
+      await page.evaluate(() => getSelection()!.removeAllRanges())
+      const textBox = (name: string) =>
+        c.locator("thead th", { hasText: name }).first().evaluate((th, n) => {
+          const walker = document.createTreeWalker(th, NodeFilter.SHOW_TEXT)
+          for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+            if (t.textContent!.trim() !== n) continue
+            const r = document.createRange()
+            r.selectNodeContents(t)
+            const b = r.getBoundingClientRect()
+            return { x: b.x, y: b.y, width: b.width, height: b.height }
+          }
+          throw new Error(`見出しの文字がない：${n}`)
+        }, name)
+      const from = await textBox("契約状況")
+      const to = await textBox("担当者")
+      await page.mouse.move(from.x + 1, from.y + from.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 })
+      await page.mouse.up()
+      expect((await selection()).text.replace(/\s+/g, " ")).toMatch(/^契約状況 担/)
+      await expect(status).toHaveAttribute("aria-valuenow", "152")
+    })
   })
 
   // 上限のない列（製品が dataTableDefaults.defaultColumn を含めずに defaultColumn を渡し、列に maxSize がないとき）では、End は

@@ -617,6 +617,19 @@ function DataTableColumnHeader<TData extends RowData, TValue extends CellData>({
   )
 }
 
+// 区切りをマウスとペンで押したときのフォーカス。既定の動作を止めた押下と同じく、ページも表もスクロールせず（preventScroll）、
+// フォーカスの枠も出さない（focusVisible: false。スクリプトでフォーカスを移すと、ポインターでまだ押していないページやキーボードの
+// 操作の後では、Chromium と WebKit が :focus-visible に一致させ、区切りと枠を表示したままにする）。focusVisible を扱わない
+// ブラウザー（Chrome と Edge の 144 まで、Safari の 18.3 まで）では、押すたびに枠が出る。focusVisible は古い TypeScript の
+// FocusOptions にないため、オブジェクトの literal を直接渡さない。
+// Chromium は、focusVisible: false で移したフォーカスでは、その後にキーを押しても :focus-visible に一致させない（フォーカスが
+// 離れるまで）。WebKit はキーの押下で一致させる。そのため、押した後にキーを押したことは data-keyboard で示し、:focus-visible と
+// 同じ枠と表示にする。フォーカスが離れたときに外す。その後にマウスで押しても外さない（Tab で区切りに移したフォーカスを押したときと
+// 同じく、どのブラウザーでも枠を残す。WebKit は、:focus-visible に一致した区切りの押下では一致を保つ）。
+const POINTER_FOCUS = { preventScroll: true, focusVisible: false }
+// 修飾キーだけの押下は、キーボードの操作として扱わない（ブラウザーの :focus-visible と同じ）
+const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "AltGraph", "Meta", "CapsLock", "Fn", "FnLock", "NumLock", "ScrollLock", "Hyper", "Super", "Symbol", "SymbolLock", "OS"])
+
 // 列の幅を変える区切り。ドラッグ、タッチに加え、フォーカスして ← → キーで 16px ずつ（Shift で 64px）変え、Home で最小、
 // End で最大の幅にする（APG の Window Splitter）。ダブルクリックと Enter で元の幅に戻す。
 // 上限のない列（maxSize がない列）では、End は幅を変えない。Number.MAX_SAFE_INTEGER px にすると、表がブラウザーの扱える最大の幅
@@ -644,11 +657,24 @@ function DataTableResizeHandle<TData extends RowData>({ header, label }: { heade
       tabIndex={0}
       data-slot="data-table-resize-handle"
       data-resizing={column.getIsResizing() || undefined}
-      onMouseDown={handler}
+      // マウスとペンの押下は、既定の動作（文字の選択の開始、選択した文字のドラッグの開始、フォーカスの移動）を止め、フォーカスだけを
+      // 区切りに移す（POINTER_FOCUS）。止めないと、WebKit は user-select: none の区切りの押下からも文字の選択を始め、ドラッグの間に
+      // 見出しの文字を選択する（TanStack Table は mousedown と mousemove の既定の動作を止めない）。Linux の WebKit は、選択した
+      // 範囲の中で区切りを押して動かすと、選択した文字のドラッグを始める。ページにポインターの移動と mouseup が届かず、列は幅を
+      // 変えている状態（data-resizing）のまま残り、次の押下も同じになった（v0.1.0 から v0.1.1 まで）。
+      // タッチ（onTouchStart）は変えない。区切りは touch-none で、TanStack Table が touchmove と touchend の既定の動作を止める。
+      onMouseDown={(e) => {
+        e.preventDefault()
+        e.currentTarget.focus(POINTER_FOCUS)
+        handler(e)
+      }}
       onTouchStart={handler}
       onDoubleClick={() => column.resetSize()}
       onClick={(e) => e.stopPropagation()}
+      onBlur={(e) => e.currentTarget.removeAttribute("data-keyboard")}
       onKeyDown={(e) => {
+        // マウスで押した後に、キーを押したら枠と区切りを表示する（POINTER_FOCUS のコメント）
+        if (!MODIFIER_KEYS.has(e.key)) e.currentTarget.setAttribute("data-keyboard", "")
         const step = e.shiftKey ? 64 : 16
         if (e.key === "ArrowLeft") resize(size - step)
         else if (e.key === "ArrowRight") resize(size + step)
@@ -661,9 +687,9 @@ function DataTableResizeHandle<TData extends RowData>({ header, label }: { heade
       }}
       className={cn(
         "absolute inset-y-0 end-0 z-[2] flex w-4 cursor-col-resize touch-none items-center justify-center select-none",
-        "rounded-xs outline-none focus-visible:focus-ring",
+        "rounded-xs outline-none focus-visible:focus-ring data-keyboard:focus:focus-ring",
         "after:h-5 after:w-0.5 after:rounded-full after:bg-border-strong",
-        "opacity-0 transition-opacity duration-(--duration-fast) group-hover/head:opacity-100 focus-visible:opacity-100 data-resizing:opacity-100 pointer-coarse:opacity-100",
+        "opacity-0 transition-opacity duration-(--duration-fast) group-hover/head:opacity-100 focus-visible:opacity-100 data-keyboard:focus:opacity-100 data-resizing:opacity-100 pointer-coarse:opacity-100",
         "data-resizing:after:bg-primary"
       )}
     />
