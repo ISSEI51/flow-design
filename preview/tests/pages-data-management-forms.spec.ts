@@ -1253,13 +1253,33 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     expect(await detached!.evaluate((el: HTMLElement) => el.style.minHeight), "the hold stayed on the unmounted notice area").toBe("")
   })
 
+  /**
+   * ResizeObserver の通知を、window.__fdResizeObserverDelay ms 後のタスクで渡す（0 の間はそのまま渡す）。幅を変えた後の描画の更新
+   * （ResizeObserver の通知）が、テストの次の読み取りより後になった CI の順序を、どの環境でも作る（main 4f67be0c、pages-webkit）
+   */
+  const delayResizeObserver = (page: Page) =>
+    page.addInitScript(() => {
+      const Native = window.ResizeObserver
+      const w = window as unknown as { __fdResizeObserverDelay: number }
+      w.__fdResizeObserverDelay = 0
+      window.ResizeObserver = class extends Native {
+        constructor(callback: ResizeObserverCallback) {
+          super((entries, observer) => {
+            const delay = w.__fdResizeObserverDelay
+            if (delay > 0) setTimeout(() => callback(entries, observer), delay)
+            else callback(entries, observer)
+          })
+        }
+      }
+    })
+
   // PR #115 の独立レビュー：幅が変わって文の行の数が変わった後も、保持は領域の自身の高さに合う（大きさの変化の通知の中では書かず、
-  // 次の描画の前に合わせ直す）。理由の領域に長い文を置き、狭くすると文の行が増え、広くすると減る（Record Create の理由の文は、1280px
+  // 次の描画の前に合わせ直す）。理由の領域に文を置き、狭くすると文の行が増え、広くすると減る（Record Create の理由の文は、1280px
   // と 240px で同じ 69px だった）。
   // 横に並べる配置と縦に積む配置の間の変化は、置き方が変わって FormActions が描き直され、描画の後の確認でも合わせ直す。そのため、縦に
   // 積む配置のまま幅だけを変える（360px と 240px）場合も確かめる。この場合は置き方が変わらず描き直されないため、合わせ直すのは
   // ResizeObserver の後の次の描画の前だけ（PR #115 の差分のレビュー L1。それを外した変異では、以前のこのテストは 8 回とも通った）
-  test("Record Create: after a width change, the notice height hold equals the area's own height", { tag: "@webkit" }, async ({ page }) => {
+  async function widthChangeKeepsHold(page: Page, { text, resizeObserverDelay = 0 }: { text: string; resizeObserverDelay?: number }) {
     const prefix = "record-create"
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.goto("about:blank")
@@ -1279,23 +1299,54 @@ test.describe("the company-name check does not move an open Select list (#66)", 
         return fits ? "fits" : `inline ${inline || "none"}, own ${Math.round(own * 10) / 10}px`
       })
     const ownHeight = () => slot.evaluate((el: HTMLElement) => el.getBoundingClientRect().height)
-    // 置き方：揃える端（data-anchor）と、文がボタンより前か
+    // 置き方：揃える端（data-anchor）と、文がボタンより前か。stacked は CSS（@lg/form-actions）が縦に積む並び
     const arrangement = () =>
-      bar.locator("[data-anchor]").evaluate((el) => ({ anchor: el.getAttribute("data-anchor"), noticeFirst: el.firstElementChild?.getAttribute("data-slot") === "form-actions-notice" }))
-    const width = (w: string) => bar.evaluate((el: HTMLElement, v) => (el.style.width = v), w)
-    await slot.evaluate((el: HTMLElement) => {
+      bar.locator("[data-anchor]").evaluate((el) => ({
+        anchor: el.getAttribute("data-anchor"),
+        noticeFirst: el.firstElementChild?.getAttribute("data-slot") === "form-actions-notice",
+        stacked: getComputedStyle(el).flexDirection === "column",
+      }))
+    // FormActions が今の幅と文を処理し終えるまで待つ（w を渡すと、先に幅を変える）。FormActions は大きさの変化を ResizeObserver の
+    // 通知の中で確かめ（置き方を変えると React が描き直す）、保持は次の描画の前に合わせ直す。ここで作る ResizeObserver は FormActions
+    // のものより後に作るため、同じ通知の中で後に呼ばれる。その後の 2 回の描画と 1 つのタスクで、合わせ直しと、置き方の変更の描画が終わる。
+    // 以前は幅を変えた後、保持が合う（state）までだけ待った。CI の Linux の文字では、理由の領域の高さが横に並べる配置と 360px で
+    // 同じ（189px）ため、すぐに合い、FormActions が 360px を処理する前に置き方を読んだ。横に並べる配置の置き方（文が先、上端）を
+    // 360px の置き方として記録し、FormActions は 240px で初めて縦に積む配置への変化を処理して、画面の下に貼り付いているため下端に
+    // 揃えた（end）。置き方が違うとして失敗した（main 4f67be0c、pages-webkit の webkit-mobile）
+    const handled = (w?: string) =>
+      bar.evaluate(
+        (el: HTMLElement, v) =>
+          new Promise<void>((resolve) => {
+            if (v !== undefined) el.style.width = v
+            const observer = new ResizeObserver(() => {
+              observer.disconnect()
+              requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0)))
+            })
+            observer.observe(el)
+          }),
+        w
+      )
+    const width = (w: string) => handled(w)
+    await slot.evaluate((el: HTMLElement, t) => {
       const long = document.createElement("p")
       long.dataset.testBlock = ""
-      long.textContent = "幅が変わると行の数が変わる、確かめるための長い文です。".repeat(4)
+      long.textContent = t
       el.appendChild(long)
-    })
+    }, text)
     await expect.poll(state).toBe("fits")
+    // 文を加えた後の処理（ResizeObserver の通知と、それが求めた次の描画の前の合わせ直し）を残さない。残ると、合わせ直しが次の幅の
+    // 変化の後に動き、その幅を処理する（再現のテストで、通知を遅らせても置き方が先に変わった）
+    await handled()
     const wide = await ownHeight()
+    if (resizeObserverDelay > 0) await page.evaluate((d) => ((window as unknown as { __fdResizeObserverDelay: number }).__fdResizeObserverDelay = d), resizeObserverDelay)
     // 縦に積む配置へ（置き方が変わる）
     await width("360px")
     await expect.poll(state, { message: "the hold does not equal the area's own height after the bar became stacked" }).toBe("fits")
     const stacked = await ownHeight()
     const stackedArrangement = await arrangement()
+    // 縦に積む配置の置き方（縦に積む配置で文がボタンより前なのは、下端に揃える場合だけ。useNoticeArrangement）
+    expect(stackedArrangement.stacked, "the bar is not stacked at 360px").toBe(true)
+    expect(stackedArrangement.noticeFirst, "the bar is stacked at 360px, but the notice and the buttons keep the side-by-side order").toBe(stackedArrangement.anchor === "end")
     // 縦に積む配置のまま狭くする（置き方は変わらない）
     await width("240px")
     await expect.poll(state, { message: "the hold does not equal the area's own height after the stacked bar got narrower" }).toBe("fits")
@@ -1311,6 +1362,21 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     await width("")
     await expect.poll(state, { message: "space was left after the bar got wider" }).toBe("fits")
     expect(await ownHeight()).toBeCloseTo(wide, 0)
+    return { wide, stacked, narrow }
+  }
+
+  test("Record Create: after a width change, the notice height hold equals the area's own height", { tag: "@webkit" }, async ({ page }) => {
+    await widthChangeKeepsHold(page, { text: "幅が変わると行の数が変わる、確かめるための長い文です。".repeat(4) })
+  })
+
+  // main 4f67be0c の pages-webkit（webkit-mobile）の失敗の再現：FormActions が幅の変化を処理する（ResizeObserver の通知）のが、
+  // テストの次の読み取りより後になる順序を、通知を 500ms 遅らせて作る。文は、横に並べる配置と 360px で同じ 1 行（CI の Linux の文字で
+  // 長い文が同じ 5 行だった状態。保持はすぐに合う）、240px で 2 行になる長さにする。幅を変えた後に FormActions の処理を待たない
+  // 以前のテストは、360px の置き方として横に並べる配置の置き方を読み、失敗する
+  test("Record Create: the width test reads the arrangement after FormActions has handled each width change, also when ResizeObserver notifications come late (main 4f67be0c pages-webkit)", { tag: "@webkit" }, async ({ page }) => {
+    await delayResizeObserver(page)
+    const { wide, stacked } = await widthChangeKeepsHold(page, { text: "行の数が変わる、確かめるための文です。", resizeObserverDelay: 500 })
+    expect(stacked, "the scenario needs the same notice height at the full width and at 360px").toBeCloseTo(wide, 0)
   })
 
   // Item 50（PR #93 のレビュー）：横に並べるか縦に積むかは、CSS（@lg/form-actions の Container Query）が決めた並びで判断する。以前は
