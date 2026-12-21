@@ -7,7 +7,7 @@ import { basename, isAbsolute, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { isDeepStrictEqual } from "node:util"
 import { checkoutIdentity, checkoutOf, dirtyCount, fileHashes } from "./preview-full-ci.mjs"
-import { verifiedArtifact } from "./github-artifact.mjs"
+import { githubRequest, verifiedArtifact } from "./github-artifact.mjs"
 import { parallelReviewProblems } from "./parallel-review.mjs"
 import { LANES, hash, lanesForPlanGroups, listCurrentCheckout, listCurrentListings, listLaneCheckout, plannedGroupTests,
   selectedFromFiles, selectionEvidence, selectionFromListings, testIdentity, testsOf } from "./parallel-selection.mjs"
@@ -393,12 +393,14 @@ export function inspectLane({ dir, lane, env, checkout, selection, laneListing, 
     timeoutDifferences, runtimeVersions, artifact: artifact && { id: artifact.id, digest: artifact.digest, zipSha256: artifact.zipSha256 }, jobId: job?.id ?? null } }
 }
 
-const getJson = (token, repository) => async (path) => {
-  const response = await fetch(`https://api.github.com/repos/${repository}${path}`, { headers: {
+// GET of the REST API below /repos/<repository>, through githubRequest (a bounded retry on HTTP 5xx and network errors).
+// api and retry (githubRequest's options) are for tests.
+export const getJson = (token, repository, { api = "https://api.github.com", retry = {} } = {}) => async (path) => {
+  const result = await githubRequest(`${api}/repos/${repository}${path}`, { headers: {
     Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
-  } })
-  if (!response.ok) throw new Error(`GitHub API ${path} returned HTTP ${response.status}`)
-  return response.json()
+  }, read: (response) => response.json(), label: `GET ${path}`, ...retry })
+  if (!result.ok) throw new Error(`GitHub API ${path} returned HTTP ${result.status}`)
+  return result.body
 }
 
 function currentAttemptJob(listing, env, name) {

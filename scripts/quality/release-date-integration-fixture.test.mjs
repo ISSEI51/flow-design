@@ -188,6 +188,23 @@ test("GitHub transport is pinned to the repository and rejects an API error", as
   await assert.rejects(get("/../another-repository"), /invalid GitHub API path/)
 })
 
+test("GitHub metadata transport retries HTTP 5xx and network errors with a 30 s limit per attempt, and not 4xx", async () => {
+  const seen = []
+  const lines = []
+  const answers = [() => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError") },
+    () => new Response("{}", { status: 503 }), () => Response.json({ id: 7 }), () => new Response("{}", { status: 404 })]
+  const get = githubGet("fixture-token", async (url, options) => { seen.push(options); return answers[seen.length - 1]() },
+    { delaysMs: [1, 1], log: (line) => lines.push(line) })
+  assert.deepEqual(await get("/actions/runs/107"), { id: 7 })
+  assert.deepEqual(lines, ["GitHub request GET /actions/runs/107 failed with no response within 30000 ms; retry 1 of 2 in 1 ms",
+    "GitHub request GET /actions/runs/107 failed with HTTP 503; retry 2 of 2 in 1 ms"])
+  assert.ok(seen.every((options) => options.signal instanceof AbortSignal && options.redirect === "error" &&
+    options.headers.Authorization === "Bearer fixture-token"))
+  await assert.rejects(get("/actions/runs/108"), /^Error: GitHub API \/actions\/runs\/108 returned HTTP 404$/)
+  assert.equal(seen.length, 4)
+  assert.equal(lines.length, 2)
+})
+
 test("GitHub metadata transport accepts only fixed jobs and artifact paths without redirecting credentials", async () => {
   const seen = []
   const get = githubGet("fixture-token", async (url, options) => {
@@ -213,13 +230,16 @@ test("artifact redirect never forwards the GitHub token to storage", async () =>
     return seen.length === 1 ? new Response(null, { status: 302, headers: { location: "https://storage.example.invalid/zip" } }) :
       new Response("zip", { status: 200 })
   }
+  const signal = AbortSignal.timeout(60_000)
   const response = await artifactFetchWithoutCredentialForward(fetchImpl,
     "https://api.github.com/repos/ISSEI51/flow-design/actions/artifacts/501/zip",
-    { headers: { Authorization: "Bearer fixture-token" } })
+    { headers: { Authorization: "Bearer fixture-token" }, signal })
   assert.equal(await response.text(), "zip")
   assert.equal(seen[0].options.redirect, "manual")
+  assert.equal(seen[0].options.signal, signal)
   assert.equal(seen[1].url, "https://storage.example.invalid/zip")
-  assert.deepEqual(seen[1].options, { redirect: "error", headers: { Accept: "application/octet-stream" } })
+  // The storage request has no credential, and the attempt's signal (its timeout) also ends it.
+  assert.deepEqual(seen[1].options, { redirect: "error", headers: { Accept: "application/octet-stream" }, signal })
   await assert.rejects(artifactFetchWithoutCredentialForward(async () =>
     new Response(null, { status: 302, headers: { location: "http://storage.example.invalid/zip" } }),
   "https://api.github.com/repos/ISSEI51/flow-design/actions/artifacts/501/zip", {}), /invalid GitHub artifact redirect/)

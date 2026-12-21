@@ -1270,8 +1270,10 @@ async function openCalendar(page: Page, scope: Locator, name = "カレンダー�
     ? page.locator("[data-slot=date-picker-drawer][data-open]")
     : page.locator("[data-slot=date-picker-content][data-open]")
   await expect(overlay).toBeVisible()
-  // 768px 未満の Drawer は下から開く。開き終わる前に押すと、押す位置の日付が動いている
-  if (await narrow(page)) await openedOverlay(overlay)
+  // 開き終わってから返す。768px 未満の Drawer は下から開き、それ以外の Popover は拡大しながら開くため、開き終わる前に押すと、
+  // 押す位置の日付が動いている（Popover の開く途中の押下は、Playwright が "not stable" で押し直すたびに文書を scroll する。
+  // docs/web/pages/verification-stability.md の規則 1）
+  await openedOverlay(overlay)
   return overlay
 }
 

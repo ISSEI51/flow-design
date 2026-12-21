@@ -1,16 +1,19 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
+import { createServer } from "node:http"
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
+import { REQUEST_TIMEOUT_MS } from "./github-artifact.mjs"
 import { LANES } from "./parallel-selection.mjs"
 import {
-  apiTreeEntries, buildDigest, candidateOf, classifyDifferences, compareBuilds, decideCommand, findSource as findSourceAt, isReleaseMetadata,
+  apiTreeEntries, buildDigest, candidateOf, classifyDifferences, compareBuilds, decideCommand, findSource as findSourceAt, getJson, isReleaseMetadata,
   judgeCommand as judgeCommandAt, MAX_SEARCH_REQUESTS, MAX_SOURCE_RUNS, MIN_RATE_REMAINING, NOT_COMPARED, parseLsTree, proofMarkdown,
   failureAfterSource, rebuildSourceTree, RERUN_WINDOW_DAYS, REUSE_RECOVERY, reuseNeedsProblems, runIdentityProblem, scanReleaseReferences, SearchBudgetError,
-  searchCommand as searchCommandAt, searchRequests, SEARCH_EXPIRY_MARGIN_MS, sourceVerdictProblems, summaryText,
+  searchCommand as searchCommandAt, searchRequests, SEARCH_EXPIRY_MARGIN_MS, SEARCH_TIME_LIMIT_MS, sourceVerdictProblems, summaryText,
   treeDifferences, verifySourceRun as verifySourceRunAt,
 } from "./full-reuse.mjs"
 
@@ -1190,6 +1193,17 @@ const jobBlock = (name) => {
   return match[1]
 }
 
+test("the search's requests end at least 2 minutes before the search step's limit, and decide and the upload then run", () => {
+  const reuse = jobBlock("preview-full-reuse")
+  // The lines of the search step, up to the next step ("      - ").
+  const step = /id: search\n(?:(?! {6}- ).*\n)*? {8}timeout-minutes: (\d+)\n/.exec(reuse)
+  assert.ok(step, "the search step has a timeout-minutes")
+  assert.ok(SEARCH_TIME_LIMIT_MS + 120_000 <= Number(step[1]) * 60_000, `${SEARCH_TIME_LIMIT_MS} ms and ${step[1]} min`)
+  assert.match(reuse, /id: decide\n\s+if: steps\.search\.outcome == 'success'\n/)
+  assert.match(reuse, /id: upload\n\s+if: \$\{\{ always\(\) && steps\.decide\.outcome == 'success' \}\}\n/)
+  assert.match(reuse, /\$\{\{ runner\.temp \}\}\/preview-full-reuse\/proof\.json\n\s+\$\{\{ runner\.temp \}\}\/preview-full-reuse\/search\.json\n/)
+})
+
 test("Quality skips the nine lanes only when the reuse job decided a reuse with an uploaded proof", () => {
   const reuse = jobBlock("preview-full-reuse")
   assert.match(reuse, /^    needs: plan$/m)
@@ -1512,3 +1526,166 @@ test("\"Re-run failed jobs\" repeats the reuse judgement with the attempt-1 proo
     assert.deepEqual([rerun.attempt, rerun.proofArtifact.attempt], ["2", 1])
   } finally { rmSync(repo.dir, { recursive: true, force: true }) }
 }))
+
+// A loopback server: a request whose path starts with a key of routes gets the next of its steps (the last repeats): a
+// status (a JSON body), "hang" (no response), "zip" (the bytes of zip) or an object (a 200 JSON body).
+async function routeServer(routes, zip = Buffer.alloc(0)) {
+  const requests = []
+  const server = createServer((request, response) => {
+    const key = Object.keys(routes).find((prefix) => request.url.startsWith(prefix))
+    const seen = requests.filter((entry) => entry.key === key).length
+    const steps = routes[key] ?? [404]
+    const step = steps[Math.min(seen, steps.length - 1)]
+    requests.push({ key, url: request.url, step, authorization: request.headers.authorization })
+    if (step === "hang") return
+    if (step === "zip") { response.writeHead(200, { "content-type": "application/zip" }); return response.end(zip) }
+    if (typeof step === "object") { response.writeHead(200, { "content-type": "application/json" }); return response.end(JSON.stringify(step)) }
+    response.writeHead(step, { "content-type": "application/json" })
+    response.end(JSON.stringify({ message: `stub ${step}` }))
+  })
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))
+  return { url: `http://127.0.0.1:${server.address().port}`, requests,
+    close: () => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve) }) }
+}
+
+const retryLog = () => {
+  const lines = []
+  return { lines, request: { delaysMs: [1, 1], log: (line) => lines.push(line) } }
+}
+
+test("the reuse GETs retry HTTP 5xx and network errors with a 30 s limit per attempt, and not 4xx", async () => {
+  const server = await routeServer({ "/repos/ISSEI51/flow-design/a": [502, { ok: 1 }], "/repos/ISSEI51/flow-design/b": [404] })
+  try {
+    const { lines, request } = retryLog()
+    const get = getJson("t", { api: server.url, request })
+    assert.deepEqual(await get("/a"), { ok: 1 })
+    assert.deepEqual(lines, ["GitHub request GET /a failed with HTTP 502; retry 1 of 2 in 1 ms"])
+    await assert.rejects(get("/b"), /^Error: GitHub API \/b returned HTTP 404$/)
+    assert.deepEqual(server.requests.map((entry) => [entry.url, entry.step, entry.authorization]),
+      [["/repos/ISSEI51/flow-design/a", 502, "Bearer t"], ["/repos/ISSEI51/flow-design/a", { ok: 1 }, "Bearer t"], ["/repos/ISSEI51/flow-design/b", 404, "Bearer t"]])
+  } finally { await server.close() }
+  // Each attempt has a signal, and its limit is 30 s.
+  const calls = []
+  const fetchImpl = async (url, options) => {
+    calls.push(options)
+    if (calls.length === 1) throw new DOMException("The operation was aborted due to timeout", "TimeoutError")
+    return Response.json({ ok: 2 })
+  }
+  const { lines, request } = retryLog()
+  assert.deepEqual(await getJson("t", { request: { ...request, fetchImpl } })("/c"), { ok: 2 })
+  assert.ok(calls.every((options) => options.signal instanceof AbortSignal))
+  assert.deepEqual(lines, [`GitHub request GET /c failed with no response within ${REQUEST_TIMEOUT_MS} ms; retry 1 of 2 in 1 ms`])
+})
+
+test("each retry of a search GET counts as one request against the search budget", async () => {
+  const server = await routeServer({ "/repos/ISSEI51/flow-design/a": [500, 500, { ok: 1 }] })
+  try {
+    const { request } = retryLog()
+    const requests = searchRequests(getJson("t", { api: server.url, request }), 5)
+    assert.deepEqual(await requests.get("/a"), { ok: 1 })
+    assert.equal(requests.budget.used, 3)
+    assert.equal(server.requests.length, 3)
+    // The cached answer sends and counts nothing.
+    assert.deepEqual(await requests.get("/a"), { ok: 1 })
+    assert.equal(requests.budget.used, 3)
+  } finally { await server.close() }
+  const busy = await routeServer({ "/repos/ISSEI51/flow-design/a": [500] })
+  try {
+    const { request } = retryLog()
+    const requests = searchRequests(getJson("t", { api: busy.url, request }), 2)
+    await assert.rejects(requests.get("/a"), (error) => error instanceof SearchBudgetError && /request budget of 2 GitHub API requests reached/.test(error.message))
+    // The 2nd attempt used the budget; the 3rd was not sent.
+    assert.equal(busy.requests.length, 2)
+    assert.equal(requests.budget.used, 2)
+  } finally { await busy.close() }
+})
+
+/**
+ * A search over the in-process run 100 of fakeGitHub (same tree as the candidate) whose verdict artifact is listed with
+ * its real ID, digest and size, so that the search's own verdictFetcher downloads it from a loopback server.
+ */
+function realVerdictSearch(repo) {
+  const zipDir = mkdtempSync(join(tmpdir(), "flow-full-reuse-zip-"))
+  try {
+    writeFileSync(join(zipDir, "verdict.json"), JSON.stringify(rawPassVerdict({ runId: "100", tree: repo.candidate.tree })))
+    execFileSync("zip", ["-q", "verdict.zip", "verdict.json"], { cwd: zipDir })
+    const zip = readFileSync(join(zipDir, "verdict.zip"))
+    const gh = fakeGitHub({ verdicts: { 100: { 1: rawPassVerdict({ runId: "100", tree: repo.candidate.tree }) } },
+      runOverrides: { 100: { head_commit: { tree_id: repo.candidate.tree } } } })
+    const sent = []
+    const get = async (path) => {
+      sent.push(path)
+      if (path === `/commits/${hex("a")}`) return { sha: hex("a"), commit: { tree: { sha: repo.candidate.tree } }, parents: [] }
+      if (path.startsWith("/actions/workflows/")) return listOf([gh.runs[100]])
+      const answer = await gh.get(path)
+      if (path === "/actions/runs/100/artifacts?per_page=100") {
+        for (const item of answer.artifacts.filter((item) => item.name === "preview-full-100-1-verdict")) Object.assign(item, { id: 5100,
+          digest: `sha256:${createHash("sha256").update(zip).digest("hex")}`, size_in_bytes: zip.length, workflow_run: { id: 100, head_sha: hex("a") } })
+      }
+      return answer
+    }
+    const env = { GITHUB_TOKEN: "t", GITHUB_REPOSITORY: REPO, GITHUB_SHA: repo.candidate.sha, GITHUB_RUN_ID: "900", GITHUB_RUN_ATTEMPT: "1",
+      GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main", ImageVersion: IMAGE, ImageOS: "ubuntu24" }
+    const checkoutState = () => ({ head: repo.candidate.sha, tree: repo.candidate.tree, dirty: 0 })
+    return { zip, get, sent, env, checkoutState }
+  } finally { rmSync(zipDir, { recursive: true, force: true }) }
+}
+
+const DOWNLOAD = "/repos/ISSEI51/flow-design/actions/artifacts/5100/zip"
+
+test("a verdict download of the search is retried, and the retry counts against the search budget", async () => {
+  const repo = gitRepo()
+  const dir = mkdtempSync(join(tmpdir(), "flow-full-reuse-retry-"))
+  const fixture = realVerdictSearch(repo)
+  const server = await routeServer({ [DOWNLOAD]: [502, "zip"] }, fixture.zip)
+  try {
+    const { lines, request } = retryLog()
+    const search = await searchCommand({ dir, env: fixture.env, repo: repo.dir, deps: { get: fixture.get, checkoutState: fixture.checkoutState,
+      api: server.url, request } })
+    assert.equal(search.kind, "same-tree", search.reasons.join("; "))
+    assert.equal(search.source.verdictArtifact.id, 5100)
+    assert.deepEqual(server.requests.map((entry) => entry.step), [502, "zip"])
+    assert.deepEqual(lines, ["GitHub request artifact 5100 download failed with HTTP 502; retry 1 of 2 in 1 ms"])
+    // Each distinct GET once, the download, and its retry.
+    assert.equal(new Set(fixture.sent).size, fixture.sent.length)
+    assert.equal(search.requests.used, fixture.sent.length + 2)
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }); rmSync(repo.dir, { recursive: true, force: true }) }
+})
+
+test("a hung request ends the search at its time limit, with search.json and the proof written", { timeout: 30_000 }, async () => {
+  assert.equal(SEARCH_TIME_LIMIT_MS, 240_000)
+  const repo = gitRepo()
+  const dir = mkdtempSync(join(tmpdir(), "flow-full-reuse-deadline-"))
+  const fixture = realVerdictSearch(repo)
+  // The verdict download gets no response.
+  const server = await routeServer({ [DOWNLOAD]: ["hang"] }, fixture.zip)
+  try {
+    const started = Date.now()
+    const search = await searchCommand({ dir, env: fixture.env, repo: repo.dir, deps: { get: fixture.get, checkoutState: fixture.checkoutState,
+      api: server.url, request: retryLog().request, timeLimitMs: 400 } })
+    assert.ok(Date.now() - started < 5000, `${Date.now() - started} ms`)
+    assert.equal(search.kind, "none")
+    assert.match(search.reasons.join("; "), /^search stopped: time limit of the search reached: GitHub request artifact 5100 download reached its deadline: no response within \d+ ms$/)
+    assert.equal(server.requests.length, 1)
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, "search.json"), "utf8")).reasons, search.reasons)
+    const proof = decideCommand({ dir, env: {} })
+    assert.equal(proof.reuse, false)
+    assert.deepEqual(proof.reasons, search.reasons)
+    assert.equal(JSON.parse(readFileSync(join(dir, "proof.json"), "utf8")).reuse, false)
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+  // The rate limit read is bounded too: it gets no response, and the search sends nothing after its time limit.
+  const dir2 = mkdtempSync(join(tmpdir(), "flow-full-reuse-deadline-"))
+  const silent = await routeServer({ "/": ["hang"] })
+  try {
+    const started = Date.now()
+    const search = await searchCommand({ dir: dir2, env: fixture.env, repo: repo.dir, deps: { checkoutState: fixture.checkoutState,
+      api: silent.url, request: retryLog().request, timeLimitMs: 400 } })
+    assert.ok(Date.now() - started < 5000, `${Date.now() - started} ms`)
+    assert.equal(search.kind, "none")
+    assert.equal(search.rateLimit.before, null)
+    // The time limit reached while the run list is read is a stop, as at a later request (review of PR #118, N2).
+    assert.match(search.reasons.join("; "), /^search stopped: time limit of the search reached: GitHub request GET \/actions\/workflows\/quality\.yml\/runs\?.* was not sent: its deadline has passed$/)
+    assert.deepEqual(silent.requests.map((entry) => entry.url), ["/rate_limit"])
+    assert.ok(existsSync(join(dir2, "search.json")))
+  } finally { await silent.close(); rmSync(dir2, { recursive: true, force: true }); rmSync(repo.dir, { recursive: true, force: true }) }
+})

@@ -93,6 +93,13 @@ const UnsavedChangesStateContext = React.createContext<RegistryState | null>(nul
 /** 保存中に移動を求めたとき、「保存しています」の確認を表示するまでの時間（ms） */
 const WAITING_DIALOG_DELAY_MS = 200
 
+/**
+ * 文を続けて並べる。ASCII の終止符（. ! ?。閉じの引用符と括弧を含む）で終わる文の後には空白を入れ、「。」で終わる文の後には入れない。
+ * 英語の文（labels で渡す）を空白なしでつなぐと "…will be lost.Could not confirm…" になっていた（PR #108 の独立レビューの P1）
+ */
+const joinSentences = (parts: string[]) =>
+  parts.filter(Boolean).reduce((all, part) => (all && /[.!?]["'\u201d\u2019)\]]?$/.test(all) ? `${all} ${part}` : `${all}${part}`), "")
+
 const defaultLabels = {
   title: "変更を破棄しますか？",
   description: (labels: string[]) =>
@@ -275,7 +282,7 @@ function UnsavedChangesProvider({
   const unknownTargets = targets.filter((e) => e.unknown)
   const knownTargets = targets.filter((e) => !e.unknown)
   const confirmDescription = unknownTargets.length
-    ? [knownTargets.length ? labels.description(labelsOf(knownTargets)) : "", labels.unknownDescription(labelsOf(unknownTargets))].join("")
+    ? joinSentences([knownTargets.length ? labels.description(labelsOf(knownTargets)) : "", labels.unknownDescription(labelsOf(unknownTargets))])
     : labels.description(labelsOf(targets))
 
   const saveAndLeave = async () => {

@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/data-table"
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { Field, FieldError, FieldItem, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
+import { Field, FieldControl, FieldError, FieldItem, FieldLabel, FieldLabelRow, FieldLegend, FieldSet } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -746,6 +746,7 @@ function MemberList<P extends string, F extends string, R extends string>({
                 header: ({ table }) => <DataTablePageCheckbox table={table} label={t("このページの行をすべて選択")} />,
                 cell: ({ row }) => <DataTableRowCheckbox row={row} label={t(`${nameOf(row.original)}を選択`)} />,
                 size: 48,
+                minSize: 48,
                 enableSorting: false,
                 enableHiding: false,
                 enableResizing: false,
@@ -808,6 +809,7 @@ function MemberList<P extends string, F extends string, R extends string>({
                 header: () => <span className="sr-only">{t("操作")}</span>,
                 cell: ({ row }) => <RowMenu item={row.original} />,
                 size: 64,
+                minSize: 64,
                 enableSorting: false,
                 enableHiding: false,
                 enableResizing: false,
@@ -1807,6 +1809,15 @@ const emailMessages: Record<Exclude<EmailCheck, { ok: true }>["reason"], string>
   "missing-domain": "「@」の後を入力してください",
   space: "空白を取り除いてください",
 }
+// ラベルの行の終わりに示す、規則のエラーの短い文（直し方）。全文は入力欄の説明で伝える（Item 50）
+const emailShort: Record<Exclude<EmailCheck, { ok: true }>["reason"], string> = {
+  empty: "入力してください",
+  "missing-at": "「@」を入力",
+  "fullwidth-at": "「@」を半角に",
+  "missing-local": "「@」の前を入力",
+  "missing-domain": "「@」の後を入力",
+  space: "空白なしで入力",
+}
 
 function InviteDialog<P extends string, R extends string>({
   scopeKey,
@@ -1924,6 +1935,13 @@ function InviteDialog<P extends string, R extends string>({
   }
   const emailId = `${idPrefix}-invite-email`
   const roleError = form.error("roleId")
+  // メールアドレスの規則のエラーは、配置を変えずに示す（Item 50。Record Create の会社名と同じ）。Blur で出るため、ロールを押した瞬間
+  // （mousedown）に出る。入力欄の下に文を足すと、押しているロールの選択肢が動き、離した位置で別のロールが選ばれるか、何も選ばれない。
+  // ラベルの行の終わりの短い文（直し方）、入力欄の中のアイコン、全文は入力欄の説明（sr-only の FieldError）。
+  // 規則のエラーかは値で決める（招待の時にサーバーが返したエラーは、入力欄の下に示す）
+  const emailError = form.error("email")
+  const emailCheck = checkEmailFormat(form.values.email)
+  const emailRule = emailError !== null && !emailCheck.ok ? emailCheck.reason : null
   return (
     <>
       <Dialog open unsavedChanges={dirty} onDiscardRequest={() => setDiscardOpen(true)} onOpenChange={(open) => !open && close()}>
@@ -1935,10 +1953,14 @@ function InviteDialog<P extends string, R extends string>({
             </DialogHeader>
             <DialogBody className="flex flex-col gap-6">
               {t(notice && <div className="text-ui text-muted-foreground">{t(notice)}</div>)}
-              <Field invalid={!!form.error("email")}>
-                <FieldLabel htmlFor={emailId}>{t("メールアドレス")}</FieldLabel>
-                <Input {...form.inputProps("email")} id={emailId} type="email" autoComplete="off" inputMode="email" data-testid={`${idPrefix}-invite-email`} />
-                {t(form.error("email") && <FieldError data-testid={`${idPrefix}-invite-email-error`}>{t(form.error("email"))}</FieldError>)}
+              <Field invalid={!!emailError}>
+                <FieldLabelRow status={emailRule && t(emailShort[emailRule])} data-testid={`${idPrefix}-invite-email-label-row`}>
+                  <FieldLabel htmlFor={emailId}>{t("メールアドレス")}</FieldLabel>
+                </FieldLabelRow>
+                <FieldControl invalid={emailRule !== null}>
+                  <Input {...form.inputProps("email")} id={emailId} type="email" autoComplete="off" inputMode="email" data-testid={`${idPrefix}-invite-email`} />
+                </FieldControl>
+                {t(emailError && <FieldError className={emailRule ? "sr-only" : undefined} data-testid={`${idPrefix}-invite-email-error`}>{t(emailError)}</FieldError>)}
               </Field>
               <Field invalid={!!roleError}>
                 <FieldSet
@@ -1988,6 +2010,7 @@ function InviteDialog<P extends string, R extends string>({
                 hidden={form.submitting || form.composing}
                 goal={t("招待できます")}
                 detail
+                holdWhilePressed
                 onFocusField={(name) => focusFormControl(`${idPrefix}-invite-${String(name)}`)}
                 data-testid={`${idPrefix}-invite-notice`}
               />

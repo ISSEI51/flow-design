@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Drawer, DrawerBody, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle } from "@/components/ui/drawer"
-import { Field, FieldError, FieldGroup, FieldLabel, FieldOptionalMark } from "@/components/ui/field"
+import { Field, FieldControl, FieldError, FieldGroup, FieldLabel, FieldLabelRow, FieldOptionalMark } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
@@ -35,6 +35,7 @@ import { ContactRecords, customerSavedTitle, displayCustomerName, Facts, PiBread
 import { piHref } from "./pi-router"
 import { useInteractionText } from "../interaction-i18n"
 import { usePreviewLocale, type PreviewLocale } from "../../preview-locale"
+import { EMAIL_FORMAT_SHORT, PHONE_SHORT, REQUIRED_SHORT, emailFormatRule, shortText, type ShortText } from "../forms-workflows/rule-shorts"
 
 // 顧客の詳細と編集（製品側のコードの例）。
 // - 詳細：useBrowseData（keepPreviousData: false。別のレコードの内容を現在のレコードとして表示しない）。
@@ -442,15 +443,19 @@ function ContactDrawer({
 }
 
 // ---------------------------------------------------------------- 編集
+const EMAIL_FORMAT = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const PHONE_FORMAT = /^[0-9-]{10,13}$/
 const fields: FormFields<CustomerValues> = {
-  name: { label: "顧客の名前", required: true, normalize: (v) => v.trim() },
+  // 必須の項目が空の文は、ほかの Preview のフォームと同じ形にする（英語は "Enter the {label}."。項目名を英語にするため、文を渡す）
+  name: { label: "顧客の名前", required: true, requiredMessage: "顧客の名前を入力してください", normalize: (v) => v.trim() },
   email: {
     label: "メールアドレス",
     required: true,
+    requiredMessage: "メールアドレスを入力してください",
     normalize: (v) => v.trim().toLowerCase(),
-    validate: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? null : "メールアドレスの形式が正しくありません（例：yamada@example.com）"),
+    validate: (v) => (EMAIL_FORMAT.test(v.trim()) ? null : "メールアドレスの形式が正しくありません（例：yamada@example.com）"),
   },
-  phone: { label: "電話番号", validate: (v) => (/^[0-9-]{10,13}$/.test(v) ? null : "電話番号は数字とハイフンで入力してください（例：03-1234-5678）") },
+  phone: { label: "電話番号", validate: (v) => (PHONE_FORMAT.test(v) ? null : "電話番号は数字とハイフンで入力してください（例：03-1234-5678）") },
   plan: { label: "プラン", required: true },
   status: { label: "状態", required: true },
   note: { label: "社内のメモ" },
@@ -705,10 +710,33 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
     if (form.formError) errorRef.current?.scrollIntoView({ block: "nearest" })
   }, [form.formError])
   const id = (name: string) => `pi-edit-${name}`
-  const err = (name: keyof CustomerValues) => {
-    const e = form.error(name)
-    return e ? <FieldError data-testid={`edit-${name}-error`}>{i18nText(e)}</FieldError> : null
+  // 規則のエラー（未入力、形式）は、配置を変えずに示す（Item 50。docs/web/components/forms.md の「エラー」）。Blur で出るため、次の欄や
+  // 保存のボタンを押した瞬間に出る。以前は入力欄の下に文が入り、項目が高くなって、押している操作が動いた。ラベルの行の終わりの短い文
+  // （直し方）、入力欄の中のアイコン、全文は入力欄の説明（sr-only の FieldError）。規則のエラーかは値で決める（サーバーのエラーは
+  // 規則に合う値に返るため、入力欄の下に示す）
+  const ruleOf = (name: "name" | "email" | "phone"): ShortText | undefined => {
+    const value = form.values[name]
+    if (name === "phone") return value !== "" && !PHONE_FORMAT.test(value) ? PHONE_SHORT : undefined
+    if (value.trim() === "") return REQUIRED_SHORT
+    if (name === "email" && !EMAIL_FORMAT.test(value.trim())) return EMAIL_FORMAT_SHORT[emailFormatRule(value.trim()) ?? "incomplete-domain"]
+    return undefined
   }
+  const rule = (name: "name" | "email" | "phone") => {
+    const error = form.error(name)
+    const kind = error === null ? undefined : ruleOf(name)
+    return {
+      rule: kind !== undefined,
+      short: kind ? shortText(kind, locale) : null,
+      error: error && (
+        <FieldError className={kind ? "sr-only" : undefined} data-testid={`edit-${name}-error`}>
+          {i18nText(error)}
+        </FieldError>
+      ),
+    }
+  }
+  const nameRule = rule("name")
+  const emailRule = rule("email")
+  const phoneRule = rule("phone")
   const canPress = form.canSubmit && edit.allowed && orphan === null
   const statusItems = [
     { value: "active", label: statusLabel.active },
@@ -748,22 +776,36 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
       )}
       <FieldGroup>
         <Field invalid={!!form.error("name")}>
-          <FieldLabel>{i18nText("顧客の名前")}</FieldLabel>
-          <Input {...form.inputProps("name")} id={id("name")} autoComplete="organization" />
-          {err("name")}
+          <FieldLabelRow status={nameRule.short} data-testid="edit-name-label-row">
+            <FieldLabel>{i18nText("顧客の名前")}</FieldLabel>
+          </FieldLabelRow>
+          <FieldControl invalid={nameRule.rule}>
+            <Input {...form.inputProps("name")} id={id("name")} autoComplete="organization" />
+          </FieldControl>
+          {nameRule.error}
         </Field>
         <Field invalid={!!form.error("email")}>
-          <FieldLabel>{i18nText("メールアドレス")}</FieldLabel>
-          <Input {...form.inputProps("email")} id={id("email")} type="email" autoComplete="email" />
-          {err("email")}
+          <FieldLabelRow status={emailRule.short} data-testid="edit-email-label-row">
+            <FieldLabel>{i18nText("メールアドレス")}</FieldLabel>
+          </FieldLabelRow>
+          <FieldControl invalid={emailRule.rule}>
+            <Input {...form.inputProps("email")} id={id("email")} type="email" autoComplete="email" />
+          </FieldControl>
+          {emailRule.error}
         </Field>
         <Field invalid={!!form.error("phone")}>
-          <FieldLabel>
-            {i18nText("電話番号")}
-            <FieldOptionalMark>{i18nText("任意")}</FieldOptionalMark>
-          </FieldLabel>
-          <Input {...form.inputProps("phone")} id={id("phone")} type="tel" className="max-w-60" />
-          {err("phone")}
+          <FieldLabelRow status={phoneRule.short} className="max-w-72" data-testid="edit-phone-label-row">
+            {/* 英語のラベルは "Phone" にする（Forms & Workflows の例と同じ）。"Phone Number" と「(Optional)」と短い文
+            （"e.g. 03-1234-5678"）は、Linux の CI のフォント（DejaVu Sans）で 313px になり、320px の幅の行（288px）に収まらない */}
+            <FieldLabel>
+              {locale === "en" ? "Phone" : "電話番号"}
+              <FieldOptionalMark>{i18nText("任意")}</FieldOptionalMark>
+            </FieldLabel>
+          </FieldLabelRow>
+          <FieldControl invalid={phoneRule.rule} className="max-w-72">
+            <Input {...form.inputProps("phone")} id={id("phone")} type="tel" />
+          </FieldControl>
+          {phoneRule.error}
         </Field>
         <Field>
           <FieldLabel>{i18nText("プラン")}</FieldLabel>

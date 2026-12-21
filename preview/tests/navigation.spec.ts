@@ -279,7 +279,7 @@ test.describe("Sidebar (desktop)", { tag: "@webkit" }, () => {
     await expect(menu.getByText("契約", { exact: true })).toBeVisible()
     // メニューは項目の右に表示する
     // 開く動き（拡大）が終わってから位置を測る
-    await animationsDone(menu)
+    await openedOverlay(menu)
     expect((await box(menu)).x).toBeGreaterThanOrEqual((await box(container(f))).x + 64)
     await expect(page.locator("[data-slot=tooltip-content]")).toHaveCount(0)
     await menu.getByRole("menuitem", { name: "更新が近い契約" }).click({ scroll: "none" })

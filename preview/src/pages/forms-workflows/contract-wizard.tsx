@@ -5,7 +5,7 @@ import { CircleAlert, LoaderCircle, RotateCw } from "lucide-react"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Field, FieldControl, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLabelRow } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -18,6 +18,7 @@ import { DiscardChangesAlert, useUnsavedChanges } from "@/patterns/unsaved-chang
 
 import { checkSeats, deleteDraft, listCustomers, plans, readDraft, saveDraft, submitContract, customerName } from "../../data/forms-workflows/server"
 import { usePreviewLocale } from "../../preview-locale"
+import { EMAIL_FORMAT_SHORT, REQUIRED_SHORT, emailFormatRule, shortText, type ShortText } from "./rule-shorts"
 
 // 契約の登録（複数のステップの例。製品側のコード）。
 // - 契約の種類で、後のステップが変わる（新規：顧客、契約の内容、支払い、確認。更新：更新する契約、契約の内容、確認）。
@@ -68,6 +69,7 @@ const stepFields: Record<StepId, (keyof ContractValues)[]> = {
 }
 
 const isNew = (v: ContractValues) => v.contractType === "new"
+const EMAIL_FORMAT = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const contractFields = (tr: (text: string) => string, locale: "ja" | "en"): FormFields<ContractValues> => ({
   contractType: { label: tr("契約の種類"), required: true, requiredMessage: tr("契約の種類を選んでください") },
   customerId: { label: tr("顧客"), required: true, requiredMessage: tr("顧客を選んでください"), active: isNew },
@@ -99,7 +101,7 @@ const contractFields = (tr: (text: string) => string, locale: "ja" | "en"): Form
     label: tr("請求書の送付先"),
     required: true,
     active: (v) => isNew(v) && v.payment === "invoice",
-    validate: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? null : tr("メールアドレスの形式が正しくありません（例：keiri@example.com）")),
+    validate: (v) => (EMAIL_FORMAT.test(v) ? null : tr("メールアドレスの形式が正しくありません（例：keiri@example.com）")),
   },
   cardHolder: { label: tr("カードの名義"), required: true, active: (v) => isNew(v) && v.payment === "card" },
 })
@@ -274,6 +276,32 @@ export function ContractWizard({
     const e = form.error(name)
     return e ? <FieldError data-testid={`${id(name)}-error`}>{tr(e)}</FieldError> : null
   }
+
+  // 開始日、請求書の送付先、カードの名義の規則のエラー（未入力、形式）も、利用人数と同じく配置を変えずに示す（Item 50）。Blur で出るため
+  // （開始日は値を変えた時点）、次の欄や「次へ」を押した瞬間に出る。以前は入力欄の下に文が入り、項目が高くなって、押している操作が動いた。
+  // ラベルの行の終わりの短い文（直し方）、入力欄の中のアイコン、全文は入力欄の説明（sr-only の FieldError）。規則のエラーかは値で決める
+  const ruleOf = (name: "start" | "billingEmail" | "cardHolder"): ShortText | undefined => {
+    const value = form.values[name]
+    if (value.trim() === "") return REQUIRED_SHORT
+    if (name === "billingEmail" && !EMAIL_FORMAT.test(value)) return EMAIL_FORMAT_SHORT[emailFormatRule(value) ?? "incomplete-domain"]
+    return undefined
+  }
+  const rule = (name: "start" | "billingEmail" | "cardHolder") => {
+    const error = form.error(name)
+    const kind = error === null ? undefined : ruleOf(name)
+    return {
+      rule: kind !== undefined,
+      short: kind ? shortText(kind, locale) : null,
+      error: error && (
+        <FieldError className={kind ? "sr-only" : undefined} data-testid={`${id(name)}-error`}>
+          {tr(error)}
+        </FieldError>
+      ),
+    }
+  }
+  const startRule = rule("start")
+  const billingEmailRule = rule("billingEmail")
+  const cardHolderRule = rule("cardHolder")
 
   const seatsStatus = form.asyncStatus("seats")
   // 利用人数の確認の結果（上限を超える、確かめられなかった）と入力の規則のエラー（未入力、整数でない）は、ラベルの行の末尾の短い文と
@@ -458,9 +486,13 @@ export function ContractWizard({
               </FieldDescription>
             </Field>
             <Field invalid={!!form.error("start")}>
-              <FieldLabel>{tr("開始日")}</FieldLabel>
-              <Input id={id("start")} type="date" required value={form.values.start} onChange={(e) => form.setValue("start", e.target.value, { commit: true })} className="max-w-60" />
-              {err("start")}
+              <FieldLabelRow status={startRule.short} className="max-w-60" data-testid={`${id("start")}-label-row`}>
+                <FieldLabel>{tr("開始日")}</FieldLabel>
+              </FieldLabelRow>
+              <FieldControl invalid={startRule.rule} className="max-w-60">
+                <Input id={id("start")} type="date" required value={form.values.start} onChange={(e) => form.setValue("start", e.target.value, { commit: true })} />
+              </FieldControl>
+              {startRule.error}
             </Field>
           </FieldGroup>
         )}
@@ -475,17 +507,25 @@ export function ContractWizard({
             </Field>
             {form.isActive("billingEmail") && (
               <Field invalid={!!form.error("billingEmail")}>
-                <FieldLabel>{tr("請求書の送付先")}</FieldLabel>
-                <Input {...form.inputProps("billingEmail")} id={id("billingEmail")} type="email" autoComplete="email" />
-                {err("billingEmail")}
+                <FieldLabelRow status={billingEmailRule.short} data-testid={`${id("billingEmail")}-label-row`}>
+                  <FieldLabel>{tr("請求書の送付先")}</FieldLabel>
+                </FieldLabelRow>
+                <FieldControl invalid={billingEmailRule.rule}>
+                  <Input {...form.inputProps("billingEmail")} id={id("billingEmail")} type="email" autoComplete="email" />
+                </FieldControl>
+                {billingEmailRule.error}
               </Field>
             )}
             {form.isActive("cardHolder") && (
               <Field invalid={!!form.error("cardHolder")}>
-                <FieldLabel>{tr("カードの名義")}</FieldLabel>
-                <Input {...form.inputProps("cardHolder")} id={id("cardHolder")} autoComplete="cc-name" />
+                <FieldLabelRow status={cardHolderRule.short} data-testid={`${id("cardHolder")}-label-row`}>
+                  <FieldLabel>{tr("カードの名義")}</FieldLabel>
+                </FieldLabelRow>
+                <FieldControl invalid={cardHolderRule.rule}>
+                  <Input {...form.inputProps("cardHolder")} id={id("cardHolder")} autoComplete="cc-name" />
+                </FieldControl>
                 <FieldDescription>{tr("カードの番号は、登録の後に決済の画面で入力します")}</FieldDescription>
-                {err("cardHolder")}
+                {cardHolderRule.error}
               </Field>
             )}
           </FieldGroup>

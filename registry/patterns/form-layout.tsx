@@ -104,9 +104,27 @@ function useNoticeArrangement(
   const measured = React.useRef<{ row: boolean; pinned: boolean; anchor: NoticeAnchor; notice: number; buttons: number; shown: boolean } | null>(null)
   // ポインターを押している間（押してから、離した後の click まで）
   const pressing = React.useRef(false)
+  // 押す前に、保持（押している間に文の領域を低くしない最小の高さ）を書いておく。押していない間は、文の領域の inline の min-height を、
+  // 領域の自身の高さ（inline の値を外して測った高さ）にしておき、押した時点（pointerdown）から click までは style を書かない。
+  // webkit-mobile では、押している間に style を書くと、その後のレイアウトで文書のスクロールの位置が 140 から 0 に変わることがあり、
+  // 押したボタンが 140px 下へ動いて、離した位置がボタンの外になった（PR #93 の後の main は pointerdown で今の高さを書き、PR #115 の
+  // 最初の版も、領域が CSS の最小の高さより高い場合は書いていた。PR #115 の独立レビュー M1）。
+  // CSS の最小の高さ（縦に積む配置では 0、横に並べる配置ではボタンの高さ）にある間は、inline の値を置かない。保持がある間は、測るために
+  // 一時的に外して同じ処理の中で戻し、測った値が変わった場合だけ新しい値にする（描画の前に戻すため、画面には出ない）
+  const fit = React.useCallback(() => {
+    const slot = noticeRef.current
+    if (!slot || pressing.current) return
+    const held = slot.style.minHeight
+    if (held) slot.style.minHeight = ""
+    const height = slot.getBoundingClientRect().height
+    const floor = parseFloat(getComputedStyle(slot).minHeight) || 0
+    const next = height > floor + 0.5 ? `${height}px` : ""
+    if (slot.style.minHeight !== next) slot.style.minHeight = next
+  }, [noticeRef])
   // 並びを変える時点でフォーカスがあった、操作の領域の中の要素
   const focused = React.useRef<HTMLElement | null>(null)
-  const evaluate = React.useCallback(() => {
+  // 置き方を確かめる（保持は書かない。スクロールの通知と、ResizeObserver の通知の中から呼ぶ）
+  const arrange = React.useCallback(() => {
     const bar = barRef.current
     const slot = noticeRef.current
     const buttonsEl = bar?.querySelector<HTMLElement>("[data-slot=form-actions-buttons]")
@@ -157,6 +175,11 @@ function useNoticeArrangement(
     current.current = next
     setArrangement(next)
   }, [barRef, noticeRef])
+  // 保持を合わせ直してから、置き方を確かめる
+  const evaluate = React.useCallback(() => {
+    fit()
+    arrange()
+  }, [fit, arrange])
   // 並びを変えて移した要素（ボタンか文）にフォーカスがあった場合は戻す（DOM の中で移すと、ブラウザはフォーカスを外す）。evaluate より先に行う
   React.useLayoutEffect(() => {
     const el = focused.current
@@ -170,14 +193,25 @@ function useNoticeArrangement(
     const bar = barRef.current
     const slot = noticeRef.current
     if (!bar || !slot) return
-    const observer = new ResizeObserver(evaluate)
+    // 大きさの変化の通知の中では、保持を書き直さない。書くと同じ通知の中で操作の領域の高さが変わり、"ResizeObserver loop completed
+    // with undelivered notifications" になる（forms-workflows.spec.ts の webkit。PR #115 の独立レビューの試作 B）。置き方だけをすぐに
+    // 確かめ、保持は次の描画の前に合わせ直す（幅の変化で文の行の数が変わった場合など）
+    let frame = 0
+    const observer = new ResizeObserver(() => {
+      arrange()
+      window.cancelAnimationFrame(frame)
+      frame = window.requestAnimationFrame(evaluate)
+    })
     observer.observe(bar)
     observer.observe(slot)
-    return () => observer.disconnect()
-  }, [evaluate, barRef, noticeRef])
-  // 押している間（文書のどこかでポインターを押してから、離した後の click まで）は、理由の領域を低くしない（最小の高さを、押した時点の
-  // 高さに保つ）。スクロールの範囲の末尾まで見ている間に領域が低くなると、ブラウザがスクロールの位置を範囲に合わせて戻し、領域より上の
-  // すべて（保存のボタン、開いている一覧）が下へ動く。高くなる変化は、そのまま示す（上端の位置を変えない）
+    return () => {
+      observer.disconnect()
+      window.cancelAnimationFrame(frame)
+    }
+  }, [evaluate, arrange, barRef, noticeRef])
+  // 押している間（文書のどこかでポインターを押してから、離した後の click まで）は、理由の領域を低くしない（押す前に書いた最小の高さ
+  // を、押している間は書き直さない。fit）。スクロールの範囲の末尾まで見ている間に領域が低くなると、ブラウザがスクロールの位置を範囲に
+  // 合わせて戻し、領域より上のすべて（保存のボタン、開いている一覧）が下へ動く。高くなる変化は、そのまま示す（上端の位置を変えない）
   React.useEffect(() => {
     const slot = noticeRef.current
     if (!slot) return
@@ -187,16 +221,17 @@ function useNoticeArrangement(
       // 場合がある（以前は副ボタンでも保ち、pointerup が届かないと、以前の理由の高さの空きが残った。PR #93 の独立レビュー L3）
       if (event.button !== 0) return
       window.clearTimeout(timer)
-      if (!pressing.current) slot.style.minHeight = `${slot.getBoundingClientRect().height}px`
+      // style は書かない（保持は押す前に書いてある。fit）。以前は今の高さを書き、webkit-mobile で、pointerdown と mousedown の間に
+      // 文書のスクロールの位置が 140 から 0 に変わって、押したボタンが 140px 下へ動き、離した位置がボタンの外になった（取り込みの
+      // 実行のボタン。pages-app-flows.spec.ts の import。main aeed530b で 40 回のうち 8 回）
       pressing.current = true
     }
     const up = () => {
       if (!pressing.current) return
       window.clearTimeout(timer)
-      // pointerup の後に届く click を先に済ませてから戻す
+      // pointerup の後に届く click を先に済ませてから、保持を領域の自身の高さに合わせ直す（押している間に文が短くなった場合の空きを残さない）
       timer = window.setTimeout(() => {
         pressing.current = false
-        slot.style.minHeight = ""
         evaluate()
       }, 0)
     }
@@ -205,6 +240,13 @@ function useNoticeArrangement(
     const move = (event: PointerEvent) => {
       if (event.buttons === 0) up()
     }
+    // FormActions が描画されない文の変化（文の部品の中の状態の変化）と、ResizeObserver が通知しない変化（保持した領域の中で文が短く
+    // なった場合）も、保持を合わせ直す。保持の書き込み（領域の style）は除く
+    const changes = new MutationObserver((records) => {
+      if (records.every((r) => r.type === "attributes" && r.target === slot && r.attributeName === "style")) return
+      evaluate()
+    })
+    changes.observe(slot, { childList: true, subtree: true, characterData: true, attributes: true })
     document.addEventListener("pointerdown", down, true)
     window.addEventListener("pointerup", up, true)
     window.addEventListener("pointercancel", up, true)
@@ -220,6 +262,7 @@ function useNoticeArrangement(
       window.removeEventListener("pointermove", move, true)
       window.removeEventListener("contextmenu", up, true)
       window.removeEventListener("blur", up)
+      changes.disconnect()
       pressing.current = false
       slot.style.minHeight = ""
     }
@@ -231,13 +274,14 @@ function useNoticeArrangement(
     const container = scrollContainerOf(bar)
     const target: HTMLElement | Window =
       container === document.scrollingElement || container === document.documentElement || container === document.body ? window : container
-    target.addEventListener("scroll", evaluate, { passive: true })
+    // スクロールは文の領域の高さを変えないため、置き方だけを確かめる（保持を測り直さない）
+    target.addEventListener("scroll", arrange, { passive: true })
     window.addEventListener("resize", evaluate)
     return () => {
-      target.removeEventListener("scroll", evaluate)
+      target.removeEventListener("scroll", arrange)
       window.removeEventListener("resize", evaluate)
     }
-  }, [sticky, evaluate, barRef])
+  }, [sticky, evaluate, arrange, barRef])
   return arrangement
 }
 
@@ -361,21 +405,167 @@ function FormActions({
   )
 }
 
+// フォーカスを受ける要素（tabindex が -1 の要素を含む）と、そのうち操作できないもの
+const focusableSelector = "input:not([type=hidden]), select, textarea, button, a[href], [tabindex], [contenteditable=true]"
+const inoperable = (el: Element) => el.matches(":disabled, [data-disabled], [aria-disabled=true], [aria-hidden=true]")
+
 /**
- * Field の中の操作部品にフォーカスを移す。エラーの概要や、保存できない理由のボタンから使う。
- * Checkbox と Switch の id は Base UI が隠れた input に付けるため、同じ Field の操作部品を探す。
+ * id の要素から、フォーカスを移す操作部品を決める。
+ * - Checkbox と Switch：id は Base UI が隠れた input に付けるため、同じ Field の操作部品。
+ * - フォーカスを受ける要素（入力欄、Select と Combobox のトリガー、tabindex を付けたまとまり）：その要素。
+ * - フォーカスを受けない要素：中の操作できる部品。Radio Group（id がグループの要素 role="radiogroup" か、選択肢を囲む要素に付く）では、
+ *   選ばれている選択肢、なければ最初の選べる選択肢（Tab キーでグループに入ったときと同じ選択肢）。Checkbox を並べたまとまりなどでは、
+ *   最初の操作できる部品。
+ */
+function focusTargetOf(el: HTMLElement) {
+  if (el instanceof HTMLInputElement && el.getAttribute("aria-hidden") === "true")
+    return el.closest("[data-slot=field], [data-slot=field-item]")?.querySelector<HTMLElement>("[role=checkbox],[role=switch],[role=radio]") ?? null
+  if (el.matches(focusableSelector)) return el
+  const controls = [...el.querySelectorAll<HTMLElement>(focusableSelector)].filter((c) => !inoperable(c))
+  return controls.find((c) => c.getAttribute("role") === "radio" && c.getAttribute("aria-checked") === "true") ?? controls[0] ?? null
+}
+
+/**
+ * Field の中の操作部品にフォーカスを移す。エラーの概要や、保存できない理由のボタンから使う。移す先は focusTargetOf。
+ * フォーカスが移った場合に true を返す。
  */
 function focusFormControl(id: string) {
   const el = document.getElementById(id)
   if (!el) return false
-  const target =
-    el instanceof HTMLInputElement && el.getAttribute("aria-hidden") === "true"
-      ? el.closest("[data-slot=field], [data-slot=field-item]")?.querySelector<HTMLElement>("[role=checkbox],[role=switch],[role=radio]")
-      : el
+  const target = focusTargetOf(el)
   if (!target) return false
   target.focus({ preventScroll: true })
   target.scrollIntoView({ block: "center" })
-  return true
+  return document.activeElement === target
+}
+
+// 見えている理由の文。summary と unknownText は文、items は detail の項目のボタン（項目名と種類。first は「最初の項目へ移動」だけを置く場合）
+type NoticeItem = { name: string; label: string; kind: keyof typeof kindLabel }
+type NoticeText = { summary: string; unknownText: string; items: readonly NoticeItem[]; first: boolean }
+
+const overlayFooter = "[data-slot=dialog-footer], [data-slot=sheet-footer]"
+
+// Dialog と Sheet の下端に置いた理由の文の配置（640px 未満）。下端は、子をボタンの行に均等の幅で並べる（*:flex-1）。理由の文が
+// ボタンの行に入ると、ボタンが文の高さまで伸び（エラーがなくても 63〜126px）、文が変わるとボタンの高さと位置が変わって、タップが
+// 失われた（PR #119 のレビューの M1）。理由の文は 1 行を占め、見える文がない間は行を作らない（空の行と行の間隔を残さない。
+// 支援技術に伝える文は残る）。理由の文に付ける className の basis-full は、下端の *:flex-1（:is(.\*\:flex-1>*)）と詳細度が同じで、
+// Tailwind がバリアントの付いたクラスを後に出力するため効かない。そのため、下端の中の理由の文を詳細度の高いセレクター
+// （:is(下端)>理由の文）で指定する。下端の側（DialogFooter、SheetFooter）ではなく、ここに置く（ui の部品は、パターンの部品を知らない）
+const overlayFooterRow = "max-sm:[:is([data-slot=dialog-footer],[data-slot=sheet-footer])>&]:basis-full"
+const overlayFooterNoRow = "max-sm:[:is([data-slot=dialog-footer],[data-slot=sheet-footer])>&]:absolute"
+
+// タッチで押した場合に、pointerup の後で click を待つ上限（ミリ秒）。click が続かないタッチ（長押しなど）で、古い文を残し続けない。
+// ダブルタップの拡大のために click を 300〜350 ミリ秒遅らせるブラウザーでも、click の前に終わらない長さにする
+const touchClickWaitMs = 1000
+
+/**
+ * SaveBlockerNotice の holdWhilePressed。理由の文を置いた Dialog か Sheet の下端（理由の文が下端の中にあれば、その下端。本文に
+ * 置いた場合は、同じ Dialog か Sheet の下端）のボタンか、理由の文の中のボタン（detail の項目のボタン、「最初の項目へ移動」）を
+ * 主ボタンで押している間に文が変わったら、押した時点の文を返す。それ以外は null（今の文を示す）。
+ * 理由の文の中のボタンも保つのは、入力の直後に項目のボタンを押すと、押した時点の Blur で種類が変わり（「入力の途中」から
+ * 「修正が必要」）、項目のボタンの行が変わって、押したボタンが動いたため（英語の招待の Dialog、393x1000。ロールとメールアドレスの
+ * 項目のボタンへの押下が、4 つの project のすべてで項目のボタンの一覧に届き、フォーカスが移らなかった）。
+ * 押した時点（pointerdown）では ref に文を控えるだけで、再描画せず、DOM に何も書かない（WebKit は押している間の DOM の変更の後の
+ * レイアウトで文書のスクロール位置を変えることがある。PR #115 のレビュー）。押している間に入力欄の Blur で文が変わると、その描画で
+ * 控えた文を返し、見える文は変わらない。
+ * 終わり：
+ * - マウスとペン（pointerType が touch 以外。ペンはマウスと同じに扱う）：pointerup、pointercancel、lostpointercapture の早いもの
+ *   （click は待たない。ボタンの外で離した場合や、押下が取り消された場合も、その時点で今の文を示す）。マウスでは、入力欄の Blur は
+ *   mousedown（pointerdown の直後）で起きる。
+ * - タッチ：指を離した後の click（Blur は、pointerup と touchend の後の互換の mousedown で起き、click の前に文が変わる。
+ *   pointerup で終えると、mousedown と mouseup の間に文とボタンの位置が変わり、タップが失われた。PR #119 のレビューの M1）。
+ *   click が続かない場合のために、pointercancel と、離してから touchClickWaitMs の経過でも終える。
+ * - click の前に次の押下が始まった場合（click が続かなかったタッチの後）は、保持をその押下の終わり（その押下の種類の終わり）まで
+ *   続ける。次の押下の時点で終えると、その押下の下で文が変わり、押した要素が動く。
+ * - どれも：どのボタンも押していないマウスの移動と、ウィンドウの blur（ほかのウィンドウで離して pointerup が届かなかった押下）。
+ */
+function usePressedFooterHold(rootRef: React.RefObject<HTMLDivElement | null>, enabled: boolean, text: NoticeText) {
+  const [, rerender] = React.useReducer((n: number) => n + 1, 0)
+  const pressed = React.useRef<NoticeText | null>(null)
+  const latest = React.useRef(text)
+  React.useLayoutEffect(() => {
+    latest.current = text
+  })
+  React.useEffect(() => {
+    const root = rootRef.current
+    if (!enabled || !root) return
+    const footer = root.closest(overlayFooter) ?? root.closest("[data-slot=dialog-content], [data-slot=sheet-content]")?.querySelector(overlayFooter)
+    if (!footer) return
+    let touch = false
+    let touchTimer: number | undefined
+    const end = () => {
+      window.clearTimeout(touchTimer)
+      touchTimer = undefined
+      touch = false
+      const kept = pressed.current
+      if (!kept) return
+      pressed.current = null
+      if (!sameNoticeText(kept, latest.current)) rerender()
+    }
+    // 終わっていない保持（click が続かなかったタッチ）がある間の次の押下。window の捕捉で先に受ける。ここで保持を終えると、
+    // 次の押下の下で文が変わり、押した要素が動いた（PR #119 の差分のレビュー：英語の招待で、メールアドレスの項目のボタンへのタップが
+    // ロールへ届いた）。保持はこの押下の間も続け、この押下の終わり（この押下の種類の終わり）で終える。上限の時間は止め、この押下を
+    // 離した時点から数え直す（上限の時間が、この押下の間に過ぎて文が変わらない）
+    const next = (event: Event) => {
+      if (!pressed.current) return
+      window.clearTimeout(touchTimer)
+      touchTimer = undefined
+      touch = (event as PointerEvent).pointerType === "touch"
+    }
+    // 下端と理由の文の捕捉が後に続く。その中のボタンの押下なら保つ。続いている保持があれば、その文のまま保つ（見える文を変えない）
+    const down = (event: Event) => {
+      const e = event as PointerEvent
+      if (e.button !== 0 || !e.isPrimary || !(e.target instanceof Element) || !e.target.closest("button")) return
+      pressed.current ??= latest.current
+      touch = e.pointerType === "touch"
+    }
+    // pointerup と lostpointercapture。タッチは click まで保ち、上限の時間だけを数え始める
+    const release = () => {
+      if (!touch) return end()
+      if (pressed.current && touchTimer === undefined) touchTimer = window.setTimeout(end, touchClickWaitMs)
+    }
+    // click で終えるのはタッチの保持だけ（マウスの押下の間に、キーボードで別のボタンを押した click では終えない）
+    const clickEnd = () => {
+      if (touch) end()
+    }
+    const move = (event: PointerEvent) => {
+      if (event.buttons === 0 && event.pointerType !== "touch") end()
+    }
+    const pressable = footer.contains(root) ? [footer] : [footer, root]
+    window.addEventListener("pointerdown", next, true)
+    for (const el of pressable) el.addEventListener("pointerdown", down, true)
+    window.addEventListener("pointerup", release, true)
+    window.addEventListener("lostpointercapture", release, true)
+    window.addEventListener("pointercancel", end, true)
+    window.addEventListener("click", clickEnd, true)
+    window.addEventListener("pointermove", move, true)
+    window.addEventListener("blur", end)
+    return () => {
+      window.removeEventListener("pointerdown", next, true)
+      for (const el of pressable) el.removeEventListener("pointerdown", down, true)
+      window.removeEventListener("pointerup", release, true)
+      window.removeEventListener("lostpointercapture", release, true)
+      window.removeEventListener("pointercancel", end, true)
+      window.removeEventListener("click", clickEnd, true)
+      window.removeEventListener("pointermove", move, true)
+      window.removeEventListener("blur", end)
+      window.clearTimeout(touchTimer)
+      pressed.current = null
+    }
+  }, [rootRef, enabled])
+  // 控えた文は ref にあり、押している間の描画（Blur で文が変わったとき）でだけ読む。
+  const kept = enabled ? pressed.current : null
+  return kept && !sameNoticeText(kept, text) ? kept : null
+}
+
+function sameNoticeText(a: NoticeText, b: NoticeText) {
+  return (
+    a.summary === b.summary &&
+    a.unknownText === b.unknownText &&
+    a.first === b.first &&
+    a.items.length === b.items.length &&
+    a.items.every((x, i) => x.name === b.items[i].name && x.label === b.items[i].label && x.kind === b.items[i].kind)
+  )
 }
 
 const kindLabel = { missing: "未入力", incomplete: "入力の途中", invalid: "修正が必要", checking: "確認中", "check-failed": "確認できなかった" } as const
@@ -386,6 +576,12 @@ const englishKindLabel: Record<keyof typeof kindLabel, string> = {
   checking: "checking",
   "check-failed": "could not check",
 }
+
+// 英語の文の途中の項目名。先頭だけが大文字の名前（"Number of users"）は小文字にし、the を付ける。略語（"URL"）はそのまま
+// （form-state の既定の英語の文と同じ）。以前は "Could not check Number of users" だった（PR #108 の独立レビューの P2）
+const englishLabel = (label: string) => `the ${/^[A-Z][a-z]/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label}`
+const englishList = (items: string[]) =>
+  items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`
 
 /**
  * 保存ボタンが押せない理由。保存ボタンの aria-describedby に id を渡す。
@@ -400,6 +596,7 @@ const englishKindLabel: Record<keyof typeof kindLabel, string> = {
  * reason：項目以外の、保存できない理由。指定すると、項目の理由の代わりに示す（Focusable Disabled の保存ボタンの
  * aria-describedby の参照先を空にしない）。unknown は画面に示し、submitting と composing は支援技術にだけ伝える。
  * 理由がないときは、何も表示しない（要素は残し、aria-describedby の参照先を保つ）。
+ * holdWhilePressed：下端の操作か、理由の文の中のボタンを押している間、見えている理由の文を押した時点の文に保つ（usePressedFooterHold）。
  */
 function SaveBlockerNotice<V extends FormValues>({
   blockers,
@@ -411,6 +608,7 @@ function SaveBlockerNotice<V extends FormValues>({
   unchanged = false,
   reason,
   onFocusField,
+  holdWhilePressed = false,
   className,
   ...props
 }: Omit<React.ComponentProps<"div">, "children"> & {
@@ -437,6 +635,26 @@ function SaveBlockerNotice<V extends FormValues>({
    */
   reason?: "unknown" | "submitting" | "composing"
   onFocusField?: (name: FormBlocker<V>["name"]) => void
+  /**
+   * 中央に置く Dialog と、下端に付く Sheet で、理由の文を下端（DialogFooter、SheetFooter）か本文に置く場合に指定する（Item 50）。
+   * 下端のボタンを押した時点（pointerdown）に入力欄の Blur で規則のエラーが現れると、理由の文が変わり（「あと N 項目を入力すると」から
+   * 「修正が必要な項目が」へ）、行の数が変わる。中央に置く Dialog は高さの変化の半分だけ、下端に付く Sheet は変化の分だけ、
+   * 押しているボタンが動き、離した位置がボタンの外になって押した操作が失われた。
+   * 指定すると、同じ下端のボタンか、理由の文の中のボタン（項目のボタン。入力の直後に押すと、Blur で種類が変わって項目のボタンの
+   * 行が変わる）を主ボタンで押している間（マウスとペンは pointerdown から、pointerup、pointercancel、lostpointercapture の
+   * 早いものまで。タッチは、指を離した後の click まで。click が続かない場合は、pointercancel か、離してから 1 秒まで。その前に
+   * 次の押下が始まれば、その押下の終わりまで）は、見えている文を押した時点の文に保つ。押した時点では DOM に何も書かず、押している
+   * 間に文が変わったときだけ、その描画で押した時点の文を示す。保つのは見えている文だけ：要約の文（summary と unknown の文）と、
+   * detail の項目のボタンの見える文（項目、順序、項目名と種類。PR #119 のレビューの L1 と N2。招待の Dialog の英語では、種類が
+   * 「入力の途中」から「修正が必要」に変わると項目のボタンが 2 行になり、要約の文だけを保つとキャンセルが 22px 動く）。
+   * 支援技術に伝える文はすぐに変わる：要約の文（保存ボタンの aria-describedby の参照先、sr-only）と、項目のボタンの名前（見える文は
+   * aria-hidden、今の項目名と種類は sr-only。1 回だけ読まれる）。保持で示しているだけの項目のボタンは、押されると今の状態で動く
+   * （今も理由の項目なら移動し、理由でなくなった項目は何もしない。aria-disabled）。項目のエラー（短い文、アイコン、入力欄の説明）と、
+   * 保存ボタンを押せるかは、保たない。
+   * キーボードの操作は保たない（Tab でボタンへ移った時点で Blur が起き、押す前に文が変わるため、保つ文の変化がない）。FormActions の
+   * 中では指定しない（FormActions は、理由の文をボタンの下か横に置き、押している間は領域を低くしない）。
+   */
+  holdWhilePressed?: boolean
 }) {
   const goal = goalOverride ?? (locale === "en" ? "you can save" : "保存できます")
   const list = hidden || reason ? [] : blockers
@@ -447,7 +665,7 @@ function SaveBlockerNotice<V extends FormValues>({
   // 修正が必要な項目と確認できなかった項目を先に、その後は画面の順序
   const ordered = [...invalid, ...checkFailed, ...toFill]
   // 理由が 1 種類だけなら、何をすれば goal になるかを示す。複数の種類があれば、種類ごとの件数を並べる
-  const failedLabels = checkFailed.map((b) => b.label).join(locale === "en" ? ", " : "、")
+  const failedLabels = locale === "en" ? englishList(checkFailed.map((b) => englishLabel(b.label))) : checkFailed.map((b) => b.label).join("、")
   const parts: string[] = []
   const fields = (n: number) => `${n} field${n === 1 ? "" : "s"}`
   if (locale === "en") {
@@ -466,42 +684,105 @@ function SaveBlockerNotice<V extends FormValues>({
   const checkingText =
     !parts.length && checking.length > 0
       ? locale === "en"
-        ? `Checking ${checking.map((b) => b.label).join(", ")}`
+        ? `Checking ${englishList(checking.map((b) => englishLabel(b.label)))}`
         : `${checking.map((b) => b.label).join("、")}を確認しています`
       : ""
+  const unknownText = reason === "unknown" ? (locale === "en" ? `Check whether your changes were saved; then ${goal}` : `保存されたかを確かめると${goal}`) : ""
+  const rootRef = React.useRef<HTMLDivElement>(null)
+  const detailShown = detail && !!onFocusField && ordered.length > 0
+  const first = detailShown && ordered.length > detailLimit
+  const items: NoticeItem[] = detailShown ? (first ? ordered.slice(0, 1) : ordered).map((b) => ({ name: String(b.name), label: b.label, kind: b.kind })) : []
+  const held = usePressedFooterHold(rootRef, holdWhilePressed, { summary, unknownText, items, first })
+  // holdWhilePressed の場合は、見える文（aria-hidden）と支援技術に伝える文（sr-only、いつも今の文）を分ける。保つ間と保たない間で
+  // DOM の形を変えないため、押していない間も同じ形にする。detail の項目のボタンも同じく、見える項目名と種類は押した時点のもの
+  // （aria-hidden）、ボタンの名前（sr-only）は今の項目名と種類にする
+  const shown = held ?? { summary, unknownText, items, first }
+  const spoken = holdWhilePressed ? [summary, unknownText].filter(Boolean).join(locale === "en" ? ". " : "。") : ""
+  const kindText = (kind: NoticeItem["kind"]) => (locale === "en" ? `(${englishKindLabel[kind]})` : `（${kindLabel[kind]}）`)
+  const firstText = (label: string) => (locale === "en" ? `Go to first field (${label})` : `最初の項目（${label}）へ移動`)
+  // 項目のボタンの名前は、項目名と種類の間に空白を置く（保持しない場合の名前と同じ。ボタンは inline-flex で、項目名と種類の span は
+  // flex の子のため、名前の計算で空白が入る）。
+  // 項目のボタンは、押されたときの今の状態で動く。保持で押した時点の項目を示している間に押されても、今も理由の項目ならその項目へ
+  // 移動し、理由でなくなった項目なら何もしない（「最初の項目へ移動」は、今の最初の項目へ移動する）。保持の間に項目のボタンが
+  // 押されるのは、項目のボタン自身の押下（押した時点の Blur で文が変わる）、キーボードで押した場合、click が続かなかったタッチの後の
+  // 次の押下（保持はその押下の終わりまで続く）
+  const currentOf = (name: string) => ordered.find((b) => String(b.name) === name)
+  const go = (name: string) => {
+    const b = currentOf(name)
+    if (b) onFocusField?.(b.name)
+  }
+  const goFirst = () => {
+    if (ordered[0]) onFocusField?.(ordered[0].name)
+  }
   return (
-    <div data-slot="save-blocker-notice" className={cn("flex min-w-0 flex-col gap-2 text-ui", className)} {...props}>
-      {summary && <p className="text-muted-foreground [word-break:auto-phrase]">{summary}</p>}
+    <div
+      ref={rootRef}
+      data-slot="save-blocker-notice"
+      data-held={held ? "" : undefined}
+      className={cn(
+        "flex min-w-0 flex-col gap-2 text-ui",
+        overlayFooterRow,
+        !shown.summary && !shown.unknownText && shown.items.length === 0 && overlayFooterNoRow,
+        className
+      )}
+      {...props}
+    >
+      {shown.summary && <p aria-hidden={holdWhilePressed || undefined} className="text-muted-foreground [word-break:auto-phrase]">{shown.summary}</p>}
+      {spoken && <p className="sr-only">{spoken}</p>}
       {checkingText && <p className="sr-only">{checkingText}</p>}
-      {reason === "unknown" && <p className="text-muted-foreground [word-break:auto-phrase]">{locale === "en" ? `Check whether your changes were saved; then ${goal}` : `保存されたかを確かめると${goal}`}</p>}
+      {shown.unknownText && <p aria-hidden={holdWhilePressed || undefined} className="text-muted-foreground [word-break:auto-phrase]">{shown.unknownText}</p>}
       {reason === "submitting" && <p className="sr-only">{locale === "en" ? "Saving" : "保存しています"}</p>}
       {reason === "composing" && <p className="sr-only">{locale === "en" ? "Composing text. The entered value will be checked when composition ends." : "文字を変換しています。確定すると、入力した値を確かめます"}</p>}
       {!summary && !reason && unchanged && !hidden && <p className="sr-only">{locale === "en" ? `No changes. Make a change and ${goal}` : `変更がありません。変更すると${goal}`}</p>}
-      {detail && onFocusField && ordered.length > detailLimit && (
+      {shown.first && shown.items[0] && (
         <button
           type="button"
-          data-blocker={ordered[0].name}
-          onClick={() => onFocusField(ordered[0].name)}
+          data-blocker={shown.items[0].name}
+          onClick={goFirst}
+          aria-disabled={holdWhilePressed && !ordered[0] ? true : undefined}
           className="inline-flex min-h-10 w-fit items-center rounded-xs text-left text-foreground underline underline-offset-4 outline-none focus-visible:focus-ring"
         >
-          {locale === "en" ? `Go to first field (${ordered[0].label})` : <>最初の項目（{ordered[0].label}）へ移動</>}
+          {holdWhilePressed && ordered[0] ? (
+            <>
+              <span aria-hidden="true">{firstText(shown.items[0].label)}</span>
+              <span className="sr-only">{firstText(ordered[0].label)}</span>
+            </>
+          ) : (
+            firstText(shown.items[0].label)
+          )}
         </button>
       )}
-      {detail && onFocusField && ordered.length > 0 && ordered.length <= detailLimit && (
+      {!shown.first && shown.items.length > 0 && (
         <ul className="flex flex-wrap gap-x-4 gap-y-1">
-          {ordered.map((b) => (
-            <li key={b.name}>
-              <button
-                type="button"
-                data-blocker={b.name}
-                onClick={() => onFocusField(b.name)}
-                className="inline-flex min-h-10 items-center rounded-xs text-left text-foreground outline-none focus-visible:focus-ring"
-              >
+          {shown.items.map((b) => {
+            const current = currentOf(b.name)
+            const visible = (
+              <>
                 <span className="underline underline-offset-4">{b.label}</span>
-                <span className="ml-1 text-muted-foreground">{locale === "en" ? `(${englishKindLabel[b.kind]})` : <>（{kindLabel[b.kind]}）</>}</span>
-              </button>
-            </li>
-          ))}
+                <span className="ml-1 text-muted-foreground">{kindText(b.kind)}</span>
+              </>
+            )
+            return (
+              <li key={b.name}>
+                <button
+                  type="button"
+                  data-blocker={b.name}
+                  onClick={() => go(b.name)}
+                  aria-disabled={holdWhilePressed && !current ? true : undefined}
+                  className="inline-flex min-h-10 items-center rounded-xs text-left text-foreground outline-none focus-visible:focus-ring"
+                >
+                  {holdWhilePressed && current ? (
+                    <>
+                      <span aria-hidden="true">{visible}</span>
+                      <span className="sr-only">{`${current.label} ${kindText(current.kind)}`}</span>
+                    </>
+                  ) : (
+                    visible
+                  )}
+                </button>
+              </li>
+            )
+          })}
         </ul>
       )}
     </div>

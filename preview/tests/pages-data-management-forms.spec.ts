@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test"
 import type { ReferenceBackend } from "../src/reference"
 import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
+import { pressWhileRuleErrorAppears } from "./rule-error-layout"
 
 // Data Management：Record Create と Record Edit の検品。
 // 必須の項目と保存の可否、会社名の重複の非同期の確認（失敗と確かめ直し）、IME の変換中、利用者が選ぶ地域の補完、
@@ -190,6 +191,17 @@ test.describe("Record Create", () => {
     await expect(page.getByText("Complete 2 fields and you can register the customer")).toBeVisible()
     await expect(page.locator("[data-slot=save-blocker-notice]")).not.toContainText(/[぀-ヿ一-鿿]/)
     await expect(submit(page, "record-create")).not.toHaveAccessibleDescription(/[぀-ヿ一-鿿]/)
+  })
+
+  // 項目のボタンは、その項目の操作部品へフォーカスを移す（focusFormControl）。地域の id は Select のトリガー（button）に付き、
+  // そのトリガーへ移る
+  test("the detail buttons move the focus to the region Select trigger and the company name input", { tag: "@webkit" }, async ({ page }) => {
+    await open(page, "#/pages-record-create")
+    const notice = page.locator("#record-create-notice")
+    await notice.locator("button[data-blocker=region]").click()
+    await expect(page.locator("#record-create-region")).toBeFocused()
+    await notice.locator("button[data-blocker=name]").click()
+    await expect(page.locator("#record-create-name")).toBeFocused()
   })
 })
 
@@ -1156,50 +1168,215 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     })
   }
 
-  // Item 50（PR #93 の独立レビュー L3）：押している間に理由の領域を低くしない保持（最小の高さ）は、押した操作が終われば必ず解く。
-  // 以前は副ボタン（右ボタン）の pointerdown でも保持を始め、pointerup が届かない場合（コンテキストメニュー）は、次の pointerup か
-  // ウィンドウの blur まで、以前の理由の高さの空きが残った（合成の pointerdown で 1 秒後も 69px）。pointercancel と、押している間に
-  // フォームが外れた（unmount）場合は、以前から解いていた（ここでは変わらないことを確かめる）
-  test("Record Create: the notice height hold starts only for a primary press, and ends even without a pointerup", { tag: "@webkit" }, async ({ page }) => {
+  // Item 50（PR #93 の独立レビュー L3、PR #115 の独立レビュー）：押している間に理由の領域を低くしない保持（inline の最小の高さ）は、
+  // 押す前に領域の自身の高さで書いておき（押している間は書かない）、押した操作が終われば、押している間に文が短くなっていても、領域の
+  // 自身の高さに合わせ直す（以前の高さの空きを残さない）。副ボタン（右ボタン）の押下は、押した操作として扱わない（文が短くなれば、すぐに
+  // 合わせる）。PR #93 の以前の版は副ボタンでも保持を始め、pointerup が届かない場合（コンテキストメニュー）は、次の pointerup か
+  // ウィンドウの blur まで、以前の理由の高さの空きが残った（合成の pointerdown で 1 秒後も 69px）。どのボタンも押していないポインターの
+  // 移動、コンテキストメニュー、pointercancel、押している間にフォームが外れた（unmount）場合も、押した操作を終える。
+  // 文の高さは、理由の領域に置いた 40px の要素で変える（FormActions は、描画されない文の変化も MutationObserver で受ける）
+  test("Record Create: the notice height hold equals the area's own height outside a press, holds during a primary press, and leaves no space after each way a press ends", { tag: "@webkit" }, async ({ page }) => {
     const prefix = "record-create"
     await page.goto("about:blank")
     await open(page, "#/pages-record-create")
     await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
     await expect(page.locator(`#${prefix}-notice`)).toContainText("あと")
     const slot = page.locator("[data-slot=form-actions-notice]")
-    const held = () => slot.evaluate((el: HTMLElement) => el.style.minHeight)
+    // inline の最小の高さと、領域の自身の高さ（inline の値を外して読み、戻す）
+    const hold = () =>
+      slot.evaluate((el: HTMLElement) => {
+        const inline = el.style.minHeight
+        el.style.minHeight = ""
+        const own = el.getBoundingClientRect().height
+        const floor = parseFloat(getComputedStyle(el).minHeight) || 0
+        el.style.minHeight = inline
+        return { inline, own: Math.round(own * 10) / 10, floor, height: Math.round(el.getBoundingClientRect().height * 10) / 10 }
+      })
+    // 領域の自身の高さに合っている：CSS の最小の高さより高ければ、その高さ。最小の高さにあれば、inline の値はない
+    const fits = (h: { inline: string; own: number; floor: number }) => (h.own > h.floor + 0.5 ? Math.abs(parseFloat(h.inline) - h.own) < 0.5 : h.inline === "")
+    const fitted = async () => {
+      const h = await hold()
+      return fits(h) ? "fits" : `inline ${h.inline || "none"}, own ${h.own}px`
+    }
+    const addBlock = () =>
+      slot.evaluate((el: HTMLElement) => {
+        const block = document.createElement("div")
+        block.dataset.testBlock = ""
+        block.style.height = "40px"
+        el.appendChild(block)
+      })
+    const removeBlock = () => slot.evaluate((el: HTMLElement) => el.querySelector("[data-test-block]")?.remove())
+    expect(await fitted(), "the hold does not equal the area's own height before any press").toBe("fits")
+    await addBlock()
+    await expect.poll(fitted, { message: "the hold did not follow a taller notice outside a press" }).toBe("fits")
     const save = submit(page, prefix)
     await save.scrollIntoViewIfNeeded()
     const box = (await save.boundingBox())!
-    // 副ボタン：保持を始めない
+    // 副ボタン：押した操作として扱わない。押している間に文が短くなれば、すぐに合わせる
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     await page.mouse.down({ button: "right" })
+    await removeBlock()
     await frames(page, 2)
-    expect(await held(), "the hold started for a secondary-button press").toBe("")
+    expect(await fitted(), "the hold was kept during a secondary-button press").toBe("fits")
     await page.mouse.up({ button: "right" })
     const primaryDown = () => save.dispatchEvent("pointerdown", { button: 0, buttons: 1, pointerType: "mouse", isPrimary: true, bubbles: true })
-    // 主ボタンの押下で保持を始め、pointerup が届かなくても、どのボタンも押していないポインターの移動で解く
-    await primaryDown()
-    expect(await held(), "the hold did not start for a primary press").toMatch(/^\d+(\.\d+)?px$/)
+    // 主ボタンの押下：押している間に文が短くなっても、領域は低くならず、style も書かない。終わった後に、領域の自身の高さに合わせる
+    const pressAndShorten = async (path: string) => {
+      await addBlock()
+      await expect.poll(fitted, { message: `${path}: the hold did not follow a taller notice before the press` }).toBe("fits")
+      const before = await hold()
+      await primaryDown()
+      await removeBlock()
+      await frames(page, 2)
+      const during = await hold()
+      expect(during.inline, `${path}: the style changed during the press`).toBe(before.inline)
+      expect(during.height, `${path}: the notice area got lower during the press`).toBeCloseTo(before.height, 0)
+      expect(during.own, `${path}: the notice did not get shorter during the press`).toBeLessThan(before.own - 20)
+    }
+    // pointerup が届かなくても、どのボタンも押していないポインターの移動で終える
+    await pressAndShorten("pointer move")
     await page.mouse.move(box.x + box.width / 2 + 4, box.y + box.height / 2)
-    await expect.poll(held, { message: "the hold stayed after a pointer move with no button pressed" }).toBe("")
-    // コンテキストメニュー（macOS の control キーと主ボタン）：pointerup が届かなくても解く
-    await primaryDown()
-    expect(await held()).not.toBe("")
+    await expect.poll(fitted, { message: "space was left after a pointer move with no button pressed" }).toBe("fits")
+    // コンテキストメニュー（macOS の control キーと主ボタン）：pointerup が届かなくても終える
+    await pressAndShorten("context menu")
     await save.dispatchEvent("contextmenu", { button: 0, bubbles: true })
-    await expect.poll(held, { message: "the hold stayed after a context menu" }).toBe("")
-    // pointercancel（以前から解く）
-    await primaryDown()
-    expect(await held()).not.toBe("")
+    await expect.poll(fitted, { message: "space was left after a context menu" }).toBe("fits")
+    // pointercancel
+    await pressAndShorten("pointercancel")
     await save.dispatchEvent("pointercancel", { pointerType: "mouse", isPrimary: true, bubbles: true })
-    await expect.poll(held, { message: "the hold stayed after pointercancel" }).toBe("")
-    // 押している間にフォームが外れた（unmount）：外れた領域の最小の高さも解く（以前から）
-    await primaryDown()
-    expect(await held()).not.toBe("")
+    await expect.poll(fitted, { message: "space was left after pointercancel" }).toBe("fits")
+    // 押している間にフォームが外れた（unmount）：外れた領域の inline の値も外す
+    await pressAndShorten("unmount")
     const detached = await slot.elementHandle()
     await page.evaluate(() => (location.hash = "#/pages-data-list"))
     await expect(slot).toHaveCount(0)
     expect(await detached!.evaluate((el: HTMLElement) => el.style.minHeight), "the hold stayed on the unmounted notice area").toBe("")
+  })
+
+  /**
+   * ResizeObserver の通知を、window.__fdResizeObserverDelay ms 後のタスクで渡す（0 の間はそのまま渡す）。幅を変えた後の描画の更新
+   * （ResizeObserver の通知）が、テストの次の読み取りより後になった CI の順序を、どの環境でも作る（main 4f67be0c、pages-webkit）
+   */
+  const delayResizeObserver = (page: Page) =>
+    page.addInitScript(() => {
+      const Native = window.ResizeObserver
+      const w = window as unknown as { __fdResizeObserverDelay: number }
+      w.__fdResizeObserverDelay = 0
+      window.ResizeObserver = class extends Native {
+        constructor(callback: ResizeObserverCallback) {
+          super((entries, observer) => {
+            const delay = w.__fdResizeObserverDelay
+            if (delay > 0) setTimeout(() => callback(entries, observer), delay)
+            else callback(entries, observer)
+          })
+        }
+      }
+    })
+
+  // PR #115 の独立レビュー：幅が変わって文の行の数が変わった後も、保持は領域の自身の高さに合う（大きさの変化の通知の中では書かず、
+  // 次の描画の前に合わせ直す）。理由の領域に文を置き、狭くすると文の行が増え、広くすると減る（Record Create の理由の文は、1280px
+  // と 240px で同じ 69px だった）。
+  // 横に並べる配置と縦に積む配置の間の変化は、置き方が変わって FormActions が描き直され、描画の後の確認でも合わせ直す。そのため、縦に
+  // 積む配置のまま幅だけを変える（360px と 240px）場合も確かめる。この場合は置き方が変わらず描き直されないため、合わせ直すのは
+  // ResizeObserver の後の次の描画の前だけ（PR #115 の差分のレビュー L1。それを外した変異では、以前のこのテストは 8 回とも通った）
+  async function widthChangeKeepsHold(page: Page, { text, resizeObserverDelay = 0 }: { text: string; resizeObserverDelay?: number }) {
+    const prefix = "record-create"
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.goto("about:blank")
+    await open(page, "#/pages-record-create")
+    await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+    await expect(page.locator(`#${prefix}-notice`)).toContainText("あと")
+    const slot = page.locator("[data-slot=form-actions-notice]")
+    const bar = page.locator("[data-slot=form-actions]")
+    const state = () =>
+      slot.evaluate((el: HTMLElement) => {
+        const inline = el.style.minHeight
+        el.style.minHeight = ""
+        const own = el.getBoundingClientRect().height
+        const floor = parseFloat(getComputedStyle(el).minHeight) || 0
+        el.style.minHeight = inline
+        const fits = own > floor + 0.5 ? Math.abs(parseFloat(inline) - own) < 0.5 : inline === ""
+        return fits ? "fits" : `inline ${inline || "none"}, own ${Math.round(own * 10) / 10}px`
+      })
+    const ownHeight = () => slot.evaluate((el: HTMLElement) => el.getBoundingClientRect().height)
+    // 置き方：揃える端（data-anchor）と、文がボタンより前か。stacked は CSS（@lg/form-actions）が縦に積む並び
+    const arrangement = () =>
+      bar.locator("[data-anchor]").evaluate((el) => ({
+        anchor: el.getAttribute("data-anchor"),
+        noticeFirst: el.firstElementChild?.getAttribute("data-slot") === "form-actions-notice",
+        stacked: getComputedStyle(el).flexDirection === "column",
+      }))
+    // FormActions が今の幅と文を処理し終えるまで待つ（w を渡すと、先に幅を変える）。FormActions は大きさの変化を ResizeObserver の
+    // 通知の中で確かめ（置き方を変えると React が描き直す）、保持は次の描画の前に合わせ直す。ここで作る ResizeObserver は FormActions
+    // のものより後に作るため、同じ通知の中で後に呼ばれる。その後の 2 回の描画と 1 つのタスクで、合わせ直しと、置き方の変更の描画が終わる。
+    // 以前は幅を変えた後、保持が合う（state）までだけ待った。CI の Linux の文字では、理由の領域の高さが横に並べる配置と 360px で
+    // 同じ（189px）ため、すぐに合い、FormActions が 360px を処理する前に置き方を読んだ。横に並べる配置の置き方（文が先、上端）を
+    // 360px の置き方として記録し、FormActions は 240px で初めて縦に積む配置への変化を処理して、画面の下に貼り付いているため下端に
+    // 揃えた（end）。置き方が違うとして失敗した（main 4f67be0c、pages-webkit の webkit-mobile）
+    const handled = (w?: string) =>
+      bar.evaluate(
+        (el: HTMLElement, v) =>
+          new Promise<void>((resolve) => {
+            if (v !== undefined) el.style.width = v
+            const observer = new ResizeObserver(() => {
+              observer.disconnect()
+              requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0)))
+            })
+            observer.observe(el)
+          }),
+        w
+      )
+    const width = (w: string) => handled(w)
+    await slot.evaluate((el: HTMLElement, t) => {
+      const long = document.createElement("p")
+      long.dataset.testBlock = ""
+      long.textContent = t
+      el.appendChild(long)
+    }, text)
+    await expect.poll(state).toBe("fits")
+    // 文を加えた後の処理（ResizeObserver の通知と、それが求めた次の描画の前の合わせ直し）を残さない。残ると、合わせ直しが次の幅の
+    // 変化の後に動き、その幅を処理する（再現のテストで、通知を遅らせても置き方が先に変わった）
+    await handled()
+    const wide = await ownHeight()
+    if (resizeObserverDelay > 0) await page.evaluate((d) => ((window as unknown as { __fdResizeObserverDelay: number }).__fdResizeObserverDelay = d), resizeObserverDelay)
+    // 縦に積む配置へ（置き方が変わる）
+    await width("360px")
+    await expect.poll(state, { message: "the hold does not equal the area's own height after the bar became stacked" }).toBe("fits")
+    const stacked = await ownHeight()
+    const stackedArrangement = await arrangement()
+    // 縦に積む配置の置き方（縦に積む配置で文がボタンより前なのは、下端に揃える場合だけ。useNoticeArrangement）
+    expect(stackedArrangement.stacked, "the bar is not stacked at 360px").toBe(true)
+    expect(stackedArrangement.noticeFirst, "the bar is stacked at 360px, but the notice and the buttons keep the side-by-side order").toBe(stackedArrangement.anchor === "end")
+    // 縦に積む配置のまま狭くする（置き方は変わらない）
+    await width("240px")
+    await expect.poll(state, { message: "the hold does not equal the area's own height after the stacked bar got narrower" }).toBe("fits")
+    expect(await arrangement(), "the arrangement changed between 360 and 240 px (the test needs the same arrangement)").toEqual(stackedArrangement)
+    const narrow = await ownHeight()
+    expect(narrow, "the notice did not get taller in the narrower bar").toBeGreaterThan(stacked + 10)
+    // 縦に積む配置のまま広くする
+    await width("360px")
+    await expect.poll(state, { message: "space was left after the stacked bar got wider" }).toBe("fits")
+    expect(await arrangement(), "the arrangement changed between 240 and 360 px (the test needs the same arrangement)").toEqual(stackedArrangement)
+    expect(await ownHeight()).toBeCloseTo(stacked, 0)
+    // 元の幅（横に並べる配置）へ
+    await width("")
+    await expect.poll(state, { message: "space was left after the bar got wider" }).toBe("fits")
+    expect(await ownHeight()).toBeCloseTo(wide, 0)
+    return { wide, stacked, narrow }
+  }
+
+  test("Record Create: after a width change, the notice height hold equals the area's own height", { tag: "@webkit" }, async ({ page }) => {
+    await widthChangeKeepsHold(page, { text: "幅が変わると行の数が変わる、確かめるための長い文です。".repeat(4) })
+  })
+
+  // main 4f67be0c の pages-webkit（webkit-mobile）の失敗の再現：FormActions が幅の変化を処理する（ResizeObserver の通知）のが、
+  // テストの次の読み取りより後になる順序を、通知を 500ms 遅らせて作る。文は、横に並べる配置と 360px で同じ 1 行（CI の Linux の文字で
+  // 長い文が同じ 5 行だった状態。保持はすぐに合う）、240px で 2 行になる長さにする。幅を変えた後に FormActions の処理を待たない
+  // 以前のテストは、360px の置き方として横に並べる配置の置き方を読み、失敗する
+  test("Record Create: the width test reads the arrangement after FormActions has handled each width change, also when ResizeObserver notifications come late (main 4f67be0c pages-webkit)", { tag: "@webkit" }, async ({ page }) => {
+    await delayResizeObserver(page)
+    const { wide, stacked } = await widthChangeKeepsHold(page, { text: "行の数が変わる、確かめるための文です。", resizeObserverDelay: 500 })
+    expect(stacked, "the scenario needs the same notice height at the full width and at 360px").toBeCloseTo(wide, 0)
   })
 
   // Item 50（PR #93 のレビュー）：横に並べるか縦に積むかは、CSS（@lg/form-actions の Container Query）が決めた並びで判断する。以前は
@@ -1651,5 +1828,59 @@ test.describe("a company-name rule error that appears on blur does not move the 
     await expect(page.getByTestId(`${prefix}-name-error`)).toHaveText("Company name must be 80 characters or fewer.")
     // 英語の画面に日本語を混ぜない
     for (const id of [`${prefix}-name-result`, `${prefix}-name-error`]) expect(await page.getByTestId(id).textContent()).not.toMatch(/[぀-ヿ一-鿿]/)
+  })
+})
+
+// Item 50：連絡先とメモの規則のエラー（形式、文字数）も、会社名と同じく配置を変えずに示す。Blur で出るため、別の欄を押した
+// mousedown の時点で出る。以前はエラーの文が入力欄の下に入り、項目が約 28px 高くなって、押している次の欄が動いた
+// （離した位置が外れ、押した操作が失われる）。短い文はラベルの行の終わり、アイコンは入力欄の中、全文は入力欄の説明。
+// メモは最後の項目で、次はフォームの操作の帯のキャンセル。帯の保存できない理由の文（SaveBlockerNotice）は、エラーが現れると文が変わる
+// が、押している間は帯の高さを保つ（PR #93 の FormActions）ため、キャンセルは動かない。メモのエラーはキャンセルを押して出し、
+// キャンセルに click が届くこと（未保存の入力の確認が開く）を確かめる（PR #112 の独立レビュー N2。以前は上の電話番号を押していた）。
+test.describe("Record Create: contact and note rule errors that appear on blur do not move the pressed control (item 50)", { tag: "@webkit" }, () => {
+  const CASES = [
+    { locale: "ja", field: "email", value: "yamada", press: "#record-create-phone", short: "例：you@example.com", full: "メールアドレスの形式が正しくありません（例：you@example.com）" },
+    { locale: "ja", field: "phone", value: "03 1234 5678", press: "#record-create-note", short: "例：03-1234-5678", full: "電話番号は、数字とハイフンで入力してください（例：03-1234-5678）" },
+    { locale: "ja", field: "note", value: "あ".repeat(2001), press: "[data-testid=record-create-cancel]", short: "2,000 文字以内にしてください", full: "メモは 2,000 文字以内で入力してください" },
+    { locale: "en", field: "email", value: "yamada", press: "#record-create-phone", short: "e.g. you@example.com", full: "Enter a valid email address, such as you@example.com." },
+    // 電話番号のラベルの行は 256px（640px 以上）。英語のラベルと短い文が、Linux の CI のフォントでも収まる幅
+    { locale: "en", field: "phone", value: "03 1234 5678", press: "#record-create-note", short: "e.g. 03-1234-5678", full: "Use digits and hyphens, such as 03-1234-5678." },
+    { locale: "en", field: "note", value: "a".repeat(2001), press: "[data-testid=record-create-cancel]", short: "2,000 characters or fewer", full: "Notes must be 2,000 characters or fewer." },
+  ] as const
+  for (const c of CASES) {
+    test(`${c.locale}: the ${c.field} error appears while ${c.press} is pressed; the field keeps its height, the pressed control stays and receives the click`, async ({ page }) => {
+      await open(page, `${c.locale === "en" ? "?locale=en" : ""}#/pages-record-create`)
+      await page.getByTestId("record-create-show-details").click()
+      const control = page.locator(`#record-create-${c.field}`)
+      await control.fill(c.value)
+      await pressWhileRuleErrorAppears(page, control, page.locator(c.press), c)
+      // キャンセルは、未保存の入力があるため、移動の前に確認を開く。ほかの欄は、押した欄にフォーカスが移る
+      if (c.field === "note") await expect(page.getByRole("alertdialog")).toBeVisible()
+      else await expect(page.locator(c.press)).toBeFocused()
+    })
+  }
+
+  // 右から左の文書でも、電話番号（type="tel"）のエラーのアイコンは入力欄の末尾の余白に置き、番号の先頭の数字に重ねない。
+  // Chromium は、右から左の文書でも type="tel" の入力欄を左から右で表示する（末尾の余白は右）。以前は FieldControl の囲みが右から左の
+  // ままで、囲みの末尾（end-4）のアイコンが左に移り、先頭の数字に重なった（PR #112 の独立レビュー N1）
+  test("right-to-left document: the phone error icon sits in the end padding of the phone input, not over the digits", async ({ page }) => {
+    await open(page, "?locale=en#/pages-record-create")
+    await page.getByTestId("record-create-show-details").click()
+    await page.evaluate(() => (document.documentElement.dir = "rtl"))
+    const phone = page.locator("#record-create-phone")
+    await phone.fill("03 1234 5678")
+    await phone.blur()
+    await expect(phone).toHaveAttribute("aria-invalid", "true")
+    const icon = page.locator("[data-slot=field]", { has: phone }).locator("[data-slot=field-control-icon]")
+    await expect(icon).toBeVisible()
+    const input = await phone.evaluate((el) => {
+      const style = getComputedStyle(el)
+      const box = el.getBoundingClientRect()
+      return { direction: style.direction, left: box.left, right: box.right, paddingLeft: parseFloat(style.paddingLeft), paddingRight: parseFloat(style.paddingRight) }
+    })
+    const i = (await icon.boundingBox())!
+    // 末尾の余白は、左から右の入力欄では右、右から左の入力欄では左
+    if (input.direction === "ltr") expect(i.x, `the icon is outside the right padding (direction ltr, padding ${input.paddingRight}px)`).toBeGreaterThanOrEqual(input.right - input.paddingRight - 0.5)
+    else expect(i.x + i.width, `the icon is outside the left padding (direction rtl, padding ${input.paddingLeft}px)`).toBeLessThanOrEqual(input.left + input.paddingLeft + 0.5)
   })
 })

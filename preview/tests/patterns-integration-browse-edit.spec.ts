@@ -2,7 +2,8 @@ import { expect, test, type Page } from "@playwright/test"
 
 import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
-import { hold, listReady, openApp, pi, release, requests, row, setConfig, sidebarGo } from "./patterns-integration-helpers"
+import { hold, listReady, openApp, pi, release, requests, row, setConfig, sidebarGo, users } from "./patterns-integration-helpers"
+import { pressWhileRuleErrorAppears } from "./rule-error-layout"
 
 // Patterns の横断の検証画面：一覧・検索・詳細・編集・復元・未保存の変更（Patterns Integration Review 15 章の 2〜10）。
 // 各テストは新しいページで、ログインから始める（前のテストの状態に依存しない）。
@@ -233,4 +234,40 @@ test.describe("Patterns integration: browse and edit", () => {
     await expect(page.getByTestId("notifications-trigger")).toHaveAccessibleName("お知らせ、未読 2 件")
     expect(await requests(page, "read")).toHaveLength(0)
   })
+})
+
+// Item 50 PR D：顧客の編集の規則のエラー（未入力、形式）は、Blur で出る（次の欄を押した mousedown の時点）。以前はエラーの文が入力欄の
+// 下に入り、項目が高くなって、押している次の欄が動いた（離した位置が外れ、押した操作が失われる）。短い文はラベルの行の終わり、
+// アイコンは入力欄の中、全文は入力欄の説明（sr-only の FieldError）
+test.describe("Patterns integration: customer edit rule errors that appear on blur do not move the pressed control (item 50)", { tag: "@webkit" }, () => {
+  const CASES = (["ja", "en"] as const).flatMap((locale) => {
+    const t = (ja: string, en: string) => (locale === "en" ? en : ja)
+    const required = t("入力してください", "Required")
+    return [
+      { locale, field: "#pi-edit-name", value: "", press: "#pi-edit-email", short: required, full: t("顧客の名前を入力してください", "Enter the customer name.") },
+      { locale, field: "#pi-edit-email", value: "", press: "#pi-edit-phone", short: required, full: t("メールアドレスを入力してください", "Enter the email address.") },
+      { locale, field: "#pi-edit-email", value: "yamada", press: "#pi-edit-phone", short: t("「@」を入力", "Add \"@\""), full: t("メールアドレスの形式が正しくありません（例：yamada@example.com）", "Enter a valid email address (for example, yamada@example.com).") },
+      // 電話番号の次はプランと状態の Select。押すと一覧が開くため、その下の社内のメモを押す
+      { locale, field: "#pi-edit-phone", value: "03 1234 5678", press: "#pi-edit-note", short: t("例：03-1234-5678", "e.g. 03-1234-5678"), full: t("電話番号は数字とハイフンで入力してください（例：03-1234-5678）", "Enter a phone number using digits and hyphens (for example, 03-1234-5678).") },
+    ]
+  })
+  for (const c of CASES) {
+    test(`${c.locale}: ${c.field} "${c.value}" while ${c.press} is pressed; the field keeps its height, the pressed control stays and receives the click`, async ({ page }) => {
+      // 英語の画面でも開けるよう、openApp と同じ手順を locale 付きの URL で行う（ログインの欄はラベルではなく型で探す）
+      await page.goto(`/${c.locale === "en" ? "?locale=en" : ""}#/patterns-integration?page=customer-edit&id=c02`)
+      await page.waitForFunction(() => Boolean((window as unknown as { __fdPi?: unknown }).__fdPi))
+      await page.evaluate((id) => (window as unknown as { __fdPi: { config: { setupDone: string[] } } }).__fdPi.config.setupDone.push(id), users.sato.id)
+      const login = page.getByTestId("pi-login")
+      await expect(login).toBeVisible()
+      await login.locator("input[type=email]").fill(users.sato.email)
+      await login.locator("input[type=password]").fill("flow-design")
+      await page.getByTestId("login-submit").click()
+      await expect(editForm(page)).toBeVisible()
+      const control = page.locator(c.field)
+      if (c.value === "") await control.fill("x")
+      await control.fill(c.value)
+      await pressWhileRuleErrorAppears(page, control, page.locator(c.press), c)
+      await expect(page.locator(c.press)).toBeFocused()
+    })
+  }
 })

@@ -3,7 +3,7 @@ import { useFormsText } from "./forms-copy"
 import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldOptionalMark, FieldSet } from "@/components/ui/field"
+import { Field, FieldControl, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLabelRow, FieldLegend, FieldOptionalMark, FieldSet } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { FormActions, FormRow, SaveBlockerNotice, focusFormControl } from "@/patterns/form-layout"
@@ -15,6 +15,9 @@ import { Compare, Section } from "../../layout/section"
 import { usePreviewLocale } from "../../preview-locale"
 import { Bullets } from "../app-structure/parts"
 import { DemoFrame, Mock, Rules } from "../data-browsing/doc-parts"
+import { DIGITS_SHORT, EMAIL_FORMAT_SHORT, END_AFTER_START_SHORT, REQUIRED_SHORT, ZIP_SHORT, emailFormatRule, shortText, type ShortText } from "./rule-shorts"
+
+type RuleName = "lastName" | "firstName" | "email" | "zip" | "address" | "start" | "end" | "limit"
 
 type BillingValues = {
   lastName: string
@@ -29,6 +32,10 @@ type BillingValues = {
   currency: string
 }
 
+const EMAIL_FORMAT = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const ZIP_FORMAT = /^\d{3}-?\d{4}$/
+const LIMIT_FORMAT = /^\d{1,9}$/
+
 const billingFields = (tr: (text: string) => string): FormFields<BillingValues> => ({
   lastName: { label: tr("姓"), required: true, requiredMessage: tr("姓を入力してください") },
   firstName: { label: tr("名"), required: true, requiredMessage: tr("名を入力してください") },
@@ -37,13 +44,13 @@ const billingFields = (tr: (text: string) => string): FormFields<BillingValues> 
     label: tr("送付先のメールアドレス"),
     required: true,
     active: (v) => v.delivery === "email",
-    validate: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? null : tr("メールアドレスの形式が正しくありません（例：keiri@example.com）")),
+    validate: (v) => (EMAIL_FORMAT.test(v) ? null : tr("メールアドレスの形式が正しくありません（例：keiri@example.com）")),
   },
-  zip: { label: tr("郵便番号"), required: true, active: (v) => v.delivery === "post", validate: (v) => (/^\d{3}-?\d{4}$/.test(v) ? null : tr("郵便番号は 7 桁の数字で入力してください（例：100-0001）")) },
+  zip: { label: tr("郵便番号"), required: true, active: (v) => v.delivery === "post", validate: (v) => (ZIP_FORMAT.test(v) ? null : tr("郵便番号は 7 桁の数字で入力してください（例：100-0001）")) },
   address: { label: tr("住所"), required: true, active: (v) => v.delivery === "post" },
   start: { label: tr("開始日"), required: true, requiredMessage: tr("開始日を入力してください") },
   end: { label: tr("終了日"), validate: (v, all) => (all.start && v < all.start ? tr("終了日は開始日と同じか、後の日付にしてください") : null) },
-  limit: { label: tr("上限の金額"), validate: (v) => (/^\d{1,9}$/.test(v) ? null : tr("金額は半角の数字で入力してください（例：50000）")) },
+  limit: { label: tr("上限の金額"), validate: (v) => (LIMIT_FORMAT.test(v) ? null : tr("金額は半角の数字で入力してください（例：50000）")) },
   currency: { label: tr("通貨") },
 })
 
@@ -61,7 +68,8 @@ function BillingExample() {
   const tr = useFormsText()
   const locale = usePreviewLocale()
   const fields = billingFields(tr)
-  const form = useFormState<BillingValues>({ initialValues: initial, fields })
+  // locale を渡し、必須の項目が空の文（requiredMessage のない項目）を form-state の既定の文にする（英語は "Enter the {label}."）
+  const form = useFormState<BillingValues>({ initialValues: initial, fields, locale })
   const [sent, setSent] = useState<Partial<BillingValues> | null>(null)
   const id = (n: keyof BillingValues) => `fl-${n}`
   const save = form.handleSubmit(
@@ -71,7 +79,42 @@ function BillingExample() {
     },
     { onBlocked: (b) => b[0] && focusFormControl(id(b[0].name)) }
   )
-  const err = (n: keyof BillingValues) => (form.error(n) ? <FieldError>{tr(form.error(n)!)}</FieldError> : null)
+  // 規則のエラー（未入力、形式、範囲）は、配置を変えずに示す（Item 50。docs/web/components/forms.md の「エラー」）。Blur で出るため
+  // （日付は値を変えた時点）、次の欄や登録のボタンを押した瞬間に出る。以前は入力欄の下に文が入り、項目が高くなって、押している次の欄が
+  // 動いた。ラベルの行の終わりの短い文（直し方）、入力欄の中のアイコン、全文は入力欄の説明（sr-only の FieldError）。
+  // 規則のエラーかは値で決める（値が規則に合うのにエラーがある場合は、入力欄の下に示す）
+  const v = form.values
+  const ruleOf = (n: RuleName): ShortText | undefined => {
+    if (n === "lastName" || n === "firstName" || n === "zip" || n === "address" || n === "start" || n === "email") {
+      if (v[n].trim() === "") return REQUIRED_SHORT
+    }
+    if (n === "email") return EMAIL_FORMAT.test(v.email) ? undefined : EMAIL_FORMAT_SHORT[emailFormatRule(v.email) ?? "incomplete-domain"]
+    if (n === "zip") return ZIP_FORMAT.test(v.zip) ? undefined : ZIP_SHORT
+    if (n === "end") return v.start && v.end && v.end < v.start ? END_AFTER_START_SHORT : undefined
+    if (n === "limit") return v.limit !== "" && !LIMIT_FORMAT.test(v.limit) ? DIGITS_SHORT : undefined
+    return undefined
+  }
+  const rule = (n: RuleName) => {
+    const error = form.error(n)
+    const kind = error === null ? undefined : ruleOf(n)
+    return {
+      rule: kind !== undefined,
+      short: kind ? shortText(kind, locale) : null,
+      error: error && (
+        <FieldError className={kind ? "sr-only" : undefined} data-testid={`fl-${n}-error`}>
+          {tr(error)}
+        </FieldError>
+      ),
+    }
+  }
+  const lastName = rule("lastName")
+  const firstName = rule("firstName")
+  const email = rule("email")
+  const zip = rule("zip")
+  const address = rule("address")
+  const start = rule("start")
+  const end = rule("end")
+  const limit = rule("limit")
   const t = (n: "lastName" | "firstName" | "email" | "zip" | "address" | "limit") => ({ ...form.inputProps(n), id: id(n) })
   return (
     <form noValidate onSubmit={(e) => void save(e)} onKeyDown={(e) => submitOnEnter(e, save)} className="flex max-w-[40rem] flex-col gap-8" data-testid="fl-form">
@@ -85,14 +128,22 @@ function BillingExample() {
             <FieldLegend variant="label" className="sr-only">{tr("氏名")}</FieldLegend>
             <FormRow data-testid="fl-name-row">
               <Field invalid={!!form.error("lastName")}>
-                <FieldLabel>{tr("姓")}</FieldLabel>
-                <Input {...t("lastName")} autoComplete="family-name" />
-                {err("lastName")}
+                <FieldLabelRow status={lastName.short} data-testid="fl-lastName-label-row">
+                  <FieldLabel>{tr("姓")}</FieldLabel>
+                </FieldLabelRow>
+                <FieldControl invalid={lastName.rule}>
+                  <Input {...t("lastName")} autoComplete="family-name" />
+                </FieldControl>
+                {lastName.error}
               </Field>
               <Field invalid={!!form.error("firstName")}>
-                <FieldLabel>{tr("名")}</FieldLabel>
-                <Input {...t("firstName")} autoComplete="given-name" />
-                {err("firstName")}
+                <FieldLabelRow status={firstName.short} data-testid="fl-firstName-label-row">
+                  <FieldLabel>{tr("名")}</FieldLabel>
+                </FieldLabelRow>
+                <FieldControl invalid={firstName.rule}>
+                  <Input {...t("firstName")} autoComplete="given-name" />
+                </FieldControl>
+                {firstName.error}
               </Field>
             </FormRow>
           </FieldSet>
@@ -120,22 +171,34 @@ function BillingExample() {
             </Field>
             {form.isActive("email") && (
               <Field invalid={!!form.error("email")}>
-                <FieldLabel>{tr("送付先のメールアドレス")}</FieldLabel>
-                <Input {...t("email")} type="email" autoComplete="email" />
-                {err("email")}
+                <FieldLabelRow status={email.short} data-testid="fl-email-label-row">
+                  <FieldLabel>{tr("送付先のメールアドレス")}</FieldLabel>
+                </FieldLabelRow>
+                <FieldControl invalid={email.rule}>
+                  <Input {...t("email")} type="email" autoComplete="email" />
+                </FieldControl>
+                {email.error}
               </Field>
             )}
             {form.isActive("zip") && (
               <>
                 <Field invalid={!!form.error("zip")}>
-                  <FieldLabel>{tr("郵便番号")}</FieldLabel>
-                  <Input {...t("zip")} inputMode="numeric" autoComplete="postal-code" className="max-w-40" />
-                  {err("zip")}
+                  <FieldLabelRow status={zip.short} className="max-w-64" data-testid="fl-zip-label-row">
+                    <FieldLabel>{tr("郵便番号")}</FieldLabel>
+                  </FieldLabelRow>
+                  <FieldControl invalid={zip.rule} className="max-w-40">
+                    <Input {...t("zip")} inputMode="numeric" autoComplete="postal-code" />
+                  </FieldControl>
+                  {zip.error}
                 </Field>
                 <Field invalid={!!form.error("address")}>
-                  <FieldLabel>{tr("住所")}</FieldLabel>
-                  <Input {...t("address")} autoComplete="street-address" />
-                  {err("address")}
+                  <FieldLabelRow status={address.short} data-testid="fl-address-label-row">
+                    <FieldLabel>{tr("住所")}</FieldLabel>
+                  </FieldLabelRow>
+                  <FieldControl invalid={address.rule}>
+                    <Input {...t("address")} autoComplete="street-address" />
+                  </FieldControl>
+                  {address.error}
                 </Field>
               </>
             )}
@@ -150,15 +213,23 @@ function BillingExample() {
               <FieldLegend variant="label">{tr("請求の期間")}</FieldLegend>
               <FormRow>
                 <Field invalid={!!form.error("start")}>
-                  <FieldLabel>{tr("開始日")}</FieldLabel>
-                  <Input id={id("start")} type="date" required value={form.values.start} onChange={(e) => form.setValue("start", e.target.value, { commit: true })} />
-                  {err("start")}
+                  <FieldLabelRow status={start.short} data-testid="fl-start-label-row">
+                    <FieldLabel>{tr("開始日")}</FieldLabel>
+                  </FieldLabelRow>
+                  <FieldControl invalid={start.rule}>
+                    <Input id={id("start")} type="date" required value={form.values.start} onChange={(e) => form.setValue("start", e.target.value, { commit: true })} />
+                  </FieldControl>
+                  {start.error}
                 </Field>
                 <Field invalid={!!form.error("end")}>
-                  <FieldLabel>{tr("終了日")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
-                  </FieldLabel>
-                  <Input id={id("end")} type="date" value={form.values.end} onChange={(e) => form.setValue("end", e.target.value, { commit: true })} />
-                  {err("end")}
+                  <FieldLabelRow status={end.short} data-testid="fl-end-label-row">
+                    <FieldLabel>{tr("終了日")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
+                    </FieldLabel>
+                  </FieldLabelRow>
+                  <FieldControl invalid={end.rule}>
+                    <Input id={id("end")} type="date" value={form.values.end} onChange={(e) => form.setValue("end", e.target.value, { commit: true })} />
+                  </FieldControl>
+                  {end.error}
                 </Field>
               </FormRow>
             </FieldSet>
@@ -167,9 +238,13 @@ function BillingExample() {
               </FieldLegend>
               <FormRow columns="value-unit">
                 <Field invalid={!!form.error("limit")}>
-                  <FieldLabel>{tr("上限の金額")}</FieldLabel>
-                  <Input {...t("limit")} inputMode="numeric" />
-                  {err("limit")}
+                  <FieldLabelRow status={limit.short} data-testid="fl-limit-label-row">
+                    <FieldLabel>{tr("上限の金額")}</FieldLabel>
+                  </FieldLabelRow>
+                  <FieldControl invalid={limit.rule}>
+                    <Input {...t("limit")} inputMode="numeric" />
+                  </FieldControl>
+                  {limit.error}
                 </Field>
                 <Field>
                   <FieldLabel>{tr("通貨")}</FieldLabel>

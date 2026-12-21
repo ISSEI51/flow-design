@@ -441,6 +441,36 @@ test.describe("Notification center", () => {
     expect(await chevron.evaluate((el) => getComputedStyle(el).transitionProperty)).toBe("all")
     expect(await chevron.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe("0s")
   })
+
+  // Popover の中の一覧が端に達した後のホイールを、文書に続けない（一覧の overscroll-contain）。Popup（overflow-hidden）には
+  // スクロールする範囲がなく、WebKit は範囲がない要素の overscroll-behavior を扱わないため、Popup の指定だけでは、WebKit で
+  // 文書がスクロールした（1280×900 で 2673 → 3754。docs/web/components/popover.md）。
+  test("a wheel over the list in the Popover does not scroll the page", { tag: "@webkit" }, async ({ page, isMobile }) => {
+    test.skip(isMobile, "モバイルの通知センターは Sheet（モーダル）。ホイールは desktop の画面で送る")
+    await openPage(page)
+    const trigger = centerDemo(page).getByTestId("ntf-trigger")
+    await trigger.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 16))
+    const center = await openCenter(page)
+    expect(await center.getAttribute("data-slot")).toBe("popover-content")
+    const list = center.locator("[data-slot=notification-scroll]")
+    const scrollRange = (el: Element) => el.scrollHeight - el.clientHeight
+    expect(await center.evaluate(scrollRange)).toBe(0)
+    const range = await list.evaluate(scrollRange)
+    expect(range).toBeGreaterThan(40)
+    const html = page.locator("html")
+    const before = await settledScrollTop(html)
+    // 文書は、ホイールの 1 回分（120px）より長く下へスクロールできる（続けば、検品が見落とさない）
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(before + 120)
+    const b = (await list.boundingBox())!
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+    for (let i = 0; i < 8; i++) {
+      await page.mouse.wheel(0, 120)
+      await page.waitForTimeout(80)
+    }
+    // 文書は動かず、一覧は端までスクロールする（ホイールが一覧に届いた）
+    expect(await settledScrollTop(html)).toBe(before)
+    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThanOrEqual(range - 1)
+  })
 })
 
 // ------------------------------------------------------------------ 専用のページ
@@ -595,6 +625,75 @@ test.describe("Notification inbox", () => {
     await list.getByRole("button", { name: "未読", exact: true }).click()
     await expect(list.getByText("お知らせはありません", { exact: true })).toBeVisible()
     await expect(list.getByText("未読のお知らせはありません")).toHaveCount(0)
+  })
+
+  // 専用のページの一覧（Popover の外。max-h-[30rem] overflow-y-auto）は、ページの一部としてスクロールする。一覧が端に
+  // 達した後（収まる場合は最初から）、一覧の上のホイールとタッチのスクロールは文書に続く。overscroll-contain は Popover の
+  // 中だけに付ける（notification-center.tsx）。一覧に常に付けていた時（7158e4a1）、Chromium では、収まる一覧の上の
+  // ホイールで文書が動かず（範囲 0 でも指定を扱う）、タッチでは一覧が端に達した後に文書が動かなかった
+  // （docs/web/patterns/notifications.md）。
+  test("on the page, a wheel over the list scrolls the document", { tag: "@webkit" }, async ({ page, isMobile }) => {
+    test.skip(isMobile, "ホイールは desktop の画面で送る（Playwright は mobile WebKit でホイールを送れない）")
+    await openPage(page)
+    const list = inbox(page).locator("[data-slot=notification-scroll]")
+    await expect(list.locator("[data-notification-id]").first()).toBeVisible()
+    await list.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 80))
+    const range = await list.evaluate((el) => el.scrollHeight - el.clientHeight)
+    // 一覧の範囲を送り切った後に、ホイールを 4 回（480px）送る
+    const steps = Math.ceil(range / 120) + 4
+    const html = page.locator("html")
+    const before = await settledScrollTop(html)
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(before + steps * 120)
+    const b = (await list.boundingBox())!
+    await page.mouse.move(b.x + b.width / 2, b.y + Math.min(b.height / 2, 200))
+    for (let i = 0; i < steps; i++) {
+      await page.mouse.wheel(0, 120)
+      await page.waitForTimeout(80)
+    }
+    // 一覧は端までスクロールし、残りの 4 回分（480px）のうち 3 回分以上が文書に続く
+    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThanOrEqual(range - 1)
+    expect((await settledScrollTop(html)) - before).toBeGreaterThanOrEqual(360)
+  })
+
+  test("on the page, a touch scroll over the list scrolls the document after the list's end", async ({ page, isMobile, browserName }) => {
+    test.skip(!isMobile || browserName !== "chromium", "タッチのスクロールは Chromium の CDP で送る（タッチの画面の project だけ）")
+    await openPage(page)
+    const list = inbox(page).locator("[data-slot=notification-scroll]")
+    await expect(list.locator("[data-notification-id]").first()).toBeVisible()
+    const range = await list.evaluate((el) => el.scrollHeight - el.clientHeight)
+    const html = page.locator("html")
+    const cdp = await page.context().newCDPSession(page)
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", x: number, y: number) =>
+      cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] })
+    // 一覧の上端を画面の上から 60px に置く（文書だけをスクロールする。一覧の中の位置は変わらない）
+    const place = () => list.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 60))
+    // 一覧の中央から、指を上へ 300px 動かす（Input.dispatchTouchEvent を 12 回に分けて 16ms ずつ。overlays.spec.ts の
+    // touchDrag と同じ。Input.synthesizeScrollGesture は、CI の Linux で一覧も文書も動かさなかった：run 50240392553）
+    const swipe = async () => {
+      const b = (await list.boundingBox())!
+      const x = Math.round(b.x + b.width / 2)
+      const y = Math.round(b.y + b.height / 2)
+      expect(y - 300).toBeGreaterThanOrEqual(0)
+      expect(y).toBeLessThan(page.viewportSize()!.height)
+      await touch("touchStart", x, y)
+      for (let i = 1; i <= 12; i++) {
+        await touch("touchMove", x, y - (300 * i) / 12)
+        await page.waitForTimeout(16)
+      }
+      await touch("touchEnd", x, y - 300)
+    }
+    // 一覧を端までスクロールする
+    for (let i = 0; i < 5 && (await list.evaluate((el) => el.scrollTop)) < range - 1; i++) {
+      await place()
+      await swipe()
+    }
+    expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThanOrEqual(range - 1)
+    await place()
+    const before = await settledScrollTop(html)
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(before + 300)
+    // 端に達した一覧の上から始めたスクロールは、文書に続く（300px のうち 200px 以上）
+    await swipe()
+    expect((await settledScrollTop(html)) - before).toBeGreaterThanOrEqual(200)
   })
 })
 
