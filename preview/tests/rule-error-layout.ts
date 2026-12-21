@@ -250,3 +250,174 @@ export async function actWhileRuleErrorAppears(page: Page, control: Locator, tar
   await expectRuleError(control, expected)
   await expectShortFitsAt320(page, control)
 }
+
+// ------------------------------------------------------------------ 文字を大きくした画面（Item 50、PR #112 の独立レビュー M1）
+// ラベルの行の短い文は、以前は収まらない部分を省いた（truncate）。ブラウザーの文字の大きさを 20px にした 320px の幅で、30 例のうち
+// 11〜13 例が一部しか見えなかった（全文は sr-only で画面にない）。修正の後は、収まらない場合に短い文を次の行へ送り、省かない
+// （FieldLabelRow、FieldStatus）。既定の文字の大きさでは、短い文はラベルと同じ行にあり、配置は変わらない。
+
+export type TextSize = { width: number; height: number; font: number }
+/** 既定の文字の大きさ（16px）の画面。短い文はラベルと同じ 1 行にあり、短い文が現れても入力欄と下の操作は動かない */
+export const DEFAULT_TEXT_SIZES: readonly TextSize[] = [
+  { width: 1280, height: 900, font: 16 },
+  { width: 390, height: 844, font: 16 },
+]
+/** 文字を大きくした画面（ブラウザーの文字の大きさ 20px で幅 320px、24px で幅 390px）。短い文は省かれず、すべて見える */
+export const ENLARGED_TEXT_SIZES: readonly TextSize[] = [
+  { width: 320, height: 800, font: 20 },
+  { width: 390, height: 844, font: 24 },
+]
+export const sizeName = (s: TextSize) => `${s.width}px, ${s.font}px text`
+
+/**
+ * 画面の幅と、ルートの文字の大きさを変え、target を画面の中央に置く。ルートの文字の大きさは、ブラウザーの文字の大きさの設定に当たる
+ * （Flow Design は html の font-size を指定せず、文字の大きさと多くの幅を rem で決める）
+ */
+export async function setTextSize(page: Page, size: TextSize, target: Locator) {
+  await page.setViewportSize({ width: size.width, height: size.height })
+  await page.evaluate((font) => void (document.documentElement.style.fontSize = font === 16 ? "" : `${font}px`), size.font)
+  await frames(page, 3)
+  // 幅を rem で決める部品は、文字の大きさを変えると transition で幅を変える（Sidebar の幅。1280px の検証画面の設定は、終わる前に測ると
+  // 内容が 1〜7px 横にずれていた）。終わってから測る
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => "transitionProperty" in a).map((a) => a.finished.then(() => undefined, () => undefined))))
+  await target.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }))
+  await frames(page)
+}
+
+/**
+ * ラベルの行の高さと、入力欄と下の操作の位置（項目の上端と左端からの距離）。1 回の evaluate で測る。項目からの距離にするのは、
+ * ページのスクロールと固定の Dialog の位置に左右されないため（画面の幅を変えるとページのスクロールの位置が変わり、固定の Dialog の中の
+ * 入力欄は、スクロールの領域の中の位置で比べると、動いていなくても動いたように見えた）
+ */
+async function positionsOf(field: Locator, label: Locator, control: Locator, below: Locator) {
+  const handles = await Promise.all([field, label.locator("xpath=.."), control, below].map((l) => l.elementHandle()))
+  return field.page().evaluate((els) => {
+    const [f, row, c, b] = els.map((el) => el!.getBoundingClientRect())
+    return { row: row.height, control: c.top - f.top, controlX: c.left - f.left, below: b.top - f.top, belowX: b.left - f.left }
+  }, handles)
+}
+
+/**
+ * 短い文が省かれず、すべて見える。省略（text-overflow）とはみ出しの切り取りは scrollWidth が clientWidth を超えることで分かる。
+ * そのうえで、描画された文字を 1 文字ずつ確かめる：どの文字の箱も、短い文の要素の中、画面の幅の中、はみ出しを隠す祖先の中にある
+ */
+export async function expectShortVisible(status: Locator, expected: string, at: string) {
+  await expect(status).toBeVisible()
+  await expect(status).toHaveText(expected)
+  const m = await status.evaluate((el) => {
+    const box = el.getBoundingClientRect()
+    const glyphs: { char: string; left: number; right: number; top: number; bottom: number }[] = []
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent ?? ""
+      for (let i = 0; i < text.length; i++) {
+        if (/\s/.test(text[i])) continue
+        const range = document.createRange()
+        range.setStart(node, i)
+        range.setEnd(node, i + 1)
+        const r = range.getBoundingClientRect()
+        glyphs.push({ char: text[i], left: r.left, right: r.right, top: r.top, bottom: r.bottom })
+      }
+    }
+    const outside = (r: { left: number; right: number }, b: { left: number; right: number }) => r.left < b.left - 0.5 || r.right > b.right + 0.5
+    const notInBox = glyphs.filter((g) => outside(g, box)).map((g) => g.char)
+    const offScreen = glyphs.filter((g) => outside(g, { left: 0, right: document.documentElement.clientWidth })).map((g) => g.char)
+    const clipped: string[] = []
+    for (let a = el.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+      const s = getComputedStyle(a)
+      if (s.overflowX === "visible" && s.overflowY === "visible") continue
+      const b = a.getBoundingClientRect()
+      const hidden = glyphs.filter((g) => outside(g, b) || g.top < b.top - 0.5 || g.bottom > b.bottom + 0.5)
+      if (hidden.length) clipped.push(`${a.tagName.toLowerCase()}[data-slot=${a.getAttribute("data-slot")}]: ${hidden.map((g) => g.char).join("")}`)
+    }
+    return { scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, glyphs: glyphs.length, notInBox: notInBox.join(""), offScreen: offScreen.join(""), clipped }
+  })
+  expect(m.scrollWidth, `the short text "${expected}" is cut at ${at} (scrollWidth ${m.scrollWidth} > clientWidth ${m.clientWidth})`).toBeLessThanOrEqual(m.clientWidth)
+  expect(m.glyphs, `the short text "${expected}" has no rendered characters at ${at}`).toBe(expected.replace(/\s/g, "").length)
+  expect(m.notInBox, `characters of "${expected}" are drawn outside the short text box at ${at}`).toBe("")
+  expect(m.offScreen, `characters of "${expected}" are outside the screen at ${at}`).toBe("")
+  expect(m.clipped, `characters of "${expected}" are clipped by an ancestor at ${at}`).toEqual([])
+}
+
+/** 既定の文字の大きさの配置：短い文はラベルと同じ 1 行にあり（行の高さはラベルの高さ）、ラベルに重ならない */
+export async function expectShortOnLabelLine(status: Locator, label: Locator, at: string) {
+  const row = status.locator("xpath=..")
+  const r = (await row.boundingBox())!
+  const l = (await label.boundingBox())!
+  const s = (await status.boundingBox())!
+  expect(r.height, `the label row became taller than the label at ${at}`).toBeCloseTo(l.height, 0)
+  expect(s.y, `the short text is not on the label line at ${at}`).toBeGreaterThanOrEqual(r.y - 0.5)
+  expect(s.y + s.height, `the short text is not on the label line at ${at}`).toBeLessThanOrEqual(r.y + r.height + 0.5)
+  expect(s.x, `the short text overlaps the label at ${at}`).toBeGreaterThanOrEqual(l.x + l.width)
+}
+
+export type ShortTextCase = {
+  /** 短い文を出すために値を入れる入力欄 */
+  control: Locator
+  /** 短い文を示すラベルの行を持つ入力欄（既定は control。郵便番号からの補完の結果は、住所のラベルの行に示す） */
+  target?: Locator
+  value: string
+  /** 値を変えた時点で短い文が現れる（日付、郵便番号からの補完）。指定しない場合は Blur で現れる */
+  change?: boolean
+  /** 項目の中の短い文の要素。既定は [data-slot=field-status]（FieldLabelRow の status） */
+  status?: string
+  short: string
+  /** 項目の下の操作か内容 */
+  below: Locator
+}
+
+/**
+ * 短い文を出し、文字の大きさと画面の幅を変えて確かめる（Item 50、PR #112 の独立レビュー M1）。
+ * - 16px の 1280px と 390px：短い文は省かれずにラベルと同じ 1 行にあり、短い文が現れても、ラベルの行の高さ、入力欄と下の操作の位置が
+ *   変わらない（main と同じ配置。main の短い文は行の高さを変えなかった）。
+ * - 20px の 320px と 24px の 390px：短い文がすべて見える。行が高くなる場合、入力欄はラベルの行が高くなった分だけ動く（ほかは変わらない）。
+ *   動いた距離は、添付の label-row-moves（JSON）に残す。
+ * 修正の前（収まらない部分を省いた）は、短い文が収まらない画面の expectShortVisible で失敗する
+ */
+export async function checkShortTextSizes(page: Page, c: ShortTextCase) {
+  const target = c.target ?? c.control
+  const field = fieldOf(target)
+  const status = field.locator(c.status ?? "[data-slot=field-status]")
+  const label = field.locator("[data-slot=field-label]").first()
+  const sizes = [...DEFAULT_TEXT_SIZES, ...ENLARGED_TEXT_SIZES]
+  // 文字の幅で配置が決まるため、フォントを読み終えてから測る
+  await page.evaluate(() => document.fonts.ready.then(() => undefined))
+  if (!c.change) {
+    // 値を先に入れる（Blur の前は短い文がない）。入れた値で変わる配置を、短い文の動きに数えない
+    await c.control.focus()
+    if (c.value === "") await c.control.fill("x")
+    await c.control.fill(c.value)
+    await expect(c.control).toBeFocused()
+  }
+  await expect(status).toHaveCount(0)
+  const before = []
+  for (const size of sizes) {
+    await setTextSize(page, size, target)
+    before.push(await positionsOf(field, label, target, c.below))
+  }
+  await setTextSize(page, sizes[0], target)
+  if (c.change) await c.control.fill(c.value)
+  else await c.control.blur()
+  await expect(status).toHaveText(c.short)
+  const moves: { size: string; row: number; control: number; below: number }[] = []
+  for (const [i, size] of sizes.entries()) {
+    await setTextSize(page, size, target)
+    const at = sizeName(size)
+    await expectShortVisible(status, c.short, at)
+    const after = await positionsOf(field, label, target, c.below)
+    moves.push({ size: at, row: after.row - before[i].row, control: after.control - before[i].control, below: after.below - before[i].below })
+    if (size.font === 16) {
+      await expectShortOnLabelLine(status, label, at)
+      expect(after.row, `the label row became taller when the short text appeared at ${at}`).toBeCloseTo(before[i].row, 0)
+      expect(after.control, `the input moved when the short text appeared at ${at}`).toBeCloseTo(before[i].control, 0)
+      expect(after.controlX).toBeCloseTo(before[i].controlX, 0)
+      expect(after.below, `the control below moved when the short text appeared at ${at}`).toBeCloseTo(before[i].below, 0)
+      expect(after.belowX).toBeCloseTo(before[i].belowX, 0)
+    } else {
+      // 文字を大きくした画面：入力欄は、ラベルの行が高くなった分だけ動く
+      expect(after.control - before[i].control, `the input moved by more or less than the label row grew at ${at}`).toBeCloseTo(after.row - before[i].row, 0)
+    }
+  }
+  await test.info().attach("label-row-moves", { body: JSON.stringify({ short: c.short, moves }, null, 1), contentType: "application/json" })
+  await page.evaluate(() => void (document.documentElement.style.fontSize = ""))
+}
