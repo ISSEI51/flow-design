@@ -208,4 +208,43 @@ test.describe("item 50: the settings save status is never cut; at 16px text it s
       }
     })
   }
+
+  // 状態の場所より長い文（合成。利用する側が texts で長い文を渡した場合など）。この画面の既定の文は、確かめたどの大きさでも状態の場所に
+  // 収まるため、実際の文だけでは、見える文に truncate が残っても見つけられない（変異 S1-trunc は上の 4 項目をすべて通った）。
+  // 見える文の要素の文字を長い文に置き換え、省かれずに状態の場所の中で折り返すことを確かめる
+  const LONG_STATUS = { "Japanese, 40 characters": "あいうえおかきくけこ".repeat(4), "Latin without spaces, 40 characters": "W".repeat(40) } as const
+  for (const kind of ["Japanese, 40 characters", "Latin without spaces, 40 characters"] as const) {
+    test(`a status text longer than its slot (${kind}, synthetic) wraps inside the slot and is fully visible at 1280px and 320px`, async ({ page, isMobile }) => {
+      test.skip(isMobile, "画面の幅を変えるため、デスクトップの project で確かめる")
+      const text = LONG_STATUS[kind]
+      await openProfile(page)
+      await backend(page).setKeyOutcome("density", "conflict")
+      await chooseOption(page, "preference-density", "コンパクト")
+      const status = page.getByTestId("preference-density-status")
+      await expect(status).toHaveAttribute("data-state", "conflict")
+      const slot = status.locator("[data-slot=setting-save-status-short]")
+      // 見える文の要素：状態の場所の中で、子の要素がなく文字を持つ span（幅を決める見えない文は、CSS の生成内容で文字を持たない）
+      const replaced = await slot.evaluate((el, t) => {
+        const spans = [...el.querySelectorAll("span")].filter((x) => x.children.length === 0 && (x.textContent ?? "") !== "")
+        if (spans.length !== 1) return spans.length
+        spans[0].textContent = t
+        return 1
+      }, text)
+      expect(replaced, "the status shows exactly one visible text element").toBe(1)
+      const visible = slot.getByText(text, { exact: true })
+      for (const size of [{ width: 1280, height: 900, font: 16 }, { width: 320, height: 800, font: 16 }] satisfies TextSize[]) {
+        await setTextSize(page, size, status)
+        const at = sizeName(size)
+        await expectShortVisible(visible, text, at)
+        const m = await visible.evaluate((el) => {
+          const slotBox = el.closest("[data-slot=setting-save-status-short]")!.getBoundingClientRect()
+          const box = el.getBoundingClientRect()
+          return { height: box.height, lineHeight: parseFloat(getComputedStyle(el).lineHeight), right: box.right, slotRight: slotBox.right, slotLeft: slotBox.left, left: box.left }
+        })
+        expect(m.height, `the long status text does not wrap at ${at}`).toBeGreaterThan(m.lineHeight * 1.5)
+        expect(m.left, `the long status text starts outside its slot at ${at}`).toBeGreaterThanOrEqual(m.slotLeft - 0.5)
+        expect(m.right, `the long status text ends outside its slot at ${at}`).toBeLessThanOrEqual(m.slotRight + 0.5)
+      }
+    })
+  }
 })
