@@ -746,11 +746,15 @@ test.describe("a region's error is shown while a region above loads; its retry w
   // 指標の値の行は、読み込み中（Skeleton）と読み込みの後（数値と単位）で、フォントにより 1px まで違う（各指標は「指標の値」で 1px まで確かめる）。
   // metricRows の部分は、その中の指標の行ごとに 1px まで違ってよい（CI run 50761987205、Linux の Chromium の mobile で、指標 2 行の
   // 「システムの処理」が 180 → 182px。各指標は 1px 以内）。見出しや間隔が違う場合は、4px 以上違う。
+  // structure：上の領域の読み込み中の場所と読み込みの後で、同じ並びの入れ物（pending と loaded。同じ数）。各入れ物の子の数と、子の間隔
+  // （次の子の上端 − 前の子の下端。最初の子の上の余白と、最後の子の下の余白を含む）が同じ（差分のレビュー 3 の V10）。上端が同じ子（格子の
+  // 同じ行）は 1 行にまとめ、行の下端はその行の子の下端の最も下にする。子の高さは比べない（応答の文で折り返す行は、高くなってよい）。
+  // 間隔は CSS で決まるため、フォントによらず 1px まで同じ
   // failAfterGate：分析の画面の入口（絞り込みの選択肢）も同じ種類の要求を送る。入口の要求は成功させ、領域の要求だけを失敗させる。
   // width：画面の幅。390px では、押した後の理由が再試行の下の行になる（理由の場所を押す前から確保していないと、エラーが高くなる。N5）。
   // 412px では指標が 1 列になり、比較の文は折り返さない（模擬のデータ）。1280px では指標が 4〜5 列になり、比較の文は
   // 折り返す。比較の行の場所は、読み込みの後と同じ部品（評価、比較期間の名前と値）を持つため、同じ行数になる。値の幅で行数が変わる場合だけ動く（once）
-  const cases: { name: string; url: string; region: string; fail: string; hold: string; error: string; move: "none" | "once" | "upToOnce"; above?: string; keep?: string; reserved?: { name: string; pending: string; loaded: string; metricRows?: boolean }[]; failAfterGate?: boolean; width?: number }[] = [
+  const cases: { name: string; url: string; region: string; fail: string; hold: string; error: string; move: "none" | "once" | "upToOnce"; above?: string; keep?: string; reserved?: { name: string; pending: string; loaded: string; metricRows?: boolean }[]; structure?: { name: string; pending: string; loaded: string }[]; failAfterGate?: boolean; width?: number }[] = [
     { name: "Analysis Overview at 412 px: the trend fails while the summary loads", url: "/#/pages-analysis-overview", region: "overview-trend", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none", width: 412 },
     { name: "Analysis Overview: the breakdown fails while the trend loads (12 months, chart)", url: "/#/pages-analysis-overview?route=analytics.overview&period=last-12-months", region: "overview-breakdown", fail: "analytics.breakdown", hold: "analytics.series", error: "内訳を取得できませんでした", move: "none", failAfterGate: true },
     { name: "Comparison Report at 412 px: the trend fails while the key differences load", url: "/#/pages-comparison-report", region: "comparison-series", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none", width: 412 },
@@ -777,8 +781,8 @@ test.describe("a region's error is shown while a region above loads; its retry w
       above: "strategic-bridge",
       reserved: [{ name: "期首から期末までの表", pending: "[data-testid=strategic-bridge] [data-part=bridge-total]", loaded: "[data-testid=strategic-bridge-total]" }],
     },
-    // 今日の状況の読み込み中の場所は、要求で決まる部分（指標の名前と値の行、確認中の件数の行、システムの処理、グラフ、「数値を表で見る」の行）を
-    // 確保する。1 日の目標の棒、業務時間の名前、集計の途中の説明は応答で決まる（差分のレビュー 2 の V1。修正の前は、空の 256px の場所で、
+    // 今日の状況の読み込み中の場所は、要求で決まる部分（指標の名前と値の行、確認中の件数の行、業務時間の行とグラフの名前の行（各 1 行）、
+    // システムの処理、グラフ、「数値を表で見る」の行、それらの間隔）を確保する。1 日の目標の棒、業務時間の名前、集計の途中の説明は応答で決まる（差分のレビュー 2 の V1。修正の前は、空の 256px の場所で、
     // 処理を待っている申込のエラーと再試行が、1280〜1440px で +371〜+395px、390px で +803.5px 動いた）
     {
       name: "Operational Dashboard: the queue fails while the workload loads (the workload placeholder has the parts that the request fixes)",
@@ -796,6 +800,17 @@ test.describe("a region's error is shown while a region above loads; its retry w
         { name: "システムの処理", pending: "[data-part=workload-pending] [data-part=workload-jobs]", loaded: "[data-part=workload-content] [data-part=workload-jobs]", metricRows: true },
         { name: "件数のグラフ", pending: "[data-part=workload-pending] [data-part=workload-chart]", loaded: "[data-part=workload-content] [data-slot=chart]" },
         { name: "「数値を表で見る」の行", pending: "[data-part=workload-pending] details", loaded: "[data-part=workload-content] details" },
+      ],
+      // 部分の間の間隔と部分の数（差分のレビュー 3 の V10。修正の前は、読み込み中の場所の間隔を狭め、業務時間の行、グラフの名前の行、
+      // 1 つ目の指標の補足の行を除いても、すべての確認が通り、エラーと再試行が +148〜+174px 動いた）。高さを比べない部分は、応答で決まる
+      // 1 つ目の指標（目標の行）、業務時間の行、グラフの名前の行（応答の文が折り返す場合。DejaVu Sans の 393px の英語で 21 → 43px）だけ
+      structure: [
+        { name: "今日の状況の部分", pending: "[data-part=workload-pending]", loaded: "[data-part=workload-content]" },
+        { name: "指標の並び", pending: "[data-part=workload-pending] [data-slot=metric-group]", loaded: "[data-part=workload-content] [data-slot=metric-group]" },
+        { name: "指標", pending: "[data-part=workload-pending] [data-slot=metric]", loaded: "[data-part=workload-content] [data-slot=metric]" },
+        { name: "指標の値と補足", pending: "[data-part=workload-pending] [data-slot=metric] > dd", loaded: "[data-part=workload-content] [data-slot=metric] > dd" },
+        { name: "システムの処理", pending: "[data-part=workload-pending] [data-part=workload-jobs]", loaded: "[data-part=workload-content] [data-part=workload-jobs]" },
+        { name: "件数のグラフの部分", pending: "[data-part=workload-pending] > :has([data-part=workload-chart])", loaded: "[data-part=workload-content] [data-testid=ops-daily]" },
       ],
     },
   ]
@@ -870,6 +885,30 @@ test.describe("a region's error is shown while a region above loads; its retry w
       const heightsOf = (selector: string) => page.locator(selector).evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))
       const reservedPending: number[][] = []
       for (const r of c.reserved ?? []) reservedPending.push(await heightsOf(r.pending))
+      // 入れ物ごとの、子の行の数（行ごとの子の数）と、行の間隔（最初の行の上の余白、行の間、最後の行の下の余白）。
+      // 場所を取らない子（display: none、position: absolute / fixed）は数えない
+      const structureOf = (selector: string) =>
+        page.locator(selector).evaluateAll((els) =>
+          els.map((el) => {
+            const box = el.getBoundingClientRect()
+            const rows: { top: number; bottom: number; count: number }[] = []
+            for (const child of el.children) {
+              const style = getComputedStyle(child)
+              if (style.display === "none" || style.position === "absolute" || style.position === "fixed") continue
+              const r = child.getBoundingClientRect()
+              const row = rows.find((x) => Math.abs(x.top - r.top) <= 1)
+              if (row) {
+                row.bottom = Math.max(row.bottom, r.bottom)
+                row.count++
+              } else rows.push({ top: r.top, bottom: r.bottom, count: 1 })
+            }
+            rows.sort((a, b) => a.top - b.top)
+            const edges = [box.top, ...rows.flatMap((x) => [x.top, x.bottom]), box.bottom]
+            return { counts: rows.map((x) => x.count), gaps: edges.flatMap((e, k) => (k % 2 === 0 ? [edges[k + 1] - e] : [])) }
+          })
+        )
+      const structurePending: { counts: number[]; gaps: number[] }[][] = []
+      for (const s of c.structure ?? []) structurePending.push(await structureOf(s.pending))
       // 解放から落ち着くまで、毎フレーム、失敗の文と再試行の位置と、再試行を押せるかを記録する
       await page.evaluate((id) => {
         type Sample = { top: number; retryTop: number; disabled: boolean }
@@ -938,6 +977,18 @@ test.describe("a region's error is shown while a region above loads; its retry w
           : loaded.map(() => 1)
         const over = loaded.map((h, j) => Math.abs(h - reservedPending[i][j]) - allowed[j])
         expect(Math.max(...over), `「${r.name}」の高さが、読み込み中と読み込みの後で違う: ${JSON.stringify(reservedPending[i])} → ${JSON.stringify(loaded)}（許される差 ${JSON.stringify(allowed)}px）`).toBeLessThanOrEqual(0)
+      }
+      // 読み込み中の場所の部分の数と間隔は、読み込みの後と同じ
+      for (const [i, s] of (c.structure ?? []).entries()) {
+        const loaded = await structureOf(s.loaded)
+        const pending = structurePending[i]
+        expect(loaded.length, `読み込みの後の「${s.name}」がない`).toBeGreaterThan(0)
+        expect(pending.length, `「${s.name}」の数が、読み込み中と読み込みの後で違う: ${JSON.stringify(pending)} / ${JSON.stringify(loaded)}`).toBe(loaded.length)
+        for (const [j, l] of loaded.entries()) {
+          expect(pending[j].counts, `${j + 1} 番目の「${s.name}」の部分の数が、読み込み中と読み込みの後で違う: ${JSON.stringify(pending[j])} → ${JSON.stringify(l)}`).toEqual(l.counts)
+          const gapDiff = Math.max(...l.gaps.map((g, k) => Math.abs(g - pending[j].gaps[k])))
+          expect(gapDiff, `${j + 1} 番目の「${s.name}」の部分の間隔が、読み込み中と読み込みの後で違う: ${JSON.stringify(pending[j].gaps)} → ${JSON.stringify(l.gaps)}`).toBeLessThanOrEqual(1)
+        }
       }
       if (c.keep) {
         const after = await page.getByTestId(c.keep).evaluate((el) => el.getBoundingClientRect().height)
