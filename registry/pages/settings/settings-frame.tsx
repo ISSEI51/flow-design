@@ -6,6 +6,7 @@ import { Search } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Command, CommandCollection, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { Skeleton } from "@/components/ui/skeleton"
 import type { AccessRequirement, AccessSnapshot } from "@/patterns/access"
 import { decideAccess, resolveContentAccess, unverifiedStatus } from "@/patterns/access"
 import { DataRegionError, LoadingReveal } from "@/patterns/data-states"
@@ -296,16 +297,32 @@ export function SettingsPage({ navigation, categoryId, title, scopeText, context
 
 // ---------------------------------------------------------------- 取得と権限の状態
 
-/** 読み込み中の Skeleton（表示する予定の行の数に合わせる）と、取得の失敗 */
-export function SettingsLoadState({ load, title, rows = 3, locale = "ja" }: { load: Exclude<SettingsLoad<unknown>, { status: "ready" }>; title: string; rows?: number; locale?: "ja" | "en" }) {
+/**
+ * 読み込み中の Skeleton と、取得の失敗。
+ * children を渡すと、行の代わりに children を示す（読み込みの後と同じ部品で、同じ構造と大きさにした Skeleton）。
+ * 下に押せる操作がある Section では children を渡し、読み込みの後に下の操作を動かさない（rows は行の数だけを合わせる）。
+ * 取得に失敗した場合も、children の大きさの場所を残し、その中の上にエラーを示す（v0.1.2。下の Section の操作を動かさない）
+ */
+export function SettingsLoadState({ load, title, rows = 3, locale = "ja", children }: { load: Exclude<SettingsLoad<unknown>, { status: "ready" }>; title: string; rows?: number; locale?: "ja" | "en"; children?: React.ReactNode }) {
   if (load.status === "error") {
-    return <DataRegionError title={locale === "en" ? `Could not load ${title.toLowerCase()}` : `${title}を取得できませんでした`} description={locale === "en" ? "Check your connection and try again." : "通信の状態を確かめて、もう一度お試しください。"} onRetry={load.onRetry} retryLabel={locale === "en" ? "Try again" : undefined} />
+    const error = <DataRegionError title={locale === "en" ? `Could not load ${title.toLowerCase()}` : `${title}を取得できませんでした`} description={locale === "en" ? "Check your connection and try again." : "通信の状態を確かめて、もう一度お試しください。"} onRetry={load.onRetry} retryLabel={locale === "en" ? "Try again" : undefined} className="content-start" />
+    if (!children) return error
+    // 読み込みの間と同じ children を、見えず押せない状態で同じ格子に置き、場所の大きさを保つ（エラーの方が高い場合だけ広がる）。
+    // エラーの枠は、その場所の高さまで伸ばす（残る余白を枠の外に空けず、エラーの中に置く。文は足さない）
+    return (
+      <div className="grid" data-testid="settings-error">
+        <div aria-hidden="true" inert className="invisible col-start-1 row-start-1 min-w-0">
+          {children}
+        </div>
+        <div className="col-start-1 row-start-1 grid min-w-0">{error}</div>
+      </div>
+    )
   }
   return (
     <LoadingReveal loading data-testid="settings-loading">
       <div aria-busy="true" className="flex flex-col gap-6">
         <span className="sr-only">{locale === "en" ? `Loading ${title.toLowerCase()}` : `${title}を読み込んでいます`}</span>
-        {Array.from({ length: rows }, (_, i) => (
+        {children ?? Array.from({ length: rows }, (_, i) => (
           <div key={i} className="flex flex-col gap-2">
             <span data-slot="skeleton" aria-hidden="true" className="block h-4 w-40 rounded-sm bg-border motion-safe:animate-pulse" />
             <span data-slot="skeleton" aria-hidden="true" className="block h-10 w-full max-w-sm rounded-md bg-border motion-safe:animate-pulse" />
@@ -447,6 +464,30 @@ export function SettingsFormFooter({ form, saveLabel, testId, blocked, locale = 
       <p role="status" className="text-ui text-muted-foreground empty:hidden" data-testid={`${testId}-blocked`}>
         {note ?? ""}
       </p>
+    </div>
+  )
+}
+
+/**
+ * 読み込み中に、SettingsFormFooter と同じ大きさで置く Skeleton（ボタンは同じ文字の大きさ。押せない）。
+ * 保存の状態の行は、SettingSaveStatus の idle と同じ部品で置く（高さを読み込みの後とそろえる）
+ */
+export function SettingsFormFooterPlaceholder({ saveLabel, locale = "ja" }: { saveLabel: string; locale?: "ja" | "en" }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-3" aria-hidden="true">
+      <div className="flex flex-wrap items-center gap-3">
+        <Skeleton className="w-fit rounded-lg">
+          <Button type="button" tabIndex={-1}>
+            {saveLabel}
+          </Button>
+        </Skeleton>
+        <Skeleton className="w-fit rounded-lg">
+          <Button type="button" variant="ghost" tabIndex={-1}>
+            {locale === "en" ? "Discard changes" : "変更を取り消す"}
+          </Button>
+        </Skeleton>
+      </div>
+      <SettingSaveStatus status={{ state: "idle" }} />
     </div>
   )
 }

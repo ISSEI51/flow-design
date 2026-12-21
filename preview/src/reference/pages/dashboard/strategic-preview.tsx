@@ -592,9 +592,27 @@ function StrategicContent({
     : []
 
   const regionChoices = regionOptions.data ?? []
+  const regionOptionsLoading = regionOptions.status === "loading" || regionOptions.status === "idle"
   const filterControls = (
     <>
-      {regionChoices.length > 1 && (
+      <FilterSelect
+        label={en ? "Plan" : "プラン"}
+        testId="strategic-plan-filter"
+        value={a.query.filters.plans[0] ?? "all"}
+        items={[{ value: "all", label: en ? "All plans" : "すべてのプラン" }, ...referencePlans.map((p) => ({ value: p.id, label: planDisplayName(p.id, locale) }))]}
+        onChange={(v) => a.setFilters({ plans: v === "all" ? [] : [v as PlanId] })}
+      />
+      {/*
+        地域の絞り込みは、地域が 2 つ以上ある組織だけに置く。置くかは選択肢の取得の後に決まるため、行の最後に置く
+        （取得の後に消えても、前の「プラン」などを動かさない）。取得中は、同じ大きさの Skeleton で場所を確保する。
+        取得に失敗した場合は置かない（地域で絞り込まない。ほかの操作は使える）
+      */}
+      {regionOptionsLoading && (
+        <Skeleton className="w-fit rounded-md">
+          <FilterSelect label={en ? "Region" : "地域"} testId="strategic-region-filter-pending" value="all" items={[{ value: "all", label: en ? "All regions" : "すべての地域" }]} onChange={() => {}} />
+        </Skeleton>
+      )}
+      {!regionOptionsLoading && regionChoices.length > 1 && (
         <FilterSelect
           label={en ? "Region" : "地域"}
           testId="strategic-region-filter"
@@ -603,13 +621,6 @@ function StrategicContent({
           onChange={(v) => a.setFilters({ regions: v === "all" ? [] : [v as Region] })}
         />
       )}
-      <FilterSelect
-        label={en ? "Plan" : "プラン"}
-        testId="strategic-plan-filter"
-        value={a.query.filters.plans[0] ?? "all"}
-        items={[{ value: "all", label: en ? "All plans" : "すべてのプラン" }, ...referencePlans.map((p) => ({ value: p.id, label: planDisplayName(p.id, locale) }))]}
-        onChange={(v) => a.setFilters({ plans: v === "all" ? [] : [v as PlanId] })}
-      />
     </>
   )
   const shownFilters = o?.meta.filters ?? filters
@@ -636,6 +647,8 @@ function StrategicContent({
           context: pctx,
           min: fromDateString(raw.dataStart),
           filters: filterControls,
+          // 地域の選択肢の取得中は、地域の絞り込みを置くかが決まらない（条件の行の高さが変わる場合がある）
+          filtersPending: regionOptionsLoading,
           notice: [restored.notice, a.notice].filter(Boolean).join(en ? " " : "。") || null,
         }}
         scopeNote={scopeText ? en ? `Showing contracts for ${scopeText}. Workspace-wide targets are hidden while filters are active.` : `${scopeText}の契約だけを集計しています。目標は組織の全体の目標のため、絞り込んでいる間は示しません。` : null}

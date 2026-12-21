@@ -7,9 +7,11 @@ import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbP
 import { Button } from "@/components/ui/button"
 import { DataTableSearch } from "@/components/ui/data-table"
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { useDelayedFlag } from "@/patterns/browse-data"
 import { DataRegionError, LoadingReveal } from "@/patterns/data-states"
 import { Skeleton } from "@/components/ui/skeleton"
 import { AnalysisRegion } from "@/patterns/analysis-region"
+import type { PeriodContext } from "@/patterns/analysis-period"
 import type { AnalysisPosition } from "@/patterns/drill-down"
 import { getRecordNeighbors } from "@/patterns/list-detail"
 import { MetricDefinition } from "@/patterns/metric"
@@ -17,7 +19,7 @@ import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderTitle }
 import { PageLayout } from "@/patterns/page-layout"
 
 import { DetailTable, useLeaveLink, usePageRestore } from "./analytics-parts"
-import { dateText, filterText, fmt, instantText, rangeText, regionError, shownFreshness, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type DetailColumn, type Freshness, type LinkProps, type RegionState } from "./analytics-format"
+import { dateText, filterText, fmt, instantText, pendingFreshness, rangeText, regionError, shownFreshness, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type DetailColumn, type Freshness, type LinkProps, type RegionState } from "./analytics-format"
 
 // Flow Design Pages / Analytics / Drill-down Detail（指標の明細）
 // 分析で選んだ指標、期間、条件、区分の明細を確かめ、業務の画面（顧客の詳細と編集）へ進む。定義は docs/web/pages/drill-down-detail.md。
@@ -55,6 +57,11 @@ type DrillDownDetailProps<R extends RowData, S extends string, F extends Analyti
   conditions: { range: { from: string; to: string }; filters: F; member: { dimensionLabel: string; labels: string[] } | null }
   filterFields: readonly AnalyticsFilterField<keyof F & string>[]
   freshness: Freshness | null
+  /**
+   * 今日の日付と集計のタイムゾーン（分析の画面と同じ PeriodContext）。渡すと、期間が今日を含む場合に、最初の結果が届く前から
+   * 集計の時刻の文の場所を確保する（結果と一緒に届く時刻の文で、下の検索欄を動かさない）。渡さない場合は、結果が届いてから文を加える
+   */
+  context?: Pick<PeriodContext, "today" | "timeZone">
   /** 条件についての注意（期間に、集計できる範囲の外の日が含まれるなど）。明細の前に示す */
   notice?: React.ReactNode
   /** 元の分析の画面（Breadcrumb の 1 つ上）。製品が、履歴に戻り先がある場合は戻る操作にする */
@@ -85,6 +92,7 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
   conditions,
   filterFields,
   freshness,
+  context,
   notice,
   back,
   result,
@@ -117,7 +125,19 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
   const neighbors = getRecordNeighbors({ ids: rows.map(rowKey), activeId: open.key, offset: (data?.pageIndex ?? 0) * (data?.size ?? page.size), total: data?.total ?? null })
   const filters = filterText(conditions.filters, filterFields, locale)
   // 集計の時刻は、期間が集計の時刻の日付まで続く場合だけ示す
-  const time = shownFreshness(conditions.range, freshness)
+  // 再取得の間は、200ms 後から表示中の結果の時刻を示さない（表示中の結果の条件は、領域の「更新中」で示す）。
+  // 200ms までは、再取得の前に示した時刻を示す（「更新中」と同じ遅れ。短い再取得で、時刻の文を消して戻さない。v0.1.2）。
+  // 製品は再取得の間に前の結果の時刻を渡さない場合があるため、再取得の前に受け取った時刻を覚えておく
+  const refreshing = result.status === "refreshing"
+  const [lastFreshness, setLastFreshness] = React.useState(freshness)
+  if (!refreshing && lastFreshness !== freshness) setLastFreshness(freshness)
+  const hideTime = useDelayedFlag(refreshing, 200)
+  // 最初の結果が届く前（と、最初の取得に失敗した後）と再取得の間に、集計の時刻の文の場所を確保する。最初の読み込みの間は同じ大きさの Skeleton、
+  // 再取得の間は文を見せずに場所だけを残す（結果が届くと、新しい時刻の文が同じ場所に戻る）。
+  // 失敗の後は、結果の時刻がないことを文で示す（「集計の時刻：未取得」。結果の時刻として読まれない語。v0.1.2）
+  const pendingTime = (!data || refreshing) && context ? shownFreshness(conditions.range, pendingFreshness(conditions.range, context)) : null
+  const heldTime = refreshing && !hideTime && pendingTime ? shownFreshness(conditions.range, lastFreshness) : null
+  const time = refreshing ? heldTime : shownFreshness(conditions.range, freshness)
   const member = conditions.member ? `${conditions.member.dimensionLabel} ${conditions.member.labels.join(en ? ", " : "、")}` : null
 
 
@@ -174,20 +194,35 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
                 <p>{metric.definition}{en ? "." : "。"}</p>
               </MetricDefinition>
             </div>
-            <PageHeaderDescription className="flex flex-col gap-1" data-testid="drill-conditions">
-              <span className="flex flex-wrap gap-x-4 gap-y-1">
+            {/* 条件の文と集計の時刻の文。集計の時刻の文は、読み込み中に Skeleton で場所を確保するため、説明（p）の外の段落にする */}
+            <div className="flex flex-col gap-1" data-testid="drill-conditions">
+              <PageHeaderDescription className="flex flex-wrap gap-x-4 gap-y-1">
                 <span className="tabular-nums">{en ? "Period: " : "期間："}{rangeText(conditions.range, locale)}</span>
                 {/* 分析の画面の絞り込みと、内訳で選んだ区分を分けて示す */}
                 {filters && <span>{en ? `Filters (${filters})` : `絞り込み（${filters}）`}</span>}
                 {member && <span className="font-medium text-foreground">{en ? "Selected segment: " : "選んだ区分："}{member}</span>}
-              </span>
+              </PageHeaderDescription>
               {/* 1 行が何にあたるかは、一覧の見出し（「顧客の一覧」）で分かるため、見出しの下では繰り返さない */}
-              {time && (
-                <span className="flex flex-wrap gap-x-4 gap-y-1 text-caption">
-                  <span className="tabular-nums">{en ? `Data as of ${instantText(time.asOf, time.timeZone, locale)}` : `${instantText(time.asOf, time.timeZone)} 時点の集計`}</span>
-                </span>
-              )}
-            </PageHeaderDescription>
+              {time ? (
+                <FreshnessText time={time} locale={locale} />
+              ) : pendingTime && refreshing ? (
+                <div aria-hidden="true" className="invisible w-fit max-w-full" data-testid="drill-freshness-refreshing">
+                  <FreshnessText time={pendingTime} locale={locale} />
+                </div>
+              ) : pendingTime && result.status === "error" ? (
+                // 見えない時刻の文と同じ格子に重ね、場所の大きさを最初の読み込みの間と同じに保つ（下の検索欄を動かさない）
+                <div className="grid w-fit max-w-full" data-testid="drill-freshness-failed">
+                  <div aria-hidden="true" className="invisible col-start-1 row-start-1 min-w-0">
+                    <FreshnessText time={pendingTime} locale={locale} />
+                  </div>
+                  <p className="col-start-1 row-start-1 min-w-0 text-caption text-muted-foreground">{en ? "Data time: not loaded" : "集計の時刻：未取得"}</p>
+                </div>
+              ) : pendingTime ? (
+                <Skeleton className="w-fit max-w-full rounded-sm" data-testid="drill-freshness-pending">
+                  <FreshnessText time={pendingTime} locale={locale} />
+                </Skeleton>
+              ) : null}
+            </div>
           </PageHeaderContent>
         </PageHeader>
 
@@ -335,5 +370,15 @@ function Population<R>({ metric, data, range, locale = "ja" }: { metric: Analyti
   )
 }
 
+/** 集計の時刻の文（「… 時点の集計」）。見出しの説明（PageHeaderDescription）と同じ色と幅 */
+function FreshnessText({ time, locale = "ja" }: { time: Freshness; locale?: "ja" | "en" }) {
+  return (
+    <p className="max-w-[40rem] text-caption text-muted-foreground tabular-nums">
+      {locale === "en" ? `Data as of ${instantText(time.asOf, time.timeZone, locale)}` : `${instantText(time.asOf, time.timeZone)} 時点の集計`}
+    </p>
+  )
+}
+
 export { DrillDownDetail }
+
 export type { DrillDownDetailProps, DrillDownResult }

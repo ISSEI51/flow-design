@@ -153,7 +153,7 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
   })
 
   for (const locale of ["ja", "en"] as const) {
-    test(`while the shown values are for another period, the stale line shows their comparison period, method and reason, and nothing below moves (${locale})`, async ({ page, isMobile }) => {
+    test(`while the shown values are for another period, the stale line shows their comparison period, method and reason, and nothing below moves (${locale})`, async ({ page }) => {
       const en = locale === "en"
       if (en) {
         await page.goto("about:blank")
@@ -191,11 +191,9 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
       if (en) await expect(staleText(summary)).not.toContainText("〜")
       await expect(page.getByTestId("comparison-periods")).toHaveCount(0)
       await expect(page.getByTestId("comparison-unfair")).toHaveCount(0)
-      // 狭い画面では、更新中の表示が見出しの下へ折り返す（AnalysisRegion の配置。main と同じ）。広い画面で、内容の位置を確かめる
-      if (!isMobile) {
-        expectSamePosition(await contentOffset(summary), offset, "the key differences under their heading")
-        expectSamePosition(await contentFromHeading(summary), started, "the key differences while the stale line is shown")
-      }
+      // 更新中の表示は、どの幅でも見出しの右の 1 行に収まる（表示中の結果の条件は、「更新中」の Popover と読み上げで示す。item 45）。狭い画面でも位置を確かめる
+      expectSamePosition(await contentOffset(summary), offset, "the key differences under their heading")
+      expectSamePosition(await contentFromHeading(summary), started, "the key differences while the stale line is shown")
       // 比較できない間は、増減率を示さない
       await expect(summary.locator("[data-slot=comparison-value]")).toHaveCount(0)
       await page.evaluate(async () => {
@@ -209,21 +207,21 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
       await expect(summary.locator("[data-slot=analysis-region-stale]")).not.toHaveAttribute("data-visible")
       // 結果が届いても、見出しと内容の位置は戻らない（行を足して、消す動きがない）
       expectSamePosition(await contentOffset(summary), offset, "the key differences under their heading after the result")
-      if (!isMobile) expectSamePosition(await contentFromHeading(summary), started, "the key differences when the result arrives")
+      expectSamePosition(await contentFromHeading(summary), started, "the key differences when the result arrives")
     })
   }
 
   for (const locale of ["ja", "en"] as const) {
-    test(`a refetch from a result compared with a custom period of another length: the stale line gives the short reason and nothing below moves at 1440 and 1280 (${locale})`, async ({ page, isMobile }) => {
-      test.skip(isMobile, "1440px と 1280px の画面の検品（390px の折り返しは item 45 で扱う）")
+    test(`a refetch from a result compared with a custom period of another length: the stale line gives the short reason and nothing below moves at 1440, 1280 and phone widths (${locale})`, async ({ page, isMobile }) => {
       const en = locale === "en"
       // 先月（31 日間）を、期間を指定した 9/1〜9/30（30 日間）と比べる：日数が異なるため、期間の合計と率は比べない（独立したレビューの M1、unfairCustom）。
       // 取得を止めた間に今月へ変えると、表示中の結果の理由を更新中の表示に添える。英語も短い形にし、見出しの右の 1 行に収める。
       // 今月（集計の途中）と 9/1〜9/30 を比べた新しい結果は、見出しに自身の行（比較の文）を持つ。結果が届いた後の位置は、
       // その条件を直接開いた場合の位置と比べる（更新中の表示が出ている間は、条件を変えた時点の位置と比べる）
       const summary = page.getByTestId("comparison-summary")
-      for (const width of [1440, 1280]) {
-        await page.setViewportSize({ width, height: 900 })
+      // 広い画面（1440px と 1280px）と、狭い画面（mobile の Project の幅。390px 前後）で確かめる
+      for (const width of isMobile ? [page.viewportSize()!.width] : [1440, 1280]) {
+        if (!isMobile) await page.setViewportSize({ width, height: 900 })
         const result = await directPosition(page, summary, `/${en ? "?locale=en" : ""}#/pages-comparison-report?route=analytics.comparison&period=this-month&comparison=custom&compareFrom=2026-09-01&compareTo=2026-09-30`)
         await page.goto("about:blank")
         await page.goto(`/${en ? "?locale=en" : ""}#/pages-comparison-report?route=analytics.comparison&period=last-month&comparison=custom&compareFrom=2026-09-01&compareTo=2026-09-30`)

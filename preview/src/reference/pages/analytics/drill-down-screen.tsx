@@ -145,6 +145,8 @@ function DrillDownLoaded({
       conditions={{ range, filters, member: member ? { dimensionLabel: dimensionsFor(locale).find((d) => d.value === member.dimension)!.label, labels: verifying ? [verifying === "stale" ? en ? "(access not verified)" : "（権限を確認できていません）" : en ? "(verifying access)" : "（権限を確認しています）"] : member.keys.map(memberLabel) } : null }}
       filterFields={fields}
       freshness={!verifying && result.isCurrent && data ? { asOf: data.asOf, timeZone: base.context.timeZone } : null}
+      // 期間が今日を含む場合に、最初の結果が届く前から集計の時刻の文の場所を確保する
+      context={base.period}
       notice={
         outside ? (
           <DataRegionError
