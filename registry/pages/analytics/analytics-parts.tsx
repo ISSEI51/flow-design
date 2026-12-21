@@ -26,24 +26,31 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableNoValue, TableRow } from "@/components/ui/table"
 import { cn } from "@/lib/utils"
 import { AnalysisPeriodFilter, ComparisonSelect } from "@/patterns/analysis-controls"
-import type { ComparisonMode, PeriodContext, RelativePeriodId } from "@/patterns/analysis-period"
+import type { ComparisonMode, ComparisonRange, PeriodContext, RelativePeriodId } from "@/patterns/analysis-period"
 import { useDelayedFlag } from "@/patterns/browse-data"
+import { compareValues } from "@/patterns/comparison"
 import { useFilterDraft } from "@/patterns/browse-query"
 import { captureAnalysisPosition, DrillDownLink, useAnalysisPositionRestore, type AnalysisPosition } from "@/patterns/drill-down"
+import { ComparisonValue } from "@/patterns/metric"
 import { formatMetricValue, type MetricFormat } from "@/patterns/metric-format"
 import { TableScrollArea } from "@/patterns/table-scroll-area"
 
 import {
   axisText,
+  baselineName,
+  comparisonShort,
   filterText,
   fmt,
   instantText,
   niceTicks,
+  pairFormat,
   rangeText,
   shownFreshness,
+  unfairReason,
   type AnalysisController,
   type AnalyticsFilterField,
   type AnalyticsFilterValues,
+  type AnalyticsMetricSpec,
   type AppliedConditions,
   type DetailColumn,
   type Freshness,
@@ -959,5 +966,39 @@ function TrendChart({
 }
 
 // 型と表示の関数は analytics-format.ts から import する（"use client" のないファイル。サーバーの側でも使える）
-export { AnalyticsConditions, AppliedConditionsText, BreakdownBars, DetailTable, FilterPopover, Incomparable, RegionSelect, TrendChart, ValueText, useLeaveLink, usePageRestore }
+/**
+ * 読み込み中の、指標の比較の行の場所。読み込みの後と同じ部品（ComparisonValue：矢印、増減と評価の文字、評価の印、比較期間の名前と値。
+ * 公平に比べられない比較期間では Incomparable）を、要求で決まる部分（指標の比較期間、指標の向き、率か量か、書式）で作り、
+ * 見えない状態で置く（v0.1.2）。値は代わりの値（今の値 2、比較期間の値 1。率は 2% と 1%）。
+ * Skeleton を flex にして、部品を Metric の列の中と同じ配置（flex の子）にする（1 行の高さは、文字の行の高さより高い）。
+ * 値の幅による折り返しは、読み込みの前に分からない（dashboard-layout.md の例外）
+ */
+function ComparisonPlaceholder({ spec, comparison, locale = "ja" }: { spec: AnalyticsMetricSpec; comparison: Extract<ComparisonRange, { status: "ready" }>; locale?: "ja" | "en" }) {
+  const en = locale === "en"
+  const ratio = spec.format.style === "ratio"
+  const current = ratio ? 0.02 : 2
+  const baseline = ratio ? 0.01 : 1
+  const format = pairFormat(spec.format, current, baseline)
+  const name = baselineName(comparison, locale) ?? ""
+  const label = comparisonShort(comparison.mode, locale)
+  return (
+    <Skeleton className="flex w-fit max-w-full rounded-sm" data-slot="metric-comparison-pending">
+      {unfairReason(comparison) ? (
+        <Incomparable label={label} baseline={en ? `(${name} ${fmt(baseline, format)})` : `（${name} ${fmt(baseline, format)}）`} locale={locale} />
+      ) : (
+        <ComparisonValue
+          result={compareValues({ current: { status: "ready", value: current }, baseline: { status: "ready", value: baseline }, kind: ratio ? "ratio" : "amount" })}
+          label={label}
+          baseline={`${name} ${fmt(baseline, format)}`}
+          direction={spec.direction}
+          kind={ratio ? "ratio" : "amount"}
+          format={format}
+          show={ratio ? "points" : "auto"}
+        />
+      )}
+    </Skeleton>
+  )
+}
+
+export { AnalyticsConditions, AppliedConditionsText, BreakdownBars, ComparisonPlaceholder, DetailTable, FilterPopover, Incomparable, RegionSelect, TrendChart, ValueText, useLeaveLink, usePageRestore }
 export type { BreakdownBarItem, TrendRow }
