@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { buttonContrast, colorContrast, css, pressedInside, pressScrollTops, recordPress, sameColor, settledBox, settledScrollTop, startTabbingAtContent, token } from "./helpers"
+import { atEdge, buttonContrast, colorContrast, css, pressedInside, pressScrollTops, recordPress, sameColor, settledBox, settledScrollTop, startTabbingAtContent, token, touchDrag, touchmoveCancelled } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Overlay（Dialog、Alert Dialog、Popover、Dropdown Menu、Sheet、Drawer）の検品。
@@ -592,13 +592,13 @@ test.describe("Popover", { tag: "@webkit" }, () => {
     expect(await startingStyle(popup, "scale")).toBe("none")
   })
 
-  // 中のホイールは、Popover の中の scroll が端に達しても、文書の scroll に続けない（overscroll-contain）。文書が scroll すると、
-  // Popover は位置を計算し直し、高さ（上限は --available-height）、中の scroll の位置、向きが変わる。
-  // 中に scroll する範囲がある Popover（scrolls）と、内容が収まる Popover（fits）で確かめる
+  // 中のホイールは、Popover の中の scroll が端に達しても、文書の scroll に続けない（overscroll-contain と use-overscroll-contain）。
+  // 文書が scroll すると、Popover は位置を計算し直し、高さ（上限は --available-height）、中の scroll の位置、向きが変わる。
+  // 中に scroll する範囲がある Popover（scrolls）と、内容が収まる Popover（fits）で確かめる。fits は、CSS だけの版（7bdf6fa8）では
+  // macOS の WebKit で失敗する（範囲がない要素の overscroll-behavior を扱わない）。スクリプトを加えた後は WebKit でも確かめる
   for (const size of ["fits", "scrolls"]) {
     test(`a wheel inside does not scroll the page (${size})`, async ({ page, browserName, isMobile }) => {
       test.skip(isMobile && browserName === "webkit", "Playwright は mobile WebKit でホイールを送れない")
-      test.skip(size === "fits" && browserName === "webkit", "WebKit は、中に scroll する範囲がない要素の overscroll-behavior を扱わない（popover.md の制限）")
       // scrolls：画面を低くして、Popover の高さの上限を内容より小さくする
       if (size === "scrolls") await page.setViewportSize({ width: page.viewportSize()!.width, height: 300 })
       await open(page, "popover")
@@ -868,6 +868,285 @@ test.describe("Dropdown Menu", { tag: "@webkit" }, () => {
   })
 })
 
+// Popover と Dropdown Menu の上のスクロール（registry/hooks/use-overscroll-contain.ts と overscroll-contain）。開いている間、
+// Overlay の上で始まったホイールとタッチのスクロールは、Overlay の中でその向きにスクロールできない場合（範囲がない、または端に
+// 達している）は文書に続かない。中でスクロールできる場合は中がスクロールし、Overlay の外で始まった操作は文書をスクロールする。
+// - CSS（overscroll-contain）だけの版（7bdf6fa8）では、macOS の WebKit は、範囲がない Overlay の上のホイールで文書をスクロール
+//   した（PR #117 と PR #128 の independent review の計測）。Chromium と CI の Linux の WebKit は、範囲がない要素でも CSS を扱う。
+// - 「overscroll-behavior: auto」の検品は、Popup の CSS の指定を外して、スクリプトだけを確かめる（macOS の WebKit が、範囲がない
+//   要素で CSS を扱わない状態と同じ）。スクリプトがない版では、Chromium、macOS と Linux の WebKit のどれでも
+//   文書がスクロールして失敗する。
+// - タップで開く。メニューは、マウスやキーボードで開くと Base UI が背景のスクロールを止め、検品が違いを区別できない。デスクトップの
+//   project でもタップできるよう hasTouch を付ける。
+// - Playwright は mobile WebKit にホイールを送れず、WebKit にタッチのスクロールを送れない。タッチのスクロールは Chromium の CDP
+//   （touchDrag）で送る。WebKit のタッチは、合成した touchmove の既定の動作をスクリプトが止めるか（touchmoveCancelled）で確かめる。
+test.describe("Overlay scroll containment (Popover, Dropdown Menu)", { tag: "@webkit" }, () => {
+  test.use({ hasTouch: true })
+
+  // 内容が収まる Overlay の上で、ホイールを下へ 3 回、上へ 3 回（120px ずつ）回す。文書の位置は向きごとに確かめる（下へ動いた
+  // 文書が上へ戻ると、最後の位置だけでは区別できない）
+  for (const [kind, overscroll] of [["menu", "contain"], ["menu", "auto"], ["popover", "contain"], ["popover", "auto"]] as const) {
+    test(`a wheel over a short ${kind} does not scroll the page (overscroll-behavior: ${overscroll})`, async ({ page, browserName, isMobile }) => {
+      test.skip(isMobile && browserName === "webkit", "Playwright は mobile WebKit でホイールを送れない")
+      const html = page.locator("html")
+      const { trigger, popup } = await openContained(page, kind, "short", async (x, y) => {
+        await page.mouse.move(x, y)
+        await page.mouse.wheel(0, 200)
+        await page.waitForTimeout(80)
+      })
+      expect(await popup.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0)
+      if (overscroll === "auto") await dropOverscrollCss(popup)
+      const before = await settledScrollTop(html)
+      const tb = await box(trigger)
+      const b = await box(popup)
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+      for (const dy of [120, -120]) {
+        for (let i = 0; i < 3; i++) {
+          await page.mouse.wheel(0, dy)
+          await page.waitForTimeout(80)
+        }
+        expect(await settledScrollTop(html)).toBe(before)
+      }
+      expect((await box(trigger)).y).toBe(tb.y)
+      await expect(popup).toBeVisible()
+    })
+  }
+
+  // 内容が収まる Overlay の上で、指を上へ 200px、下へ 200px 動かす。CSS の指定がある場合は、「a touch scroll inside does not scroll
+  // the page」（Popover）と「a touch scroll over a menu opened by a tap does not scroll the page」が確かめている
+  for (const kind of ["menu", "popover"] as const) {
+    test(`a touch scroll over a short ${kind} does not scroll the page (overscroll-behavior: auto)`, async ({ page, browserName, isMobile }) => {
+      test.skip(!isMobile || browserName !== "chromium", "タッチのスクロールは Chromium の CDP で送る（タッチの画面の project だけ）")
+      const html = page.locator("html")
+      const { trigger, popup } = await openContained(page, kind, "short", (x, y) => touchDrag(page, x, y, -200))
+      expect(await popup.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0)
+      await dropOverscrollCss(popup)
+      const checked = await checkedStates(popup)
+      const before = await settledScrollTop(html)
+      const tb = await box(trigger)
+      const b = await box(popup)
+      await touchDrag(page, Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2), -200)
+      expect(await settledScrollTop(html)).toBe(before)
+      await touchDrag(page, Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2), 200)
+      expect(await settledScrollTop(html)).toBe(before)
+      expect((await box(trigger)).y).toBe(tb.y)
+      await expect(popup).toBeVisible()
+      // 指を動かした操作は、項目を実行せず、チェックボックスを切り替えない
+      if (kind === "menu") await expect(page.getByTestId("menu-actions-status")).toHaveText("")
+      expect(await checkedStates(popup)).toEqual(checked)
+    })
+  }
+
+  // WebKit を含むすべての project：合成した touchmove。Overlay の中で始まり、Overlay がその向きにスクロールできない場合だけ止める。
+  // 長い Overlay（画面の高さ 300px）は、上端では指を下へ動かす操作（内容は上へ）だけ、下端では指を上へ動かす操作だけを止める。
+  // Overlay の外で始まった touchmove は止めない
+  for (const kind of ["menu", "popover"] as const) {
+    test(`a touchmove that starts on a ${kind} is cancelled only when the ${kind} cannot scroll that way`, async ({ page }) => {
+      const { popup } = await openContained(page, kind, "short")
+      const inner = popup.locator(":scope > *").first()
+      expect(await touchmoveCancelled(inner, -40)).toBe(true)
+      expect(await touchmoveCancelled(inner, 40)).toBe(true)
+      // 見出し（Overlay の外）。モーダルのメニューが外側に aria-hidden を付けるため、role では探さない
+      expect(await touchmoveCancelled(page.locator("h1").first(), -40)).toBe(false)
+      await page.setViewportSize({ width: page.viewportSize()!.width, height: 300 })
+      const long = (await openContained(page, kind, "long")).popup
+      const range = await long.evaluate((el) => el.scrollHeight - el.clientHeight)
+      expect(range).toBeGreaterThan(40)
+      const longInner = long.locator(":scope > *").first()
+      expect(await atEdge(long, false)).toBe(true)
+      expect(await touchmoveCancelled(longInner, -40)).toBe(false)
+      expect(await touchmoveCancelled(longInner, 40)).toBe(true)
+      await long.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: "instant" }))
+      await expect.poll(() => atEdge(long, true)).toBe(true)
+      expect(await touchmoveCancelled(longInner, -40)).toBe(true)
+      expect(await touchmoveCancelled(longInner, 40)).toBe(false)
+    })
+  }
+
+  // 長い Overlay（画面の高さ 300px。メニューは menu-view、Popover は popover-filter）：中がスクロールし、端に達しても文書は動かない
+  for (const kind of ["menu", "popover"] as const) {
+    test(`a wheel over a long ${kind} scrolls it, and at its ends the page does not move`, async ({ page, browserName, isMobile }) => {
+      test.skip(isMobile && browserName === "webkit", "Playwright は mobile WebKit でホイールを送れない")
+      await page.setViewportSize({ width: page.viewportSize()!.width, height: 300 })
+      const html = page.locator("html")
+      const { popup } = await openContained(page, kind, "long")
+      const range = await popup.evaluate((el) => el.scrollHeight - el.clientHeight)
+      expect(range).toBeGreaterThan(40)
+      const before = await settledScrollTop(html)
+      const b = await box(popup)
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+      for (const dy of [120, -120]) {
+        // 範囲より 2 回多く回す（端に達した後も回す）
+        for (let i = 0; i < Math.ceil(range / 120) + 2; i++) {
+          await page.mouse.wheel(0, dy)
+          await page.waitForTimeout(80)
+        }
+        await expect.poll(() => atEdge(popup, dy > 0)).toBe(true)
+        expect(await settledScrollTop(html)).toBe(before)
+      }
+    })
+  }
+
+  for (const kind of ["menu", "popover"] as const) {
+    test(`a touch scroll over a long ${kind} scrolls it, and at its ends the page does not move`, async ({ page, browserName, isMobile }) => {
+      test.skip(!isMobile || browserName !== "chromium", "タッチのスクロールは Chromium の CDP で送る（タッチの画面の project だけ）")
+      await page.setViewportSize({ width: page.viewportSize()!.width, height: 300 })
+      const html = page.locator("html")
+      const { popup } = await openContained(page, kind, "long")
+      const range = await popup.evaluate((el) => el.scrollHeight - el.clientHeight)
+      expect(range).toBeGreaterThan(40)
+      const checked = await checkedStates(popup)
+      const before = await settledScrollTop(html)
+      const b = await box(popup)
+      for (const dy of [-100, 100]) {
+        // 指を上へ（内容は下へ）、次に下へ動かす。範囲より 2 回多く動かす
+        for (let i = 0; i < Math.ceil(range / 100) + 2; i++) {
+          await touchDrag(page, Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2 - dy / 2), dy)
+          await settledScrollTop(popup)
+        }
+        await expect.poll(() => atEdge(popup, dy < 0)).toBe(true)
+        expect(await settledScrollTop(html)).toBe(before)
+      }
+      expect(await checkedStates(popup)).toEqual(checked)
+    })
+  }
+
+  // 長い Overlay の端から、さらに端の向きに動かす（CSS の指定を外し、スクリプトの端の判断だけを確かめる）。中のスクロールの途中で
+  // 端に達する操作は、ブラウザーがスクロールを始めた後のイベントをスクリプトが止められないため、CSS（overscroll-contain）が文書に
+  // 続けない。そのため、ここでは端から始める
+  for (const kind of ["menu", "popover"] as const) {
+    test(`at the ends of a long ${kind}, a wheel toward the end does not scroll the page (overscroll-behavior: auto)`, async ({ page, browserName, isMobile }) => {
+      test.skip(isMobile && browserName === "webkit", "Playwright は mobile WebKit でホイールを送れない")
+      await page.setViewportSize({ width: page.viewportSize()!.width, height: 300 })
+      const html = page.locator("html")
+      const { popup } = await openContained(page, kind, "long")
+      const range = await popup.evaluate((el) => el.scrollHeight - el.clientHeight)
+      expect(range).toBeGreaterThan(40)
+      await dropOverscrollCss(popup)
+      const before = await settledScrollTop(html)
+      const b = await box(popup)
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+      for (const dy of [120, -120]) {
+        await popup.evaluate((el, end) => el.scrollTo({ top: end ? el.scrollHeight : 0, behavior: "instant" }), dy > 0)
+        await expect.poll(() => atEdge(popup, dy > 0)).toBe(true)
+        await page.mouse.wheel(0, dy)
+        await page.waitForTimeout(80)
+        await page.mouse.wheel(0, dy)
+        await page.waitForTimeout(80)
+        expect(await settledScrollTop(html)).toBe(before)
+        expect(await atEdge(popup, dy > 0)).toBe(true)
+      }
+    })
+  }
+
+  for (const kind of ["menu", "popover"] as const) {
+    test(`at the ends of a long ${kind}, a touch scroll toward the end does not scroll the page (overscroll-behavior: auto)`, async ({ page, browserName, isMobile }) => {
+      test.skip(!isMobile || browserName !== "chromium", "タッチのスクロールは Chromium の CDP で送る（タッチの画面の project だけ）")
+      await page.setViewportSize({ width: page.viewportSize()!.width, height: 300 })
+      const html = page.locator("html")
+      const { popup } = await openContained(page, kind, "long")
+      const range = await popup.evaluate((el) => el.scrollHeight - el.clientHeight)
+      expect(range).toBeGreaterThan(40)
+      await dropOverscrollCss(popup)
+      const before = await settledScrollTop(html)
+      const b = await box(popup)
+      for (const dy of [-100, 100]) {
+        await popup.evaluate((el, end) => el.scrollTo({ top: end ? el.scrollHeight : 0, behavior: "instant" }), dy < 0)
+        await expect.poll(() => atEdge(popup, dy < 0)).toBe(true)
+        await touchDrag(page, Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2 - dy / 2), dy)
+        expect(await settledScrollTop(html)).toBe(before)
+        expect(await atEdge(popup, dy < 0)).toBe(true)
+      }
+    })
+  }
+
+  // Overlay の外で始まったホイールとタッチのスクロールは、開いている間も文書をスクロールする（スクリプトは Overlay の要素にだけ
+  // 登録する）。点は内容の左端から 16px、画面の下端から 40px（Overlay はトリガーの下の、画面の上の方に開く）
+  for (const kind of ["menu", "popover"] as const) {
+    test(`outside an open ${kind}, a wheel still scrolls the page`, async ({ page, browserName, isMobile }) => {
+      test.skip(isMobile && browserName === "webkit", "Playwright は mobile WebKit でホイールを送れない")
+      const html = page.locator("html")
+      const { popup } = await openContained(page, kind, "short")
+      const p = await outsidePoint(page, popup)
+      const before = await settledScrollTop(html)
+      await page.mouse.move(p.x, p.y)
+      await page.mouse.wheel(0, 200)
+      await page.waitForTimeout(80)
+      await expect.poll(async () => (await settledScrollTop(html)) - before).toBeGreaterThanOrEqual(100)
+    })
+  }
+
+  for (const kind of ["menu", "popover"] as const) {
+    test(`outside an open ${kind}, a touch scroll still scrolls the page`, async ({ page, browserName, isMobile }) => {
+      test.skip(!isMobile || browserName !== "chromium", "タッチのスクロールは Chromium の CDP で送る（タッチの画面の project だけ）")
+      const html = page.locator("html")
+      const { popup } = await openContained(page, kind, "short")
+      const p = await outsidePoint(page, popup)
+      const before = await settledScrollTop(html)
+      await touchDrag(page, p.x, p.y, -200)
+      await expect.poll(async () => (await settledScrollTop(html)) - before).toBeGreaterThanOrEqual(100)
+    })
+  }
+})
+
+// Overlay scroll containment の対象。short は内容が収まる Overlay、long は画面の高さ 300px で中に範囲ができる Overlay。
+const containedOverlays = {
+  menu: { page: "dropdown-menu", short: "menu-actions", long: "menu-view" },
+  popover: { page: "popover", short: "popover-filter", long: "popover-filter" },
+} as const
+
+// Overlay をタップで開く。トリガーは画面の上端から 120px（long は 16px）に置き、文書は上と下のどちらにもスクロールできる。
+// control を渡した場合は、開く前に、Overlay が開く位置（トリガーの下 80px）で同じ操作をして、文書がスクロールすることを確かめる
+// （入力が文書に届かない環境では、文書が動かないことだけを確かめる検品は素通りする）。
+async function openContained(page: Page, kind: "menu" | "popover", size: "short" | "long", control?: (x: number, y: number) => Promise<void>) {
+  const target = containedOverlays[kind]
+  const id = target[size]
+  await page.goto("about:blank")
+  await open(page, target.page)
+  const html = page.locator("html")
+  const trigger = page.getByTestId(`${id}-trigger`)
+  const place = async () => {
+    await trigger.evaluate((el, top) => window.scrollBy(0, el.getBoundingClientRect().top - top), size === "long" ? 16 : 120)
+    return settledScrollTop(html)
+  }
+  if (control) {
+    const start = await place()
+    const t = await box(trigger)
+    await control(Math.round(t.x + t.width / 2), Math.round(t.y + t.height + 80))
+    // Linux の WebKit は、ホイールのスクロールを動きで進め、動きが途中で数フレーム止まることがある。1 回の読み取りでなく、動くまで待つ
+    await expect.poll(async () => (await settledScrollTop(html)) - start, { message: "開く前の同じ操作で、文書がスクロールする" }).toBeGreaterThanOrEqual(100)
+  }
+  await place()
+  await trigger.tap()
+  const popup = page.getByTestId(id)
+  await settle(popup)
+  // タップで開いた Overlay は背景のスクロールを止めていない（止めていれば、検品は違いを区別しない）
+  expect(await page.evaluate(() => [getComputedStyle(document.documentElement).overflowY, getComputedStyle(document.body).overflowY])).toEqual(["visible", "visible"])
+  // 文書は、下へ 360px（検品が下へ動かす量）以上、上へ 120px 以上スクロールできる（文書に続けば、検品が見落とさない）
+  const room = await page.evaluate(() => ({ up: document.documentElement.scrollTop, down: document.documentElement.scrollHeight - window.innerHeight - document.documentElement.scrollTop }))
+  expect(room.up).toBeGreaterThanOrEqual(120)
+  expect(room.down).toBeGreaterThanOrEqual(360)
+  return { trigger, popup }
+}
+
+// Popup の overscroll-behavior を auto にする（CSS の指定を外し、スクリプトだけを確かめる）
+async function dropOverscrollCss(popup: Locator) {
+  await popup.evaluate((el) => (el as HTMLElement).style.setProperty("overscroll-behavior", "auto"))
+  expect(await css(popup, "overscroll-behavior-y")).toBe("auto")
+}
+
+// Overlay の中のチェックボックス（メニューの項目と Popover の Checkbox）の状態
+const checkedStates = (popup: Locator) => popup.locator("[aria-checked]").evaluateAll((els) => els.map((el) => el.getAttribute("aria-checked")))
+
+// Overlay の外の点。プレビューの内容（main）の左端から 16px、画面の下端から 40px。その点の要素が Overlay の Positioner の外に
+// あることを確かめる
+async function outsidePoint(page: Page, popup: Locator) {
+  const main = await box(page.locator("main").first())
+  const p = { x: Math.round(main.x + 16), y: page.viewportSize()!.height - 40 }
+  expect(await popup.evaluate((el, p) => !el.parentElement!.contains(document.elementFromPoint(p.x, p.y)), p)).toBe(true)
+  return p
+}
+
 test.describe("Sheet", { tag: "@webkit" }, () => {
   test("view mode: tokens, non-modal, switching customers keeps the sheet open", async ({ page, isMobile }) => {
     await open(page, "sheet")
@@ -1025,21 +1304,6 @@ test.describe("Sheet", { tag: "@webkit" }, () => {
     expect(await startingStyle(sheet, "translate")).toBe("none")
   })
 })
-
-// Chromium の CDP でタッチの操作を送る。
-async function touchDrag(page: Page, x: number, y: number, dy: number) {
-  const cdp = await page.context().newCDPSession(page)
-  const send = (type: "touchStart" | "touchMove" | "touchEnd", ty: number) =>
-    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: ty }] })
-  await send("touchStart", y)
-  const steps = 12
-  for (let i = 1; i <= steps; i++) {
-    await send("touchMove", y + (dy * i) / steps)
-    await page.waitForTimeout(16)
-  }
-  await send("touchEnd", y + dy)
-  await cdp.detach()
-}
 
 // 閉じるスワイプの距離。Base UI の Drawer は、指を離した時点で、速さが 0.5px/ms 以上か、移動の距離が面の高さの半分を超えると閉じる。
 // 速さは操作を送る速さ（CDP の応答の時間、実行環境の負荷）で変わるため、距離だけで閉じる条件を満たす（面の高さの半分 + 24px）。

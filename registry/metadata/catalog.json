@@ -685,6 +685,7 @@
       "registryDependencies": [
         "button",
         "foundation",
+        "support-hooks-use-overscroll-contain",
         "support-lib-search",
         "support-lib-utils",
         "third-party-notices"
@@ -1268,6 +1269,7 @@
       "document": "docs/web/components/dropdown-menu.md",
       "registryDependencies": [
         "foundation",
+        "support-hooks-use-overscroll-contain",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -2419,6 +2421,7 @@
       "document": "docs/web/components/popover.md",
       "registryDependencies": [
         "foundation",
+        "support-hooks-use-overscroll-contain",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -2826,6 +2829,7 @@
       "document": "docs/web/components/select.md",
       "registryDependencies": [
         "foundation",
+        "support-hooks-use-overscroll-contain",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -3235,6 +3239,37 @@
           "path": "registry/hooks/use-mobile.ts",
           "type": "registry:file",
           "target": "src/flow-design/hooks/use-mobile.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-hooks-use-overscroll-contain",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-hooks-use-overscroll-contain"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/hooks/use-overscroll-contain.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/hooks/use-overscroll-contain.ts"
         }
       ]
     },

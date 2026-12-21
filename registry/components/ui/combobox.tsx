@@ -5,6 +5,7 @@ import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox"
 import { Check, ChevronDown, CircleAlert, LoaderCircle, Plus, Search } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { useOverscrollContain } from "@/hooks/use-overscroll-contain"
 import { searchItemFilter } from "@/lib/search"
 import { cn } from "@/lib/utils"
 
@@ -326,10 +327,27 @@ function ComboboxContent({
   const triggerRef = React.useContext(ComboboxTriggerRefContext)
   const positionerRef = React.useRef<HTMLDivElement | null>(null)
   const anchor = useMenuAnchor(triggerRef, positionerRef, true)
+  // メニューの上で始まったホイールとタッチのスクロールは、メニューの中でその向きにスクロールできない場合は文書に続けない
+  // （useOverscrollContain。Popover、Dropdown Menu、Select と共通）。Combobox は背景のスクロールを止めない（Base UI の modal の既定は
+  // false）。一覧には overscroll-contain があるが、一覧の外（検索欄、件数の行）で始まった操作は、Chromium、macOS と Linux の
+  // WebKit のどれでも文書をスクロールした（メニューは開いたまま）。内容が収まる一覧の上でも、macOS の WebKit では文書がスクロールした
+  // （overscroll-behavior を、スクロールする範囲がない要素では扱わない）。docs/web/components/combobox.md の 5 章。
+  const overscrollContain = useOverscrollContain<HTMLDivElement>()
+  const positioner = React.useCallback(
+    (element: HTMLDivElement | null) => {
+      positionerRef.current = element
+      const cleanup = overscrollContain(element)
+      return () => {
+        positionerRef.current = null
+        cleanup?.()
+      }
+    },
+    [overscrollContain]
+  )
   return (
     <ComboboxPrimitive.Portal>
       <ComboboxPrimitive.Positioner
-        ref={positionerRef}
+        ref={positioner}
         anchor={anchor}
         side={side}
         sideOffset={sideOffset}

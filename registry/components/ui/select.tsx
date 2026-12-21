@@ -4,6 +4,7 @@ import * as React from "react"
 import { Select as SelectPrimitive } from "@base-ui/react/select"
 import { Check, ChevronDown, ChevronUp } from "lucide-react"
 
+import { useOverscrollContain } from "@/hooks/use-overscroll-contain"
 import { cn } from "@/lib/utils"
 
 // Flow Design Select
@@ -257,6 +258,24 @@ function SelectContent({
   // 計算し直さない（下の disableAnchorTracking と同じ理由）
   const positionerRef = React.useRef<HTMLDivElement | null>(null)
   const anchor = useMenuAnchor(triggerRef, positionerRef, open !== false)
+  // メニューの上で始まったホイールとタッチのスクロールは、メニューの中でその向きにスクロールできない場合は文書に続けない
+  // （useOverscrollContain。Popover、Dropdown Menu、Combobox と共通）。Base UI の Select は、マウスとキーボードで開いたときは
+  // 背景のスクロールを止めるが、タップで開いたときは止めない（画面の幅に近いメニューを除く）。v0.1.1 までは、タップで開いた
+  // Select の上のホイールで文書がスクロールした（内容が収まる一覧の上では Chromium、macOS と Linux の WebKit で、一覧が端に
+  // 達した後は Chromium と macOS の WebKit で計測）。一覧の overscroll-contain は、スクロールの途中で端に達した操作を文書に
+  // 続けない。docs/web/components/select.md の 5 章。
+  const overscrollContain = useOverscrollContain<HTMLDivElement>()
+  const positioner = React.useCallback(
+    (element: HTMLDivElement | null) => {
+      positionerRef.current = element
+      const cleanup = overscrollContain(element)
+      return () => {
+        positionerRef.current = null
+        cleanup?.()
+      }
+    },
+    [overscrollContain]
+  )
   // 閉じた後（閉じる動きの途中、data-ending-style を含む）は、トリガーの移動と大きさの変化を追わない。
   // disableAnchorTracking は、Floating UI の autoUpdate の ancestorScroll、elementResize、layoutShift を止める。
   // 理由：追うと、閉じる途中にトリガーより上の内容の高さが変わったとき、Floating UI が --available-height を変え、popup の高さ
@@ -269,7 +288,7 @@ function SelectContent({
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Positioner
-        ref={positionerRef}
+        ref={positioner}
         anchor={anchor}
         side={side}
         sideOffset={sideOffset}
@@ -301,7 +320,7 @@ function SelectContent({
           {...props}
         >
           <SelectScrollUpButton />
-          <SelectPrimitive.List className="overflow-y-auto p-2 outline-none">{children}</SelectPrimitive.List>
+          <SelectPrimitive.List className="overflow-y-auto overscroll-contain p-2 outline-none">{children}</SelectPrimitive.List>
           <SelectScrollDownButton />
         </SelectPrimitive.Popup>
       </SelectPrimitive.Positioner>

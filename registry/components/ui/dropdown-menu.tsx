@@ -4,6 +4,7 @@ import type * as React from "react"
 import { Menu as MenuPrimitive } from "@base-ui/react/menu"
 import { Check, ChevronRight } from "lucide-react"
 
+import { useOverscrollContain } from "@/hooks/use-overscroll-contain"
 import { cn } from "@/lib/utils"
 
 // Flow Design Dropdown Menu
@@ -21,13 +22,17 @@ function DropdownMenuTrigger(props: MenuPrimitive.Trigger.Props) {
   return <MenuPrimitive.Trigger data-slot="dropdown-menu-trigger" {...props} />
 }
 
-// メニューの上のホイールとタッチのスクロールは、中のスクロールが端に達しても文書に続けない（overscroll-contain。Popover、
-// Combobox の一覧、Command、Dialog、Drawer、Sheet、Sidebar のスクロールする領域と同じ）。Base UI の Menu は、マウスと
-// キーボードで開いたときは背景のスクロールを止めるが、タップで開いたときは止めない（画面の幅に近いメニューを除く）。指定が
-// ないと、タップで開いたメニューの上で指を動かすと文書がスクロールし、メニューは開いたままトリガーと一緒に動いた。
-// 制限：macOS の WebKit は、中にスクロールする範囲がない（内容が収まる）要素では overscroll-behavior を扱わない（Playwright の macOS
-// の build のホイールで計測。popover.md）。CI の Linux の WebKit は扱う。iPhone の Safari は macOS の WebKit と同じと考えられる（推測。
-// iPhone では確かめていない）。
+// メニューの上で始まったホイールとタッチのスクロールは、メニューの中でその向きにスクロールできない場合（範囲がない、または端に
+// 達している）は文書に続けない。Base UI の Menu は、マウスとキーボードで開いたときは背景のスクロールを止めるが、タップで開いた
+// ときは止めない（画面の幅に近いメニューを除く）。対策がないと、タップで開いたメニューの上で指を動かすと文書がスクロールし、
+// メニューは開いたままトリガーと一緒に動いた。
+// - overscroll-contain（Popover、Combobox の一覧、Command、Dialog、Drawer、Sheet、Sidebar のスクロールする領域と同じ）：中の
+//   スクロールが端に達しても文書に続けない。ただし、macOS の WebKit（Safari）は、中にスクロールする範囲がない（内容が収まる）
+//   要素では overscroll-behavior を扱わない（Playwright の macOS の build のホイールで計測。CI の Linux の WebKit は扱う）。
+// - useOverscrollContain（Popover、Select、Combobox と共通。Positioner に付ける）：開いている間、メニューの上で始まった操作を、その
+//   向きにスクロールできない場合に止める。内容が収まるメニューでも、macOS の WebKit で文書は動かない（ホイールで計測）。iPhone の
+//   Safari のタッチも止まると考えられる（推測。iPhone では確かめていない）。スクロールの途中で端に達した操作は止められない
+//   ため、overscroll-contain も残す。docs/web/components/dropdown-menu.md の 5 章。
 const popupClassName = cn(
   "max-h-(--available-height) max-w-(--available-width) min-w-48 overflow-x-hidden overflow-y-auto overscroll-contain p-2",
   "rounded-md border border-border bg-popover text-ui text-popover-foreground shadow-menu outline-none",
@@ -55,9 +60,11 @@ function DropdownMenuContent({
   ...props
 }: MenuPrimitive.Popup.Props &
   Pick<MenuPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset" | "collisionPadding">) {
+  const overscrollContain = useOverscrollContain<HTMLDivElement>()
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner
+        ref={overscrollContain}
         className="isolate z-50 outline-none in-[[data-base-ui-inert]]:z-40"
         align={align}
         alignOffset={alignOffset}

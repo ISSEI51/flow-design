@@ -1,6 +1,9 @@
+"use client"
+
 import type * as React from "react"
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
 
+import { useOverscrollContain } from "@/hooks/use-overscroll-contain"
 import { cn } from "@/lib/utils"
 
 // Flow Design Popover
@@ -25,9 +28,12 @@ function PopoverClose(props: PopoverPrimitive.Close.Props) {
 // 中の scroll（高さの上限は --available-height）が端に達しても、ホイールとタッチの scroll（Chromium ではキーボードの
 // scroll も）を文書に続けない（overscroll-contain。縦と横の両方。横のスワイプによる戻る・進むも止まる。Combobox、Command、
 // Dialog、Drawer、Sidebar、Sheet の scroll する領域と同じ）。文書が scroll すると、Popover は位置を計算し直し、高さ、中の
-// scroll の位置、向きが変わる。制限：WebKit は、中に scroll する範囲がない（内容が収まる）Popover では overscroll-behavior
-// を扱わず、ホイールで文書が scroll する。中の要素で scroll させる場合は、その要素にも overscroll-contain を付ける
-// （docs/web/components/popover.md）。
+// scroll の位置、向きが変わる。macOS の WebKit（Safari）は、中に scroll する範囲がない（内容が収まる）Popover では
+// overscroll-behavior を扱わず、ホイールで文書が scroll した（CI の Linux の WebKit は扱う）。そのため、開いている間は
+// useOverscrollContain（Dropdown Menu、Select、Combobox と共通。Positioner に付ける）が、Popover の上で始まったホイール
+// とタッチの操作を、その向きに scroll できない場合に止める（iPhone の Safari のタッチも止まると考えられる。推測。iPhone
+// では確かめていない）。scroll の途中で端に達した操作は止められないため、overscroll-contain も残す。中の要素で scroll
+// させる場合は、その要素にも overscroll-contain を付ける（docs/web/components/popover.md）。
 function PopoverContent({
   className,
   align = "center",
@@ -38,9 +44,11 @@ function PopoverContent({
   ...props
 }: PopoverPrimitive.Popup.Props &
   Pick<PopoverPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset" | "collisionPadding">) {
+  const overscrollContain = useOverscrollContain<HTMLDivElement>()
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Positioner
+        ref={overscrollContain}
         align={align}
         alignOffset={alignOffset}
         side={side}

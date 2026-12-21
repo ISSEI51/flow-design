@@ -57,6 +57,11 @@
 | Esc | 選ばずに閉じ、フォーカスを欄に戻す |
 
 - 選択肢が多い場合はメニューの中でスクロールする。メニューの高さは画面の空きと 24rem の小さい方。
+- 背景のスクロール：マウスとキーボードで開いたときは、Base UI が背景のスクロールを止める。タップで開いたときは止めない（メニューの外で指を動かして閉じられるようにするため。画面の幅との差が 20px 以下のメニューを除く。Base UI の `useAnchoredPopupScrollLock`）。メニューの上で始まったホイールとタッチのスクロールは、メニューの中にその向きへスクロールできる要素がない場合（内容が収まる一覧、端に達した一覧、上下のスクロールのボタン）は文書に続けない（v0.1.2 から。[`registry/hooks/use-overscroll-contain.ts`](../../../registry/hooks/use-overscroll-contain.ts) の `useOverscrollContain` を `SelectContent` の Positioner に付ける。Popover、Dropdown Menu、Combobox と共通）。一覧には `overscroll-contain` も付ける（スクロールの途中で一覧が端に達した操作は、スクリプトでは止められない）。長い一覧の中のスクロールと、メニューの外で始まった操作（文書のスクロール）は変わらない。
+  - v0.1.1 までの動き（2026-12-21 の手元の計測。Playwright 1.65.1、7bdf6fa8。トリガーを画面の上端から 120px に置く）：タッチの画面を持つデスクトップ（1280×900、`hasTouch`）でタップで開き、メニューの上でホイールを下へ 600px（120px を 5 回）回すと、内容が収まる `select-plan` では、文書が Chromium で 600px、macOS の WebKit で 579px（文書の下端まで）スクロールした。一覧が長い `select-industry` では、一覧が端に達した後に文書が 120〜121px スクロールした。マウスで開いた場合は、背景のスクロールが止まり、0px だった。Pixel 7 のエミュレーションの Chromium では、タップで開いた `select-industry` は背景を止めず、`select-plan` は止めた（Base UI の判定では、`select-plan` の開き方はタッチとして記録されなかったことになる。理由は調べていない）。
+  - v0.1.2 の検品の結果（2026-12-21 の手元の計測。Playwright 1.65.1。`Select scroll containment`。タップで開いた `select-plan` の上で、120px のホイールを下へ 3 回、上へ 3 回）：スクリプトと一覧の `overscroll-contain` のない版（7bdf6fa8）では、文書が下へ Chromium（1280×900）で 360px、macOS の WebKit で 361px、Linux の WebKit（CI と同じ build を Docker の Playwright の server で動かした）で 360px スクロールした。加えた後は、一覧の CSS の指定を外した状態でも、どれも 0px だった。長い `select-industry` は、加えた後も一覧が両端までスクロールし、端の向きの操作で文書は動かなかった（Pixel 7 のエミュレーションの Chromium で指を動かすと、スクリプトのない版では、一覧が端に達した後に文書が 190px スクロールした）。メニューの外で始まったホイールと指の操作は、加えた後も文書を 100px 以上スクロールした。
+  - iPhone の Safari のタッチも、同じスクリプトが止めると考えられる（推測。Playwright は WebKit にタッチのスクロールを送れない。iPhone では確かめていない）。
+  - 検品：`preview/tests/forms.spec.ts` の `Select scroll containment`（タップで開いた Select の上のホイール、一覧の CSS の指定を外した状態、長い一覧の端、Chromium のタッチ、合成した `touchmove`、メニューの外の操作）。
 - キーで選択肢を移ると、その選択肢が上下のスクロールのボタン（24px）に隠れない位置までスクロールする（`scroll-margin`）。
 - キー操作のハイライトの規則は Dropdown Menu と共通である（[overlays.md](overlays.md#6-キー操作のハイライト)）。
 - 選択肢と選んだ結果は、省略せずに折り返す。日本語は文節で折り返す。
