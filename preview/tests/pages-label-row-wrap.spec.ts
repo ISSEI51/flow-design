@@ -248,3 +248,160 @@ test.describe("item 50: the settings save status is never cut; at 16px text it s
     })
   }
 })
+
+// ------------------------------------------------------------------ 結果が不明の英語の短い文（Item 50 の追補。PR #132 の差分のレビュー D1）
+// 以前の「Unknown」は、何が不明かを示さなかった。保存の規則（実際の結果を確かめられない保存は「結果が不明」と示す）に合わせ、保存の結果を
+// 確かめていないことを示す「Unverified」にする（日本語の「結果が不明」は変えない）。文を変えても、状態の場所の幅を広げない：「Unverified」は、
+// 保存の後に現れうるほかの文（幅を決める見えない文）のいちばん長い幅を超えない。既定の文字の大きさでは、名前の行が最も狭い場合（480px の
+// 選択の行で 168px）にも 1 行に収まり、省かれない。修正の前の main では「Unknown」が示され、文の確認で失敗する。幅の確認は、収まらない文の
+// 変異（「Result unknown」は macOS と Linux のフォントで、「Unconfirmed」は Linux のフォントで 109.2px を超える）で確かめた
+// 結果が不明は、項目ごとの結果（setKeyOutcome の unknown は複数の項目の保存だけ）ではなく、要求が届かなかった失敗（network-before）で起こす
+type UnknownCase = Omit<StatusCase, "key" | "outcome"> & { kind: string }
+const UNKNOWN_CASES: UnknownCase[] = [
+  { name: "Organization, default display language (Select), unknown, en", open: openOrganizationEn, kind: "settings.policy.set", change: (p) => chooseOption(p, "standard-defaultLanguage", "English"), status: "standard-defaultLanguage-status", short: "Unverified" },
+  { name: "Organization, security email policy (Switch), unknown, en", open: openOrganizationEn, kind: "settings.policy.set", change: (p) => p.getByTestId("policy-enforceSecurityEmail").click(), status: "policy-enforceSecurityEmail-status", short: "Unverified" },
+]
+
+test.describe("item 50 follow-up: the English unknown-result text says that the save result is unverified, and fits the status slot (SettingRow)", { tag: "@webkit" }, () => {
+  test("every case is registered once", () => {
+    expect(new Set(UNKNOWN_CASES.map((c) => c.name)).size).toBe(UNKNOWN_CASES.length)
+    expect(UNKNOWN_CASES.length).toBe(2)
+  })
+  for (const name of ["Organization, default display language (Select), unknown, en", "Organization, security email policy (Switch), unknown, en"]) {
+    test(`${name}: shows "Unverified"; at 16px text it is on one line, not cut, and not wider than the other texts a save can show`, async ({ page, isMobile }) => {
+      test.skip(isMobile, "画面の幅を変えるため、デスクトップの project で確かめる")
+      const c = UNKNOWN_CASES.find((x) => x.name === name)!
+      await c.open(page)
+      await backend(page).failNext(c.kind, "network-before")
+      await c.change(page)
+      const status = page.getByTestId(c.status)
+      await expect(status).toHaveAttribute("data-state", "unknown")
+      const slot = status.locator("[data-slot=setting-save-status-short]")
+      await expect(slot.locator("[data-slot=setting-save-status-text]")).toHaveText(c.short)
+      const text = slot.getByText(c.short, { exact: true })
+      await page.evaluate(() => document.fonts.ready.then(() => undefined))
+      for (const width of STATUS_WIDTHS) {
+        const size = { width, height: 900, font: 16 }
+        await setTextSize(page, size, status)
+        const at = sizeName(size)
+        await expectShortVisible(text, c.short, at)
+        const m = await slot.evaluate((el, t) => {
+          const visible = [...el.querySelectorAll<HTMLElement>("span")].find((x) => x.textContent === t && x.children.length === 0)!
+          // 見えない文の、文字の幅（グリッドの列の幅に広げずに測る）
+          const kept = [...el.querySelectorAll<HTMLElement>(":scope > span[data-text]")]
+          const widths = kept.map((x) => {
+            const saved = x.getAttribute("style")
+            x.style.width = "max-content"
+            const w = x.getBoundingClientRect().width
+            if (saved === null) x.removeAttribute("style")
+            else x.setAttribute("style", saved)
+            return { text: x.dataset.text ?? "", w: Math.round(w * 100) / 100 }
+          })
+          const own = widths.filter((x) => x.text === t)
+          const others = widths.filter((x) => x.text !== t)
+          return {
+            height: visible.getBoundingClientRect().height,
+            lineHeight: parseFloat(getComputedStyle(visible).lineHeight),
+            slot: Math.round(el.getBoundingClientRect().width * 100) / 100,
+            own: own.map((x) => x.w),
+            widestOther: Math.max(...others.map((x) => x.w)),
+            widestOtherText: others.reduce((a, b) => (b.w > a.w ? b : a)).text,
+            overflowing: kept.filter((x) => x.scrollWidth > x.clientWidth).map((x) => `${x.dataset.text} (${x.scrollWidth} > ${x.clientWidth})`),
+          }
+        }, c.short)
+        expect(m.height, `"${c.short}" wraps at ${at} (${m.height}px, line ${m.lineHeight}px, slot ${m.slot}px)`).toBeLessThan(m.lineHeight * 1.5)
+        expect(m.own, `the status keeps no width for "${c.short}" at ${at}`).toHaveLength(1)
+        expect(m.own[0], `"${c.short}" is wider than the widest other text a save can show ("${m.widestOtherText}", ${m.widestOther}px) at ${at}: the status slot would widen`).toBeLessThanOrEqual(m.widestOther)
+        expect(m.overflowing, `texts that a save can show do not fit on one line at ${at} (slot ${m.slot}px)`).toEqual([])
+      }
+    })
+  }
+})
+
+// ------------------------------------------------------------------ 文字を大きくした画面の、設定の名前の幅（Item 50 の追補。PR #132 の差分のレビュー D2）
+// 以前は、状態の場所が名前の行の 65% まで広がり、文字を大きくした画面では名前が 1 行に 2〜3 文字になった（Organization の
+// 「セキュリティの通知をメールで必ず送る」は、320px・20px で、状態が現れると 2 行から 9 行になった）。修正の後は、名前に残る幅が下限より
+// 狭くなる場合に、状態を名前の下へ移す（FieldLabelRow と同じく、名前を縮めない）。文字を大きくした画面（ルートの文字の大きさが 16px より
+// 大きい）の下限は名前の幅そのもので、状態が現れても名前の行数は変わらない。既定の文字の大きさ（16px）では、main と同じく、状態は名前の
+// 行の終わりにある（確かめるどの幅でも）。状態を示す前（状態の場所が空）は、文字を大きくした画面でも空の場所だけが次の行へ移らない
+// （名前の行の高さは名前の高さのまま。下限を状態の有無で分けない実装では、名前の下に行の間隔が空いた）
+const NAME_WIDTH_CASES: StatusCase[] = [
+  { name: "Organization, security email policy (Switch), conflict, ja", open: openOrganization, key: "enforceSecurityEmail", outcome: "conflict", change: (p) => p.getByTestId("policy-enforceSecurityEmail").click(), status: "policy-enforceSecurityEmail-status", short: "変更が競合" },
+  { name: "Profile, list density (Select), conflict, ja", open: openProfile, key: "density", outcome: "conflict", change: (p) => chooseOption(p, "preference-density", "コンパクト"), status: "preference-density-status", short: "変更が競合" },
+  { name: "Organization, default display language (Select), failed, en", open: openOrganizationEn, key: "defaultLanguage", outcome: "failed", change: (p) => chooseOption(p, "standard-defaultLanguage", "English"), status: "standard-defaultLanguage-status", short: "Not saved" },
+]
+/** 文字を大きくした画面：ENLARGED_TEXT_SIZES と、640px・32px（以前は名前が最も多くの行に折り返した大きさ） */
+const NAME_WIDTH_ENLARGED: readonly TextSize[] = [...ENLARGED_TEXT_SIZES, { width: 640, height: 900, font: 32 }]
+
+test.describe("item 50 follow-up: at enlarged text sizes the status never narrows the setting name (it moves below the name); at 16px it stays at the end of the name line (SettingRow)", { tag: "@webkit" }, () => {
+  test("every case is registered once", () => {
+    expect(new Set(NAME_WIDTH_CASES.map((c) => c.name)).size).toBe(NAME_WIDTH_CASES.length)
+    expect(NAME_WIDTH_CASES.length).toBe(3)
+  })
+  for (const name of [
+    "Organization, security email policy (Switch), conflict, ja",
+    "Profile, list density (Select), conflict, ja",
+    "Organization, default display language (Select), failed, en",
+  ]) {
+    test(`${name}: at 320px/20px, 390px/24px and 640px/32px the name keeps its lines; at 16px the status is at the end of the name line`, async ({ page, isMobile }) => {
+      test.skip(isMobile, "画面の幅を変えるため、デスクトップの project で確かめる")
+      const c = NAME_WIDTH_CASES.find((x) => x.name === name)!
+      await c.open(page)
+      const status = page.getByTestId(c.status)
+      await expect(status).toHaveAttribute("data-state", "idle")
+      const line = status.locator("xpath=ancestor::*[@data-slot='setting-row-label-line'][1]")
+      await page.evaluate(() => document.fonts.ready.then(() => undefined))
+      // 状態を示す前：名前の行の高さは名前の高さ（空の状態の場所が、名前の下の行へ移らない）
+      for (const size of NAME_WIDTH_ENLARGED) {
+        await setTextSize(page, size, status)
+        const idle = await line.evaluate((el) => {
+          const label = el.querySelector<HTMLElement>(":scope > [data-slot=setting-row-label]")!
+          return { line: Math.round(el.getBoundingClientRect().height * 100) / 100, name: Math.round(label.getBoundingClientRect().height * 100) / 100 }
+        })
+        expect(idle.line, `before any status, the name line is taller than the name at ${sizeName(size)} (the empty status slot took a line of its own)`).toBeCloseTo(idle.name, 1)
+      }
+      await setTextSize(page, { width: 1280, height: 900, font: 16 }, status)
+      await backend(page).setKeyOutcome(c.key, c.outcome)
+      await c.change(page)
+      await expect(status).toHaveAttribute("data-state", c.outcome)
+      const text = status.locator("[data-slot=setting-save-status-short]").getByText(c.short, { exact: true })
+      const sizes: TextSize[] = [...STATUS_WIDTHS.map((width) => ({ width, height: 900, font: 16 })), ...NAME_WIDTH_ENLARGED]
+      for (const size of sizes) {
+        await setTextSize(page, size, status)
+        const at = sizeName(size)
+        await expectShortVisible(text, c.short, at)
+        // 名前と状態の場所の位置。状態がない場合の名前は、状態の場所を配置から外して、同じ evaluate の中で測る（描画の前に戻す）
+        const m = await line.evaluate((el) => {
+          const label = el.querySelector<HTMLElement>(":scope > [data-slot=setting-row-label]")!
+          const slot = el.querySelector<HTMLElement>(":scope > [data-slot=setting-row-status]")!
+          const l = label.getBoundingClientRect()
+          const s = slot.getBoundingClientRect()
+          slot.style.display = "none"
+          const alone = label.getBoundingClientRect()
+          slot.style.removeProperty("display")
+          const rtl = getComputedStyle(el).direction === "rtl"
+          const r2 = (n: number) => Math.round(n * 100) / 100
+          return {
+            lineHeight: parseFloat(getComputedStyle(label).lineHeight),
+            name: { w: r2(l.width), h: r2(l.height) },
+            alone: { w: r2(alone.width), h: r2(alone.height) },
+            slot: r2(s.width),
+            beside: Math.abs(s.top - l.top) <= 0.5,
+            below: s.top >= l.bottom - 0.5,
+            overlap: rtl ? s.right > l.left + 0.5 : s.left < l.right - 0.5,
+          }
+        })
+        const lines = (h: number) => Math.round(h / m.lineHeight)
+        const where = `name ${m.name.w}px × ${lines(m.name.h)} lines (${m.alone.w}px × ${lines(m.alone.h)} lines without the status), status slot ${m.slot}px`
+        if (size.font === 16) {
+          expect(m.beside, `the status is not at the end of the name line at ${at}: ${where}`).toBe(true)
+          expect(m.overlap, `the status overlaps the name at ${at}: ${where}`).toBe(false)
+          continue
+        }
+        expect(m.name.h, `the status makes the name wrap at ${at}: ${where}`).toBeLessThanOrEqual(m.alone.h + 0.5)
+        expect(m.beside || m.below, `the status is neither at the end of the name line nor below the name at ${at}: ${where}`).toBe(true)
+        if (m.beside) expect(m.overlap, `the status overlaps the name at ${at}: ${where}`).toBe(false)
+      }
+    })
+  }
+})

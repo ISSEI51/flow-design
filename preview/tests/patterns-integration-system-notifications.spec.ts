@@ -133,6 +133,27 @@ test.describe("Patterns integration: system states, settings and notifications",
     await expect(contract).not.toHaveAttribute("aria-readonly", "true")
   })
 
+  // Item 50 の追補（PR #132 の差分のレビュー D1）：英語の画面の、結果が不明の見える短い文は、保存の結果を確かめていないことを示す
+  // 「Unverified」（以前の「Unknown」は、何が不明かを示さなかった）
+  test("S31 en: the visible text of an unknown save result is Unverified", async ({ page }) => {
+    // 英語の画面で開くため、openApp と同じ手順を locale 付きの URL で行う（ログインの欄はラベルではなく型で探す）
+    await page.goto("/?locale=en#/patterns-integration?page=settings")
+    await page.waitForFunction(() => Boolean((window as unknown as { __fdPi?: unknown }).__fdPi))
+    await page.evaluate((id) => (window as unknown as { __fdPi: { config: { setupDone: string[] } } }).__fdPi.config.setupDone.push(id), users.sato.id)
+    const login = page.getByTestId("pi-login")
+    await expect(login).toBeVisible()
+    await login.locator("input[type=email]").fill(users.sato.email)
+    await login.locator("input[type=password]").fill("flow-design")
+    await page.getByTestId("login-submit").click()
+    const contract = page.getByTestId("setting-contract")
+    await expect(contract).toBeVisible()
+    await setConfig(page, { settingsMode: "unknown" })
+    await contract.click()
+    const status = page.locator("[data-setting-id=contract] [data-slot=setting-save-status]")
+    await expect(status).toHaveAttribute("data-state", "unknown")
+    await expect(status.locator("[data-slot=setting-save-status-text]")).toHaveText("Unverified")
+  })
+
   test("S32 new notifications arriving while the center is open are held without moving focus or scroll @webkit", async ({ page }) => {
     await openApp(page)
     await openCenter(page)

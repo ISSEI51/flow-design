@@ -373,8 +373,10 @@ const blockedTexts = {
  * 結果が不明な間は、変更を取り消せない（サーバーに保存された可能性がある）。
  */
 /**
- * 保存の状態の英語の文。見える短い文（*Short）は、既定の文字の大きさで、名前の行が最も狭い場合（168px。状態の場所は 65% まで）にも
- * 1 行に収まる長さにする（Linux の DejaVu Sans でも。PR #132 の独立レビュー S1。以前の「Changed elsewhere」は 390px の Switch の行で省かれた）
+ * 保存の状態の英語の文。見える短い文（*Short）は、既定の文字の大きさで、名前の行が最も狭い場合（168px）にも名前の横に 1 行で収まる
+ * 長さにする（アイコンと間隔を含めて 109px まで。Linux の DejaVu Sans でも。PR #132 の独立レビュー S1。以前の「Changed elsewhere」は
+ * 390px の Switch の行で省かれた）。結果が不明は、保存の結果を確かめていないことを示す「Unverified」（以前の「Unknown」は何が不明かを
+ * 示さなかった。PR #132 の差分のレビュー D1。幅は「Checking…」より狭く、状態の場所を広げない）
  */
 export const englishSaveStatusTexts = {
   saving: "Saving…",
@@ -386,7 +388,7 @@ export const englishSaveStatusTexts = {
   invalidShort: "Invalid",
   forbiddenShort: "No access",
   conflictShort: "Conflict",
-  unknownShort: "Unknown",
+  unknownShort: "Unverified",
   replaced: "The latest saved setting is shown.",
   replacedShort: "Reloaded",
 }
