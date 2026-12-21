@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { expectSamePosition } from "./refetch-layout"
 
@@ -388,6 +389,25 @@ test.describe("loading does not move pressable controls @webkit", () => {
   // ホームの上の利用開始の準備（Checklist）は、置くかが取得の後に決まる。決まるまでは、ページを押せない読み込み中の状態にする（app-shell.tsx の LayoutPending）。
   // 修正の前は、Checklist（「利用開始の準備が完了しました」）が入ると、期間、比較、プランが 1280px で 109px、393px で 127px 下へ動いた
   const signInSato = (p: Page) => p.evaluate(() => window.__fdReference!.control.signInAs("usr_sato" as never))
+  // サイドバーの項目で移動する。モバイルは、メニューの Sheet を開き（開き終わるまで待つ）、その中の項目を押す。Sheet が閉じるまで待つ
+  const navigateWithSidebar = async (p: Page, isMobile: boolean, name: string) => {
+    if (isMobile) {
+      await p.getByTestId("app-sidebar-trigger").click()
+      const sheet = p.locator("[data-slot=sidebar][data-mobile=true]")
+      await openedOverlay(sheet)
+      await sheet.getByRole("link", { name, exact: true }).click()
+      await expect(sheet).toHaveCount(0)
+    } else {
+      await p.getByTestId("app-sidebar").getByRole("link", { name, exact: true }).click()
+    }
+  }
+  // 保留をやめ、保留中の要求を解放する（解放の後、描画が終わるまで待つ）
+  const releaseHeld = (p: Page, kind: string) =>
+    p.evaluate(async (k) => {
+      const c = window.__fdReference!.control
+      c.unhold(k)
+      await c.release({ kind: k })
+    }, kind)
   test("Reference Application, home with the Getting Started card: nothing pressable moves when the card arrives", async ({ page }) => {
     await expectNoMoves(page, "/#/reference-app?route=dashboard.strategic", signInSato)
     await expect(page.getByTestId("getting-started")).toBeVisible()
@@ -430,26 +450,85 @@ test.describe("loading does not move pressable controls @webkit", () => {
   })
 
   // 読み込み中のページは inert で、h1 もフォーカスを受けない。移動の後のフォーカスは main に置き、押せる状態になったら h1 へ移す。
-  // 修正の前は、h1 へのフォーカスが失敗し（inert）、押したサイドバーのリンクに残った
-  test("Reference Application: moving to the home while its Getting Started state is unknown moves focus to the h1 once the page can be pressed", async ({ page }, info) => {
-    test.skip(info.project.name.includes("mobile"), "サイドバーのリンクは、デスクトップの配置で押す（モバイルはメニューの Sheet の中。移動の後のフォーカスの処理は同じ）")
-    await page.addInitScript(controlOnCreate, { hold: ["onboarding.checklist"] })
+  // 修正の前は、h1 へのフォーカスが失敗し（inert）、押したサイドバーのリンクに残った。
+  // item 60（v0.1.2）：ホームの Strategic Dashboard は、集計の文脈（analytics.context）を取得するまで読み込み中の表示（strategic-loading）
+  // を示し、その h1 は、読み込みの後の表示（strategic-dashboard）の h1 とは別の要素である。利用開始の準備の状態（onboarding.checklist）が
+  // 先に決まると、focusHeading が読み込み中の表示の h1 にフォーカスを移し、その h1 を読み込みの後の表示が置き換える。
+  // 修正の前は、フォーカスが body に移った（CI run 50870009617 の attempt 1、[webkit]。この順序では 4 つの project で毎回）。
+  // 2 つの応答の順序は、両方を保留して解放の順で決める（時間に依存しない）。モバイルは、メニューの Sheet の中の項目で移動する
+  for (const order of ["checklist-first", "context-first"] as const) {
+    const label = order === "checklist-first" ? "the Getting Started state arrives before the analytics context" : "the analytics context arrives before the Getting Started state"
+    test(`Reference Application: moving to the home while its Getting Started state is unknown, when ${label}: focus moves to the h1 of the loaded dashboard once the page can be pressed`, async ({ page, isMobile }) => {
+      await page.addInitScript(controlOnCreate, { hold: ["onboarding.checklist", "analytics.context"] })
+      await page.goto("/#/reference-app?route=data.list")
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      await signInSato(page)
+      await expect(page.getByTestId("data-list")).toBeVisible()
+      await expect.poll(async () => (await held(page)).some((h) => h.kind === "onboarding.checklist")).toBe(true)
+      await navigateWithSidebar(page, isMobile, "ホーム")
+      const main = page.getByTestId("app-main")
+      await expect(page.locator("[data-layout-pending]")).toHaveAttribute("inert", "")
+      await expect(main).toBeFocused()
+      await expect.poll(async () => (await held(page)).some((h) => h.kind === "analytics.context")).toBe(true)
+      await expect(page.getByTestId("strategic-loading")).toBeVisible()
+      if (order === "checklist-first") {
+        await releaseHeld(page, "onboarding.checklist")
+        await expect(main).not.toHaveAttribute("aria-busy", "true")
+        // 押せる状態になった：focusHeading が、その時点の h1（読み込み中の表示の h1）へ移す
+        await expect(page.getByTestId("strategic-loading").getByRole("heading", { level: 1, name: "事業の状況" })).toBeFocused()
+        await releaseHeld(page, "analytics.context")
+        await expect(page.getByTestId("strategic-loading")).toHaveCount(0)
+      } else {
+        await releaseHeld(page, "analytics.context")
+        await expect(page.getByTestId("strategic-dashboard")).toBeVisible()
+        // まだ押せない（inert）：フォーカスは main のまま
+        await expect(main).toBeFocused()
+        await releaseHeld(page, "onboarding.checklist")
+        await expect(main).not.toHaveAttribute("aria-busy", "true")
+      }
+      await expect(page.getByTestId("strategic-dashboard").getByRole("heading", { level: 1, name: "事業の状況" })).toBeFocused()
+    })
+  }
+
+  // item 60（v0.1.2）：利用開始の準備の状態が決まった後にホームへ移動すると、ページは押せる状態のまま描画し、移動の後のフォーカスは
+  // 読み込み中の表示の h1 に移る（App Shell の focusOnNavigate）。集計の文脈が届くと、読み込みの後の表示がその h1 を置き換える。
+  // 修正の前は、フォーカスが body に移った（4 つの project で毎回。flow-design-evidence/item60-focus-race/survey）
+  test("Reference Application: moving to the home after its Getting Started state is known, while the analytics context loads: focus moves from the loading layout's h1 to the loaded dashboard's h1", async ({ page, isMobile }) => {
+    await page.goto("/#/reference-app?route=dashboard.strategic")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await signInSato(page)
+    await expect(page.getByTestId("strategic-dashboard")).toBeVisible()
+    await expect(page.getByTestId("app-main")).not.toHaveAttribute("aria-busy", "true")
+    await navigateWithSidebar(page, isMobile, "顧客")
+    await expect(page.getByTestId("data-list")).toBeVisible()
+    await page.evaluate(() => window.__fdReference!.control.hold("analytics.context"))
+    await navigateWithSidebar(page, isMobile, "ホーム")
+    await expect.poll(async () => (await held(page)).some((h) => h.kind === "analytics.context")).toBe(true)
+    await expect(page.locator("[data-layout-pending]")).toHaveCount(0)
+    await expect(page.getByTestId("strategic-loading").getByRole("heading", { level: 1, name: "事業の状況" })).toBeFocused()
+    await releaseHeld(page, "analytics.context")
+    await expect(page.getByTestId("strategic-loading")).toHaveCount(0)
+    await expect(page.getByTestId("strategic-dashboard").getByRole("heading", { level: 1, name: "事業の状況" })).toBeFocused()
+  })
+
+  // item 60（v0.1.2）：分析の画面（Analysis Overview、Comparison Report、Drill-down Detail が使う AnalyticsGate）は、集計の文脈を
+  // 取得するまで見出しだけの読み込み中の表示（analytics-pending）を示す。移動の後のフォーカスはその h1 に移り、読み込みの後の表示が置き換える。
+  // 修正の前は、フォーカスが body に移った（4 つの project で毎回。flow-design-evidence/item60-focus-race/survey）
+  test("Reference Application: moving to Analytics while its analysis context loads: focus moves from the loading layout's h1 to the loaded page's h1", async ({ page, isMobile }) => {
     await page.goto("/#/reference-app?route=data.list")
     await page.waitForFunction(() => window.__fdReference !== undefined)
     await signInSato(page)
     await expect(page.getByTestId("data-list")).toBeVisible()
-    await expect.poll(async () => (await held(page)).some((h) => h.kind === "onboarding.checklist")).toBe(true)
-    await page.getByRole("link", { name: "ホーム" }).click()
-    const main = page.getByTestId("app-main")
-    await expect(page.locator("[data-layout-pending]")).toHaveAttribute("inert", "")
-    await expect(main).toBeFocused()
-    await page.evaluate(async () => {
-      const c = window.__fdReference!.control
-      c.unhold("onboarding.checklist")
-      await c.release({ kind: "onboarding.checklist" })
-    })
-    await expect(main).not.toHaveAttribute("aria-busy", "true")
-    await expect(page.getByRole("heading", { level: 1, name: "事業の状況" })).toBeFocused()
+    await page.evaluate(() => window.__fdReference!.control.hold("analytics.context"))
+    await navigateWithSidebar(page, isMobile, "分析")
+    await expect.poll(async () => (await held(page)).some((h) => h.kind === "analytics.context")).toBe(true)
+    const pending = page.getByTestId("analytics-pending")
+    await expect(pending.getByRole("heading", { level: 1 })).toBeFocused()
+    const title = (await pending.getByRole("heading", { level: 1 }).textContent()) ?? ""
+    expect(title).not.toBe("")
+    await releaseHeld(page, "analytics.context")
+    await expect(pending).toHaveCount(0)
+    await expect(page.getByTestId("analysis-overview").getByRole("heading", { level: 1, name: title, exact: true })).toBeFocused()
   })
 
   // 利用開始の準備の状態が一度決まった後に、権限を確かめ直す（認可の版が進む）間は、ページを読み込み中に戻さない（押せる状態とフォーカスを保つ）。
