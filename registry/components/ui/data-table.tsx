@@ -135,6 +135,27 @@ const DataTableContext = React.createContext<{
   autoResizeDirection?: boolean
 }>({ status: "ready", locked: false })
 
+// 表の文字の向き。表の要素（table）の計算済みの direction を読む（祖先の dir 属性を受け継ぐ）。列幅の区切り
+// （DataTableResizeHandle）と列の設定（DataTableColumnOptions）が、この値で画面の向きを決める。
+function tableDirection(element: Element): "ltr" | "rtl" {
+  return getComputedStyle(element.closest("table") ?? element).direction === "rtl" ? "rtl" : "ltr"
+}
+
+// DataTable が描いた表の要素。TanStack Table の表（列が持つ table。useTable が描画のたびに返す table とは別の、
+// 変わらないオブジェクト）から引く。Popover の中（body の直下）に置く DataTableColumnOptions は、自身の位置から表の向きを
+// 読めないため、ここから表の要素を引く。
+const tableElements = new WeakMap<object, HTMLTableElement>()
+function tableKey<TData extends RowData>(table: DataTableInstance<TData>): object | undefined {
+  return table.getAllLeafColumns()[0]?.table
+}
+
+// 文書の中の dir 属性の変更を知らせる（DataTableColumnOptions が、表示している間に変わった向きに従う）
+function subscribeDirAttributes(onChange: () => void) {
+  const observer = new MutationObserver(onChange)
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["dir"], subtree: true })
+  return () => observer.disconnect()
+}
+
 // 表の状態を、行の中の操作（Dropdown Menu など）から読む。locked の間は、表示中の行を対象にする操作を無効にする。
 function useDataTableStatus() {
   const { status, locked } = React.useContext(DataTableContext)
@@ -350,6 +371,19 @@ function DataTable<TData extends RowData>({
   //   指定しても、すぐに動かす（動いている途中のスクロールと、WebKit のフォーカスによるスクロールが打ち消し合わないようにする）。
   // - 見えている範囲より広い要素は、両端を越えたまま動かさない。
   const tableRef = React.useRef<HTMLTableElement>(null)
+  // 表の要素を tableElements に記録する（DataTableColumnOptions が表の文字の向きを読む）。外すときは、同じ表を別の
+  // DataTable が記録し直していれば残す。
+  const elementKey = tableKey(table)
+  const setTableElement = React.useCallback(
+    (element: HTMLTableElement | null) => {
+      if (elementKey) {
+        if (element) tableElements.set(elementKey, element)
+        else if (tableElements.get(elementKey) === tableRef.current) tableElements.delete(elementKey)
+      }
+      tableRef.current = element
+    },
+    [elementKey]
+  )
   const keyboardTarget = React.useRef<{ element: HTMLElement; box: string } | null>(null)
   const containerObserver = React.useRef<ResizeObserver | null>(null)
   // ResizeObserver の通知で、最新の描画の値（固定した列の幅など）で比べるために、描画ごとに置き換える。
@@ -549,7 +583,7 @@ function DataTable<TData extends RowData>({
         // 表示中の幅（cqw）を、本文の中の状態表示の幅に使う。
         containerClassName={cn("@container", containerClassName)}
         containerStyle={pinnedScrollPadding}
-        ref={tableRef}
+        ref={setTableElement}
         {...tableFocusHandlers}
         // 幅を固定した列では、文節（auto-phrase）がセルの幅を超えるときだけ、文節の途中でも折り返す。
         className={cn(fixed && "table-fixed [&_td]:[overflow-wrap:anywhere]", className)}
@@ -659,7 +693,7 @@ function DataTableResizeHandle<TData extends RowData>({ header, label }: { heade
   const resizeDirection = (element: HTMLElement) => {
     const table = header.getContext().table
     if (autoResizeDirection) {
-      const direction = getComputedStyle(element.closest("table") ?? element).direction === "rtl" ? "rtl" : "ltr"
+      const direction = tableDirection(element)
       if ((table.options.columnResizeDirection ?? "ltr") !== direction) table.setOptions((old) => ({ ...old, columnResizeDirection: direction }))
     }
     return table.options.columnResizeDirection === "rtl" ? "rtl" : "ltr"
@@ -688,7 +722,8 @@ function DataTableResizeHandle<TData extends RowData>({ header, label }: { heade
       // 見出しの文字を選択する（TanStack Table は mousedown と mousemove の既定の動作を止めない）。Linux の WebKit は、選択した
       // 範囲の中で区切りを押して動かすと、選択した文字のドラッグを始める。ページにポインターの移動と mouseup が届かず、列は幅を
       // 変えている状態（data-resizing）のまま残り、次の押下も同じになった（v0.1.0 から v0.1.1 まで）。
-      // タッチ（onTouchStart）は変えない。区切りは touch-none で、TanStack Table が touchmove と touchend の既定の動作を止める。
+      // タッチの押下（onTouchStart）は、既定の動作を止めず、フォーカスも移さない（向きを決める resizeDirection だけを呼ぶ）。
+      // 区切りは touch-none で、TanStack Table が touchmove と touchend の既定の動作を止める。
       onMouseDown={(e) => {
         e.preventDefault()
         e.currentTarget.focus(POINTER_FOCUS)
@@ -1059,6 +1094,10 @@ function DataTableAppliedFilters({
 // 列の表示・非表示、並び替え、固定。Popover などの中に置く。
 // 並び替えはドラッグではなくボタンで行う。enableHiding: false の列（識別に必要な列）は隠せない。
 // meta.label のない列（選択、行の操作）は対象にしない。
+// 固定（pin("start")）と移動（列の順の前と後）の名前と矢印は、列が画面で動く向きにする。右から左に書く表では、固定した列は
+// 右端に並び、列の順の前への移動は画面の右への移動になる。向きは列幅の区切りと同じく、DataTable が描いた表の要素の
+// 計算済みの direction（tableDirection）から、描画のたびと、文書の中の dir 属性が変わったときに読む。DataTable が描いて
+// いない表（表の要素がない）では、左から右に書く表として扱う。
 function DataTableColumnOptions<TData extends RowData>({
   table,
   reorder = true,
@@ -1069,11 +1108,14 @@ function DataTableColumnOptions<TData extends RowData>({
   table: DataTableInstance<TData>
   reorder?: boolean
   pin?: boolean
-  /** 列設定と移動ボタンの文言。省略時は日本語。 */
+  /**
+   * 列設定と移動ボタンの文言。省略時は日本語。pin の side は、固定した列が並ぶ画面の端（右から左に書く表では right）。
+   * moveLeft と moveRight は画面の左と右への移動で、右から左に書く表では、列の順の前への移動に moveRight を使う。
+   */
   labels?: Partial<{
     group: string
     alwaysVisible: string
-    pin: (column: string) => string
+    pin: (column: string, side: "left" | "right") => string
     moveLeft: (column: string) => string
     moveRight: (column: string) => string
   }>
@@ -1082,6 +1124,20 @@ function DataTableColumnOptions<TData extends RowData>({
   const ref = React.useRef<HTMLUListElement>(null)
   const columns = table.getAllLeafColumns().filter((c) => c.columnDef.meta?.label)
   const focusAfter = React.useRef<string | null>(null)
+  // 表の文字の向き（tableDirection。列幅の区切りと同じ値）。表の要素がまだない最初の描画の後にも、React が読み直す。
+  const key = tableKey(table)
+  const direction = React.useSyncExternalStore(
+    subscribeDirAttributes,
+    () => {
+      const element = key && tableElements.get(key)
+      return element ? tableDirection(element) : "ltr"
+    },
+    () => "ltr"
+  )
+  // 列の順の前（start）と後（end）が、画面のどちら側か
+  const startSide = direction === "rtl" ? "right" : "left"
+  const moveLabel = (column: string, side: "left" | "right") =>
+    side === "left" ? (labels?.moveLeft?.(column) ?? `${column}を左へ移動`) : (labels?.moveRight?.(column) ?? `${column}を右へ移動`)
 
   React.useEffect(() => {
     if (!focusAfter.current || !ref.current) return
@@ -1126,7 +1182,7 @@ function DataTableColumnOptions<TData extends RowData>({
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label={labels?.pin?.(label) ?? `${label}を左端に固定`}
+                aria-label={labels?.pin?.(label, startSide) ?? `${label}を${startSide === "left" ? "左端" : "右端"}に固定`}
                 aria-pressed={pinned === "start"}
                 data-focus-key={`${column.id}:pin`}
                 onClick={() => {
@@ -1143,24 +1199,24 @@ function DataTableColumnOptions<TData extends RowData>({
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label={labels?.moveLeft?.(label) ?? `${label}を左へ移動`}
+                  aria-label={moveLabel(label, startSide)}
                   data-focus-key={`${column.id}:-1`}
                   disabled={Boolean(pinned) || index <= 0}
                   onClick={() => move(column.id, -1)}
                   className="pointer-coarse:size-12"
                 >
-                  <ArrowLeft />
+                  {startSide === "left" ? <ArrowLeft /> : <ArrowRight />}
                 </Button>
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label={labels?.moveRight?.(label) ?? `${label}を右へ移動`}
+                  aria-label={moveLabel(label, startSide === "left" ? "right" : "left")}
                   data-focus-key={`${column.id}:1`}
                   disabled={Boolean(pinned) || index < 0 || index >= unpinned.length - 1}
                   onClick={() => move(column.id, 1)}
                   className="pointer-coarse:size-12"
                 >
-                  <ArrowRight />
+                  {startSide === "left" ? <ArrowRight /> : <ArrowLeft />}
                 </Button>
               </>
             )}
