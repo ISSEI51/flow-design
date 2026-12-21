@@ -78,17 +78,36 @@ function SettingRow({
         <Field className="contents">
           <div data-slot="setting-row-text" className="flex min-w-0 flex-col gap-1 pt-1">
             {/* 保存の状態は名前の行の終わりに置く（状態が変わっても、行の高さと次の行の位置を変えない）。
-                「保存されたかを確認」のボタンは Field の操作として関連付けない（Button は Field の文脈を使わない） */}
-            <div data-slot="setting-row-label-line" className="flex min-w-0 items-start gap-x-3">
-              <FieldLabel data-slot="setting-row-label" className="min-w-0 text-ui font-medium [word-break:auto-phrase]">
+                「保存されたかを確認」のボタンは Field の操作として関連付けない（Button は Field の文脈を使わない）。
+                - 既定の文字の大きさ（ルートの文字の大きさ 16px）：PR #132 と同じ配置。状態は名前の横（行の終わり）に置き、状態の場所は名前の行の
+                  65% まで。名前は残りの幅で折り返す（名前の要素の flex-basis は 0）。状態の中身の幅（SettingSaveStatus 以外を渡した場合を
+                  含む）によらない（PR #135 の独立レビュー M1）。名前の行が 0.75rem ÷ 35%（34.29px）より狭い場合だけは、状態の場所と列の間隔が
+                  行の幅を超えることがあり、その場合は状態が名前の下へ移る（PR #132 では、名前の幅が 0 になり、状態が行の終わりからはみ出した。
+                  出荷している画面の名前の行は 168px 以上）。
+                - 文字を大きくした画面（16px より大きい）：名前に残る幅が下限より狭くなる場合は、名前を縮めずに、状態を名前の下（次の行の先頭）へ
+                  移す（FieldLabelRow と同じ。Item 50、PR #132 の差分のレビュー D2。以前は状態の場所が名前の行の 65% まで広がり、名前が 1 行に
+                  2〜3 文字になった。640px・32px で 12 行）。状態の場所は名前の行の幅まで。下限は名前の要素の flex-basis で決める：
+                  - SettingSaveStatus の短い文を示している間：名前の幅そのもの（(1rem - 16px) に 9999 を掛けた値。名前の行の幅を超え、max-w-max で
+                    名前の文字の幅までになる）。名前の横に収まらない状態は名前の下へ移り、状態が現れても名前の行数は変わらない。
+                  - それ以外（状態を示す前、SettingSaveStatus 以外の中身）：名前の行の 35% から列の間隔を引いた幅と、名前の文字の 3.25 文字分の、
+                    広い方（状態を示す前に名前の幅そのものにすると、空の状態の場所だけが次の行へ移り、名前の下に行の間隔が空く）。
+                  16px と、16px より大きい場合を、(1rem - 16px) に 9999 を掛けた値で分ける（16px で 0、それより大きいと名前の行の幅を超える）。
+                状態の場所の幅は保存中から結果まで変わらない（保存の後に現れうる短い文のいちばん長い幅）ため、名前の横か下かも、結果が届いた時に
+                変わらない。名前の要素は文字の幅までにする（max-w-max。名前の右の空いた場所を押しても操作に触れない） */}
+            <div
+              data-slot="setting-row-label-line"
+              className="group/setting-row-label-line flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1"
+            >
+              <FieldLabel
+                data-slot="setting-row-label"
+                className="max-w-max min-w-0 grow basis-[min(max(3.25em,calc(35%_-_0.75rem)),calc((1rem_-_16px)_*_9999))] text-ui font-medium [word-break:auto-phrase] group-has-[[data-slot=setting-save-status-short]]/setting-row-label-line:basis-[calc((1rem_-_16px)_*_9999)]"
+              >
                 {label}
               </FieldLabel>
-              {/* 名前が長く幅が狭い場合も、状態は名前の行の 65% までにする（名前に場所を残す）。既定の文字の大きさでは、保存の後に現れうる
-                  短い文は、名前の行が最も狭い場合（選択の項目が名前の横に並ぶ幅の下限で 168px）にも 1 行に収まる（いちばん長い「保存しました」は
-                  106px）。文字を大きくして収まらない場合は、短い文の中で折り返す（省かない。Item 50、PR #132 の独立レビュー S1） */}
+              {/* 状態の場所の中で、文字を大きくして収まらない短い文は折り返す（省かない。Item 50、PR #132 の独立レビュー S1） */}
               {status && (
                 <SettingRowStatusContext.Provider value={true}>
-                  <div data-slot="setting-row-status" className="ms-auto flex max-w-[65%] shrink-0">
+                  <div data-slot="setting-row-status" className="flex max-w-[min(100%,max(65%,calc((1rem_-_16px)_*_9999)))] shrink-0">
                     {status}
                   </div>
                 </SettingRowStatusContext.Provider>
@@ -211,7 +230,8 @@ function SettingSaveStatus({
   messageId?: string
   /**
    * 文（英語などの画面）。保存の後に現れうる見える文（saving、verifyingShort、saved と、失敗の *Short、replacedShort）は、既定の文字の
-   * 大きさで、名前の行が最も狭い場合にも 1 行に収まる長さにする（名前の行が 168px で 109px まで。アイコンと間隔の 22px を含む）
+   * 大きさで、名前の行が最も狭い場合にも名前の横に 1 行で収まる長さにする（名前の行が 168px で 109px まで。アイコンと間隔の 22px を含む）。
+   * いちばん長い既定の文より長い文は、状態の場所を広げる（既定の文字の大きさでは名前の行の 65% まで広げ、それを超える部分は状態の場所の中で折り返す）
    */
   texts?: Partial<Omit<StatusTexts, ShortTextKey>> & Pick<StatusTexts, ShortTextKey>
 }) {
