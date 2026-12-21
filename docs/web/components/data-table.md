@@ -90,7 +90,7 @@ const table = useTable({
 | 件数と一括操作の行 | `DataTableSelectionBar` | 最小の高さ 48px（`min-h-12`）。件数の文字は 14px、太さ 500 |
 | 表 | `DataTable` | [Table](table.md) と同じ。見出し 40px、行 48px |
 | 並べ替えのボタン | `DataTableColumnHeader` | 高さ 32px、角丸 8px、文字 12px・太さ 500、16px のアイコン |
-| 列幅の区切り | `DataTableResizeHandle` | 幅 16px、見出しの高さ。2px × 20px の `border-strong` の線。見出しのホバー、フォーカス、指の操作の端末で表示する。← → キーで 16px ずつ（Shift で 64px）、Home と End で最小と最大の幅（`minSize`、既定 80px と `maxSize`、既定 640px）にする（`maxSize` のない列では、End は幅を変えない）。列幅は `layout="fixed"` のときだけ描画に反映されるため、`auto` の表には区切りを表示しない |
+| 列幅の区切り | `DataTableResizeHandle` | 幅 16px、見出しの高さ。2px × 20px の `border-strong` の線。見出しのホバー、フォーカス、指の操作の端末で表示する。← → キーで 16px ずつ（Shift で 64px）、Home と End で最小と最大の幅（`minSize`、既定 80px と `maxSize`、既定 640px）にする（`maxSize` のない列では、End は幅を変えない）。右から左に書く表では、区切りは列の左端にあり、← で広げ、→ で狭める（区切りはキーとポインターの向きに動く）。列幅は `layout="fixed"` のときだけ描画に反映されるため、`auto` の表には区切りを表示しない |
 | 固定した列の端 | `DataTable` | 1px の `border` の線。固定した列の見出しは、横にスクロールして固定した列の下に入った列の区切りより上に描く（区切りが固定した列の押下を受け取らない）。キーボードでフォーカスした区切りと、フォーカスしたまま ← →、Home、End、Enter で幅を変えた区切りは、固定した列の外までスクロールする。ウィンドウの幅が変わったときも同じ（5. Behavior の「列の設定」） |
 | ページ送り | `DataTablePagination` | [Pagination](pagination.md) の `PaginationControls` |
 
@@ -249,7 +249,13 @@ const table = useTable({
     - iPadOS の Safari の Apple Pencil は、タッチのイベントを送ると考えられる（推測。確かめていない）。その場合、ペンの押下は指と同じ経路（`onTouchStart`）になり、フォーカスを区切りに移さない（指で押したときと同じ）。
     - v0.1.1 までは押下の既定の動作を止めていなかった（TanStack Table も `mousedown` と `mousemove` の既定の動作を止めない）。WebKit は `user-select: none` の区切りの押下からも文字の選択を始め、ドラッグの間に見出しの文字を選択した（文字のない選択を含む）。Linux の WebKit では、その選択の中で区切りを押した次のドラッグで、選択した文字のドラッグが始まり、ページにポインターの移動と `mouseup` が届かなかった。幅は最初の移動で止まり、列は幅を変えている状態（`data-resizing`）のまま残り、次の押下も同じになった。
     - タッチの押下は変えていない。区切りは `touch-action: none` で、TanStack Table が `touchmove` と `touchend` の既定の動作を止める。
-  - 右から左に書く画面（`dir="rtl"`）では、← → キーとドラッグが、区切りをキーとポインターの向きと逆に動かす（→ キーと右へのドラッグで列が広がり、列の左端にある区切りは左に動く）。v0.1.0 からの動作で、`DataTable` は ← → キーを入れ替えず、TanStack Table の `columnResizeDirection` も設定していない。
+  - 右から左に書く表（表の要素の計算済みの `direction` が `rtl`。`dir="rtl"` の要素の中に置いた表など）では、区切りは列の左端（inline-end）にあり、列を広げると左に動く。← → キーとドラッグは、区切りをキーとポインターの向きに動かす。← キーと左へのドラッグで列を広げ、→ キーと右へのドラッグで狭める（v0.1.2 から）。幅の単位（16px、Shift で 64px）は同じで、Home と End は向きによらず最小と最大の幅にする。
+    - `DataTable` は、区切りを押したとき（`mousedown`、`touchstart`、`keydown`）に、表の要素（`table`）の計算済みの `direction` を読む（祖先の `dir` 属性を受け継ぐ）。ドラッグには、TanStack Table の `columnResizeDirection` を同じ値にする（`"rtl"` では、TanStack Table がポインターの移動量の符号を反転する）。← → キーも同じ値で入れ替えるため、キーとドラッグの向きは常に一致する。
+    - 押すたびに読むため、表を描き直さずに向き（`dir` 属性）が変わっても、次の押下から新しい向きに従う。`columnResizeDirection` を変えるのは向きが変わったときだけで、`table.setOptions` で表の options に書く。`useTable` は描画のたびに製品が渡した options を表の options に重ねるが、製品が渡していない `columnResizeDirection` は書いた値のまま残る。
+    - 製品が `useTable` に `columnResizeDirection` を渡した場合は、`DataTable` は向きを決めず、ドラッグもキーもその値に従う。たとえば右から左に書く表に `"ltr"` を渡すと、v0.1.1 までと同じく、→ キーと右へのドラッグで列が広がる（区切りは左に動く）。渡した値が `undefined` の場合も決めない（決めた値を `useTable` が描画のたびに `undefined` に戻すため、決めるとドラッグの途中で向きが変わる）。`undefined` は TanStack Table の既定の `"ltr"` として扱う。
+    - `DataTable` の外に置いた `DataTableResizeHandle` は向きを決めず、ドラッグもキーも `columnResizeDirection` の値に従う。
+    - 固定した列の位置（`inset-inline-start`、`inset-inline-end`）、表の外側の要素の `scroll-padding-inline-start` と `scroll-padding-inline-end`、固定した列のセルの中の要素の `scroll-margin` は、論理的な方向で指定している。右から左に書く表では、左端に固定する列（`pin("start")`）は右端に並び、キーボードで操作した要素は同じ規則で固定した列の外までスクロールする。
+    - v0.1.1 までは ← → キーを入れ替えず、`columnResizeDirection` も設定していなかった。右から左に書く表では、→ キーと右へのドラッグで列が広がり、区切りは左に動いた（キーとポインターの向きと逆。v0.1.0 から）。
 - 列を固定した表では、キーボードでフォーカスした要素（列幅の区切り、並べ替えのボタン、セルの中のリンクなど）が固定した列の下に隠れないように、表を横にスクロールする（WCAG 2.2 の 2.4.11 Focus Not Obscured (Minimum)）。
   - `DataTable` は、表の外側の要素（`data-slot="table-container"`）の `scroll-padding-inline-start` と `scroll-padding-inline-end` に、左端と右端に固定した列の幅の合計を設定する。値は列幅の変更、列の固定と表示の切り替えに従う。全体が固定した列の下にある要素は、ブラウザーが固定した列の外までスクロールする。
   - 一部だけが固定した列の外に出ている要素は、Chromium がスクロールしない（中心が固定した列の下に残る）。フォーカスしたまま要素が動いたとき（← → キーで列幅を変えた区切り、Enter で元の幅に戻した区切り）は、どのブラウザーもスクロールしない。`DataTable` は、キーボードで操作している、固定しない列のセルの中の要素の全体が固定した列の間に入るまで、表を横にスクロールする。
