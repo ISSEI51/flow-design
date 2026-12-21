@@ -68,6 +68,7 @@
 - サーバー側で検索する場合は `filter={null}` と `onSearchChange`、`searchStatus` を渡す（`useComboboxSearch`）。検索結果に含まれない選択済みの項目も、値と表示名を保つ。読み込んでいない項目を、まとめて選ぶ操作は提供しない。
 - `name` を指定すると、選んだ ID ごとに隠れた入力欄を作って送信する（`FormData.getAll(name)`）。
 - 一覧は `ComboboxContent` を使うため、後からモーダルが開いた場合は Combobox と同じく背面に入る（[combobox.md](combobox.md)）。
+- メニューの上で始まったホイールとタッチのスクロールは、メニューの中でその向きにスクロールできない場合（検索欄、件数と「すべて解除」の行、内容が収まる一覧など）は文書に続かない（v0.1.2 から。`ComboboxContent` の `useOverscrollContain`。Combobox と同じ。[combobox.md](combobox.md) の 5 章）。v0.1.1 までは、検索欄の上の 200px のホイールで、Chromium、macOS と Linux の WebKit（CI と同じ build）の文書が 200〜201px スクロールした（2026-12-21 の手元の計測、`multi-1`）。検品は `advanced.spec.ts` の Multi Select の `a wheel over the search field does not scroll the page`。
 - マウスで押してから離すまでの間に欄が動いても（検索欄へのフォーカスによる文書のスクロール、欄より上の内容の高さの変化など）、押した時点の欄の矩形（周りに 5px）の中で離せば開いたままにする。押した時点の矩形の外で離した場合は、Base UI の判定のままである（Combobox と同じ。[combobox.md](combobox.md) の 5 章）。
 - メニューの幅と位置の基準は Combobox と同じで、欄のトリガーの表示上の幅と座標を使う（外側の動きの間はレイアウトの幅から求める）。外側の動きが一時停止したまま再開されない場合、メニューの幅はレイアウトの幅のままになる（[select.md](select.md) の制限）。`MultiSelect` は、トリガーの要素を `ComboboxTriggerRefContext` で `ComboboxContent` に渡す（[combobox.md](combobox.md) の 5 章）。
 

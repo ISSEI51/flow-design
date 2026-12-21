@@ -436,6 +436,11 @@ function MemberList<P extends string, F extends string, R extends string>({
 
   // ---------------------------------------------------------------- 一括の選択と操作（ロールの変更だけ）
   const bulkEnabled = canEdit && !!actions.bulkChangeRole && rolesReady
+  // 一括の選択の列（bulkEnabled）は、ロールの一覧が届いてから置く。最初の取得でロールの一覧がまだない間は、メンバーの一覧が届いていても
+  // 表を読み込み中として示す（列が後から加わり、行と列の見出しと、表の下のページ送りが動くことを避ける）。
+  // ロールの一覧の取得に失敗した場合と、権限で取得しない場合（unavailable）は待たない
+  const waitingForRoles = canEdit && !!actions.bulkChangeRole && roles.status === "loading" && roles.items.length === 0 && members.status !== "error"
+  const tableStatus = members.status === "idle" || waitingForRoles ? "loading" : members.status
   // 一括の操作の対象：自分と、所有者のロールのメンバーを除く。所有者のロールの付与と解除は重要な操作で、再認証が必要な場合がある
   // （一括の操作には再認証の経路を置かない）。所有者が関わる変更は、1 人ずつのロールの変更（再認証の Dialog がある）で行う
   const ownerRoleIds = new Set(roles.items.filter((r) => r.isOwner).map((r) => r.id as string))
@@ -834,7 +839,8 @@ function MemberList<P extends string, F extends string, R extends string>({
     manualFiltering: true,
     manualSorting: true,
     manualPagination: true,
-    rowCount: total ?? undefined,
+    // ロールの一覧を待つ間は、件数を渡さない（読み込み中と同じく、ページの番号を置かない。行が届いた後に番号が動かない）
+    rowCount: waitingForRoles ? undefined : (total ?? undefined),
     autoResetPageIndex: false,
     enableRowSelection: (row) => bulkEnabled && bulkSelectable(row.original),
   })
@@ -847,7 +853,7 @@ function MemberList<P extends string, F extends string, R extends string>({
   }
 
   const countText =
-    members.status === "loading"
+    tableStatus === "loading"
       ? t("読み込み中")
       : members.status === "error"
         ? t("件数を取得できませんでした")
@@ -914,6 +920,13 @@ function MemberList<P extends string, F extends string, R extends string>({
             onValueChange={browse.setSearchInput}
             data-testid={`${idPrefix}-search`}
           />
+          {/* ロールの一覧の取得中は、同じ大きさの Skeleton で場所を確保する（取得の後に、右（狭い画面では下）の「状態」と、同じ行の検索を動かさない）。
+              大きさは、読み込んだ後の絞り込み（「すべてのロール」）を見えない状態で置いてとる。フォントと言語によって文字が 2 行に折り返す場合も、同じ高さになる */}
+          {roles.status === "loading" && (
+            <Skeleton className="w-full sm:w-44" data-testid={`${idPrefix}-filter-role-pending`}>
+              <FilterSelect label={t("ロール")} value="all" allLabel={t("すべてのロール")} multipleLabel="" options={[]} onChange={() => {}} testId={`${idPrefix}-filter-role-placeholder`} />
+            </Skeleton>
+          )}
           {t(rolesReady && (
             <FilterSelect
               label={t("ロール")}
@@ -987,18 +1000,18 @@ function MemberList<P extends string, F extends string, R extends string>({
               </p>
             ))}
             <p className="sr-only" aria-live="polite">
-              {t(running ? `${action.running!.action}を実行中` : members.isCurrent ? countText : "")}
+              {t(running ? `${action.running!.action}を実行中` : members.isCurrent && !waitingForRoles ? countText : "")}
             </p>
           </div>
           <DataRefreshIndicator active={members.status === "refreshing"}>{t("更新中")}</DataRefreshIndicator>
         </div>
 
-        <LoadingReveal loading={members.status === "loading"}>
+        <LoadingReveal loading={tableStatus === "loading"}>
           <TableScrollArea data-testid={`${idPrefix}-scroll`}>
             <DataTable
               announcementLabels={locale === "en" ? englishTableAnnouncements : undefined}
               table={table}
-              status={t(members.status === "idle" ? "loading" : members.status)}
+              status={t(tableStatus)}
               locked={locked}
               filtered={browse.isFiltered}
               caption={t("メンバーと招待の一覧")}
@@ -1031,7 +1044,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           </TableScrollArea>
         </LoadingReveal>
         <div className={cn("transition-opacity duration-(--duration-fast)", showLoading && members.status === "refreshing" && "opacity-60")}>
-          <DataTablePagination table={table} pageSizeOptions={pageSizeOptions} disabled={members.status === "loading" || members.status === "error"} labels={locale === "en" ? englishPaginationLabels : undefined} unit={locale === "en" ? " members" : undefined} aria-label={locale === "en" ? "Member pages" : undefined} />
+          <DataTablePagination table={table} pageSizeOptions={pageSizeOptions} disabled={tableStatus === "loading" || members.status === "error"} labels={locale === "en" ? englishPaginationLabels : undefined} unit={locale === "en" ? " members" : undefined} aria-label={locale === "en" ? "Member pages" : undefined} />
         </div>
       </div>
 

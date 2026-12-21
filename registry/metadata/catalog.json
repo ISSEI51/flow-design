@@ -223,6 +223,7 @@
         "page-layout",
         "period-comparison",
         "section-layout",
+        "skeleton",
         "support-lib-date",
         "support-pages-analytics-analytics-format",
         "support-pages-analytics-analytics-parts",
@@ -685,6 +686,7 @@
       "registryDependencies": [
         "button",
         "foundation",
+        "support-hooks-use-overscroll-contain",
         "support-lib-search",
         "support-lib-utils",
         "third-party-notices"
@@ -772,6 +774,7 @@
         "page-layout",
         "period-comparison",
         "section-layout",
+        "skeleton",
         "support-lib-date",
         "support-pages-analytics-analytics-format",
         "support-pages-analytics-analytics-parts",
@@ -886,7 +889,9 @@
       "registryDependencies": [
         "data-states",
         "foundation",
+        "popover",
         "section-layout",
+        "skeleton",
         "support-lib-utils"
       ],
       "npmDependencies": [
@@ -1231,6 +1236,7 @@
         "metric-overview",
         "page-header",
         "page-layout",
+        "period-comparison",
         "sheet",
         "skeleton",
         "support-pages-analytics-analytics-format",
@@ -1268,6 +1274,7 @@
       "document": "docs/web/components/dropdown-menu.md",
       "registryDependencies": [
         "foundation",
+        "support-hooks-use-overscroll-contain",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -1789,6 +1796,7 @@
         "period-comparison",
         "popover",
         "progress",
+        "skeleton",
         "support-lib-utils",
         "support-patterns-metric-format"
       ],
@@ -2145,6 +2153,7 @@
         "page-layout",
         "permission-states",
         "section-layout",
+        "skeleton",
         "support-lib-utils",
         "support-pages-dashboard-dashboard-parts",
         "switch",
@@ -2419,6 +2428,7 @@
       "document": "docs/web/components/popover.md",
       "registryDependencies": [
         "foundation",
+        "support-hooks-use-overscroll-contain",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -2463,6 +2473,7 @@
         "section-layout",
         "select",
         "settings",
+        "skeleton",
         "support-pages-settings-settings-frame",
         "unsaved-changes"
       ],
@@ -2826,6 +2837,7 @@
       "document": "docs/web/components/select.md",
       "registryDependencies": [
         "foundation",
+        "support-hooks-use-overscroll-contain",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -3239,6 +3251,37 @@
       ]
     },
     {
+      "name": "support-hooks-use-overscroll-contain",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-hooks-use-overscroll-contain"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/hooks/use-overscroll-contain.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/hooks/use-overscroll-contain.ts"
+        }
+      ]
+    },
+    {
       "name": "support-lib-date",
       "layer": "foundation",
       "title": {
@@ -3475,14 +3518,17 @@
         "button",
         "chart",
         "checkbox",
+        "data-states",
         "data-table",
         "drill-down",
         "foundation",
         "list-and-detail",
+        "metric-overview",
         "period-comparison",
         "popover",
         "search-and-filter",
         "select",
+        "skeleton",
         "support-lib-utils",
         "support-pages-analytics-analytics-format",
         "support-patterns-metric-format",
@@ -3846,6 +3892,7 @@
         "permission-states",
         "section-layout",
         "settings",
+        "skeleton",
         "unsaved-changes"
       ],
       "npmDependencies": [

@@ -154,6 +154,7 @@ const table = useTable({
 ### 並べ替え
 
 - `DataTableColumnHeader` は、並べ替えできる列では `button`、できない列では文字だけを表示する。
+- 最初の読み込み（`status` が `loading`）の間は、並べ替えのボタンを置かず、同じ大きさの文字とアイコンで示す（v0.1.2）。列の幅は行の内容で決まる（自動の列幅）ため、行が届くと見出しの位置が変わる。位置が決まる前に押せる操作を置かない。再取得（`refreshing`）の間は、行が残るためボタンのままにする。
 - 押すたびに 昇順 → 降順 → 解除 と切り替わる。初めの向きは列の `sortDescFirst` で決める（金額や件数など、大きい順に見ることが多い列は `true`）。
 - `sortDescFirst` を指定しない場合、TanStack Table は最初の行の値が文字列の列を昇順から、それ以外（数値、日付）を降順から始める。更新日のように近い順に見る日付の列には `sortDescFirst: false` を明示する。
 - 現在の向きは、`th` の `aria-sort`（`ascending` / `descending`）とアイコン（ArrowUp / ArrowDown）で示す。`aria-sort` は並べ替え中の列にだけ付ける。並べ替えできるが並べ替えていない列は、ChevronsUpDown のアイコンで示す。

@@ -36,7 +36,7 @@ type AppShellContextValue = {
   focusMain: () => void
   /**
    * 遅れて表示したページの見出し（h1）にフォーカスを移す。製品が見出しを表示した後で呼ぶ。
-   * 移すのは、直前のページの移動で h1 がなく main にフォーカスし、その後もフォーカスが main にある場合だけ。
+   * 移すのは、直前のページの移動で h1 がなく（h1 が inert の中にある場合を含む）main にフォーカスし、その後もフォーカスが main にある場合だけ。
    * 最初の表示、focusOnNavigate が "heading" 以外の移動、利用者がフォーカスを移した後では移さない。
    * 移した場合は true を返す
    */
@@ -181,11 +181,13 @@ type FocusTarget = "heading" | "main" | false
 // - 短い間に続けて移動した場合は、前の移動のフォーカスの処理を取り消し、最後のページにだけ移す。
 
 // 移動先のページの見出し（h1）。なければ <main>。
+// inert の中の h1（製品が、読み込み中のページを押せない状態にしている）はフォーカスを受けないため、h1 がない場合と同じに扱う。
+// main にフォーカスし、製品が inert を外した後に focusHeading で移す
 function focusTargetIn(main: HTMLElement, target: FocusTarget) {
   if (target === false) return null
   if (target === "heading") {
     const heading = main.querySelector<HTMLElement>("h1")
-    if (heading) {
+    if (heading && !heading.closest("[inert]")) {
       if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1")
       return heading
     }

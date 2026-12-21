@@ -73,12 +73,15 @@ function DataRefreshIndicator({
 // 領域のエラー。重要なエラーを Toast だけで伝えず、失敗した領域に残す。
 // role="alert"：操作や取得の結果として後から表示されるため、表示したときに読み上げる。
 // 権限不足など、単純な再取得で解決しない場合は onRetry を渡さない（無意味な再試行を置かない）。
+// エラーの文は、ほかの部品の状態を待たずに示す。再試行をまだ押せない間（retryBlocked）は、再試行を押せる状態のまま
+// aria-disabled で伝え、押すと実行せずに理由を示す（Button の「押せる無効」。理由はボタンの説明にもする）
 function DataRegionError({
   title,
   description,
   onRetry,
   retryLabel = "再試行",
   retrying = false,
+  retryBlocked = null,
   variant = "destructive",
   className,
   children,
@@ -89,9 +92,19 @@ function DataRegionError({
   onRetry?: () => void
   retryLabel?: string
   retrying?: boolean
+  /**
+   * 再試行をまだ押せない理由（例：上の領域の読み込み中で、領域の位置が決まっていない）。渡している間、再試行は実行しない。
+   * 押すと、ボタンの後に理由を示す。理由は、ボタンの説明（aria-describedby）として常に支援技術に伝える
+   */
+  retryBlocked?: React.ReactNode
   /** destructive：取得できず、内容を表示できない。warning：前の内容を表示している（再取得の失敗） */
   variant?: "destructive" | "warning"
 }) {
+  const reasonId = React.useId()
+  const blocked = Boolean(onRetry && retryBlocked)
+  const [reasonShown, setReasonShown] = React.useState(false)
+  // 押せるようになったら、理由を閉じる（次に押せなくなったときに、押す前から理由を見せない）
+  if (reasonShown && !blocked) setReasonShown(false)
   return (
     <Alert variant={variant} role="alert" data-slot="data-region-error" className={className} {...props}>
       <AlertTitle>{title}</AlertTitle>
@@ -99,9 +112,27 @@ function DataRegionError({
       {(onRetry || children) && (
         <AlertAction>
           {onRetry && (
-            <Button variant="outline" size="sm" loading={retrying} onClick={onRetry}>
+            <Button
+              variant="outline"
+              size="sm"
+              loading={retrying}
+              aria-disabled={blocked || undefined}
+              aria-describedby={blocked ? reasonId : undefined}
+              data-retry-blocked={blocked || undefined}
+              className="aria-disabled:not-data-loading:cursor-not-allowed aria-disabled:not-data-loading:opacity-50"
+              onClick={() => (blocked ? setReasonShown(true) : onRetry())}
+            >
               {retryLabel}
             </Button>
+          )}
+          {/*
+            理由は、ボタンの後に置く（現れても、ボタンを動かさない）。押す前から理由の場所を確保し、見せない（invisible。説明として支援技術に伝える）。
+            狭い画面で理由が次の行になる場合も、押して示したときにエラーの高さを変えない（下の領域を動かさない）
+          */}
+          {blocked && (
+            <span id={reasonId} data-slot="data-region-error-retry-reason" data-visible={reasonShown || undefined} className={cn("self-center text-caption text-muted-foreground", !reasonShown && "invisible")}>
+              {retryBlocked}
+            </span>
           )}
           {children}
         </AlertAction>
