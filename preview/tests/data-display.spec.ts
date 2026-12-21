@@ -1,6 +1,6 @@
 import { join } from "node:path"
 
-import { expect, test, type Locator, type Page } from "@playwright/test"
+import { expect, test, type CDPSession, type Locator, type Page } from "@playwright/test"
 
 import { customers, queryCustomers, type CustomerQuery } from "../src/data/data-display/customers"
 import { colorContrast, css, openedOverlay, sameColor, settledBox, token } from "./helpers"
@@ -1261,25 +1261,17 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
           await expectAt(width, `drag ${dx}`)
           expect((await separatorAt(status)).x - before.x, `drag ${dx}`).toBe(dx)
         }
-        // タッチ（キーで幅を変える前。表をスクロールしていない位置で押す）
+        // タッチ（キーで幅を変える前。表をスクロールしていない位置で押す）。マウスの押下で決めた向きが残っているため、タッチの押下が
+        // 向きを決めることは、次のテスト（タッチが最初の押下）で確かめる
         if (browserName === "chromium" && isMobile) {
           const cdp = await page.context().newCDPSession(page)
-          // TanStack Table は touchstart の x を整数に丸めるため、整数の座標で送る
-          const touchDrag = async (dx: number) => {
-            const s = await settledBox(status)
-            const x = Math.round(s.x + s.width / 2)
-            const y = Math.round(s.y + s.height / 2)
-            await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] })
-            for (let i = 1; i <= 4; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + (dx * i) / 4, y }] })
-            await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
-          }
           for (const [dx, width] of [
             [40, "88"],
             [-56, "144"],
             [16, "128"],
           ] as const) {
             const before = await separatorAt(status)
-            await touchDrag(dx)
+            await touchDragSeparator(cdp, status, dx)
             await expect(status, `touch ${dx}`).not.toHaveAttribute("data-resizing")
             await expectAt(width, `touch ${dx}`)
             expect((await separatorAt(status)).x - before.x, `touch ${dx}`).toBe(dx)
@@ -1301,6 +1293,29 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
         ] as const) {
           await page.keyboard.press(key)
           await expectAt(width, key)
+        }
+      })
+
+      // タッチの押下（touchstart）でも向きを決める。マウスでもキーでも区切りを押していない表で、最初の押下を指のドラッグにする。
+      // 右へ 40px で狭まり、左へ 40px で戻る。区切りは指と同じだけ動く。
+      test("a touch drag as the first press moves a separator with the finger", async ({ page, browserName, isMobile }) => {
+        test.skip(!isMobile || browserName !== "chromium", "タッチのドラッグは Chromium の CDP で送る（タッチの画面の project だけ）")
+        const c = await openTable(page, "?dir=rtl")
+        const status = c.getByRole("separator", { name: "契約状況の列幅" })
+        await expect(status).toHaveAttribute("aria-valuenow", "128")
+        const cdp = await page.context().newCDPSession(page)
+        // [指の移動（px）, 離した後の幅]
+        for (const [dx, width] of [
+          [40, "88"],
+          [-40, "128"],
+        ] as const) {
+          const before = await separatorAt(status)
+          await touchDragSeparator(cdp, status, dx)
+          await expect(status, `touch ${dx}`).toHaveAttribute("aria-valuenow", width)
+          await expect(status, `touch ${dx}`).not.toHaveAttribute("data-resizing")
+          const after = await separatorAt(status)
+          expect(after.x - before.x, `touch ${dx}`).toBe(dx)
+          expect(after.inTable - before.inTable, `touch ${dx}`).toBe(dx)
         }
       })
 
@@ -2805,6 +2820,17 @@ async function dragSeparator(page: Page, separator: Locator, dx: number) {
   await page.mouse.down()
   await page.mouse.move(s.x + s.width / 2 + dx, s.y + s.height / 2, { steps: 4 })
   await page.mouse.up()
+}
+
+// 区切りを指で押し、横に dx px 動かして離す（Chromium の CDP。4 回に分けて動かす）。TanStack Table は touchstart の x を整数に
+// 丸めるため、整数の座標で送る。
+async function touchDragSeparator(cdp: CDPSession, separator: Locator, dx: number) {
+  const s = await settledBox(separator)
+  const x = Math.round(s.x + s.width / 2)
+  const y = Math.round(s.y + s.height / 2)
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] })
+  for (let i = 1; i <= 4; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + (dx * i) / 4, y }] })
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
 }
 
 // 区切りの中心の x（画面の座標）と、表の中の x（inTable。表の inline-start の端から測る。右から左に書く表では表の右端から
