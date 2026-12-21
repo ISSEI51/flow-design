@@ -125,11 +125,14 @@ const dataTableDefaults = {
 // 行の型は表ごとに異なるため、Context では unknown として持ち、DataTableRowTrigger で受け渡すだけにする。
 // locked：表示中の行が最新の条件の結果と確定していない（読み込み中、再取得中、取得失敗）。
 // この間は、表示中の行に依存する操作（行の選択、ページ内の全選択、一括操作）を受け付けない。閲覧は残す。
+// autoResizeDirection：列幅の区切りが、表の文字の向き（direction）から TanStack Table の columnResizeDirection を決めるか
+// （DataTableResizeHandle）。DataTable の外に置いた区切りは決めず、columnResizeDirection の値に従う。
 const DataTableContext = React.createContext<{
   openRow?: (row: unknown) => void
   activeRowId?: string | null
   status: DataTableStatus
   locked: boolean
+  autoResizeDirection?: boolean
 }>({ status: "ready", locked: false })
 
 // 表の状態を、行の中の操作（Dropdown Menu など）から読む。locked の間は、表示中の行を対象にする操作を無効にする。
@@ -257,9 +260,14 @@ function DataTable<TData extends RowData>({
 
   const openRow = React.useCallback((row: unknown) => onRowOpen?.(row as DataTableRow<TData>), [onRowOpen])
   const locked = lockedProp ?? status !== "ready"
+  // 製品が useTable に columnResizeDirection を渡していなければ、列幅の区切りが表の文字の向きから決める（DataTableResizeHandle）。
+  // useTable（@tanstack/react-table）が返す table の options は、製品が渡した options そのもの（TanStack Table の既定の値を
+  // 含まない）。渡した場合は、値が undefined でも決めない。useTable は描画のたびに渡した options を表の options に上書きするため、
+  // 決めた値がドラッグの途中の描画で undefined に戻る。
+  const autoResizeDirection = !("columnResizeDirection" in table.options)
   const context = React.useMemo(
-    () => ({ openRow: onRowOpen ? openRow : undefined, activeRowId, status, locked }),
-    [onRowOpen, openRow, activeRowId, status, locked]
+    () => ({ openRow: onRowOpen ? openRow : undefined, activeRowId, status, locked, autoResizeDirection }),
+    [onRowOpen, openRow, activeRowId, status, locked, autoResizeDirection]
   )
 
   // 固定した列の幅を、横にスクロールする領域の scroll-padding にする。Tab などでフォーカスした要素が、固定した列の下に
@@ -655,9 +663,27 @@ const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "AltGraph", "Meta", "C
 // 上限のない列（maxSize がない列）では、End は幅を変えない。Number.MAX_SAFE_INTEGER px にすると、表がブラウザーの扱える最大の幅
 // （Chromium と WebKit で 33,554,432px）になる。
 // Home と End は既定の動作を止める。止めないと、WebKit が表を左端までスクロールし、区切りが右端に固定した列の下や表の外に出る。
+// 右から左に書く表（direction: rtl）では、区切りは列の左端（inline-end）にあり、列を広げると左に動く。← → キーとドラッグは、
+// 区切りをキーとポインターの向きに動かす（← とポインターの左への移動で広げる）。
 function DataTableResizeHandle<TData extends RowData>({ header, label }: { header: Header<DataTableFeatures, TData, any>; label?: string }) {
   const column = header.column
   const handler = header.getResizeHandler()
+  const { autoResizeDirection } = React.useContext(DataTableContext)
+  // ドラッグとキーが使う向き（TanStack Table の columnResizeDirection）。押したとき（mousedown、touchstart、keydown）に、
+  // 表の要素の計算済みの direction（祖先の dir 属性を受け継ぐ）から決める。押すたびに読むため、表を描き直さずに向きが変わっても
+  // 次の押下から従う。TanStack Table は、ドラッグの移動のたびに columnResizeDirection を読み、rtl ではポインターの移動量の
+  // 符号を反転する（既定は ltr。右への移動で広げる）。値を変えるのは向きが変わったときだけで、useTable は描画のたびに製品の
+  // options を表の options に重ねるため、製品が渡していない columnResizeDirection の値は残る。
+  // 製品が columnResizeDirection を渡したとき（autoResizeDirection が false）と DataTable の外では変えず、キーもその値に従う。
+  // キーとドラッグは常に同じ値を使うため、向きが一致する。
+  const resizeDirection = (element: HTMLElement) => {
+    const table = header.getContext().table
+    if (autoResizeDirection) {
+      const direction = getComputedStyle(element.closest("table") ?? element).direction === "rtl" ? "rtl" : "ltr"
+      if ((table.options.columnResizeDirection ?? "ltr") !== direction) table.setOptions((old) => ({ ...old, columnResizeDirection: direction }))
+    }
+    return table.options.columnResizeDirection === "rtl" ? "rtl" : "ltr"
+  }
   // 列の定義の minSize と maxSize（dataTableDefaults の defaultColumn で 80px と 640px）。TanStack Table は列の定義にない値を
   // 20px と上限なしにする。列の定義で undefined にしたときも、TanStack Table の getSize と同じ値で幅を制限する。
   const min = column.columnDef.minSize ?? 20
@@ -686,9 +712,13 @@ function DataTableResizeHandle<TData extends RowData>({ header, label }: { heade
       onMouseDown={(e) => {
         e.preventDefault()
         e.currentTarget.focus(POINTER_FOCUS)
+        resizeDirection(e.currentTarget)
         handler(e)
       }}
-      onTouchStart={handler}
+      onTouchStart={(e) => {
+        resizeDirection(e.currentTarget)
+        handler(e)
+      }}
       onDoubleClick={() => column.resetSize()}
       onClick={(e) => e.stopPropagation()}
       onBlur={(e) => e.currentTarget.removeAttribute("data-keyboard")}
@@ -696,9 +726,11 @@ function DataTableResizeHandle<TData extends RowData>({ header, label }: { heade
         // マウスで押した後に、キーを押したら枠と区切りを表示する（POINTER_FOCUS のコメント）
         if (!MODIFIER_KEYS.has(e.key)) e.currentTarget.setAttribute("data-keyboard", "")
         const step = e.shiftKey ? 64 : 16
-        if (e.key === "ArrowLeft") resize(size - step)
-        else if (e.key === "ArrowRight") resize(size + step)
-        else if (e.key === "Home") resize(min)
+        // 右から左に書く表では、← で広げ、→ で狭める（区切りはキーの向きに動く）
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          const widen = (e.key === "ArrowRight") === (resizeDirection(e.currentTarget) === "ltr")
+          resize(widen ? size + step : size - step)
+        } else if (e.key === "Home") resize(min)
         else if (e.key === "End") {
           if (max < Number.MAX_SAFE_INTEGER) resize(max)
         } else if (e.key === "Enter") column.resetSize()
