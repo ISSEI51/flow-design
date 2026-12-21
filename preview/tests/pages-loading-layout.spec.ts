@@ -527,7 +527,11 @@ test.describe("loading does not move pressable controls @webkit", () => {
     const title = (await pending.getByRole("heading", { level: 1 }).textContent()) ?? ""
     expect(title).not.toBe("")
     await releaseHeld(page, "analytics.context")
-    await expect(pending).toHaveCount(0)
+    // 読み込みの後の表示を待つ。分析の文脈の取得（analytics.context の後に analytics.breakdown を 2 回）は、模擬の時計が 250ms ごとに進むたびに
+    // 取得し直す（useAnalyticsBase の query に now を含む）。描画の遅い環境では、取得が 250ms に収まるまで続き、CI の Linux の image の
+    // WebKit（Docker のエミュレーション）では 0.7〜23.2 秒かかった（修正の前の App Shell でも同じ。flow-design-evidence/item60-focus-race/
+    // probe-analytics）。そのため、この待ちだけ長くする。フォーカスの確認（下の行）は変えない
+    await expect(pending).toHaveCount(0, { timeout: 30_000 })
     await expect(page.getByTestId("analysis-overview").getByRole("heading", { level: 1, name: title, exact: true })).toBeFocused()
   })
 
