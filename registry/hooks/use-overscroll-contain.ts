@@ -15,6 +15,9 @@ import * as React from "react"
 // - Chromium は、フォーカスのある数値の入力欄（type="number"）の上のホイールで値を増減する。入力欄はスクロールしないため、
 //   その向きにスクロールできる要素がなければ、このホイールも止める（値は変わらない）。WebKit は値を変えず、止めなければ文書が
 //   スクロールするため、例外にしない。
+// - カスタマイズできる select（appearance: base-select。Chromium と WebKit）の選択肢の一覧（::picker(select)）は、経路に含まれず、
+//   スクロールの位置を読めない。一覧が開いている間（select が :open に合う間）は、その select を経路に含む操作を止めない
+//   （v0.1.1 と同じ。一覧の端に達した後のホイールは文書に続く。一覧は Overlay のスクロールの連なりの外にある）。
 // - Overlay の外で始まった操作には関わらない（Overlay の要素にだけ登録する）。
 // - 別の文書（iframe など）に Portal した Overlay でも同じに判断する（要素の判定と computed style をその要素の文書で行う）。
 // CSS の overscroll-behavior: contain（overscroll-contain）と同じ結果を、それを扱わない場合にも得るためのもの。
@@ -44,7 +47,7 @@ function containScroll(root: HTMLElement) {
     const delta = axis === "x" ? dx : dy
     // event.target は、shadow root の外（root）では shadow host に置き換わる。composedPath は開いた shadow root の中の要素も含む
     for (const node of event.composedPath()) {
-      if (isElement(node) && canScroll(node, axis, delta)) return
+      if (isElement(node) && (canScroll(node, axis, delta) || isOpenPicker(node))) return
       if (node === root) break
     }
     event.preventDefault()
@@ -83,6 +86,19 @@ function containScroll(root: HTMLElement) {
 
 // instanceof Element は、別の文書（iframe）の要素では false になる。nodeType で判定する
 const isElement = (node: EventTarget): node is Element => (node as Node).nodeType === 1
+
+// el が、選択肢の一覧（picker）を開いている select か。カスタマイズできる select（appearance: base-select。Playwright 1.65.1 の
+// Chromium と WebKit が扱う）は、選択肢を一覧（::picker(select)）に表示する。一覧は疑似要素で、経路に含まれず、スクロールの位置を
+// スクリプトから読めない。開いている間は、その select を経路に含む操作を止めず、ブラウザーに任せる（PR #133 の delta review 2 の
+// P1）。:open を扱わないエンジンでは matches が例外を投げるため、開いていないとみなす
+function isOpenPicker(el: Element) {
+  if (el.localName !== "select") return false
+  try {
+    return el.matches(":open")
+  } catch {
+    return false
+  }
+}
 
 // el が、delta の向き（正は下と右）にまだスクロールできるか。位置の端数（拡大率による）は 1px まで端とみなす。
 function canScroll(el: Element, axis: "x" | "y", delta: number) {

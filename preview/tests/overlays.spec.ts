@@ -1212,6 +1212,92 @@ test.describe("Overlay scroll containment (Popover, Dropdown Menu)", { tag: "@we
     }
   })
 
+  // overflow: hidden の要素は、範囲があってもスクロールできる要素とみなさない（overflow の値によらない例外は、縦の select と横の
+  // 文字の入力欄だけ）。例外をほかの要素に広げる変更（PR #133 の delta review 2 の P2。変異 MY1 は縦のすべての要素を例外にした）を
+  // 捕まえる。要素は範囲の途中に置き、どちらの向きにも動かせる位置で確かめる（すべて止めるため、WebKit が合成したホイールで後から
+  // スクロールすることはない）
+  test("over an element with overflow hidden inside a fitting popover, the wheel and a finger are cancelled both ways although it has a range", async ({ page }) => {
+    const { popup } = await openContained(page, "popover", "short")
+    const lines = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join("\n")
+    await replacePopoverContent(
+      popup,
+      `<textarea data-testid="fixture-textarea-hidden" rows="3" aria-label="fixture-textarea-hidden" style="overflow:hidden">${lines}</textarea>` +
+        `<div data-testid="fixture-hidden" style="width:150px;height:40px;overflow:hidden"><div style="width:600px;height:300px"></div></div>`
+    )
+    const textarea = popup.getByTestId("fixture-textarea-hidden")
+    const hidden = popup.getByTestId("fixture-hidden")
+    expect(await textarea.evaluate((el) => [getComputedStyle(el).overflowY, el.scrollHeight - el.clientHeight > 100])).toEqual(["hidden", true])
+    await textarea.evaluate((el) => (el.scrollTop = 50))
+    expect(await textarea.evaluate((el) => el.scrollTop)).toBe(50)
+    expect(await hidden.evaluate((el) => [el.scrollHeight - el.clientHeight > 100, el.scrollWidth - el.clientWidth > 100])).toEqual([true, true])
+    await hidden.evaluate((el) => {
+      el.scrollTop = 50
+      el.scrollLeft = 50
+    })
+    expect(await hidden.evaluate((el) => [el.scrollTop, el.scrollLeft])).toEqual([50, 50])
+    expect(await wheelCancelled(textarea, { deltaY: 40 })).toBe(true)
+    expect(await wheelCancelled(textarea, { deltaY: -40 })).toBe(true)
+    expect(await touchmoveCancelled(textarea, -20)).toBe(true)
+    expect(await touchmoveCancelled(textarea, 20)).toBe(true)
+    expect(await wheelCancelled(hidden, { deltaY: 40 })).toBe(true)
+    expect(await wheelCancelled(hidden, { deltaY: -40 })).toBe(true)
+    expect(await wheelCancelled(hidden, { deltaX: 40 })).toBe(true)
+    expect(await wheelCancelled(hidden, { deltaX: -40 })).toBe(true)
+    expect(await touchmoveCancelled(hidden, -20)).toBe(true)
+    expect(await touchmoveCancelled(hidden, 20)).toBe(true)
+  })
+
+  // カスタマイズできる select（appearance: base-select）は、選択肢を一覧（::picker(select)）に表示する。一覧は疑似要素で、経路に
+  // 含まれず、スクリプトからスクロールの位置を読めない。b5783f9e までの版は、内容が収まる Popover の中で、開いた一覧の上のホイールと
+  // 指を止め、一覧はスクロールしなかった（PR #133 の delta review 2 の P1。v0.1.1 では 60px と 139px。Chromium）。Playwright 1.65.1 の
+  // Chromium と WebKit（macOS と CI の Linux の build）は、どれも一覧をページの中に開く（手元の probe）。開いている間は止めないことを、
+  // 実際の操作（desktop の project はホイール、Chromium の mobile は CDP の指。Playwright は mobile の WebKit にホイールとタッチの
+  // スクロールを送れない）と、合成したイベントの判断（両方の向き、すべての project）で確かめる。WebKit は、止めなかった合成のホイール
+  // で要素を後からスクロールするため、合成したイベントは実際の操作の後に送る。閉じている間は、ほかの要素と同じく止める
+  test("inside a fitting popover, the open picker of a customizable select (appearance: base-select) scrolls with the wheel and a finger", async ({ page, browserName, isMobile }) => {
+    const html = page.locator("html")
+    const { popup } = await openContained(page, "popover", "short")
+    const options = Array.from({ length: 40 }, (_, i) => `<option>${i + 1}</option>`).join("")
+    await replacePopoverContent(
+      popup,
+      `<style>[data-testid="fixture-picker"], [data-testid="fixture-picker"]::picker(select) { appearance: base-select }` +
+        ` [data-testid="fixture-picker"]::picker(select) { max-height: 160px; overflow-y: auto }</style>` +
+        `<select data-testid="fixture-picker" aria-label="fixture-picker">${options}</select>`
+    )
+    const select = popup.getByTestId("fixture-picker")
+    expect(await select.evaluate((el) => getComputedStyle(el).appearance)).toBe("base-select")
+    // 閉じている間：スクロールできる要素がないため止める
+    expect(await wheelCancelled(select, { deltaY: 40 })).toBe(true)
+    expect(await touchmoveCancelled(select, -20)).toBe(true)
+    if (isMobile) await select.tap()
+    else await select.click()
+    await expect.poll(() => select.evaluate((el) => el.matches(":open"))).toBe(true)
+    const first = select.locator("option").first()
+    const option = select.locator("option").nth(3)
+    const b = await box(option)
+    const center = { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+    // 4 つ目の選択肢は、開いた一覧の中に見えている（その点の要素）
+    expect(await option.evaluate((el, p) => document.elementFromPoint(p.x, p.y) === el, center)).toBe(true)
+    if (!isMobile || browserName === "chromium") {
+      const before = await settledScrollTop(html)
+      const firstTop = () => first.evaluate((el) => el.getBoundingClientRect().top)
+      const top0 = await firstTop()
+      if (isMobile) await touchDrag(page, center.x, center.y, -120)
+      else {
+        await page.mouse.move(center.x, center.y)
+        await page.mouse.wheel(0, 60)
+      }
+      // 一覧がスクロールし、最初の選択肢が上へ動く。文書は動かない
+      await expect.poll(async () => top0 - (await firstTop())).toBeGreaterThanOrEqual(30)
+      expect(await settledScrollTop(html)).toBe(before)
+    }
+    expect(await wheelCancelled(option, { deltaY: 40 })).toBe(false)
+    expect(await wheelCancelled(option, { deltaY: -40 })).toBe(false)
+    expect(await touchmoveCancelled(option, -20)).toBe(false)
+    expect(await touchmoveCancelled(option, 20)).toBe(false)
+    expect(await select.evaluate((el) => el.matches(":open"))).toBe(true)
+  })
+
   // Ctrl とホイール（ブラウザーの拡大と縮小。トラックパッドのピンチを含む）と、2 本の指の移動（拡大と縮小）は止めない。対照として、
   // 同じホイールと 1 本の指の移動は止める（内容が収まる Popover の中に、スクロールできる要素はない）
   test("over a fitting popover, Ctrl+wheel (zoom) and a two-finger touchmove (pinch) are not cancelled", async ({ page }) => {
