@@ -522,9 +522,11 @@ test.describe("profile: a save result does not move the next setting while its o
   // 以前は、省略された理由が 1 フレーム見えた。省かずに折り返すようにした後（Item 50）は、収まらない理由が 1 フレームでも描かれると、
   // 2 行になって名前の行が高くなる。ResizeObserver の通知の後（描画の前）の状態を、部品の後に作った ResizeObserver で読む（部品の観察は
   // 先に作られ、先に通知される）。
-  // 状態の場所は、名前の行の 65% まで、保存の後に現れうる既定の文のいちばん長い幅（「保存しました」、106px）になる。この画面では、
-  // 240px 以上のどの画面の幅でも 106px のまま変わらない（PR #132 の独立レビュー S1）。場所が狭くなるのは、利用する側が行を狭い領域に
-  // 置いた場合のため、行の幅を変えて確かめる（画面の幅を変える場合と同じく、ResizeObserver が通知する）
+  // 状態の場所は、保存の後に現れうる既定の文のいちばん長い幅（「保存しました」、106px）になる。この画面では、240px 以上のどの画面の幅でも
+  // 106px のまま変わらない（PR #132 の独立レビュー S1）。場所が狭くなるのは、利用する側が行を狭い領域に置いた場合のため、行の幅を変えて
+  // 確かめる（画面の幅を変える場合と同じく、ResizeObserver が通知する）。名前に残る幅が下限より狭くなる行では、状態は名前の下へ移り、
+  // 場所は名前の行の幅まで広がる（PR #132 の差分のレビュー D2。以前は名前の行の 65% までで、100px の行で理由が収まらなくなった）。
+  // 場所が理由（「使用不可。」とアイコン）より狭くなるのは名前の行がそれより狭い場合のため、80px と 60px まで狭める
   test("instant save: when the row becomes narrower, a product reason that no longer fits is never drawn (not on two lines, not cut)", async ({ page }) => {
     await openProfile(page)
     const FITS = "使用不可。"
@@ -550,7 +552,7 @@ test.describe("profile: a save result does not move the next setting while its o
         })
       }).observe(slot)
     })
-    for (const width of [320, 240, 180, 150, 120, 100, null]) {
+    for (const width of [320, 240, 180, 150, 120, 100, 80, 60, null]) {
       await page.locator("[data-setting-id=density]").evaluate((el, w) => void (el.style.width = w === null ? "" : `${w}px`), width)
       await frames(page, 4)
     }
