@@ -1,6 +1,6 @@
 import { join } from "node:path"
 
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Page, type TestInfo } from "@playwright/test"
 
 import { collectPageErrors } from "./page-errors"
 import { expectNoHorizontalScroll, lastCode, NAKAMURA, openAuth, submitSignIn, SUZUKI, type AuthPreview } from "./pages-authentication-helpers"
@@ -50,7 +50,10 @@ test.describe("layout", { tag: "@webkit" }, () => {
 })
 
 test.describe("screenshots", { tag: "@webkit" }, () => {
-  test("capture", async ({ page, isMobile }, info) => {
+  // 画面の流れごとに 1 つの test にする（Sign In、Sign Up、Account Recovery、Initial Setup）。
+  // 1 つの test で 4 つの流れを撮影すると、CI の WebKit で 30 秒の期限の 85–88% に達したため（docs/quality/ci-verification.md）。
+  // 各流れは、分ける前も openAuth で文書を読み込み直して始めていた（模擬のバックエンドは初期の状態。保存の仕組みはない）。
+  const camera = async (page: Page, isMobile: boolean, info: TestInfo) => {
     const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
     await page.emulateMedia({ reducedMotion: "reduce" })
     const shot = async (name: string) => page.screenshot({ path: `${dir}/pages-authentication-${name}.png` })
@@ -63,8 +66,11 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
       }
       await page.setViewportSize(initial)
     }
+    return { shot, widths }
+  }
 
-    // Sign In：初期の表示、認証の失敗、多要素認証
+  test("capture: Sign In (initial, authentication failure, multi-factor)", async ({ page, isMobile }, info) => {
+    const { shot, widths } = await camera(page, isMobile, info)
     await openAuth(page, "sign-in")
     await expect(page.getByTestId("sign-in-submit")).toBeVisible()
     await shot("sign-in")
@@ -78,8 +84,10 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("sign-in-mfa-resend-wait")).not.toHaveText("")
     await shot("sign-in-mfa")
     await widths("sign-in-mfa")
+  })
 
-    // Sign Up：入力、送信時の誤り、メールアドレスの確認、招待
+  test("capture: Sign Up (input, errors on submit, email verification, invitation)", async ({ page, isMobile }, info) => {
+    const { shot, widths } = await camera(page, isMobile, info)
     await openAuth(page, "sign-up")
     await expect(page.getByTestId("sign-up-submit")).toBeVisible()
     await shot("sign-up")
@@ -101,8 +109,10 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
     await page.getByTestId("auth-demo-invitation").nth(1).click()
     await expect(page.getByTestId("sign-up")).toHaveAttribute("data-step", "invitation-invalid")
     await shot("sign-up-invitation-expired")
+  })
 
-    // Account Recovery：申請、確認コード、新しいパスワード、結果が不明
+  test("capture: Account Recovery (request, verification code, new password, unknown result)", async ({ page, isMobile }, info) => {
+    const { shot, widths } = await camera(page, isMobile, info)
     await openAuth(page, "account-recovery")
     await expect(page.getByTestId("recovery-submit")).toBeVisible()
     await shot("recovery")
@@ -120,8 +130,10 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("recovery-unknown")).toBeVisible()
     await shot("recovery-unknown")
     await widths("recovery-unknown")
+  })
 
-    // Initial Setup：必須の手順、任意の手順、結果が不明、作成の後の Checklist、再認証
+  test("capture: Initial Setup (required and optional steps, unknown result, Checklist, re-authentication)", async ({ page, isMobile }, info) => {
+    const { shot, widths } = await camera(page, isMobile, info)
     await openAuth(page, "initial-setup")
     await submitSignIn(page, NAKAMURA)
     await expect(page.getByTestId("initial-setup")).toBeVisible()
