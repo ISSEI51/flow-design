@@ -737,12 +737,15 @@ test.describe("a region's error is shown while a region above loads; its retry w
   // none：上の領域の高さは要求で決まり、読み込み中の場所が読み込みの後と同じ大きさ（Chart の高さ、数値の表を開く行、指標の比較の行と Link の行）。動かない。
   // once：上の領域の高さが応答で決まる（応答に含まれる指標の並び、件数で変わる一覧）。保留した上の領域の読み込みで動くのは 1 回だけで、再試行はそれまで
   // 押せない（dashboard-layout.md の例外。応答で決まる部分を持つ上の領域ごとに 1 回動く。保留していない取得は、記録の前に終えている）。
+  // upToOnce：上の領域（above）の高さが、応答の値の文の幅で決まる（比較の文の行数。文の幅はフォントで変わり、macOS では 1280px で
+  // 1 つの指標の比較の文が場所より 1 行多く、+20.5px。CI の Linux のフォントでは場所の行数に収まり、高さは変わらない。CI run 50725210343）。
+  // 上の領域の高さが変わった場合は、その差だけ 1 回動き、変わらなかった場合は動かない（どちらも dashboard-layout.md の例外の範囲）。
   // keep：位置が決まる前に取得を終えた deferred の領域。位置が決まって内容を示しても、高さが変わらない。
   // failAfterGate：分析の画面の入口（絞り込みの選択肢）も同じ種類の要求を送る。入口の要求は成功させ、領域の要求だけを失敗させる。
   // width：画面の幅。390px では、押した後の理由が再試行の下の行になる（理由の場所を押す前から確保していないと、エラーが高くなる。N5）。
   // 412px では指標が 1 列になり、比較の文は折り返さない（模擬のデータ）。1280px では指標が 4〜5 列になり、比較の文は
   // 折り返す。比較の行の場所は、読み込みの後と同じ部品（評価、比較期間の名前と値）を持つため、同じ行数になる。値の幅で行数が変わる場合だけ動く（once）
-  const cases: { name: string; url: string; region: string; fail: string; hold: string; error: string; move: "none" | "once"; keep?: string; failAfterGate?: boolean; width?: number }[] = [
+  const cases: { name: string; url: string; region: string; fail: string; hold: string; error: string; move: "none" | "once" | "upToOnce"; above?: string; keep?: string; failAfterGate?: boolean; width?: number }[] = [
     { name: "Analysis Overview at 412 px: the trend fails while the summary loads", url: "/#/pages-analysis-overview", region: "overview-trend", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none", width: 412 },
     { name: "Analysis Overview: the breakdown fails while the trend loads (12 months, chart)", url: "/#/pages-analysis-overview?route=analytics.overview&period=last-12-months", region: "overview-breakdown", fail: "analytics.breakdown", hold: "analytics.series", error: "内訳を取得できませんでした", move: "none", failAfterGate: true },
     { name: "Comparison Report at 412 px: the trend fails while the key differences load", url: "/#/pages-comparison-report", region: "comparison-series", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none", width: 412 },
@@ -751,7 +754,7 @@ test.describe("a region's error is shown while a region above loads; its retry w
     { name: "Analysis Overview at 1440 px: the trend fails while the summary loads (the comparison lines wrap like the loaded lines)", url: "/#/pages-analysis-overview", region: "overview-trend", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none", width: 1440 },
     { name: "Analysis Overview at 1280 px, this month: the trend fails while the summary loads (point metrics compare the same point in time)", url: "/#/pages-analysis-overview?route=analytics.overview&period=this-month&comparison=previous-month", region: "overview-trend", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none", width: 1280 },
     { name: "Strategic Dashboard at 390 px: the bridge fails while the trend loads (the reason wraps under 再試行)", url: "/#/pages-strategic-dashboard", region: "strategic-bridge", fail: "analytics.bridge", hold: "analytics.series", error: "取得できませんでした", move: "none", width: 390 },
-    { name: "Analysis Overview at 1280 px: the trend fails while the summary loads (the comparison text wraps by the values' width)", url: "/#/pages-analysis-overview", region: "overview-trend", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "once", width: 1280 },
+    { name: "Analysis Overview at 1280 px: the trend fails while the summary loads (a comparison text can take more lines than its place, by the values' width and the font)", url: "/#/pages-analysis-overview", region: "overview-trend", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "upToOnce", above: "overview-summary", width: 1280 },
     { name: "Strategic Dashboard: the trend fails while the key metrics load (the metric list comes with the response)", url: "/#/pages-strategic-dashboard", region: "strategic-trend", fail: "analytics.series", hold: "analytics.values", error: "取得できませんでした", move: "once" },
     { name: "Operational Dashboard: the queue fails while the jobs load (the issue list comes with the responses)", url: "/#/pages-operational-dashboard", region: "ops-queue", fail: "applications.list", hold: "jobs.list", error: "取得できませんでした", move: "once", keep: "ops-workload" },
   ]
@@ -822,6 +825,7 @@ test.describe("a region's error is shown while a region above loads; its retry w
       const alertTop = await top(alert)
       const retryTop = await top(retry)
       const keepHeight = c.keep ? await page.getByTestId(c.keep).evaluate((el) => el.getBoundingClientRect().height) : 0
+      const aboveHeight = c.above ? await page.getByTestId(c.above).evaluate((el) => el.getBoundingClientRect().height) : 0
       // 解放から落ち着くまで、毎フレーム、失敗の文と再試行の位置と、再試行を押せるかを記録する
       await page.evaluate((id) => {
         type Sample = { top: number; retryTop: number; disabled: boolean }
@@ -863,9 +867,21 @@ test.describe("a region's error is shown while a region above loads; its retry w
         expect(Math.abs(final.top - alertTop), `上の領域の読み込みの後に、失敗の文が動いた: ${alertTop} → ${final.top}`).toBeLessThanOrEqual(1)
         expect(Math.abs(final.retryTop - retryTop), `上の領域の読み込みの後に、再試行が動いた: ${retryTop} → ${final.retryTop}`).toBeLessThanOrEqual(1)
         expect(moves, "失敗の文か再試行が、途中で動いた").toEqual([])
-      } else {
+      } else if (c.move === "once") {
         // 応答で決まる高さ：保留した上の領域の読み込みで、動くのは 1 回だけ（上の確認により、再試行を押せるようになる前）
         expect(moves.length, `失敗の文と再試行の動きが 1 回でない: ${JSON.stringify(moves)}`).toBe(1)
+      } else {
+        // 上の領域の高さが変わった場合は、その差だけ 1 回動く（再試行を押せるようになる前）。変わらなかった場合は動かない
+        const aboveDelta = (await page.getByTestId(c.above!).evaluate((el) => el.getBoundingClientRect().height)) - aboveHeight
+        if (Math.abs(aboveDelta) > 1) {
+          expect(moves.length, `上の領域の高さが ${aboveDelta}px 変わり、失敗の文と再試行の動きが 1 回でない: ${JSON.stringify(moves)}`).toBe(1)
+          expect(Math.abs(final.top - alertTop - aboveDelta), `失敗の文の動き（${final.top - alertTop}px）が、上の領域の高さの差（${aboveDelta}px）と違う`).toBeLessThanOrEqual(1)
+          expect(Math.abs(final.retryTop - retryTop - aboveDelta), `再試行の動き（${final.retryTop - retryTop}px）が、上の領域の高さの差（${aboveDelta}px）と違う`).toBeLessThanOrEqual(1)
+        } else {
+          expect(moves, `上の領域の高さは変わらないが、失敗の文か再試行が動いた（${alertTop} → ${final.top}）`).toEqual([])
+          expect(Math.abs(final.top - alertTop), `上の領域の高さは変わらないが、失敗の文が動いた: ${alertTop} → ${final.top}`).toBeLessThanOrEqual(1)
+          expect(Math.abs(final.retryTop - retryTop), `上の領域の高さは変わらないが、再試行が動いた: ${retryTop} → ${final.retryTop}`).toBeLessThanOrEqual(1)
+        }
       }
       if (c.keep) {
         const after = await page.getByTestId(c.keep).evaluate((el) => el.getBoundingClientRect().height)
