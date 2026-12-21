@@ -79,6 +79,16 @@ function initialPinning(): ColumnPinningState {
 function initialDefaultColumn() {
   return hashParams().get("max-size") === "none" ? { minSize: 80 } : dataTableDefaults.defaultColumn
 }
+// 表を右から左に書く（#/data-table?dir=rtl。表の外側の要素に dir="rtl"）。列幅の区切りの ← → キーとドラッグが、表の向きに
+// 従うことを確かめるときに使う。resize-direction（ltr か rtl）は、useTable に columnResizeDirection を渡す（DataTable は
+// 表の向きから決めず、キーとドラッグがその値に従う）。
+function initialDir() {
+  return hashParams().get("dir") === "rtl" ? "rtl" : undefined
+}
+function initialResizeDirection(): { columnResizeDirection?: "ltr" | "rtl" } {
+  const value = hashParams().get("resize-direction")
+  return value === "ltr" || value === "rtl" ? { columnResizeDirection: value } : {}
+}
 
 type Filters = { search: string; status: ContractStatus | null; owner: string | null; regions: string[] }
 const noFilters: Filters = { search: "", status: null, owner: null, regions: [] }
@@ -135,6 +145,8 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
   const [columnSizing, setColumnSizing] = useState<ColumnSizingState>(narrow ? { company: 168 } : {})
   const [columnPinning, setColumnPinning] = useState<ColumnPinningState>(initialPinning)
   const [defaultColumn] = useState(initialDefaultColumn)
+  const [dir] = useState(initialDir)
+  const [resizeDirection] = useState(initialResizeDirection)
   const [openId, setOpenId] = useState<string | null>(null)
   const [allMatching, setAllMatching] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -214,6 +226,7 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
 
   const table = useTable({
     ...dataTableDefaults,
+    ...resizeDirection,
     defaultColumn,
     features: dataTableFeatures,
     columns,
@@ -469,7 +482,7 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
           </AlertDialogContent>
         </AlertDialog>
 
-        <div ref={container}>
+        <div ref={container} dir={dir}>
           <DataTable
             announcementLabels={__previewLocale === "en" ? englishTableAnnouncements : undefined}
             table={table}
