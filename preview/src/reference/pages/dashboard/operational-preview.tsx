@@ -639,6 +639,9 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
         },
         onRefresh: reloadAll,
         updatedLabel: updatedAt > 0 ? (en ? `Updated ${clockTime(updatedAt, timeZone)}` : `${clockTime(updatedAt, timeZone)} に更新`) : null,
+        // 最初の取得を待っている間（権限の確認中を含む。確認が終わるまで取得を始めない）は、現在の時刻で同じ形の文を作り、同じ大きさの場所を確保する。
+        // 3 つの領域がすべて取得しない状態（機能の停止）では置かない（更新の時刻は示されないため）
+        updatedPlaceholder: updatedAt === 0 && (content.mode === "pending" || [workload, jobs, queue].some((r) => r.status === "loading")) ? (en ? `Updated ${clockTime(backend.clock.now(), timeZone)}` : `${clockTime(backend.clock.now(), timeZone)} に更新`) : null,
         refreshing: workload.status === "refreshing" || jobs.status === "refreshing" || queue.status === "refreshing",
       }}
       services={{

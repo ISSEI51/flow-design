@@ -18,7 +18,7 @@ import {
   ComboboxValue,
   useComboboxSearch,
 } from "@/components/ui/combobox"
-import { Field, FieldDescription, FieldError, FieldGroup, FieldItem, FieldLabel, FieldLegend, FieldOptionalMark, FieldSet } from "@/components/ui/field"
+import { Field, FieldControl, FieldDescription, FieldError, FieldGroup, FieldItem, FieldLabel, FieldLabelRow, FieldLegend, FieldOptionalMark, FieldSet } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -167,6 +167,7 @@ const stepFields: Record<StepId, FieldName[]> = {
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
+const SEATS = /^\d{1,6}$/
 const formatDay = (value: string, locale: "ja" | "en" = "ja") => {
   const [year, month, day] = value.split("-")
   return locale === "en" ? `${month}/${day}/${year}` : value.replaceAll("-", "/")
@@ -298,7 +299,7 @@ function RegistrationForm({
         label: t("追加の席数"),
         validate: (v, all) => {
           const text = v.trim()
-          if (text !== "" && !/^\d{1,6}$/.test(text)) return t("追加の席数は 0 以上の整数で入力してください")
+          if (text !== "" && !SEATS.test(text)) return t("追加の席数は 0 以上の整数で入力してください")
           const plan = plans.find((p) => p.id === all.planId)
           // 上限はプランで決まる。プランを変えると、席数が同じでも確かめ直す（値は消さない）
           if (plan && seatsOf(text) > plan.maxExtraSeats) return t(`${plan.name}の追加の席数は ${plan.maxExtraSeats} 席までです。プランか席数を変えてください`)
@@ -326,7 +327,7 @@ function RegistrationForm({
     [plans, terms, startDateRange.min, startDateRange.max, t, locale]
   )
   const [initialValues] = React.useState<ContractRegistrationValues>(() => ({ customer: initialCustomer, planId: null, extraSeats: "0", termId: null, startDate: defaultStartDate }))
-  const form = useFormState<ContractRegistrationValues>({ initialValues, fields })
+  const form = useFormState<ContractRegistrationValues>({ initialValues, fields, locale })
   const blocked = new Set(form.blockers.map((b) => b.name))
   const isComplete = (id: StepId) => !stepFields[id].some((f) => blocked.has(f))
   // 顧客の詳細から開いた場合は、顧客の手順を完了として、契約の内容から始める（顧客は戻って変えられる）
@@ -472,6 +473,22 @@ function RegistrationForm({
     return e ? <FieldError data-testid={`${id(name)}-error`}>{e}</FieldError> : null
   }
   const busy = form.submitting || checking || registered !== null
+  // 追加の席数と開始日の規則のエラーは、配置を変えずに示す（Item 50。Record Create の会社名と同じ）。入力中と日付を変えた時点で
+  // 現れるため、入力欄の下に文を足すと、下の選択肢、月額、次へが動く。ラベルの行の終わりの短い文（直し方）、入力欄の中のアイコン、
+  // 全文は入力欄の説明（sr-only の FieldError）。規則のエラーかは値で決める（サーバーのエラーは、入力欄の下に示す）。
+  // 短い文は、入力欄の近くの文がすでに規則を示す場合は置かない（席数の上限は、下の説明が示す。日付の形式は、日付の入力欄が示す）
+  const seatsText = form.values.extraSeats.trim()
+  const seatsRule = seatsError === null ? null : seatsText !== "" && !SEATS.test(seatsText) ? ("whole-number" as const) : plan && seatsOf(seatsText) > plan.maxExtraSeats ? ("max" as const) : null
+  const startError = form.error("startDate")
+  const startValue = form.values.startDate
+  const startRule = startError === null ? null : startValue === "" ? ("required" as const) : !DATE.test(startValue) ? ("format" as const) : startValue < startDateRange.min || startValue > startDateRange.max ? ("range" as const) : null
+  const seatsShort = seatsRule === "whole-number" ? (locale === "en" ? "Digits only" : "半角数字で入力") : null
+  const startShort =
+    startRule === "required"
+      ? locale === "en" ? "Required" : "入力してください"
+      : startRule === "range"
+        ? locale === "en" ? `${formatDay(startDateRange.min, locale)}–${formatDay(startDateRange.max, locale)}` : `${formatDay(startDateRange.min)}〜${formatDay(startDateRange.max)}`
+        : null
 
   // 照会で「登録されていた」とわかったが、送信の後に入力を変えていた：登録された内容（送信した時点の値）だけを示す。
   // 変えた値の入力は続けさせない（登録は終わっている）。自動では移らず、利用者が登録した契約を開く
@@ -576,22 +593,28 @@ function RegistrationForm({
               {err("planId")}
             </Field>
             <Field invalid={!!seatsError}>
-              <FieldLabel htmlFor={id("extraSeats")}>
-                {/* 英語では "Optional" を渡す（FieldOptionalMark の既定の「任意」は日本語。Pages の FieldOptionalMark は、英語ではすべて "Optional"） */}
-                {t("追加の席数")} <FieldOptionalMark>{locale === "en" ? "Optional" : "任意"}</FieldOptionalMark>
-              </FieldLabel>
+              <FieldLabelRow status={seatsShort} className="max-w-80" data-testid={`${id("extraSeats")}-label-row`}>
+                <FieldLabel htmlFor={id("extraSeats")}>
+                  {/* 英語では "Optional" を渡す（FieldOptionalMark の既定の「任意」は日本語。Pages の FieldOptionalMark は、英語ではすべて "Optional"） */}
+                  {t("追加の席数")} <FieldOptionalMark>{locale === "en" ? "Optional" : "任意"}</FieldOptionalMark>
+                </FieldLabel>
+              </FieldLabelRow>
               <div className="flex items-center gap-2">
-                <Input
-                  {...form.inputProps("extraSeats")}
-                  // 上限を超えた理由は、入力の間から示す（Blur で理由が現れて配置がずれ、次に押した選択肢を外さないため）
-                  onChange={(e) => {
-                    form.inputProps("extraSeats").onChange(e)
-                    form.reveal(["extraSeats"])
-                  }}
-                  id={id("extraSeats")} inputMode="numeric" autoComplete="off" className="max-w-32" data-testid={id("extraSeats")} />
+                <FieldControl invalid={seatsRule !== null} className="w-full max-w-32">
+                  <Input
+                    {...form.inputProps("extraSeats")}
+                    // 上限を超えた理由は、入力の間から示す（Blur で理由が現れて配置がずれ、次に押した選択肢を外さないため）
+                    onChange={(e) => {
+                      form.inputProps("extraSeats").onChange(e)
+                      form.reveal(["extraSeats"])
+                    }}
+                    id={id("extraSeats")} inputMode="numeric" autoComplete="off" data-testid={id("extraSeats")} />
+                </FieldControl>
                 <span className="text-body text-muted-foreground">{locale === "en" ? "seats" : t("席")}</span>
               </div>
-              {seatsError ? err("extraSeats") : plan && <FieldDescription>{locale === "en" ? `You can add up to ${plan.maxExtraSeats} ${plan.maxExtraSeats === 1 ? "seat" : "seats"} to ${plan.name}.` : <>{plan.name}{t("は")} {plan.maxExtraSeats} {t("席まで追加できます")}</>}</FieldDescription>}
+              {/* 上限の説明は、エラーの間も置き換えない（上限を超えたエラーの直し方を示す。文の長さが変わって下が動かない） */}
+              {plan && <FieldDescription>{locale === "en" ? `You can add up to ${plan.maxExtraSeats} ${plan.maxExtraSeats === 1 ? "seat" : "seats"} to ${plan.name}.` : <>{plan.name}{t("は")} {plan.maxExtraSeats} {t("席まで追加できます")}</>}</FieldDescription>}
+              {seatsError && <FieldError className={seatsRule ? "sr-only" : undefined} data-testid={`${id("extraSeats")}-error`}>{seatsError}</FieldError>}
             </Field>
             <Field invalid={!!form.error("termId")}>
               <FieldSet render={<RadioGroup value={form.values.termId} onValueChange={(v) => form.setValue("termId", v as string, { commit: true })} />}>
@@ -607,21 +630,24 @@ function RegistrationForm({
               </FieldSet>
               {err("termId")}
             </Field>
-            <Field invalid={!!form.error("startDate")}>
-              <FieldLabel htmlFor={id("startDate")}>{t("開始日")}</FieldLabel>
-              <Input
-                id={id("startDate")}
-                type="date"
-                required
-                min={startDateRange.min}
-                max={startDateRange.max}
-                value={form.values.startDate}
-                onChange={(e) => form.setValue("startDate", e.target.value, { commit: true })}
-                onBlur={() => form.blur("startDate")}
-                className="max-w-60"
-                data-testid={id("startDate")}
-              />
-              {err("startDate")}
+            <Field invalid={!!startError}>
+              <FieldLabelRow status={startShort} className="max-w-80" data-testid={`${id("startDate")}-label-row`}>
+                <FieldLabel htmlFor={id("startDate")}>{t("開始日")}</FieldLabel>
+              </FieldLabelRow>
+              <FieldControl invalid={startRule !== null} className="max-w-60">
+                <Input
+                  id={id("startDate")}
+                  type="date"
+                  required
+                  min={startDateRange.min}
+                  max={startDateRange.max}
+                  value={form.values.startDate}
+                  onChange={(e) => form.setValue("startDate", e.target.value, { commit: true })}
+                  onBlur={() => form.blur("startDate")}
+                  data-testid={id("startDate")}
+                />
+              </FieldControl>
+              {startError && <FieldError className={startRule ? "sr-only" : undefined} data-testid={`${id("startDate")}-error`}>{startError}</FieldError>}
             </Field>
             <dl className="flex items-baseline gap-3" data-testid={`${idPrefix}-fee`}>
               <dt className="text-ui text-muted-foreground">{t("月額")}</dt>

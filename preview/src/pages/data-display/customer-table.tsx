@@ -66,7 +66,31 @@ import { englishAppliedFilterLabels, englishColumnOptionLabels, englishPaginatio
 
 const ownerOptions = owners.map((o) => ({ value: o, label: o }))
 const narrowHidden: ColumnVisibilityState = { seats: false, phone: false, renewalDate: false }
-const initialPinning: ColumnPinningState = { start: ["select", "company"], end: [] }
+// 最初に固定する列は、ページの URL でも指定できる（#/data-table?pin-end=actions、pin-start=select,status）。列の設定は
+// 左端への固定だけを切り替えるため、右端に固定した列の動作（キーボードでフォーカスした要素が隠れないこと）を確かめるときに使う。
+const hashParams = () => new URLSearchParams(window.location.hash.split("?")[1] ?? "")
+function initialPinning(): ColumnPinningState {
+  const params = hashParams()
+  const list = (name: string, fallback: string[]) => params.get(name)?.split(",").filter(Boolean) ?? fallback
+  return { start: list("pin-start", ["select", "company"]), end: list("pin-end", []) }
+}
+// 列の幅の上限は、ページの URL で外せる（#/data-table?max-size=none）。製品が dataTableDefaults.defaultColumn を含めずに
+// 自分の defaultColumn を渡したとき（列に maxSize がないとき）の区切りの動作を確かめるときに使う。
+function initialDefaultColumn() {
+  return hashParams().get("max-size") === "none" ? { minSize: 80 } : dataTableDefaults.defaultColumn
+}
+// 表を右から左に書く（#/data-table?dir=rtl。表の外側の要素に dir="rtl"）。列幅の区切りの ← → キーとドラッグ、列の設定の
+// 固定と移動のボタンの名前が、表の向きに従うことを確かめるときに使う。resize-direction（ltr か rtl）は、useTable に
+// columnResizeDirection を渡す（DataTable は表の向きから決めず、キーとドラッグがその値に従う）。resize-direction=undefined は、
+// 値が undefined の columnResizeDirection を渡す（渡した場合は、値が undefined でも DataTable は決めない）。
+function initialDir() {
+  return hashParams().get("dir") === "rtl" ? "rtl" : undefined
+}
+function initialResizeDirection(): { columnResizeDirection?: "ltr" | "rtl" } {
+  const value = hashParams().get("resize-direction")
+  if (value === "undefined") return { columnResizeDirection: undefined }
+  return value === "ltr" || value === "rtl" ? { columnResizeDirection: value } : {}
+}
 
 type Filters = { search: string; status: ContractStatus | null; owner: string | null; regions: string[] }
 const noFilters: Filters = { search: "", status: null, owner: null, regions: [] }
@@ -122,6 +146,9 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
   // 狭い画面では、固定する会社名の列を細くし、横にスクロールする範囲を残す。
   const [columnSizing, setColumnSizing] = useState<ColumnSizingState>(narrow ? { company: 168 } : {})
   const [columnPinning, setColumnPinning] = useState<ColumnPinningState>(initialPinning)
+  const [defaultColumn] = useState(initialDefaultColumn)
+  const [dir] = useState(initialDir)
+  const [resizeDirection] = useState(initialResizeDirection)
   const [openId, setOpenId] = useState<string | null>(null)
   const [allMatching, setAllMatching] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -201,6 +228,8 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
 
   const table = useTable({
     ...dataTableDefaults,
+    ...resizeDirection,
+    defaultColumn,
     features: dataTableFeatures,
     columns,
     data: mode === "server" ? page.rows : data,
@@ -455,7 +484,7 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
           </AlertDialogContent>
         </AlertDialog>
 
-        <div ref={container}>
+        <div ref={container} dir={dir}>
           <DataTable
             announcementLabels={__previewLocale === "en" ? englishTableAnnouncements : undefined}
             table={table}

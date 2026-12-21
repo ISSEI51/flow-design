@@ -71,7 +71,7 @@ const english: Record<string, string> = {
   "表示と言語": "Display and language", "ログインとセキュリティ": "Sign-in and security",
   "セキュリティのポリシー": "Security policy", "外部アカウント": "External account",
   "組織の情報": "Organization information", "組織の作成": "Create organization",
-  "組織名を入力してください": "Enter an organization name",
+  "組織名を入力してください": "Enter the organization name.",
   "組織の標準の表示言語": "Organization default language",
   "組織の SSO を必須にする": "Require organization SSO",
   "多要素認証を必須にする": "Require multi-factor authentication",
@@ -1422,6 +1422,8 @@ export function systemAccountText(ja: string, locale: PreviewLocale): string {
   if (locale === "ja") return ja
   const exact = english[ja]
   if (exact) return exact
+  const badInvite = /^「(.+)」はメールアドレスの形式ではありません$/.exec(ja)
+  if (badInvite) return `“${badInvite[1]}” is not a valid email address.`
   const permission = /^この操作には「(.+)」の権限が必要です$/.exec(ja)
   if (permission) return `This action requires ${permission[1].split("」「").map((name) => systemAccountText(name, locale)).join(" and ")} permission.`
   const missingPermission = /^「(.+)」の権限がありません$/.exec(ja)

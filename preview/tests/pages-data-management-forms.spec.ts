@@ -1,7 +1,9 @@
 import { expect, test, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
+import { pressWhileRuleErrorAppears } from "./rule-error-layout"
 
 // Data Management：Record Create と Record Edit の検品。
 // 必須の項目と保存の可否、会社名の重複の非同期の確認（失敗と確かめ直し）、IME の変換中、利用者が選ぶ地域の補完、
@@ -151,6 +153,7 @@ test.describe("Record Create", () => {
     await expect(page.locator("[data-fetch-status]")).toHaveAttribute("data-fetch-status", "ready")
     await page.getByTestId("data-list-create").click()
     const sheet = page.getByTestId("record-create-sheet")
+    await openedOverlay(sheet)
     await expect(sheet).toBeVisible()
     await sheet.locator("#record-create-sheet-name").fill("株式会社シート登録")
     await sheet.locator("#record-create-sheet-region").click()
@@ -188,6 +191,17 @@ test.describe("Record Create", () => {
     await expect(page.getByText("Complete 2 fields and you can register the customer")).toBeVisible()
     await expect(page.locator("[data-slot=save-blocker-notice]")).not.toContainText(/[぀-ヿ一-鿿]/)
     await expect(submit(page, "record-create")).not.toHaveAccessibleDescription(/[぀-ヿ一-鿿]/)
+  })
+
+  // 項目のボタンは、その項目の操作部品へフォーカスを移す（focusFormControl）。地域の id は Select のトリガー（button）に付き、
+  // そのトリガーへ移る
+  test("the detail buttons move the focus to the region Select trigger and the company name input", { tag: "@webkit" }, async ({ page }) => {
+    await open(page, "#/pages-record-create")
+    const notice = page.locator("#record-create-notice")
+    await notice.locator("button[data-blocker=region]").click()
+    await expect(page.locator("#record-create-region")).toBeFocused()
+    await notice.locator("button[data-blocker=name]").click()
+    await expect(page.locator("#record-create-name")).toBeFocused()
   })
 })
 
@@ -373,6 +387,37 @@ test.describe("Record Edit", () => {
     await expect(page.getByTestId("record-edit-blocked")).toContainText("顧客を編集")
   })
 
+  // Item 50（残り 1）：最新の内容を取得できなかったことは、保存のボタンの近く（FormActions の notice）に示し、フォームを動かさない。
+  // 以前はフォームの上に差し込み、会社名、担当者、保存のボタンが 164〜185px 下へ動いた（独立レビューの Remaining case 1。開いていた
+  // 担当者の一覧も trigger とともに動き、押していた候補と別の候補が選ばれた）
+  // 権限の変更は 2 通り：編集の権限を残す変更（取得し直しの失敗だけを示す）と、編集の権限を失う変更（独立レビューの手順。保存できない
+  // 理由を、フォームの中と保存のボタンの近くにも示す。その文は会社名と担当者より下にある）
+  test("a temporary failure right after an authorization change is shown near Save and does not move the form", { tag: "@webkit" }, async ({ page, isMobile }) => {
+    for (const size of isMobile ? [null] : [{ width: 393, height: 852 }, { width: 1280, height: 900 }]) {
+      for (const change of ["edit-kept", "edit-lost"] as const) {
+        if (size) await page.setViewportSize(size)
+        await page.goto("about:blank")
+        await open(page, EDIT)
+        await ready(page)
+        const targets: Record<string, ReturnType<Page["locator"]>> = { name: page.locator("#record-edit-name"), owner: page.getByTestId("record-edit-owner") }
+        if (change === "edit-kept") targets.save = page.getByTestId("record-edit-submit")
+        const positions = async () => Object.fromEntries(await Promise.all(Object.entries(targets).map(async ([key, l]) => [key, (await l.boundingBox())!.y] as const)))
+        const before = await positions()
+        await page.evaluate(() => window.__fdReference!.control.failNext("customers.get", "unavailable"))
+        if (change === "edit-kept") await page.evaluate(() => window.__fdReference!.control.setRolePermissions("rol_hq_owner", ["customers.view", "customers.edit", "contracts.view"]))
+        else await page.evaluate(() => window.__fdReference!.control.setRolePermissions("rol_hq_owner", ["customers.view", "contracts.view"]))
+        await expect(page.getByTestId("record-edit-refresh-failed")).toBeVisible()
+        await settle(page)
+        const after = await positions()
+        for (const key of Object.keys(targets)) expect(after[key], `${key} moved when the failure was shown (${change}, ${size ? size.width : "project"}px)`).toBeCloseTo(before[key], 0)
+        await expect(page.locator("[data-slot=form-actions] [data-testid=record-edit-refresh-failed]")).toBeVisible()
+        // 再試行のボタンと説明は残る
+        await expect(page.getByTestId("record-edit-refresh-failed")).toContainText("入力した内容は残っています")
+        await expect(page.getByTestId("record-edit-refresh-failed").getByRole("button", { name: "再試行" })).toBeVisible()
+      }
+    }
+  })
+
   test("a refusal while the result of a save is unknown does not claim that nothing was saved", async ({ page }) => {
     await open(page, EDIT)
     await ready(page)
@@ -534,6 +579,7 @@ test.describe("the company-name check does not move an open Select list (#66)", 
       await expect(page.locator("[data-fetch-status]")).toHaveAttribute("data-fetch-status", "ready")
       await page.getByTestId("data-list-create").click()
       const sheet = page.getByTestId("record-create-sheet")
+      await openedOverlay(sheet)
       await expect(sheet).toBeVisible()
       await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
       await sheet.locator(`#${prefix}-region`).click()
@@ -854,9 +900,8 @@ test.describe("the company-name check does not move an open Select list (#66)", 
       const save = page.getByTestId(`${prefix}-submit`)
       await save.scrollIntoViewIfNeeded()
       await frames(page, 2)
-      // 理由がボタンの上にある配置で確かめる
-      const notice = page.locator(`#${prefix}-notice`)
-      expect((await notice.boundingBox())!.y, "the notice is above Save at this width").toBeLessThan((await save.boundingBox())!.y)
+      // この幅（FormActions が 32rem 未満、操作ボタンを固定しない）では、理由はボタンの下に置く（Item 50。以前はボタンの上）
+      await expect(page.locator("[data-slot=form-actions] [data-anchor]")).toHaveAttribute("data-anchor", "start")
       const before = (await save.boundingBox())!
       const x = before.x + before.width / 2
       const y = before.y + before.height * 0.85
@@ -871,6 +916,738 @@ test.describe("the company-name check does not move an open Select list (#66)", 
       expect(during.y, "Save moved when the check ended").toBeCloseTo(before.y, 0)
       await expect(page.getByTestId("record-detail-title")).toHaveText(name)
       await page.evaluate(() => window.__fdReference!.control.unhold("customers.check-name"))
+    })
+  }
+
+  // Item 50（残り 2）：保存できない理由（FormActions の notice）は、保存のボタンを押している間に変わっても、ボタンを動かさない。
+  // 以前は次のとおり動き、押した操作が失われた（独立レビューの Remaining case 2 と Item 50 の計測。押す位置はボタンの高さの 85%）。
+  // - FormActions が 32rem 未満の幅（393px と 412px）：理由がボタンの上にあり、重複の結果で 69px、確かめられなかった結果で 69〜90px、
+  //   ボタンが下へ動いた。離した位置がボタンの外になり、click は form に届いた。
+  // - 1280px：理由が 2 行になると、行の中で上下の中央にそろえていたボタンが 10.5px 動いた。操作ボタンが画面の下端に固定されている
+  //   場合は、ボタンの下側を押した click が form に届いた（WebKit の Record Edit）。
+  // 理由の置き場所は、理由の高さが変わる時点で、ボタンが動かないほうを選ぶ（form-layout.md）。押している間のボタンの位置と、click の
+  // 届いた先を確かめる
+  type SavePlacement = "project" | "narrow" | "row" | "row-pinned"
+  /** 操作ボタンの行が、画面（スクロールの領域）の下端に固定されているか（sticky で、本来の位置から動いている） */
+  const barPinned = (page: Page) =>
+    page.evaluate(() => {
+      const bar = document.querySelector<HTMLElement>("[data-slot=form-actions]")!
+      const shown = bar.getBoundingClientRect().top
+      const previous = bar.style.position
+      bar.style.position = "static"
+      const natural = bar.getBoundingClientRect().top
+      bar.style.position = previous
+      return Math.abs(natural - shown) > 0.5
+    })
+  /** 操作ボタンの行を含むスクロールの領域を、先頭か末尾までスクロールする */
+  const scrollFormTo = (page: Page, where: "top" | "end") =>
+    page.evaluate((w) => {
+      const bar = document.querySelector<HTMLElement>("[data-slot=form-actions]")!
+      let container: Element = document.scrollingElement!
+      for (let el = bar.parentElement; el; el = el.parentElement) {
+        const o = getComputedStyle(el).overflowY
+        if (o === "auto" || o === "scroll") {
+          container = el
+          break
+        }
+      }
+      container.scrollTop = w === "top" ? 0 : container.scrollHeight
+    }, where)
+  /** click の届いた先（最も近い data-testid）を記録する */
+  const recordClicks = (page: Page) =>
+    page.evaluate(() => {
+      const w = window as unknown as { __clicks: string[] }
+      w.__clicks = []
+      document.addEventListener("click", (e) => {
+        const target = e.target as Element | null
+        w.__clicks.push(target?.closest("[data-testid]")?.getAttribute("data-testid") ?? target?.tagName.toLowerCase() ?? "none")
+      }, true)
+    })
+  const recordedClicks = (page: Page) => page.evaluate(() => (window as unknown as { __clicks: string[] }).__clicks)
+  const testIdAt = (page: Page, x: number, y: number) =>
+    page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.closest("[data-testid]")?.getAttribute("data-testid") ?? null, [x, y] as const)
+  for (const surface of ["create", "edit"] as const) {
+    for (const result of ["duplicate", "failed"] as const) {
+      test(`Record ${surface === "create" ? "Create" : "Edit"}: a ${result} result that arrives while Save is pressed near its lower edge does not move Save; the click reaches Save`, { tag: "@webkit" }, async ({ page, isMobile }) => {
+        test.setTimeout(90_000)
+        const prefix = `record-${surface}`
+        // 端末の幅（mobile、webkit-mobile）。desktop と webkit では、32rem 未満の幅と、行の配置（固定していない、固定している）
+        const placements: SavePlacement[] = isMobile ? ["project"] : ["narrow", "row", "row-pinned"]
+        for (const placement of placements) {
+          if (placement === "narrow") await page.setViewportSize({ width: 393, height: 852 })
+          if (placement === "row") await page.setViewportSize({ width: 1280, height: 900 })
+          // 高さを低くし、フォームの先頭を表示して、操作ボタンを画面の下端に固定する
+          if (placement === "row-pinned") await page.setViewportSize({ width: 1280, height: 600 })
+          await page.goto("about:blank")
+          if (surface === "create") {
+            await open(page, "#/pages-record-create")
+            await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+            await chooseRegion(page, prefix, "中部")
+          } else {
+            await open(page, "#/pages-record-edit?route=data.edit&customerId=cus_0002")
+            await expect(page.locator(`#${prefix}-name`)).not.toHaveValue("")
+            await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+            const loaded = await page.locator(`#${prefix}-name`).inputValue()
+            await expect.poll(() => page.evaluate((n) => window.__fdReference!.control.requests("customers.check-name").some((r) => r.key === n && r.settled), loaded)).toBe(true)
+          }
+          const name = result === "duplicate" ? await existingName(page) : `株式会社保存の位置の${placement}`
+          if (result === "failed") await page.evaluate(() => window.__fdReference!.control.failNext("customers.check-name", "unavailable"))
+          await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
+          await page.locator(`#${prefix}-name`).fill(name)
+          await checkStarted(page, name)
+          const save = submit(page, prefix)
+          if (placement === "row-pinned") await scrollFormTo(page, "top")
+          else if (placement === "row") await scrollFormTo(page, "end")
+          else await save.scrollIntoViewIfNeeded()
+          await frames(page, 2)
+          expect(await barPinned(page), `the action bar is ${placement === "row-pinned" ? "" : "not "}pinned to the bottom (${placement})`).toBe(placement === "row-pinned")
+          await recordClicks(page)
+          const before = (await save.boundingBox())!
+          const x = before.x + before.width / 2
+          const y = before.y + before.height * 0.85
+          expect(await testIdAt(page, x, y)).toBe(`${prefix}-submit`)
+          await page.mouse.move(x, y)
+          await page.mouse.down()
+          expect(await releaseCheck(page)).toBe(1)
+          // 理由が、確認中（読み上げだけ）から、結果に応じた文（画面に見える。会社名の項目を挙げる）へ変わる
+          await expect(page.locator(`#${prefix}-notice`)).toContainText(result === "duplicate" ? "会社名（" : "確かめられませんでした")
+          await frames(page, 2)
+          const during = (await save.boundingBox())!
+          const under = await testIdAt(page, x, y)
+          await page.mouse.up()
+          await settle(page)
+          expect(during.y, `Save moved when the ${result} result arrived (${placement})`).toBeCloseTo(before.y, 0)
+          expect(under, `the point pressed is no longer on Save (${placement})`).toBe(`${prefix}-submit`)
+          expect(await recordedClicks(page), `the click did not reach Save (${placement})`).toEqual([`${prefix}-submit`])
+          // 保存できない状態は変わらない（Focusable Disabled のボタン。押しても保存の要求を送らない）
+          await disabled(page, prefix)
+          expect(await requests(page, surface === "create" ? "customers.create" : "customers.update")).toBe(0)
+          await page.evaluate(() => window.__fdReference!.control.unhold("customers.check-name"))
+        }
+      })
+    }
+  }
+
+  /** 会社名に値を直接入れる（入力欄へフォーカスを移さず、スクロールもしない） */
+  const setNameDirectly = (page: Page, prefix: string, name: string) =>
+    page.locator(`#${prefix}-name`).evaluate((el: HTMLInputElement, value) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value)
+      el.dispatchEvent(new Event("input", { bubbles: true }))
+    }, name)
+  /**
+   * 会社名の欄を scroll anchoring の対象から外す（overflow-anchor: none）。スクロールする前に呼ぶ：WebKit は overflow-anchor を anchor を
+   * 選ぶときにだけ読み、選んだ anchor をスクロールの位置が変わるまで保つ。外した後にスクロールしたこと（scroll の event）を記録し、
+   * pressSaveWhileTheNoticeChanges（shorter）が確かめる
+   */
+  const excludeNameFromScrollAnchoring = (page: Page, prefix: string) =>
+    page.locator(`#${prefix}-name`).evaluate((el) => {
+      el.closest<HTMLElement>("[data-slot=field]")!.style.setProperty("overflow-anchor", "none")
+      const w = window as unknown as { __fdScrolledAfterNameExclusion?: boolean }
+      w.__fdScrolledAfterNameExclusion = false
+      window.addEventListener("scroll", () => (w.__fdScrolledAfterNameExclusion = true), { capture: true, passive: true })
+    })
+  /**
+   * 保存のボタンを高さの 85% の位置で押している間に、理由の文の高さが変わる。
+   * - shorter：未入力だった会社名に値が入り、確認中になる。理由は読み上げだけになり、画面の文（「あと 1 項目を入力すると登録できます」と
+   *   項目へ移動するボタン）がなくなる。押している間に入力欄の値を変えるため（利用者は、保存のボタンを押している間に入力欄の値を
+   *   変えられない）、呼ぶ側が、スクロールする前に excludeNameFromScrollAnchoring で会社名の欄を scroll anchoring の対象から外す。
+   *   外さなかった版と、スクロールの後で外した版（5c3d39e）では、CI の WebKit（Linux、webkit-mobile、393×659）で、画面の上端で一部
+   *   だけが見えている会社名の欄に値が入った後の描画で、スクロールの位置が 1px 戻り（213 から 212）、保存のボタンが 1px 下へ動いた
+   *   （5 回中 5 回）。html に overflow-anchor: none を置くと 0px。スクロールの前に会社名の欄（またはすべての欄）を外すと 0px。理由の
+   *   領域、理由の要素、操作の領域を外しても 1px。WebKit は、anchor がないときに選び、スクロールの位置が変わるまで保つ。
+   *   overflow-anchor は選ぶときにだけ読む（ScrollAnchoringController.cpp）。スクロールの後の描画で会社名の欄の中が anchor に選ばれ、
+   *   後から外しても残った。script から見える要素と文字列の位置は、どれも変わっていない（理由の要素の高さだけが変わった）ため、
+   *   anchor は入力欄の中の、script から見えない部分と推測（branch diag/pr93-webkit-scroll、run 50059944675 と 50070574071）
+   * - taller：呼ぶ側が、押す前に会社名を入れ、失敗させる確認を止めておく（地域は未入力。理由は「あと 1 項目」）。押している間に確認が
+   *   失敗し、理由は「未入力の項目が 1 つあります。会社名を確かめられませんでした」と 2 つの項目へ移動するボタンに変わる。押している間に
+   *   入力欄の値を変えない：値を変えた版では、Chromium（desktop、mobile）だけで、値を入れたフレームにスクロールの位置が 3px 戻り、
+   *   保存のボタンを含むフォームの全体が下へ動いた（すべての要素を overflow-anchor: none にすると 0px。Chromium の scroll anchoring。
+   *   会社名の入力欄は、このとき画面の上端で一部だけが見えている）
+   * 押している間に保存のボタンが動かないこと、離した位置がボタンの上にあり、click がボタンに届くことを確かめる
+   */
+  const pressSaveWhileTheNoticeChanges = async (page: Page, prefix: string, change: "shorter" | "taller", at: string) => {
+    const notice = page.locator(`#${prefix}-notice`)
+    await expect(notice).toContainText("あと 1 項目")
+    const save = submit(page, prefix)
+    await recordClicks(page)
+    const before = (await save.boundingBox())!
+    const x = before.x + before.width / 2
+    const y = before.y + before.height * 0.85
+    expect(await testIdAt(page, x, y)).toBe(`${prefix}-submit`)
+    if (change === "shorter") {
+      const exclusion = await page.locator(`#${prefix}-name`).evaluate((el) => ({
+        overflowAnchor: getComputedStyle(el.closest("[data-slot=field]")!).overflowAnchor,
+        scrolledAfter: (window as unknown as { __fdScrolledAfterNameExclusion?: boolean }).__fdScrolledAfterNameExclusion ?? null,
+      }))
+      expect(exclusion, "the company-name field is excluded from scroll anchoring before the page is scrolled (excludeNameFromScrollAnchoring)").toEqual({
+        overflowAnchor: "none",
+        scrolledAfter: true,
+      })
+      await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
+    }
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    if (change === "shorter") {
+      await setNameDirectly(page, prefix, "株式会社理由の高さの変化shorter")
+      await expect(notice).not.toContainText("あと 1 項目")
+    } else {
+      expect(await releaseCheck(page)).toBe(1)
+      await expect(notice).toContainText("会社名を確かめられませんでした")
+    }
+    await frames(page, 2)
+    const during = (await save.boundingBox())!
+    const under = await testIdAt(page, x, y)
+    await page.mouse.up()
+    await settle(page)
+    expect(during.y, `Save moved when the notice changed (${at})`).toBeCloseTo(before.y, 0)
+    expect(under, `the point pressed is no longer on Save (${at})`).toBe(`${prefix}-submit`)
+    expect(await recordedClicks(page), `the click did not reach Save (${at})`).toEqual([`${prefix}-submit`])
+    await page.evaluate(() => window.__fdReference!.control.unhold("customers.check-name"))
+  }
+  /** 地域の一覧が閉じ、ページのスクロールの固定（Base UI の data-base-ui-scroll-locked）が解けるまで待つ（この後でページをスクロールする） */
+  const regionListClosed = async (page: Page) => {
+    await expect(page.getByRole("listbox")).toHaveCount(0)
+    await expect(page.locator("html")).not.toHaveAttribute("data-base-ui-scroll-locked")
+  }
+  /** スクロールの領域の、残りのスクロールの量（px） */
+  const scrollRemaining = (page: Page) =>
+    page.evaluate(() => {
+      const bar = document.querySelector<HTMLElement>("[data-slot=form-actions]")!
+      let container = document.scrollingElement as HTMLElement
+      for (let el = bar.parentElement; el; el = el.parentElement) {
+        const o = getComputedStyle(el).overflowY
+        if (o === "auto" || o === "scroll") {
+          container = el
+          break
+        }
+      }
+      return container.scrollHeight - container.clientHeight - container.scrollTop
+    })
+
+  // Item 50（PR #93 のレビュー）：理由の置き方は、貼り付き方が変わったとき（スクロール）にも、ボタンを押していない間に合わせ直す。
+  // 以前は文の高さが変わったときだけ決め直したため、貼り付いた状態で理由をボタンの上に置いた後、フォームの末尾までスクロールしてから
+  // 理由の高さが変わると、保存のボタンが動いた。640px 以上の画面（操作ボタンを固定する）で、FormActions を 32rem より狭くする（Sheet
+  // などの狭い領域。361px は 393px の画面の領域の幅）。理由は、押している間に高くなる（低くなる変化は、押している間は理由の領域を
+  // 低くしないため、置き方に関係なくボタンは動かない。下のテスト）。フォームの後ろに内容を置き、スクロールの範囲の末尾から離れた位置で測る
+  test("Record Create: after the pinned action bar is scrolled to its place at the end of the form, a notice change while Save is pressed does not move Save", { tag: "@webkit" }, async ({ page }) => {
+    const prefix = "record-create"
+    await page.setViewportSize({ width: 1280, height: 600 })
+    await page.goto("about:blank")
+    await open(page, "#/pages-record-create")
+    await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+    // 会社名を入れ、失敗させる確認を止めておく（押している間に結果を返す）。地域は未入力のままにする
+    const name = "株式会社理由の高さの変化"
+    await page.evaluate(() => window.__fdReference!.control.failNext("customers.check-name", "unavailable"))
+    await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
+    await setNameDirectly(page, prefix, name)
+    await checkStarted(page, name)
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>("[data-slot=form-actions]")!.style.width = "361px"
+      const after = document.createElement("div")
+      after.style.height = "800px"
+      document.querySelector("#record-create-form")!.after(after)
+    })
+    await scrollFormTo(page, "top")
+    await frames(page, 2)
+    expect(await barPinned(page), "the action bar is pinned to the bottom").toBe(true)
+    // 未入力の地域を挙げる理由（項目へ移動するボタンを含む）が、ボタンの上にある
+    await expect(page.locator(`#${prefix}-notice`)).toContainText("あと 1 項目")
+    await expect(page.locator("[data-slot=form-actions] [data-anchor]")).toHaveAttribute("data-anchor", "end")
+    // 操作ボタンの行の本来の位置（固定しない場合）の下端が、画面の下端の 100px 上に来るまでスクロールする
+    await page.evaluate(() => {
+      const bar = document.querySelector<HTMLElement>("[data-slot=form-actions]")!
+      let container = document.scrollingElement as HTMLElement
+      for (let el = bar.parentElement; el; el = el.parentElement) {
+        const o = getComputedStyle(el).overflowY
+        if (o === "auto" || o === "scroll") {
+          container = el
+          break
+        }
+      }
+      const previous = bar.style.position
+      bar.style.position = "static"
+      const natural = bar.getBoundingClientRect().bottom
+      bar.style.position = previous
+      const viewBottom =
+        container === document.scrollingElement ? document.documentElement.clientHeight : container.getBoundingClientRect().top + container.clientTop + container.clientHeight
+      container.scrollTop += natural - (viewBottom - 100)
+    })
+    await frames(page, 2)
+    expect(await barPinned(page), "the action bar is at its place at the end of the form").toBe(false)
+    expect(await scrollRemaining(page), "the scroll position is far from the end of the scroll range").toBeGreaterThan(400)
+    await pressSaveWhileTheNoticeChanges(page, prefix, "taller", "sticky, narrow")
+  })
+
+  // Item 50（PR #93 の検品）：スクロールの範囲の末尾まで見ている間に理由の領域が低くなると、ブラウザがスクロールの位置を範囲に合わせて
+  // 戻し、領域より上のすべてが下へ動く。理由をボタンの下に置く配置では、保存のボタンが下へ動いた（PR #93 の最初の版の 393px と 412px。
+  // 理由をボタンの上に置いていた main では、ボタンの上の文が低くなる分と戻る分が打ち消し合い、動かなかった）。押している間は、理由の
+  // 領域を低くしない
+  for (const placement of ["narrow", "sticky-narrow"] as const) {
+    test(`Record Create: at the end of the scroll range, a notice that gets shorter while Save is pressed does not move Save (${placement})`, { tag: "@webkit" }, async ({ page, isMobile }) => {
+      const prefix = "record-create"
+      // narrow：端末の幅（mobile、webkit-mobile）か 393px（操作ボタンを固定しない）。sticky-narrow：1280×600 で、FormActions を 400px にする
+      if (placement === "sticky-narrow") await page.setViewportSize({ width: 1280, height: 600 })
+      else if (!isMobile) await page.setViewportSize({ width: 393, height: 852 })
+      await page.goto("about:blank")
+      await open(page, "#/pages-record-create")
+      await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+      await chooseRegion(page, prefix, "中部")
+      await regionListClosed(page)
+      if (placement === "sticky-narrow") {
+        await page.evaluate(() => {
+          document.querySelector<HTMLElement>("[data-slot=form-actions]")!.style.width = "400px"
+        })
+      }
+      await excludeNameFromScrollAnchoring(page, prefix)
+      await scrollFormTo(page, "end")
+      await frames(page, 2)
+      expect(await barPinned(page), "the action bar is at its place at the end of the form").toBe(false)
+      expect(await scrollRemaining(page), "the page is scrolled to the end of the scroll range").toBeLessThan(1)
+      await pressSaveWhileTheNoticeChanges(page, prefix, "shorter", placement)
+    })
+  }
+
+  // Item 50（PR #93 の独立レビュー L3、PR #115 の独立レビュー）：押している間に理由の領域を低くしない保持（inline の最小の高さ）は、
+  // 押す前に領域の自身の高さで書いておき（押している間は書かない）、押した操作が終われば、押している間に文が短くなっていても、領域の
+  // 自身の高さに合わせ直す（以前の高さの空きを残さない）。副ボタン（右ボタン）の押下は、押した操作として扱わない（文が短くなれば、すぐに
+  // 合わせる）。PR #93 の以前の版は副ボタンでも保持を始め、pointerup が届かない場合（コンテキストメニュー）は、次の pointerup か
+  // ウィンドウの blur まで、以前の理由の高さの空きが残った（合成の pointerdown で 1 秒後も 69px）。どのボタンも押していないポインターの
+  // 移動、コンテキストメニュー、pointercancel、押している間にフォームが外れた（unmount）場合も、押した操作を終える。
+  // 文の高さは、理由の領域に置いた 40px の要素で変える（FormActions は、描画されない文の変化も MutationObserver で受ける）
+  test("Record Create: the notice height hold equals the area's own height outside a press, holds during a primary press, and leaves no space after each way a press ends", { tag: "@webkit" }, async ({ page }) => {
+    const prefix = "record-create"
+    await page.goto("about:blank")
+    await open(page, "#/pages-record-create")
+    await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+    await expect(page.locator(`#${prefix}-notice`)).toContainText("あと")
+    const slot = page.locator("[data-slot=form-actions-notice]")
+    // inline の最小の高さと、領域の自身の高さ（inline の値を外して読み、戻す）
+    const hold = () =>
+      slot.evaluate((el: HTMLElement) => {
+        const inline = el.style.minHeight
+        el.style.minHeight = ""
+        const own = el.getBoundingClientRect().height
+        const floor = parseFloat(getComputedStyle(el).minHeight) || 0
+        el.style.minHeight = inline
+        return { inline, own: Math.round(own * 10) / 10, floor, height: Math.round(el.getBoundingClientRect().height * 10) / 10 }
+      })
+    // 領域の自身の高さに合っている：CSS の最小の高さより高ければ、その高さ。最小の高さにあれば、inline の値はない
+    const fits = (h: { inline: string; own: number; floor: number }) => (h.own > h.floor + 0.5 ? Math.abs(parseFloat(h.inline) - h.own) < 0.5 : h.inline === "")
+    const fitted = async () => {
+      const h = await hold()
+      return fits(h) ? "fits" : `inline ${h.inline || "none"}, own ${h.own}px`
+    }
+    const addBlock = () =>
+      slot.evaluate((el: HTMLElement) => {
+        const block = document.createElement("div")
+        block.dataset.testBlock = ""
+        block.style.height = "40px"
+        el.appendChild(block)
+      })
+    const removeBlock = () => slot.evaluate((el: HTMLElement) => el.querySelector("[data-test-block]")?.remove())
+    expect(await fitted(), "the hold does not equal the area's own height before any press").toBe("fits")
+    await addBlock()
+    await expect.poll(fitted, { message: "the hold did not follow a taller notice outside a press" }).toBe("fits")
+    const save = submit(page, prefix)
+    await save.scrollIntoViewIfNeeded()
+    const box = (await save.boundingBox())!
+    // 副ボタン：押した操作として扱わない。押している間に文が短くなれば、すぐに合わせる
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down({ button: "right" })
+    await removeBlock()
+    await frames(page, 2)
+    expect(await fitted(), "the hold was kept during a secondary-button press").toBe("fits")
+    await page.mouse.up({ button: "right" })
+    const primaryDown = () => save.dispatchEvent("pointerdown", { button: 0, buttons: 1, pointerType: "mouse", isPrimary: true, bubbles: true })
+    // 主ボタンの押下：押している間に文が短くなっても、領域は低くならず、style も書かない。終わった後に、領域の自身の高さに合わせる
+    const pressAndShorten = async (path: string) => {
+      await addBlock()
+      await expect.poll(fitted, { message: `${path}: the hold did not follow a taller notice before the press` }).toBe("fits")
+      const before = await hold()
+      await primaryDown()
+      await removeBlock()
+      await frames(page, 2)
+      const during = await hold()
+      expect(during.inline, `${path}: the style changed during the press`).toBe(before.inline)
+      expect(during.height, `${path}: the notice area got lower during the press`).toBeCloseTo(before.height, 0)
+      expect(during.own, `${path}: the notice did not get shorter during the press`).toBeLessThan(before.own - 20)
+    }
+    // pointerup が届かなくても、どのボタンも押していないポインターの移動で終える
+    await pressAndShorten("pointer move")
+    await page.mouse.move(box.x + box.width / 2 + 4, box.y + box.height / 2)
+    await expect.poll(fitted, { message: "space was left after a pointer move with no button pressed" }).toBe("fits")
+    // コンテキストメニュー（macOS の control キーと主ボタン）：pointerup が届かなくても終える
+    await pressAndShorten("context menu")
+    await save.dispatchEvent("contextmenu", { button: 0, bubbles: true })
+    await expect.poll(fitted, { message: "space was left after a context menu" }).toBe("fits")
+    // pointercancel
+    await pressAndShorten("pointercancel")
+    await save.dispatchEvent("pointercancel", { pointerType: "mouse", isPrimary: true, bubbles: true })
+    await expect.poll(fitted, { message: "space was left after pointercancel" }).toBe("fits")
+    // 押している間にフォームが外れた（unmount）：外れた領域の inline の値も外す
+    await pressAndShorten("unmount")
+    const detached = await slot.elementHandle()
+    await page.evaluate(() => (location.hash = "#/pages-data-list"))
+    await expect(slot).toHaveCount(0)
+    expect(await detached!.evaluate((el: HTMLElement) => el.style.minHeight), "the hold stayed on the unmounted notice area").toBe("")
+  })
+
+  /**
+   * ResizeObserver の通知を、window.__fdResizeObserverDelay ms 後のタスクで渡す（0 の間はそのまま渡す）。幅を変えた後の描画の更新
+   * （ResizeObserver の通知）が、テストの次の読み取りより後になった CI の順序を、どの環境でも作る（main 4f67be0c、pages-webkit）
+   */
+  const delayResizeObserver = (page: Page) =>
+    page.addInitScript(() => {
+      const Native = window.ResizeObserver
+      const w = window as unknown as { __fdResizeObserverDelay: number }
+      w.__fdResizeObserverDelay = 0
+      window.ResizeObserver = class extends Native {
+        constructor(callback: ResizeObserverCallback) {
+          super((entries, observer) => {
+            const delay = w.__fdResizeObserverDelay
+            if (delay > 0) setTimeout(() => callback(entries, observer), delay)
+            else callback(entries, observer)
+          })
+        }
+      }
+    })
+
+  // PR #115 の独立レビュー：幅が変わって文の行の数が変わった後も、保持は領域の自身の高さに合う（大きさの変化の通知の中では書かず、
+  // 次の描画の前に合わせ直す）。理由の領域に文を置き、狭くすると文の行が増え、広くすると減る（Record Create の理由の文は、1280px
+  // と 240px で同じ 69px だった）。
+  // 横に並べる配置と縦に積む配置の間の変化は、置き方が変わって FormActions が描き直され、描画の後の確認でも合わせ直す。そのため、縦に
+  // 積む配置のまま幅だけを変える（360px と 240px）場合も確かめる。この場合は置き方が変わらず描き直されないため、合わせ直すのは
+  // ResizeObserver の後の次の描画の前だけ（PR #115 の差分のレビュー L1。それを外した変異では、以前のこのテストは 8 回とも通った）
+  async function widthChangeKeepsHold(page: Page, { text, resizeObserverDelay = 0 }: { text: string; resizeObserverDelay?: number }) {
+    const prefix = "record-create"
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.goto("about:blank")
+    await open(page, "#/pages-record-create")
+    await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+    await expect(page.locator(`#${prefix}-notice`)).toContainText("あと")
+    const slot = page.locator("[data-slot=form-actions-notice]")
+    const bar = page.locator("[data-slot=form-actions]")
+    const state = () =>
+      slot.evaluate((el: HTMLElement) => {
+        const inline = el.style.minHeight
+        el.style.minHeight = ""
+        const own = el.getBoundingClientRect().height
+        const floor = parseFloat(getComputedStyle(el).minHeight) || 0
+        el.style.minHeight = inline
+        const fits = own > floor + 0.5 ? Math.abs(parseFloat(inline) - own) < 0.5 : inline === ""
+        return fits ? "fits" : `inline ${inline || "none"}, own ${Math.round(own * 10) / 10}px`
+      })
+    const ownHeight = () => slot.evaluate((el: HTMLElement) => el.getBoundingClientRect().height)
+    // 置き方：揃える端（data-anchor）と、文がボタンより前か。stacked は CSS（@lg/form-actions）が縦に積む並び
+    const arrangement = () =>
+      bar.locator("[data-anchor]").evaluate((el) => ({
+        anchor: el.getAttribute("data-anchor"),
+        noticeFirst: el.firstElementChild?.getAttribute("data-slot") === "form-actions-notice",
+        stacked: getComputedStyle(el).flexDirection === "column",
+      }))
+    // FormActions が今の幅と文を処理し終えるまで待つ（w を渡すと、先に幅を変える）。FormActions は大きさの変化を ResizeObserver の
+    // 通知の中で確かめ（置き方を変えると React が描き直す）、保持は次の描画の前に合わせ直す。ここで作る ResizeObserver は FormActions
+    // のものより後に作るため、同じ通知の中で後に呼ばれる。その後の 2 回の描画と 1 つのタスクで、合わせ直しと、置き方の変更の描画が終わる。
+    // 以前は幅を変えた後、保持が合う（state）までだけ待った。CI の Linux の文字では、理由の領域の高さが横に並べる配置と 360px で
+    // 同じ（189px）ため、すぐに合い、FormActions が 360px を処理する前に置き方を読んだ。横に並べる配置の置き方（文が先、上端）を
+    // 360px の置き方として記録し、FormActions は 240px で初めて縦に積む配置への変化を処理して、画面の下に貼り付いているため下端に
+    // 揃えた（end）。置き方が違うとして失敗した（main 4f67be0c、pages-webkit の webkit-mobile）
+    const handled = (w?: string) =>
+      bar.evaluate(
+        (el: HTMLElement, v) =>
+          new Promise<void>((resolve) => {
+            if (v !== undefined) el.style.width = v
+            const observer = new ResizeObserver(() => {
+              observer.disconnect()
+              requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0)))
+            })
+            observer.observe(el)
+          }),
+        w
+      )
+    const width = (w: string) => handled(w)
+    await slot.evaluate((el: HTMLElement, t) => {
+      const long = document.createElement("p")
+      long.dataset.testBlock = ""
+      long.textContent = t
+      el.appendChild(long)
+    }, text)
+    await expect.poll(state).toBe("fits")
+    // 文を加えた後の処理（ResizeObserver の通知と、それが求めた次の描画の前の合わせ直し）を残さない。残ると、合わせ直しが次の幅の
+    // 変化の後に動き、その幅を処理する（再現のテストで、通知を遅らせても置き方が先に変わった）
+    await handled()
+    const wide = await ownHeight()
+    if (resizeObserverDelay > 0) await page.evaluate((d) => ((window as unknown as { __fdResizeObserverDelay: number }).__fdResizeObserverDelay = d), resizeObserverDelay)
+    // 縦に積む配置へ（置き方が変わる）
+    await width("360px")
+    await expect.poll(state, { message: "the hold does not equal the area's own height after the bar became stacked" }).toBe("fits")
+    const stacked = await ownHeight()
+    const stackedArrangement = await arrangement()
+    // 縦に積む配置の置き方（縦に積む配置で文がボタンより前なのは、下端に揃える場合だけ。useNoticeArrangement）
+    expect(stackedArrangement.stacked, "the bar is not stacked at 360px").toBe(true)
+    expect(stackedArrangement.noticeFirst, "the bar is stacked at 360px, but the notice and the buttons keep the side-by-side order").toBe(stackedArrangement.anchor === "end")
+    // 縦に積む配置のまま狭くする（置き方は変わらない）
+    await width("240px")
+    await expect.poll(state, { message: "the hold does not equal the area's own height after the stacked bar got narrower" }).toBe("fits")
+    expect(await arrangement(), "the arrangement changed between 360 and 240 px (the test needs the same arrangement)").toEqual(stackedArrangement)
+    const narrow = await ownHeight()
+    expect(narrow, "the notice did not get taller in the narrower bar").toBeGreaterThan(stacked + 10)
+    // 縦に積む配置のまま広くする
+    await width("360px")
+    await expect.poll(state, { message: "space was left after the stacked bar got wider" }).toBe("fits")
+    expect(await arrangement(), "the arrangement changed between 240 and 360 px (the test needs the same arrangement)").toEqual(stackedArrangement)
+    expect(await ownHeight()).toBeCloseTo(stacked, 0)
+    // 元の幅（横に並べる配置）へ
+    await width("")
+    await expect.poll(state, { message: "space was left after the bar got wider" }).toBe("fits")
+    expect(await ownHeight()).toBeCloseTo(wide, 0)
+    return { wide, stacked, narrow }
+  }
+
+  test("Record Create: after a width change, the notice height hold equals the area's own height", { tag: "@webkit" }, async ({ page }) => {
+    await widthChangeKeepsHold(page, { text: "幅が変わると行の数が変わる、確かめるための長い文です。".repeat(4) })
+  })
+
+  // main 4f67be0c の pages-webkit（webkit-mobile）の失敗の再現：FormActions が幅の変化を処理する（ResizeObserver の通知）のが、
+  // テストの次の読み取りより後になる順序を、通知を 500ms 遅らせて作る。文は、横に並べる配置と 360px で同じ 1 行（CI の Linux の文字で
+  // 長い文が同じ 5 行だった状態。保持はすぐに合う）、240px で 2 行になる長さにする。幅を変えた後に FormActions の処理を待たない
+  // 以前のテストは、360px の置き方として横に並べる配置の置き方を読み、失敗する
+  test("Record Create: the width test reads the arrangement after FormActions has handled each width change, also when ResizeObserver notifications come late (main 4f67be0c pages-webkit)", { tag: "@webkit" }, async ({ page }) => {
+    await delayResizeObserver(page)
+    const { wide, stacked } = await widthChangeKeepsHold(page, { text: "行の数が変わる、確かめるための文です。", resizeObserverDelay: 500 })
+    expect(stacked, "the scenario needs the same notice height at the full width and at 360px").toBeCloseTo(wide, 0)
+  })
+
+  // Item 50（PR #93 のレビュー）：横に並べるか縦に積むかは、CSS（@lg/form-actions の Container Query）が決めた並びで判断する。以前は
+  // clientWidth（整数に丸めた幅）で判断し、511.6px の領域では、CSS は縦に積み、置き方は横に並べる配置として決めたため、理由がボタンの
+  // 上に入り、保存のボタンが動いた
+  test("Record Create: at a FormActions width just below 32rem (511.6px), a duplicate result while Save is pressed does not move Save", { tag: "@webkit" }, async ({ page }) => {
+    const prefix = "record-create"
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.goto("about:blank")
+    await open(page, "#/pages-record-create")
+    await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+    await chooseRegion(page, prefix, "中部")
+    const name = await existingName(page)
+    await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
+    await page.locator(`#${prefix}-name`).fill(name)
+    await checkStarted(page, name)
+    const bar = page.locator("[data-slot=form-actions]")
+    await bar.evaluate((el: HTMLElement) => {
+      el.style.width = "511.6px"
+    })
+    await scrollFormTo(page, "end")
+    await frames(page, 2)
+    expect(await barPinned(page), "the action bar is not pinned").toBe(false)
+    expect(await page.locator("[data-slot=form-actions-buttons]").evaluate((el) => getComputedStyle(el.parentElement!).flexDirection), "CSS stacks the notice and the buttons").toBe("column")
+    const save = submit(page, prefix)
+    await recordClicks(page)
+    const before = (await save.boundingBox())!
+    const x = before.x + before.width / 2
+    const y = before.y + before.height * 0.85
+    expect(await testIdAt(page, x, y)).toBe(`${prefix}-submit`)
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    expect(await releaseCheck(page)).toBe(1)
+    await expect(page.locator(`#${prefix}-notice`)).toContainText("会社名（")
+    await frames(page, 2)
+    const during = (await save.boundingBox())!
+    const under = await testIdAt(page, x, y)
+    await page.mouse.up()
+    await settle(page)
+    expect(during.y, "Save moved when the duplicate result arrived").toBeCloseTo(before.y, 0)
+    expect(under, "the point pressed is no longer on Save").toBe(`${prefix}-submit`)
+    expect(await recordedClicks(page), "the click did not reach Save").toEqual([`${prefix}-submit`])
+    await page.evaluate(() => window.__fdReference!.control.unhold("customers.check-name"))
+  })
+
+  // Item 50（PR #93 の独立レビュー M2）：640px 以上の画面で FormActions を 32rem より狭くし（縦に積む配置で、画面の下に固定する
+  // 操作ボタン）、ページをスクロールの範囲の末尾まで動かす（操作ボタンはフォームの末尾の位置にあり、貼り付いていない）。理由が、読み上げ
+  // だけ（確認中。理由の領域の高さは 0）から画面に見える文（重複）に変わる間、保存のボタンを押している。以前は Chromium だけで、
+  // スクロールの位置が文とボタンの間（0.75rem）と同じ量だけ進み（230 から 242）、保存のボタンが 12px（ルートの文字の大きさが 20px
+  // では 15px）上へ動いて、click がフォームに届いた（独立レビューの D3、8 回のうち 8 回。WebKit は 0px）。タッチ操作の project
+  // （mobile、webkit-mobile）では、文字の入力欄にフォーカスがある間は固定を解除する（static）。貼り付いていない点は同じ
+  for (const surface of ["create", "edit"] as const) {
+    for (const root of [16, 20]) {
+      test(`Record ${surface === "create" ? "Create" : "Edit"}: a sticky stacked action bar scrolled to the end keeps Save in place when the notice becomes visible while Save is pressed (root ${root}px)`, { tag: "@webkit" }, async ({ page, isMobile }) => {
+        const prefix = `record-${surface}`
+        if (root !== 16) {
+          await page.addInitScript((size) => {
+            const sheet = new CSSStyleSheet()
+            sheet.replaceSync(`html { font-size: ${size}px !important }`)
+            document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
+          }, root)
+        }
+        await page.setViewportSize({ width: 1280, height: 600 })
+        await page.goto("about:blank")
+        if (surface === "create") {
+          await open(page, "#/pages-record-create")
+          await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+          await chooseRegion(page, prefix, "中部")
+          await regionListClosed(page)
+        } else {
+          await open(page, "#/pages-record-edit?route=data.edit&customerId=cus_0002")
+          await expect(page.locator(`#${prefix}-name`)).not.toHaveValue("")
+          await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+          const loaded = await page.locator(`#${prefix}-name`).inputValue()
+          await expect.poll(() => page.evaluate((n) => window.__fdReference!.control.requests("customers.check-name").some((r) => r.key === n && r.settled), loaded)).toBe(true)
+        }
+        const name = await existingName(page)
+        await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
+        await page.locator(`#${prefix}-name`).fill(name)
+        await checkStarted(page, name)
+        await page.locator("[data-slot=form-actions]").evaluate((el: HTMLElement) => {
+          el.style.width = "400px"
+        })
+        await scrollFormTo(page, "end")
+        await frames(page, 3)
+        const layout = await page.locator("[data-slot=form-actions]").evaluate((bar) => ({
+          position: getComputedStyle(bar).position,
+          direction: getComputedStyle(bar.querySelector("[data-slot=form-actions-buttons]")!.parentElement!).flexDirection,
+          gap: getComputedStyle(bar.querySelector("[data-slot=form-actions-buttons]")!.parentElement!).rowGap,
+          notice: bar.querySelector("[data-slot=form-actions-notice]")!.getBoundingClientRect().height,
+        }))
+        // 文が見えない間も、文の領域とボタンの間は 0.75rem（main と同じ。文が現れても間は変わらない）
+        expect(layout, "the action bar in the stacked layout, with no visible notice text (checking)").toEqual({ position: isMobile ? "static" : "sticky", direction: "column", gap: `${0.75 * root}px`, notice: 0 })
+        expect(await barPinned(page), "the action bar is at its place at the end of the form").toBe(false)
+        expect(await scrollRemaining(page), "the page is scrolled to the end of the scroll range").toBeLessThan(1)
+        const save = submit(page, prefix)
+        await recordClicks(page)
+        const before = (await save.boundingBox())!
+        const x = before.x + before.width / 2
+        const y = before.y + before.height * 0.85
+        expect(await testIdAt(page, x, y)).toBe(`${prefix}-submit`)
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        expect(await releaseCheck(page)).toBe(1)
+        await expect(page.locator(`#${prefix}-notice`)).toContainText("会社名（")
+        await frames(page, 2)
+        const during = (await save.boundingBox())!
+        const under = await testIdAt(page, x, y)
+        await page.mouse.up()
+        await settle(page)
+        expect(during.y, "Save moved when the notice became visible").toBeCloseTo(before.y, 0)
+        expect(under, "the point pressed is no longer on Save").toBe(`${prefix}-submit`)
+        expect(await recordedClicks(page), "the click did not reach Save").toEqual([`${prefix}-submit`])
+        await page.evaluate(() => window.__fdReference!.control.unhold("customers.check-name"))
+      })
+    }
+  }
+
+  // Item 50（PR #93 のレビュー）：縦に積む配置で理由とボタンの並びを変えるときは、要素を作り直さず、key で移す。以前は理由の要素を
+  // 作り直し、32rem より狭い領域では、フォームを開くたびに理由（SaveBlockerNotice）が 2 回作られた
+  test("Record Create: below 32rem, the save reasons are created once when the form opens", { tag: "@webkit" }, async ({ page, isMobile }) => {
+    if (!isMobile) await page.setViewportSize({ width: 393, height: 852 })
+    // 加えた要素と取り除いた要素（その中を含む）から、理由の要素（#record-create-notice）と form を集める
+    await page.addInitScript(() => {
+      const seen = { notice: [] as Element[], form: [] as Element[] }
+      ;(window as unknown as { __created: typeof seen }).__created = seen
+      const collect = (node: Node) => {
+        if (!(node instanceof Element)) return
+        for (const [key, selector] of [["notice", "#record-create-notice"], ["form", "#record-create-form"]] as const) {
+          const found = [...(node.matches(selector) ? [node] : []), ...node.querySelectorAll(selector)]
+          for (const el of found) if (!seen[key].includes(el)) seen[key].push(el)
+        }
+      }
+      new MutationObserver((records) => {
+        for (const r of records) {
+          r.addedNodes.forEach(collect)
+          r.removedNodes.forEach(collect)
+        }
+      }).observe(document, { childList: true, subtree: true })
+    })
+    await open(page, "#/pages-record-create")
+    await expect(page.getByTestId("record-create-owner")).toBeEnabled()
+    await expect(page.locator("#record-create-notice")).toContainText("あと")
+    await expect(page.locator("[data-slot=form-actions] [data-anchor]")).toHaveAttribute("data-anchor", "start")
+    const created = await page.evaluate(() => {
+      const seen = (window as unknown as { __created: { notice: Element[]; form: Element[] } }).__created
+      return { notice: seen.notice.length, form: seen.form.length }
+    })
+    expect(created.form, "the form was created more than once").toBe(1)
+    expect(created.notice, "the save reasons were created more than once").toBe(1)
+  })
+
+  // Item 50（PR #93 のレビュー）：操作の領域の幅が 32rem をまたいでも、理由の中のボタン（項目へ移動）と保存のボタンのフォーカスを
+  // 失わない。以前は理由の要素を作り直し、フォーカスが <body> に移った
+  test("Record Create: focus on a button in the save reasons, or on Save, stays when the action bar crosses 32rem", { tag: "@webkit" }, async ({ page }) => {
+    const prefix = "record-create"
+    // フォームの全体が収まる高さ（操作ボタンは貼り付かない。理由はボタンの下に置く）
+    await page.setViewportSize({ width: 1280, height: 1800 })
+    await page.goto("about:blank")
+    await open(page, "#/pages-record-create")
+    await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+    const bar = page.locator("[data-slot=form-actions]")
+    const layout = page.locator("[data-slot=form-actions] [data-anchor]")
+    const target = page.locator(`#${prefix}-notice button[data-blocker]`).first()
+    await expect(target).toBeVisible()
+    const blocker = await target.getAttribute("data-blocker")
+    const width = async (w: string) => {
+      await bar.evaluate((el: HTMLElement, value) => {
+        el.style.width = value
+      }, w)
+      await frames(page, 2)
+      expect(await barPinned(page), "the action bar is not pinned").toBe(false)
+    }
+    const focusedBlocker = () => page.evaluate(() => document.activeElement?.getAttribute("data-blocker") ?? document.activeElement?.tagName ?? null)
+    await width("")
+    // 横に並べる配置 → 縦に積む配置（項目へ移動するボタンにフォーカス）
+    await target.focus()
+    await width("400px")
+    expect(await focusedBlocker(), "focus left the save reasons (row to stacked)").toBe(blocker)
+    // 縦に積む配置で理由がボタンの下にある → 横に並べる配置
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await width("")
+    await width("400px")
+    await expect(layout).toHaveAttribute("data-anchor", "start")
+    await target.focus()
+    await width("")
+    expect(await focusedBlocker(), "focus left the save reasons (stacked to row)").toBe(blocker)
+    // 保存のボタン（縦に積む配置 → 横に並べる配置で、ボタンを DOM の中で移す）
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await width("400px")
+    await expect(layout).toHaveAttribute("data-anchor", "start")
+    await submit(page, prefix).focus()
+    await width("")
+    await expect(submit(page, prefix), "focus left Save (stacked to row)").toBeFocused()
+  })
+
+  // Item 50（O3）：会社名の重複は、結果が届いた時点で、フォーカスが会社名にあっても示す。保存できない理由は「修正が必要」と数える。
+  // 以前は Blur まで示さず、理由は「会社名（入力の途中）」のままだった。保存のボタン（Focusable Disabled）を押しても Blur が起きないため、
+  // 押した後も変わらなかった（独立レビューの O3）
+  for (const surface of ["create", "edit"] as const) {
+    test(`Record ${surface === "create" ? "Create" : "Edit"}: a duplicate found while the company name has focus is shown at once and counted as needing correction`, { tag: "@webkit" }, async ({ page }) => {
+      const prefix = `record-${surface}`
+      if (surface === "create") {
+        await open(page, "#/pages-record-create")
+        await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+        await chooseRegion(page, prefix, "中部")
+      } else {
+        await open(page, "#/pages-record-edit?route=data.edit&customerId=cus_0002")
+        await expect(page.locator(`#${prefix}-name`)).not.toHaveValue("")
+        await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+      }
+      const input = page.locator(`#${prefix}-name`)
+      const name = await existingName(page)
+      await input.fill(name)
+      await expect(input).toBeFocused()
+      await expectResultConveyed(page, prefix, "ja", "duplicate")
+      await expect(input).toBeFocused()
+      await disabled(page, prefix)
+      const notice = await noticeText(page, prefix)
+      expect(notice).toContain(RESULTS.ja.invalidNotice)
+      expect(notice).toMatch(/会社名\s*（修正が必要）/)
+      expect(notice).not.toContain("入力の途中")
+      // 保存のボタン（Focusable Disabled）を押しても、保存の要求は送らず、示している内容は変わらない。aria-disabled のボタンは
+      // locator.click が押せるまで待つため、マウスで押す
+      const save = submit(page, prefix)
+      await save.scrollIntoViewIfNeeded()
+      const box = (await save.boundingBox())!
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+      await settle(page)
+      expect(await requests(page, surface === "create" ? "customers.create" : "customers.update")).toBe(0)
+      expect(await noticeText(page, prefix)).toBe(notice)
+      await expectResultConveyed(page, prefix, "ja", "duplicate")
     })
   }
 
@@ -1086,9 +1863,63 @@ test.describe("a company-name rule error that appears on blur does not move the 
     await expect(page.getByTestId(`${prefix}-name-error`)).toHaveText("Enter a company name.")
     await expect(name).toHaveAccessibleDescription(/Enter a company name\./)
     await name.fill("a".repeat(81))
-    await expect(page.getByTestId(`${prefix}-name-result`)).toHaveText("80 characters or fewer")
+    await expect(page.getByTestId(`${prefix}-name-result`)).toHaveText("≤ 80 characters")
     await expect(page.getByTestId(`${prefix}-name-error`)).toHaveText("Company name must be 80 characters or fewer.")
     // 英語の画面に日本語を混ぜない
     for (const id of [`${prefix}-name-result`, `${prefix}-name-error`]) expect(await page.getByTestId(id).textContent()).not.toMatch(/[぀-ヿ一-鿿]/)
+  })
+})
+
+// Item 50：連絡先とメモの規則のエラー（形式、文字数）も、会社名と同じく配置を変えずに示す。Blur で出るため、別の欄を押した
+// mousedown の時点で出る。以前はエラーの文が入力欄の下に入り、項目が約 28px 高くなって、押している次の欄が動いた
+// （離した位置が外れ、押した操作が失われる）。短い文はラベルの行の終わり、アイコンは入力欄の中、全文は入力欄の説明。
+// メモは最後の項目で、次はフォームの操作の帯のキャンセル。帯の保存できない理由の文（SaveBlockerNotice）は、エラーが現れると文が変わる
+// が、押している間は帯の高さを保つ（PR #93 の FormActions）ため、キャンセルは動かない。メモのエラーはキャンセルを押して出し、
+// キャンセルに click が届くこと（未保存の入力の確認が開く）を確かめる（PR #112 の独立レビュー N2。以前は上の電話番号を押していた）。
+test.describe("Record Create: contact and note rule errors that appear on blur do not move the pressed control (item 50)", { tag: "@webkit" }, () => {
+  const CASES = [
+    { locale: "ja", field: "email", value: "yamada", press: "#record-create-phone", short: "例：you@example.com", full: "メールアドレスの形式が正しくありません（例：you@example.com）" },
+    { locale: "ja", field: "phone", value: "03 1234 5678", press: "#record-create-note", short: "例：03-1234-5678", full: "電話番号は、数字とハイフンで入力してください（例：03-1234-5678）" },
+    { locale: "ja", field: "note", value: "あ".repeat(2001), press: "[data-testid=record-create-cancel]", short: "2,000 文字以内にしてください", full: "メモは 2,000 文字以内で入力してください" },
+    { locale: "en", field: "email", value: "yamada", press: "#record-create-phone", short: "e.g. you@example.com", full: "Enter a valid email address, such as you@example.com." },
+    // 電話番号のラベルの行は 256px（640px 以上）。英語のラベルと短い文が、Linux の CI のフォントでも収まる幅
+    { locale: "en", field: "phone", value: "03 1234 5678", press: "#record-create-note", short: "e.g. 03-1234-5678", full: "Use digits and hyphens, such as 03-1234-5678." },
+    { locale: "en", field: "note", value: "a".repeat(2001), press: "[data-testid=record-create-cancel]", short: "2,000 characters or fewer", full: "Notes must be 2,000 characters or fewer." },
+  ] as const
+  for (const c of CASES) {
+    test(`${c.locale}: the ${c.field} error appears while ${c.press} is pressed; the field keeps its height, the pressed control stays and receives the click`, async ({ page }) => {
+      await open(page, `${c.locale === "en" ? "?locale=en" : ""}#/pages-record-create`)
+      await page.getByTestId("record-create-show-details").click()
+      const control = page.locator(`#record-create-${c.field}`)
+      await control.fill(c.value)
+      await pressWhileRuleErrorAppears(page, control, page.locator(c.press), c)
+      // キャンセルは、未保存の入力があるため、移動の前に確認を開く。ほかの欄は、押した欄にフォーカスが移る
+      if (c.field === "note") await expect(page.getByRole("alertdialog")).toBeVisible()
+      else await expect(page.locator(c.press)).toBeFocused()
+    })
+  }
+
+  // 右から左の文書でも、電話番号（type="tel"）のエラーのアイコンは入力欄の末尾の余白に置き、番号の先頭の数字に重ねない。
+  // Chromium は、右から左の文書でも type="tel" の入力欄を左から右で表示する（末尾の余白は右）。以前は FieldControl の囲みが右から左の
+  // ままで、囲みの末尾（end-4）のアイコンが左に移り、先頭の数字に重なった（PR #112 の独立レビュー N1）
+  test("right-to-left document: the phone error icon sits in the end padding of the phone input, not over the digits", async ({ page }) => {
+    await open(page, "?locale=en#/pages-record-create")
+    await page.getByTestId("record-create-show-details").click()
+    await page.evaluate(() => (document.documentElement.dir = "rtl"))
+    const phone = page.locator("#record-create-phone")
+    await phone.fill("03 1234 5678")
+    await phone.blur()
+    await expect(phone).toHaveAttribute("aria-invalid", "true")
+    const icon = page.locator("[data-slot=field]", { has: phone }).locator("[data-slot=field-control-icon]")
+    await expect(icon).toBeVisible()
+    const input = await phone.evaluate((el) => {
+      const style = getComputedStyle(el)
+      const box = el.getBoundingClientRect()
+      return { direction: style.direction, left: box.left, right: box.right, paddingLeft: parseFloat(style.paddingLeft), paddingRight: parseFloat(style.paddingRight) }
+    })
+    const i = (await icon.boundingBox())!
+    // 末尾の余白は、左から右の入力欄では右、右から左の入力欄では左
+    if (input.direction === "ltr") expect(i.x, `the icon is outside the right padding (direction ltr, padding ${input.paddingRight}px)`).toBeGreaterThanOrEqual(input.right - input.paddingRight - 0.5)
+    else expect(i.x + i.width, `the icon is outside the left padding (direction rtl, padding ${input.paddingLeft}px)`).toBeLessThanOrEqual(input.left + input.paddingLeft + 0.5)
   })
 })

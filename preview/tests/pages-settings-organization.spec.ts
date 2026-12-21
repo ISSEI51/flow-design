@@ -353,8 +353,8 @@ test.describe("organization in English", { tag: "@webkit" }, () => {
 // 393px の幅では名前の折り返しが戻り、行の高さが 19.2〜38.5px 縮んだ（取得の応答の後に、下の行が動いた）
 test.describe("organization: a refetch after a change elsewhere keeps the status in place (item 43)", { tag: "@webkit" }, () => {
   const COPY = {
-    ja: { short: "最新の設定を表示", full: "保存されている最新の設定を表示しています。" },
-    en: { short: "Showing latest", full: "The latest saved setting is shown." },
+    ja: { short: "最新を表示", full: "保存されている最新の設定を表示しています。" },
+    en: { short: "Reloaded", full: "The latest saved setting is shown." },
   } as const
   const frames = (page: Page, count: number) =>
     page.evaluate((n) => new Promise<void>((resolve) => {
@@ -416,7 +416,7 @@ test.describe("organization: a refetch after a change elsewhere keeps the status
 test.describe("organization: a change not sent while permissions were being checked (item 43)", { tag: "@webkit" }, () => {
   const COPY = {
     ja: {
-      short: "送っていません",
+      short: "未送信",
       full: "最新の権限を確認していたため、この変更は送っていません。元の設定に戻しました。もう一度変更してください。",
       lost: "あなたのロールが変更されたため、組織の設定を変更できなくなりました。直前の変更と、保存していない変更は反映されていません。",
     },

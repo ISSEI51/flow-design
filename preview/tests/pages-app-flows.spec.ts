@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
-import { expectMappingChosen, revealOption } from "./helpers"
+import { expectMappingChosen, openedOverlay, revealOption } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { expectRoute, hashOf, openAccountMenu, openApp, openAppAs, openFromSidebar, signInWithForm } from "./pages-app-helpers"
 
@@ -91,6 +91,7 @@ test.describe("data management", { tag: "@webkit" }, () => {
     const scrollBefore = await mainScrollTop(page)
     expect(scrollBefore).toBeGreaterThan(0)
     await trigger.click()
+    await openedOverlay(page.getByTestId("data-list-sheet"))
     await page.getByTestId("data-list-sheet-open").click()
     await expect(page.getByTestId("record-detail-title")).toHaveText(name)
     await page.getByTestId("record-detail-edit").click()
@@ -182,6 +183,7 @@ test.describe("analysis", { tag: "@webkit" }, () => {
     const first = rows.first()
     const name = (await first.locator("td").first().textContent())!
     await first.getByRole("button", { name: `${name}の詳細を開く` }).click()
+    await openedOverlay(page.getByTestId("drill-sheet"))
     await page.getByTestId("drill-sheet").getByTestId("drill-open-customer").click()
     // Reference Application では、実際の顧客の詳細へ移る
     await expectRoute(page, "data.detail")
@@ -228,7 +230,29 @@ test.describe("import", { tag: "@webkit" }, () => {
     await page.getByTestId("import-next").click()
     await expect(page.getByTestId("import-heading")).toHaveText("データの検証")
     await page.getByTestId("import-next").click()
-    await page.getByTestId("import-run").click()
+    // 実行のボタンを押している間（pointerdown から click まで）、ボタンは動かず、理由の領域の style も、押す前の値から変わらない。
+    // PR #93 の後の main では、FormActions が押した時点で理由の領域に今の高さを最小の高さとして書き（縦に積む配置で 0px、横に並べる
+    // 配置で 48px）、webkit-mobile で pointerdown と mousedown の間に文書のスクロールの位置が 140 から 0 に変わって、ボタンが 140px
+    // 下へ動き、離した位置がボタンの外になった（ジョブが始まらない。main aeed530b で 40 回のうち 8 回）。文書が 140px スクロールできる
+    // のは、Preview が確かめるための領域（reference-verify）を App Shell の下に置くため。style は、FormActions の pointerdown の処理
+    // （document の capture）の後（mousedown 以降）にも読む。押す前の値と比べる（理由がある領域では、保持は押す前に書いてある）
+    const run = page.getByTestId("import-run")
+    await expect(run).toBeEnabled()
+    await run.evaluate((button) => {
+      const slot = button.closest("[data-slot=form-actions]")!.querySelector<HTMLElement>("[data-slot=form-actions-notice]")!
+      const log: { type: string; top: number; minHeight: string; onRun: boolean }[] = []
+      ;(window as unknown as { __runPress: typeof log }).__runPress = log
+      for (const type of ["pointerdown", "mousedown", "pointerup", "click"])
+        window.addEventListener(type, (e) => log.push({ type, top: button.getBoundingClientRect().top, minHeight: slot.style.minHeight, onRun: button.contains(e.target as Node) }), { capture: true, once: true })
+    })
+    const minHeightBefore = await run.evaluate((button) => button.closest("[data-slot=form-actions]")!.querySelector<HTMLElement>("[data-slot=form-actions-notice]")!.style.minHeight)
+    await run.click()
+    const press = await page.evaluate(() => (window as unknown as { __runPress: { type: string; top: number; minHeight: string; onRun: boolean }[] }).__runPress)
+    expect(press.map((p) => p.type), "the events of the press on the run button").toEqual(["pointerdown", "mousedown", "pointerup", "click"])
+    const moved = press.map((p) => `${p.type} ${Math.round((p.top - press[0].top) * 10) / 10}px`)
+    expect(press.every((p) => Math.abs(p.top - press[0].top) < 0.5), `the run button moved while it was pressed (${moved.join(", ")})`).toBe(true)
+    expect(press.map((p) => p.onRun), "the press ended outside the run button").toEqual([true, true, true, true])
+    expect(press.map((p) => p.minHeight), "the style of the notice area changed while the run button was pressed").toEqual([minHeightBefore, minHeightBefore, minHeightBefore, minHeightBefore])
     await expect(page).toHaveURL(/jobId=job_\d+/)
     const jobId = new URL(page.url()).hash.match(/jobId=(job_\d+)/)![1]
     await page.evaluate((ms) => window.__fdReference!.clock.advance(ms), JOB_STEP_MS)
@@ -255,7 +279,155 @@ test.describe("import", { tag: "@webkit" }, () => {
     await listReady(page)
     await expect(page.locator("[data-slot=data-table-row-trigger]", { hasText: "株式会社はるかぜ工房" })).toBeVisible()
   })
+
+  // PR #115 の独立レビュー M1：理由の領域が CSS の最小の高さより高い場合（項目の対応付けの手順の「見出しから登録先を決められない列が
+  // …」）も、押している間（pointerdown から click まで）は style を書かない。保持（最小の高さ）は押す前に書いてある。PR #115 の最初の
+  // 版は、この場合に pointerdown で最小の高さを書き、webkit-mobile で文書のスクロールの位置が 140 から 0 に変わって、押した操作が
+  // 140px 動いた（独立レビューで、項目の対応付けの手順の 36 回の押下のうち 24 回）。手順は独立レビューの docmax と同じ：ファイルの選択の
+  // 手順で、文書と App Shell の本文をページのスクリプトで末尾までスクロールし（利用者のスクロールの代わり。Playwright の click の前の
+  // スクロールに頼らない）、「次へ」をマウスで押す。項目の対応付けの手順で、「戻る」を本文の中で見える位置へスクロールし（本文の
+  // スクロールだけ。文書は末尾のまま）、マウスで押す（click で前の手順へ戻る）。テストは、押す前に style も DOM も変えない（押す前の
+  // style の変更は、この状態を解く。独立レビューの layout）。文書が 140px ほどスクロールできるのは、Preview が確かめるための領域
+  // （reference-verify）を App Shell の下に置くため。3 回繰り返す。画面は webkit-mobile と同じ 393 × 659px にする（広い画面では、
+  // 横に並べる配置で文が 2 行になり、領域が最小の高さ（ボタンの高さ）に収まる）
+  test("a press while the notice area is taller than its minimum writes no style, and the pressed button does not move with the document scrolled to its end (PR #115 review M1)", async ({ page }) => {
+    const twoFrames = () => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+    const pressAt = async (testId: string) => {
+      const box = (await page.getByTestId(testId).boundingBox())!
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await page.mouse.down()
+      await page.mouse.up()
+    }
+    await page.setViewportSize({ width: 393, height: 659 })
+    await openAppAs(page, "usr_sato", "?route=data.list")
+    await listReady(page)
+    await page.getByRole("button", { name: "取り込む" }).first().click()
+    await expectRoute(page, "workflow.import")
+    await page.getByTestId("import-sample").click()
+    await expect(page.getByTestId("import-file")).toContainText("9行を読み込みました")
+    const heading = page.getByTestId("import-heading")
+    const next = page.getByTestId("import-next")
+    const back = page.getByTestId("import-back")
+    type Press = { type: string; top: number; minHeight: string; onBack: boolean; docY: number }
+    for (let round = 1; round <= 3; round++) {
+      await expect(heading).toHaveText("ファイルの選択")
+      await expect(next).toBeEnabled()
+      const atNext = await next.evaluate(scrollToEndAtFirstStep)
+      expect(atNext.docY, `round ${round}: the document is not scrolled at the first step`).toBeGreaterThan(0)
+      expect(atNext.onNext, `round ${round}: the point to press is not on Next`).toBe(true)
+      await twoFrames()
+      await pressAt("import-next")
+      await expect(heading).toHaveText("項目の対応付け")
+      await expect(back).toBeEnabled()
+      const setup = await back.evaluate(scrollBackIntoMain, { refocusHeading: false })
+      await twoFrames()
+      // 前提：文書がスクロールしている。理由の領域は、CSS の最小の高さより高い
+      expect(setup.docY, `round ${round}: the document is not scrolled`).toBeGreaterThan(0)
+      expect(setup.slotHeight, `round ${round}: the notice area is not taller than its minimum height (${setup.floor}px)`).toBeGreaterThan(setup.floor + 0.5)
+      expect(setup.onBack, `round ${round}: the point to press is not on the back button`).toBe(true)
+      const beforePress = await back.evaluate((button) => {
+        const slot = button.closest("[data-slot=form-actions]")!.querySelector<HTMLElement>("[data-slot=form-actions-notice]")!
+        const log: { type: string; top: number; minHeight: string; onBack: boolean; docY: number }[] = []
+        ;(window as unknown as { __backPress: typeof log }).__backPress = log
+        for (const type of ["pointerdown", "mousedown", "pointerup", "click"])
+          window.addEventListener(type, (e) => log.push({ type, top: button.getBoundingClientRect().top, minHeight: slot.style.minHeight, onBack: button.contains(e.target as Node), docY: scrollY }), { capture: true, once: true })
+        const main = document.querySelector<HTMLElement>("[data-slot=app-shell-main]")!
+        const r = button.getBoundingClientRect()
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        return { mainTop: main.scrollTop, docY: scrollY, onBack: !!hit && button.contains(hit) }
+      })
+      // 前提：準備のスクロールの後、押すまでに、本文の位置が変わらず、押す位置が「戻る」の上にある（main a3f1bd5b の CI では、本文が 0 に
+      // 戻り、押す位置が「戻る」の外になった）。文書の位置は比べない：macOS の WebKit では、2 回目と 3 回目に、準備で本文をスクロールした
+      // 10〜12ms 後に、スクリプトの呼び出しなしで文書の位置が 140 から 0 に変わることがある（main a3f1bd5b で 120 回のうち 4 回。Linux の
+      // WebKit では 120 回のうち 0 回）。その回は、文書が末尾にない状態で「戻る」を押す（この変更の前から、その回で検品は失敗しない）
+      expect({ mainTop: beforePress.mainTop, onBack: beforePress.onBack }, `round ${round}: App Shell main moved between the setup scroll and the press (document ${setup.docY} → ${beforePress.docY})`).toEqual({ mainTop: setup.mainTop, onBack: true })
+      await pressAt("import-back")
+      const press = await page.evaluate(() => (window as unknown as { __backPress: Press[] }).__backPress)
+      const at = press.map((p) => `${p.type} top ${Math.round((p.top - press[0].top) * 10) / 10}px document ${Math.round(p.docY)}`).join(", ")
+      expect(press.map((p) => p.type), `round ${round}: the events of the press on the back button`).toEqual(["pointerdown", "mousedown", "pointerup", "click"])
+      expect(press.every((p) => Math.abs(p.top - press[0].top) < 0.5), `round ${round}: the back button moved while it was pressed (${at})`).toBe(true)
+      expect(press.map((p) => p.onBack), `round ${round}: the press ended outside the back button`).toEqual([true, true, true, true])
+      expect(press.map((p) => p.minHeight), `round ${round}: the style of the notice area changed while the back button was pressed`).toEqual([setup.minHeight, setup.minHeight, setup.minHeight, setup.minHeight])
+      await expect(heading, `round ${round}: the click did not go back to the first step`).toHaveText("ファイルの選択")
+    }
+  })
+
+  // 回帰（main a3f1bd5b の pages-webkit の [webkit]）：M1 のテストの「戻る」の準備のスクロールは、手順の見出しへのフォーカスの
+  // スクロールが予約されたまま始まっても、その後に位置が変わらない。CI では、「次へ」で Step Flow が見出しにフォーカスした時の予約が、
+  // 準備のスクロールの後まで残った。ここでは、準備の中で見出しにフォーカスし直して、同じ状態を作る。準備がタスクを待たずにスクロール
+  // すると、WebKit（webkit、webkit-mobile）では予約のスクロールが本文を 0 に戻し、この検品は失敗する
+  test("the setup scroll of the M1 test keeps its position when the step heading's focus scroll is still pending (main a3f1bd5b pages-webkit)", async ({ page }) => {
+    const twoFrames = () => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+    await page.setViewportSize({ width: 393, height: 659 })
+    await openAppAs(page, "usr_sato", "?route=data.list")
+    await listReady(page)
+    await page.getByRole("button", { name: "取り込む" }).first().click()
+    await expectRoute(page, "workflow.import")
+    await page.getByTestId("import-sample").click()
+    await expect(page.getByTestId("import-file")).toContainText("9行を読み込みました")
+    await page.getByTestId("import-next").click()
+    await expect(page.getByTestId("import-heading")).toHaveText("項目の対応付け")
+    const back = page.getByTestId("import-back")
+    await expect(back).toBeEnabled()
+    await page.evaluate(() => window.scrollTo(0, document.scrollingElement!.scrollHeight))
+    const setup = await back.evaluate(scrollBackIntoMain, { refocusHeading: true })
+    expect(setup.onBack, "the point to press is not on the back button right after the setup scroll").toBe(true)
+    await twoFrames()
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 100)))
+    const after = await back.evaluate((button) => {
+      const main = document.querySelector<HTMLElement>("[data-slot=app-shell-main]")!
+      const r = button.getBoundingClientRect()
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      return { mainTop: main.scrollTop, docY: scrollY, onBack: !!hit && button.contains(hit) }
+    })
+    // M1 のテストと同じく、本文の位置と押す位置を比べる（文書の位置は比べない）
+    expect({ mainTop: after.mainTop, onBack: after.onBack }, `App Shell main moved after the setup scroll (document ${setup.docY} → ${after.docY})`).toEqual({ mainTop: setup.mainTop, onBack: true })
+  })
 })
+
+// PR #115 の独立レビュー M1 のテストの準備（ページのスクリプトによるスクロール）。WebKit は、focus()（preventScroll なし）で
+// フォーカスした要素を見える位置へ移すスクロールを、focus() の中では行わない。0 秒のタイマーで予約し、タイマーが動いた時点の
+// フォーカスとレイアウトに対して行う（中央へ寄せる。WebCore の LocalFrameView::scheduleScrollToFocusedElement）。scrollTop の
+// 代入は、この予約を取り消さない。手順を移ると Step Flow が手順の見出しにフォーカスを移すため、予約が残っている間に本文を
+// スクロールすると、その後で予約のスクロールが見出しを中央へ寄せ、本文の位置は 0 に戻る。main a3f1bd5b の CI（pages-webkit の
+// [webkit]、run 50353783778）では、3 回目の「戻る」の準備の後にこれが起き、「戻る」が画面の外へ出て、4 つのイベントのすべてが
+// ボタンの外になった。利用者のスクロールは、予約のスクロールの後に起きる。そこで準備は、スクロールの前にページのタスクを 1 つ待つ
+// （setTimeout 0）。WebKit では、setTimeout のタイマーも予約のタイマーも同じタイマーの列（WebCore の ThreadTimers）に入り、
+// 発火の時刻と登録の順に動く。後から登録した setTimeout 0 は、予約のスクロールの後に動く
+
+/** ファイルの選択の手順：本文と文書を末尾までスクロールし、「次へ」を押す位置がボタンの上かを返す */
+async function scrollToEndAtFirstStep(button: HTMLElement | SVGElement) {
+  await new Promise<void>((r) => setTimeout(r, 0))
+  const main = document.querySelector<HTMLElement>("[data-slot=app-shell-main]")!
+  main.scrollTop = main.scrollHeight
+  window.scrollTo(0, document.scrollingElement!.scrollHeight)
+  const r = button.getBoundingClientRect()
+  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+  return { docY: scrollY, onNext: !!hit && button.contains(hit) }
+}
+
+/**
+ * 項目の対応付けの手順：「戻る」の上端が 250px になるように、本文だけをスクロールする（文書は末尾のまま）。ほかは読むだけ。
+ * refocusHeading は回帰テストだけが使う（見出しにフォーカスし直し、フォーカスのスクロールが予約された状態から始める）
+ */
+async function scrollBackIntoMain(button: HTMLElement | SVGElement, { refocusHeading }: { refocusHeading: boolean }) {
+  if (refocusHeading) {
+    const heading = document.querySelector<HTMLElement>("[data-testid=import-heading]")!
+    heading.blur()
+    heading.focus()
+  }
+  await new Promise<void>((r) => setTimeout(r, 0))
+  const main = document.querySelector<HTMLElement>("[data-slot=app-shell-main]")!
+  main.scrollTop += Math.round(button.getBoundingClientRect().top - 250)
+  const r = button.getBoundingClientRect()
+  const bar = button.closest("[data-slot=form-actions]")!
+  const slot = bar.querySelector<HTMLElement>("[data-slot=form-actions-notice]")!
+  const buttons = bar.querySelector<HTMLElement>("[data-slot=form-actions-buttons]")!
+  // CSS の最小の高さ：縦に積む配置では 0、横に並べる配置ではボタンの高さ
+  const row = getComputedStyle(buttons.parentElement!).flexDirection.startsWith("row")
+  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+  return { mainTop: main.scrollTop, docY: scrollY, floor: row ? buttons.getBoundingClientRect().height : 0, slotHeight: slot.getBoundingClientRect().height, minHeight: slot.style.minHeight, onBack: !!hit && button.contains(hit) }
+}
 
 test.describe("settings and permissions", { tag: "@webkit" }, () => {
   test("turning off in-app business notifications in Notification Settings stops them in the notification center; turning them on again delivers them", async ({ page }) => {

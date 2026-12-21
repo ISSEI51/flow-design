@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Drill-down Detail（#/pages-drill-down-detail）のブラウザでの検品。
@@ -245,6 +246,7 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
     await first.getByRole("button", { name: `${name}の詳細を開く` }).click()
     await expect(page).toHaveURL(/open=cus_/)
     const sheet = page.getByTestId("drill-sheet")
+    await openedOverlay(sheet)
     await expect(sheet.getByRole("heading", { name })).toBeVisible()
     await sheet.getByTestId("drill-open-customer").click()
     // Data Management の顧客の詳細（このプレビューでは、接続していない移動先の検証用の表示）
@@ -259,6 +261,7 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
   test("an open row that is no longer in the results says so, and closing returns focus to the table", async ({ page }) => {
     await open(page, `${base}&open=cus_9999`)
     const sheet = page.getByTestId("drill-sheet")
+    await openedOverlay(sheet)
     await expect(sheet.getByTestId("drill-sheet-missing")).toBeVisible()
     await sheet.getByRole("button", { name: "閉じる" }).click()
     await expect(page).not.toHaveURL(/open=/)
@@ -270,6 +273,7 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
     const first = rowsOf(page).first()
     const name = (await first.locator("td").first().textContent())!
     await first.getByRole("button", { name: `${name}の詳細を開く` }).click()
+    await openedOverlay(page.getByTestId("drill-sheet"))
     await expect(page.getByTestId("drill-sheet").getByRole("heading", { name })).toBeVisible()
     const id = new URL(page.url().replace("#/", "")).searchParams.get("open")!
     await page.evaluate((id) => window.__fdReference!.control.deleteCustomer(id), id)

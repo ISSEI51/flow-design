@@ -39,6 +39,7 @@ function Table({
   bordered = false,
   containerClassName,
   containerRef,
+  containerStyle,
   ...props
 }: React.ComponentProps<"table"> & {
   /** 横線（lines）か交互の背景色（striped）か。既定は lines */
@@ -50,10 +51,13 @@ function Table({
   /** 横スクロールする外側の要素のクラス */
   containerClassName?: string
   containerRef?: React.Ref<HTMLDivElement>
+  /** 横スクロールする外側の要素の style。DataTable は、固定した列の幅を scroll-padding-inline に設定する */
+  containerStyle?: React.CSSProperties
 }) {
   return (
     <div
       ref={containerRef}
+      style={containerStyle}
       data-slot="table-container"
       data-variant={variant}
       data-density={density}

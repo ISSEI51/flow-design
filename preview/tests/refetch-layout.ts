@@ -38,7 +38,10 @@ export async function waitForStaleLine(region: Locator) {
   await expect(region.locator("[data-slot=analysis-region-stale]")).toHaveAttribute("data-visible", "true")
 }
 
-/** 更新中の表示の「表示中：…」の文（「更新中」を除く） */
+/**
+ * 更新中の表示の「表示中：…」の文（「更新中」を除く）。見出しの行には並べず、読み上げの文（領域の aria-describedby）と、
+ * 「更新中」を押して開く Popover で示す（どの幅でも折り返して、下の内容を動かさないため。item 45）
+ */
 export function staleText(region: Locator) {
   return region.locator("[data-slot=analysis-region-stale] [id^=analysis-region-stale-]")
 }
@@ -66,7 +69,7 @@ export async function directPosition(page: Page, region: Locator, url: string): 
 /**
  * 指標の値の取得（analytics.values）を止めた間に条件を変え（change）、更新中の表示の文（「表示中：…」）が expected であることと、
  * 下の内容の位置が、条件を変えた時点から、更新中の表示が出ている間も、結果が届いた後も動かないことを確かめる。
- * 位置は、領域の上端からと、ページの見出し（h1）から測る。広い画面（1440px と 1280px）で使う（390px の折り返しは item 45 で扱う）。
+ * 位置は、領域の上端からと、ページの見出し（h1）から測る。どの幅でも使う（更新中の表示は見出しの右の 1 行に収まる。item 45）。
  * result：新しい結果が、見出しや注記に自身の行を持つ場合の、その条件を直接開いた場合の位置（directPosition）。
  * 渡した場合は、結果が届いた後の位置をこの位置と比べる（行は新しい結果のもので、更新中の表示によるものではない）
  */

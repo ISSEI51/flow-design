@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
 import { collectPageErrors } from "./page-errors"
+import { actWhileRuleErrorAppears } from "./rule-error-layout"
 
 // Workflows：Multi-step Registration（契約の登録。#/pages-contract-registration）のブラウザでの検品。
 // 模擬のバックエンドは window.__fdReference から操作する（応答の順序は、保留と解放で決める。固定の時間で待たない）。
@@ -349,5 +350,86 @@ test.describe("multi-step registration", { tag: "@webkit" }, () => {
     const notice = page.getByTestId("registration-notice")
     await expect(notice).toContainText("登録されたかを確認するまで、もう一度は登録できません")
     await expect(notice).toContainText("権限を確認できませんでした。確かめ直すと登録できます")
+  })
+})
+
+// Item 50：追加の席数と開始日の規則のエラーは、配置を変えずに示す。どちらも値を変えた時点で出る（席数は入力ごと、日付は値の確定ごと）。
+// 以前はエラーの文が入力欄の下に入り、項目が高くなって、下の契約期間の選択肢、月額、次へが動いた。短い文はラベルの行の終わり、
+// アイコンは入力欄の中、全文は入力欄の説明。席数の上限のエラーは、下の説明（上限）が規則を示すため、短い文を置かない
+test.describe("Contract registration: seat and start-date rule errors do not move the controls below (item 50)", { tag: "@webkit" }, () => {
+  const formatDay = (value: string, locale: "ja" | "en") => {
+    const [y, m, d] = value.split("-")
+    return locale === "en" ? `${m}/${d}/${y}` : `${y}/${m}/${d}`
+  }
+  const CASES = [
+    { locale: "ja", field: "extraSeats", value: "1.5", below: "registration-termId-annual", short: () => "半角数字で入力", full: () => "追加の席数は 0 以上の整数で入力してください" },
+    { locale: "ja", field: "extraSeats", value: "999", plan: "light", below: "registration-termId-annual", short: () => null, full: () => "ライトの追加の席数は 5 席までです。プランか席数を変えてください" },
+    { locale: "ja", field: "startDate", value: "2020-01-01", below: "registration-next", short: (min: string, max: string) => `${formatDay(min, "ja")}〜${formatDay(max, "ja")}`, full: (min: string, max: string) => `開始日は ${formatDay(min, "ja")} から ${formatDay(max, "ja")} までの日付を入力してください` },
+    { locale: "ja", field: "startDate", value: "", below: "registration-next", short: () => "入力してください", full: () => "開始日を入力してください" },
+    { locale: "en", field: "extraSeats", value: "1.5", below: "registration-termId-annual", short: () => "Digits only", full: () => "Please enter the number of additional seats as an integer greater than or equal to 0." },
+    { locale: "en", field: "startDate", value: "2020-01-01", below: "registration-next", short: (min: string, max: string) => `${formatDay(min, "en")}–${formatDay(max, "en")}`, full: (min: string, max: string) => `Enter a start date from ${formatDay(min, "en")} through ${formatDay(max, "en")}.` },
+  ] as const
+  for (const c of CASES) {
+    const plan = "plan" in c ? c.plan : null
+    test(`${c.locale}: ${c.field} = "${c.value}"${plan ? ` with the ${plan} plan` : ""}: the field keeps its height and ${c.below} stays`, async ({ page }) => {
+      await page.goto(`/${c.locale === "en" ? "?locale=en" : ""}${BASE}?route=workflow.contract-registration&customerId=${CUSTOMER}`)
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      await expect(page.getByTestId("registration-heading")).toBeVisible()
+      if (plan) await page.getByTestId(`registration-planId-${plan}`).click()
+      const control = page.locator(`#registration-${c.field}`)
+      const min = (await page.locator("#registration-startDate").getAttribute("min"))!
+      const max = (await page.locator("#registration-startDate").getAttribute("max"))!
+      await actWhileRuleErrorAppears(page, control, page.getByTestId(c.below), () => control.fill(c.value), { short: c.short(min, max), full: c.full(min, max) })
+    })
+  }
+})
+
+// 次へに進めない状態で送信すると（入力欄での Enter。次へは Focusable Disabled で、押しても送信しない）、この手順の最初の問題の項目へ
+// フォーカスを移す（focusFormControl）。プランと契約期間の id は Radio Group の中の要素（選択肢を並べる div）に付き、フォーカスを
+// 受けない。以前はその要素に focus() を呼ぶだけで、フォーカスは移らなかった（PR #119 の差分のレビューの 4 の確認で見つけた、招待の
+// ロールと同じ原因）。最初の選べる選択肢へ移る。開始日（日付の入力欄）は、その入力欄へ移る
+test.describe("Enter on the terms step moves the focus to the first field that blocks it: radio groups and a date input", { tag: "@webkit" }, () => {
+  test("the plan, then the term (first choices), then the start date", async ({ page }) => {
+    await open(page)
+    await expect(page.getByTestId("registration-heading")).toHaveText("契約の内容")
+    const seats = page.getByTestId("registration-extraSeats")
+    await seats.press("Enter")
+    await expect(page.locator("#registration-planId").getByRole("radio").first()).toBeFocused()
+    await page.getByTestId("registration-planId-standard").click()
+    await seats.press("Enter")
+    await expect(page.locator("#registration-termId").getByRole("radio").first()).toBeFocused()
+    await page.getByTestId("registration-termId-annual").click()
+    await page.getByTestId("registration-startDate").fill("")
+    await seats.press("Enter")
+    await expect(page.getByTestId("registration-startDate")).toBeFocused()
+    await expect(page.getByTestId("registration-heading")).toHaveText("契約の内容")
+  })
+
+  // ページを開いた後でサーバーが選んだプランを提供しなくなると、登録でサーバーはプランの項目のエラーを返し、画面は契約の内容の手順へ
+  // 戻る。プランは選ばれたまま、プランの項目が理由に残る。Enter での送信は、最初の選択肢ではなく選ばれているプランへフォーカスを移す
+  // （PR #121 のレビューの L1。選ばれている選択肢を先に選ぶ処理を消すと、この試験は 4 つの project で失敗する）
+  test("when the server rejects the chosen plan, Enter on the terms step moves the focus to the chosen plan, not the first one", async ({ page }) => {
+    await open(page)
+    await expect(page.getByTestId("registration-heading")).toHaveText("契約の内容")
+    await fillTerms(page, { plan: "enterprise" })
+    await page.getByTestId("registration-next").click()
+    await expect(page.getByTestId("registration-review")).toBeVisible()
+    await page.evaluate(() => {
+      const d = window.__fdReference!.control.data()
+      const i = d.plans.findIndex((p) => p.id === "enterprise")
+      if (i < 0) throw new Error("the enterprise plan is missing from the fixture")
+      d.plans.splice(i, 1)
+    })
+    await page.getByTestId("registration-submit").click()
+    await expect(page.getByTestId("registration-heading")).toHaveText("契約の内容")
+    await expect(page.getByTestId("registration-planId-error")).toBeVisible()
+    const plans = page.locator("#registration-planId").getByRole("radio")
+    const enterprise = page.getByTestId("registration-planId-enterprise")
+    await expect(enterprise).toHaveAttribute("aria-checked", "true")
+    // 選ばれているプランは最初の選択肢ではない（最初の選択肢へ移る処理と区別するための条件）
+    await expect(plans.first()).not.toHaveAttribute("aria-checked", "true")
+    await page.getByTestId("registration-extraSeats").press("Enter")
+    await expect(enterprise).toBeFocused()
+    await expect(page.getByTestId("registration-heading")).toHaveText("契約の内容")
   })
 })

@@ -1,6 +1,8 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
+import { actWhileRuleErrorAppears } from "./rule-error-layout"
 
 // Patterns / System & Account / Onboarding の検品（資料のページ #/onboarding の例）。
 // 模擬のサーバーは window.__fdSaOnboardingServer で設定する（応答の時間、結果、ignoreAbort、受け付けた要求、保存内容の写し）。
@@ -45,6 +47,7 @@ const remount = (page: Page) => checklistDemo(page).getByTestId("onb-remount").c
 async function registerCustomer(root: Locator, name: string) {
   await root.getByTestId("onb-create").click()
   const sheet = root.page().getByTestId("onb-create-sheet")
+  await openedOverlay(sheet)
   await sheet.getByTestId("onb-create-name").fill(name)
   await sheet.getByRole("button", { name: /^(登録する|サンプルに追加)$/ }).click()
   await expect(sheet).toBeHidden()
@@ -307,6 +310,7 @@ test.describe("Onboarding: checklist", () => {
     // 作業のボタンを押して登録の Sheet を開き、登録せずに閉じる → 完了にならない
     await item(demo, "first-customer").getByRole("button", { name: "顧客を登録" }).click()
     const sheet = page.getByTestId("onb-create-sheet")
+    await openedOverlay(sheet)
     await expect(sheet).toBeVisible()
     await sheet.getByRole("button", { name: "キャンセル" }).click()
     await expect(sheet).toBeHidden()
@@ -740,6 +744,7 @@ test.describe("Onboarding: an unknown result is confirmed, not repeated", () => 
     await server(page, (s) => (s.outcomeNext["add-customer"] = "unknown"))
     await demo.getByTestId("onb-create").click()
     const sheet = page.getByTestId("onb-create-sheet")
+    await openedOverlay(sheet)
     await sheet.getByTestId("onb-create-name").fill("株式会社かくにん")
     await sheet.getByTestId("onb-create-submit").click()
     await expect(sheet.getByTestId("onb-create-result")).toHaveText(UNKNOWN)
@@ -781,4 +786,39 @@ test.describe("Onboarding: reduced motion", () => {
     await registerCustomer(demo, "株式会社しずか")
     await expect(item(demo, "first-customer")).toHaveAttribute("data-done", "true")
   })
+})
+
+// Item 50 PR D：組織の作成の規則のエラー（未入力、招待のメールアドレスの形式）は、Blur で出る。以前はエラーの文が入力欄の下に入り、
+// 項目が高くなって、下の「次へ」が動いた（押している間に動くと、押した操作が失われる）。短い文はラベルの行の終わり、アイコンは
+// 入力欄の中、全文は入力欄の説明（sr-only の FieldError）。「次へ」は進めない間は押しても Blur が起きない（Focusable Disabled）ため、
+// Blur でエラーを出し、「次へ」が動かないことを確かめる
+test.describe("Onboarding: create organization rule errors that appear on blur do not move the next button (item 50)", { tag: "@webkit" }, () => {
+  const CASES = (["ja", "en"] as const).flatMap((locale) => {
+    const t = (ja: string, en: string) => (locale === "en" ? en : ja)
+    return [
+      { locale, step: "org", field: "onb-setup-name", value: "", short: t("入力してください", "Required"), full: t("組織名を入力してください", "Enter the organization name.") },
+      { locale, step: "invite", field: "onb-setup-invites", value: "a@example.com, not-an-email", short: t("「@」を入力", "Add \"@\""), full: t("「not-an-email」はメールアドレスの形式ではありません", "“not-an-email” is not a valid email address.") },
+      { locale, step: "invite", field: "onb-setup-invites", value: "a@example.com\n@example.com", short: t("「@」の前を入力", "Add before \"@\""), full: t("「@example.com」はメールアドレスの形式ではありません", "“@example.com” is not a valid email address.") },
+    ]
+  })
+  for (const c of CASES) {
+    test(`${c.locale}: ${c.field} ${JSON.stringify(c.value)}; the field keeps its height and the next button stays`, async ({ page }) => {
+      await page.goto(`/${c.locale === "en" ? "?locale=en" : ""}#/onboarding`)
+      await expect(page.getByRole("heading", { level: 1, name: "Onboarding" })).toBeVisible()
+      await server(page, (s) => {
+        for (const k of Object.keys(s.latency) as (keyof typeof s.latency)[]) s.latency[k] = 40
+      })
+      const demo = setupDemo(page)
+      const next = demo.getByTestId("onb-setup-next")
+      if (c.step === "invite") {
+        await demo.getByTestId("onb-setup-name").fill("株式会社テスト")
+        await next.click()
+        await expect(demo.getByTestId("onb-setup")).toHaveAttribute("data-step", "invite")
+      }
+      const control = demo.getByTestId(c.field)
+      if (c.value === "") await control.fill("x")
+      await control.fill(c.value)
+      await actWhileRuleErrorAppears(page, control, next, () => control.blur(), c)
+    })
+  }
 })

@@ -11,7 +11,8 @@ import { usePresence, useScopeGuard } from "@/patterns/scope-guard"
 //   操作の履歴（interacted）   … 利用者が値を変えた項目。触れただけ（フォーカス）では含めない
 //   現在の値（values）
 //   入力の妥当性                … 描画のたびに、現在の値から同期の検証を計算する（Blur を待たない）
-//   エラーの表示（shown）       … 入力を終えた（Blur した）項目、選択を確定した項目、保存を試みた後のすべての項目
+//   エラーの表示（shown）       … 入力を終えた（Blur した）項目、選択を確定した項目、保存を試みた後のすべての項目。
+//                                 非同期の検証の結果のエラー（重複など）は、届いた時点で表示する（入力が止まった後に知らせる）
 //   未保存の変更（isDirty）     … 最後に保存した値（baseline）と現在の値の比較。normalize した値で比べる
 //   非同期の検証（async）       … 検証のキー（値、依存する値、スコープ）ごとの結果。古いキーの応答は使わない
 //   保存の処理（status）        … idle、submitting、succeeded、failed、unknown（保存されたかわからない）
@@ -20,6 +21,9 @@ import { usePresence, useScopeGuard } from "@/patterns/scope-guard"
 // - canSubmit は、表示に関係なく、表示中のすべての項目（active）の検証が成功したときだけ true。
 //   最後の項目からフォーカスを外さなくても、正しい値を入力した時点で保存できる。
 // - エラーは、入力を終えるまで表示しない。入力中の不完全な値（「yamada@」など）をエラーとして見せない。
+//   非同期の検証の結果のエラー（重複など）は、入力が止まった後の値に対する確定した結果のため、届いた時点で表示する。以前は Blur まで
+//   表示せず、Focusable Disabled の保存ボタンを押しても（Blur が起きない）エラーが出ず、保存できない理由は「入力の途中」のままだった
+//   （Item 50、独立レビュー O3）。
 // - IME で変換中の項目がある間、非同期の検証の結果を待つ間、保存中、保存の結果が不明な間は、保存できない。
 // - 編集のフォーム（requireChanges）では、変更がなければ保存しない。
 // - 送信の処理（handleSubmit）でも同じ条件を確かめる。ボタンの disabled だけに頼らない（Enter、requestSubmit）。
@@ -49,7 +53,7 @@ export type FieldConfig<V extends FormValues, K extends keyof V = keyof V> = {
   label: string
   /** 必須。条件で変わる場合は関数にする */
   required?: boolean | ((values: V) => boolean)
-  /** 必須の項目が空のときの文。既定は「{label}を入力してください」 */
+  /** 必須の項目が空のときの文。既定は「{label}を入力してください」（locale が "en" の場合は "Enter the {label}."） */
   requiredMessage?: string
   /** 空とみなす値。既定は null、undefined、空白だけの文字列、空の配列、false */
   isEmpty?: (value: V[K]) => boolean
@@ -125,6 +129,7 @@ export type FormBlocker<V extends FormValues> = {
   label: string
   /**
    * missing：必須の項目が空。incomplete：値はあるが、検証が成功していない（エラーはまだ表示していない）。
+   * 非同期の検証の結果のエラーは、届いた時点で表示するため invalid。
    * invalid：エラーを表示している。checking：非同期の検証の結果を待っている。
    * check-failed：非同期の検証ができなかった（revalidate で確かめ直す）
    */
@@ -229,7 +234,43 @@ export type AutofillToken<V extends FormValues> = {
 
 type AsyncJob = { key: string; timer: number; generation: number; controller?: AbortController; deadline?: number }
 
-const UNKNOWN_MESSAGE = "保存されたかを確かめられていません。「保存されたかを確認」で確かめてから、必要な場合だけもう一度保存してください。"
+/** 既定の文の言語（useFormState の locale） */
+export type FormLocale = "ja" | "en"
+
+/** 文の途中に入る項目名。先頭だけが大文字の語（"Company name"）は小文字にする。略語（"URL"）はそのまま */
+const midSentenceLabel = (label: string) => (/^[A-Z][a-z]/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label)
+
+/**
+ * 製品が文を渡さない場合の既定の文（必須の項目の requiredMessage がない、非同期の検証ができなかった、保存の結果が不明）。
+ * label は製品が渡した項目名をそのまま使う。英語の画面で日本語の文に英語の項目名を入れない（以前は "Number of usersを確かめられません
+ * でした…" をページの翻訳が組み立て直していた。Item 50 PR B）
+ */
+const defaultTexts: Record<FormLocale, { required: (label: string) => string; asyncFailure: (label: string, reason: "error" | "timeout", allow: boolean) => string; unknown: string }> = {
+  ja: {
+    required: (label) => `${label}を入力してください`,
+    // allow（保存を止めない）では、確かめ直しを求めない。保存の時にサーバーが同じ確認を行うことを伝える
+    asyncFailure: (label, reason, allow) =>
+      allow
+        ? reason === "timeout"
+          ? `${label}の確認が時間内に終わりませんでした。保存するときに確かめます`
+          : `${label}をいまは確かめられませんでした。保存するときに確かめます`
+        : reason === "timeout"
+          ? `${label}の確認が時間内に終わりませんでした。もう一度確かめてください`
+          : `${label}を確かめられませんでした。通信の状態を確認して、もう一度確かめてください`,
+    unknown: "保存されたかを確かめられていません。「保存されたかを確認」で確かめてから、必要な場合だけもう一度保存してください。",
+  },
+  en: {
+    required: (label) => `Enter the ${midSentenceLabel(label)}.`,
+    asyncFailure: (label, reason, allow) => {
+      const name = midSentenceLabel(label)
+      const cause = reason === "timeout" ? `Checking the ${name} did not finish in time.` : allow ? `Could not check the ${name} now.` : `Could not check the ${name}.`
+      const next = allow ? "It will be checked when you save." : reason === "timeout" ? "Check again." : "Check your connection, then check again."
+      return `${cause} ${next}`
+    },
+    // 確かめる操作の名前はページごとに違うため、操作の名前を書かない
+    unknown: "Could not confirm whether this was saved. Check whether it was saved, then save again only if needed.",
+  },
+}
 
 export function useFormState<V extends FormValues>({
   initialValues,
@@ -237,6 +278,7 @@ export function useFormState<V extends FormValues>({
   asyncDebounceMs = 400,
   scopeKey,
   requireChanges = false,
+  locale = "ja",
 }: {
   /** 最後に保存した値（基準値）。登録は初期値、編集は読み込んだ値。変えるときは reset を呼ぶ */
   initialValues: V
@@ -250,6 +292,11 @@ export function useFormState<V extends FormValues>({
   scopeKey?: string
   /** 編集のフォーム。変更がない間は保存しない（Button、Enter、requestSubmit、handleSubmit のすべて） */
   requireChanges?: boolean
+  /**
+   * 既定の文の言語。製品が渡さない文（requiredMessage がない場合の必須の文、非同期の検証ができなかった場合の文、
+   * 保存の結果が不明な場合の formError）に使う。製品が渡した文（requiredMessage、validate の戻り値など）は変えない
+   */
+  locale?: FormLocale
 }) {
   // スコープの境界。スコープごとに別のオブジェクトになり（A → B → A でも別）、古い描画の関数からの操作の照合に使う
   const guard = useScopeGuard(scopeKey)
@@ -264,6 +311,9 @@ export function useFormState<V extends FormValues>({
   const fieldsRef = React.useRef(fields)
   // 描画の中の検証（evaluate）が、その描画の fields を使うため、描画の中で更新する
   fieldsRef.current = fields
+  // 既定の文。描画の中の検証と、非同期の検証、保存の処理の結果が、その時点の言語を使う
+  const textsRef = React.useRef(defaultTexts[locale])
+  textsRef.current = defaultTexts[locale]
   const names = React.useMemo(() => Object.keys(fields) as (keyof V & string)[], [fields])
   // 世代。reset、スコープの変更、本当のアンマウントで進める。古い世代の処理の結果は使わない
   const generation = React.useRef(0)
@@ -321,7 +371,7 @@ export function useFormState<V extends FormValues>({
       // 同期の検証の結果。空の必須の項目は requiredMessage。空の任意の項目は検証しない
       const syncError = (name: keyof V): string | null => {
         if (!active(name)) return null
-        if (empty(name)) return required(name) ? (f[name].requiredMessage ?? `${f[name].label}を入力してください`) : null
+        if (empty(name)) return required(name) ? (f[name].requiredMessage ?? textsRef.current.required(f[name].label)) : null
         return (f[name].validate as ((v: unknown, all: V) => string | null) | undefined)?.(s.values[name], s.values) ?? null
       }
       // 検証のキー：値、依存する値、スコープ、確かめ直しの回数
@@ -350,7 +400,9 @@ export function useFormState<V extends FormValues>({
         const entry = asyncEntry(name)
         return entry?.status === "invalid" ? entry.message : null
       }
-      return { active, required, empty, syncError, asyncKey, asyncEntry, serverError, currentError }
+      // 非同期の検証の結果のエラー（同期の検証が成功した値に対する、現在のキーの結果）。届いた時点で表示する
+      const asyncInvalid = (name: keyof V) => active(name) && syncError(name) === null && asyncEntry(name)?.status === "invalid"
+      return { active, required, empty, syncError, asyncKey, asyncEntry, serverError, currentError, asyncInvalid }
     },
     [normalizeOf]
   )
@@ -365,7 +417,7 @@ export function useFormState<V extends FormValues>({
         const error = e.currentError(name)
         if (error) {
           const kind: FormBlockerKind =
-            e.empty(name) && e.required(name) ? "missing" : revealed || s.shown.has(name) || e.serverError(name) ? "invalid" : "incomplete"
+            e.empty(name) && e.required(name) ? "missing" : revealed || s.shown.has(name) || e.serverError(name) || e.asyncInvalid(name) ? "invalid" : "incomplete"
           out.push({ name, label, kind, message: kind === "invalid" ? error : null })
           continue
         }
@@ -449,17 +501,8 @@ export function useFormState<V extends FormValues>({
       }
       const failed = (reason: "error" | "timeout") => {
         const config = fieldsRef.current[name]
-        const label = config.label
         const allow = config.asyncFailure === "allow"
-        // allow（保存を止めない）では、確かめ直しを求めない。保存の時にサーバーが同じ確認を行うことを伝える
-        const message = allow
-          ? reason === "timeout"
-            ? `${label}の確認が時間内に終わりませんでした。保存するときに確かめます`
-            : `${label}をいまは確かめられませんでした。保存するときに確かめます`
-          : reason === "timeout"
-            ? `${label}の確認が時間内に終わりませんでした。もう一度確かめてください`
-            : `${label}を確かめられませんでした。通信の状態を確認して、もう一度確かめてください`
-        settle(allow ? "unverified" : "error", message)
+        settle(allow ? "unverified" : "error", textsRef.current.asyncFailure(config.label, reason, allow))
       }
       job.timer = window.setTimeout(() => {
         if (!isCurrent()) return
@@ -506,7 +549,7 @@ export function useFormState<V extends FormValues>({
     if (!op || op.generation === generation.current) return
     submitOpRef.current = null
     submittingRef.current = false
-    update((prev) => (prev.owner === guard && prev.status === "submitting" ? { ...prev, status: "unknown", formError: UNKNOWN_MESSAGE } : prev))
+    update((prev) => (prev.owner === guard && prev.status === "submitting" ? { ...prev, status: "unknown", formError: textsRef.current.unknown } : prev))
   }, [guard, update])
 
   // ---------------------------------------------------------------- 操作
@@ -675,7 +718,7 @@ export function useFormState<V extends FormValues>({
           outcome =
             error instanceof FormSaveError && error.outcome === "failed"
               ? { status: "failed", formError: error.message }
-              : { status: "unknown", formError: error instanceof FormSaveError ? error.message : UNKNOWN_MESSAGE }
+              : { status: "unknown", formError: error instanceof FormSaveError ? error.message : textsRef.current.unknown }
         }
         // 結果は表示している時点で反映する。Suspense で隠している間に届いた結果は、再表示の commit の後に反映する。
         // 本当のアンマウントの後は、表示に反映せず、onSuccess を呼ばず、実際の結果を返す
@@ -766,12 +809,12 @@ export function useFormState<V extends FormValues>({
     onBlur: () => blur(name),
   })
 
-  /** 表示するエラー。入力を終える前の項目は null。サーバーの検証のエラーはすぐに表示する */
+  /** 表示するエラー。入力を終える前の項目は null。サーバーの検証のエラーと、非同期の検証の結果のエラーは、すぐに表示する */
   const error = (name: keyof V) => {
     if (!ev.active(name) || state.composing.has(name)) return null
     const server = ev.serverError(name)
     if (server) return server
-    return state.shown.has(name) ? ev.currentError(name) : null
+    return state.shown.has(name) || ev.asyncInvalid(name) ? ev.currentError(name) : null
   }
 
   const revision = names.reduce((n, name) => n + (state.edits[name] ?? 0) + (state.fills[name] ?? 0), 0)

@@ -82,8 +82,16 @@
 - 絞り込みの既定は、`label` と `keywords` の部分一致である（[advanced.md](advanced.md#検索の仕様)）。独自の方法は `filter` で渡す。
 - サーバー側で検索する場合は `filter={null}` にし、`useComboboxSearch` の `onQueryChange` を `onInputValueChange` に渡す。待ち時間、古い結果の破棄、閉じた後とアンマウントの後の扱い、再試行は [advanced.md](advanced.md#非同期の検索の責務) を参照する。選んだ項目が検索結果に含まれなくても欄に表示できるよう、製品は選んだ項目を `items` に残す。
 - 無効（`disabled`）と読み取り専用（`readOnly`）では開かない。
+- マウスで欄を押すと、押した時点で開き、検索欄にフォーカスが移る。離した時点で、次の 2 つをどちらも満たすと、開くのを取り消して閉じる（Base UI の動き。押したまま欄の外へ動かして離す操作のため）。離した位置がメニューの上（Positioner と一覧の中）なら、欄の外でも閉じない。
+  - 離した位置の要素が、欄、メニューの Positioner、一覧のどれの中でもない。
+  - ポインターが、離した時点の欄の矩形（周りに 5px）の外にある。
+- 押してから離すまでの間に欄が動くと（検索欄へのフォーカスによる文書のスクロール、欄より上の内容の高さの変化など）、ポインターを動かしていなくても、離した時点の欄の矩形がポインターから外れる。そこで `Combobox` は、離した位置が押した時点の欄の矩形（周りに 5px。Base UI と同じ余白）の中なら、取り消しを止めて開いたままにする（`useReleaseOverPressedTrigger`。Multi Select も同じ）。押した時点の矩形の外で離した場合は、上の Base UI の判定のままである。
+  - 理由：検索欄が表示領域の外にあると、フォーカスで文書がスクロールする。html や body の `zoom` では、メニューが欄から離れた表示領域の外に置かれることがある（[select.md](select.md) の 5 章の制限）。body の `transform: scale` でも、desktop の Chromium でこのスクロールが起きた（PR #124 の独立レビューの計測）。スクロールが離す前に起き、スクロールの後のポインターの下が欄でもメニューでもない場合に、開いたメニューが離した時点で閉じた。main の CI run 50345534904（2026-12-18）の Multi Select [webkit-mobile] では、Playwright のクリックの押下と離す操作の間にスクロールが入った（CI の 44 回中 1 回）。手元の Linux の WebKit（CI と同じ版）では、押したまま 150ms 待ってから離すと 9 回中 9 回閉じた。スクロールの後のポインターの下にメニューが来た場合は閉じなかった（macOS の WebKit と Chromium で、欄を表示領域の中央付近で押した場合）。
 - `name` を指定すると、隠れた入力欄で値（`{ value, label }` の場合は `value`）を送信する。
 - 一覧を開いたまま、後からモーダル（Dialog、Alert Dialog など）が開いた場合、一覧はモーダルの層（z-40）に下がり、新しいモーダルの背面に入って押せなくなる（Select、Popover と同じ。[overlays.md](overlays.md) の「重なり順」）。Patterns Integration Review で追加した（OVL-3）。Multi Select も同じ。
+- メニューの表示上の幅は欄の表示上の幅に合わせ、位置は欄の表示上の座標を基準にする。幅の計算（欄を囲む要素の `zoom` と `transform`、html や body の `zoom`、外側の動きの間）と制限は Select と同じ（[select.md](select.md)）。`ComboboxContent` は、`Combobox.Positioner` の公開 `anchor` API に VirtualElement を渡す。欄の要素は `ComboboxTriggerRefContext` で渡す。`Combobox` は `ComboboxTrigger` が描画されている間だけ設定し、Multi Select は自身のトリガーを渡す。渡されない場合（`ComboboxTrigger` を使わず、検索欄をメニューの外に置く構成など）は `anchor` を指定せず、Base UI の既定の基準（検索欄がメニューの外にある場合は `Combobox.InputGroup`、なければ `Combobox.Input`）を使う。API: [Base UI Combobox — Positioner](https://base-ui.com/react/components/combobox#positioner)。
+  - 理由：Dialog などの拡大の動き（scale）の途中で開くと、欄の表示上の幅は一時的に狭い。Floating UI の自動の位置の更新（`autoUpdate`）は、この動き（transform）による大きさの変化を ResizeObserver では受け取らない。IntersectionObserver は、最後に計測した欄の位置を px の整数に切り捨てた範囲を、交差の割合のしきい値で監視するため、その範囲に収まる変化（各辺 1px 未満）では通知が来ず、計算し直さないことがある。表示上の幅を基準にしていたときは、動きが終わった後もメニューが欄より 2px 狭く、1px 右にずれたまま残った（CI の Quality run 49293212430（2026-12-14）、50021256175（2026-12-17）の Multi Select。欄 430px、メニュー 428px）。同じ状態を手元で再現すると、検索欄に入力して一覧の高さが変わるまで残った。そのため、動きの間はレイアウトの幅（scale の影響を受けない）から求める。常にレイアウトの幅（`offsetWidth`）を使うと、欄を囲む要素の `zoom` 1.25 でメニューが欄より 69〜96px 狭く、`scale: 0.8` で 69〜77px 広くなった（ec5ee0d2。PR #106 の独立レビューの計測）。
+  - 動きの途中に位置を計算した場合は、動きが終わったとき（取り消されたとき（cancel）を含む）に位置と幅を計算し直す。動きの終わりの 1px 未満の移動も、メニューの位置に反映する（Select と同じ。[select.md](select.md)）。
 
 ## 6. Anti-patterns
 

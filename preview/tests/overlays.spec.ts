@@ -551,6 +551,7 @@ test.describe("Popover", { tag: "@webkit" }, () => {
     await open(page, "popover")
     const trigger = page.getByTestId("popover-filter-trigger")
     await trigger.click()
+    await settle(page.getByTestId("popover-filter"))
     await page.getByTestId("popover-filter").getByRole("checkbox", { name: "休止中" }).click()
     await page.getByTestId("popover-filter-apply").click()
     await expect(page.getByTestId("popover-filter")).toBeHidden()
@@ -589,6 +590,72 @@ test.describe("Popover", { tag: "@webkit" }, () => {
     const popup = page.getByTestId("popover-filter")
     await settle(popup)
     expect(await startingStyle(popup, "scale")).toBe("none")
+  })
+
+  // 中のホイールは、Popover の中の scroll が端に達しても、文書の scroll に続けない（overscroll-contain）。文書が scroll すると、
+  // Popover は位置を計算し直し、高さ（上限は --available-height）、中の scroll の位置、向きが変わる。
+  // 中に scroll する範囲がある Popover（scrolls）と、内容が収まる Popover（fits）で確かめる
+  for (const size of ["fits", "scrolls"]) {
+    test(`a wheel inside does not scroll the page (${size})`, async ({ page, browserName, isMobile }) => {
+      test.skip(isMobile && browserName === "webkit", "Playwright は mobile WebKit でホイールを送れない")
+      test.skip(size === "fits" && browserName === "webkit", "WebKit は、中に scroll する範囲がない要素の overscroll-behavior を扱わない（popover.md の制限）")
+      // scrolls：画面を低くして、Popover の高さの上限を内容より小さくする
+      if (size === "scrolls") await page.setViewportSize({ width: page.viewportSize()!.width, height: 300 })
+      await open(page, "popover")
+      const trigger = page.getByTestId("popover-filter-trigger")
+      // トリガーを画面の上端の近くに置く。Popover はトリガーの下か横に開き、文書はさらに下へ scroll できる
+      await trigger.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 16))
+      await trigger.click()
+      const popup = page.getByTestId("popover-filter")
+      await settle(popup)
+      const range = await popup.evaluate((el) => el.scrollHeight - el.clientHeight)
+      if (size === "fits") expect(range).toBe(0)
+      else expect(range).toBeGreaterThan(0)
+      const html = page.locator("html")
+      const before = await settledScrollTop(html)
+      // 文書は、ホイールの 1 回分（120px）より長く下へ scroll できる（続けば、検品が見落とさない）
+      expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(before + 120)
+      const b = await box(popup)
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+      for (let i = 0; i < 8; i++) {
+        await page.mouse.wheel(0, 120)
+        await page.waitForTimeout(80)
+      }
+      // 文書は動かず、中の scroll は端まで進む（ホイールが Popover に届いた）
+      expect(await settledScrollTop(html)).toBe(before)
+      if (size === "scrolls") await expect.poll(() => popup.evaluate((el) => el.scrollTop)).toBeGreaterThanOrEqual(range - 1)
+    })
+  }
+
+  // タッチのスクロールも、文書に続けない。内容が収まる Popover の上で、指を上へ 200px 動かす（touchDrag：Chromium の CDP の
+  // Input.dispatchTouchEvent。Playwright は WebKit にタッチのスクロールを送れない）。
+  // 先に、Popover を開く前に同じ位置で同じ操作をして、文書がスクロールすることを確かめる。タッチのスクロールが効かない環境では、
+  // 文書が動かないことだけを確かめる検品は素通りする（Input.synthesizeScrollGesture は、CI の Linux で一覧も文書も
+  // 動かさなかった：run 50240392553）。
+  test("a touch scroll inside does not scroll the page", async ({ page, browserName, isMobile }) => {
+    test.skip(!isMobile || browserName !== "chromium", "タッチのスクロールは Chromium の CDP で送る（タッチの画面の project だけ）")
+    await open(page, "popover")
+    const trigger = page.getByTestId("popover-filter-trigger")
+    const place = () => trigger.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 16))
+    const html = page.locator("html")
+    const x = Math.round(page.viewportSize()!.width / 2)
+    // 対照：Popover が開く位置（trigger の下）で、開く前に指を上へ 200px 動かすと、文書がスクロールする
+    await place()
+    const t = await box(trigger)
+    const start = await settledScrollTop(html)
+    await touchDrag(page, x, Math.round(t.y + t.height + 120), -200)
+    expect((await settledScrollTop(html)) - start).toBeGreaterThanOrEqual(100)
+    await place()
+    await trigger.click()
+    const popup = page.getByTestId("popover-filter")
+    await settle(popup)
+    expect(await popup.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0)
+    const before = await settledScrollTop(html)
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(before + 200)
+    const b = await box(popup)
+    await touchDrag(page, Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2), -200)
+    expect(await settledScrollTop(html)).toBe(before)
+    await expect(popup).toBeVisible()
   })
 })
 
@@ -759,6 +826,46 @@ test.describe("Dropdown Menu", { tag: "@webkit" }, () => {
     await settle(menu)
     expect(await startingStyle(menu, "scale")).toBe("none")
   })
+
+  // タップで開いたメニューの上で指を動かしても、文書はスクロールしない（overscroll-contain。Popover、Combobox の一覧と同じ）。
+  // Base UI の Menu は、タップで開いたときは背景のスクロールを止めない（画面の幅に近いメニューを除く）。指定のない版（24dbfaa9）
+  // では、メニューの上で指を上へ 200px 動かすと文書が 185px スクロールし、メニューは開いたままトリガーと一緒に動いた
+  // （PR #117 の independent review の D4 では 201px）。メニューの外で指を動かすと、メニューは閉じる（Base UI）。
+  // touchDrag：Chromium の CDP の Input.dispatchTouchEvent（Playwright は WebKit にタッチのスクロールを送れない）。
+  // 先に、メニューを開く前に同じ位置で同じ操作をして、文書がスクロールすることを確かめる（「a touch scroll inside does not
+  // scroll the page」と同じ理由）。
+  test("a touch scroll over a menu opened by a tap does not scroll the page", async ({ page, browserName, isMobile }) => {
+    test.skip(!isMobile || browserName !== "chromium", "タッチのスクロールは Chromium の CDP で送る（タッチの画面の project だけ）")
+    await open(page, "dropdown-menu")
+    const trigger = page.getByTestId("menu-actions-trigger")
+    const place = () => trigger.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 120))
+    const html = page.locator("html")
+    // 対照：メニューが開く位置（トリガーの下）で、開く前に指を上へ 200px 動かすと、文書がスクロールする
+    await place()
+    const t = await box(trigger)
+    const start = await settledScrollTop(html)
+    await touchDrag(page, Math.round(t.x + t.width / 2), Math.round(t.y + t.height + 80), -200)
+    expect((await settledScrollTop(html)) - start).toBeGreaterThanOrEqual(100)
+    await place()
+    await trigger.tap()
+    const menu = page.getByTestId("menu-actions")
+    await settle(menu)
+    // 内容が収まるメニュー（中にスクロールする範囲がない）。Popover のタッチの検品と同じ場合を確かめる。範囲があるメニューでは、
+    // 中のスクロールが端に達するまで文書が動かないため、指定の有無を区別する条件が変わる
+    expect(await menu.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0)
+    // タップで開いたメニューは、背景のスクロールを止めていない（止めていれば、この検品は指定の有無を区別しない）
+    expect(await page.evaluate(() => [getComputedStyle(document.documentElement).overflowY, getComputedStyle(document.body).overflowY])).toEqual(["visible", "visible"])
+    const before = await settledScrollTop(html)
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(before + 200)
+    const tb = await box(trigger)
+    const b = await box(menu)
+    await touchDrag(page, Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2), -200)
+    expect(await settledScrollTop(html)).toBe(before)
+    expect((await box(trigger)).y).toBe(tb.y)
+    await expect(menu).toBeVisible()
+    // 指を動かした操作は、項目を実行しない
+    await expect(page.getByTestId("menu-actions-status")).toHaveText("")
+  })
 })
 
 test.describe("Sheet", { tag: "@webkit" }, () => {
@@ -810,6 +917,7 @@ test.describe("Sheet", { tag: "@webkit" }, () => {
     await open(page, "sheet")
     await page.getByTestId("sheet-row-C-0012").click()
     const sheet = page.getByTestId("sheet-customer")
+    await settle(sheet)
     const row2 = page.getByTestId("sheet-row-C-0015")
     // 閲覧（スクロールできる間）に、背景の行を画面の中に入れる
     if (!isMobile) await pointInView(page, row2)
@@ -861,6 +969,7 @@ test.describe("Sheet", { tag: "@webkit" }, () => {
     await open(page, "sheet")
     await page.getByTestId("sheet-row-C-0012").click()
     const sheet = page.getByTestId("sheet-customer")
+    await settle(sheet)
     const trigger = page.getByTestId("sheet-actions-trigger")
     await trigger.click()
     const menu = page.getByTestId("sheet-actions")
@@ -995,6 +1104,7 @@ test.describe("Drawer", { tag: "@webkit" }, () => {
     await expect(popup).toBeHidden()
     await expect(trigger).toBeFocused()
     await trigger.click()
+    await settle(popup)
     await popup.getByRole("button", { name: "リンクをコピー" }).click()
     await expect(popup).toBeHidden()
     await expect(page.getByTestId("drawer-share-status")).toHaveText("リンクをコピーしました")
@@ -2259,6 +2369,7 @@ test.describe("screenshots", () => {
     await shot("dropdown-menu-view")
     await open(page, "sheet")
     await page.getByTestId("sheet-row-C-0012").click()
+    await settle(page.getByTestId("sheet-customer"))
     await shot("sheet-view")
     // モバイルでは Sheet が画面全体を覆うため、閉じてから別の顧客を選ぶ
     if (info.project.name.includes("mobile")) {
@@ -2266,6 +2377,7 @@ test.describe("screenshots", () => {
       await expect(page.getByTestId("sheet-customer")).toBeHidden()
     }
     await page.getByTestId("sheet-row-C-0021").click()
+    await settle(page.getByTestId("sheet-customer"))
     await shot("sheet-view-switched")
     await page.getByTestId("sheet-edit").click()
     await page.getByTestId("sheet-field-name").fill("北海道グリーンファーム株式会社")

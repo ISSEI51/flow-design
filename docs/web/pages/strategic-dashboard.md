@@ -25,7 +25,7 @@
 
 | 順 | 領域 | 内容 | 使う部品 |
 | --- | --- | --- | --- |
-| — | Page Header とページ全体の条件 | 題名、集計の時点（「2026/11/25 10:00 時点の集計」）。期間、比較、製品の絞り込み（地域、プラン）を `role="group"`（「ページ全体の条件」）にまとめる | `PageLayout width="wide"`、`PageHeader`、`AnalysisPeriodFilter`、`ComparisonSelect` |
+| — | Page Header とページ全体の条件 | 題名、集計の時点（「2026/11/25 10:00 時点の集計」）。期間、比較、製品の絞り込み（プラン、地域）を `role="group"`（「ページ全体の条件」）にまとめる。置くかが取得の後に決まる絞り込み（地域）は最後に置く（v0.1.2） | `PageLayout width="wide"`、`PageHeader`、`AnalysisPeriodFilter`、`ComparisonSelect` |
 | 1 | 主要な指標 | 中心の指標（MRR、`hero` 48px）と、同じ重要度の 3〜4 個の指標（`secondary` 28px）。過去との比較（`ComparisonValue`）と目標（`MetricTarget`）を別の行に示す。すべての指標が同じ理由で比較できない場合は、指標に増減率のない比較の値を示し、理由は比較の選択の下に 1 回だけ示す（領域には注記を置かない）。表示中の結果の理由が比較の選択の下にない場合だけ、「増減は示しません（理由）」を示す（Comparison Report、Analysis Overview と同じ短い形。理由は `incomparableReason` の短い語句）。再取得の間は、領域に行を足さず（下の内容の位置を変えない）、更新中の表示（「表示中：…の結果（前の条件）・増減は示しません（今日は集計の途中）」）に添える。再取得に失敗して前の結果を示している間（同じ条件の失敗）だけ、領域の注記に示す。新しい条件の取得に失敗し、領域が失敗の表示だけで値を示さない間は、注記を置かない（値のない注記は読み手を迷わせる）。明細へのリンク | `AnalysisRegion`、`MetricGroup`、`Metric`、`MetricDefinition`、`DrillDownLink` |
 | 2 | 推移 | 選んだ指標の推移（全幅、320px）。今回の期間の系列と、比較の期間の同じ順番の区間の系列。指標と集計の単位は、領域の見出しの右で選ぶ。数値の表を添える | `DashboardTrendChart`（Chart）、`GranularitySelect`、Select |
 | 3 | MRR の増減 | 期首、新規、増額、減額、解約（プランで絞った場合は移入と移出）、期末。プランごとの増減の表（行の合計が全体と一致。すべての列を正確な値で示し、利用者が合計を確かめられる） | Table、`TableScrollArea` |
@@ -40,7 +40,7 @@
   title="事業の状況"            // 省略可
   description="…"               // 省略可
   asOfLabel="2026/11/25 10:00 時点の集計"
-  conditions={{ period, resolved, presets, onPeriodChange, comparison, comparisonRange, comparisonOptions, onComparisonChange, customRange, onCustomRangeChange, context, min, filters, notice }}
+  conditions={{ period, resolved, presets, onPeriodChange, comparison, comparisonRange, comparisonOptions, onComparisonChange, customRange, onCustomRangeChange, context, min, filters, filtersPending, notice }}
   overview={{ status, data: { primary, metrics }, refreshFailed, staleLabel, onRetry }}
   trend={{ status, data: { metricLabel, format, points, description, currentLabel, baselineLabel }, … }}
   trendControls={{ metric, metricOptions, onMetricChange, granularity, granularities, onGranularityChange }}
@@ -55,6 +55,7 @@
 
 | 型 | 内容 |
 | --- | --- |
+| `conditions` の `filters`、`filtersPending` | 製品の絞り込み（ページ全体の条件のグループの中に置く）。置くかが取得の後に決まる絞り込みは、`filters` の最後に置く。`filtersPending` は、その選択肢を取得中で、置く絞り込みの数が決まっていない間 `true`。条件の行の高さが変わる場合があるため、主要な指標から下の領域を `deferred` にする（v0.1.2） |
 | `DashboardRegionData<T>` | 領域の取得の状態。`status`（`useBrowseData` の status）、`data`、`refreshFailed`（同じ条件の再取得の失敗。前の結果を表示し、警告を示す）、`staleLabel`（再取得の間に表示している結果の条件）、`onRetry` |
 | `StrategicMetric` | `value`（欠損は `null`）、`format`、`kind`（`point`、`cumulative`、`ratio`）、`direction`、`status`（時点、途中経過）、`definition`、`emptyLabel`、`comparison`（`label`、`baseline`、`baselineLabel`、`incomparableReason`、`unavailable`）、`target`（`value` が `null` は欠損。`elapsed` は累積の指標と期間の率だけ）、`link` |
 | `StrategicBridge` | `total` と `rows`（`MrrBridgeValues`：`start`、`added`、`expansion`、`contraction`、`churn`、`transferIn`、`transferOut`、`end`）。Page は、期首 + 増減 = 期末と、行の合計 = 全体を照合し、一致しない場合は示す（`strategic-bridge-gap`、`strategic-bridge-rows-mismatch`） |
@@ -76,8 +77,8 @@ Page は、模擬のデータ、固定の業務の数値、API、ルーター、
 
 | 状態 | 表示 |
 | --- | --- |
-| 最初の読み込み | 領域ごとに、同じ高さの Skeleton（200ms 後に表示） |
-| 再取得 | 前の結果を薄くせずに残し、200ms 後から「更新中」と表示中の結果の条件（`staleLabel`。条件を変えた再取得は「前の条件」、業務データの変更による同じ条件の再取得は「更新前」） |
+| 最初の読み込み | 領域ごとに、同じ高さの Skeleton（200ms 後に表示）。上の領域が読み込み中の間は、下の領域（推移、増減、内訳、確認が必要な事項、次の操作）の操作と内容を Skeleton にする（`revealOrder`）。地域の絞り込みは、地域が 2 つ以上ある組織だけに置き、置くかは選択肢の取得の後に決まる。そのため「プラン」の後（条件の行の最後）に置き、選択肢の取得中は同じ大きさの Skeleton にする。選択肢の取得中は、条件の行の高さが決まらないため、主要な指標から下の領域を出さない（`conditions.filtersPending`）。地域が 1 つの組織と、選択肢の取得の失敗では、地域の絞り込みを置かない。上の領域が読み込み中の領域も、取得の失敗の文はすぐに示し、再試行は領域の位置が決まるまで押せる無効（押すと理由を示す）にする。読み込みが終わっても、押せる操作は動かない。ただし、応答で決まる部分を持つ上の領域の取得が終わったときは、下の領域のエラーと再試行が 1 回動く（v0.1.2） |
+| 再取得 | 前の結果を薄くせずに残し、200ms 後から「更新中」を示す。表示中の結果の条件は、「更新中」を押して開く Popover で示す（v0.1.2。`staleLabel`。条件を変えた再取得は「前の条件」、業務データの変更による同じ条件の再取得は「更新前」） |
 | 確定した期間 | 推移の凡例と説明に「集計の途中」を示さない（途中の区間がある場合だけ点線と説明を示す） |
 | 取得の失敗 | その領域だけに「〜を取得できませんでした」と再試行。ほかの領域は表示する。説明の文（「ほかの領域は表示しています。…」）は置かない（見出しと再試行のボタンと、ほかの領域の表示で分かる。v0.1.2 から） |
 | 同じ条件の再取得の失敗 | 前の結果を残し、「〜を更新できませんでした。前に取得した結果を表示しています。」（warning） |

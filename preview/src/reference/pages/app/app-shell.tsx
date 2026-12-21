@@ -26,8 +26,9 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 import { useToast } from "@/components/ui/toast"
+import { cn } from "@/lib/utils"
 import { useAccess } from "@/patterns/access"
-import { AppShell, AppShellBody, AppShellHeader, AppShellMain } from "@/patterns/app-shell"
+import { AppShell, AppShellBody, AppShellHeader, AppShellMain, useAppShell } from "@/patterns/app-shell"
 import { useBrowseData } from "@/patterns/browse-data"
 import { SidebarNav, SidebarNavItem, type NavGroup, type NavLinkItem } from "@/patterns/sidebar-nav"
 import { SystemBanner } from "@/patterns/system-banner"
@@ -104,6 +105,35 @@ export function homeDestination(grants: ReferenceGrants | null): ReferenceDestin
   return destination("settings.profile")
 }
 
+/** ホームになりうる画面（homeDestination の行き先） */
+const homeRoutes = new Set<string>(["dashboard.strategic", "data.list", "settings.profile"])
+
+/**
+ * ページの位置が決まるまで（上に置く要素を取得している間）の、ページの読み込み中の状態。ページは描画したまま（取得は並行して進める）、
+ * inert で押せずフォーカスも受けない状態にし、押せる要素を同じ大きさの Skeleton の見た目にする（文字とアイコンを隠す。
+ * ページの Skeleton と見出しは、そのまま示す）。pending でない間は、配置に加わらない（display: contents）
+ * inert の間は h1 もフォーカスを受けないため、移動の後のフォーカスは main に置かれる。pending が終わったら h1 へ移す（focusHeading）
+ */
+function LayoutPending({ pending, children }: { pending: boolean; children: ReactNode }) {
+  const { focusHeading } = useAppShell()
+  useEffect(() => {
+    if (!pending) focusHeading()
+  }, [pending, focusHeading])
+  return (
+    <div
+      data-layout-pending={pending || undefined}
+      inert={pending || undefined}
+      className={cn(
+        "contents",
+        pending &&
+          "[&_:is(button,a[href],input,select,textarea,summary,[role=button],[role=combobox],[role=switch],[role=checkbox],[role=radio],[role=tab],[role=link])]:border-transparent! [&_:is(button,a[href],input,select,textarea,summary,[role=button],[role=combobox],[role=switch],[role=checkbox],[role=radio],[role=tab],[role=link])]:bg-border! [&_:is(button,a[href],input,select,textarea,summary,[role=button],[role=combobox],[role=switch],[role=checkbox],[role=radio],[role=tab],[role=link])]:text-transparent! [&_:is(button,a[href],input,select,textarea,summary,[role=button],[role=combobox],[role=switch],[role=checkbox],[role=radio],[role=tab],[role=link])]:shadow-none! [&_:is(button,a[href],input,select,textarea,summary,[role=button],[role=combobox],[role=switch],[role=checkbox],[role=radio],[role=tab],[role=link])]:decoration-transparent! [&_:is(button,a[href],input,select,textarea,summary,[role=button],[role=combobox],[role=switch],[role=checkbox],[role=radio],[role=tab],[role=link])]:motion-safe:animate-pulse [&_:is(button,a[href],input,select,textarea,summary,[role=button],[role=combobox],[role=switch],[role=checkbox],[role=radio],[role=tab],[role=link])_*]:invisible!"
+      )}
+    >
+      {children}
+    </div>
+  )
+}
+
 /** layout：組織への所属が必要な画面だけを App Shell で囲む */
 export function ReferenceAppLayout(context: ReferenceLayoutContext, locale: "ja" | "en" = "ja") {
   const { children, destination: shown, scope, session } = context
@@ -142,6 +172,10 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
 
   const { feed, targetSignal } = useAppNotificationFeed({ backend, scope, revision: grants?.revision ?? null, verified: grants !== null, holdIncoming: centerOpen, locale })
   const gettingStarted = useGettingStarted(backend, scope)
+  // ホームのページの上の Checklist は、置くかが取得の後に決まる（完了して閉じた場合と、作業がない場合は置かない）。
+  // 決まるまでは、ページを描画したまま（ページの取得は並行して進める）、押せる要素のない読み込み中の状態にする
+  // （Checklist が入ったときに、押せる要素を下へ動かさない）。権限の取得中はホームが決まらないため、ホームになりうる画面を同じように扱う
+  const layoutPending = gettingStarted.pending && (grants === null ? homeRoutes.has(shown.route) : onHome)
   const status = useSystemIssues(backend, scopeKey, locale)
   const workspaceName = session?.memberships.find((m) => m.workspaceId === scope.workspaceId)?.workspaceName ?? ""
 
@@ -173,7 +207,7 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
           </div>
         </AppShellHeader>
         {status.issues.length > 0 && <SystemBanner issues={status.issues} settlingIds={status.settlingIds} locale={locale} data-testid="app-banner" />}
-        <AppShellMain pageKey={pageKey} scrollOnNavigate={router.entry.arrival === "pop" ? false : "top"} focusOnNavigate={router.entry.arrival === "pop" ? false : "heading"} data-testid="app-main">
+        <AppShellMain pageKey={pageKey} scrollOnNavigate={router.entry.arrival === "pop" ? false : "top"} focusOnNavigate={router.entry.arrival === "pop" ? false : "heading"} aria-busy={layoutPending || undefined} data-testid="app-main">
           {onHome && (
             <GettingStartedPanel
               gettingStarted={gettingStarted}
@@ -183,7 +217,7 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
               className="flex w-full max-w-[calc(40rem+3rem)] flex-col gap-3 px-4 pt-4 md:px-6 md:pt-6"
             />
           )}
-          {children}
+          <LayoutPending pending={layoutPending}>{children}</LayoutPending>
         </AppShellMain>
       </AppShellBody>
     </AppShell>

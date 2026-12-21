@@ -36,6 +36,9 @@
 | `FieldSet`、`FieldLegend` | 項目のまとまりと、その名前 | Base UI `Fieldset` |
 | `FieldGroup` | 項目を 16px の間隔で並べる | `div` |
 | `FieldRequiredMark`、`FieldOptionalMark` | 必須の `*`、任意の「任意」 | `span` |
+| `FieldLabelRow` | ラベルの行。`status` に渡したエラーの短い文を、行の終わりに示す（読み上げない）。ラベルと同じ行に収まらない場合は、短い文を次の行へ送る（省かない） | `div` |
+| `FieldStatus` | ラベルの行の短い文（読み上げない。収まらない場合は折り返し、省かない）。`FieldLabelRow` の `status` はこれで示す。確認の結果のように、文字の色（`variant`）や data 属性を製品が決める短い文は、`FieldLabelRow` の子に置く | `span` |
+| `FieldControl` | 入力欄（Input、Textarea）を 1 つ囲む。`invalid` の間、入力欄の中の末尾にエラーのアイコンを示す。アイコンの位置の余白は常に取る | `div` |
 
 ### 互換のために提供する部品
 
@@ -63,6 +66,10 @@ shadcn/ui のコードを移すときのために提供する。Flow Design の�
 - `disabled` を指定すると、中の入力欄とラベルが無効の見た目になる。
 - `FieldError` に文字を渡したときは常に表示する（Base UI の `match={true}`）。文字を渡さない場合は、Base UI の検証結果に従う。
 - `className="sr-only"` の `FieldError` も、入力欄の説明になる。エラーをラベルの行の短い文で示す場合に使う（Blur で現れるエラーが、押している操作や開いている一覧を動かさないため。Item 43。[forms.md](forms.md#4-エラー)）。
+- 規則のエラー（未入力、文字数、形式、範囲）は、`FieldLabelRow` の短い文、`FieldControl` のアイコン、`sr-only` の `FieldError` の全文で示す（Item 50）。既定の文字の大きさでは、エラーが出ても項目の高さは変わらない（短い文は、ラベルと同じ行に収まる長さにする）。短い文は製品が決める（全文から作らない）。保存の時にサーバーが返したエラーは、入力欄の下に見える `FieldError` で示す。
+- `FieldLabelRow` は短い文を省かない。ブラウザーの文字の大きさを大きくした場合などに、短い文がラベルと同じ行に収まらないときは、短い文を次の行の先頭へ送り、その行にも収まらない場合は短い文の中で折り返す。ラベルも、1 つで行の幅を超える場合は折り返す。このときは項目が短い文の 1 行と行の間隔（0.25rem）だけ高くなり、下の内容が同じだけ動く（20px で 29.1px、24px で 34.9px。[forms.md](forms.md#4-エラー)）。以前は収まらない部分を省いた（`truncate`）が、全文は `sr-only` で画面にないため、文字の大きさが 20px の 320px の幅で短い文の一部しか見えなかった（PR #112 の独立レビュー M1）。
+- `FieldControl` は、中の入力欄の末尾の余白を 44px（`pe-11`）にする。エラーとフォーカスで余白を変えない（Textarea の折り返しと高さ、日付の入力欄のカレンダーのボタンの位置を変えない。WebKit は、フォーカスのある入力欄の余白が変わるとページをスクロールする）。アイコンは 1 行目の中央に置く。
+- `FieldControl` が電話番号（`type="tel"`）の入力欄を囲む場合は、囲みを左から右の向き（`direction: ltr`）にする。Chromium は、右から左の文書でも `type="tel"` の入力欄を左から右で表示するため、囲みの末尾に置いたアイコンが余白の反対側に移り、番号の先頭の数字に重なった（PR #112 の独立レビュー N1）。
 
 ```tsx
 <Field name="email" invalid={!!error}>
@@ -73,6 +80,29 @@ shadcn/ui のコードを移すときのために提供する。Flow Design の�
 </Field>
 ```
 
+規則のエラーを配置を変えずに示す場合（`rule` は、製品が値から判定した規則のエラーの種類）。
+
+```tsx
+<Field invalid={!!error}>
+  <FieldLabelRow status={rule === "format" ? "例：you@example.com" : null}>
+    <FieldLabel>メールアドレス</FieldLabel>
+  </FieldLabelRow>
+  <FieldControl invalid={rule !== null} className="sm:max-w-80">
+    <Input type="email" autoComplete="email" />
+  </FieldControl>
+  {error && <FieldError className={rule ? "sr-only" : undefined}>{error}</FieldError>}
+</Field>
+```
+
+確認の結果（エラーではない結果を含む）を示す場合は、`FieldLabelRow` の子に `FieldStatus` を置く（`variant="muted"` はエラーではない結果）。
+
+```tsx
+<FieldLabelRow className="max-w-64">
+  <FieldLabel>顧客コード</FieldLabel>
+  {result && <FieldStatus variant={result.kind === "valid" ? "muted" : "destructive"}>{result.short}</FieldStatus>}
+</FieldLabelRow>
+```
+
 ## 6. Anti-patterns
 
 | 避ける | 理由 | 代わりに |
@@ -80,3 +110,4 @@ shadcn/ui のコードを移すときのために提供する。Flow Design の�
 | エラーをフォームの上にだけ表示する | どの項目の問題かわからない | 入力欄の直下に `FieldError` を置く。概要は補助として使う |
 | `id` と `htmlFor` を手で書き、Field を使わない | 関連付けの漏れが起きる | Field を使う |
 | Field に検証の規則を組み込む | 製品ごとの規則が部品に混ざる | 規則は製品が持ち、`invalid` で渡す |
+| ラベルの行の短い文を `truncate` で省く | 文字を大きくした画面で、短い文の一部しか見えない（全文は `sr-only` で画面にない） | `FieldLabelRow` と `FieldStatus` で示し、収まらない場合は折り返す |

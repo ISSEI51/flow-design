@@ -1,12 +1,15 @@
 import { useFormsDiscardLabels, useFormsStepperLabels, useFormsText } from "./forms-copy"
+import { useRemovalFocus } from "./customer-form"
 import { useEffect, useRef, useState } from "react"
-import { LoaderCircle } from "lucide-react"
+import { CircleAlert, LoaderCircle, RotateCw } from "lucide-react"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Field, FieldControl, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLabelRow, FieldStatus } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { cn } from "@/lib/utils"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { FormActions, SaveBlockerNotice, focusFormControl } from "@/patterns/form-layout"
 import { FormSaveError, useFormState, type FormFields, submitOnEnter } from "@/patterns/form-state"
 import { useStepFlow, type StepDefinition, type StepFlowSnapshot } from "@/patterns/step-flow"
@@ -15,6 +18,7 @@ import { DiscardChangesAlert, useUnsavedChanges } from "@/patterns/unsaved-chang
 
 import { checkSeats, deleteDraft, listCustomers, plans, readDraft, saveDraft, submitContract, customerName } from "../../data/forms-workflows/server"
 import { usePreviewLocale } from "../../preview-locale"
+import { EMAIL_FORMAT_SHORT, REQUIRED_SHORT, emailFormatRule, shortText, type ShortText } from "./rule-shorts"
 
 // 契約の登録（複数のステップの例。製品側のコード）。
 // - 契約の種類で、後のステップが変わる（新規：顧客、契約の内容、支払い、確認。更新：更新する契約、契約の内容、確認）。
@@ -65,6 +69,7 @@ const stepFields: Record<StepId, (keyof ContractValues)[]> = {
 }
 
 const isNew = (v: ContractValues) => v.contractType === "new"
+const EMAIL_FORMAT = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const contractFields = (tr: (text: string) => string, locale: "ja" | "en"): FormFields<ContractValues> => ({
   contractType: { label: tr("契約の種類"), required: true, requiredMessage: tr("契約の種類を選んでください") },
   customerId: { label: tr("顧客"), required: true, requiredMessage: tr("顧客を選んでください"), active: isNew },
@@ -78,6 +83,7 @@ const contractFields = (tr: (text: string) => string, locale: "ja" | "en"): Form
   seats: {
     label: tr("利用人数"),
     required: true,
+    requiredMessage: tr("利用人数を入力してください"),
     validate: (v) => (/^[1-9]\d{0,2}$/.test(v) ? null : tr("利用人数は 1〜999 の整数で入力してください")),
     // 利用人数の上限はプランで決まる。プランを変えると、人数が同じでも確かめ直す（asyncDeps）
     validateAsync: (v, all, { signal }) => checkSeats(all.plan, v, { signal, locale }),
@@ -95,7 +101,7 @@ const contractFields = (tr: (text: string) => string, locale: "ja" | "en"): Form
     label: tr("請求書の送付先"),
     required: true,
     active: (v) => isNew(v) && v.payment === "invoice",
-    validate: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? null : tr("メールアドレスの形式が正しくありません（例：keiri@example.com）")),
+    validate: (v) => (EMAIL_FORMAT.test(v) ? null : tr("メールアドレスの形式が正しくありません（例：keiri@example.com）")),
   },
   cardHolder: { label: tr("カードの名義"), required: true, active: (v) => isNew(v) && v.payment === "card" },
 })
@@ -135,7 +141,7 @@ export function ContractWizard({
   const stepperLabels = useFormsStepperLabels()
   const discardLabels = useFormsDiscardLabels()
   const fields = contractFields(tr, locale)
-  const form = useFormState<ContractValues>({ initialValues: emptyContract, fields })
+  const form = useFormState<ContractValues>({ initialValues: emptyContract, fields, locale })
   const steps = stepsFor(form.values, tr)
   const blockedFields = new Set(form.blockers.map((b) => b.name))
   const isComplete = (id: StepId) => !stepFields[id].some((f) => blockedFields.has(f))
@@ -223,6 +229,9 @@ export function ContractWizard({
     }
   }
 
+  // 利用人数の確かめ直すボタンの ref（下の説明）。Hook のため、完了の画面を返す前に呼ぶ
+  const recheckSeats = useRemovalFocus(id("seats"))
+
   if (doneId) {
     return (
       <div data-testid={`${idPrefix}-done`} className="flex flex-col gap-6">
@@ -268,7 +277,55 @@ export function ContractWizard({
     return e ? <FieldError data-testid={`${id(name)}-error`}>{tr(e)}</FieldError> : null
   }
 
+  // 開始日、請求書の送付先、カードの名義の規則のエラー（未入力、形式）も、利用人数と同じく配置を変えずに示す（Item 50）。Blur で出るため
+  // （開始日は値を変えた時点）、次の欄や「次へ」を押した瞬間に出る。以前は入力欄の下に文が入り、項目が高くなって、押している操作が動いた。
+  // ラベルの行の終わりの短い文（直し方）、入力欄の中のアイコン、全文は入力欄の説明（sr-only の FieldError）。規則のエラーかは値で決める
+  const ruleOf = (name: "start" | "billingEmail" | "cardHolder"): ShortText | undefined => {
+    const value = form.values[name]
+    if (value.trim() === "") return REQUIRED_SHORT
+    if (name === "billingEmail" && !EMAIL_FORMAT.test(value)) return EMAIL_FORMAT_SHORT[emailFormatRule(value) ?? "incomplete-domain"]
+    return undefined
+  }
+  const rule = (name: "start" | "billingEmail" | "cardHolder") => {
+    const error = form.error(name)
+    const kind = error === null ? undefined : ruleOf(name)
+    return {
+      rule: kind !== undefined,
+      short: kind ? shortText(kind, locale) : null,
+      error: error && (
+        <FieldError className={kind ? "sr-only" : undefined} data-testid={`${id(name)}-error`}>
+          {tr(error)}
+        </FieldError>
+      ),
+    }
+  }
+  const startRule = rule("start")
+  const billingEmailRule = rule("billingEmail")
+  const cardHolderRule = rule("cardHolder")
+
   const seatsStatus = form.asyncStatus("seats")
+  // 利用人数の確認の結果（上限を超える、確かめられなかった）と入力の規則のエラー（未入力、整数でない）は、ラベルの行の末尾の短い文と
+  // 入力欄の中のアイコンで示し、入力欄の下に文を出し入れしない（会社名、顧客コード、郵便番号と同じ。Item 50）。以前は入力欄の下に
+  // 1〜2 行が入り、下の開始日と「次へ」が 393px で 50px、1280px で 29px 動いた。全文は、上限と規則のエラーは sr-only の FieldError
+  // （入力欄の説明）、確かめられなかったことは下の読み上げの領域で伝える。保存の時にサーバーが返すエラーは、入力欄の下に示す
+  const seatsError = form.error("seats")
+  const seatsLimit = seatsStatus === "invalid" && seatsError !== null && seatsError === form.asyncMessage("seats")
+  const seatsRule =
+    seatsError === null || seatsLimit ? null : form.values.seats.trim() === "" ? ("required" as const) : !/^[1-9]\d{0,2}$/.test(form.values.seats) ? ("format" as const) : null
+  const seatsServerError = seatsError !== null && !seatsLimit && seatsRule === null ? seatsError : null
+  const seatsShort = seatsLimit
+    ? { kind: "limit", text: tr("プランの上限を超えています") }
+    : seatsRule === "required"
+      ? { kind: "required", text: tr("入力してください") }
+      : seatsRule === "format"
+        ? { kind: "format", text: tr("1〜999 の整数で入力") }
+        : seatsStatus === "error"
+          ? { kind: "failed", text: tr("確かめられませんでした") }
+          : null
+  // 確かめられなかった場合の、確かめ直すボタン。顧客コードと同じく、入力欄の中の末尾のアイコンだけのボタンにする。以前は入力欄の右に
+  // 「もう一度確かめる」を加え、320px では行に収まらず次の行に送られ、下の開始日と「次へ」が動いた（Item 50 の独立レビュー）。
+  // 押すと（確認中になると）消える。フォーカスがある状態で消えた場合は、利用人数の入力欄へフォーカスを移す（recheckSeats。上で宣言する）
+  const recheckSeatsLabel = tr("利用人数をもう一度確かめる")
   const stepLabel = steps.find((s) => s.id === current)?.label ?? ""
   const customer = listCustomers().find((c) => c.id === form.values.customerId)
 
@@ -363,35 +420,79 @@ export function ContractWizard({
               {select("plan", plans.map((option) => ({ ...option, label: tr(option.label) })))}
               {err("plan")}
             </Field>
-            <Field invalid={!!form.error("seats") || seatsStatus === "error"}>
-              <FieldLabel>{tr("利用人数")}</FieldLabel>
+            <Field invalid={!!seatsError || seatsStatus === "error"}>
+              <FieldLabelRow className="max-w-72" data-testid={`${id("seats")}-label-row`}>
+                <FieldLabel>{tr("利用人数")}</FieldLabel>
+                {seatsShort && (
+                  <FieldStatus data-testid={`${idPrefix}-seats-result`} data-result={seatsShort.kind}>
+                    {seatsShort.text}
+                  </FieldStatus>
+                )}
+              </FieldLabelRow>
               <div className="flex flex-wrap items-center gap-2">
-                {/* 確認中は、入力欄の中の末尾の Loading で示す。操作の行の「確認しています」は支援技術にだけ伝える（Item 43、SaveBlockerNotice） */}
+                {/* 確認中は、入力欄の中の末尾の Loading で示す。操作の行の「確認しています」は支援技術にだけ伝える（Item 43、SaveBlockerNotice）。
+                    上限と規則のエラーは、入力欄の中の末尾のエラーのアイコン、確かめられなかった場合は確かめ直すボタン（Item 50） */}
                 <div className="relative w-32 max-w-full">
-                  {/* フォーカスがある間は末尾の余白を固定する（WebKit のスクロール。forms.md） */}
-                  <Input {...form.inputProps("seats")} id={id("seats")} inputMode="numeric" className={`${seatsStatus === "validating" ? "pe-11" : ""} focus:pe-11`} />
+                  {/* フォーカスがある間は、末尾の余白を最も広い値（確かめ直すボタン）で固定する（WebKit のスクロール。forms.md） */}
+                  <Input
+                    {...form.inputProps("seats")}
+                    id={id("seats")}
+                    inputMode="numeric"
+                    className={cn(seatsStatus === "error" ? "pe-14" : seatsStatus === "validating" || seatsLimit || seatsRule ? "pe-11" : undefined, "focus:pe-14")}
+                  />
                   {seatsStatus === "validating" && (
                     <LoaderCircle aria-hidden="true" data-testid={`${idPrefix}-seats-checking`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin" />
                   )}
+                  {seatsStatus !== "validating" && (seatsLimit || seatsRule) && (
+                    <CircleAlert aria-hidden="true" data-testid={`${idPrefix}-seats-result-icon`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-destructive" />
+                  )}
+                  {/* 確かめられなかった（通信の失敗、応答しない）：利用者の操作で確かめ直す。アイコンだけのボタンは、aria-label と Tooltip で
+                      名前を示す。ポインターで押す場合は、mousedown の既定の動作を止め、フォーカスを入力欄に残す */}
+                  {seatsStatus === "error" && (
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={recheckSeatsLabel}
+                            ref={recheckSeats}
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => form.revalidate("seats")}
+                            className="absolute end-1 top-1/2 -translate-y-1/2"
+                            data-testid={`${idPrefix}-seats-recheck`}
+                          >
+                            <RotateCw aria-hidden="true" />
+                          </Button>
+                        }
+                      />
+                      <TooltipContent>{recheckSeatsLabel}</TooltipContent>
+                    </Tooltip>
+                  )}
                 </div>
                 <span className="text-body text-muted-foreground">{tr("人")}</span>
-                {seatsStatus === "error" && (
-                  // 確かめられなかった（通信の失敗、応答しない）：利用者の操作で確かめ直す
-                  <Button type="button" variant="secondary" size="sm" onClick={() => form.revalidate("seats")} data-testid={`${idPrefix}-seats-recheck`}>{tr("もう一度確かめる")}</Button>
-                )}
               </div>
-              {form.error("seats")
-                ? err("seats")
-                : seatsStatus === "error" && (
-                    <FieldDescription role="status" data-testid={`${idPrefix}-seats-status`}>
-                      {tr(form.asyncMessage("seats") ?? "利用人数を確かめられませんでした")}
-                    </FieldDescription>
-                  )}
+              {seatsServerError && <FieldError data-testid={`${idPrefix}-seats-error`}>{tr(seatsServerError)}</FieldError>}
+              {(seatsLimit || seatsRule) && (
+                <FieldError className="sr-only" data-testid={`${idPrefix}-seats-error`}>
+                  {tr(seatsError!)}
+                </FieldError>
+              )}
+              {/* 確認中と、確かめられなかったことは、場所を取らない読み上げの領域で伝える（常に置き、文だけを変える。挿入と同時の内容は
+                  読み上げられない場合がある）。入力欄の説明にもなる（Item 50） */}
+              <FieldDescription role="status" className="sr-only" data-testid={`${idPrefix}-seats-check-status`}>
+                {seatsStatus === "validating" ? tr("利用人数を確かめています") : seatsStatus === "error" ? tr(form.asyncMessage("seats") ?? "利用人数を確かめられませんでした") : ""}
+              </FieldDescription>
             </Field>
             <Field invalid={!!form.error("start")}>
-              <FieldLabel>{tr("開始日")}</FieldLabel>
-              <Input id={id("start")} type="date" required value={form.values.start} onChange={(e) => form.setValue("start", e.target.value, { commit: true })} className="max-w-60" />
-              {err("start")}
+              <FieldLabelRow status={startRule.short} className="max-w-60" data-testid={`${id("start")}-label-row`}>
+                <FieldLabel>{tr("開始日")}</FieldLabel>
+              </FieldLabelRow>
+              <FieldControl invalid={startRule.rule} className="max-w-60">
+                <Input id={id("start")} type="date" required value={form.values.start} onChange={(e) => form.setValue("start", e.target.value, { commit: true })} />
+              </FieldControl>
+              {startRule.error}
             </Field>
           </FieldGroup>
         )}
@@ -406,17 +507,25 @@ export function ContractWizard({
             </Field>
             {form.isActive("billingEmail") && (
               <Field invalid={!!form.error("billingEmail")}>
-                <FieldLabel>{tr("請求書の送付先")}</FieldLabel>
-                <Input {...form.inputProps("billingEmail")} id={id("billingEmail")} type="email" autoComplete="email" />
-                {err("billingEmail")}
+                <FieldLabelRow status={billingEmailRule.short} data-testid={`${id("billingEmail")}-label-row`}>
+                  <FieldLabel>{tr("請求書の送付先")}</FieldLabel>
+                </FieldLabelRow>
+                <FieldControl invalid={billingEmailRule.rule}>
+                  <Input {...form.inputProps("billingEmail")} id={id("billingEmail")} type="email" autoComplete="email" />
+                </FieldControl>
+                {billingEmailRule.error}
               </Field>
             )}
             {form.isActive("cardHolder") && (
               <Field invalid={!!form.error("cardHolder")}>
-                <FieldLabel>{tr("カードの名義")}</FieldLabel>
-                <Input {...form.inputProps("cardHolder")} id={id("cardHolder")} autoComplete="cc-name" />
+                <FieldLabelRow status={cardHolderRule.short} data-testid={`${id("cardHolder")}-label-row`}>
+                  <FieldLabel>{tr("カードの名義")}</FieldLabel>
+                </FieldLabelRow>
+                <FieldControl invalid={cardHolderRule.rule}>
+                  <Input {...form.inputProps("cardHolder")} id={id("cardHolder")} autoComplete="cc-name" />
+                </FieldControl>
                 <FieldDescription>{tr("カードの番号は、登録の後に決済の画面で入力します")}</FieldDescription>
-                {err("cardHolder")}
+                {cardHolderRule.error}
               </Field>
             )}
           </FieldGroup>

@@ -4,6 +4,7 @@ import { formatMetricValue } from "@/patterns/metric-format"
 
 import type { ReferenceBackend } from "../src/reference"
 import { saveReadyFailure, type ReadyFailure } from "./analytics-ready-failure-probe"
+import { openedOverlay, settledScrollTop } from "./helpers"
 import { countIntlCalls, intlCallsAtReady } from "./intl-calls"
 import { collectPageErrors } from "./page-errors"
 import { contentFromHeading, contentOffset, directPosition, expectRefetchKeepsPosition, expectSamePosition, lineCount, staleText, waitForStaleLine } from "./refetch-layout"
@@ -178,7 +179,7 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
   })
 
   for (const locale of ["ja", "en"] as const) {
-    test(`while the shown values are for another period, the stale line shows their comparison period, method and reason, and nothing below moves (${locale})`, async ({ page, isMobile }) => {
+    test(`while the shown values are for another period, the stale line shows their comparison period, method and reason, and nothing below moves (${locale})`, async ({ page }) => {
       const en = locale === "en"
       if (en) {
         await page.goto("about:blank")
@@ -216,11 +217,9 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
       if (en) await expect(staleText(summary)).not.toContainText("〜")
       await expect(page.getByTestId("comparison-periods")).toHaveCount(0)
       await expect(page.getByTestId("comparison-unfair")).toHaveCount(0)
-      // 狭い画面では、更新中の表示が見出しの下へ折り返す（AnalysisRegion の配置。main と同じ）。広い画面で、内容の位置を確かめる
-      if (!isMobile) {
-        expectSamePosition(await contentOffset(summary), offset, "the key differences under their heading")
-        expectSamePosition(await contentFromHeading(summary), started, "the key differences while the stale line is shown")
-      }
+      // 更新中の表示は、どの幅でも見出しの右の 1 行に収まる（表示中の結果の条件は、「更新中」の Popover と読み上げで示す。item 45）。狭い画面でも位置を確かめる
+      expectSamePosition(await contentOffset(summary), offset, "the key differences under their heading")
+      expectSamePosition(await contentFromHeading(summary), started, "the key differences while the stale line is shown")
       // 比較できない間は、増減率を示さない
       await expect(summary.locator("[data-slot=comparison-value]")).toHaveCount(0)
       await page.evaluate(async () => {
@@ -234,13 +233,12 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
       await expect(summary.locator("[data-slot=analysis-region-stale]")).not.toHaveAttribute("data-visible")
       // 結果が届いても、見出しと内容の位置は戻らない（行を足して、消す動きがない）
       expectSamePosition(await contentOffset(summary), offset, "the key differences under their heading after the result")
-      if (!isMobile) expectSamePosition(await contentFromHeading(summary), started, "the key differences when the result arrives")
+      expectSamePosition(await contentFromHeading(summary), started, "the key differences when the result arrives")
     })
   }
 
   for (const locale of ["ja", "en"] as const) {
-    test(`a refetch from a result compared with a custom period of another length: the stale line gives the short reason and nothing below moves at 1440 and 1280 (${locale})`, async ({ page, isMobile }) => {
-      test.skip(isMobile, "1440px と 1280px の画面の検品（390px の折り返しは item 45 で扱う）")
+    test(`a refetch from a result compared with a custom period of another length: the stale line gives the short reason and nothing below moves at 1440, 1280 and phone widths (${locale})`, async ({ page, isMobile }) => {
       const en = locale === "en"
       // 先月（31 日間）を、期間を指定した 9/1〜9/30（30 日間）と比べる：日数が異なるため、期間の合計と率は比べない（独立したレビューの M1、unfairCustom）。
       // 取得を止めた間に今月へ変えると、表示中の結果の理由を更新中の表示に添える。英語も短い形にし、見出しの右の 1 行に収める。
@@ -249,8 +247,9 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
       // 今月（集計の途中）と 9/1〜9/30 を比べた新しい結果は、見出しに自身の行（比較の文）を持つ。結果が届いた後の位置は、
       // その条件を直接開いた場合の位置と比べる（更新中の表示が出ている間は、条件を変えた時点の位置と比べる）
       const summary = page.getByTestId("comparison-summary")
-      for (const width of [1440, 1280]) {
-        await page.setViewportSize({ width, height: 900 })
+      // 広い画面（1440px と 1280px）と、狭い画面（mobile の Project の幅。390px 前後）で確かめる
+      for (const width of isMobile ? [page.viewportSize()!.width] : [1440, 1280]) {
+        if (!isMobile) await page.setViewportSize({ width, height: 900 })
         const result = await directPosition(page, summary, `/${en ? "?locale=en" : ""}#/pages-comparison-report?route=analytics.comparison&period=this-month&comparison=custom&compareFrom=2026-09-01&compareTo=2026-09-30`)
         await page.goto("about:blank")
         await page.goto(`/${en ? "?locale=en" : ""}#/pages-comparison-report?route=analytics.comparison&period=last-month&comparison=custom&compareFrom=2026-09-01&compareTo=2026-09-30`)
@@ -325,6 +324,7 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("comparison-target-revenue")).toHaveText("未設定")
     // 絞り込んだ値は、組織の全体の目標と比べない
     await page.getByTestId("analytics-filter-plans-trigger").click()
+    await openedOverlay(page.getByTestId("analytics-filter-plans-popover"))
     await page.getByTestId("analytics-filter-plans-popover").getByRole("checkbox").first().click()
     await page.getByTestId("analytics-filter-plans-popover").getByRole("button", { name: "適用する" }).click()
     await expect(target.getByRole("switch")).toBeDisabled()
@@ -390,5 +390,38 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     expect(calls, "summary が ready になった時点の回数を記録できていない").not.toBeNull()
     expect.soft(calls!.dateTimeFormats, "Intl.DateTimeFormat を作った回数").toBeLessThanOrEqual(350)
     expect.soft(calls!.formatToParts, "formatToParts を呼んだ回数").toBeLessThanOrEqual(5_500)
+  })
+
+  // 絞り込みの Popover は、中の一覧（max-h-[60vh]）でスクロールする。一覧が端に達した後のホイールを、文書に続けない
+  // （一覧の overscroll-contain）。Popup にはスクロールする範囲がなく、WebKit は範囲がない要素の overscroll-behavior を扱わない
+  // ため、Popup の指定だけでは、WebKit で文書がスクロールした（1280×500 で 98 → 1178。docs/web/components/popover.md）。
+  test("a wheel over the filter list in a Popover does not scroll the page", async ({ page, isMobile }) => {
+    test.skip(isMobile, "ホイールは desktop の画面で送る（Playwright は mobile WebKit でホイールを送れない）")
+    // 一覧がスクロールする高さ（60vh = 300px）
+    await page.setViewportSize({ width: 1280, height: 500 })
+    await open(page)
+    const trigger = page.getByTestId("analytics-filter-more-trigger")
+    await trigger.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 16))
+    await trigger.click()
+    const popup = page.getByTestId("analytics-filter-more-popover")
+    await openedOverlay(popup)
+    const list = popup.locator("[data-slot=analytics-filter-fields]")
+    const scrollRange = (el: Element) => el.scrollHeight - el.clientHeight
+    expect(await popup.evaluate(scrollRange)).toBe(0)
+    const range = await list.evaluate(scrollRange)
+    expect(range).toBeGreaterThan(40)
+    const html = page.locator("html")
+    const before = await settledScrollTop(html)
+    // 文書は、ホイールの 1 回分（120px）より長く下へスクロールできる（続けば、検品が見落とさない）
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(before + 120)
+    const b = (await list.boundingBox())!
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+    for (let i = 0; i < 8; i++) {
+      await page.mouse.wheel(0, 120)
+      await page.waitForTimeout(80)
+    }
+    // 文書は動かず、一覧は端までスクロールする（ホイールが一覧に届いた）
+    expect(await settledScrollTop(html)).toBe(before)
+    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThanOrEqual(range - 1)
   })
 })

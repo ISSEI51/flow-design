@@ -10,10 +10,11 @@
  * Command: node scripts/verify/apt-sources.mjs prune [root]
  * - Reads <root>/etc/apt/sources.list and every *.list and *.sources file of <root>/etc/apt/sources.list.d.
  * - A file in sources.list.d whose every URI is an Ubuntu archive URI (isUbuntuUri) is kept. A file with any other URI
- *   is moved to <root>/etc/apt/sources.list.d.unused (with sudo when root is / and the process is not root). Files
- *   without a URI are kept. /etc/apt/sources.list itself is never changed.
- * - deb822 (.sources) stanzas with "Enabled: no" are not read by apt; their URIs are not counted. A field value may
- *   continue on the following lines that start with a space or a tab.
+ *   is moved to <root>/etc/apt/sources.list.d.unused (with sudo when root is the system root / and the process is not
+ *   root). Files without a URI are kept. /etc/apt/sources.list itself is never changed.
+ * - deb822 (.sources) stanzas that apt disables are not read by apt; their URIs are not counted. apt disables a stanza
+ *   whose Enabled value is false to its StringToBool: no, false, without, off or disable in any case, or an integer 0
+ *   (aptDisabled). A field value may continue on the following lines that start with a space or a tab.
  * - Fails (exit 1) if no Ubuntu archive URI remains, because the install would then find no package.
  * - Prints one JSON line with the files kept and removed and their URIs, so the job log shows what changed.
  * - Without <root>/etc/apt (macOS, Windows) it changes nothing and exits 0.
@@ -54,12 +55,25 @@ export function deb822Stanzas(text) {
   return stanzas
 }
 
+/**
+ * Whether apt disables a deb822 stanza with this Enabled value. apt (apt-pkg/sourcelist.cc) skips a stanza when the value
+ * is not empty and StringToBool (apt-pkg/contrib/strutl.cc) gives false: a whole-string integer 0 of strtol with base 0
+ * (0, 00, 0x0, +0, -0), or no, false, without, off or disable without case. Other values, 1 and yes among them, are read.
+ * apt's tag parser (apt-pkg/tagfile.cc) drops the white space around a value, also when the value starts on a following
+ * line that begins with a space (`Enabled:` then ` no`), so the value is trimmed. Unlike apt, this also treats a value
+ * that starts on a following line that begins with a tab as disabled (apt keeps the line end in that value and reads the
+ * stanza).
+ */
+export function aptDisabled(value) {
+  return /^(?:[+-]?(?:0+|0x0+)|no|false|without|off|disable)$/i.test((value ?? "").trim())
+}
+
 /** The URIs of a one-line-style (.list) or deb822-style (.sources) apt source file that apt reads. */
 export function sourceUris(text, format) {
   const uris = []
   if (format === "sources") {
     for (const stanza of deb822Stanzas(text)) {
-      if (/^no$/i.test(stanza.enabled ?? "")) continue
+      if (aptDisabled(stanza.enabled)) continue
       uris.push(...(stanza.uris ?? "").split(/\s+/).filter(Boolean))
     }
   } else {
@@ -92,11 +106,12 @@ export function planSources({ files, main = "" }) {
 }
 
 /**
- * Move one source file aside. Below the real root (/) a process that is not root uses sudo, as on the GitHub runner;
- * below another root (the tests' temporary directory) the file is renamed directly.
+ * Move one source file aside. Below the system root (/) a process that is not root uses sudo, as on the GitHub runner;
+ * below another root (the tests' temporary directory) the file is renamed directly. systemRoot lets a test take the sudo
+ * branch below a temporary directory, with a run that records the commands.
  */
-export function moveAside(from, to, { root, unused, uid = process.getuid?.(), run = execFileSync }) {
-  if (resolve(root) === "/" && uid !== 0) {
+export function moveAside(from, to, { root, unused, uid = process.getuid?.(), run = execFileSync, systemRoot = "/" }) {
+  if (resolve(root) === resolve(systemRoot) && uid !== 0) {
     run("sudo", ["mkdir", "-p", unused], { stdio: "inherit" })
     run("sudo", ["mv", "--", from, to], { stdio: "inherit" })
   } else {
@@ -105,7 +120,8 @@ export function moveAside(from, to, { root, unused, uid = process.getuid?.(), ru
   }
 }
 
-export function prune(root = "/", { move } = {}) {
+/** Move the source files that are not the Ubuntu archive aside (moveAside; uid, run and systemRoot are passed to it). */
+export function prune(root = "/", { move, uid, run, systemRoot } = {}) {
   const apt = join(root, "etc/apt")
   if (!existsSync(apt)) return { changed: false, reason: `${apt} does not exist`, keep: [], remove: [] }
   const dir = join(apt, "sources.list.d")
@@ -115,7 +131,7 @@ export function prune(root = "/", { move } = {}) {
   const plan = planSources({ files, main })
   if (plan.ubuntuUris === 0) throw new Error(`no Ubuntu archive source would remain in ${apt}: ${JSON.stringify(plan)}`)
   const unused = join(apt, "sources.list.d.unused")
-  const doMove = move ?? ((from, to) => moveAside(from, to, { root, unused }))
+  const doMove = move ?? ((from, to) => moveAside(from, to, { root, unused, uid, run, systemRoot }))
   for (const entry of plan.remove) {
     const to = join(unused, entry.path.slice(dir.length + 1))
     doMove(entry.path, to)

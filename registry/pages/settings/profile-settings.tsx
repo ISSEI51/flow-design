@@ -8,13 +8,14 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
 import { PasswordInput } from "@/patterns/password-input"
 import { Section, SectionDescription, SectionHeader, SectionHeading, SectionTitle } from "@/patterns/section-layout"
 import { useInstantSettings, useSettingsForm, type MaybeVersioned, type SaveContext, type SaveErrorText, type SettingVersion } from "@/patterns/setting-save"
 import { SettingRow, SettingSaveStatus } from "@/patterns/setting-status"
 import { DiscardChangesAlert, useNavigationGuard, useUnsavedChanges } from "@/patterns/unsaved-changes"
 
-import { englishSaveMessages, englishSaveStatusTexts, SettingsFormFooter, SettingsLoadState, SettingsPage, statusSentence, useFetchedSettingsSync, useSettingsFormUnsaved, type PreferenceItem, type SettingsLoad, type SettingsNavigation } from "./settings-frame"
+import { englishSaveMessages, englishSaveStatusTexts, SettingsFormFooter, SettingsFormFooterPlaceholder, SettingsLoadState, SettingsPage, statusSentence, useFetchedSettingsSync, useSettingsFormUnsaved, type PreferenceItem, type SettingsLoad, type SettingsNavigation } from "./settings-frame"
 
 // Flow Design Pages / Settings / Profile Settings
 // 利用者本人の設定（プロフィール、表示の設定、パスワード）。定義は docs/web/pages/profile-settings.md を参照。
@@ -94,7 +95,7 @@ export type ProfileSettingsProps = {
   password?: PasswordChange
   /**
    * バリデーションで拒否された理由（サーバーの検証の文など）。状態の場所に 1 行で収まる理由は、そのまま見える文にする。
-   * 収まらない場合は「使えない値です」と、全文を開く Popover。{ message, short } で原因の短い文を渡せる
+   * 収まらない場合は「使えない値」と、全文を開く Popover。{ message, short } で原因の短い文を渡せる
    */
   describeError?: (error: unknown) => SaveErrorText | undefined
 }
@@ -136,7 +137,9 @@ function ProfileSection(props: ProfileSettingsProps) {
         // スコープ（利用者）が変わったら、フォームを作り直す（前の利用者の入力を残さない）
         <ProfileForm key={props.scopeKey} {...props} record={profile.value} />
       ) : (
-        <SettingsLoadState load={profile} title={en ? "Profile" : "プロフィール"} rows={2} locale={props.locale} />
+        <SettingsLoadState load={profile} title={en ? "Profile" : "プロフィール"} rows={2} locale={props.locale}>
+          <ProfilePlaceholder {...props} />
+        </SettingsLoadState>
       )}
     </Section>
   )
@@ -205,6 +208,33 @@ function ProfileForm({ record, scopeKey, saveProfile, verifyProfile, nameMaxLeng
   )
 }
 
+/**
+ * 読み込み中の氏名とメールアドレス。ProfileForm と同じ部品と配置で、名前と補足（読み込む前から決まっている文）は文字で示し、
+ * 入力欄、メールアドレス、ボタンは同じ大きさの Skeleton にする。下の「パスワード」の操作を、読み込みの後に動かさない
+ */
+function ProfilePlaceholder({ nameMaxLength = 50, emailDescription, locale = "ja" }: ProfileSettingsProps) {
+  const en = locale === "en"
+  return (
+    <div className="flex max-w-[40rem] flex-col gap-6" aria-hidden="true" data-testid="profile-placeholder">
+      <FieldGroup>
+        <Field>
+          <FieldLabel>{en ? "Name" : "氏名"}</FieldLabel>
+          <Skeleton className="h-control w-full max-w-sm" />
+          <FieldDescription>{en ? `${nameMaxLength} characters maximum` : `${nameMaxLength} 文字以内`}</FieldDescription>
+        </Field>
+        <div className="flex flex-col gap-1">
+          <p className="text-ui font-medium">{en ? "Email address" : "メールアドレス"}</p>
+          <div className="text-body">
+            <Skeleton className="w-56 max-w-full rounded-sm">{"\u00a0"}</Skeleton>
+          </div>
+          {emailDescription && <p className="text-ui text-muted-foreground">{emailDescription}</p>}
+        </div>
+      </FieldGroup>
+      <SettingsFormFooterPlaceholder saveLabel={en ? "Save profile" : "プロフィールを保存"} locale={locale} />
+    </div>
+  )
+}
+
 // ---------------------------------------------------------------- 表示の設定（項目ごとの即時保存）
 
 function PreferencesSection(props: ProfileSettingsProps) {
@@ -221,7 +251,9 @@ function PreferencesSection(props: ProfileSettingsProps) {
       {preferences.status === "ready" ? (
         <PreferenceRows key={props.scopeKey} {...props} record={preferences.value} />
       ) : (
-        <SettingsLoadState load={preferences} title={en ? "Display preferences" : "表示の設定"} rows={props.preferenceItems.length} locale={props.locale} />
+        <SettingsLoadState load={preferences} title={en ? "Display preferences" : "表示の設定"} rows={props.preferenceItems.length} locale={props.locale}>
+          <PreferencePlaceholder preferenceItems={props.preferenceItems} />
+        </SettingsLoadState>
       )}
     </Section>
   )
@@ -284,6 +316,21 @@ function PreferenceRows({ record, preferenceItems, scopeKey, savePreference, ver
           </SettingRow>
         )
       })}
+    </div>
+  )
+}
+
+/**
+ * 読み込み中の表示の設定。PreferenceRows と同じ SettingRow で、名前と補足は文字で示し、Select は同じ大きさの Skeleton にする
+ */
+function PreferencePlaceholder({ preferenceItems }: { preferenceItems: readonly PreferenceItem[] }) {
+  return (
+    <div className="flex max-w-[40rem] flex-col gap-6" aria-hidden="true" data-testid="preferences-placeholder">
+      {preferenceItems.map((item) => (
+        <SettingRow key={item.key} label={item.label} description={item.description} status={<SettingSaveStatus status={{ state: "idle" }} />}>
+          <Skeleton className="h-control w-64 max-w-full" />
+        </SettingRow>
+      ))}
     </div>
   )
 }

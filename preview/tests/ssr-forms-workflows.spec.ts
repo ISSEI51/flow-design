@@ -84,4 +84,44 @@ test.describe("SSR (Forms & Workflows)", { tag: "@webkit" }, () => {
     await expect(page.getByRole("alertdialog")).toBeHidden()
     expect(await page.evaluate(() => window.__ssrErrors)).toEqual([])
   })
+
+  // Item 50（PR #93 の独立レビュー L2）：FormActions は、サーバーの描画から Hydration の後まで、ボタンの位置と、理由とボタンの並びを
+  // 変えない。以前は最初の描画で理由をボタンの前に置き、縦に積む配置（393px）では、Hydration の後の最初の測定で理由をボタンの後ろへ
+  // 移し、次へ が 21px 上へ動いた（507.75 から 486.75）。モバイルの project は端末の幅、デスクトップの project は 393px と 1280px
+  test("FormActions keeps its buttons in place from the server HTML through hydration", async ({ page, isMobile }) => {
+    const measure = () =>
+      page.evaluate(() => {
+        const next = document.querySelector<HTMLElement>("[data-testid=ssr-next]")!.getBoundingClientRect()
+        const notice = document.querySelector<HTMLElement>("[data-slot=form-actions-notice]")!.getBoundingClientRect()
+        return {
+          next: { x: Math.round(next.left * 100) / 100, y: Math.round(next.top * 100) / 100 },
+          // 理由がボタンの上（縦に積む配置）か、左（横に並べる配置）か
+          order: notice.bottom <= next.top + 0.5 ? "above" : notice.top >= next.bottom - 0.5 ? "below" : notice.right <= next.left + 0.5 ? "left" : "other",
+        }
+      })
+    for (const width of isMobile ? [0] : [393, 1280]) {
+      if (width) await page.setViewportSize({ width, height: 900 })
+      // サーバーの HTML のまま（client の entry を空の module にし、Hydration しない）
+      await page.route("**/ssr.html", async (route) => {
+        const res = await route.fetch()
+        const body = (await res.text()).replace("<!--ssr-outlet-->", html).replace("/src/ssr/client.tsx", "/src/ssr/no-hydration.tsx")
+        await route.fulfill({ response: res, body })
+      })
+      await page.route("**/src/ssr/no-hydration.tsx*", (route) => route.fulfill({ contentType: "text/javascript", body: "export {}" }))
+      await page.goto("/ssr.html")
+      await expect(page.locator("[data-slot=form-actions]")).toBeVisible()
+      const server = await measure()
+      await page.unrouteAll({ behavior: "wait" })
+      await page.goto("about:blank")
+      await openSsr(page)
+      await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+      const hydrated = await measure()
+      await page.unrouteAll({ behavior: "wait" })
+      const at = width ? `${width}px` : "the device width"
+      expect(hydrated.order, `the notice and the buttons changed order at hydration (${at})`).toBe(server.order)
+      expect(hydrated.next.y, `Next moved at hydration (${at})`).toBeCloseTo(server.next.y, 0)
+      expect(hydrated.next.x, `Next moved at hydration (${at})`).toBeCloseTo(server.next.x, 0)
+      expect(await page.evaluate(() => window.__ssrErrors)).toEqual([])
+    }
+  })
 })

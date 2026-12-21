@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 import { collectPageErrors } from "./page-errors"
 import { control, HQ, KYUSHU, openProfile, profileLoaded } from "./pages-settings-helpers"
 import { installReauthFailureProbe, saveReauthFailure } from "./reauth-failure-diagnostic"
-import { classifyLateChangeFailure, installProfileStatusQueryProbe, isProfileStatusQueryTarget, isResentNotFoundTarget, LATE_CHANGE_FAILED_OFFSET, observeResentQueryPress, PROFILE_LATE_CHANGE_TITLE, PROFILE_RESENT_NOT_FOUND_TITLE, PROFILE_STATUS_QUERY_FILE, PROFILE_STATUS_QUERY_TITLE, RESENT_FINAL_FAILED_OFFSET, RESENT_NOT_FOUND_FAILED_OFFSET, sanitizeProfileStatusQuery, saveProfileStatusQueryFailure, shouldSaveProfileStatusQuery, shouldSaveResentNotFound } from "./profile-status-query-diagnostic"
+import { classifyLateChangeFailure, installProfileStatusQueryProbe, isProfileStatusQueryTarget, isResentNotFoundTarget, LATE_CHANGE_FAILED_OFFSET, observeResentQueryPress, PROFILE_LATE_CHANGE_TITLE, PROFILE_RESENT_NOT_FOUND_TITLE, PROFILE_STATUS_QUERY_FILE, PROFILE_STATUS_QUERY_TITLE, RESENT_FINAL_FAILED_OFFSET, RESENT_NOT_FOUND_FAILED_OFFSET, RESENT_PENDING_REASONS, sanitizeProfileStatusQuery, saveProfileStatusQueryFailure, shouldSaveProfileStatusQuery, shouldSaveResentNotFound } from "./profile-status-query-diagnostic"
 
 // Profile Settings（#/pages-profile-settings）の検品。保存の単位（氏名：明示的な保存、表示：項目ごとの即時保存、
 // パスワード：1 回だけの操作）ごとに、成功、確定した失敗、結果の不明、競合、古い応答、複数の未保存の単位を確かめる。
@@ -114,6 +114,52 @@ test.describe("profile: explicit save of the name", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("profile-status")).toHaveAttribute("data-state", "saved")
     expect(await control(page).requests("settings.profile.update")).toBe(1)
   })
+
+  // 結果が不明な全文は、不明の文と、保存できない理由の文をつなぐ。英語では文の間に空白を入れる
+  // （以前は "…was saved.You cannot save again…"。PR #86 の独立レビューの N4）。日本語は「。」の後に空白を入れない
+  for (const locale of ["en", "ja"] as const) {
+    test(`${locale}: the full text of an unknown result separates its two sentences as the language does`, async ({ page }) => {
+      await page.goto("about:blank")
+      await page.goto(locale === "en" ? "/?locale=en#/pages-profile-settings" : "/#/pages-profile-settings")
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      await profileLoaded(page)
+      await control(page).failNext("settings.profile.update", "network-after")
+      await page.getByTestId("profile-name").fill(locale === "en" ? "Hanako Sato (Sales)" : "佐藤 花子（営業）")
+      await page.getByTestId("profile-save").click()
+      const status = page.getByTestId("profile-status")
+      await expect(status).toHaveAttribute("data-state", "unknown")
+      await expect(status.getByRole("status")).toHaveText(locale === "en"
+        ? "Could not confirm whether the change was saved. You cannot save again until the result is confirmed."
+        : "保存できたかを確認できませんでした。確認するまで、もう一度保存できません。")
+    })
+  }
+
+  // 移動の確認の文：未保存の単位（パスワードの変更）の文と、保存の結果が不明な単位（氏名）の文を続けて示す。英語の文の間には
+  // 空白を入れ、日本語の「。」の後には入れない。以前は英語の文を空白なしでつなぎ、"…will be lost.Could not confirm…" だった
+  // （PR #108 の独立レビューの P1。unsaved-changes.tsx）
+  // 英語の文は、項目名を引用符で囲み、主語を changes にする（PR #112 の独立レビュー N6。以前は "Unsaved changes in Password change will be
+  // lost. Could not confirm whether Name were saved."。数が合わず、項目名と文の区切りが分からなかった。reference-preview.tsx）
+  for (const locale of ["en", "ja"] as const) {
+    test(`${locale}: the leave confirmation joins the unsaved and the unknown sentences as the language does`, async ({ page }) => {
+      await page.goto("about:blank")
+      await page.goto(locale === "en" ? "/?locale=en#/pages-profile-settings" : "/#/pages-profile-settings")
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      await profileLoaded(page)
+      await control(page).failNext("settings.profile.update", "network-after")
+      await page.getByTestId("profile-name").fill(locale === "en" ? "Hanako Sato (Moving)" : "佐藤 花子（異動）")
+      await page.getByTestId("profile-save").click()
+      await expect(page.getByTestId("profile-status")).toHaveAttribute("data-state", "unknown")
+      await page.getByTestId("password-open").click()
+      await page.getByTestId("password-current").fill("abc")
+      await page.getByTestId("password-new").fill("def")
+      await page.evaluate(() => (location.hash = "#/pages-profile-settings?route=settings.notifications"))
+      const dialog = page.getByRole("alertdialog")
+      await expect(dialog).toBeVisible()
+      await expect(dialog.locator("[data-slot=alert-dialog-description]")).toHaveText(locale === "en"
+        ? "Changes to “Password change” have not been saved. Could not confirm whether changes to “Name” were saved. Check before leaving."
+        : "「パスワードの変更」の変更は保存されていません。「氏名」は、保存されたかを確認できていません。移動する前に、保存されたかを確かめてください。")
+    })
+  }
 
   test("a change made elsewhere is a conflict; verify shows the server value and keeps the input", async ({ page }) => {
     await openProfile(page)
@@ -363,7 +409,7 @@ test.describe("profile: a save result does not move the next setting while its o
     await choose(page, "density", "コンパクト")
     const status = page.getByTestId("preference-density-status")
     await expect(status).toHaveAttribute("data-state", "unknown")
-    await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText("保存されたか不明")
+    await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText("結果が不明")
     await expect(status.getByRole("status")).toContainText("保存できたかを確認できませんでした。")
     // 名前と操作の位置と大きさを変えない（状態は名前の行の終わりに置く）
     expect(await inRow(label)).toEqual(labelBefore)
@@ -381,7 +427,7 @@ test.describe("profile: a save result does not move the next setting while its o
   })
 
   // 製品の理由（describeError。バリデーションの拒否）は、見える文で失わない。状態の場所に 1 行で収まらない理由は、原因の短い文
-  // （「使えない値です」）と、全文を開くボタン（Popover。キーボードとタッチで開ける）で示す。全文は操作の説明にもする。
+  // （「使えない値」）と、全文を開くボタン（Popover。キーボードとタッチで開ける）で示す。全文は操作の説明にもする。
   // 結果が届いても、Popover を開いても、下の行は動かない。
   // Popover は、製品の理由が見える文より多くを伝える場合だけ置く。参照用の backend は、項目の理由（fieldErrors）を具体的な理由として
   // 返す（failNext の reason）。全体の一般的な文（「入力した内容を受け付けられませんでした。」）は返さない（Item 43 の独立レビュー L2）
@@ -403,7 +449,7 @@ test.describe("profile: a save result does not move the next setting while its o
     const status = page.getByTestId("preference-density-status")
     await expect(status).toHaveAttribute("data-state", "invalid")
     const detail = status.locator("[data-slot=setting-save-status-detail]")
-    await expect(detail).toHaveText("使えない値です")
+    await expect(detail).toHaveText("使えない値")
     await frames(page, 2)
     expect(await below(), "the rows below moved when the invalid result arrived").toEqual(before)
     const trigger = page.getByTestId("preference-density")
@@ -435,7 +481,7 @@ test.describe("profile: a save result does not move the next setting while its o
     const status = page.getByTestId("preference-density-status")
     await expect(status).toHaveAttribute("data-state", "invalid")
     const detail = status.locator("[data-slot=setting-save-status-detail]")
-    await expect(detail).toHaveText("使えない値です")
+    await expect(detail).toHaveText("使えない値")
     await detail.tap()
     await expect(popover(page)).toHaveText(REASON)
     await frames(page, 2)
@@ -454,7 +500,7 @@ test.describe("profile: a save result does not move the next setting while its o
     const status = page.getByTestId("profile-status")
     await expect(status).toHaveAttribute("data-state", "invalid")
     const detail = status.locator("[data-slot=setting-save-status-detail]")
-    await expect(detail).toHaveText("使えない値です")
+    await expect(detail).toHaveText("使えない値")
     await frames(page, 2)
     expect(await below(), "the section below moved when the invalid result arrived").toEqual(before)
     // 入力した内容は残る。全文は、押した保存のボタンの説明
@@ -472,11 +518,16 @@ test.describe("profile: a save result does not move the next setting while its o
     await expect(detail).toBeFocused()
   })
 
-  // 幅が変わり、製品の短い理由が状態の場所に収まらなくなる時に、省略された理由を描画しない（Item 43 の独立レビュー N2）。
-  // ResizeObserver の通知の後（描画の前）の状態を、部品の後に作った ResizeObserver で読む（部品の観察は先に作られ、先に通知される）
-  test("instant save: when the width changes, a product reason that no longer fits is never drawn truncated", async ({ page }) => {
+  // 幅が変わり、製品の短い理由が状態の場所に収まらなくなる時に、収まらない理由を描画しない（Item 43 の独立レビュー N2）。
+  // 以前は、省略された理由が 1 フレーム見えた。省かずに折り返すようにした後（Item 50）は、収まらない理由が 1 フレームでも描かれると、
+  // 2 行になって名前の行が高くなる。ResizeObserver の通知の後（描画の前）の状態を、部品の後に作った ResizeObserver で読む（部品の観察は
+  // 先に作られ、先に通知される）。
+  // 状態の場所は、名前の行の 65% まで、保存の後に現れうる既定の文のいちばん長い幅（「保存しました」、106px）になる。この画面では、
+  // 240px 以上のどの画面の幅でも 106px のまま変わらない（PR #132 の独立レビュー S1）。場所が狭くなるのは、利用する側が行を狭い領域に
+  // 置いた場合のため、行の幅を変えて確かめる（画面の幅を変える場合と同じく、ResizeObserver が通知する）
+  test("instant save: when the row becomes narrower, a product reason that no longer fits is never drawn (not on two lines, not cut)", async ({ page }) => {
     await openProfile(page)
-    const FITS = "この値は使えません。"
+    const FITS = "使用不可。"
     await control(page).failNext("settings.preferences.set", "invalid", 1, FITS.slice(0, -1))
     await choose(page, "density", "コンパクト")
     const status = page.getByTestId("preference-density-status")
@@ -484,23 +535,30 @@ test.describe("profile: a save result does not move the next setting while its o
     // 広い幅では、製品の理由をそのまま示す（全文と同じため、Popover は置かない）
     await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText(FITS)
     await page.evaluate(() => {
-      const w = window as unknown as { __fit: { vw: number; text: string; truncated: boolean }[] }
+      type Sample = { width: number; text: string; wrapped: boolean; cut: boolean }
+      const w = window as unknown as { __fit: Sample[] }
       w.__fit = []
       const slot = document.querySelector("[data-testid=preference-density-status] [data-slot=setting-save-status-short]")!
       new ResizeObserver(() => {
-        const span = slot.querySelector(".truncate") as HTMLElement
-        w.__fit.push({ vw: window.innerWidth, text: span.textContent ?? "", truncated: span.scrollWidth > span.clientWidth })
+        const span = slot.querySelector("[data-slot=setting-save-status-text]") as HTMLElement
+        const row = document.querySelector<HTMLElement>("[data-setting-id=density]")!
+        w.__fit.push({
+          width: row.getBoundingClientRect().width,
+          text: span.textContent ?? "",
+          wrapped: span.getBoundingClientRect().height > parseFloat(getComputedStyle(span).lineHeight) * 1.5,
+          cut: span.scrollWidth > span.clientWidth,
+        })
       }).observe(slot)
     })
-    const viewport = page.viewportSize()!
-    for (const width of [360, 330, 300, 280, viewport.width]) {
-      await page.setViewportSize({ width, height: viewport.height })
+    for (const width of [320, 240, 180, 150, 120, 100, null]) {
+      await page.locator("[data-setting-id=density]").evaluate((el, w) => void (el.style.width = w === null ? "" : `${w}px`), width)
       await frames(page, 4)
     }
-    const samples = await page.evaluate(() => (window as unknown as { __fit: { vw: number; text: string; truncated: boolean }[] }).__fit)
-    // 狭い幅では「使えない値です」に変わった（切り替えを通った）。どの通知の後も、省略された文はない
-    expect(samples.some((sample) => sample.text === "使えない値です"), JSON.stringify(samples)).toBe(true)
-    expect(samples.filter((sample) => sample.truncated), JSON.stringify(samples)).toEqual([])
+    const samples = await page.evaluate(() => (window as unknown as { __fit: { width: number; text: string; wrapped: boolean; cut: boolean }[] }).__fit)
+    // 狭い行では「使えない値」に変わった（切り替えを通った）。どの通知の後も、収まらない製品の理由はなく、省かれた文もない
+    expect(samples.some((sample) => sample.text === "使えない値"), JSON.stringify(samples)).toBe(true)
+    expect(samples.filter((sample) => sample.text === FITS && sample.wrapped), JSON.stringify(samples)).toEqual([])
+    expect(samples.filter((sample) => sample.cut), JSON.stringify(samples)).toEqual([])
     await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText(FITS)
   })
 
@@ -511,7 +569,7 @@ test.describe("profile: a save result does not move the next setting while its o
     await choose(page, "density", "コンパクト")
     const status = page.getByTestId("preference-density-status")
     await expect(status).toHaveAttribute("data-state", "invalid")
-    await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText("使えない値です")
+    await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText("使えない値")
     // 一般的な文は、見える文より多くを伝えないため、全文を開くボタン（Popover）を置かない
     await expect(status.locator("[data-slot=setting-save-status-detail]")).toHaveCount(0)
     await expect(status.getByRole("status")).toHaveText("この値は保存できなかったため、元の設定に戻しました。")
@@ -527,7 +585,7 @@ test.describe("profile: a save result does not move the next setting while its o
     await choose(page, "density", "Compact")
     const status = page.getByTestId("preference-density-status")
     await expect(status).toHaveAttribute("data-state", "invalid")
-    await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText("Invalid value")
+    await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText("Invalid")
     await expect(status.locator("[data-slot=setting-save-status-detail]")).toHaveCount(0)
     await expect(page.getByTestId("preference-density")).toHaveAccessibleDescription(/This value could not be saved\. The previous setting was restored\./)
     expect(await status.locator("[data-slot=setting-save-status-short]").textContent()).not.toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/)
@@ -1240,7 +1298,10 @@ test.describe("profile: decision functions of the test-only diagnostic of the st
   test("the late-change classifier names no result when one guard does not hold on an edited CI record", async ({}, info) => {
     test.skip(info.project.name !== "desktop", "判定の関数だけを確かめるため、1 つの project で実行する")
     const { stored, ci, clicked, queried } = await lateChangeRecords(info.file)
-    // [内容, 元の記録, 変更, 理由]。どれも、成り立たない確認は 1 つだけである。上の test の 5 つと合わせて、分類不能の 36 の理由のすべて。
+    // [内容, 元の記録, 変更, 理由]。上の test の 5 つと合わせて、分類不能の 36 の理由のすべて。35 のうち 29 は、成り立たない確認が 1 つだけで
+    // ある。残りの 6 は、後の確認も成り立たない（その確認を除くと、理由が次に変わる。PR #98 の差分のレビューの S3）：click の bubble の後に
+    // 2 件目の照会（query-operation-mismatch）、照会のボタンの前の記録が 0 件と pointerdown の件数がない（press-count-mismatch）、mouseup の
+    // 記録がないと click の bubble の記録がない（event-order-mismatch）、最後の照会の件数が少ない（query-count-mismatch）
     // その確認を除くと、多くの記録は名前の付く結果になる（たとえば、最後の画面が not-applied の記録が no-click-on-button。PR #98 の独立レビューの 2 と 4）
     const cases: [string, typeof ci, (r: typeof ci) => void, string][] = [
       // 最後の画面が、最初の不明の文でない（誤った結果の表示を含む。製品の側の失敗の証拠）
@@ -1287,26 +1348,55 @@ test.describe("profile: decision functions of the test-only diagnostic of the st
     for (const [name, record, change, reason] of cases) expect({ name, value: classifyLateChangeFailure(edited(record, change)) }).toEqual({ name, value: { ...stored, result: "unclassifiable", reason } })
   })
 
-  // 再送の test の CI の記録（ci）と、recorded の条件をすべて満たすように値を変えた記録（recorded。CI の記録から 10 か所）
+  // 再送の test の CI の記録（ci）と、recorded の条件をすべて満たすように値を変えた記録（recorded。CI の記録から 16 か所）。
+  // recorded の値の各欄は、隣の記録の時点の欄と違う値にする。別の時点の値を読む誤りで、値が変わる（PR #98 の差分のレビューの S2）
   async function resentRecords(file: string) {
     const { observation: stored, ...ci } = await ciRecord(file, "resent-run-48547963223-webkit-mobile.json", RESENT_NOT_FOUND_FAILED_OFFSET)
     const recorded = structuredClone(ci)
     // 離す操作と click の capture、bubble もボタンの中
     for (const e of recorded.added.entries.slice(1)) e.inButton = true
-    // 2 つ目の記録器（:410 の初期化スクリプト）に、照会のボタンを対象にした click の capture と bubble が 1 件ずつ。
-    // ボタンと password-status は、押下の記録と同じ要素
-    const event = (phase: string, ms: number) => ({ phase, ms, buttonId: 1, statusId: 2, category: "initial-unknown", connected: true, disabled: false, trusted: true })
-    recorded.base.events = [event("verify-capture", 100), event("verify-bubble", 101)]
-    // click の bubble の時点で照会が 2 件（capture の時点と違う値にする）。最後の読み取りと base も 2 件で、要求の一覧にも 2 件目がある
+    // 2 つ目の記録器（:410 の初期化スクリプト）に、照会のボタンを対象にした click の capture と bubble が 1 件ずつ。ボタンと
+    // password-status は、押下の記録と同じ要素。ms は記録器が click の時点の performance.now() を残す値で、この記録では 5581
+    // （文書の ms 10626 − 最後の読み取りの dt 5085 + click の dt 40。run 48056074109 の記録の 4100 と 4104 も同じ計算に合う）。
+    // bubble の時点の画面は、照会を送った click の実際の記録（run 48056074109 の seq 4）と同じ verifying
+    const event = (phase: string, ms: number, category: string) => ({ phase, ms, buttonId: 1, statusId: 2, category, connected: true, disabled: false, trusted: true })
+    recorded.base.events = [event("verify-capture", 5581, "initial-unknown"), event("verify-bubble", 5581, "verifying")]
+    // click の bubble の時点で照会が 2 件、画面は verifying（capture の時点と違う値にする）
     recorded.added.entries[3].statusQueries = 2
-    recorded.added.final.statusQueries = 2
-    recorded.base.statusQueryCount = 2
-    recorded.base.requests.push({ seq: 14, kind: "operations.status", scope: "personal", executed: true, settled: true, aborted: false, failure: null, sameOperation: true })
-    // 最後の password-status は、押下の時点と別の要素（最後の読み取りと base.ui は同じ 1 回の読み取り）
-    recorded.added.final.statusId = 3
-    recorded.base.ui.statusId = 3
+    recorded.added.entries[3].category = "verifying"
+    // 最後の読み取りと base では照会が 3 件（bubble の時点と違う値にする）。要求の一覧にも 2 件目と 3 件目がある
+    recorded.added.final.statusQueries = 3
+    recorded.base.statusQueryCount = 3
+    const query = (seq: number) => ({ seq, kind: "operations.status", scope: "personal", executed: true, settled: true, aborted: false, failure: null, sameOperation: true })
+    recorded.base.requests.push(query(14), query(15))
+    // 最後の読み取り（最後の読み取りと base.ui は同じ 1 回の読み取り）：ボタンと password-status は、どちらも押下の時点と別の要素で、
+    // 画面は post-unknown（押下と bubble の時点と違う値にする）。要素の連番は初めて見た順に付き、1 回の読み取りはボタンを先に見る
+    // （reauth-failure-diagnostic.ts の ui()）。押下の 1 と 2 の後に作り直された 2 つは、ボタンが 3、password-status が 4 になる
+    recorded.added.final.buttonId = 3
+    recorded.base.ui.buttonId = 3
+    recorded.added.final.statusId = 4
+    recorded.base.ui.statusId = 4
+    recorded.added.final.category = "post-unknown"
+    recorded.base.ui.category = "post-unknown"
     return { stored, ci, recorded }
   }
+  type ResentRecord = Awaited<ReturnType<typeof resentRecords>>["recorded"]
+  // CI の記録の、対象の断言でない行での失敗（CI の記録の test と、理由の一覧の test が使う）
+  const failedElsewhere = (ci: ResentRecord) => ({ ...ci, test: { ...ci.test, offset: RESENT_NOT_FOUND_FAILED_OFFSET + 1 } })
+  // [内容, 変更, 理由]。recorded の記録の条件を 1 つだけ崩すと、判定保留で、理由はその 1 つ（最後の行は、click がないため 3 つ）。
+  // recorded の test と、理由の一覧の test が使う
+  const recordedBreaks: [string, (r: ResentRecord) => void, string[]][] = [
+    ["離す操作と click がボタンの外", (r) => { for (const e of r.added.entries.slice(1)) e.inButton = false }, ["different-target"]],
+    ["test の結果が timedOut", (r) => { r.test.status = "timedOut" }, ["test-status"]],
+    ["失敗が 2 件", (r) => { r.test.errors = 2 }, ["error-count"]],
+    ["journal がある", (r) => { r.base.journal = { state: "applied", scopeMatches: true, userMatches: true, kindMatches: true } }, ["precondition-journal"]],
+    ["照会 Q1 が実行されていない", (r) => { r.base.requests[2].executed = false }, ["q1-state"]],
+    ["click の bubble の時点で保留が 0 件", (r) => { r.added.entries[3].heldStatus = 0 }, ["held-count-changed"]],
+    ["click の capture はボタンの中、bubble は外", (r) => { r.added.entries[3].inButton = false }, ["target-contradiction"]],
+    ["押下の時点の画面が post-unknown", (r) => { r.added.entries[0].category = "post-unknown" }, ["precondition-screen"]],
+    ["click の capture の時点で照会が 2 件", (r) => { r.added.entries[2].statusQueries = 2 }, ["query-before-click"]],
+    ["押下と離す操作がボタンの外で、click の記録がない", (r) => { r.added.entries = r.added.entries.slice(0, 2); for (const e of r.added.entries) e.inButton = false }, ["click-not-recorded", "different-target", "second-recorder-mismatch"]],
+  ]
 
   test("the resent observation gives the stored result for the CI record", async ({}, info) => {
     test.skip(info.project.name !== "desktop", "判定の関数だけを確かめるため、1 つの project で実行する")
@@ -1315,33 +1405,93 @@ test.describe("profile: decision functions of the test-only diagnostic of the st
     expect(stored).toEqual({ table: "resent-query-press", version: 2, result: "pending", reasons: ["different-target", "second-recorder-count"] })
     expect(observeResentQueryPress(ci)).toEqual(stored)
     // 対象の断言でない行での失敗も、理由に加わる
-    expect(observeResentQueryPress({ ...ci, test: { ...ci.test, offset: RESENT_NOT_FOUND_FAILED_OFFSET + 1 } }).reasons).toEqual(["failed-elsewhere", ...stored.reasons])
+    expect(observeResentQueryPress(failedElsewhere(ci)).reasons).toEqual(["failed-elsewhere", ...stored.reasons])
   })
 
   test("the resent observation is recorded only when every condition holds", async ({}, info) => {
     test.skip(info.project.name !== "desktop", "判定の関数だけを確かめるため、1 つの project で実行する")
     const { recorded } = await resentRecords(info.file)
-    // 値は、各記録の時点の件数（bubble の時点は capture の時点と違う）、画面の分類、要素の連番の比較（password-status は別の要素）
-    expect(observeResentQueryPress(recorded)).toEqual({
+    // 値は、各記録の時点の件数（bubble の時点は capture の時点と、最後は bubble の時点と違う）、画面の分類（押下、bubble、最後で
+    // すべて違う）、要素の連番の比較（ボタンと password-status は最後に別の要素）
+    const value = {
       table: "resent-query-press", version: 2, result: "recorded", reasons: [],
-      queries: { atPress: 1, atRelease: 1, atClickCapture: 1, atClickBubble: 2, atEnd: 2 },
+      queries: { atPress: 1, atRelease: 1, atClickCapture: 1, atClickBubble: 2, atEnd: 3 },
       held: { atPress: 1, atEnd: 1 },
-      screen: { atPress: "initial-unknown", atClickBubble: "initial-unknown", atEnd: "initial-unknown" },
-      elements: { button: "same", status: "different" },
-    })
-    // [内容, 変更, 理由]。recorded の記録の条件を 1 つだけ崩すと、判定保留で、理由はその 1 つ（最後の行は、click がないため 3 つ）
+      screen: { atPress: "initial-unknown", atClickBubble: "verifying", atEnd: "post-unknown" },
+      elements: { button: "different", status: "different" },
+    }
+    expect(observeResentQueryPress(recorded)).toEqual(value)
+    // 要素の比較のほかの向き（PR #105 のレビューの S1）。最後の読み取り（final と base.ui）だけを変えた写しで、ほかの値は同じ。
+    // 最後の読み取りで、ボタンと password-status が押下の時点と同じ要素（連番 1 と 2）
+    expect(observeResentQueryPress(edited(recorded, (r) => { r.added.final.buttonId = 1; r.base.ui.buttonId = 1; r.added.final.statusId = 2; r.base.ui.statusId = 2 })))
+      .toEqual({ ...value, elements: { button: "same", status: "same" } })
+    // 最後の読み取りでボタンがない（querySelector が null を返し、連番も null になる）。password-status は作り直された要素のまま
+    expect(observeResentQueryPress(edited(recorded, (r) => { r.added.final.buttonPresent = false; r.added.final.buttonId = null; r.base.ui.buttonId = null })))
+      .toEqual({ ...value, elements: { button: "absent-at-end", status: "different" } })
+    for (const [name, change, reasons] of recordedBreaks) expect({ name, value: observeResentQueryPress(edited(recorded, change)) }).toEqual({ name, value: { table: "resent-query-press", version: 2, result: "pending", reasons } })
+  })
+
+  test("each remaining pending reason of the resent observation is reached by one break of the recorded copy", async ({}, info) => {
+    test.skip(info.project.name !== "desktop", "判定の関数だけを確かめるため、1 つの project で実行する")
+    const { ci, recorded } = await resentRecords(info.file)
+    const query = (seq: number) => ({ seq, kind: "operations.status", scope: "personal", executed: true, settled: true, aborted: false, failure: null, sameOperation: true })
+    // [内容, 変更, 理由]。上の 2 つの test が届かない 37 の理由（PR #98 の差分のレビューの 3 と S1。変更はレビューの tools/witness-resent.mts）。
+    // 31 は、理由がその 1 つだけで、その確認を除くと recorded になる（たとえば、別の操作を指す照会や、押下の間に作り直されたボタンの
+    // 記録が、完全で矛盾のない観測として recorded になる）。残りの 6 は、その確認を除いても判定保留のままである。そのうち 5 つは後の
+    // 確認も成り立たず、理由が 2 つになる。mouseup-missing は、押下、離す操作、click の capture と bubble がそろわないため判定保留になる
     const cases: [string, (r: typeof recorded) => void, string[]][] = [
-      ["離す操作と click がボタンの外", (r) => { for (const e of r.added.entries.slice(1)) e.inButton = false }, ["different-target"]],
-      ["test の結果が timedOut", (r) => { r.test.status = "timedOut" }, ["test-status"]],
-      ["失敗が 2 件", (r) => { r.test.errors = 2 }, ["error-count"]],
-      ["journal がある", (r) => { r.base.journal = { state: "applied", scopeMatches: true, userMatches: true, kindMatches: true } }, ["precondition-journal"]],
-      ["照会 Q1 が実行されていない", (r) => { r.base.requests[2].executed = false }, ["q1-state"]],
-      ["click の bubble の時点で保留が 0 件", (r) => { r.added.entries[3].heldStatus = 0 }, ["held-count-changed"]],
-      ["click の capture はボタンの中、bubble は外", (r) => { r.added.entries[3].inButton = false }, ["target-contradiction"]],
-      ["押下の時点の画面が post-unknown", (r) => { r.added.entries[0].category = "post-unknown" }, ["precondition-screen"]],
-      ["click の capture の時点で照会が 2 件", (r) => { r.added.entries[2].statusQueries = 2 }, ["query-before-click"]],
-      ["押下と離す操作がボタンの外で、click の記録がない", (r) => { r.added.entries = r.added.entries.slice(0, 2); for (const e of r.added.entries) e.inButton = false }, ["click-not-recorded", "different-target", "second-recorder-mismatch"]],
+      // テストの結果、読み取り、記録器
+      ["ページの読み取りの失敗", (r) => { r.read.ok = false }, ["read-failed"]],
+      ["2 つ目の記録器がない", (r) => { r.base.recorderPresent = false }, ["recorder-missing"]],
+      ["文書の再読み込み", (r) => { r.added.document.navigationType = "reload" }, ["document-continuity-unknown"]],
+      ["照会のボタンの前の記録の件数がない", (r) => { r.added.ignoredBeforeArmed = null }, ["count-values-missing"]],
+      // 要求と保留の一覧
+      ["要求の一覧が上限の 20 件", (r) => { for (let seq = 16; seq <= 30; seq++) r.base.requests.push(query(seq)); r.base.statusQueryCount = 18; r.added.final.statusQueries = 18 }, ["list-truncated"]],
+      ["要求の範囲がない", (r) => { r.base.requests[3].scope = null }, ["request-values-missing"]],
+      ["要求の通し番号が増える順でない", (r) => { const [a, b, q1, q2, q3] = r.base.requests; r.base.requests = [a, b, q2, q1, q3] }, ["request-order"]],
+      // 変更の要求の前提（製品の側の証拠：変更の要求が実行された）
+      ["変更の要求が実行された", (r) => { r.base.requests[1].executed = true }, ["precondition-change"]],
+      // 照会 Q1 と保留の対応
+      ["照会の要求が一覧に 2 件", (r) => { r.base.requests.pop() }, ["query-list-count"]],
+      ["照会の要求が別の操作を指す", (r) => { r.base.requests[3].sameOperation = false }, ["query-operation-mismatch"]],
+      ["保留がない", (r) => { r.base.held = [] }, ["held-count", "final-read-inconsistent"]],
+      ["保留が実行の前", (r) => { r.base.held[0].stage = "before-execute" }, ["held-mismatch"]],
+      ["保留の通し番号の要求がない", (r) => { r.base.held[0].seq = 99 }, ["q1-not-found"]],
+      ["保留と要求の範囲が違う", (r) => { r.base.held[0].scope = "workspace" }, ["held-request-mismatch"]],
+      ["Q1 より小さい通し番号の照会", (r) => { const [a, b, q1, q2, q3] = r.base.requests; a.seq = 9; b.seq = 10; q2.seq = 11; r.base.requests = [a, b, q2, q1, q3] }, ["q1-not-first-query"]],
+      ["Q1 が変更の要求より前", (r) => { const [a, b, q1, q2, q3] = r.base.requests; b.seq = 16; r.base.requests = [a, q1, q2, q3, b] }, ["q1-not-after-change"]],
+      // 同じ文書の押下の件数
+      ["pointerdown が 5 件", (r) => { r.base.pointerDownCount = 5 }, ["pointerdown-count"]],
+      ["照会のボタンの前の記録が 11 件", (r) => { r.added.ignoredBeforeArmed = 11 }, ["records-before-button"]],
+      // 照会のボタンの押下の記録（ボタンがない、作り直されたボタンや password-status は、製品の側の証拠）
+      ["照会のボタンの後の記録が始まっていない", (r) => { r.added.armed = false }, ["no-entry-after-button"]],
+      ["捨てた記録が 1 件", (r) => { r.added.droppedEntries = 1 }, ["entries-dropped"]],
+      ["mouseup の画面の分類がない", (r) => { r.added.entries[1].category = null }, ["entry-values-missing"]],
+      ["最初の記録が mouseup", (r) => { const [p, u, c, b] = r.added.entries; p.dt = 40; r.added.entries = [u, p, c, b].map((e, i) => ({ ...e, seq: i + 1 })) }, ["first-entry-not-pointerdown", "event-order"]],
+      ["pointerdown の記録が 2 件", (r) => { r.added.entries.push({ ...r.added.entries[0], seq: 5, dt: 40 }) }, ["multiple-presses", "query-count-decreased"]],
+      ["mouseup の記録がない", (r) => { r.added.entries.splice(1, 1); r.added.entries.forEach((e: { seq: number }, i: number) => { e.seq = i + 1 }) }, ["mouseup-missing"]],
+      ["click の capture の記録がない", (r) => { r.added.entries.splice(2, 1); r.added.entries.forEach((e: { seq: number }, i: number) => { e.seq = i + 1 }) }, ["click-capture-missing", "second-recorder-mismatch"]],
+      ["click の bubble の記録がない", (r) => { r.added.entries.splice(3, 1) }, ["click-bubble-missing", "second-recorder-mismatch"]],
+      ["click の後に mouseup の bubble", (r) => { r.added.entries.push({ ...r.added.entries[1], type: "mouseup", phase: "bubble", seq: 5, dt: 40, statusQueries: 2 }) }, ["extra-events"]],
+      ["mouseup の相対時刻が click より後", (r) => { r.added.entries[1].dt = 50 }, ["event-order"]],
+      ["信頼されない mouseup", (r) => { r.added.entries[1].trusted = false }, ["untrusted-event"]],
+      ["押下の座標が有限でない", (r) => { r.added.entries[0].finite = false }, ["coordinates-not-finite"]],
+      ["押下の時点でボタンがない", (r) => { r.added.entries[0].buttonPresent = false }, ["button-absent"]],
+      // 作り直された要素の連番は、押下の 1 と 2 の次の 3
+      ["click の bubble の時点で別のボタン", (r) => { r.added.entries[3].buttonId = 3; r.base.events[1].buttonId = 3 }, ["button-element-changed"]],
+      ["click の bubble の時点で別の password-status", (r) => { r.added.entries[3].statusId = 3; r.base.events[1].statusId = 3 }, ["status-element-changed"]],
+      // 各記録の時点の照会の件数
+      ["押下の時点で照会が 0 件", (r) => { for (const e of r.added.entries.slice(0, 3)) e.statusQueries = 0 }, ["precondition-q1-at-press"]],
+      ["最後の照会の件数が 1 件", (r) => { r.added.final.statusQueries = 1; r.base.statusQueryCount = 1; r.base.requests.splice(3) }, ["query-count-decreased"]],
+      // 最後の読み取り（2 回の読み取りが合わない画面は、製品の側の証拠）
+      ["最後の読み取りのボタンの有無がない", (r) => { r.added.final.buttonPresent = null }, ["final-values-missing"]],
+      ["base の最後の画面が changed", (r) => { r.base.ui.category = "changed" }, ["final-read-inconsistent"]],
     ]
     for (const [name, change, reasons] of cases) expect({ name, value: observeResentQueryPress(edited(recorded, change)) }).toEqual({ name, value: { table: "resent-query-press", version: 2, result: "pending", reasons } })
+    // 3 つの test で、判定保留の 50 の理由のすべてに届く。届く理由は、この test の cases と recordedBreaks（上の test）の理由と、
+    // CI の記録の test の 2 つの記録（CI の記録と failedElsewhere）の理由から求める
+    const reached = new Set([...cases, ...recordedBreaks].flatMap(([, , reasons]) => reasons))
+    for (const record of [ci, failedElsewhere(ci)]) for (const reason of observeResentQueryPress(record).reasons) reached.add(reason)
+    expect([...RESENT_PENDING_REASONS].filter((reason) => !reached.has(reason))).toEqual([])
   })
 })

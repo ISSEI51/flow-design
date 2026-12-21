@@ -22,26 +22,35 @@ import {
 } from "@/components/ui/data-table"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableNoValue, TableRow } from "@/components/ui/table"
 import { cn } from "@/lib/utils"
 import { AnalysisPeriodFilter, ComparisonSelect } from "@/patterns/analysis-controls"
-import type { ComparisonMode, PeriodContext, RelativePeriodId } from "@/patterns/analysis-period"
+import type { ComparisonMode, ComparisonRange, PeriodContext, RelativePeriodId } from "@/patterns/analysis-period"
+import { useDelayedFlag } from "@/patterns/browse-data"
+import { compareValues } from "@/patterns/comparison"
 import { useFilterDraft } from "@/patterns/browse-query"
 import { captureAnalysisPosition, DrillDownLink, useAnalysisPositionRestore, type AnalysisPosition } from "@/patterns/drill-down"
+import { ComparisonValue } from "@/patterns/metric"
 import { formatMetricValue, type MetricFormat } from "@/patterns/metric-format"
 import { TableScrollArea } from "@/patterns/table-scroll-area"
 
 import {
   axisText,
+  baselineName,
+  comparisonShort,
   filterText,
   fmt,
   instantText,
   niceTicks,
+  pairFormat,
   rangeText,
   shownFreshness,
+  unfairReason,
   type AnalysisController,
   type AnalyticsFilterField,
   type AnalyticsFilterValues,
+  type AnalyticsMetricSpec,
   type AppliedConditions,
   type DetailColumn,
   type Freshness,
@@ -85,25 +94,126 @@ function ValueText({ value, format, missingLabel = "データなし" }: { value:
  * 期間をほかの場所で示す画面（Comparison Report）は、showRange を false にする（同じ情報を繰り返さない）。
  * 絞り込みは、制限がある場合だけ示す（条件の操作に「すべて」と見えているため、「絞り込みなし」と重ねない）。
  * 時刻は、期間が集計の時刻の日付まで続く場合だけ示す（shownFreshness）
+ * 取得の前（applied がない間）は、requested（要求した条件）の文を見えない状態で置いた Skeleton を示す。
+ * 同じ大きさの場所を先に確保し、取得の後に下の条件の操作を動かさない。
+ * 最初の取得に失敗した場合（failed）は、Skeleton を残さず、要求した条件を文で示す（v0.1.2）。表示する結果がないため、
+ * 結果の条件として読まれない語にする（「要求した条件：…」「集計の時刻：未取得」）。場所は要求した条件の文で確保したまま、見える文は
+ * 1 行に収まる短い形にする（最初の値と件数：「要求した条件：ライト ほか 3 件」）。全文は支援技術に伝える。
+ * 再取得の間は、200ms 後から文を見せない（「更新中」と同じ遅れ。短い再取得で、文を消して戻さない）
  */
 function AppliedConditionsText<F extends AnalyticsFilterValues>({
   applied,
+  requested,
+  failed = false,
+  refreshing = false,
   fields,
   freshness,
+  pendingFreshness = null,
   showRange = true,
   locale = "ja",
   className,
   ...props
-}: React.ComponentProps<"p"> & { applied: AppliedConditions<F> | undefined; fields: readonly AnalyticsFilterField[]; freshness: Freshness | null; showRange?: boolean; locale?: "ja" | "en" }) {
-  if (!applied?.range) return null
+}: React.ComponentProps<"p"> & {
+  applied: AppliedConditions<F> | undefined
+  /** 要求した条件。applied がない間（最初の取得の前）に、同じ大きさの Skeleton を示すために使う */
+  requested?: AppliedConditions<F>
+  /** applied の取得に失敗し、表示する結果がない。読み込み中の表示（Skeleton）をやめ、要求した条件を、結果の条件と読まれない文で示す */
+  failed?: boolean
+  /**
+   * 再取得の間（表示中の結果は、前の取得の結果）。200ms 後から、文を見せずに、要求した条件で大きさを決めた場所を残す。
+   * 表示中の結果の条件は、領域の「更新中」（staleLabel）で示す。集計の時刻は結果と一緒に届き、製品は再取得の間に前の結果の時刻を
+   * 渡さない場合がある。文の行を消すと、下の操作が動き、結果が届いた後に戻る。
+   * 200ms までは、再取得の前に示した文を示す（要求した条件の文と同じ形の場合だけ。形が異なると、200ms 後に行の大きさが変わるため）
+   */
+  refreshing?: boolean
+  fields: readonly AnalyticsFilterField[]
+  freshness: Freshness | null
+  /**
+   * applied がない間（最初の取得の前）に、集計の時刻の文の大きさを決める時刻（pendingFreshness）。要求した期間が今日を含む場合に渡す。
+   * 集計の時刻（freshness）は結果と一緒に届くため、渡さないと、結果が届いた後に時刻の文が加わり、下の操作が動く
+   */
+  pendingFreshness?: Freshness | null
+  showRange?: boolean
+  locale?: "ja" | "en"
+}) {
+  const en = locale === "en"
+  // 再取得の前に示した文（結果の条件と時刻）。製品が再取得の間に時刻を渡さない場合も、200ms までは同じ文を示す
+  const [lastShown, setLastShown] = React.useState<{ applied: AppliedConditions<F>; freshness: Freshness | null } | null>(null)
+  if (!refreshing && applied?.range && (lastShown?.applied !== applied || lastShown?.freshness !== freshness)) setLastShown({ applied, freshness })
+  const hideWhileRefreshing = useDelayedFlag(refreshing, 200)
+  if (refreshing && !hideWhileRefreshing && lastShown && requested?.range) {
+    const shape = (c: AppliedConditions<F>, time: Freshness | null) => [showRange ? rangeText(c.range!, locale).length : 0, filterText(c.filters, fields, locale), Boolean(shownFreshness(c.range, time))].join("|")
+    if (shape(lastShown.applied, lastShown.freshness) === shape(requested, pendingFreshness)) {
+      return <AppliedConditionsText applied={lastShown.applied} fields={fields} freshness={lastShown.freshness} showRange={showRange} locale={locale} className={className} {...props} />
+    }
+  }
+  if (!applied?.range || refreshing) {
+    const expected = refreshing ? pendingFreshness : (freshness ?? pendingFreshness)
+    // 文がない場合は、Skeleton も置かない（空の要素で、並びの間隔を増やさない）
+    if (!requested?.range || !(showRange || filterText(requested.filters, fields, locale) || shownFreshness(requested.range, expected))) return null
+    // 見えない文には、テストの識別子を付けない（取得の後の文と区別する）
+    const { "data-testid": _testId, ...rest } = props as typeof props & { "data-testid"?: string }
+    const placeholder = <AppliedConditionsText applied={requested} fields={fields} freshness={expected} showRange={showRange} locale={locale} className={className} {...rest} />
+    if (refreshing) {
+      return (
+        <div aria-hidden="true" className="invisible w-fit max-w-full" data-testid={_testId ? `${_testId}-refreshing` : undefined}>
+          {placeholder}
+        </div>
+      )
+    }
+    if (failed) {
+      // 要求した条件を、1 行に収まる短い形で示す（最初の値と、ほかの値の件数：「要求した条件：ライト ほか 3 件」）。
+      // 全文（すべての値と「集計の時刻：未取得」）は、支援技術に伝える。見える短い文は、読み上げで繰り返さない（aria-hidden）。
+      // 場所の大きさは、見えない文（要求した条件の結果として求めた文。最初の読み込みの間の Skeleton と同じ）で決め、文はその上に重ねる。
+      // 文がある場合、場所は 1 行以上の高さと、行の幅を持つため、1 行の文は収まる。最初の値が行の幅より長い場合は、値だけを
+      // 省略記号で切る（「ほか N 件」は切らない）。絞り込みがない場合は、結果の時刻がないことだけを示す（「集計の時刻：未取得」）
+      const filters = filterText(requested.filters, fields, locale)
+      const range = showRange ? `${en ? "Period: " : "期間："}${rangeText(requested.range, locale)}` : null
+      const values = fields.flatMap((f) => (requested.filters[f.key] ?? []).map((v) => f.options.find((o) => o.value === v)?.label ?? v))
+      const first = range ?? values[0] ?? null
+      const rest = range ? values.length : Math.max(0, values.length - 1)
+      const time = shownFreshness(requested.range, expected)
+      const prefix = en ? "Requested: " : "要求した条件："
+      const timeText = en ? "Data time: not loaded" : "集計の時刻：未取得"
+      const full = [first !== null ? `${prefix}${[range, filters].filter(Boolean).join(en ? " · " : "　")}` : null, time ? timeText : null].filter(Boolean).join(en ? ". " : "　")
+      return (
+        <div className="relative min-w-0" data-testid={_testId ? `${_testId}-failed` : undefined}>
+          <div aria-hidden="true" className="invisible w-fit max-w-full">
+            {placeholder}
+          </div>
+          <p className={cn("absolute inset-0 flex min-w-0 items-start whitespace-nowrap text-ui text-muted-foreground", className)} data-slot="applied-conditions-unloaded">
+            <span aria-hidden="true" className="flex min-w-0" data-slot="applied-conditions-unloaded-short">
+              {first !== null ? (
+                <>
+                  <span className="shrink-0">{prefix}</span>
+                  <span className="min-w-0 truncate">{first}</span>
+                  {rest > 0 && <span className="shrink-0">{en ? ` and ${rest} more` : ` ほか ${rest} 件`}</span>}
+                </>
+              ) : (
+                <span className="min-w-0 truncate">{timeText}</span>
+              )}
+            </span>
+            <span className="sr-only" data-slot="applied-conditions-unloaded-full">
+              {full}
+            </span>
+          </p>
+        </div>
+      )
+    }
+    return (
+      <Skeleton className="w-fit max-w-full rounded-sm" data-testid={_testId ? `${_testId}-pending` : undefined}>
+        {placeholder}
+      </Skeleton>
+    )
+  }
   const filters = filterText(applied.filters, fields, locale)
   const time = shownFreshness(applied.range, freshness)
   if (!showRange && !filters && !time) return null
   return (
     <p className={cn("flex flex-wrap gap-x-4 gap-y-1 text-ui text-muted-foreground", className)} {...props}>
-      {showRange && <span className="tabular-nums">{locale === "en" ? "Period: " : "期間："}{rangeText(applied.range, locale)}</span>}
+      {showRange && <span className="tabular-nums">{en ? "Period: " : "期間："}{rangeText(applied.range, locale)}</span>}
       {filters && <span>{filters}</span>}
-      {time && <span className="tabular-nums">{locale === "en" ? `Data as of ${instantText(time.asOf, time.timeZone, locale)}` : `${instantText(time.asOf, time.timeZone)} 時点の集計`}</span>}
+      {time && <span className="tabular-nums">{en ? `Data as of ${instantText(time.asOf, time.timeZone, locale)}` : `${instantText(time.asOf, time.timeZone)} 時点の集計`}</span>}
     </p>
   )
 }
@@ -172,7 +282,10 @@ function FilterPopover<F extends AnalyticsFilterValues>({
           </span>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-72" data-testid={testId ? `${testId}-popover` : undefined}>
-          <div className="flex max-h-[60vh] flex-col gap-4 overflow-y-auto">
+          {/* 一覧が端に達した後のホイールとタッチのスクロールを、文書に続けない（overscroll-contain）。Popover の Popup には
+              スクロールする範囲がなく、WebKit は範囲がない要素の overscroll-behavior を扱わないため、Popup の指定だけでは
+              文書がスクロールする（docs/web/components/popover.md） */}
+          <div data-slot="analytics-filter-fields" className="flex max-h-[60vh] flex-col gap-4 overflow-y-auto overscroll-contain">
             {fields.map((f) => (
               <fieldset key={f.key} className="flex flex-col gap-1">
                 <legend className="mb-1 text-ui font-semibold">{f.label}</legend>
@@ -728,7 +841,10 @@ function TrendChart({
     progressIndex >= 0 ? en ? "The period containing today is still being aggregated (dashed line and hollow point)." : "今日を含む区間は、集計の途中の値です（点線と白抜きの点）。" : "",
     // 色の名前は書かない（テーマで変わる）。線の種類とラベルで示す
     target ? en ? `The horizontal dashed line marks ${target.label} (${fmt(target.value, format)}).` : `横の破線とラベルは${target.label}（${fmt(target.value, format)}）です。` : "",
-  ].join("")
+  ]
+    .filter(Boolean)
+    // 英語の文の間には空白を入れる（以前は "…(dashed line and hollow point).The horizontal…" だった）
+    .join(en ? " " : "")
   // 期間の境界で切られた区間は、確定した区間と同じ線で描くため、グラフの上では区別できない（Tooltip と表でだけ分かる）。
   // 件数や合計の指標では、値の低い区間が実際の減少に見えるため、ある場合は見える文で示す
   // どの区間かは、Tooltip と表の「（期間の一部）」で分かるため、文では繰り返さない
@@ -818,6 +934,8 @@ function TrendChart({
       {(description || lineNotes) && (
         <p id={descId} className="sr-only">
           {description}
+          {/* 英語の文の間の空白（以前は、指標の定義の文と線の読み方の文が "….The period containing today…" とつながっていた） */}
+          {en && description && lineNotes ? " " : null}
           {lineNotes}
         </p>
       )}
@@ -863,5 +981,39 @@ function TrendChart({
 }
 
 // 型と表示の関数は analytics-format.ts から import する（"use client" のないファイル。サーバーの側でも使える）
-export { AnalyticsConditions, AppliedConditionsText, BreakdownBars, DetailTable, FilterPopover, Incomparable, RegionSelect, TrendChart, ValueText, useLeaveLink, usePageRestore }
+/**
+ * 読み込み中の、指標の比較の行の場所。読み込みの後と同じ部品（ComparisonValue：矢印、増減と評価の文字、評価の印、比較期間の名前と値。
+ * 公平に比べられない比較期間では Incomparable）を、要求で決まる部分（指標の比較期間、指標の向き、率か量か、書式）で作り、
+ * 見えない状態で置く（v0.1.2）。値は代わりの値（今の値 2、比較期間の値 1。率は 2% と 1%）。
+ * Skeleton を flex にして、部品を Metric の列の中と同じ配置（flex の子）にする（1 行の高さは、文字の行の高さより高い）。
+ * 値の幅による折り返しは、読み込みの前に分からない（dashboard-layout.md の例外）
+ */
+function ComparisonPlaceholder({ spec, comparison, locale = "ja" }: { spec: AnalyticsMetricSpec; comparison: Extract<ComparisonRange, { status: "ready" }>; locale?: "ja" | "en" }) {
+  const en = locale === "en"
+  const ratio = spec.format.style === "ratio"
+  const current = ratio ? 0.02 : 2
+  const baseline = ratio ? 0.01 : 1
+  const format = pairFormat(spec.format, current, baseline)
+  const name = baselineName(comparison, locale) ?? ""
+  const label = comparisonShort(comparison.mode, locale)
+  return (
+    <Skeleton className="flex w-fit max-w-full rounded-sm" data-slot="metric-comparison-pending">
+      {unfairReason(comparison) ? (
+        <Incomparable label={label} baseline={en ? `(${name} ${fmt(baseline, format)})` : `（${name} ${fmt(baseline, format)}）`} locale={locale} />
+      ) : (
+        <ComparisonValue
+          result={compareValues({ current: { status: "ready", value: current }, baseline: { status: "ready", value: baseline }, kind: ratio ? "ratio" : "amount" })}
+          label={label}
+          baseline={`${name} ${fmt(baseline, format)}`}
+          direction={spec.direction}
+          kind={ratio ? "ratio" : "amount"}
+          format={format}
+          show={ratio ? "points" : "auto"}
+        />
+      )}
+    </Skeleton>
+  )
+}
+
+export { AnalyticsConditions, AppliedConditionsText, BreakdownBars, ComparisonPlaceholder, DetailTable, FilterPopover, Incomparable, RegionSelect, TrendChart, ValueText, useLeaveLink, usePageRestore }
 export type { BreakdownBarItem, TrendRow }

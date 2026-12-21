@@ -64,7 +64,7 @@ function regionErrorOf<T>(region: DashboardRegionData<T>, name: string, locale: 
 }
 
 /** AnalysisRegion の再取得の表示と再試行の名前。英語の画面で、Pattern の既定の日本語（「更新中」「表示中：」「再試行」）を示さない */
-const regionLabelsOf = (locale: "ja" | "en" = "ja") => (locale === "en" ? { stalePrefix: "Showing: ", refreshLabel: "Refreshing", retryLabel: "Try again" } : {})
+const regionLabelsOf = (locale: "ja" | "en" = "ja") => (locale === "en" ? { stalePrefix: "Showing: ", refreshLabel: "Refreshing", retryLabel: "Try again", retryWaitLabel: "You can retry after the sections above load" } : {})
 
 /**
  * 一覧の項目の中で押したボタンが消えた（結果の文に置き換わった、項目が一覧から外れた）ときに、フォーカスを body に落とさない。

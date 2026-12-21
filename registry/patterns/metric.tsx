@@ -6,6 +6,7 @@ import { Line, LineChart, ResponsiveContainer, YAxis } from "recharts"
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
   describeComparison,
   getTargetProgress,
@@ -172,7 +173,11 @@ function Metric({
     >
       <dt className="flex min-w-0 items-center gap-1 text-ui font-medium text-muted-foreground">
         <span className="min-w-0 [word-break:auto-phrase]">{label}</span>
-        {definition}
+        {/*
+          値の読み込み中は、定義のボタンを同じ大きさの Skeleton にする（押せない）。
+          読み込みの後に上の指標の高さが変わっても、押した場所に別の操作が来ない
+        */}
+        {definition && value.status === "loading" ? <Skeleton className="flex w-fit shrink-0 rounded-sm">{definition}</Skeleton> : definition}
       </dt>
       <dd className="flex min-w-0 flex-col gap-2">
         <MetricValue value={value} format={format} size={size} emptyLabel={emptyLabel} />

@@ -7,7 +7,7 @@ import { ArrowLeft } from "lucide-react"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Field, FieldDescription, FieldError, FieldLabel, FieldOptionalMark } from "@/components/ui/field"
+import { Field, FieldControl, FieldDescription, FieldError, FieldLabel, FieldLabelRow, FieldOptionalMark } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -758,6 +758,7 @@ function RoleEditor<P extends string, F extends string, R extends string>({
       name: {
         label: t("ロールの名前"),
         required: true,
+        requiredMessage: t("ロールの名前を入力してください"),
         normalize: (v) => v.trim(),
         validate: (v) => {
           const name = v.trim()
@@ -790,6 +791,7 @@ function RoleEditor<P extends string, F extends string, R extends string>({
     fields,
     scopeKey: `${scopeKey}:${role?.id ?? "new"}`,
     requireChanges: role !== null,
+    locale,
   })
   const unknown = form.status === "unknown"
   useUnsavedChanges({ dirty: form.isDirty || unknown, unknown, saving: form.submitting, label: role ? locale === "en" ? `Role "${roleName(role, locale)}"` : `ロール「${role.name}」` : t("新しいロール"), revision: form.revision, onDiscard: () => form.discard() })
@@ -911,6 +913,24 @@ function RoleEditor<P extends string, F extends string, R extends string>({
 
   const nameError = form.error("name")
   const descriptionError = form.error("description")
+  // 名前と説明の規則のエラー（未入力、文字数、同じ名前）は、配置を変えずに示す（Item 50。Record Create の会社名と同じ）。Blur で出るため、
+  // 次の欄や権限を押した瞬間（mousedown）に出る。入力欄の下に文を足すと、押している欄やチェックボックスが動く。ラベルの行の終わりの
+  // 短い文、入力欄の中のアイコン、全文は入力欄の説明（sr-only の FieldError）。規則のエラーかは値で決める（保存の時にサーバーが返した
+  // エラーは、入力欄の下に示す）。同じ名前は、読み込んだロールの一覧と重なった場合だけ規則のエラーとして扱い、原因を示す
+  // （正しい直し方が、そのロールを使うことである場合があるため。forms.md のエラー）
+  const nameValue = form.values.name.trim()
+  const nameRule =
+    nameError === null
+      ? null
+      : nameValue === ""
+        ? ("required" as const)
+        : nameValue.length > limits.name
+          ? ("too-long" as const)
+          : roles.some((r) => r.id !== role?.id && r.name === nameValue)
+            ? ("duplicate" as const)
+            : null
+  const nameShort = nameRule === "required" ? t("入力してください") : nameRule === "too-long" ? t(`${limits.name} 文字以内にしてください`) : nameRule === "duplicate" ? t("登録済みの名前です") : null
+  const descriptionRule = descriptionError !== null && form.values.description.trim().length > limits.description
   const permissionsError = form.error("permissions")
   const permissionsErrorId = `${idPrefix}-editor-permissions-error`
 
@@ -951,18 +971,26 @@ function RoleEditor<P extends string, F extends string, R extends string>({
       ))}
       <div className="flex max-w-[40rem] flex-col gap-6">
         <Field invalid={!!nameError}>
-          <FieldLabel htmlFor={`${idPrefix}-editor-name`}>{t("ロールの名前")}</FieldLabel>
-          <Input {...form.inputProps("name")} id={`${idPrefix}-editor-name`} autoComplete="off" data-testid={`${idPrefix}-editor-name`} />
-          {t(nameError && <FieldError>{t(nameError)}</FieldError>)}
+          <FieldLabelRow status={nameShort} data-testid={`${idPrefix}-editor-name-label-row`}>
+            <FieldLabel htmlFor={`${idPrefix}-editor-name`}>{t("ロールの名前")}</FieldLabel>
+          </FieldLabelRow>
+          <FieldControl invalid={nameRule !== null}>
+            <Input {...form.inputProps("name")} id={`${idPrefix}-editor-name`} autoComplete="off" data-testid={`${idPrefix}-editor-name`} />
+          </FieldControl>
+          {t(nameError && <FieldError className={nameRule ? "sr-only" : undefined} data-testid={`${idPrefix}-editor-name-error`}>{t(nameError)}</FieldError>)}
         </Field>
         <Field invalid={!!descriptionError}>
-          <FieldLabel htmlFor={`${idPrefix}-editor-description`}>
-            {/* 英語では "Optional" を渡す（FieldOptionalMark の既定の「任意」は日本語。Pages の FieldOptionalMark は、英語ではすべて "Optional"） */}
-            {t("説明")} <FieldOptionalMark>{locale === "en" ? "Optional" : "任意"}</FieldOptionalMark>
-          </FieldLabel>
-          <Textarea {...form.inputProps("description")} id={`${idPrefix}-editor-description`} rows={2} data-testid={`${idPrefix}-editor-description`} />
+          <FieldLabelRow status={descriptionRule ? t(`${limits.description} 文字以内にしてください`) : null} data-testid={`${idPrefix}-editor-description-label-row`}>
+            <FieldLabel htmlFor={`${idPrefix}-editor-description`}>
+              {/* 英語では "Optional" を渡す（FieldOptionalMark の既定の「任意」は日本語。Pages の FieldOptionalMark は、英語ではすべて "Optional"） */}
+              {t("説明")} <FieldOptionalMark>{locale === "en" ? "Optional" : "任意"}</FieldOptionalMark>
+            </FieldLabel>
+          </FieldLabelRow>
+          <FieldControl invalid={descriptionRule}>
+            <Textarea {...form.inputProps("description")} id={`${idPrefix}-editor-description`} rows={2} data-testid={`${idPrefix}-editor-description`} />
+          </FieldControl>
           <FieldDescription>{t("どのような業務の人に付与するロールかを書きます。")}</FieldDescription>
-          {t(descriptionError && <FieldError>{t(descriptionError)}</FieldError>)}
+          {t(descriptionError && <FieldError className={descriptionRule ? "sr-only" : undefined} data-testid={`${idPrefix}-editor-description-error`}>{t(descriptionError)}</FieldError>)}
         </Field>
       </div>
 

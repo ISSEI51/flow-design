@@ -1,7 +1,8 @@
-import type { Ref } from "react"
+import { useLayoutEffect, useRef, useState, type Ref } from "react"
 
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { useAccess } from "@/patterns/access"
 import { useBrowseData } from "@/patterns/browse-data"
 import { DataRegionError } from "@/patterns/data-states"
@@ -126,9 +127,20 @@ export function useGettingStarted(backend: ReferenceBackend, scope: RequestScope
   const failed = scope !== null && (access.status === "error" || access.status === "stale" || data.status === "error")
   const retry = () => (access.status === "error" || access.status === "stale" ? access.reload() : data.reload())
 
+  // Checklist の状態が、まだ決まっていない（権限か Checklist の取得中）。取得に失敗した場合は failed で示す
+  const unresolved = scope !== null && !failed && checklist === null
+  // 利用者と組織ごとに、Checklist の状態が一度決まったか。決まった後に権限を確かめ直す（認可の版が進む）間は、
+  // Checklist を取得し直すが、ページを読み込み中（pending）に戻さない（操作中のページを押せない状態にしない。フォーカスを奪わない）
+  const [knownScope, setKnownScope] = useState<string | null>(null)
+  if (checklist !== null && knownScope !== scopeKey) setKnownScope(scopeKey)
+
   return {
     scopeKey,
     checklist,
+    // 最初に Checklist を置くかが決まるまで（利用者と組織ごとに 1 回）
+    pending: unresolved && knownScope !== scopeKey,
+    // 一度決まった後の、権限を確かめ直す間の取得し直し。GettingStartedPanel は、最後に表示した高さの Skeleton で場所を確保する
+    reloading: unresolved && knownScope === scopeKey,
     failed,
     retry,
     setVisibility: (v: ChecklistVisibility) => void visibility.change(v),
@@ -166,7 +178,25 @@ export function GettingStartedPanel({
   /** 外側の配置（幅と余白）。置く画面の Page Layout に合わせる（Reference Application は、ホームの Page Layout の左端にそろえる） */
   className?: string
 }) {
-  const { checklist, failed, retry, setVisibility, message, unknown, checkVisibility, scopeKey, visibilityLocked, lockReason } = gettingStarted
+  const { checklist, failed, retry, setVisibility, message, unknown, checkVisibility, scopeKey, visibilityLocked, lockReason, reloading } = gettingStarted
+  const visible = checklist && checklist.presentation !== "none" && checklist.presentation !== "hidden"
+  // 最後に表示した高さ（外側の余白を含む）。権限を確かめ直して取得し直す間は、同じ高さの Skeleton にする（下のページを動かさない）。
+  // 前の権限の内容は示さない（取得し直す前の Checklist は、別の認可の版のデータ）
+  const box = useRef<HTMLDivElement>(null)
+  const [lastHeight, setLastHeight] = useState(0)
+  const shown = Boolean(!failed && (visible || message))
+  useLayoutEffect(() => {
+    if (reloading) return
+    const el = box.current
+    if (!shown || !el) {
+      setLastHeight(0)
+      return
+    }
+    setLastHeight(el.offsetHeight)
+    const observer = new ResizeObserver(() => setLastHeight(el.offsetHeight))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [reloading, shown])
   const displayedChecklist = checklist && locale === "en" ? {
     ...checklist,
     items: checklist.items.map((item) => ({ ...item, title: englishTasks[item.id].title, description: englishTasks[item.id].description })),
@@ -178,10 +208,17 @@ export function GettingStartedPanel({
       </div>
     )
   }
-  const visible = checklist && checklist.presentation !== "none" && checklist.presentation !== "hidden"
+  if (reloading) {
+    if (lastHeight === 0) return null
+    return (
+      <div className={className} style={{ height: lastHeight }} aria-busy="true" data-testid="getting-started-pending">
+        <Skeleton className="w-full flex-1 rounded-xl" />
+      </div>
+    )
+  }
   if (!visible && !message) return null
   return (
-    <div className={className} data-testid="getting-started">
+    <div ref={box} className={className} data-testid="getting-started">
       {visible && (
         <GettingStartedChecklist
           checklist={displayedChecklist!}

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { openAppAs } from "./pages-app-helpers"
 import { createReferenceBackend, type PermissionId, type TargetRef } from "../src/reference"
@@ -91,6 +92,7 @@ test.describe("Phase 4 missing integration paths", { tag: "@webkit" }, () => {
     await page.evaluate(() => window.__fdReference!.control.clearRecentAuthentication())
     // Sheet works on both desktop and mobile, including when the row menu is hidden.
     await row(page, "鈴木 一郎").getByRole("button", { name: "鈴木 一郎", exact: true }).click()
+    await openedOverlay(page.getByTestId("members-sheet"))
     await page.getByTestId("members-sheet-role").click()
     await page.getByTestId("members-role-option-rol_hq_owner").click()
     await page.getByTestId("members-role-submit").click()
@@ -107,6 +109,7 @@ test.describe("Phase 4 missing integration paths", { tag: "@webkit" }, () => {
     await ready(page)
     await page.evaluate(() => window.__fdReference!.control.hold("members.reactivate"))
     await row(page, "小林 直樹").getByRole("button", { name: "小林 直樹", exact: true }).click()
+    await openedOverlay(page.getByTestId("members-sheet"))
     await page.getByTestId("members-sheet-reactivate").click()
     await page.getByTestId("members-confirm").getByRole("button", { name: "利用を再開" }).click()
     await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().length)).toBe(1)
@@ -135,6 +138,7 @@ test.describe("Phase 4 missing integration paths", { tag: "@webkit" }, () => {
       window.__fdReference!.control.hold("auth.reauthenticate")
     })
     await row(page, "鈴木 一郎").getByRole("button", { name: "鈴木 一郎", exact: true }).click()
+    await openedOverlay(page.getByTestId("members-sheet"))
     await page.getByTestId("members-sheet-role").click()
     await page.getByTestId("members-role-option-rol_hq_owner").click()
     await page.getByTestId("members-role-submit").click()

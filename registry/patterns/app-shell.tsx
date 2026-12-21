@@ -36,7 +36,7 @@ type AppShellContextValue = {
   focusMain: () => void
   /**
    * 遅れて表示したページの見出し（h1）にフォーカスを移す。製品が見出しを表示した後で呼ぶ。
-   * 移すのは、直前のページの移動で h1 がなく main にフォーカスし、その後もフォーカスが main にある場合だけ。
+   * 移すのは、直前のページの移動で h1 がなく（h1 が inert の中にある場合を含む）main にフォーカスし、その後もフォーカスが main にある場合だけ。
    * 最初の表示、focusOnNavigate が "heading" 以外の移動、利用者がフォーカスを移した後では移さない。
    * 移した場合は true を返す
    */
@@ -181,11 +181,13 @@ type FocusTarget = "heading" | "main" | false
 // - 短い間に続けて移動した場合は、前の移動のフォーカスの処理を取り消し、最後のページにだけ移す。
 
 // 移動先のページの見出し（h1）。なければ <main>。
+// inert の中の h1（製品が、読み込み中のページを押せない状態にしている）はフォーカスを受けないため、h1 がない場合と同じに扱う。
+// main にフォーカスし、製品が inert を外した後に focusHeading で移す
 function focusTargetIn(main: HTMLElement, target: FocusTarget) {
   if (target === false) return null
   if (target === "heading") {
     const heading = main.querySelector<HTMLElement>("h1")
-    if (heading) {
+    if (heading && !heading.closest("[inert]")) {
       if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1")
       return heading
     }
@@ -210,6 +212,9 @@ function afterMobileMenuClosed(callback: () => void) {
 }
 
 // 主要な内容の領域（<main>）。縦のスクロールはこの要素で行う。
+// main のスクロールの余白のうち、通知（Toast）の並びの分（AppShellMain が設定する）
+const TOAST_SCROLL_PADDING = "--toast-scroll-padding"
+
 function AppShellMain({
   pageKey,
   focusOnNavigate = "heading",
@@ -265,6 +270,43 @@ function AppShellMain({
     }
   }, [pageKey, mainRef, pendingHeading])
 
+  // 通知（Toast）の表示中に、main の中でフォーカスした要素が通知の並びの下に隠れないよう、main のスクロールの余白
+  // （--toast-scroll-padding）を設定する。toast.tsx の Toaster が <html> に設定する --toast-stack-height は画面の下端から測る。
+  // main の下端が画面の下端より上にある場合（Bottom Navigation など）は、その差を引く。上限は main の高さから上の余白
+  // （Sticky の Page Header）と 4rem を引いた値（余白が main より高いと、フォーカスした要素を置く位置がない）。
+  // 通知がない間は設定せず、<html> の値（0）を使う。固定した FormActions も、この値を使う（form-layout.tsx）。
+  React.useEffect(() => {
+    const main = mainRef.current
+    if (!main) return
+    const root = document.documentElement
+    const update = () => {
+      const stack = parseFloat(root.style.getPropertyValue("--toast-stack-height")) || 0
+      let value = ""
+      if (stack > 0) {
+        const rem = parseFloat(getComputedStyle(root).fontSize) || 16
+        const below = root.clientHeight - main.getBoundingClientRect().bottom
+        const top = parseFloat(getComputedStyle(main).scrollPaddingTop) || 0
+        value = `${Math.max(0, Math.min(Math.ceil(stack - below), Math.floor(main.clientHeight - top - 4 * rem)))}px`
+      }
+      if (main.style.getPropertyValue(TOAST_SCROLL_PADDING) === value) return
+      if (value) main.style.setProperty(TOAST_SCROLL_PADDING, value)
+      else main.style.removeProperty(TOAST_SCROLL_PADDING)
+    }
+    update()
+    // <html> の --toast-stack-height と、main の --app-shell-sticky-top（PageHeader が設定する）の変化
+    const styles = new MutationObserver(update)
+    styles.observe(root, { attributes: true, attributeFilter: ["style"] })
+    styles.observe(main, { attributes: true, attributeFilter: ["style"] })
+    // main の高さと位置の変化（画面の大きさ、Bottom Navigation の表示と非表示）
+    const size = new ResizeObserver(update)
+    size.observe(main)
+    return () => {
+      styles.disconnect()
+      size.disconnect()
+      main.style.removeProperty(TOAST_SCROLL_PADDING)
+    }
+  }, [mainRef])
+
   // フォーカスが main から離れたら、遅れて表示する見出しへの移動を取りやめる
   React.useEffect(() => {
     const onFocusIn = (event: FocusEvent) => {
@@ -282,8 +324,8 @@ function AppShellMain({
       data-slot="app-shell-main"
       className={cn(
         "relative min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain outline-none",
-        // 固定した要素（Sticky の Page Header）の下にフォーカスした要素が隠れないよう、スクロールの余白を取る。
-        "scroll-pt-(--app-shell-sticky-top,0px)",
+        // 固定した要素（Sticky の Page Header）と通知（Toast）の並びの下にフォーカスした要素が隠れないよう、スクロールの余白を取る。
+        "scroll-pt-(--app-shell-sticky-top,0px) scroll-pb-(--toast-scroll-padding,0px)",
         // 左右の Safe Area。デスクトップの Sidebar が左端にある場合は、左の余白を Sidebar の側に任せる。
         "pr-(--app-safe-right) pl-(--app-safe-left) md:group-has-[[data-slot=sidebar-container]]/app-shell:pl-0",
         className
@@ -338,7 +380,9 @@ function MinimalShell({
         id={mainId}
         tabIndex={-1}
         data-slot="minimal-shell-main"
-        className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain pr-(--app-safe-right) pb-(--app-safe-bottom) pl-(--app-safe-left) outline-none"
+        // 通知（Toast）の並びの下にフォーカスした要素が隠れないよう、スクロールの余白を取る。main は画面の下端まであるため、
+        // <html> の --toast-scroll-padding（通知の並びの高さ。theme.css、toast.tsx）を受け継いで使う。
+        className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain scroll-pb-(--toast-scroll-padding,0px) pr-(--app-safe-right) pb-(--app-safe-bottom) pl-(--app-safe-left) outline-none"
       >
         <div className="my-auto w-full">{children}</div>
       </main>

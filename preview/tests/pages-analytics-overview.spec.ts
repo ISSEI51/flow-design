@@ -366,7 +366,7 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("analytics-conditions")).toContainText("同じ経過日数")
   })
 
-  test("an in-progress period explains once why changes are not shown, and the out-of-range period is called out", async ({ page, isMobile }) => {
+  test("an in-progress period explains once why changes are not shown, and the out-of-range period is called out", async ({ page }) => {
     await open(page, "?route=analytics.overview&period=this-month&comparison=previous-month")
     // 理由は、比較の選択の下に 1 回だけ示す。表示中の結果が選んだ比較の結果である間は、主要な指標の注記で繰り返さない（Issue #50）
     const conditionsUnfair = page.getByTestId("analytics-conditions").locator("[data-slot=comparison-unfair]")
@@ -394,11 +394,9 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await waitForStaleLine(summary)
     await expect(staleText(summary)).toHaveText("表示中：2026/11/01〜2026/11/25 ・ 絞り込みなし ・ 増減は示しません（今日は集計の途中）")
     await expect(page.getByTestId("overview-unfair")).toHaveCount(0)
-    // 狭い画面では、更新中の表示が見出しの下へ折り返す（AnalysisRegion の配置。main と同じ）。広い画面で、内容の位置を確かめる
-    if (!isMobile) {
-      expectSamePosition(await contentOffset(summary), offset, "the key metrics under their heading")
-      expectSamePosition(await contentFromHeading(summary), started, "the key metrics while the stale line is shown")
-    }
+    // 更新中の表示は、どの幅でも見出しの右の 1 行に収まる（表示中の結果の条件は、「更新中」の Popover と読み上げで示す。item 45）。狭い画面でも位置を確かめる
+    expectSamePosition(await contentOffset(summary), offset, "the key metrics under their heading")
+    expectSamePosition(await contentFromHeading(summary), started, "the key metrics while the stale line is shown")
     await expect(page.getByTestId("overview-summary").locator("[data-slot=comparison-value]")).toHaveCount(0)
     await page.evaluate(async () => {
       const c = window.__fdReference!.control
@@ -410,22 +408,22 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("overview-unfair")).toHaveCount(0)
     // 結果が届いても、見出しと内容の位置は戻らない（行を足して、消す動きがない）
     expectSamePosition(await contentOffset(summary), offset, "the key metrics under their heading after the result")
-    if (!isMobile) expectSamePosition(await contentFromHeading(summary), started, "the key metrics when the result arrives")
+    expectSamePosition(await contentFromHeading(summary), started, "the key metrics when the result arrives")
     await open(page, "?route=analytics.overview&from=2022-12-01&to=2023-01-31&comparison=none")
     await expect(page.getByTestId("overview-out-of-range")).toBeVisible()
     await expect(metricValue(page, "churned-customers")).toContainText("データなし")
   })
 
   for (const locale of ["ja", "en"] as const) {
-    test(`a refetch from a result compared with a custom period of another length: the stale line gives the short reason and nothing below moves at 1440 and 1280 (${locale})`, async ({ page, isMobile }) => {
-      test.skip(isMobile, "1440px と 1280px の画面の検品（390px の折り返しは item 45 で扱う）")
+    test(`a refetch from a result compared with a custom period of another length: the stale line gives the short reason and nothing below moves at 1440, 1280 and phone widths (${locale})`, async ({ page, isMobile }) => {
       const en = locale === "en"
       // 先月（31 日間）を、期間を指定した 9/1〜9/30（30 日間）と比べる：日数が異なるため、期間の合計と率は比べない（独立したレビューの M1、unfairCustom）。
       // 今月（集計の途中）と 9/1〜9/30 を比べた新しい結果は、領域の注記に自身の行を持つ。結果が届いた後の位置は、
       // その条件を直接開いた場合の位置と比べる（更新中の表示が出ている間は、条件を変えた時点の位置と比べる）
       const summary = page.getByTestId("overview-summary")
-      for (const width of [1440, 1280]) {
-        await page.setViewportSize({ width, height: 900 })
+      // 広い画面（1440px と 1280px）と、狭い画面（mobile の Project の幅。390px 前後）で確かめる
+      for (const width of isMobile ? [page.viewportSize()!.width] : [1440, 1280]) {
+        if (!isMobile) await page.setViewportSize({ width, height: 900 })
         const result = await directPosition(page, summary, `/${en ? "?locale=en" : ""}#/pages-analysis-overview?route=analytics.overview&period=this-month&comparison=custom&compareFrom=2026-09-01&compareTo=2026-09-30`)
         await page.goto("about:blank")
         await page.goto(`/${en ? "?locale=en" : ""}#/pages-analysis-overview?route=analytics.overview&period=last-month&comparison=custom&compareFrom=2026-09-01&compareTo=2026-09-30`)
@@ -448,6 +446,19 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
       }
     })
   }
+
+  // 推移のグラフの説明（支援技術に伝える文）：指標の定義の文と線の読み方の文の間に、英語では空白を入れる。以前は
+  // "….The period containing today is still being aggregated …" とつながっていた（analytics-parts.tsx の TrendChart）
+  test("English: the trend chart description separates its sentences with a space", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/pages-analysis-overview?route=analytics.overview&period=this-month&comparison=previous-month")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
+    const chart = page.getByTestId("overview-trend-content-chart")
+    await expect(chart).toHaveAccessibleDescription(/\. The period containing today is still being aggregated \(dashed line and hollow point\)\./)
+    const description = await chart.evaluate((el) => document.getElementById(el.getAttribute("aria-describedby")!.split(" ")[0])!.textContent!)
+    expect(description, "two sentences are joined without a space").not.toMatch(/[a-z)][.!?][A-Z]/)
+  })
 
   test("English: the unfair reason is stated once, and the breakdown chip has English names", async ({ page }) => {
     await page.goto("about:blank")

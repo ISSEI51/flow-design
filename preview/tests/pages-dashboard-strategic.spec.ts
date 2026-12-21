@@ -460,7 +460,7 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(page.locator("body")).not.toContainText("97,430,000")
   })
 
-  test("an unfair comparison states its reason once; while the shown result uses another comparison, the stale line states its reason and nothing below moves", async ({ page, isMobile }) => {
+  test("an unfair comparison states its reason once; while the shown result uses another comparison, the stale line states its reason and nothing below moves", async ({ page }) => {
     await open(page)
     const note = page.getByTestId("strategic-comparison-note")
     const overview = page.getByTestId("strategic-overview")
@@ -484,11 +484,9 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     // 理由は Comparison Report、Analysis Overview と同じ短い形（比較の名前「前月比」を繰り返さない）
     await expect(staleText(overview)).toHaveText("表示中：2026/11/01〜2026/11/25の結果（前の条件）・増減は示しません（今日は集計の途中）")
     await expect(note).toHaveCount(0)
-    // 狭い画面では、更新中の表示が見出しの下へ折り返す（AnalysisRegion の配置。main と同じ）。広い画面で、内容の位置を確かめる
-    if (!isMobile) {
-      expectSamePosition(await contentOffset(overview), offset, "the key metrics under their heading")
-      expectSamePosition(await contentFromHeading(overview), started, "the key metrics while the stale line is shown")
-    }
+    // 更新中の表示は、どの幅でも見出しの右の 1 行に収まる（表示中の結果の条件は、「更新中」の Popover と読み上げで示す。item 45）。狭い画面でも位置を確かめる
+    expectSamePosition(await contentOffset(overview), offset, "the key metrics under their heading")
+    expectSamePosition(await contentFromHeading(overview), started, "the key metrics while the stale line is shown")
     await page.evaluate(async () => {
       const c = window.__fdReference!.control
       c.unhold("analytics.values")
@@ -500,7 +498,7 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     // 結果が届いても、見出しと内容の位置は戻らない（行を足して、消す動きがない）
     await expect(overview).toHaveAttribute("data-status", "ready")
     expectSamePosition(await contentOffset(overview), offset, "the key metrics under their heading after the result")
-    if (!isMobile) expectSamePosition(await contentFromHeading(overview), started, "the key metrics when the result arrives")
+    expectSamePosition(await contentFromHeading(overview), started, "the key metrics when the result arrives")
     await expect(page.getByTestId("strategic-mrr-comparison")).toHaveAttribute("data-slot", "comparison-value")
     await expect(page.getByTestId("strategic-mrr-comparison")).toHaveAttribute("data-change", /^(increase|decrease|unchanged)$/)
   })
@@ -541,12 +539,12 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
   })
 
   for (const locale of ["ja", "en"] as const) {
-    test(`a refetch from a result compared with a custom period of another length keeps the key metrics in place at 1440 and 1280 (${locale})`, async ({ page, isMobile }) => {
-      test.skip(isMobile, "1440px と 1280px の画面の検品（390px の折り返しは item 45 で扱う）")
+    test(`a refetch from a result compared with a custom period of another length keeps the key metrics in place at 1440, 1280 and phone widths (${locale})`, async ({ page, isMobile }) => {
       const en = locale === "en"
       // 先月（31 日間）を、期間を指定した 9/1〜9/30（30 日間）と比べる（独立したレビューの M1、unfairCustom）。取得を止めた間に今月へ変える
-      for (const width of [1440, 1280]) {
-        await page.setViewportSize({ width, height: 900 })
+      // 広い画面（1440px と 1280px）と、狭い画面（mobile の Project の幅。390px 前後）で確かめる
+      for (const width of isMobile ? [page.viewportSize()!.width] : [1440, 1280]) {
+        if (!isMobile) await page.setViewportSize({ width, height: 900 })
         await page.goto("about:blank")
         await page.goto(`/${en ? "?locale=en" : ""}${BASE}?route=dashboard.strategic&period=last-month&comparison=custom&compareFrom=2026-09-01&compareTo=2026-09-30`)
         await page.waitForFunction(() => window.__fdReference !== undefined)
@@ -675,7 +673,7 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("strategic-trend-chart").locator("[aria-describedby]").first()).toHaveAccessibleDescription("Values by week for 11/01/2026 – 11/25/2026. Each value is from the last day of its interval.")
   })
 
-  test("English: while the shown result is for another comparison, the stale line states its reason and nothing below moves", async ({ page, isMobile }) => {
+  test("English: while the shown result is for another comparison, the stale line states its reason and nothing below moves", async ({ page }) => {
     await page.goto("about:blank")
     await page.goto(`/?locale=en${BASE}`)
     await page.waitForFunction(() => window.__fdReference !== undefined)
@@ -690,7 +688,7 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     // 範囲の区切りは、期間の選択と同じ " – "（「〜」を使わない）
     await expect(staleText(overview)).toHaveText("Showing: Results for 11/01/2026 – 11/25/2026 (previous filters) · No change shown (today in progress)")
     await expect(page.getByTestId("strategic-comparison-note")).toHaveCount(0)
-    if (!isMobile) expectSamePosition(await contentOffset(overview), offset, "the key metrics under their heading")
+    expectSamePosition(await contentOffset(overview), offset, "the key metrics under their heading")
     await page.evaluate(async () => {
       const c = window.__fdReference!.control
       c.unhold("analytics.values")

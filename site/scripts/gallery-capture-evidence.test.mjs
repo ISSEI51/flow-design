@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
 
-import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, assertSameCaptureDigest, digestDirectory, galleryBlankShare, galleryFrameCandidates, galleryCardImage, galleryFrameCut, galleryFrameHeight, galleryImageHeight, jpegDimensions, pngDimensions, replaceDirectoryWithRollback, requestPolicy, sha256, validateCaptureEvidence, writeAppliedRecord } from "./gallery-capture-evidence.mjs"
+import { assertBuildIdentity, assertDateFieldFormat, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, assertSameCaptureDigest, digestDirectory, galleryBlankShare, galleryCutThrough, galleryFrameCandidates, galleryCardImage, galleryFrameCut, galleryFrameHeight, galleryImageHeight, jpegDimensions, pngDimensions, replaceDirectoryWithRollback, requestPolicy, sha256, validateCaptureEvidence, writeAppliedRecord } from "./gallery-capture-evidence.mjs"
 
 const origin = "http://127.0.0.1:5199"
 
@@ -14,6 +14,18 @@ test("initial setup requires the no-workspace account and its own rendered form"
   assert.doesNotThrow(() => assertInitialSetupCapture("en", { ...ja, heading: "Create organization" }))
   assert.throws(() => assertInitialSetupCapture("ja", { ...ja, heading: "ログイン", nameFieldVisible: false, signInVisible: true }), /did not reach/)
   assert.throws(() => assertInitialSetupCapture("en", { ...ja, heading: "Create organization", userId: "usr_sato", needsSetup: false }), /did not reach/)
+})
+
+test("a Japanese capture must show a date field in the Japanese format, an English one in the US format", () => {
+  assert.equal(assertDateFieldFormat("ja", "2026/11/25", "2026-11-25"), "2026/11/25")
+  assert.equal(assertDateFieldFormat("en", "11/25/2026", "2026-11-25"), "11/25/2026")
+  // Direction marks and spaces that a browser may draw around the fields are not part of the format.
+  assert.equal(assertDateFieldFormat("ja", "\u200e2026/11/25\u200e", "2026-11-25"), "2026/11/25")
+  // The headless shell drew the US format in the Japanese capture (PR #101 review, section 4).
+  assert.throws(() => assertDateFieldFormat("ja", "11/25/2026", "2026-11-25"), /ja capture shows the date 2026-11-25 as "11\/25\/2026", not 2026\/11\/25/)
+  assert.throws(() => assertDateFieldFormat("en", "2026/11/25", "2026-11-25"), /not 11\/25\/2026/)
+  assert.throws(() => assertDateFieldFormat("ja", "", "2026-11-25"), /as ""/)
+  assert.throws(() => assertDateFieldFormat("ja", "2026/11/25", "11/25/2026"), /Not a date field value/)
 })
 
 test("different Gallery IDs cannot publish identical images in the same locale", () => {
@@ -157,6 +169,41 @@ test("a listing image ends after a complete table row, not inside one", () => {
   assert.equal(result.changed, true)
 })
 
+test("Import's column mapping ends after its fifth row when the mapping items count as rows, and a fallback that cuts a control fails", () => {
+  // The geometry of the f47e3cf capture (pages-import manifest): six 110px mapping items from y 305.58, each with the column's
+  // header, its number, a select and the select's text; the frame's bottom edge (899) is inside the sixth item
+  const page = [{ top: 100, bottom: 130, kind: "text" }, { top: 150, bottom: 200, kind: "box" }, { top: 250, bottom: 270, kind: "text" }]
+  const at = (y) => Math.round(y * 100) / 100
+  const mapping = (kind) => [0, 1, 2, 3, 4, 5].flatMap((i) => {
+    const top = at(305.58 + i * 110)
+    return [{ top, bottom: at(top + 110), kind }, { top: at(top + 16), bottom: at(top + 36), kind: "text" }, { top: at(top + 40), bottom: at(top + 58), kind: "text" },
+      { top: at(top + 16), bottom: at(top + 52), kind: "control" }, { top: at(top + 26), bottom: at(top + 46), kind: "text" }]
+  })
+  const area = { top: 0, bottom: 899 }
+  // Items counted as bordered boxes (before): no line between two items has 16px of space, the line moves up 5 items, would leave
+  // less than 35% of the area, and the area is kept, so the image ends through the sixth item's select
+  const boxes = galleryFrameCut(area, [...page, ...mapping("box")])
+  assert.deepEqual(boxes.steps.map((step) => `${step.reason}@${step.at}`), ["crosses-box@899", "small-gap@855.58", "small-gap@745.58", "small-gap@635.58", "small-gap@525.58", "small-gap@415.58"])
+  assert.equal(boxes.fallback, true)
+  assert.deepEqual(galleryCutThrough(boxes.cut, [...page, ...mapping("box")]).map((atom) => `${atom.kind} ${atom.top}`), ["control 871.58"])
+  // Items counted as rows (after): the line between the fifth and the sixth item is a row boundary
+  const rows = galleryFrameCut(area, [...page, ...mapping("row")])
+  assert.deepEqual(rows, { cut: 855.58, changed: true, fallback: false, steps: [{ at: 899, reason: "crosses-row" }] })
+  assert.deepEqual(galleryCutThrough(rows.cut, [...page, ...mapping("row")]), [])
+  assert.equal(Math.round(galleryBlankShare([{ bottom: 899, cut: rows.cut }], 900) * 1000) / 1000, 0.048)
+})
+
+test("an area kept as it is may end inside text, a graphic or a box, not inside a row or a control", () => {
+  const tallRow = galleryFrameCut({ top: 0, bottom: 755 }, [{ top: 10, bottom: 30, kind: "text" }, { top: 100, bottom: 900, kind: "row" }])
+  assert.deepEqual([tallRow.cut, tallRow.fallback], [755, true])
+  assert.deepEqual(galleryCutThrough(755, [{ top: 10, bottom: 30, kind: "text" }, { top: 100, bottom: 900, kind: "row" }]).map((atom) => atom.kind), ["row"])
+  // Notification Settings: a line of text whose box starts 1.42px above the edge (no glyph is drawn there), a box and a chart
+  const kept = [{ top: 897.58, bottom: 912.58, kind: "text" }, { top: 860, bottom: 950, kind: "box" }, { top: 400, bottom: 950, kind: "graphic" },
+    { top: 868, bottom: 899.4, kind: "control" }, { top: 898.6, bottom: 930, kind: "control" }, { top: 800, bottom: 899.3, kind: "row" }]
+  assert.deepEqual(galleryCutThrough(899, kept), [])
+  assert.deepEqual(galleryCutThrough(899, [...kept, { top: 897.58, bottom: 912.58, kind: "control" }]).map((atom) => atom.kind), ["control"])
+})
+
 test("a label is not left without its value, and a box is not cut", () => {
   const atoms = [
     { top: 560, bottom: 600, kind: "text" },
@@ -245,9 +292,11 @@ test("the image height is the screenshot's, rounded outward as Playwright clips 
   assert.equal(galleryImageHeight({ y: 145.0004, height: 754 }), 754)
 })
 
-test("a listing image taller than the card's 16:10 shape is scaled to it, and the right edge is filled", () => {
-  // the card shows a 1440px wide image whole up to 900px tall
-  assert.deepEqual(galleryCardImage(1440, 755), { scaled: false, width: 1440, height: 755 })
+test("a listing image taller than the card's 16:10 shape is scaled to it, the right edge is filled, and a shorter one is rejected", () => {
+  // the card shows a 1440px wide image whole only at 900px tall
+  // A shorter image is scaled up on the card and loses its right side (1440x755: 232 px), so it is rejected
+  assert.throws(() => galleryCardImage(1440, 755), /1440x755 listing image is shorter than the card's 1440x900/)
+  assert.throws(() => galleryCardImage(1440, 899), /shorter than the card/)
   assert.deepEqual(galleryCardImage(1440, 900), { scaled: false, width: 1440, height: 900 })
   const tall = galleryCardImage(1440, 925)
   assert.deepEqual([tall.scaled, tall.width, tall.height, tall.contentWidth, tall.padRight], [true, 1440, 900, 1401, 39])

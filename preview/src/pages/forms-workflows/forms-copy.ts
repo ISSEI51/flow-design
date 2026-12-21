@@ -13,8 +13,9 @@ const english: Record<string, string> = {
   "保存する": "Save",
   "登録する": "Create",
   "もう一度確かめる": "Check again",
+  "利用人数をもう一度確かめる": "Check the number of users again",
   "メールアドレス": "Email address",
-  "電話番号": "Phone number",
+  "電話番号": "Phone",
   "郵便番号": "Postal code",
   "住所": "Address",
   "開始日": "Start date",
@@ -44,22 +45,22 @@ const english: Record<string, string> = {
   "入力中の確認（模擬のサーバー）": "Validation during input (simulated server)",
   "取り込みの結果（模擬のサーバー）": "Import result (simulated server)",
   "姓": "Last name",
-  "姓を入力してください": "Enter a last name",
-  "会社名を入力してください": "Enter a company name",
-  "顧客コードを入力してください": "Enter a customer code",
-  "メールアドレスを入力してください": "Enter an email address",
-  "形式：name@example.com": "Format: name@example.com",
+  "姓を入力してください": "Enter the last name.",
+  "会社名を入力してください": "Enter the company name.",
+  "顧客コードを入力してください": "Enter the customer code.",
+  "メールアドレスを入力してください": "Enter the email address.",
+  "例：you@example.com": "e.g. you@example.com",
   "名": "First name",
-  "名を入力してください": "Enter a first name",
+  "名を入力してください": "Enter the first name.",
   "送付の方法": "Delivery method",
-  "送付先のメールアドレス": "Recipient email address",
-  "メールアドレスの形式が正しくありません（例：keiri@example.com）": "Enter a valid email address, such as keiri@example.com",
-  "メールアドレスの形式が正しくありません（例：yamada@example.com）": "Enter a valid email address, such as yamada@example.com",
-  "郵便番号は 7 桁の数字で入力してください（例：100-0001）": "Enter a seven-digit postal code, such as 100-0001",
-  "開始日を入力してください": "Enter a start date",
-  "終了日は開始日と同じか、後の日付にしてください": "End date must be on or after the start date",
+  "送付先のメールアドレス": "Recipient email",
+  "メールアドレスの形式が正しくありません（例：keiri@example.com）": "Enter a valid email address, such as keiri@example.com.",
+  "メールアドレスの形式が正しくありません（例：yamada@example.com）": "Enter a valid email address, such as yamada@example.com.",
+  "郵便番号は 7 桁の数字で入力してください（例：100-0001）": "Enter a seven-digit postal code, such as 100-0001.",
+  "開始日を入力してください": "Enter the start date.",
+  "終了日は開始日と同じか、後の日付にしてください": "End date must be on or after the start date.",
   "上限の金額": "Maximum amount",
-  "金額は半角の数字で入力してください（例：50000）": "Enter the amount in digits, such as 50000",
+  "金額は半角の数字で入力してください（例：50000）": "Enter the amount in digits, such as 50000.",
   "通貨": "Currency",
   "メール": "Email",
   "郵送": "Postal mail",
@@ -116,13 +117,12 @@ const english: Record<string, string> = {
   "印が多いと、印のない項目が目立たない。色だけでは、色の区別がしにくい利用者に伝わらない。": "When every field has a mark, the unmarked fields are hard to find. Color alone does not work for everyone.",
   "必須が多いフォームで、任意の項目にだけ「任意」と書いたフォーム": "A form with many required fields marking only the optional ones",
   "担当者名": "Contact name",
-  "電話番号 任意": "Phone number Optional",
+  "電話番号 任意": "Phone Optional",
   "少ない方に印を付け、凡例で意味を示す。「任意」は文字なので、ラベルの一部として読み上げられる。": "Mark the less common case and explain it in a legend. The word Optional is read aloud as part of the label.",
   "名前": "Name",
   "担当者を追加": "Add team member",
   "追加した担当者に、招待のメールを送ります。": "An invitation email will be sent to the new team member.",
   "追加する": "Add",
-  "招待する担当者のメールアドレス": "Email address of the team member to invite",
   "招待済みかを確かめています": "Checking whether this address has been invited",
   "招待済み": "Already invited",
   "招待するときに確認": "Checked when you invite",
@@ -417,7 +417,8 @@ const english: Record<string, string> = {
   "登録済みのコードです": "Already registered",
   "確かめられませんでした": "Could not check",
   "入力してください": "Required",
-  "C-0123 の形にしてください": "Use the format C-0123",
+  "例：C-0123": "e.g. C-0123",
+  "7 桁の数字で入力": "Enter 7 digits",
   "顧客コードをもう一度確かめる": "Check the customer code again",
   "重複を確かめられませんでした": "Could not check for duplicates",
   "C-0123 の形。ほかの顧客と同じコードは使えません": "Use the format C-0123. Each customer needs a unique code.",
@@ -426,7 +427,7 @@ const english: Record<string, string> = {
   "郵便番号から住所を探しています": "Looking up the address from the postal code",
   "郵便番号から入力しました。番地を続けて入力してください": "Address filled from the postal code. Add the street address.",
   "この郵便番号の住所は見つかりませんでした": "No address found for this postal code",
-  "郵便番号から入力しました": "Filled from the postal code",
+  "郵便番号から入力しました": "From postal code",
   "住所が見つかりませんでした": "No address found",
   "入力した住所を残しました": "Kept your address",
   "入力した住所を残しました（郵便番号からの補完で上書きしていません）": "Your entered address was kept; autofill did not overwrite it.",
@@ -446,6 +447,10 @@ const english: Record<string, string> = {
   "更新する契約": "Contract to renew",
   "利用人数": "Number of users",
   "利用人数を確かめられませんでした": "Could not verify the number of users",
+  "利用人数を確かめています": "Checking the number of users",
+  "利用人数を入力してください": "Enter the number of users.",
+  "プランの上限を超えています": "Over the plan limit",
+  "1〜999 の整数で入力": "Enter 1 to 999",
   "支払い方法": "Payment method",
   "エンタープライズは請求書での支払いだけです": "Enterprise contracts require invoice payment.",
   "請求書の送付先": "Invoice recipient",
@@ -547,19 +552,19 @@ const english: Record<string, string> = {
   "ファイル名：": "File name: ",
   "出力する列": "Columns to export",
   "表に表示している列を選んでいます。権限のある列だけを選べます": "Visible table columns are selected. Only permitted columns are available.",
-  "1 つ以上の列を選んでください": "Select at least one column",
+  "1 つ以上の列を選んでください": "Select at least one column.",
   "形式": "Format",
   "Excel で直接開くと、電話番号や郵便番号の先頭の 0 が消えることがあります": "Opening CSV directly in Excel may remove leading zeros from phone numbers or postal codes.",
   "ほかのシステムへの取り込み用の形式です。値をそのまま書き出すため、「=」「+」「-」「@」で始まる値は、表計算ソフトで開くと式として実行されることがあります。表計算ソフトで開く場合は「CSV（Excel で開く）」を選んでください。": "This format exports raw values for other systems. If opened in a spreadsheet, values beginning with =, +, -, or @ may run as formulas. Choose CSV for Excel for spreadsheet use.",
   "選んだ行がありません。一覧で行を選ぶか、対象を変えてください。": "No rows are selected. Select rows in the list or change the scope.",
   "ダウンロード": "Download",
-  "契約の種類を選んでください": "Select a contract type",
-  "顧客を選んでください": "Select a customer",
-  "更新する契約を選んでください": "Select a contract to renew",
-  "プランを選んでください": "Select a plan",
+  "契約の種類を選んでください": "Select a contract type.",
+  "顧客を選んでください": "Select a customer.",
+  "更新する契約を選んでください": "Select a contract to renew.",
+  "プランを選んでください": "Select a plan.",
   "選んでいたプランは提供を終了しました。別のプランを選んでください": "The selected plan is no longer available. Select another plan.",
-  "利用人数は 1〜999 の整数で入力してください": "Enter a whole number of users from 1 to 999",
-  "支払い方法を選んでください": "Select a payment method",
+  "利用人数は 1〜999 の整数で入力してください": "Enter a whole number of users from 1 to 999.",
+  "支払い方法を選んでください": "Select a payment method.",
   "エンタープライズは請求書での支払いだけです。支払い方法を選び直してください": "Enterprise contracts require invoice payment. Select that payment method.",
   "請求書（銀行振込）": "Invoice (bank transfer)",
   "クレジットカード": "Credit card",
@@ -567,11 +572,11 @@ const english: Record<string, string> = {
   "K-1002 有限会社佐藤工業（ライト、2027/01/31 まで）": "K-1002 Sato Industries (Light, through Jan 31, 2027)",
   "法人": "Company",
   "個人": "Individual",
-  "顧客コードは「C-」と 4 桁の数字で入力してください（例：C-0123）": "Enter C- followed by four digits, such as C-0123",
-  "メールアドレスの形式が正しくありません。「@」の後にドメイン名を入力してください（例：yamada@example.com）": "Enter a valid email address with a domain after @, such as yamada@example.com",
-  "電話番号は数字とハイフンで入力してください（例：03-1234-5678）": "Enter digits and hyphens, such as 03-1234-5678",
-  "契約プランを選んでください": "Select a contract plan",
-  "契約の開始日を入力してください": "Enter a contract start date",
+  "顧客コードは「C-」と 4 桁の数字で入力してください（例：C-0123）": "Enter C- followed by four digits, such as C-0123.",
+  "メールアドレスの形式が正しくありません。「@」の後にドメイン名を入力してください（例：yamada@example.com）": "Enter a valid email address with a domain after @, such as yamada@example.com.",
+  "電話番号は数字とハイフンで入力してください（例：03-1234-5678）": "Enter digits and hyphens, such as 03-1234-5678.",
+  "契約プランを選んでください": "Select a contract plan.",
+  "契約の開始日を入力してください": "Enter the contract start date.",
   "見積もりの送付": "Send quote",
   "契約書の確認": "Review contract",
   "請求先の登録": "Add billing contact",
@@ -651,7 +656,7 @@ const english: Record<string, string> = {
   "もう一度保存": "Try saving again",
   "設定": "Settings",
   "会社の情報": "Company information",
-  "代表の電話番号": "Main phone number",
+  "代表の電話番号": "Main phone",
   "請求先": "Billing contact",
   "請求書の宛名と送付先": "Invoice recipient and delivery address",
   "通知": "Notifications",
@@ -722,21 +727,19 @@ const english: Record<string, string> = {
   "CSV を表示": "Show CSV",
 }
 
+const midSentenceLabel = (label: string) => (/^[A-Z][a-z]/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label)
+
 export function formsText(locale: "ja" | "en", japanese: string): string {
   if (locale !== "en") return japanese
   if (english[japanese]) return english[japanese]
   const duplicateCode = japanese.match(/^顧客コード「(.+?)」は登録済みです。別のコードを入力してください$/)
   if (duplicateCode) return `Customer code ${duplicateCode[1]} already exists. Enter a different code.`
+  // 必須の項目が空の文。英語は form-state の既定の文（locale を渡したフォーム）と同じ形にする（"Enter the {label}."。PR #108 のレビュー L3）。
+  // 項目名は文の途中の形にする（先頭が大文字、2 文字目が小文字の場合だけ、先頭を小文字にする。form-state の midSentenceLabel と同じ規則）
   const required = japanese.match(/^(.+?)を入力してください$/)
-  if (required) return `Enter ${formsText(locale, required[1]).toLowerCase()}`
+  if (required) return `Enter the ${midSentenceLabel(formsText(locale, required[1]))}.`
   const invited = japanese.match(/^(.+?) はすでに招待しています(。別のメールアドレスを入力してください)?$/)
   if (invited) return `${invited[1]} has already been invited.${invited[2] ? " Enter a different email address." : ""}`
-  const asyncFailure = japanese.match(/^(.+?)(の確認が時間内に終わりませんでした|をいまは確かめられませんでした|を確かめられませんでした)(。保存するときに確かめます|。もう一度確かめてください|。通信の状態を確認して、もう一度確かめてください)$/)
-  if (asyncFailure) {
-    const label = asyncFailure[1]
-    const detail = asyncFailure[2] === "の確認が時間内に終わりませんでした" ? `Checking ${label} timed out.` : `Could not check ${label} right now.`
-    return `${detail} ${asyncFailure[3] === "。保存するときに確かめます" ? "It will be checked when you save." : "Check your connection and try again."}`
-  }
   return japanese
 }
 

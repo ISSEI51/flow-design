@@ -4,7 +4,7 @@ import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Drawer, DrawerBody, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle } from "@/components/ui/drawer"
-import { Field, FieldError, FieldLabel } from "@/components/ui/field"
+import { Field, FieldControl, FieldError, FieldLabel, FieldLabelRow } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
@@ -19,6 +19,7 @@ import { usePreviewLocale } from "../../preview-locale"
 import { Bullets } from "../app-structure/parts"
 import { DemoFrame, Mock, Rules } from "../data-browsing/doc-parts"
 import { ServerModes } from "./doc-parts"
+import { REQUIRED_SHORT, shortText } from "./rule-shorts"
 
 type One = { value: string }
 
@@ -27,15 +28,28 @@ function SmallForm({ kind, title, initial, testId }: { kind: string; title: stri
   const tr = useFormsText()
   const locale = usePreviewLocale()
   const fields: FormFields<One> = { value: { label: title, required: true } }
-  const form = useFormState<One>({ initialValues: { value: initial }, fields })
+  // locale を渡し、必須の項目が空の文を form-state の既定の文にする（英語は "Enter the {label}."）
+  const form = useFormState<One>({ initialValues: { value: initial }, fields, locale })
+  // 未入力のエラーは、配置を変えずに示す（Item 50。docs/web/components/forms.md の「エラー」）。Blur で出るため、保存のボタンを押した
+  // 瞬間に出る。ラベルの行の終わりの短い文、入力欄の中のアイコン、全文は入力欄の説明（sr-only の FieldError）
+  const error = form.error("value")
+  const rule = error !== null && form.values.value.trim() === ""
   const save = form.handleSubmit((v) => saveSettingsForm<One>(kind, v))
   useUnsavedChanges({ dirty: form.isDirty, saving: form.submitting, label: title, revision: form.revision, canSave: form.canSubmit, onSave: () => save(), onDiscard: form.discard })
   return (
     <form noValidate onSubmit={(e) => void save(e)} onKeyDown={(e) => submitOnEnter(e, save)} className="flex flex-col gap-4" data-testid={testId} data-dirty={form.isDirty || undefined}>
-      <Field invalid={!!form.error("value")}>
-        <FieldLabel>{title}</FieldLabel>
-        <Input {...form.inputProps("value")} id={`${testId}-input`} />
-        {form.error("value") && <FieldError>{tr(form.error("value")!)}</FieldError>}
+      <Field invalid={!!error}>
+        <FieldLabelRow status={rule ? shortText(REQUIRED_SHORT, locale) : null} data-testid={`${testId}-label-row`}>
+          <FieldLabel>{title}</FieldLabel>
+        </FieldLabelRow>
+        <FieldControl invalid={rule}>
+          <Input {...form.inputProps("value")} id={`${testId}-input`} />
+        </FieldControl>
+        {error && (
+          <FieldError className={rule ? "sr-only" : undefined} data-testid={`${testId}-error`}>
+            {tr(error)}
+          </FieldError>
+        )}
       </Field>
       {form.formError && (
         <p role="alert" className="text-ui text-destructive">
@@ -176,8 +190,8 @@ export function UnsavedChangesPage() {
           <DemoFrame testId="uc-demo">
             <UnsavedChangesProvider labels={locale === "en" ? {
               title: "Discard changes?",
-              description: (names) => names.length ? `Changes to ${names.join(", ")} have not been saved.` : "Your entries will not be saved.",
-              unknownDescription: (names) => `Could not confirm whether ${names.length ? names.join(", ") : "your changes"} were saved. Check before leaving.`,
+              description: (names) => names.length ? `Changes to ${names.map((n) => `“${n}”`).join(", ")} have not been saved.` : "Your entries will not be saved.",
+              unknownDescription: (names) => `Could not confirm whether ${names.length ? `changes to ${names.map((n) => `“${n}”`).join(", ")}` : "your changes"} were saved. Check before leaving.`,
               keepEditing: "Keep editing",
               discard: "Discard changes",
               saveAndLeave: "Save and leave",

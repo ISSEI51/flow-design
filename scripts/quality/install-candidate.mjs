@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url"
 import { chromium, expect } from "@playwright/test"
 import { verifyReleaseHttp } from "./check-release-http.mjs"
 import { checkThemeImport, existingProjectCss, markdownStepTexts, nextThemeImport, stepsFromPages } from "./install-steps.mjs"
-import { MAIN_PACKAGES, PROJECTS, UPSTREAM, committerTime, guardedEnv, loadPin, recordedResponse, templateTimeProblem, versionDifferences, versionsSummary, writePin } from "./shadcn-pin.mjs"
+import { MAIN_PACKAGES, PROJECTS, UPSTREAM, committerTime, guardedEnv, loadPin, recordedResponse, templateTimeProblem, templateTree, templateTreeProblem, versionDifferences, versionsSummary, writePin } from "./shadcn-pin.mjs"
 import { registryUrl, vendoredPackages } from "../registry/validate-artifact-set.mjs"
 
 const repo = resolve(fileURLToPath(new URL("../..", import.meta.url)))
@@ -308,6 +308,7 @@ async function checkInstall(project, label) {
 /**
  * The shadcn template that step 1 copies in candidate mode (`SHADCN_TEMPLATE_DIR`): the pinned commit (scripts/quality/shadcn-pin/).
  * templateRead is the time the recording read the template; a commit committed after it stops the job (templateTimeProblem).
+ * The clone's templates/ tree must be the pin's template.tree (templateTreeProblem); a recording records the clone's tree.
  */
 async function pinnedTemplate(pin, templateRead) {
   assert.match(pin.commit ?? "", /^[0-9a-f]{40}$/, "the pinned template must be a full commit SHA")
@@ -321,8 +322,11 @@ async function pinnedTemplate(pin, templateRead) {
   const committed = committerTime(dir, head)
   const late = templateTimeProblem({ commit: head, committed, templateRead })
   if (late) throw new Error(late)
-  console.log(`template: ${pin.repository} at ${head}, committed ${committed}, read ${templateRead} (${recording ? "upstream HEAD, recorded now" : "pinned in scripts/quality/shadcn-pin/pin.json"})`)
-  return { env: { SHADCN_TEMPLATE_DIR: join(dir, "templates") }, record: { source: recording ? "recorded now" : "pinned", repository: pin.repository, commit: head, committed } }
+  const tree = templateTree(dir, head)
+  const changed = recording ? null : templateTreeProblem({ commit: head, tree, recordedTree: pin.tree })
+  if (changed) throw new Error(changed)
+  console.log(`template: ${pin.repository} at ${head}, templates/ tree ${tree}, committed ${committed}, read ${templateRead} (${recording ? "upstream HEAD, recorded now" : "pinned in scripts/quality/shadcn-pin/pin.json"})`)
+  return { env: { SHADCN_TEMPLATE_DIR: join(dir, "templates") }, record: { source: recording ? "recorded now" : "pinned", repository: pin.repository, commit: head, tree, committed } }
 }
 
 /** The upstream default branch, which step 1 clones when no template directory is given (published mode). */
@@ -547,7 +551,7 @@ try {
   console.log(`Fixture versions: ${JSON.stringify(versions)}`)
   if (recording) {
     assert.deepEqual(recordingProblems, [], "ui.shadcn.com responses changed during the recording")
-    const written = await writePin(pinDir, { template: { repository: templatePin.repository, commit: templatePin.commit },
+    const written = await writePin(pinDir, { template: { repository: templatePin.repository, commit: templatePin.commit, tree: template.record.tree },
       templateRead: isoSeconds(new Date(templatePin.at)), recorded: npmBefore, npmBefore, installed: projects, responses: recordedResponses })
     console.log(`pinned set recorded in ${pinDir}: ${Object.keys(written.responses).length} responses, template ${written.template.commit}`)
   }

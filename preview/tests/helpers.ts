@@ -263,6 +263,9 @@ export async function revealOption(option: Locator) {
  * scroll していないこと（Issue #67。scroll を止めた一覧やメニューの背後で文書が動くと、押してから離すまでの間に項目が動く）を、
  * 押した後の表示の変化（選んだ後の高さの変化など）と分けて確かめるために使う。
  * 押す要素が pointer-events: none（選べない候補）でも、位置で判定するため使える。
+ * あわせて、押したときと離したときのイベントの対象が target か、その子孫だったかを記録する（pressedOnTarget(page)）。
+ * 位置が target の枠の中でも、上に重なった要素（Toast など）がイベントを受け取った場合を見つけるために使う
+ * （pressedInside は位置だけで判定するため、この場合も true になる）。
  */
 export async function recordPress(target: Locator) {
   await target.evaluate((el) => {
@@ -308,6 +311,59 @@ export const toastsOver = (target: Locator) =>
       return b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top
     }).length
   })
+
+/**
+ * Toast の並びが動き終わるまで待つ。表示と閉じる動きの間の Toast（data-starting-style、data-ending-style）がなく、
+ * 動き（transform と透明度の transition）が止まり、2 フレームの間に Toast の位置が変わらないこと。
+ * 新しい Toast の高さを Base UI が測った後に、上の Toast が動き始める。表示された直後は、動きが始まる前の場合がある。
+ */
+export async function toastsSettled(page: Page) {
+  const settled = () =>
+    page.evaluate(async () => {
+      const snapshot = () =>
+        [...document.querySelectorAll("[data-slot=toast]")].map((t) => {
+          const r = t.getBoundingClientRect()
+          const moving = t.hasAttribute("data-starting-style") || t.hasAttribute("data-ending-style") || t.getAnimations().some((a) => a.playState === "running")
+          return { top: r.top, bottom: r.bottom, moving }
+        })
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+      const before = snapshot()
+      await frame()
+      await frame()
+      const after = snapshot()
+      return JSON.stringify(before) === JSON.stringify(after) && after.every((t) => !t.moving)
+    })
+  await expect.poll(settled).toBe(true)
+}
+
+/**
+ * target の枠の中で、Toast が覆っている位置（document.elementFromPoint が Toast の中の要素になる位置）。なければ null。
+ * 中央から順に、枠の中の 15 か所（縦 3 × 横 5）を調べる。
+ */
+export const coveredPoint = (target: Locator) =>
+  target.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    for (const fy of [0.5, 0.25, 0.75])
+      for (const fx of [0.5, 0.25, 0.75, 0.1, 0.9]) {
+        const point = { x: r.left + r.width * fx, y: r.top + r.height * fy }
+        if (document.elementFromPoint(point.x, point.y)?.closest("[data-slot=toast]")) return point
+      }
+    return null
+  })
+
+/**
+ * 文書をスクロールして、target の下端を Toast の並び（表示上限で隠れた Toast を除く）の上端より 8px 上に置く。
+ * 利用者が、通知に覆われた要素を通知の上までスクロールしてから押す操作に当たる。Toast の並びが動き終わってから呼ぶ。
+ * Toast の内容を確かめる検品（閉じられない）で使う。文書がそれ以上スクロールできない場合は、覆われたまま残る（toastsOver で確かめる）。
+ */
+export async function scrollAboveToasts(target: Locator) {
+  await target.evaluate((el) => {
+    const tops = [...document.querySelectorAll("[data-slot=toast]:not([data-limited])")].map((t) => t.getBoundingClientRect().top)
+    if (tops.length === 0) return
+    const over = el.getBoundingClientRect().bottom - (Math.min(...tops) - 8)
+    if (over > 0) window.scrollBy({ top: over, behavior: "instant" })
+  })
+}
 
 /**
  * 表示中の Toast を、上（古いもの）から順に閉じるボタンで閉じ、すべてが DOM から外れるまで待つ。

@@ -1,7 +1,9 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
+import { pressWhileRuleErrorAppears, tapWhileRuleErrorAppears } from "./rule-error-layout"
 
 // Administration / Member Management の検品（#/pages-member-management）。
 // 模擬のバックエンドは window.__fdReference から操作する。応答の順序は保留と解放、失敗は failNext で起こす（固定の時間で待たない）。
@@ -12,6 +14,8 @@ collectPageErrors(test)
 declare global {
   interface Window {
     __fdReference?: ReferenceBackend
+    // click が続かないタップの pointerup と、次の pointerdown の時刻（performance.now()）
+    __fdPressTimes?: { up?: number; down?: number }
   }
 }
 
@@ -541,6 +545,7 @@ test.describe("member management", () => {
     const tanaka = d.members.find((m) => m.userId === "usr_tanaka" && m.workspaceId === "ws_hq")!
     await open(page, `${BASE}?route=admin.members&open=${tanaka.id}`)
     const sheet = page.getByTestId("members-sheet")
+    await openedOverlay(sheet)
     await expect(sheet.getByRole("heading", { name: "田中 美咲" })).toBeVisible()
     await sheet.getByTestId("members-sheet-open-role").click()
     await expect(page.getByRole("heading", { level: 1, name: "ロール" })).toBeVisible()
@@ -617,6 +622,7 @@ test.describe("member management", () => {
   test("a conflict from the sheet is shown inside the sheet as well, and not in another member's sheet", async ({ page }) => {
     await open(page)
     await row(page, "田中 美咲").getByRole("button", { name: "田中 美咲", exact: true }).click()
+    await openedOverlay(page.getByTestId("members-sheet"))
     await page.getByTestId("members-sheet-deactivate").click()
     await page.evaluate(() => window.__fdReference!.control.setMemberStatus("ws_hq", "usr_tanaka", "deactivated"))
     await page.getByTestId("members-confirm").getByRole("button", { name: "利用を停止" }).click()
@@ -636,6 +642,7 @@ test.describe("member management", () => {
     await page.getByTestId("members-confirm").getByRole("button", { name: "利用を停止" }).click()
     await page.getByTestId("members-confirm").getByRole("button", { name: "閉じる" }).click()
     await row(page, "高橋 健").getByRole("button", { name: "高橋 健", exact: true }).click()
+    await openedOverlay(page.getByTestId("members-sheet"))
     const status = page.getByTestId("members-sheet-status")
     await expect(status).toContainText("田中 美咲の利用の停止が完了したかを確認できていません")
     await expect(page.getByTestId("members-sheet-reason")).toContainText("田中 美咲の利用の停止の状態を確認するまで")
@@ -655,6 +662,7 @@ test.describe("member management", () => {
     await page.getByTestId("members-confirm").getByRole("button", { name: "利用を停止" }).click()
     await page.getByTestId("members-confirm").getByRole("button", { name: "閉じる" }).click()
     await row(page, "高橋 健").getByRole("button", { name: "高橋 健", exact: true }).click()
+    await openedOverlay(page.getByTestId("members-sheet"))
     await page.evaluate(() => window.__fdReference!.control.hold("operations.status", "before-respond"))
     await page.getByTestId("members-sheet-status").getByRole("button", { name: "状態を確認" }).click()
     await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().filter((h) => h.kind === "operations.status").length)).toBe(1)
@@ -673,6 +681,7 @@ test.describe("member management", () => {
     await page.getByTestId("members-confirm").getByRole("button", { name: "利用を停止" }).click()
     await page.getByTestId("members-confirm").getByRole("button", { name: "閉じる" }).click()
     await row(page, "高橋 健").getByRole("button", { name: "高橋 健", exact: true }).click()
+    await openedOverlay(page.getByTestId("members-sheet"))
     await page.evaluate(() => window.__fdReference!.control.hold("operations.status", "before-respond"))
     await page.getByTestId("members-sheet-status").getByRole("button", { name: "状態を確認" }).click()
     await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().filter((h) => h.kind === "operations.status").length)).toBe(1)
@@ -695,6 +704,7 @@ test.describe("member management", () => {
     await expect(page.getByTestId("members-unknown")).toContainText("小林 直樹を組織から除外する操作が完了したかを確認できていません")
     await page.evaluate(() => window.__fdReference!.control.failNext("operations.status", "network-before"))
     await row(page, "高橋 健").getByRole("button", { name: "高橋 健", exact: true }).click()
+    await openedOverlay(page.getByTestId("members-sheet"))
     await page.getByTestId("members-sheet-status").getByRole("button", { name: "状態を確認" }).click()
     await expect(page.getByTestId("members-sheet-notice")).toHaveText("小林 直樹を組織から除外する操作の状態を確認できませんでした。時間をおいて、もう一度確認してください。")
     // 照会できなかったため、結果が不明のまま（もう一度照会できる）
@@ -725,6 +735,7 @@ test.describe("member management", () => {
     await page.getByTestId("members-confirm").getByRole("button", { name: "利用を停止" }).click()
     await page.getByTestId("members-confirm").getByRole("button", { name: "閉じる" }).click()
     await row(page, "高橋 健").getByRole("button", { name: "高橋 健", exact: true }).click()
+    await openedOverlay(page.getByTestId("members-sheet"))
     // 照会の後の一覧の取得し直しが失敗する（行が一時的になくなる）
     await page.evaluate(() => window.__fdReference!.control.failNext("members.list", "unavailable"))
     await page.getByTestId("members-sheet-status").getByRole("button", { name: "状態を確認" }).click()
@@ -753,6 +764,7 @@ test.describe("member management", () => {
   test("moves the focus to the replacing control after deactivating from the sheet, and to the search after removing", async ({ page }) => {
     await open(page)
     await row(page, "田中 美咲").getByRole("button", { name: "田中 美咲", exact: true }).click()
+    await openedOverlay(page.getByTestId("members-sheet"))
     await page.getByTestId("members-sheet-deactivate").click()
     await page.getByTestId("members-confirm").getByRole("button", { name: "利用を停止" }).click()
     await expect(page.getByTestId("members-sheet-reactivate")).toBeFocused()
@@ -845,5 +857,310 @@ test.describe("member management layout", () => {
     await expect(page.getByTestId("members-sheet")).toBeVisible()
     const sheetOverflow = await page.getByTestId("members-sheet").evaluate((el) => el.scrollWidth - el.clientWidth)
     expect(sheetOverflow).toBeLessThanOrEqual(0)
+  })
+})
+
+// Item 50：招待のメールアドレスの規則のエラー（未入力、形式）は、配置を変えずに示す。Blur で出るため、ロールを押した mousedown の時点で
+// 出る。以前はエラーの文が入力欄の下に入り、項目が高くなって、押しているロールの選択肢が動いた（離した位置で別のロールが選ばれるか、
+// 何も選ばれない）。短い文はラベルの行の終わり、アイコンは入力欄の中、全文は入力欄の説明。
+// 招待のダイアログのラベルの行は、320px で 240px（すべての形式の理由の短い文が収まることを、320px でも確かめる）
+test.describe("invite: email rule errors that appear on blur do not move the pressed role (item 50)", { tag: "@webkit" }, () => {
+  const CASES = [
+    { locale: "ja", value: "name＠example.com", short: "「@」を半角に", full: "「＠」を半角の「@」にしてください" },
+    { locale: "ja", value: "name@", short: "「@」の後を入力", full: "「@」の後を入力してください" },
+    { locale: "ja", value: "@example.com", short: "「@」の前を入力", full: "「@」の前を入力してください" },
+    { locale: "ja", value: "name", short: "「@」を入力", full: "メールアドレスの形式で入力してください（例：name@example.com）" },
+    { locale: "ja", value: "na me@example.com", short: "空白なしで入力", full: "空白を取り除いてください" },
+    { locale: "ja", value: "", short: "入力してください", full: "メールアドレスを入力してください" },
+    { locale: "en", value: "name＠example.com", short: "Half-width \"@\"", full: "Please change \"@\" to half-width \"@\"" },
+    { locale: "en", value: "name@", short: "Add a domain", full: "Please enter after \"@\"" },
+    { locale: "en", value: "@example.com", short: "Add before \"@\"", full: "Please enter the part before \"@\"" },
+    { locale: "en", value: "name", short: "Add \"@\"", full: "Enter a valid email address, such as name@example.com." },
+    { locale: "en", value: "na me@example.com", short: "Remove spaces", full: "please remove white space" },
+  ] as const
+  for (const c of CASES) {
+    test(`${c.locale}: "${c.value}" shows ${c.short} while a role is pressed; the field keeps its height, the role stays and is chosen`, async ({ page }) => {
+      await page.goto(`/${c.locale === "en" ? "?locale=en" : ""}${BASE}`)
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      await page.getByTestId("members-invite").click()
+      const dialog = page.getByTestId("members-invite-dialog")
+      const control = dialog.getByTestId("members-invite-email")
+      await control.fill("x")
+      await control.fill(c.value)
+      const role = dialog.getByTestId("members-invite-role-rol_hq_viewer")
+      await pressWhileRuleErrorAppears(page, control, role, c)
+      await expect(role.getByRole("radio")).toHaveAttribute("aria-checked", "true")
+    })
+  }
+
+  // PR #119 のレビューの L1 と M1：キャンセルを押した時点（マウスは mousedown、タッチは指を離した後の互換の mousedown）に、メールアドレスの
+  // 規則のエラーが現れ、本文の理由の文（SaveBlockerNotice、detail あり）が変わる。ダイアログが最大の高さより低い場合（393x1000。project の
+  // 大きさでは最大の高さで、本文がスクロールするため、キャンセルは動かなかった）は、中央に置くダイアログが高さの変化の半分だけ動いた
+  // （計測、fe9c6334、Blur だけ）：
+  // - 日本語：要約の文が 1 行から 2 行（21px から 42px）。キャンセルが 10.5px 動いた。
+  // - 英語：要約の文は 2 行から 1 行になるが、項目のボタンの行が 1 行から 2 行（40px から 84px。"(needs correction)" で Role が次の行へ
+  //   移る）。キャンセルが 11.5px 動いた。要約の文だけを保つと、2 行の要約の文と 2 行の項目のボタンが重なって 22px 動く。
+  // holdWhilePressed で、押している間とタップの後の click までは、要約の文と項目のボタンの見える文を押した時点の文に保つ
+  const PRESS = [
+    {
+      locale: "ja",
+      short: "「@」を入力",
+      full: "メールアドレスの形式で入力してください（例：name@example.com）",
+      after: "未入力の項目が 1 つ、修正が必要な項目が 1 つあります",
+      email: { before: "メールアドレス （入力の途中）", after: "メールアドレス （修正が必要）" },
+      role: { before: "ロール （未入力）" },
+    },
+    {
+      locale: "en",
+      short: "Add \"@\"",
+      full: "Enter a valid email address, such as name@example.com.",
+      after: "1 field incomplete; 1 field needs correction",
+      email: { before: "email address (incomplete)", after: "email address (needs correction)" },
+      role: { before: "Role (missing)" },
+    },
+  ] as const
+  const pressFor = (locale: "ja" | "en") => PRESS.find((c) => c.locale === locale)!
+  async function openInvite(page: Page, locale: "ja" | "en") {
+    await page.setViewportSize({ width: 393, height: 1000 })
+    await page.goto(`/${locale === "en" ? "?locale=en" : ""}${BASE}`)
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await page.getByTestId("members-invite").click()
+    const dialog = page.getByTestId("members-invite-dialog")
+    await openedOverlay(dialog)
+    const control = dialog.getByTestId("members-invite-email")
+    await control.fill("x")
+    await control.fill("name")
+    const notice = dialog.getByTestId("members-invite-notice")
+    return { dialog, control, notice, cancel: dialog.locator("[data-slot=dialog-footer] button:not([type=submit])") }
+  }
+  // CI の判定（scripts/quality/parallel-skip-source.mjs）が実行時の skip を確かめられるように、1 段の for...of で言語を直接並べ、
+  // 期待する文は test の中で引く
+  for (const locale of ["ja", "en"] as const) {
+    test(`${locale}: a mouse press on Cancel at 393x1000 while the email error appears does not move Cancel, and reaches it`, async ({ page }) => {
+      const c = pressFor(locale)
+      const { control, cancel } = await openInvite(page, c.locale)
+      await pressWhileRuleErrorAppears(page, control, cancel, c)
+      // 変更があるので、変更の破棄の確認が開く
+      await expect(page.getByRole("alertdialog")).toBeVisible()
+    })
+
+    test(`${locale}: a touch tap on Cancel at 20% of its height at 393x1000 while the email error appears reaches Cancel, and Cancel does not move`, async ({ page, isMobile }) => {
+      test.skip(!isMobile, "touch taps need a touch project (mobile, webkit-mobile)")
+      const c = pressFor(locale)
+      const { control, cancel, notice } = await openInvite(page, c.locale)
+      await tapWhileRuleErrorAppears(page, control, cancel, notice, 0.2)
+      await expect(page.getByRole("alertdialog")).toBeVisible()
+    })
+
+    // 押している間（保持の間）は、項目のボタンの見える文（aria-hidden）だけを押した時点の文に保つ。ボタンの名前（sr-only）、要約の文の
+    // 支援技術に伝える文は、すぐに今の文になる（1 回だけ読まれる）。保持で示しているだけの項目のボタンは、押されると今の状態で動く：
+    // 今も理由の項目ならその項目へ移動し、理由でなくなった項目（保持の間にキーボードでロールを選んだ場合、メールアドレスを正しい値に
+    // した場合）は何もしない（aria-disabled）
+    test(`${locale}: during a press on Cancel, the detail buttons keep their visible text, their accessible names are current, and a stale button does nothing`, async ({ page }) => {
+      const c = pressFor(locale)
+      const { dialog, control, notice, cancel } = await openInvite(page, c.locale)
+      const email = notice.locator("button[data-blocker=email]")
+      const role = notice.locator("button[data-blocker=roleId]")
+      await expect(email).toHaveAccessibleName(c.email.before)
+      await expect(role).toHaveAccessibleName(c.role.before)
+      const visibleOf = (button: typeof email) => button.locator(":scope > [aria-hidden=true]")
+      const box = (await cancel.boundingBox())!
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await page.mouse.down()
+      try {
+        await expect(control).toHaveAttribute("aria-invalid", "true")
+        await expect(notice).toHaveAttribute("data-held", "")
+        // 見える文は押した時点、名前は今の文
+        await expect(visibleOf(email)).toHaveText(c.email.before.replace(/ (?=[（(])/, ""))
+        await expect(email).toHaveAccessibleName(c.email.after)
+        await expect(role).toHaveAccessibleName(c.role.before)
+        await expect(notice.locator("p.sr-only").first()).toHaveText(c.after)
+        // 今も理由の項目のボタン：キーボードで押すと、メールアドレスの入力欄へ移る
+        await email.focus()
+        await page.keyboard.press("Enter")
+        await expect(control).toBeFocused()
+        await expect(notice).toHaveAttribute("data-held", "")
+        // 保持の間にキーボードでロールを選ぶ（ロールは理由でなくなる）。見える項目のボタンは押した時点のまま
+        await dialog.getByTestId("members-invite-role-rol_hq_viewer").getByRole("radio").focus()
+        await page.keyboard.press("Space")
+        await expect(dialog.getByTestId("members-invite-role-rol_hq_viewer").getByRole("radio")).toHaveAttribute("aria-checked", "true")
+        await expect(notice).toHaveAttribute("data-held", "")
+        await expect(role).toHaveAttribute("aria-disabled", "true")
+        await expect(role).toHaveAccessibleName(c.role.before)
+        // 理由でなくなったロールの項目のボタンは、押しても何もしない（ロールの選択肢へ移らず、フォーカスはボタンに残る）
+        await role.focus()
+        await page.keyboard.press("Enter")
+        await expect(role).toBeFocused()
+        // 保持の間にメールアドレスを正しい値にする（メールアドレスも理由でなくなる）。理由でなくなった項目のボタンは、押しても何もしない：
+        // 入力欄へ移らず、フォーカスはボタンに残る
+        await control.fill("pr119.new@example.com")
+        await expect(notice).toHaveAttribute("data-held", "")
+        await expect(email).toHaveAttribute("aria-disabled", "true")
+        await expect(email).toHaveAccessibleName(c.email.before)
+        await email.focus()
+        await page.keyboard.press("Enter")
+        await expect(email).toBeFocused()
+        await page.mouse.move(box.x + box.width / 2, box.y - 200)
+      } finally {
+        await page.mouse.up()
+      }
+      // 離した時点で保持が終わり、今の項目だけを示す（理由の項目はない）
+      await expect(notice).not.toHaveAttribute("data-held", "")
+      await expect(notice.locator("button[data-blocker]")).toHaveCount(0)
+    })
+
+    // PR #119 の差分のレビューの nit 1：click が続かないタップの後は、保持が上限の 1 秒まで残る。以前は次の押下の pointerdown で保持を
+    // 終え、保持の間に文が変わっていると、その押下の下で文が変わった（英語では、メールアドレスの項目のボタンへのタップで、種類が
+    // "(needs correction)" になって項目のボタンの行が変わり、click がロールの項目のボタンへ届いた。2 回のうち 2 回）。保持は、次の押下の
+    // 終わり（タッチでは click）まで続く。click が続かないタップ（touchend の preventDefault）と、保持の間の文の変化（キャンセルの
+    // pointerdown でのメールアドレスの Blur）は、どちらもページのスクリプトで起こす（実際の操作で両方が起きるかは確かめていない）
+    test(`${locale}: after a tap on Cancel that gets no click, a tap on the email detail button reaches it and moves the focus to the email field`, async ({ page, isMobile }) => {
+      test.skip(!isMobile, "touch taps need a touch project (mobile, webkit-mobile)")
+      const c = pressFor(locale)
+      const { control, notice, cancel } = await openInvite(page, c.locale)
+      const email = notice.locator("button[data-blocker=email]")
+      await expect(email).toHaveAccessibleName(c.email.before)
+      await installNoClickTap(cancel)
+      await tapCenter(page, cancel)
+      await expect(control).toHaveAttribute("aria-invalid", "true")
+      await expect(notice).toHaveAttribute("data-held", "")
+      const box = await email.boundingBox()
+      await page.touchscreen.tap(box!.x + box!.width / 2, box!.y + box!.height / 2)
+      await expect(control).toBeFocused()
+      // 次の押下は、最初のタップを離してから 1 秒の上限より前に始まった（保持が続いている間の押下を確かめた）
+      expect(await pressGap(page)).toBeLessThan(1000)
+      await expect(notice).not.toHaveAttribute("data-held", "")
+      await expect(email).toHaveAccessibleName(c.email.after)
+      await expect(page.getByRole("alertdialog")).toHaveCount(0)
+    })
+
+    // 上限の 1 秒は、次の押下の間は数えない（次の押下を離した時点から数え直す）。1 秒より長く押しても、押している間に文が変わらない
+    test(`${locale}: after a tap on Cancel that gets no click, a press on the email detail button longer than 1 second reaches it`, async ({ page, isMobile, browserName }) => {
+      test.skip(!isMobile || browserName !== "chromium", "touch presses of a set length use CDP touch events (mobile)")
+      const c = pressFor(locale)
+      const { control, notice, cancel } = await openInvite(page, c.locale)
+      const email = notice.locator("button[data-blocker=email]")
+      await installNoClickTap(cancel)
+      await tapCenter(page, cancel)
+      await expect(notice).toHaveAttribute("data-held", "")
+      const box = (await email.boundingBox())!
+      const cdp = await page.context().newCDPSession(page)
+      const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] })
+      // 最初のタップから 1 秒を過ぎるまで押し続ける（押している間も、見える文は保つ）
+      await page.evaluate(() => new Promise((r) => setTimeout(r, 1200)))
+      await expect(notice).toHaveAttribute("data-held", "")
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+      await expect(control).toBeFocused()
+      expect(await pressGap(page)).toBeLessThan(1000)
+      await expect(notice).not.toHaveAttribute("data-held", "")
+    })
+  }
+})
+
+/**
+ * 次のタップを、click が続かないタップにする（touchend の preventDefault）。押した時点（pointerdown）で、メールアドレスを Blur する。
+ * このタップの pointerup と、その後の最初の pointerdown の時刻を記録する
+ */
+async function installNoClickTap(cancel: Locator) {
+  await cancel.evaluate((b) => {
+    const control = b.closest("[data-testid=members-invite-dialog]")!.querySelector<HTMLElement>("[data-testid=members-invite-email]")!
+    const times: { up?: number; down?: number } = {}
+    window.__fdPressTimes = times
+    b.addEventListener("pointerdown", () => control.blur(), { once: true })
+    b.addEventListener("touchend", (e) => e.preventDefault(), { once: true })
+    b.addEventListener(
+      "pointerup",
+      () => {
+        times.up = performance.now()
+        window.addEventListener("pointerdown", () => (times.down = performance.now()), { capture: true, once: true })
+      },
+      { once: true }
+    )
+  })
+}
+
+/** click が続かないタップを離してから、次の押下までの時間（ミリ秒） */
+const pressGap = (page: Page) => page.evaluate(() => window.__fdPressTimes!.down! - window.__fdPressTimes!.up!)
+
+async function tapCenter(page: Page, target: Locator) {
+  const box = (await target.boundingBox())!
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+}
+
+// PR #119 の差分のレビューの 4：ロールの id は Radio Group の要素（role="radiogroup"）に付き、その要素はフォーカスを受けない。以前の
+// focusFormControl はその要素に focus() を呼ぶだけで、ロールの項目のボタンと、ロールだけが足りない状態の Enter での送信では、
+// フォーカスが移らなかった（5a94e20d から。v0.1.0 と v0.1.1 にもある）。選ばれているロール、なければ最初の選べるロールへ移る。
+// 項目のボタンは、メールアドレスの入力の直後に押す（実際の順序）。押した時点の Blur で種類が「入力の途中」から「修正が必要」に
+// 変わる。以前は項目のボタンの押下では文を保たず、英語では項目のボタンの行が変わって押したボタンが動き、押下が項目のボタンの一覧に
+// 届いた（393x1000、4 つの project のすべて。holdWhilePressed は、理由の文の中のボタンの押下でも文を保つ）
+test.describe("invite: the detail buttons and Enter move the focus to the field, including the role radio group", { tag: "@webkit" }, () => {
+  /** user を渡すと、招待を開く前にその利用者に切り替える */
+  async function openTyped(page: Page, locale: "ja" | "en", user?: string) {
+    await page.setViewportSize({ width: 393, height: 1000 })
+    await page.goto(`/${locale === "en" ? "?locale=en" : ""}${BASE}`)
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    if (user) await switchUser(page, user)
+    await page.getByTestId("members-invite").click()
+    const dialog = page.getByTestId("members-invite-dialog")
+    await openedOverlay(dialog)
+    const control = dialog.getByTestId("members-invite-email")
+    await control.fill("x")
+    await control.fill("name")
+    await expect(control).toBeFocused()
+    await expect(control).not.toHaveAttribute("aria-invalid", "true")
+    return { dialog, control, notice: dialog.getByTestId("members-invite-notice") }
+  }
+  /** 押す。タッチの project はタップ、ほかはマウス。どちらもボタンの中央 */
+  async function pressCenter(page: Page, target: Locator, isMobile: boolean) {
+    const box = (await target.boundingBox())!
+    if (isMobile) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+    else await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  }
+  const firstRole = (dialog: Locator) => dialog.getByRole("radiogroup").getByRole("radio", { disabled: false }).first()
+  for (const locale of ["ja", "en"] as const) {
+    test(`${locale}: right after typing the email, a press on the role detail button reaches it and moves the focus to the first role that can be chosen`, async ({ page, isMobile }) => {
+      const { dialog, control, notice } = await openTyped(page, locale)
+      await pressCenter(page, notice.locator("button[data-blocker=roleId]"), isMobile)
+      await expect(firstRole(dialog)).toBeFocused()
+      await expect(control).toHaveAttribute("aria-invalid", "true")
+      await expect(notice).not.toHaveAttribute("data-held", "")
+      // フォーカスが移った後は、もう一方の項目のボタンへも移れる
+      await pressCenter(page, notice.locator("button[data-blocker=email]"), isMobile)
+      await expect(control).toBeFocused()
+    })
+
+    test(`${locale}: right after typing the email, a press on the email detail button reaches it and moves the focus to the email field`, async ({ page, isMobile }) => {
+      const { control, notice } = await openTyped(page, locale)
+      await pressCenter(page, notice.locator("button[data-blocker=email]"), isMobile)
+      await expect(control).toHaveAttribute("aria-invalid", "true")
+      await expect(control).toBeFocused()
+      await expect(notice).not.toHaveAttribute("data-held", "")
+    })
+
+    test(`${locale}: Enter in the email field with only the role missing moves the focus to the first role that can be chosen`, async ({ page }) => {
+      const { dialog, control, notice } = await openTyped(page, locale)
+      await control.fill("pr-e.focus@example.com")
+      await expect(notice.locator("button[data-blocker]")).toHaveCount(1)
+      await control.press("Enter")
+      await expect(firstRole(dialog)).toBeFocused()
+    })
+  }
+
+  // 管理者が開いた招待では、最初のロール（所有者）は無効で選べない。フォーカスは無効の選択肢を飛ばして、管理者のロールへ移る。
+  // 所有者が開くと 5 つのロールがすべて選べるため、上の試験では無効の選択肢を除く処理を確かめられない（PR #121 のレビューの L1。
+  // 除く処理を消すと、この試験は 4 つの project で失敗する）
+  test("ja: as an administrator (the owner role cannot be chosen), the role detail button and Enter move the focus to the administrator role", async ({ page, isMobile }) => {
+    const { dialog, control, notice } = await openTyped(page, "ja", "usr_suzuki")
+    const radios = dialog.getByRole("radiogroup").getByRole("radio")
+    await expect(radios.first()).toBeDisabled()
+    await expect(dialog.getByTestId("members-invite-role-rol_hq_owner").getByRole("radio")).toBeDisabled()
+    const admin = dialog.getByTestId("members-invite-role-rol_hq_admin").getByRole("radio")
+    await pressCenter(page, notice.locator("button[data-blocker=roleId]"), isMobile)
+    await expect(admin).toBeFocused()
+    await control.fill("pr-f.admin@example.com")
+    await expect(notice.locator("button[data-blocker]")).toHaveCount(1)
+    await control.press("Enter")
+    await expect(admin).toBeFocused()
   })
 })

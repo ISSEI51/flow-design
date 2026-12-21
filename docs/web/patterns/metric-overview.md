@@ -145,7 +145,7 @@
 | 実際の 0 | `{ status: "ready", value: 0 }` | 0円 |
 | 欠損 | `{ status: "ready", value: null }` | データなし（`emptyLabel`） |
 | 初回の読み込み | `{ status: "loading" }` | 数値と同じ高さの Skeleton、`aria-busy` |
-| 再取得中 | 前の値 | 領域（`AnalysisRegion`）の見出しの右に「更新中」と表示中の結果の条件（値は薄くしない） |
+| 再取得中 | 前の値 | 領域（`AnalysisRegion`）の見出しの右に「更新中」。表示中の結果の条件は、「更新中」を押して開く Popover で示す（値は薄くしない） |
 | 取得失敗 | `{ status: "unavailable" }` | 取得できません |
 | 古いデータ | 前の値と `status={{ kind: "stale", text: "14:32 の時点の値" }}` | 値と時刻 |
 | 未確定 | 値と `status={{ kind: "provisional", text: "途中経過" }}` | 値と「途中経過」 |

@@ -106,6 +106,7 @@ test("S36 at 320px the main flow (navigate, search, check the detail, edit, save
   await expect(page.getByTestId("customers-count")).toHaveText("1件")
   await row(page, "株式会社ケヤキ不動産").getByRole("button", { name: "株式会社ケヤキ不動産", exact: true }).click()
   const sheet = page.getByTestId("customer-sheet")
+  await openedOverlay(sheet)
   await expect(sheet.getByTestId("sheet-mrr")).toHaveText("29,800円")
   expect(await noHorizontalScroll(page)).toBe(true)
   await sheet.getByRole("button", { name: "編集" }).click()

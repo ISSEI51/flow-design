@@ -12,6 +12,8 @@ import {
   ComboboxInput,
   ComboboxList,
   ComboboxStatus,
+  ComboboxTriggerRefContext,
+  useReleaseOverPressedTrigger,
   type ComboboxSearchStatus,
 } from "@/components/ui/combobox"
 import { matchesSearch } from "@/lib/search"
@@ -142,6 +144,9 @@ function MultiSelect({
   // 解除した後のフォーカスの移動先。次の項目の解除ボタン、なければトリガー。
   const removeRefs = React.useRef<(HTMLButtonElement | null)[]>([])
   const triggerRef = React.useRef<HTMLButtonElement>(null)
+  // 押してから離すまでにトリガーが動いても（メニューの検索欄へのフォーカスによる文書のスクロールなど）、押した時点のトリガーの
+  // 矩形の中で離せば開いたままにする（combobox.tsx の useReleaseOverPressedTrigger）
+  const keepOpenOnRelease = useReleaseOverPressedTrigger()
   const pendingFocus = React.useRef<number | null>(null)
   React.useLayoutEffect(() => {
     if (pendingFocus.current === null) return
@@ -161,7 +166,9 @@ function MultiSelect({
       items={items}
       value={value}
       onValueChange={(next) => setValue(max !== undefined ? next.slice(0, max) : next)}
-      onOpenChange={(open) => {
+      onOpenChange={(open, details) => {
+        keepOpenOnRelease(open, details)
+        if (details.isCanceled) return
         if (open) setPinned(value)
       }}
       onInputValueChange={(q, details) => {
@@ -259,42 +266,45 @@ function MultiSelect({
           className="pointer-events-none absolute top-1/2 right-4 size-5 -translate-y-1/2 text-muted-foreground transition-transform duration-(--duration-normal) ease-standard motion-safe:group-has-[[data-popup-open]]/multi-select:rotate-180"
         />
       </div>
-      <ComboboxContent>
-        <ComboboxInput placeholder={searchPlaceholder} aria-label={searchLabel ?? searchPlaceholder} />
-        {value.length > 0 && (
-          <div data-slot="multi-select-summary" className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-5 pt-3 pb-1 text-ui text-muted-foreground">
-            <span className="tabular-nums">{labels.selected(value.length, max)}</span>
-            {!readOnly && (
-              <Button variant="link" size="xs" className="min-h-8 text-foreground" onClick={() => setValue([])}>
-                {labels.clearAll}
-              </Button>
-            )}
-          </div>
-        )}
-        {reachedMax && (
-          <p data-slot="multi-select-max" className="shrink-0 px-5 pt-1 text-caption text-muted-foreground">
-            {labels.maxReached(max!)}
-          </p>
-        )}
-        {searchStatus && searchStatus !== "success" && (
-          <ComboboxStatus status={searchStatus} idleMessage={searchIdleMessage} onRetry={onSearchRetry} />
-        )}
-        {(!searchStatus || searchStatus === "success") && <ComboboxEmpty>{emptyMessage}</ComboboxEmpty>}
-        <ComboboxList>
-          {(v: string) => {
-            const o = optionOf(v)
-            return (
-              <MultiSelectItem
-                key={v}
-                value={v}
-                disabled={o.disabled || (reachedMax && !value.includes(v))}
-              >
-                {o.label}
-              </MultiSelectItem>
-            )
-          }}
-        </ComboboxList>
-      </ComboboxContent>
+      {/* メニューの位置と幅の基準は、このトリガー（combobox.tsx の ComboboxContent を参照） */}
+      <ComboboxTriggerRefContext.Provider value={triggerRef}>
+        <ComboboxContent>
+          <ComboboxInput placeholder={searchPlaceholder} aria-label={searchLabel ?? searchPlaceholder} />
+          {value.length > 0 && (
+            <div data-slot="multi-select-summary" className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-5 pt-3 pb-1 text-ui text-muted-foreground">
+              <span className="tabular-nums">{labels.selected(value.length, max)}</span>
+              {!readOnly && (
+                <Button variant="link" size="xs" className="min-h-8 text-foreground" onClick={() => setValue([])}>
+                  {labels.clearAll}
+                </Button>
+              )}
+            </div>
+          )}
+          {reachedMax && (
+            <p data-slot="multi-select-max" className="shrink-0 px-5 pt-1 text-caption text-muted-foreground">
+              {labels.maxReached(max!)}
+            </p>
+          )}
+          {searchStatus && searchStatus !== "success" && (
+            <ComboboxStatus status={searchStatus} idleMessage={searchIdleMessage} onRetry={onSearchRetry} />
+          )}
+          {(!searchStatus || searchStatus === "success") && <ComboboxEmpty>{emptyMessage}</ComboboxEmpty>}
+          <ComboboxList>
+            {(v: string) => {
+              const o = optionOf(v)
+              return (
+                <MultiSelectItem
+                  key={v}
+                  value={v}
+                  disabled={o.disabled || (reachedMax && !value.includes(v))}
+                >
+                  {o.label}
+                </MultiSelectItem>
+              )
+            }}
+          </ComboboxList>
+        </ComboboxContent>
+      </ComboboxTriggerRefContext.Provider>
     </ComboboxPrimitive.Root>
   )
 }
