@@ -158,7 +158,7 @@
     "個人の設定": "Personal settings",
     "利用者が選んだ値": "User-selected value",
     "固定の間も保持する": "Keep while fixed",
-    "固定の項目は readOnly にし、理由を示す。個人の値が標準と異なる項目は「あなたが選んだ設定です（標準：…）」と示す": "Mark fixed items readOnly and explain why. For personal values that differ from the default, show “You chose this setting (default: …)”.",
+    "固定の項目は readOnly にし、理由を示す。値は Switch だけが示す。標準と異なる項目の数は「標準に戻す」の件数で示す": "Mark fixed items readOnly and explain why. Only the Switch shows the value. The reset button shows how many items differ from the default.",
     "実際に適用される値（左ほど優先。値がない場合だけ右の値を使う）": "Effective value (higher priority on the left; use a value to the right only if none is set)",
     "無効にできない通知": "Required notifications",
     "端末の通知の許可": "Device notification permission",

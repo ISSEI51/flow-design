@@ -22,7 +22,7 @@
 | 関係の強い項目の行 | `FormRow` | 姓と名、開始日と終了日、最小値と最大値、数値と単位だけ。置かれた領域が狭いと 1 列 |
 | 意味のまとまり | FieldSet、FieldLegend（`variant="label"`） | 行にまとめた項目の名前（「担当者の氏名」「契約の期間」）。凡例と最初の行の間は 8px |
 | 情報のグループ、セクション | Section、SectionStack（App Structure） | グループの間は 24〜32px（FieldSet を並べる、または `SectionStack spacing="group"` の 32px）。セクションの間は 32〜48px（`SectionStack` の既定 `section` の 48px） |
-| 必須・任意 | `FieldOptionalMark`、`FieldRequiredMark` | 少ない方に印を付け、フォームの上に凡例を置く |
+| 必須・任意 | `FieldOptionalMark`、`FieldRequiredMark` | 少ない方に印を付け、フォームの上に凡例を置く。`FieldOptionalMark` の既定の文字は「任意」なので、英語の画面では "Optional" を渡す |
 | 補足 | FieldDescription | 入力の形式や制約など、判断に必要なことだけ |
 | 操作ボタン | `FormActions` | フォームの末尾。キャンセル（Secondary）を左、保存（Primary）を右 |
 | 保存できない理由 | `SaveBlockerNotice`（`blockers`、`hidden`、`reason`、`detail`、`detailLimit`、`goal`、`unchanged`、`onFocusField`、`holdWhilePressed`） | 操作ボタンの近く。下の「保存できない理由」と [create-and-edit.md](create-and-edit.md) |

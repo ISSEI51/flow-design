@@ -65,11 +65,12 @@ export function ChartDetails({ children, label = "数値を表で見る" }: { ch
 }
 
 // ---------------------------------------------------------------- MRR の推移（確定実績、途中経過、予測、前年）
+// 凡例の印の間隔（dash）は、下の Line の strokeDasharray と同じにする（印が線と同じ見た目になる。予測は既定の "6 4"）
 const trendConfig = {
   confirmed: { label: "確定した実績", color: "var(--chart-1)", indicator: "line" },
-  partial: { label: "途中経過", color: "var(--chart-1)", indicator: "dashed" },
+  partial: { label: "途中経過", color: "var(--chart-1)", indicator: "dashed", dash: "2 3" },
   forecast: { label: "予測", color: "var(--chart-3)", indicator: "dashed" },
-  previousYear: { label: "前年", color: "var(--border-strong)", indicator: "dashed" },
+  previousYear: { label: "前年", color: "var(--border-strong)", indicator: "dashed", dash: "4 4" },
 } satisfies ChartConfig
 const trendMonthLabel = (key: string, inProgress: boolean, locale: "ja" | "en") => {
   const [year, month] = key.split("-").map(Number)

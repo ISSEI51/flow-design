@@ -28,7 +28,7 @@ import {
   type WeekStartsOn,
 } from "../.."
 import { ReferencePreview, type ReferencePageContext } from "../../adapter"
-import { describeReferenceError, MockNote, orgDataScope, settingsAccessOf, SettingsShellLayout, useScreenAccess, useSettingsData, useSettingsNavigation } from "./settings-connect"
+import { describeReferenceError, orgDataScope, settingsAccessOf, SettingsShellLayout, useScreenAccess, useSettingsData, useSettingsNavigation } from "./settings-connect"
 
 // Settings の 3 つの Page の個別のプレビュー（#/pages-profile-settings、#/pages-organization-settings、#/pages-notification-settings）。
 // 3 つの設定の route を同じ枠に接続する（カテゴリの間を移動できる）。ほかのグループの route は、枠の検証用の表示になる。
@@ -503,8 +503,9 @@ function NotificationScreen(context: ReferencePageContext<"settings.notification
         quietEffect: context.locale === "en" ? "Email and push notifications are paused." : "メールとプッシュ通知を送りません。",
         quietNote: context.locale === "en" ? "In-app and security notifications still arrive during this time." : "アプリ内の通知と、セキュリティの通知は、この時間も届きます。",
       }}
-      // 検証用の表示（安全）：模擬の処理で、通知を送らないことだけを示す
-      deliveryNote={<MockNote>{context.locale === "en" ? "Demo: settings here use simulated processing. Email and push notifications are not sent." : "検証用の表示：この画面の設定は模擬の処理です。メールとプッシュ通知は送信しません。"}</MockNote>}
+      // 模擬の処理であることの注記（deliveryNote）は渡さない（v0.1.2 から）。この画面は受け取り方を保存するだけで、メールを送る操作ではない。
+      // 送る操作（登録、パスワードの再設定、メンバーの招待）は、その場で「実際のメールは送らない」ことを示し、枠の「検証用の操作（模擬のデータ。
+      // 製品の画面ではありません）」は、すべての画面にある。検証用の利用者のアドレスは example.com で、利用者のアドレスには何も届かない
       describeError={settingsErrorText(context.locale)}
     />
   )

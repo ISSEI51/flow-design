@@ -623,6 +623,8 @@ function Activity({
 function ActivityEntry({ item, timeZone }: { item: ActivityItem; timeZone?: string }) {
   const t = usePageText()
   const locale = usePageLocale()
+  // 日付の値（"YYYY-MM-DD"）は、契約の表の日付と同じ形で示す（解約の発効日など。v0.1.2 から。以前は "2021-05-22" のまま示した）
+  const value = (v: string | null) => (v === null ? t("未設定") : /^\d{4}-\d{2}-\d{2}$/.test(v) ? formatDateString(v, locale) : v)
   return (
     <li className="flex flex-col gap-1 border-s-2 border-border ps-4" data-testid="record-detail-activity-item">
       <p className="text-body">{item.summary}</p>
@@ -630,7 +632,7 @@ function ActivityEntry({ item, timeZone }: { item: ActivityItem; timeZone?: stri
         <ul className="flex flex-col gap-0.5 text-ui">
           {item.changes.map((c) => (
             <li key={c.label} className="[overflow-wrap:anywhere]">
-              {c.before === null ? `${c.label}${locale === "en" ? ": " : "："}${c.after ?? t("未設定")}` : `${c.label}${locale === "en" ? ": " : "："}${c.before} → ${c.after ?? t("未設定")}`}
+              {c.before === null ? `${c.label}${locale === "en" ? ": " : "："}${value(c.after)}` : `${c.label}${locale === "en" ? ": " : "："}${value(c.before)} → ${value(c.after)}`}
             </li>
           ))}
         </ul>

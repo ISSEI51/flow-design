@@ -216,6 +216,45 @@ test.describe("Record Edit", () => {
     await expect(submit(page, "record-edit")).toHaveAccessibleDescription("No changes. Make a change and you can save")
     // ボタンの名前は、ほかの EN のボタン（"Create customer"、"Retry"）と同じく先頭を大文字にする
     await expect(submit(page, "record-edit")).toHaveText("Save")
+    // 見出しは動詞が先（"富士見印刷株式会社edit" にしない）。節の見出しは先頭を大文字にする（"contacts and notes" にしない）
+    await expect(page.getByTestId("record-edit-title")).toHaveText("Edit 富士見印刷株式会社")
+    await expect(page.getByRole("group", { name: "Contacts and notes", exact: true })).toBeVisible()
+  })
+
+  test("in English, the Record Detail section heading is Status, not situation", async ({ page }) => {
+    await open(page, "?locale=en#/pages-record-detail?route=data.detail&customerId=cus_0002")
+    await expect(page.getByTestId("record-detail-contract-table")).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Status", exact: true })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "situation" })).toHaveCount(0)
+    // 節の見出しと列の見出しは先頭を大文字にする（v0.1.1 は "contract" と "start date"。独立レビュー M1）
+    await expect(page.getByRole("heading", { name: "Contracts", exact: true })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "contract", exact: true })).toHaveCount(0)
+    const headers = page.getByTestId("record-detail-contract-table").getByRole("columnheader")
+    await expect(headers.filter({ hasText: /^Start date$/ })).toHaveCount(1)
+    // 月額は、同じ画面の "Monthly fee" と同じ語にする（v0.1.1 は "Monthly amount of contract"。F4）
+    await expect(headers.filter({ hasText: /^Monthly fee$/ })).toHaveCount(1)
+    await expect(page.getByTestId("record-detail")).not.toContainText("Monthly amount of contract")
+    // 履歴の日付は、契約の表と同じ形（v0.1.1 は "2021-05-22" のまま。F4）
+    const activity = page.getByTestId("record-detail-activity-list")
+    await expect(activity).toContainText("Effective date of cancellation: 5/22/2021")
+    await expect(activity).not.toContainText("2021-05-22")
+  })
+
+  test("in English, the not-found title of Record Detail and Record Edit is capitalized", async ({ page }) => {
+    // v0.1.1 は "customer not found"（ほかの EN の見出しと同じく先頭を大文字にする。F1）
+    await open(page, "?locale=en#/pages-record-detail?route=data.detail&customerId=cus_9999")
+    await expect(page.getByTestId("record-detail-missing").getByRole("heading", { level: 2 })).toHaveText("Customer not found")
+    // ハッシュだけが違う URL への goto は状態を保つため、いったん about:blank に移る
+    await page.goto("about:blank")
+    await open(page, "?locale=en#/pages-record-edit?route=data.edit&customerId=cus_9999")
+    await expect(page.getByRole("heading", { name: "Customer not found", exact: true })).toBeVisible()
+  })
+
+  test("the Record Detail history shows a date value in the same form as the contract table", async ({ page }) => {
+    await open(page, "#/pages-record-detail?route=data.detail&customerId=cus_0002")
+    const activity = page.getByTestId("record-detail-activity-list")
+    await expect(activity).toContainText("解約の発効日：2021/5/22")
+    await expect(activity).not.toContainText("2021-05-22")
   })
 
   test("no change cannot be saved; reverting a change disables saving again", { tag: "@webkit" }, async ({ page }) => {

@@ -595,7 +595,8 @@ function RegistrationForm({
             <Field invalid={!!seatsError}>
               <FieldLabelRow status={seatsShort} className="max-w-80" data-testid={`${id("extraSeats")}-label-row`}>
                 <FieldLabel htmlFor={id("extraSeats")}>
-                  {t("追加の席数")} <FieldOptionalMark />
+                  {/* 英語では "Optional" を渡す（FieldOptionalMark の既定の「任意」は日本語。Pages の FieldOptionalMark は、英語ではすべて "Optional"） */}
+                  {t("追加の席数")} <FieldOptionalMark>{locale === "en" ? "Optional" : "任意"}</FieldOptionalMark>
                 </FieldLabel>
               </FieldLabelRow>
               <div className="flex items-center gap-2">

@@ -94,7 +94,7 @@
         <mxCell id="c26" value="Switch value (the effective value) and its source" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=16;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="8" y="205.0" width="1218" height="20" as="geometry" />
         </mxCell>
-        <mxCell id="c27" value="Mark fixed items readOnly and explain why. For personal values that differ from the default, show “You chose this setting (default: …)”." style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+        <mxCell id="c27" value="Mark fixed items readOnly and explain why. Only the Switch shows the value. The reset button shows how many items differ from the default." style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
           <mxGeometry x="8" y="231.0" width="1218" height="20" as="geometry" />
         </mxCell>
         <mxCell id="c28" value="“Reset to default” removes personal settings (only items in scope; do not send fixed items)" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">

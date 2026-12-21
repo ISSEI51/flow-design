@@ -876,7 +876,8 @@ test.describe("invite: email rule errors that appear on blur do not move the pre
     { locale: "en", value: "name@", short: "Add a domain", full: "Please enter after \"@\"" },
     { locale: "en", value: "@example.com", short: "Add before \"@\"", full: "Please enter the part before \"@\"" },
     { locale: "en", value: "name", short: "Add \"@\"", full: "Enter a valid email address, such as name@example.com." },
-    { locale: "en", value: "na me@example.com", short: "Remove spaces", full: "please remove white space" },
+    // 英語の全文は PR #96（item 47）の訳 "Remove the spaces"（english-copy.ts の「空白を取り除いてください」。v0.1.1 は "please remove white space"）
+    { locale: "en", value: "na me@example.com", short: "Remove spaces", full: "Remove the spaces" },
   ] as const
   for (const c of CASES) {
     test(`${c.locale}: "${c.value}" shows ${c.short} while a role is pressed; the field keeps its height, the role stays and is chosen`, async ({ page }) => {

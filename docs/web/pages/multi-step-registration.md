@@ -45,7 +45,7 @@
 | 入力と検証 | `useFormState`（すべての手順の値を 1 つのフォームで持つ） | 手順の完了は、その手順の項目の `blockers` で判断する |
 | 顧客 | Combobox（`useComboboxSearch`、`filter={null}`、`ComboboxStatus`） | 選んだ顧客の補足（地域、担当者）を、欄の下に示す |
 | プラン、契約期間 | Radio Group（`FieldSet`、`FieldItem`） | 選択肢は 3 つ以下で、比べて選ぶため、Select ではなく Radio Group |
-| 追加の席数 | Input（`inputMode="numeric"`）、`FieldOptionalMark` | 上限は、選んだプランで決まる（「スタンダードは 12 席まで追加できます」） |
+| 追加の席数 | Input（`inputMode="numeric"`）、`FieldOptionalMark`（英語は "Optional" を渡す。既定の「任意」は日本語） | 上限は、選んだプランで決まる（「スタンダードは 12 席まで追加できます」） |
 | 開始日 | Input（`type="date"`、`min`、`max`） | 範囲の外は、項目のエラー。ラベルの行の終わりに範囲（「2026/11/17〜2027/12/19」）、入力欄の中にエラーのアイコンを示し、全文は入力欄の説明にする（日付を変えた時点で出るため、入力欄の下に文を入れると、月額と次へが動く。Item 50） |
 | 操作 | `FormActions`、`SaveBlockerNotice` | キャンセル（Ghost）、戻る（Secondary）、次へ／契約を登録する（Primary）。理由はボタンの近くに示し、`aria-describedby` でボタンの説明にする |
 | 結果 | Alert | 確定した失敗は destructive、結果が不明は warning（`role="alert"`）と「登録されたかを確認」 |

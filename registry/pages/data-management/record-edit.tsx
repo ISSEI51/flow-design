@@ -83,6 +83,7 @@ export function RecordEdit(props: RecordEditProps) {
 
 function RecordEditBody(props: RecordEditProps) {
   const t = usePageText()
+  const en = usePageLocale() === "en"
   const { scopeKey, dataScopeKey, customerId, fetchDetail, listLink, detailLink, refreshKey = 0 } = props
   const viewAccess = viewAccessOf(props.access, props.permissions)
   const viewing = viewAccess === "allowed"
@@ -194,11 +195,19 @@ function RecordEditBody(props: RecordEditProps) {
         <PageHeaderContent>
           {/* 認可の確認中は、見出しに顧客の名前を入れない */}
           <PageHeaderTitle data-testid="record-edit-title">
+            {/* 英語は動詞を先に置く（「Edit 富士見印刷株式会社」）。日本語の語順の訳を名前の後に付けない */}
             {showName ? (
-              <>
-                {first.name}
-                <span className="whitespace-nowrap">{t("を編集")}</span>
-              </>
+              en ? (
+                <>
+                  <span className="whitespace-nowrap">Edit </span>
+                  {first.name}
+                </>
+              ) : (
+                <>
+                  {first.name}
+                  <span className="whitespace-nowrap">{t("を編集")}</span>
+                </>
+              )
             ) : (
               t("顧客を編集")
             )}

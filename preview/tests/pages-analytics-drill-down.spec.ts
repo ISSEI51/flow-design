@@ -40,6 +40,14 @@ async function open(page: Page, query = base) {
   await expect(page.getByTestId("drill-results")).toHaveAttribute("data-status", /ready|error/)
 }
 
+test("in English, the list heading starts with a capital letter (Customer list, not customer list)", async ({ page }) => {
+  await page.goto(`/?locale=en#/pages-drill-down-detail${base}`)
+  await page.waitForFunction(() => window.__fdReference !== undefined)
+  await expect(page.getByTestId("drill-results")).toHaveAttribute("data-status", "ready")
+  await expect(page.getByRole("heading", { name: "Customer list", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "customer list", exact: true })).toHaveCount(0)
+})
+
 const rowsOf = (page: Page) => page.getByTestId("drill-table").locator("tbody tr")
 
 test.describe("Drill-down Detail", { tag: "@webkit" }, () => {

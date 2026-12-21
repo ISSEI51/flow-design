@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Bell, ChevronsUpDown, House, LogOut, Settings, UserRound, Users } from "lucide-react"
 
 import { Avatar, AvatarFallback, getInitials } from "@/components/ui/avatar"
@@ -383,11 +383,3 @@ function SettingsSidebar({ router, session, scope, setWorkspace, backend, destin
   )
 }
 
-/** 検証用の表示：この個別のプレビューでの模擬の処理であることの注記 */
-export function MockNote({ children }: { children: ReactNode }) {
-  return (
-    <p className="text-ui text-muted-foreground" data-testid="settings-mock-note">
-      {children}
-    </p>
-  )
-}

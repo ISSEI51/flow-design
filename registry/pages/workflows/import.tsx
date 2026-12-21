@@ -732,6 +732,7 @@ function ImportWizard({
             maxSize={maxBytes}
             title={copy.dropTitle}
             description={fileDescription}
+            buttonLabel={t("ファイルを選択")}
             onFilesSelected={({ accepted, rejected }) => {
               if (accepted[0]) choose(accepted[0])
               else if (rejected[0]) setRejection(rejected[0].errors.map((e) => e.message).join("。"))
