@@ -225,16 +225,17 @@ function FieldLabelRow({ className, status, children, ...props }: React.Componen
 
 /**
  * ラベルの行の短い文。読み上げない（全文は、入力欄の説明か読み上げの領域で伝える）。省かずに折り返す。
- * tone は文字の色：destructive（既定。エラー）、muted（確認の結果のうち、エラーではないもの。「使えます」など）
+ * variant は文字の色：destructive（既定。エラー）、muted（確認の結果のうち、エラーではないもの。「使えます」など）。
+ * 名前は、同じ選択を持つほかの部品（Alert、Badge、Button、DropdownMenuItem、Toast の variant）にそろえる（PR #132 の独立レビュー N1）
  */
-function FieldStatus({ className, tone = "destructive", ...props }: React.ComponentProps<"span"> & { tone?: "destructive" | "muted" }) {
+function FieldStatus({ className, variant = "destructive", ...props }: React.ComponentProps<"span"> & { variant?: "destructive" | "muted" }) {
   return (
     <span
       aria-hidden="true"
       data-slot="field-status"
       className={cn(
         "min-w-0 text-ui leading-snug [overflow-wrap:anywhere] [word-break:auto-phrase]",
-        tone === "muted" ? "text-muted-foreground" : "text-destructive",
+        variant === "muted" ? "text-muted-foreground" : "text-destructive",
         className
       )}
       {...props}

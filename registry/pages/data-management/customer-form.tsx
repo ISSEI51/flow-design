@@ -136,12 +136,15 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
   // 入力欄の下に出すと、押している地域の trigger が動き、離した位置が trigger の外になって一覧が閉じる（Item 43）
   const ruleMessages = nameRuleMessages(locale)
   const nameRule = nameError === null ? null : nameError === ruleMessages.required ? ("required" as const) : nameError === ruleMessages.tooLong ? ("too-long" as const) : null
+  // 文字数の英語の短い文は「≤ 80 characters」。「80 characters or fewer」は、Linux の CI のフォント（DejaVu Sans）で 159px になり、
+  // 320px の幅の行（288px）でラベル「Company name」と同じ行に収まらず、次の行へ送られて下の内容を 23.25px 動かした（PR #132 の
+  // 独立レビュー M1。既定の文字の大きさでは、短い文はラベルと同じ行に収める。docs/web/components/forms.md）
   const nameShown =
     nameResult ??
     (nameRule === "required"
       ? { kind: nameRule, short: locale === "en" ? "Required" : "入力してください", full: nameError! }
       : nameRule === "too-long"
-        ? { kind: nameRule, short: locale === "en" ? `${NAME_MAX} characters or fewer` : `${NAME_MAX} 文字以内にしてください`, full: nameError! }
+        ? { kind: nameRule, short: locale === "en" ? `≤ ${NAME_MAX} characters` : `${NAME_MAX} 文字以内にしてください`, full: nameError! }
         : null)
   // 入力欄の下に示すのは、サーバーのエラー（保存の時に返る）だけ
   const nameFieldError = nameResult?.kind === "duplicate" || nameRule ? null : nameError

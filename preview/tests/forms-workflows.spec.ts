@@ -2310,7 +2310,7 @@ test.describe("item 50 PR D: rule errors that appear on blur do not move the pre
       { locale, field: "#ce-email", value: "yamada@example", press: "#ce-phone", short: t("「@」の後を確認", "Fix the domain"), full: emailFull },
       { locale, field: "#ce-phone", value: "03 1234 5678", press: "#ce-zip", short: t("例：03-1234-5678", "e.g. 03-1234-5678"), full: t("電話番号は数字とハイフンで入力してください（例：03-1234-5678）", "Enter digits and hyphens, such as 03-1234-5678.") },
       { locale, field: "#ce-start", before: [["#ce-start", "2027-04-01"]], value: "", commit: true, below: "#ce-note", short: REQUIRED[locale], full: t("契約の開始日を入力してください", "Enter the contract start date.") },
-      { locale, field: "#ce-end", before: [["#ce-start", "2027-04-01"]], value: "2027-03-01", commit: true, below: "#ce-note", short: t("開始日以降にしてください", "Start date or later"), full: t("終了日は開始日と同じか、後の日付にしてください", "End date must be on or after the start date.") },
+      { locale, field: "#ce-end", before: [["#ce-start", "2027-04-01"]], value: "2027-03-01", commit: true, below: "#ce-note", short: t("開始日以降の日付", "≥ start"), full: t("終了日は開始日と同じか、後の日付にしてください", "End date must be on or after the start date.") },
       // 備考は、入力欄の下の文字数（「201 / 200文字」）が上限を示すため、短い文を置かない。次は保存のボタン（押せない間は Blur が起きない）
       { locale, field: "#ce-note", value: "あ".repeat(201), below: "[data-testid=ce-submit]", short: null, full: t("備考は 200 文字以内で入力してください（現在 201 文字）", "Enter no more than 200 characters (currently 201).") },
     ]
@@ -2361,7 +2361,7 @@ test.describe("item 50 PR D: rule errors that appear on blur do not move the pre
       { locale, field: "#fl-zip", value: "12", press: "#fl-address", short: t("7 桁の数字で入力", "Enter 7 digits"), full: t("郵便番号は 7 桁の数字で入力してください（例：100-0001）", "Enter a seven-digit postal code, such as 100-0001.") },
       { locale, field: "#fl-address", value: "", press: "#fl-limit", short: REQUIRED[locale], full: t("住所を入力してください", "Enter the address.") },
       { locale, field: "#fl-start", before: [["#fl-start", "2027-04-01"]], value: "", commit: true, below: "#fl-limit", short: REQUIRED[locale], full: t("開始日を入力してください", "Enter the start date.") },
-      { locale, field: "#fl-end", before: [["#fl-start", "2027-04-01"]], value: "2027-03-01", commit: true, below: "#fl-limit", short: t("開始日以降にしてください", "Start date or later"), full: t("終了日は開始日と同じか、後の日付にしてください", "End date must be on or after the start date.") },
+      { locale, field: "#fl-end", before: [["#fl-start", "2027-04-01"]], value: "2027-03-01", commit: true, below: "#fl-limit", short: t("開始日以降の日付", "≥ start"), full: t("終了日は開始日と同じか、後の日付にしてください", "End date must be on or after the start date.") },
       // 上限の金額の次は通貨の Select と登録のボタン（押せない間は Blur が起きない）。Blur で出し、登録のボタンが動かないことを確かめる
       { locale, field: "#fl-limit", value: "5万", below: "[data-testid=fl-submit]", short: t("半角数字で入力", "Digits only"), full: t("金額は半角の数字で入力してください（例：50000）", "Enter the amount in digits, such as 50000.") },
     ]

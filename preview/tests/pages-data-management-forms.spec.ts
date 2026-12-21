@@ -1824,7 +1824,7 @@ test.describe("a company-name rule error that appears on blur does not move the 
     await expect(page.getByTestId(`${prefix}-name-error`)).toHaveText("Enter a company name.")
     await expect(name).toHaveAccessibleDescription(/Enter a company name\./)
     await name.fill("a".repeat(81))
-    await expect(page.getByTestId(`${prefix}-name-result`)).toHaveText("80 characters or fewer")
+    await expect(page.getByTestId(`${prefix}-name-result`)).toHaveText("≤ 80 characters")
     await expect(page.getByTestId(`${prefix}-name-error`)).toHaveText("Company name must be 80 characters or fewer.")
     // 英語の画面に日本語を混ぜない
     for (const id of [`${prefix}-name-result`, `${prefix}-name-error`]) expect(await page.getByTestId(id).textContent()).not.toMatch(/[぀-ヿ一-鿿]/)

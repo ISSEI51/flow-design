@@ -427,7 +427,7 @@ const english: Record<string, string> = {
   "郵便番号から住所を探しています": "Looking up the address from the postal code",
   "郵便番号から入力しました。番地を続けて入力してください": "Address filled from the postal code. Add the street address.",
   "この郵便番号の住所は見つかりませんでした": "No address found for this postal code",
-  "郵便番号から入力しました": "Filled from the postal code",
+  "郵便番号から入力しました": "From postal code",
   "住所が見つかりませんでした": "No address found",
   "入力した住所を残しました": "Kept your address",
   "入力した住所を残しました（郵便番号からの補完で上書きしていません）": "Your entered address was kept; autofill did not overwrite it.",

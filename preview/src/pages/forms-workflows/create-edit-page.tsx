@@ -204,7 +204,7 @@ function InviteExample() {
         <FieldLabelRow data-testid="invite-email-label-row">
           <FieldLabel>{tr("メールアドレス")}</FieldLabel>
           {result && (
-            <FieldStatus tone={result.kind === "unverified" ? "muted" : "destructive"} data-testid="invite-email-result" data-result={result.kind}>
+            <FieldStatus variant={result.kind === "unverified" ? "muted" : "destructive"} data-testid="invite-email-result" data-result={result.kind}>
               {result.short}
             </FieldStatus>
           )}

@@ -140,7 +140,11 @@ const weekdayLabels = ["日曜日", "月曜日", "火曜日", "水曜日", "木�
 const monthLabels = Array.from({ length: 12 }, (_, i) => `${i + 1}月`)
 
 /** 操作の直前に最新の権限を確かめる。許可されない場合は送らずに、確定した失敗として扱う（処理されていない） */
-/** 保存の直前の権限の確認で、送らなかった。short は見える短い文（原因だけ。権限の確認中と、権限がない場合を見分けられるようにする） */
+/**
+ * 保存の直前の権限の確認で、送らなかった。short は見える短い文（原因だけ。権限の確認中と、権限がない場合を見分けられるようにする）。
+ * short は状態の場所（保存の後に現れうる既定の文のうち、いちばん長い「保存しました」「Checking…」の幅）に収まる長さにする。収まらない
+ * 場合は、既定の失敗の文と全文を開くボタンになり、原因を見分けられない（PR #132 の独立レビュー S1 で、既定の文と合わせて短くした）
+ */
 class NotSentError extends Error {
   readonly outcome = "failed"
   // 引数の readonly（parameter property）は使わない。利用者の Vite の既定（erasableSyntaxOnly）で型の確認が失敗する
@@ -349,9 +353,9 @@ function useGuardedSave(props: ContentProps, unit: "instant" | "form") {
         const after = unit === "instant" ? (en ? " The previous setting was restored. Change it again." : "元の設定に戻しました。もう一度変更してください。") : en ? " Your entries are still here. Save again." : "入力した内容は残っています。もう一度保存してください。"
         return Promise.reject(
           access && unresolvedAccess(access.latest())
-            ? new NotSentError(`${en ? "This change was not sent because your permissions were being checked." : "最新の権限を確認していたため、この変更は送っていません。"}${after}`, en ? "Not sent" : "送っていません")
+            ? new NotSentError(`${en ? "This change was not sent because your permissions were being checked." : "最新の権限を確認していたため、この変更は送っていません。"}${after}`, en ? "Not sent" : "未送信")
             : // 権限がない場合は、同じ描画で内容が閲覧だけに変わり、この状態は見えない。権限の知らせ（lost）が、この変更を反映していないことを伝える
-              new NotSentError(`${en ? "This change was not sent because you do not have permission to change organization settings." : "組織の設定を変更する権限がないため、この変更は送っていません。"}${after}`, en ? "No permission" : "権限がありません")
+              new NotSentError(`${en ? "This change was not sent because you do not have permission to change organization settings." : "組織の設定を変更する権限がないため、この変更は送っていません。"}${after}`, en ? "No access" : "権限なし")
         )
       }
       return send()

@@ -257,10 +257,15 @@ export async function actWhileRuleErrorAppears(page: Page, control: Locator, tar
 // （FieldLabelRow、FieldStatus）。既定の文字の大きさでは、短い文はラベルと同じ行にあり、配置は変わらない。
 
 export type TextSize = { width: number; height: number; font: number }
-/** 既定の文字の大きさ（16px）の画面。短い文はラベルと同じ 1 行にあり、短い文が現れても入力欄と下の操作は動かない */
+/**
+ * 既定の文字の大きさ（16px）の画面。短い文はラベルと同じ 1 行にあり、短い文が現れても入力欄と下の操作は動かない。
+ * 320px は、短い文の長さを決める基準の幅（docs/web/components/forms.md）。2 列の行（開始日と終了日）は 320px では 1 列で、
+ * 2 列に切り替わる幅（480px 前後）で最も狭くなるため、その項目は ShortTextCase の widths で幅を足す（PR #132 の独立レビュー M1）
+ */
 export const DEFAULT_TEXT_SIZES: readonly TextSize[] = [
   { width: 1280, height: 900, font: 16 },
   { width: 390, height: 844, font: 16 },
+  { width: 320, height: 800, font: 16 },
 ]
 /** 文字を大きくした画面（ブラウザーの文字の大きさ 20px で幅 320px、24px で幅 390px）。短い文は省かれず、すべて見える */
 export const ENLARGED_TEXT_SIZES: readonly TextSize[] = [
@@ -364,12 +369,17 @@ export type ShortTextCase = {
   short: string
   /** 項目の下の操作か内容 */
   below: Locator
+  /**
+   * 既定の文字の大きさ（16px）で、ほかに確かめる幅。行が最も狭くなる幅を渡す（2 列の行は、2 列に切り替わる幅。検証画面は Sidebar が
+   * 現れる 768px）。短い文はラベルと同じ 1 行にあり、短い文が現れても配置が変わらないことを確かめる
+   */
+  widths?: readonly number[]
 }
 
 /**
  * 短い文を出し、文字の大きさと画面の幅を変えて確かめる（Item 50、PR #112 の独立レビュー M1）。
- * - 16px の 1280px と 390px：短い文は省かれずにラベルと同じ 1 行にあり、短い文が現れても、ラベルの行の高さ、入力欄と下の操作の位置が
- *   変わらない（main と同じ配置。main の短い文は行の高さを変えなかった）。
+ * - 16px の 1280px、390px、320px と c.widths：短い文は省かれずにラベルと同じ 1 行にあり、短い文が現れても、ラベルの行の高さ、
+ *   入力欄と下の操作の位置が変わらない（短い文は、既定の文字の大きさでは行に収まる長さにする）。
  * - 20px の 320px と 24px の 390px：短い文がすべて見える。行が高くなる場合、入力欄はラベルの行が高くなった分だけ動く（ほかは変わらない）。
  *   動いた距離は、添付の label-row-moves（JSON）に残す。
  * 修正の前（収まらない部分を省いた）は、短い文が収まらない画面の expectShortVisible で失敗する
@@ -379,7 +389,7 @@ export async function checkShortTextSizes(page: Page, c: ShortTextCase) {
   const field = fieldOf(target)
   const status = field.locator(c.status ?? "[data-slot=field-status]")
   const label = field.locator("[data-slot=field-label]").first()
-  const sizes = [...DEFAULT_TEXT_SIZES, ...ENLARGED_TEXT_SIZES]
+  const sizes = [...DEFAULT_TEXT_SIZES, ...(c.widths ?? []).map((width) => ({ width, height: 900, font: 16 })), ...ENLARGED_TEXT_SIZES]
   // 文字の幅で配置が決まるため、フォントを読み終えてから測る
   await page.evaluate(() => document.fonts.ready.then(() => undefined))
   if (!c.change) {

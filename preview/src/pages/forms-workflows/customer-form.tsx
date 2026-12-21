@@ -451,7 +451,7 @@ export function CustomerForm({
               <FieldLabelRow className="max-w-64" data-testid={`${idPrefix}-code-label-row`}>
                 <FieldLabel>{tr("顧客コード")}</FieldLabel>
                 {codeShown && (
-                  <FieldStatus tone={codeShown.kind === "valid" ? "muted" : "destructive"} data-testid={`${idPrefix}-code-result`} data-result={codeShown.kind}>
+                  <FieldStatus variant={codeShown.kind === "valid" ? "muted" : "destructive"} data-testid={`${idPrefix}-code-result`} data-result={codeShown.kind}>
                     {codeShown.short}
                   </FieldStatus>
                 )}
@@ -561,7 +561,7 @@ export function CustomerForm({
                 <FieldLabel>{tr("住所")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
                 </FieldLabel>
                 {zipShort && (
-                  <FieldStatus tone="muted" data-testid={`${idPrefix}-zip-result`} data-result={zipState}>
+                  <FieldStatus variant="muted" data-testid={`${idPrefix}-zip-result`} data-result={zipState}>
                     {zipShort}
                   </FieldStatus>
                 )}

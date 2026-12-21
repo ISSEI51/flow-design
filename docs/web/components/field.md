@@ -37,7 +37,7 @@
 | `FieldGroup` | 項目を 16px の間隔で並べる | `div` |
 | `FieldRequiredMark`、`FieldOptionalMark` | 必須の `*`、任意の「任意」 | `span` |
 | `FieldLabelRow` | ラベルの行。`status` に渡したエラーの短い文を、行の終わりに示す（読み上げない）。ラベルと同じ行に収まらない場合は、短い文を次の行へ送る（省かない） | `div` |
-| `FieldStatus` | ラベルの行の短い文（読み上げない。収まらない場合は折り返し、省かない）。`FieldLabelRow` の `status` はこれで示す。確認の結果のように、文字の色（`tone`）や data 属性を製品が決める短い文は、`FieldLabelRow` の子に置く | `span` |
+| `FieldStatus` | ラベルの行の短い文（読み上げない。収まらない場合は折り返し、省かない）。`FieldLabelRow` の `status` はこれで示す。確認の結果のように、文字の色（`variant`）や data 属性を製品が決める短い文は、`FieldLabelRow` の子に置く | `span` |
 | `FieldControl` | 入力欄（Input、Textarea）を 1 つ囲む。`invalid` の間、入力欄の中の末尾にエラーのアイコンを示す。アイコンの位置の余白は常に取る | `div` |
 
 ### 互換のために提供する部品
@@ -94,12 +94,12 @@ shadcn/ui のコードを移すときのために提供する。Flow Design の�
 </Field>
 ```
 
-確認の結果（エラーではない結果を含む）を示す場合は、`FieldLabelRow` の子に `FieldStatus` を置く（`tone="muted"` はエラーではない結果）。
+確認の結果（エラーではない結果を含む）を示す場合は、`FieldLabelRow` の子に `FieldStatus` を置く（`variant="muted"` はエラーではない結果）。
 
 ```tsx
 <FieldLabelRow className="max-w-64">
   <FieldLabel>顧客コード</FieldLabel>
-  {result && <FieldStatus tone={result.kind === "valid" ? "muted" : "destructive"}>{result.short}</FieldStatus>}
+  {result && <FieldStatus variant={result.kind === "valid" ? "muted" : "destructive"}>{result.short}</FieldStatus>}
 </FieldLabelRow>
 ```
 
