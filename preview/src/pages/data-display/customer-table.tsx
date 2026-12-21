@@ -79,14 +79,16 @@ function initialPinning(): ColumnPinningState {
 function initialDefaultColumn() {
   return hashParams().get("max-size") === "none" ? { minSize: 80 } : dataTableDefaults.defaultColumn
 }
-// 表を右から左に書く（#/data-table?dir=rtl。表の外側の要素に dir="rtl"）。列幅の区切りの ← → キーとドラッグが、表の向きに
-// 従うことを確かめるときに使う。resize-direction（ltr か rtl）は、useTable に columnResizeDirection を渡す（DataTable は
-// 表の向きから決めず、キーとドラッグがその値に従う）。
+// 表を右から左に書く（#/data-table?dir=rtl。表の外側の要素に dir="rtl"）。列幅の区切りの ← → キーとドラッグ、列の設定の
+// 固定と移動のボタンの名前が、表の向きに従うことを確かめるときに使う。resize-direction（ltr か rtl）は、useTable に
+// columnResizeDirection を渡す（DataTable は表の向きから決めず、キーとドラッグがその値に従う）。resize-direction=undefined は、
+// 値が undefined の columnResizeDirection を渡す（渡した場合は、値が undefined でも DataTable は決めない）。
 function initialDir() {
   return hashParams().get("dir") === "rtl" ? "rtl" : undefined
 }
 function initialResizeDirection(): { columnResizeDirection?: "ltr" | "rtl" } {
   const value = hashParams().get("resize-direction")
+  if (value === "undefined") return { columnResizeDirection: undefined }
   return value === "ltr" || value === "rtl" ? { columnResizeDirection: value } : {}
 }
 

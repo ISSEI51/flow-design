@@ -995,7 +995,7 @@ function DataListBody(props: DataListProps) {
                     <PopoverTitle>{t("表示")}</PopoverTitle>
                   </PopoverHeader>
                   <div className="flex flex-col gap-6">
-                    <DataTableColumnOptions table={table} reorder={false} {...(locale === "en" ? { labels: { group: "Column options", alwaysVisible: " (always visible)", pin: (column: string) => `Pin ${column} to the left`, moveLeft: (column: string) => `Move ${column} left`, moveRight: (column: string) => `Move ${column} right` } } : {})} />
+                    <DataTableColumnOptions table={table} reorder={false} {...(locale === "en" ? { labels: { group: "Column options", alwaysVisible: " (always visible)", pin: (column: string, side: "left" | "right") => `Pin ${column} to the ${side}`, moveLeft: (column: string) => `Move ${column} left`, moveRight: (column: string) => `Move ${column} right` } } : {})} />
                     <Field>
                       <FieldLabel>{t("行の高さ")}</FieldLabel>
                       <Select items={densityItems.map((item) => ({ ...item, label: t(item.label) }))} value={density} onValueChange={(v) => setDensity((v ?? "default") as TableDensity)}>
