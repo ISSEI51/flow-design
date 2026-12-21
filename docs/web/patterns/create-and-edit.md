@@ -436,15 +436,15 @@ hook が持たないもの：検証の規則の中身、サーバー側の検証
 - 確かめている間（`validating`）は、入力欄の中の末尾に Loading のアイコン（`LoaderCircle`、`aria-hidden`、`motion-safe:animate-spin`）を示し、入力欄の下に文を出し入れしない。入力欄の末尾の余白を広げ、文字がアイコンに重ならないようにする。フォーカスがある間は最も広い値で固定し（`focus:pe-14`。[Forms](../components/forms.md) の WebKit のスクロールの規則）、フォーカスがない間はアイコンを示す間だけ広げる（`pe-11`）。入力欄の大きさと、ほかの要素の位置は変えない。確かめていることの文（「登録済みのコードと重ならないかを確かめています」）は、場所を取らない読み上げの領域（`sr-only` の FieldDescription、`role="status"`）で伝える。この領域は常に置き、文だけを変える（後から加えた `role="status"` は読み上げられない場合がある）。入力欄の説明（`aria-describedby`）にもなり、欄の名前は変えない。
   - 理由：入力欄の下に確認中の文を出し入れすると、下の欄と、開いている Select の一覧が動く。一覧を開いてから 400ms より後に、押している間に一覧が動くと、離した位置の隣の候補が選ばれる（[#66](https://github.com/ISSEI51/flow-design/issues/66)。Record Create の会社名の確認で、10 回中 10 回、隣の地域が選ばれて保存された）。
   - 確認の結果（重複、確かめられなかった）も、配置を変えずに示す。ほかの部品の状態（Select の一覧が開いているかなど）には依存させない。Record Create と Record Edit の会社名（`CustomerFormFields`）で実装した。
-    - ラベルと同じ行の末尾に短い文を置く（「登録済みの会社名です」「確かめられませんでした」。英語は「Already registered」「Could not check」）。ラベルの行の高さを変えない（ラベルと同じ文字の大きさと行の高さ、折り返さない）。320px の幅でも 1 行に収まることを test で確かめる。重複は、短い文も全文も原因だけを示す。正しい直し方が、別の会社名にすることではなく、登録済みの顧客を使うことである場合があるため（[forms.md](../components/forms.md) のエラー）。
+    - ラベルと同じ行の末尾に短い文を置く（「登録済みの会社名です」「確かめられませんでした」。英語は「Already registered」「Could not check」）。既定の文字の大きさでは、ラベルの行の高さを変えない（ラベルと同じ文字の大きさと行の高さ。320px の幅でも 1 行に収まることを test で確かめる）。文字を大きくして収まらない場合は、短い文を次の行へ送り、省かない（`FieldLabelRow` と `FieldStatus`。[forms.md](../components/forms.md) のエラー）。重複は、短い文も全文も原因だけを示す。正しい直し方が、別の会社名にすることではなく、登録済みの顧客を使うことである場合があるため（[forms.md](../components/forms.md) のエラー）。
     - 入力欄の中の末尾に、重複はエラーのアイコン（`CircleAlert`、`aria-hidden`）、確かめられなかった場合は確かめ直すボタン（`RotateCw` のアイコンだけのボタン。アクセシブルな名前は「会社名をもう一度確かめる」。同じ名前を Tooltip でも示す）を置く。赤い枠は Field の `invalid`（`aria-invalid`）。
     - 全文（「同じ会社名の顧客が登録されています」「会社名を確かめられませんでした。通信の状態を確認して、もう一度確かめてください」）は、上の読み上げの領域で伝える。入力欄の説明にもなる。短い文は、全文と重ねて読み上げないよう `aria-hidden` にする。
     - 確かめ直すボタンは、押すと（確認中になると）消える。ボタンにフォーカスがある状態で消えた場合は、入力欄へフォーカスを移す（`<body>` に落とさない）。キーボード（Enter、Space）、iOS の VoiceOver やスイッチコントロールの操作、ボタンにフォーカスがある間に結果が変わった場合のどれも同じ。ポインターで押した場合は、`mousedown` の既定の動作を止めるため、ボタンにフォーカスが移らず、フォーカスはそれまでの場所に残る（タッチの端末で、入力欄のキーボードを開かない）。
-    - 会社名の規則のエラー（未入力、文字数）も、ラベルの行の末尾の短い文（「入力してください」「80 文字以内にしてください」。英語は「Required」「80 characters or fewer」）と入力欄の中のエラーのアイコンで示す（Item 43）。規則のエラーは会社名から離れたとき（Blur）に出る。地域の Select を押した `mousedown` で Blur が起き、入力欄の下に文が入ると、押している Select が 29px 動き、離した位置が外れて一覧が閉じた（16 回のうち 16 回）。全文（「会社名を入力してください」）は `sr-only` の FieldError にし、入力欄の説明にする。エラーは Select の状態に関係なく Blur の時に示す。サーバーのエラーは、これまでどおり入力欄の下の FieldError で示す。
+    - 会社名の規則のエラー（未入力、文字数）も、ラベルの行の末尾の短い文（「入力してください」「80 文字以内にしてください」。英語は「Required」「≤ 80 characters」）と入力欄の中のエラーのアイコンで示す（Item 43）。規則のエラーは会社名から離れたとき（Blur）に出る。地域の Select を押した `mousedown` で Blur が起き、入力欄の下に文が入ると、押している Select が 29px 動き、離した位置が外れて一覧が閉じた（16 回のうち 16 回）。全文（「会社名を入力してください」）は `sr-only` の FieldError にし、入力欄の説明にする。エラーは Select の状態に関係なく Blur の時に示す。サーバーのエラーは、これまでどおり入力欄の下の FieldError で示す。
     - 表示だけを変える。保存できるか（`blockers`、`canSubmit`、`handleSubmit`）と、保存できない理由（`SaveBlockerNotice`）は変えない。
   - 非同期の検証の確認中は、その項目の入力欄の中の末尾の Loading（`LoaderCircle`、`aria-hidden`）だけで示し、操作ボタンの近くに行を足さない（Item 43）。`SaveBlockerNotice` の「{項目の名前}を確認しています」は `sr-only` にし、保存ボタンの説明として支援技術にだけ伝える。以前はこの行を画面に示していたため、保存できない理由がボタンの上にある配置（`FormActions` の幅が 32rem 未満。393px）で、確認の結果が届いて行が消えると、押しているボタンが 21px 上へ動いた。ボタン（48px）の下側の 21px を押していた場合は、離した位置がボタンの外になり、押した操作が失われた（独立レビューの計測：ボタンの高さの 85% の位置を押して 6 回のうち 6 回。中央を押した場合は 8 回のうち 8 回保たれた）。Record Create と Record Edit の会社名、この例の顧客コードと招待のメールアドレス、契約の登録の利用人数で、入力欄の中の Loading を示す。
   - Patterns の例（`CustomerForm`、招待）も、同じ方法で配置を変えずに示す（Item 43）。
-    - 顧客コード：確認中は入力欄の中の Loading、結果（「使えます」「登録済みのコードです」「確かめられませんでした」）と規則のエラー（「入力してください」「C-0123 の形にしてください」）はラベルの行の末尾の短い文と入力欄の中のアイコン。形の説明（「C-0123 の形。ほかの顧客と同じコードは使えません」）は、状態に関係なく入力欄の下に置く。
+    - 顧客コード：確認中は入力欄の中の Loading、結果（「使えます」「登録済みのコードです」「確かめられませんでした」）と規則のエラー（「入力してください」「例：C-0123」）はラベルの行の末尾の短い文と入力欄の中のアイコン。形の説明（「C-0123 の形。ほかの顧客と同じコードは使えません」）は、状態に関係なく入力欄の下に置く。
     - 郵便番号からの住所の補完：探している間は住所の入力欄の中の Loading、結果は住所のラベルの行の短い文（「郵便番号から入力しました」「住所が見つかりませんでした」「入力した住所を残しました」）。全文は読み上げの領域で伝える。
     - 招待のメールアドレス：結果の短い文（「招待済み」「招待するときに確認」）と規則のエラーの短い文（「入力してください」と、形式の誤りの種類ごとの直し方（「「@」を入力」「「@」の後を確認」など）。英語は「Required」「Add "@"」「Fix the domain」など）を、ラベルの行の末尾に置く。重複と規則のエラーは、入力欄の中の末尾にエラーのアイコンも示す。規則のエラーの短い文は直し方を示す（形式のエラーは、Preview のほかのメールアドレスの項目と同じく誤りの種類ごとの直し方。以前は正しい形式の例「例：you@example.com」で、全文の例 yamada@example.com と違っていた。PR #112 の独立レビュー N4。[forms.md](../components/forms.md) のエラー）。規則のエラーの全文は、`sr-only` の FieldError（入力欄の説明）。招待の時にサーバーが返すエラーは、入力欄の下に示す。
       - Item 50 で、入力欄の中の短い文からラベルの行に移した。以前はラベル（「招待する担当者のメールアドレス」）が長く、短い文を入力欄の中に置き、末尾の余白を文の幅に 24px を足した値（日本語で最大 200px、英語で最大 211px）に変えていた。フォーカスのある入力欄の余白が変わると WebKit がページをスクロールし（Item 43 の独立レビュー F1：webkit で 489px、webkit-mobile で 393px）、入力できる幅も狭くなった。ラベルを「メールアドレス」（英語は「Email address」）にし、短い文をラベルの行に収めた。
@@ -517,7 +517,7 @@ const unknown = form.status === "unknown"
 // ラベルの行の末尾の短い文（原因か直し方だけ）。全文は読み上げの領域と FieldError（sr-only）
 const codeStatus = form.asyncStatus("code")
 const codeShort =
-  codeStatus === "invalid" ? "登録済みのコードです" : codeStatus === "error" ? "確かめられませんでした" : form.error("code") ? (form.values.code === "" ? "入力してください" : "C-0123 の形にしてください") : null
+  codeStatus === "invalid" ? "登録済みのコードです" : codeStatus === "error" ? "確かめられませんでした" : form.error("code") ? (form.values.code === "" ? "入力してください" : "例：C-0123") : null
 const checkSaved = async () => {
   // 送信した値で、保存されたかを確かめる
   const found = await api.findCustomerByCode(form.submittedValues!.code)
@@ -526,11 +526,12 @@ const checkSaved = async () => {
 
 <form noValidate onSubmit={(e) => void save(e)} onKeyDown={(e) => submitOnEnter(e, save)}>
   <Field invalid={!!form.error("code") || form.asyncStatus("code") === "error"}>
-    {/* 結果と規則のエラーは、ラベルの行の末尾の短い文（aria-hidden）。入力欄の下に文を出し入れしない */}
-    <div className="flex w-full max-w-64 items-center justify-between gap-3">
-      <FieldLabel className="shrink-0">顧客コード</FieldLabel>
-      {codeShort && <span aria-hidden="true" className="min-w-0 truncate text-ui text-destructive">{codeShort}</span>}
-    </div>
+    {/* 結果と規則のエラーは、ラベルの行の末尾の短い文（FieldStatus。aria-hidden）。入力欄の下に文を出し入れしない。
+        短い文がラベルと同じ行に収まらない場合（文字を大きくした場合）は、短い文を次の行へ送り、省かない */}
+    <FieldLabelRow className="max-w-64">
+      <FieldLabel>顧客コード</FieldLabel>
+      {codeShort && <FieldStatus>{codeShort}</FieldStatus>}
+    </FieldLabelRow>
     <div className="relative w-full max-w-64">
       <Input {...form.inputProps("code")} id="customer-code" className={form.asyncStatus("code") === "validating" || codeShort ? "pe-11" : undefined} />
       {form.asyncStatus("code") === "validating" && <LoaderCircle aria-hidden="true" className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 motion-safe:animate-spin" />}

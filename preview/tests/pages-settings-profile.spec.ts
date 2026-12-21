@@ -409,7 +409,7 @@ test.describe("profile: a save result does not move the next setting while its o
     await choose(page, "density", "コンパクト")
     const status = page.getByTestId("preference-density-status")
     await expect(status).toHaveAttribute("data-state", "unknown")
-    await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText("保存されたか不明")
+    await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText("結果が不明")
     await expect(status.getByRole("status")).toContainText("保存できたかを確認できませんでした。")
     // 名前と操作の位置と大きさを変えない（状態は名前の行の終わりに置く）
     expect(await inRow(label)).toEqual(labelBefore)
@@ -427,7 +427,7 @@ test.describe("profile: a save result does not move the next setting while its o
   })
 
   // 製品の理由（describeError。バリデーションの拒否）は、見える文で失わない。状態の場所に 1 行で収まらない理由は、原因の短い文
-  // （「使えない値です」）と、全文を開くボタン（Popover。キーボードとタッチで開ける）で示す。全文は操作の説明にもする。
+  // （「使えない値」）と、全文を開くボタン（Popover。キーボードとタッチで開ける）で示す。全文は操作の説明にもする。
   // 結果が届いても、Popover を開いても、下の行は動かない。
   // Popover は、製品の理由が見える文より多くを伝える場合だけ置く。参照用の backend は、項目の理由（fieldErrors）を具体的な理由として
   // 返す（failNext の reason）。全体の一般的な文（「入力した内容を受け付けられませんでした。」）は返さない（Item 43 の独立レビュー L2）
@@ -449,7 +449,7 @@ test.describe("profile: a save result does not move the next setting while its o
     const status = page.getByTestId("preference-density-status")
     await expect(status).toHaveAttribute("data-state", "invalid")
     const detail = status.locator("[data-slot=setting-save-status-detail]")
-    await expect(detail).toHaveText("使えない値です")
+    await expect(detail).toHaveText("使えない値")
     await frames(page, 2)
     expect(await below(), "the rows below moved when the invalid result arrived").toEqual(before)
     const trigger = page.getByTestId("preference-density")
@@ -481,7 +481,7 @@ test.describe("profile: a save result does not move the next setting while its o
     const status = page.getByTestId("preference-density-status")
     await expect(status).toHaveAttribute("data-state", "invalid")
     const detail = status.locator("[data-slot=setting-save-status-detail]")
-    await expect(detail).toHaveText("使えない値です")
+    await expect(detail).toHaveText("使えない値")
     await detail.tap()
     await expect(popover(page)).toHaveText(REASON)
     await frames(page, 2)
@@ -500,7 +500,7 @@ test.describe("profile: a save result does not move the next setting while its o
     const status = page.getByTestId("profile-status")
     await expect(status).toHaveAttribute("data-state", "invalid")
     const detail = status.locator("[data-slot=setting-save-status-detail]")
-    await expect(detail).toHaveText("使えない値です")
+    await expect(detail).toHaveText("使えない値")
     await frames(page, 2)
     expect(await below(), "the section below moved when the invalid result arrived").toEqual(before)
     // 入力した内容は残る。全文は、押した保存のボタンの説明
@@ -518,11 +518,16 @@ test.describe("profile: a save result does not move the next setting while its o
     await expect(detail).toBeFocused()
   })
 
-  // 幅が変わり、製品の短い理由が状態の場所に収まらなくなる時に、省略された理由を描画しない（Item 43 の独立レビュー N2）。
-  // ResizeObserver の通知の後（描画の前）の状態を、部品の後に作った ResizeObserver で読む（部品の観察は先に作られ、先に通知される）
-  test("instant save: when the width changes, a product reason that no longer fits is never drawn truncated", async ({ page }) => {
+  // 幅が変わり、製品の短い理由が状態の場所に収まらなくなる時に、収まらない理由を描画しない（Item 43 の独立レビュー N2）。
+  // 以前は、省略された理由が 1 フレーム見えた。省かずに折り返すようにした後（Item 50）は、収まらない理由が 1 フレームでも描かれると、
+  // 2 行になって名前の行が高くなる。ResizeObserver の通知の後（描画の前）の状態を、部品の後に作った ResizeObserver で読む（部品の観察は
+  // 先に作られ、先に通知される）。
+  // 状態の場所は、名前の行の 65% まで、保存の後に現れうる既定の文のいちばん長い幅（「保存しました」、106px）になる。この画面では、
+  // 240px 以上のどの画面の幅でも 106px のまま変わらない（PR #132 の独立レビュー S1）。場所が狭くなるのは、利用する側が行を狭い領域に
+  // 置いた場合のため、行の幅を変えて確かめる（画面の幅を変える場合と同じく、ResizeObserver が通知する）
+  test("instant save: when the row becomes narrower, a product reason that no longer fits is never drawn (not on two lines, not cut)", async ({ page }) => {
     await openProfile(page)
-    const FITS = "この値は使えません。"
+    const FITS = "使用不可。"
     await control(page).failNext("settings.preferences.set", "invalid", 1, FITS.slice(0, -1))
     await choose(page, "density", "コンパクト")
     const status = page.getByTestId("preference-density-status")
@@ -530,23 +535,30 @@ test.describe("profile: a save result does not move the next setting while its o
     // 広い幅では、製品の理由をそのまま示す（全文と同じため、Popover は置かない）
     await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText(FITS)
     await page.evaluate(() => {
-      const w = window as unknown as { __fit: { vw: number; text: string; truncated: boolean }[] }
+      type Sample = { width: number; text: string; wrapped: boolean; cut: boolean }
+      const w = window as unknown as { __fit: Sample[] }
       w.__fit = []
       const slot = document.querySelector("[data-testid=preference-density-status] [data-slot=setting-save-status-short]")!
       new ResizeObserver(() => {
-        const span = slot.querySelector(".truncate") as HTMLElement
-        w.__fit.push({ vw: window.innerWidth, text: span.textContent ?? "", truncated: span.scrollWidth > span.clientWidth })
+        const span = slot.querySelector("[data-slot=setting-save-status-text]") as HTMLElement
+        const row = document.querySelector<HTMLElement>("[data-setting-id=density]")!
+        w.__fit.push({
+          width: row.getBoundingClientRect().width,
+          text: span.textContent ?? "",
+          wrapped: span.getBoundingClientRect().height > parseFloat(getComputedStyle(span).lineHeight) * 1.5,
+          cut: span.scrollWidth > span.clientWidth,
+        })
       }).observe(slot)
     })
-    const viewport = page.viewportSize()!
-    for (const width of [360, 330, 300, 280, viewport.width]) {
-      await page.setViewportSize({ width, height: viewport.height })
+    for (const width of [320, 240, 180, 150, 120, 100, null]) {
+      await page.locator("[data-setting-id=density]").evaluate((el, w) => void (el.style.width = w === null ? "" : `${w}px`), width)
       await frames(page, 4)
     }
-    const samples = await page.evaluate(() => (window as unknown as { __fit: { vw: number; text: string; truncated: boolean }[] }).__fit)
-    // 狭い幅では「使えない値です」に変わった（切り替えを通った）。どの通知の後も、省略された文はない
-    expect(samples.some((sample) => sample.text === "使えない値です"), JSON.stringify(samples)).toBe(true)
-    expect(samples.filter((sample) => sample.truncated), JSON.stringify(samples)).toEqual([])
+    const samples = await page.evaluate(() => (window as unknown as { __fit: { width: number; text: string; wrapped: boolean; cut: boolean }[] }).__fit)
+    // 狭い行では「使えない値」に変わった（切り替えを通った）。どの通知の後も、収まらない製品の理由はなく、省かれた文もない
+    expect(samples.some((sample) => sample.text === "使えない値"), JSON.stringify(samples)).toBe(true)
+    expect(samples.filter((sample) => sample.text === FITS && sample.wrapped), JSON.stringify(samples)).toEqual([])
+    expect(samples.filter((sample) => sample.cut), JSON.stringify(samples)).toEqual([])
     await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText(FITS)
   })
 
@@ -557,7 +569,7 @@ test.describe("profile: a save result does not move the next setting while its o
     await choose(page, "density", "コンパクト")
     const status = page.getByTestId("preference-density-status")
     await expect(status).toHaveAttribute("data-state", "invalid")
-    await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText("使えない値です")
+    await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText("使えない値")
     // 一般的な文は、見える文より多くを伝えないため、全文を開くボタン（Popover）を置かない
     await expect(status.locator("[data-slot=setting-save-status-detail]")).toHaveCount(0)
     await expect(status.getByRole("status")).toHaveText("この値は保存できなかったため、元の設定に戻しました。")
@@ -573,7 +585,7 @@ test.describe("profile: a save result does not move the next setting while its o
     await choose(page, "density", "Compact")
     const status = page.getByTestId("preference-density-status")
     await expect(status).toHaveAttribute("data-state", "invalid")
-    await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText("Invalid value")
+    await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText("Invalid")
     await expect(status.locator("[data-slot=setting-save-status-detail]")).toHaveCount(0)
     await expect(page.getByTestId("preference-density")).toHaveAccessibleDescription(/This value could not be saved\. The previous setting was restored\./)
     expect(await status.locator("[data-slot=setting-save-status-short]").textContent()).not.toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/)
