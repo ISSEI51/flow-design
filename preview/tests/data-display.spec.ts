@@ -1,6 +1,6 @@
 import { join } from "node:path"
 
-import { expect, test, type Locator, type Page } from "@playwright/test"
+import { expect, test, type CDPSession, type Locator, type Page } from "@playwright/test"
 
 import { customers, queryCustomers, type CustomerQuery } from "../src/data/data-display/customers"
 import { colorContrast, css, openedOverlay, sameColor, settledBox, token } from "./helpers"
@@ -1204,6 +1204,249 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
       await page.mouse.up()
       expect((await selection()).text.replace(/\s+/g, " ")).toMatch(/^契約状況 担/)
       await expect(status).toHaveAttribute("aria-valuenow", "152")
+    })
+  })
+
+  // 右から左に書く表（dir="rtl"）の列幅の区切り。区切りは列の左端（inline-end）にあり、列を広げると左に動く。DataTable は、区切りを
+  // 押したとき（mousedown、touchstart、keydown）に表の要素の計算済みの direction を読んで TanStack Table の columnResizeDirection を
+  // 同じ向きにし、← → キーも同じ値で入れ替える。区切りは、キーとポインターの向きに動く。v0.1.0 から 7bdf6fa8 までは入れ替えず、
+  // → キーと右へのドラッグで列が広がり、区切りは左に動いた（キーとポインターの向きと逆）。
+  // ドラッグは 1280 × 800 で確かめる（区切りの左右に 40px 以上の余白がある。選択 48px と会社名 260px を右端（inline-start）に固定し、
+  // 契約状況 128px が続く）。固定した列とキーボードのフォーカスは、狭い画面の並び（393 × 659。会社名 168px）で確かめる
+  // （左から右に書く表の同じテストと同じ）。
+  test.describe("right-to-left", () => {
+    const openTable = async (page: Page, query: string, viewport = { width: 1280, height: 800 }) => {
+      await page.setViewportSize(viewport)
+      await open(page, `data-table${query}`)
+      const c = client(page)
+      await expect(count(c, "client")).toHaveText(`${fmt(customers.length)}件`)
+      const header = c.getByRole("checkbox", { name: "このページの行をすべて選択" })
+      await header.evaluate((el) => el.scrollIntoView({ block: "center" }))
+      await settledBox(header)
+      return c
+    }
+
+    // device pixel ratio は 1 にする（1280 × 800 の表を大きな device pixel ratio で描くと、CI の WebKit の lane の trace で遅い。
+    // 「a separator drag selects no text …」のテストの注釈）
+    test.describe("device pixel ratio 1", () => {
+      test.use({ deviceScaleFactor: 1 })
+
+      // ドラッグでは区切りがポインターと同じだけ動き、キーでは区切りがキーの向きに動く。同じ幅になったときの区切りの位置は、
+      // ドラッグとキーで同じ（区切りの表の中の位置 = 初めの位置 − 広げた幅）。タッチのドラッグは、CDP でタッチを送れる Chromium の
+      // 指の端末（mobile）で確かめる。
+      test("the arrow keys and drags move a separator in their direction, and the same width puts it at the same place", async ({ page, browserName, isMobile }) => {
+        const c = await openTable(page, "?dir=rtl")
+        const status = c.getByRole("separator", { name: "契約状況の列幅" })
+        expect(await status.evaluate((el) => getComputedStyle(el.closest("table")!).direction)).toBe("rtl")
+        await expect(status).toHaveAttribute("aria-valuenow", "128")
+        // 区切りは列の左端にある
+        const head = c.locator("thead th", { has: page.getByRole("separator", { name: "契約状況の列幅" }) })
+        expect(Math.round((await settledBox(status)).x)).toBe(Math.round((await box(head)).x))
+        const start = await separatorAt(status)
+        // 幅が width のときの区切りの表の中の位置。列を広げると、区切りは同じ幅だけ左に動く
+        const expectAt = async (width: string, message: string) => {
+          await expect(status, message).toHaveAttribute("aria-valuenow", width)
+          expect((await separatorAt(status)).inTable, message).toBe(start.inTable - (Number(width) - 128))
+        }
+        // [ポインターの移動（px）, 離した後の幅]
+        for (const [dx, width] of [
+          [40, "88"],
+          [-40, "128"],
+          [-16, "144"],
+          [16, "128"],
+        ] as const) {
+          const before = await separatorAt(status)
+          await dragSeparator(page, status, dx)
+          await expect(status, `drag ${dx}`).not.toHaveAttribute("data-resizing")
+          await expectAt(width, `drag ${dx}`)
+          expect((await separatorAt(status)).x - before.x, `drag ${dx}`).toBe(dx)
+        }
+        // タッチ（キーで幅を変える前。表をスクロールしていない位置で押す）。マウスの押下で決めた向きが残っているため、タッチの押下が
+        // 向きを決めることは、次のテスト（タッチが最初の押下）で確かめる
+        if (browserName === "chromium" && isMobile) {
+          const cdp = await page.context().newCDPSession(page)
+          for (const [dx, width] of [
+            [40, "88"],
+            [-56, "144"],
+            [16, "128"],
+          ] as const) {
+            const before = await separatorAt(status)
+            await touchDragSeparator(cdp, status, dx)
+            await expect(status, `touch ${dx}`).not.toHaveAttribute("data-resizing")
+            await expectAt(width, `touch ${dx}`)
+            expect((await separatorAt(status)).x - before.x, `touch ${dx}`).toBe(dx)
+          }
+        }
+        // 押した区切りにフォーカスが残る。[キー, 押した後の幅]。← で広げ（区切りは左へ）、→ で狭める（区切りは右へ）
+        await expect(status).toBeFocused()
+        for (const [key, width] of [
+          ["ArrowLeft", "144"],
+          ["ArrowRight", "128"],
+          ["Shift+ArrowLeft", "192"],
+          ["Shift+ArrowRight", "128"],
+          ["ArrowRight", "112"],
+          ["ArrowLeft", "128"],
+          ["Shift+ArrowRight", "80"],
+          ["Home", "80"],
+          ["End", "640"],
+          ["Enter", "128"],
+        ] as const) {
+          await page.keyboard.press(key)
+          await expectAt(width, key)
+        }
+      })
+
+      // タッチの押下（touchstart）でも向きを決める。マウスでもキーでも区切りを押していない表で、最初の押下を指のドラッグにする。
+      // 右へ 40px で狭まり、左へ 40px で戻る。区切りは指と同じだけ動く。
+      test("a touch drag as the first press moves a separator with the finger", async ({ page, browserName, isMobile }) => {
+        test.skip(!isMobile || browserName !== "chromium", "タッチのドラッグは Chromium の CDP で送る（タッチの画面の project だけ）")
+        const c = await openTable(page, "?dir=rtl")
+        const status = c.getByRole("separator", { name: "契約状況の列幅" })
+        await expect(status).toHaveAttribute("aria-valuenow", "128")
+        const cdp = await page.context().newCDPSession(page)
+        // [指の移動（px）, 離した後の幅]
+        for (const [dx, width] of [
+          [40, "88"],
+          [-40, "128"],
+        ] as const) {
+          const before = await separatorAt(status)
+          await touchDragSeparator(cdp, status, dx)
+          await expect(status, `touch ${dx}`).toHaveAttribute("aria-valuenow", width)
+          await expect(status, `touch ${dx}`).not.toHaveAttribute("data-resizing")
+          const after = await separatorAt(status)
+          expect(after.x - before.x, `touch ${dx}`).toBe(dx)
+          expect(after.inTable - before.inTable, `touch ${dx}`).toBe(dx)
+        }
+      })
+
+      // 向きは押すたびに読む。表の外側の要素の dir を変えても DataTable は描き直さないが、次のキーとドラッグから新しい向きに従う。
+      test("a direction change at run time applies from the next key press and drag", async ({ page }) => {
+        const c = await openTable(page, "")
+        const status = c.getByRole("separator", { name: "契約状況の列幅" })
+        const setDir = (dir: string | null) =>
+          status.evaluate((el, dir) => {
+            const host = el.closest("[data-slot=table-container]")!.parentElement!
+            if (dir) host.setAttribute("dir", dir)
+            else host.removeAttribute("dir")
+            return getComputedStyle(el.closest("table")!).direction
+          }, dir)
+        await status.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+        // [向き, → を押した後の幅, 右へ 40px ドラッグした後の幅]。区切りはどちらも右へ動く
+        for (const [dir, key, drag] of [
+          ["ltr", "144", "184"],
+          ["rtl", "168", "128"],
+          ["ltr", "144", "184"],
+        ] as const) {
+          expect(await setDir(dir === "rtl" ? "rtl" : null)).toBe(dir)
+          let before = await separatorAt(status)
+          await page.keyboard.press("ArrowRight")
+          await expect(status, `${dir}: ArrowRight`).toHaveAttribute("aria-valuenow", key)
+          let after = await separatorAt(status)
+          expect(after.inTable - before.inTable, `${dir}: ArrowRight`).toBe(16)
+          before = after
+          await dragSeparator(page, status, 40)
+          await expect(status, `${dir}: drag`).toHaveAttribute("aria-valuenow", drag)
+          after = await separatorAt(status)
+          expect(after.x - before.x, `${dir}: drag`).toBe(40)
+          await expect(status).toBeFocused()
+        }
+      })
+
+      // 製品が useTable に columnResizeDirection を渡したときは、DataTable は向きを決めず、キーもドラッグもその値に従う。
+      // デモの URL の resize-direction=ltr は、右から左に書く表に "ltr" を渡す（v0.1.1 までと同じ動き。→ と右へのドラッグで広げ、
+      // 区切りは左に動く）。キーとドラッグが同じ向きに幅を変えることを確かめる。
+      test("an explicit columnResizeDirection is used for both the keys and the drag", async ({ page }) => {
+        const c = await openTable(page, "?dir=rtl&resize-direction=ltr")
+        const status = c.getByRole("separator", { name: "契約状況の列幅" })
+        expect(await status.evaluate((el) => getComputedStyle(el.closest("table")!).direction)).toBe("rtl")
+        const start = await separatorAt(status)
+        await status.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+        await page.keyboard.press("ArrowRight")
+        await expect(status).toHaveAttribute("aria-valuenow", "144")
+        expect((await separatorAt(status)).inTable).toBe(start.inTable - 16)
+        await dragSeparator(page, status, 40)
+        await expect(status).toHaveAttribute("aria-valuenow", "184")
+        expect((await separatorAt(status)).inTable).toBe(start.inTable - 56)
+      })
+    })
+
+    // 右端（inline-start）に固定した列は、固定した列の幅を変えても、表をスクロールしても、右端に並んだまま。固定した列の位置
+    // （inset-inline-start、右から測る）と、表の外側の要素の scroll-padding-inline-start は、変えた幅に従う。
+    test("pinned columns stay at the right edge, and their offsets follow a resize of a pinned column", async ({ page }) => {
+      const c = await openTable(page, "?dir=rtl", { width: 393, height: 659 })
+      const scroller = c.locator("[data-slot=table-container]").first()
+      // 見出しのセルの [右端, 左端]。表の外側の要素の見えている範囲の右端から左へ測る（px）
+      const edges = () =>
+        scroller.evaluate((sc) => {
+          const right = sc.getBoundingClientRect().left + sc.clientLeft + sc.clientWidth
+          const cell = (el: Element) => {
+            const r = el.getBoundingClientRect()
+            return [Math.round(right - r.right), Math.round(right - r.left)]
+          }
+          const heads = sc.querySelectorAll("thead th")
+          const row = sc.querySelector("tbody tr")!.querySelectorAll("td")
+          return { select: cell(heads[0]), company: cell(heads[1]), status: cell(heads[2]), companyCell: cell(row[1]) }
+        })
+      expect(await edges()).toEqual({ select: [0, 48], company: [48, 216], status: [216, 344], companyCell: [48, 216] })
+      const company = c.getByRole("separator", { name: "会社名の列幅" })
+      await company.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+      // ← で会社名を 16px 広げる。区切り（会社名の左端）と、続く契約状況の列が左に動く
+      await page.keyboard.press("ArrowLeft")
+      await expect(company).toHaveAttribute("aria-valuenow", "184")
+      await expect.poll(edges).toEqual({ select: [0, 48], company: [48, 232], status: [232, 360], companyCell: [48, 232] })
+      const heads = c.locator("thead th")
+      expect(await css(heads.nth(0), "right")).toBe("0px")
+      expect(await css(heads.nth(1), "right")).toBe("48px")
+      expect(await css(scroller, "scroll-padding-inline-start")).toBe("232px")
+      // 表を左端までスクロールしても、固定した列は右端に並んだまま。固定しない列は右へ動き、固定した列の下に入る
+      const scrolled = await scroller.evaluate((sc) => {
+        sc.scrollLeft = -sc.scrollWidth
+        return sc.scrollLeft
+      })
+      expect(scrolled).toBeLessThan(-200)
+      await expect.poll(async () => (await edges()).status[1]).toBeLessThan(232)
+      const after = await edges()
+      expect({ select: after.select, company: after.company, companyCell: after.companyCell }).toEqual({ select: [0, 48], company: [48, 232], companyCell: [48, 232] })
+    })
+
+    // キーボードで操作する区切りは、右端（inline-start）に固定した列の下に隠れない。契約状況の区切りの左端が、固定した列の端から
+    // 1 px 外に出る位置まで表をスクロールし（区切りのほとんどが固定した列の下）、会社名の区切りから Tab で移ると、表がスクロールして
+    // 全体が出る。→ で 16px 狭めると区切りは右（固定した列の方）へ動き、表を描いた後に同じように動かす（keepRevealed）。
+    test("keyboard focus and ArrowRight keep a separator out from under the start-pinned columns", async ({ page }) => {
+      const c = await openTable(page, "?dir=rtl", { width: 393, height: 659 })
+      const scroller = c.locator("[data-slot=table-container]").first()
+      const prev = c.getByRole("separator", { name: "会社名の列幅" })
+      const target = c.getByRole("separator", { name: "契約状況の列幅" })
+      await prev.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+      expect(await placePastPinnedRtl(scroller, "契約状況の列幅", 1)).toBe(1)
+      const scrollY = await page.evaluate(() => window.scrollY)
+      await page.keyboard.press("Tab")
+      await expect(target).toBeFocused()
+      expect(await settledFocusClear(scroller), "after Tab").toMatchObject({ topmost: true, clearOfPinned: true, inside: true })
+      await page.keyboard.press("ArrowRight")
+      await expect(target).toHaveAttribute("aria-valuenow", "112")
+      expect(await settledFocusClear(scroller), "ArrowRight").toMatchObject({ topmost: true, clearOfPinned: true, inside: true })
+      expect(await page.evaluate(() => window.scrollY)).toBe(scrollY)
+    })
+
+    // 左端（inline-end）に固定した列（URL で操作の列 64px を固定）に向かって ← で広げても、区切りはその列の下に隠れない。
+    // 担当者の区切りの左端を、左端に固定した列の端から 1 px 内側に置き、契約状況の区切りから Tab で移ってから ← を押す。
+    test("ArrowLeft toward end-pinned columns keeps a separator out from under them", async ({ page }) => {
+      const c = await openTable(page, "?dir=rtl&pin-end=actions", { width: 393, height: 659 })
+      const scroller = c.locator("[data-slot=table-container]").first()
+      expect(await scroller.evaluate((sc) => sc.querySelectorAll("thead th[data-pinned=end]").length)).toBe(1)
+      const prev = c.getByRole("separator", { name: "契約状況の列幅" })
+      const target = c.getByRole("separator", { name: "担当者の列幅" })
+      await prev.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+      expect(await placeBeforeEndPinnedRtl(scroller, "担当者の列幅", 1)).toBe(1)
+      const scrollY = await page.evaluate(() => window.scrollY)
+      await page.keyboard.press("Tab")
+      await expect(target).toBeFocused()
+      expect(await settledFocusClear(scroller), "after Tab").toMatchObject({ topmost: true, clearOfPinned: true, inside: true })
+      await page.keyboard.press("ArrowLeft")
+      await expect(target).toHaveAttribute("aria-valuenow", "144")
+      expect(await settledFocusClear(scroller), "ArrowLeft").toMatchObject({ topmost: true, clearOfPinned: true, inside: true })
+      expect(await page.evaluate(() => window.scrollY)).toBe(scrollY)
     })
   })
 
@@ -2564,6 +2807,99 @@ const settledFocus = (scroller: Locator) =>
       topmost: hit === a || a.contains(hit),
       pastPinned: b.left - box.left >= width("start") - 0.5,
       insideEnd: b.right - box.left <= sc.clientLeft + sc.clientWidth - width("end") + 0.5,
+      scrollLeft: sc.scrollLeft,
+    }
+  })
+
+// 右から左に書く表（dir="rtl"）の列幅の区切りのテスト（Data Table: client の right-to-left）で使う。
+
+// 区切りをマウスで押し、横に dx px 動かして離す（4 回に分けて動かす）
+async function dragSeparator(page: Page, separator: Locator, dx: number) {
+  const s = await settledBox(separator)
+  await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(s.x + s.width / 2 + dx, s.y + s.height / 2, { steps: 4 })
+  await page.mouse.up()
+}
+
+// 区切りを指で押し、横に dx px 動かして離す（Chromium の CDP。4 回に分けて動かす）。TanStack Table は touchstart の x を整数に
+// 丸めるため、整数の座標で送る。
+async function touchDragSeparator(cdp: CDPSession, separator: Locator, dx: number) {
+  const s = await settledBox(separator)
+  const x = Math.round(s.x + s.width / 2)
+  const y = Math.round(s.y + s.height / 2)
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] })
+  for (let i = 1; i <= 4; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + (dx * i) / 4, y }] })
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+}
+
+// 区切りの中心の x（画面の座標）と、表の中の x（inTable。表の inline-start の端から測る。右から左に書く表では表の右端から
+// 測るため負の値になる。どちらも右が正）。inTable は表のスクロールでは変わらない。位置が 2 フレーム続けて同じになってから測る。
+async function separatorAt(separator: Locator) {
+  const b = await settledBox(separator)
+  return separator.evaluate((el, x) => {
+    const table = el.closest("table")!
+    const t = table.getBoundingClientRect()
+    return { x: Math.round(x), inTable: Math.round(x - (getComputedStyle(table).direction === "rtl" ? t.right : t.left)) }
+  }, b.x + b.width / 2)
+}
+
+// 右から左に書く表で、見出しの要素の inline-end（左端）が、inline-start（右端）に固定した列の端から k px 外（左）に出る位置まで
+// 表をスクロールする。外に出た幅（px）を返す。
+const placePastPinnedRtl = (scroller: Locator, label: string, k: number) =>
+  scroller.evaluate(
+    (sc, { label, k }) => {
+      const pinned = [...sc.querySelectorAll("thead th[data-pinned=start]")].reduce((s, th) => s + th.getBoundingClientRect().width, 0)
+      const el = sc.querySelector(`thead [aria-label="${label}"]`)!
+      const edge = () => sc.getBoundingClientRect().left + sc.clientLeft + sc.clientWidth - pinned
+      sc.scrollLeft = 0
+      // scrollLeft を増やすと内容は左に動く（右から左に書く要素では 0 が右端で、左へは負の値）
+      sc.scrollLeft = el.getBoundingClientRect().left - (edge() - k)
+      return Math.round(edge() - el.getBoundingClientRect().left)
+    },
+    { label, k }
+  )
+
+// 右から左に書く表で、見出しの要素の inline-end（左端）が、inline-end（左端）に固定した列の端から k px 内側（右）に来る位置まで
+// 表をスクロールする。内側の幅（px）を返す。
+const placeBeforeEndPinnedRtl = (scroller: Locator, label: string, k: number) =>
+  scroller.evaluate(
+    (sc, { label, k }) => {
+      const pinned = [...sc.querySelectorAll("thead th[data-pinned=end]")].reduce((s, th) => s + th.getBoundingClientRect().width, 0)
+      const el = sc.querySelector(`thead [aria-label="${label}"]`)!
+      const edge = () => sc.getBoundingClientRect().left + sc.clientLeft + pinned
+      sc.scrollLeft = 0
+      sc.scrollLeft = el.getBoundingClientRect().left - (edge() + k)
+      return Math.round(el.getBoundingClientRect().left - edge())
+    },
+    { label, k }
+  )
+
+// settledFocus の向きによらない版。フォーカスによるスクロールが止まってから、フォーカスした要素が中心でいちばん上の要素か、
+// 固定した列（左右どちらの端でも）の見出しのセルと重ならないか、全体が表の見えている範囲にあるかを返す。
+const settledFocusClear = (scroller: Locator) =>
+  scroller.evaluate(async (sc) => {
+    const read = () => {
+      const b = document.activeElement!.getBoundingClientRect()
+      return { b, key: `${sc.scrollLeft} ${b.left} ${b.top}` }
+    }
+    let prev = read().key
+    for (let i = 0, same = 0; i < 60 && same < 2; i++) {
+      await new Promise((r) => requestAnimationFrame(r))
+      const cur = read().key
+      same = cur === prev ? same + 1 : 0
+      prev = cur
+    }
+    const a = document.activeElement!
+    const { b } = read()
+    const box = sc.getBoundingClientRect()
+    const left = box.left + sc.clientLeft
+    const hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2)
+    const pinned = [...sc.querySelectorAll("thead th[data-pinned]")].map((th) => th.getBoundingClientRect())
+    return {
+      topmost: hit === a || a.contains(hit),
+      clearOfPinned: pinned.every((r) => b.right <= r.left + 0.5 || b.left >= r.right - 0.5),
+      inside: b.left >= left - 0.5 && b.right <= left + sc.clientWidth + 0.5,
       scrollLeft: sc.scrollLeft,
     }
   })
