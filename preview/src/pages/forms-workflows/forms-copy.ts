@@ -417,7 +417,7 @@ const english: Record<string, string> = {
   "登録済みのコードです": "Already registered",
   "確かめられませんでした": "Could not check",
   "入力してください": "Required",
-  "C-0123 の形にしてください": "Use the format C-0123",
+  "例：C-0123": "e.g. C-0123",
   "7 桁の数字で入力": "Enter 7 digits",
   "顧客コードをもう一度確かめる": "Check the customer code again",
   "重複を確かめられませんでした": "Could not check for duplicates",

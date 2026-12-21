@@ -5,7 +5,7 @@ import { CircleAlert, LoaderCircle, RotateCw } from "lucide-react"
 import { pageText, usePageLocale, usePageText } from "./locale"
 
 import { Button } from "@/components/ui/button"
-import { Field, FieldControl, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLabelRow, FieldRequiredMark, FieldSet, FieldLegend } from "@/components/ui/field"
+import { Field, FieldControl, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLabelRow, FieldRequiredMark, FieldSet, FieldLegend, FieldStatus } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
@@ -205,22 +205,23 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
           {/*
             会社名の確認中、確認の結果、入力の規則のエラーは、配置を変えずに示す（#66、Item 43）。入力欄の下に文を出し入れすると、
             下の欄と、開いている Select の一覧が動き、押している間に動くと隣の候補が選ばれるか、押した操作が失われる。
-            - 結果とエラーの短い文は、ラベルと同じ行の末尾に置く（行の高さを変えない。折り返さない）。
+            - 結果とエラーの短い文は、ラベルと同じ行の末尾に置く（FieldLabelRow と FieldStatus。既定の文字の大きさでは行の高さを変えない。
+              文字を大きくして収まらない場合は、短い文を次の行へ送り、省かない。Item 50）。
             - 入力欄の中の末尾：確認中は Loading、重複と規則のエラーはエラーのアイコン、確かめられなかった場合は確かめ直すボタン。
               表示する間だけ末尾の余白を広げ、文字がアイコンに重ならないようにする（入力欄の大きさは変えない）。
             - 全文：確認の結果は下の status（読み上げる）、規則のエラーは sr-only の FieldError（入力欄の説明。ほかの欄のエラーと同じく読み上げの領域にしない）。
           */}
-          <div className="flex min-w-0 items-center justify-between gap-3">
-            <FieldLabel className="shrink-0">
+          <FieldLabelRow data-testid={`${idPrefix}-name-label-row`}>
+            <FieldLabel>
               {t("会社名")}
               <FieldRequiredMark />
             </FieldLabel>
             {nameShown && (
-              <span aria-hidden="true" data-testid={`${idPrefix}-name-result`} data-result={nameShown.kind} className="min-w-0 truncate text-ui leading-snug text-destructive">
+              <FieldStatus data-testid={`${idPrefix}-name-result`} data-result={nameShown.kind}>
                 {nameShown.short}
-              </span>
+              </FieldStatus>
             )}
-          </div>
+          </FieldLabelRow>
           <div className="relative">
             {/* 入力欄の末尾の余白は、フォーカスがある間は最も広い値（確かめ直すボタンの分）で固定する。WebKit は、フォーカスのある
                 入力欄の余白が変わると、その入力欄が見えるようにページをスクロールする。以前は、393px の Record Edit で保存のボタンを
