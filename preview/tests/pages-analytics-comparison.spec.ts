@@ -241,9 +241,9 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     test(`a refetch from a result compared with a custom period of another length: the stale line gives the short reason and nothing below moves at 1440, 1280 and phone widths (${locale})`, async ({ page, isMobile }) => {
       const en = locale === "en"
       // 先月（31 日間）を、期間を指定した 9/1〜9/30（30 日間）と比べる：日数が異なるため、期間の合計と率は比べない（独立したレビューの M1、unfairCustom）。
-      // 取得を止めた間に今月へ変えると、表示中の結果の理由を更新中の表示に添える。英語も短い形にし、見出しの右の 1 行に収める。
-      // 1280px の英語は、CI（Linux の Chromium、DejaVu Sans）で "(different number of days)" の文が見出しの下に折り返し、
-      // 内容が 30px 下がった（run 50043214610）。macOS の文字では収まるため、この位置の検品は CI で失敗した。
+      // 取得を止めた間に今月へ変えると、表示中の結果の理由を更新中の表示の文（「更新中」の Popover と読み上げ）に添える。英語も短い形にする。
+      // 文を見出しの右に並べていた間は、1280px の英語の "(different number of days)" の文が CI（Linux の Chromium、DejaVu Sans）で
+      // 見出しの下に折り返し、内容が 30px 下がった（run 50043214610。macOS の文字では収まる）。v0.1.2 から文は見出しの行に並べない（item 45）。
       // 今月（集計の途中）と 9/1〜9/30 を比べた新しい結果は、見出しに自身の行（比較の文）を持つ。結果が届いた後の位置は、
       // その条件を直接開いた場合の位置と比べる（更新中の表示が出ている間は、条件を変えた時点の位置と比べる）
       const summary = page.getByTestId("comparison-summary")

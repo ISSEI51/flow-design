@@ -304,13 +304,13 @@ function shownComparisonPlacement(
  * reason は comparisonRange の reason（利用者に示す文）。比較の選択の下（ComparisonSelect）には、選んだ比較の理由の全文を示している。
  * 表示中の結果の理由を選択の下で確かめられない間（更新中の表示、再取得に失敗した後の注記）と、Strategic Dashboard の指標ごとの理由に使う。
  * 3 つの Page（Comparison Report、Analysis Overview、Strategic Dashboard）で、同じ状態には同じ語を使う。
- * 更新中の表示は見出しの右の 1 行に収める（行が増えると、下の内容が動く）ため、語句は短くする。
- * 1280px の画面の Comparison Report の「主要な差」の見出しの右は 952px で、Linux の Chromium の文字（DejaVu Sans 12px）では
- * 英語の全文の理由（"Changes in period totals and rates are not shown because …"）が折り返した（CI の run 49397553410、独立したレビューの M1）。
- * 更新中の表示の幅は、「更新中」の表示（16px の印、8px の間隔、"Refreshing" の 64px）、8px の間隔、文の幅の合計である。
- * 日数が異なる理由を "different number of days" とした文（"… · No change shown for totals and rates (different number of days)"）は
- * DejaVu Sans 12px の字幅の計算で合計 956px になり、CI では見出しの下に折り返した（run 50043214610）。英語は、選択の下の全文
- * （"… have different lengths."）と同じ語の "different lengths" にする（同じ計算で合計 906px）
+ * 語句は短くし、読む量を減らす。英語は、選択の下の全文と同じ語にする（日数が異なる理由は、"… have different lengths." と同じ
+ * "different lengths"）。
+ * 更新中の表示の文（AnalysisRegion の staleLabel）は、v0.1.2 から見出しの行に並べず、「更新中」を押して開く Popover と、領域の
+ * aria-describedby で示す（item 45）。文の長さで見出しの行は折り返さないため、語句を幅に合わせる必要はない。
+ * それより前の配置（見出しの右に文を並べる）では、1280px の Comparison Report の「主要な差」で、見出しの右の 952px より長い文が
+ * 見出しの下に折り返し、内容が 30px 下がった（Linux の Chromium、DejaVu Sans 12px。CI の run 49397553410 と 50043214610）。
+ * 語句を短くしても、絞り込みを加えた文は 952px を超えることがあった（独立したレビューの P1）
  */
 function unfairReasonShort(reason: string, locale: "ja" | "en" = "ja") {
   const ja = locale !== "en"
@@ -339,7 +339,7 @@ function staleUnfairNote(ranges: { cumulative: ComparisonRange; point: Compariso
   const en = locale === "en"
   const short = (value: string) => unfairReasonShort(inProgress ? "今日は集計の途中" : value, locale)
   // 英語は日本語と同じ語順の意味（「期間の合計と率の増減は示しません」→ "No change shown for totals and rates"）。
-  // 更新中の表示の幅は unfairReasonShort の説明を参照（Comparison Report の 1280px で、見出しの右の 952px に収める）
+  // 文を示す場所と長さは unfairReasonShort の説明を参照
   const phrase = (what: string | null, value: string) => (en ? `No change shown${what ? ` for ${what}` : ""} (${short(value)})` : `${what ?? ""}増減は示しません（${short(value)}）`)
   if (c && p && short(c) === short(p)) return phrase(null, c)
   return [c && phrase(en ? "totals and rates" : "期間の合計と率の", c), p && phrase(en ? "point-in-time metrics" : "時点の指標の", p)].filter(Boolean).join(en ? " · " : " ・ ")

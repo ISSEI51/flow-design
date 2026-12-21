@@ -608,8 +608,9 @@ function StrategicDashboard({
   // 領域は失敗の表示だけで値を示さないため、値についての注記を置かない（独立したレビューの N1）
   // 文は Analytics の Pages（Comparison Report、Analysis Overview）と同じ短い形（「増減は示しません（今日は集計の途中）」/ "No change shown (today in progress)"）。
   // 比較の名前（前月比）は、指標の比較の値（「前月 …」「9/30時点 …」）で分かるため繰り返さない。
-  // 更新中の表示は見出しの右の 1 行に収める（行が増えると、下の内容が動く）。1280px の画面で、"Change vs. previous month is not shown (…)" を添えた文は
-  // Linux の Chromium の文字（DejaVu Sans 12px）で 968px になり、折り返した（CI の run 49397553410）
+  // 更新中の表示の文は「更新中」の Popover と領域の aria-describedby で示し、見出しの行には並べない（v0.1.2。AnalysisRegion）。
+  // 見出しの右に並べていた間は、1280px で "Change vs. previous month is not shown (…)" を添えた文が 968px になり、
+  // 折り返した（Linux の Chromium、DejaVu Sans 12px。CI の run 49397553410）
   const reasonText = sharedReason && !conditionsShowReason ? (en ? `No change shown (${sharedReason})` : `増減は示しません（${sharedReason}）`) : null
   const reasonInStale = reasonText !== null && st === "refreshing" && resultReason !== null
   const reasonNote = reasonText !== null && !reasonInStale && st !== "error" ? reasonText : null
