@@ -1261,6 +1261,30 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
           await expectAt(width, `drag ${dx}`)
           expect((await separatorAt(status)).x - before.x, `drag ${dx}`).toBe(dx)
         }
+        // タッチ（キーで幅を変える前。表をスクロールしていない位置で押す）
+        if (browserName === "chromium" && isMobile) {
+          const cdp = await page.context().newCDPSession(page)
+          // TanStack Table は touchstart の x を整数に丸めるため、整数の座標で送る
+          const touchDrag = async (dx: number) => {
+            const s = await settledBox(status)
+            const x = Math.round(s.x + s.width / 2)
+            const y = Math.round(s.y + s.height / 2)
+            await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] })
+            for (let i = 1; i <= 4; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + (dx * i) / 4, y }] })
+            await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+          }
+          for (const [dx, width] of [
+            [40, "88"],
+            [-56, "144"],
+            [16, "128"],
+          ] as const) {
+            const before = await separatorAt(status)
+            await touchDrag(dx)
+            await expect(status, `touch ${dx}`).not.toHaveAttribute("data-resizing")
+            await expectAt(width, `touch ${dx}`)
+            expect((await separatorAt(status)).x - before.x, `touch ${dx}`).toBe(dx)
+          }
+        }
         // 押した区切りにフォーカスが残る。[キー, 押した後の幅]。← で広げ（区切りは左へ）、→ で狭める（区切りは右へ）
         await expect(status).toBeFocused()
         for (const [key, width] of [
@@ -1277,28 +1301,6 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
         ] as const) {
           await page.keyboard.press(key)
           await expectAt(width, key)
-        }
-        if (browserName === "chromium" && isMobile) {
-          const cdp = await page.context().newCDPSession(page)
-          // TanStack Table は touchstart の x を整数に丸めるため、整数の座標で送る
-          const touchDrag = async (dx: number) => {
-            const s = await settledBox(status)
-            const x = Math.round(s.x + s.width / 2)
-            const y = Math.round(s.y + s.height / 2)
-            await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] })
-            for (let i = 1; i <= 4; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + (dx * i) / 4, y }] })
-            await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
-          }
-          for (const [dx, width] of [
-            [40, "88"],
-            [-56, "144"],
-          ] as const) {
-            const before = await separatorAt(status)
-            await touchDrag(dx)
-            await expect(status, `touch ${dx}`).not.toHaveAttribute("data-resizing")
-            await expectAt(width, `touch ${dx}`)
-            expect((await separatorAt(status)).x - before.x, `touch ${dx}`).toBe(dx)
-          }
         }
       })
 
