@@ -16,6 +16,9 @@ import { checkShortTextSizes, ENLARGED_TEXT_SIZES, expectShortVisible, fieldOf, 
 // 既定の文字の大きさ（16px）では、短い文がラベルと同じ行に収まる（行の高さが変わらず、下の内容が動かない）ことを、1280px、390px、
 // 320px で確かめる（PR #132 の独立レビュー M1）。Record Create と Record Edit の会社名の英語の文字数の短い文は、以前の
 // 「80 characters or fewer」が Linux の CI のフォント（DejaVu Sans）の 320px で次の行へ送られ、下の内容が 23.25px 動いた。
+// 英語の任意の項目のラベル（"Additional seats Optional"、"Description Optional"。PR #96）は、日本語の「任意」より 26〜31px 長い。
+// 短い文（"Digits only"、"≤ 200 characters"）と同じ行に収まることを、英語でも確かめる。320px の 288px の行で、DejaVu Sans では
+// ラベル、間隔 12px、短い文の合計が 265.5px と 280.6px（PR #96 の検証。macOS の文字では 247.8px と 261.0px）。
 
 type Case = {
   name: string
@@ -46,6 +49,8 @@ const CASES: Case[] = [
   { name: "Role Management, role name, ja", url: "/#/pages-role-management", setup: async (p) => p.getByTestId("roles-create").click(), control: "#roles-editor-name", value: "あ".repeat(41), short: "40 文字以内にしてください", below: "#roles-editor-description" },
   { name: "Multi-step Registration, start date, ja", url: `/${REG}`, control: "#registration-startDate", value: "2020-01-01", change: true, short: "2026/10/25〜2027/11/26", below: "[data-testid=registration-fee]" },
   { name: "Sign In, email, ja", url: "/#/pages-sign-in", control: "[data-testid=sign-in-email]", value: "@example.com", short: "「@」の前を入力", below: "[data-testid=sign-in-password]" },
+  { name: "Multi-step Registration, extra seats (optional mark), en", url: `/?locale=en${REG}`, control: "#registration-extraSeats", value: "1a", change: true, short: "Digits only", below: "[data-testid=registration-fee]" },
+  { name: "Role Management, description (optional mark), en", url: "/?locale=en#/pages-role-management", setup: async (p) => p.getByTestId("roles-create").click(), control: "#roles-editor-description", value: "a".repeat(201), short: "≤ 200 characters", below: "[data-testid=roles-editor-save]" },
 ]
 
 /** 名前の項目（CASES）。CI の判定（scripts/quality/parallel-skip-source.mjs）は、文字列の配列の for-of で登録したテストの skip だけを確かめられる */
@@ -58,7 +63,7 @@ const caseNamed = (name: string) => {
 test.describe("item 50: the short text of the label row is not cut when the text is enlarged (registry pages)", { tag: "@webkit" }, () => {
   test("every case is registered once", () => {
     expect(new Set(CASES.map((c) => c.name)).size).toBe(CASES.length)
-    expect(CASES.length).toBe(11)
+    expect(CASES.length).toBe(13)
   })
   for (const name of [
     "Record Create, company name (FieldStatus), ja",
@@ -72,6 +77,8 @@ test.describe("item 50: the short text of the label row is not cut when the text
     "Role Management, role name, ja",
     "Multi-step Registration, start date, ja",
     "Sign In, email, ja",
+    "Multi-step Registration, extra seats (optional mark), en",
+    "Role Management, description (optional mark), en",
   ]) {
     test(`${name}: the short text is fully visible at 320px with 20px text and at 390px with 24px text; at 16px text the layout does not change`, async ({ page, isMobile }) => {
       test.skip(isMobile, "画面の幅を変えるため、デスクトップの project で確かめる")
