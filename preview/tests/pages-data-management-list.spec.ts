@@ -192,6 +192,44 @@ test.describe("Data List: conditions, URL and pages", () => {
     await expect(header).toContainText("メールアドレス")
     await expect(page.locator("[data-slot=table-container]").first()).toHaveAttribute("data-density", "compact")
   })
+
+  // 英語の列の固定のボタンの名前は、列を固定する画面の端を示す（DataTableColumnOptions が labels.pin に端を渡す）。文書を右から左に
+  // すると（html の dir 属性）、名前は「to the right」になり、列は表の右端に並ぶ。左から右の名前は v0.1.1 と同じ。
+  test("in English, the pin button names the edge the column is pinned to, also in a right-to-left document", { tag: "@webkit" }, async ({ page }) => {
+    await page.goto("/?locale=en#/pages-data-list")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(rowNames(page).first()).toBeVisible()
+    const popover = page.locator("[data-slot=popover-content]")
+    const pin = page.getByRole("list", { name: "Column options" }).getByRole("listitem").filter({ hasText: "Owner" }).getByRole("button")
+    await page.getByTestId("data-list-view-options").click()
+    await openedOverlay(popover)
+    await expect(pin).toHaveAccessibleName("Pin Owner to the left")
+    await page.keyboard.press("Escape")
+    await expect(popover).toBeHidden()
+    await page.evaluate(() => (document.documentElement.dir = "rtl"))
+    await page.getByTestId("data-list-view-options").click()
+    await openedOverlay(popover)
+    await expect(pin).toHaveAccessibleName("Pin Owner to the right")
+    await pin.click()
+    await expect(pin).toHaveAttribute("aria-pressed", "true")
+    await page.keyboard.press("Escape")
+    await expect(popover).toBeHidden()
+    // 担当者の見出しのセルの、表の見えている範囲の右端からの距離（px）。表を左右の端までスクロールしても 0
+    const scroller = page.locator("[data-slot=table-container]").first()
+    for (const scrollLeft of [0, -1e6]) {
+      await scroller.evaluate((sc, v) => (sc.scrollLeft = v), scrollLeft)
+      await expect
+        .poll(() =>
+          scroller.evaluate((sc) => {
+            const right = sc.getBoundingClientRect().left + sc.clientLeft + sc.clientWidth
+            const th = [...sc.querySelectorAll("thead th")].find((el) => el.textContent?.includes("Owner"))!
+            return Math.round(right - th.getBoundingClientRect().right)
+          }),
+          `Owner pinned at the right edge (scrollLeft ${scrollLeft})`
+        )
+        .toBe(0)
+    }
+  })
 })
 
 test.describe("Data List: states", () => {

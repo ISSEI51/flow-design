@@ -1368,6 +1368,23 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
         await expect(status).toHaveAttribute("aria-valuenow", "184")
         expect((await separatorAt(status)).inTable).toBe(start.inTable - 56)
       })
+
+      // 製品が値 undefined の columnResizeDirection を渡したときも、DataTable は向きを決めない（決めた値を useTable が描画のたびに
+      // undefined に戻すため）。undefined は TanStack Table の既定の "ltr" として扱い、キーもドラッグも → と右へのドラッグで広げる。
+      // デモの URL の resize-direction=undefined は、{ columnResizeDirection: undefined } を useTable に渡す。
+      test("an explicit undefined columnResizeDirection is used as ltr for both the keys and the drag", async ({ page }) => {
+        const c = await openTable(page, "?dir=rtl&resize-direction=undefined")
+        const status = c.getByRole("separator", { name: "契約状況の列幅" })
+        expect(await status.evaluate((el) => getComputedStyle(el.closest("table")!).direction)).toBe("rtl")
+        const start = await separatorAt(status)
+        await status.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+        await page.keyboard.press("ArrowRight")
+        await expect(status).toHaveAttribute("aria-valuenow", "144")
+        expect((await separatorAt(status)).inTable).toBe(start.inTable - 16)
+        await dragSeparator(page, status, 40)
+        await expect(status).toHaveAttribute("aria-valuenow", "184")
+        expect((await separatorAt(status)).inTable).toBe(start.inTable - 56)
+      })
     })
 
     // 右端（inline-start）に固定した列は、固定した列の幅を変えても、表をスクロールしても、右端に並んだまま。固定した列の位置
@@ -1447,6 +1464,120 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
       await expect(target).toHaveAttribute("aria-valuenow", "144")
       expect(await settledFocusClear(scroller), "ArrowLeft").toMatchObject({ topmost: true, clearOfPinned: true, inside: true })
       expect(await page.evaluate(() => window.scrollY)).toBe(scrollY)
+    })
+  })
+
+  // 列の設定（DataTableColumnOptions）の固定と移動のボタンの名前は、列が画面で動く向きを示す。名前から向き（左か右）を読み、
+  // 押して、列の見出しが動いた向きと、固定した列が並んだ端と比べる。右から左に書く表（?dir=rtl。表の外側の要素に dir="rtl"）では、
+  // 固定した列は右端に並び、列の順の前への移動は画面の右への移動になる。?dir=rtl では Popover は左から右のままで、向きは列幅の
+  // 区切りと同じく表の要素から読む。1280 × 800、device pixel ratio 1（right-to-left のテストと同じ）。
+  test.describe("column settings in the text direction", () => {
+    test.use({ deviceScaleFactor: 1 })
+
+    const words = {
+      ja: { count: `${fmt(customers.length)}件`, list: "列の設定", company: "会社名", status: "契約状況", owner: "担当者" },
+      en: { count: `${customers.length.toLocaleString("en-US")} items`, list: "Column settings", company: "Company", status: "Contract status", owner: "Owner" },
+    }
+    const openColumnSettings = async (page: Page, locale: "ja" | "en", query: string) => {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.goto(`/${locale === "en" ? "?locale=en" : ""}#/data-table${query}`)
+      await page.getByRole("heading", { level: 1 }).waitFor()
+      const c = client(page)
+      await expect(count(c, "client")).toHaveText(words[locale].count)
+      await c.getByTestId("client-columns").click()
+      await openedOverlay(page.locator("[data-slot=popover-content]"))
+      return { c, options: page.getByRole("list", { name: words[locale].list }) }
+    }
+    // 列（見出しの文字が label）の見出しのセルの中心の x と、表の見えている範囲の左端と右端からの距離（px）
+    const at = (c: Locator, label: string) =>
+      c.locator("[data-slot=table-container]").first().evaluate((sc, label) => {
+        const left = sc.getBoundingClientRect().left + sc.clientLeft
+        const right = left + sc.clientWidth
+        const r = [...sc.querySelectorAll("thead th")].find((th) => th.textContent?.includes(label))!.getBoundingClientRect()
+        return { x: r.left + r.width / 2, fromLeft: Math.round(r.left - left), fromRight: Math.round(right - r.right) }
+      }, label)
+    // ボタンの名前が示す画面の向き。名前に向きがなければ null（英語の「Pin Owner」）
+    const sideOf = (name: string | null) => {
+      const m = name?.match(/(左|右)(?:へ移動|端に固定)$|\b(left|right)$/)
+      return !m ? null : m[1] === "左" || m[2] === "left" ? "left" : "right"
+    }
+
+    const checkLabels = async (page: Page, locale: "ja" | "en", query: string, expected: { start: "left" | "right"; names: string[] }) => {
+      const { c, options } = await openColumnSettings(page, locale, query)
+      const { company, status, owner } = words[locale]
+      const scroller = c.locator("[data-slot=table-container]").first()
+      expect(await scroller.evaluate((sc) => getComputedStyle(sc.querySelector("table")!).direction)).toBe(expected.start === "left" ? "ltr" : "rtl")
+      expect(await options.evaluate((el) => getComputedStyle(el).direction), "the settings are left to right").toBe("ltr")
+      // 先頭の固定しない列（契約状況）は、固定した列（会社名）の側へは動かせない。押せないボタンの名前は、会社名のある側
+      const blocked = options.getByRole("listitem").filter({ hasText: status }).getByRole("button", { disabled: true })
+      await expect(blocked).toHaveCount(1)
+      const companySide = (await at(c, company)).x < (await at(c, status)).x ? "left" : "right"
+      expect(sideOf(await blocked.getAttribute("aria-label")), `${await blocked.getAttribute("aria-label")}: the pinned columns are on the ${companySide}`).toBe(companySide)
+      // 移動：ボタンが示す向きに、列の見出しが動く。矢印も同じ向き
+      const buttons = options.getByRole("listitem").filter({ hasText: owner }).getByRole("button")
+      await expect(buttons).toHaveCount(3)
+      const names = await buttons.evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")))
+      for (const i of [1, 2]) {
+        const name = (await buttons.nth(i).getAttribute("aria-label"))!
+        const side = sideOf(name)
+        const x = (await at(c, owner)).x
+        await buttons.nth(i).click()
+        await expect.poll(async () => Math.sign((await at(c, owner)).x - x), `${name}: the column moves to the ${side}`).toBe(side === "left" ? -1 : 1)
+        await expect(buttons.nth(i).locator(`svg.lucide-arrow-${side}`), `${name}: the arrow points to the ${side}`).toHaveCount(1)
+      }
+      // 固定：列は、ボタンが示す端（英語の名前には向きがないため、表の inline-start の端）に、選択と会社名の列に続いて並ぶ。
+      // 表を左右の端までスクロールしても、その端からの距離は変わらない
+      const pinName = (await buttons.nth(0).getAttribute("aria-label"))!
+      const pinSide = sideOf(pinName) ?? expected.start
+      await buttons.nth(0).click()
+      await expect(buttons.nth(0)).toHaveAttribute("aria-pressed", "true")
+      const pinnedWidth = await scroller.evaluate((sc) => {
+        const heads = sc.querySelectorAll("thead th")
+        return Math.round(heads[0].getBoundingClientRect().width + heads[1].getBoundingClientRect().width)
+      })
+      expect(await scroller.evaluate((sc) => sc.scrollWidth - sc.clientWidth), "the table scrolls").toBeGreaterThan(100)
+      for (const scrollLeft of [0, 1e6, -1e6]) {
+        await scroller.evaluate((sc, v) => (sc.scrollLeft = v), scrollLeft)
+        await expect.poll(async () => (await at(c, owner))[pinSide === "left" ? "fromLeft" : "fromRight"], `${pinName}: pinned at the ${pinSide} edge (scrollLeft ${scrollLeft})`).toBe(pinnedWidth)
+      }
+      await buttons.nth(0).click()
+      await expect(buttons.nth(0)).toHaveAttribute("aria-pressed", "false")
+      expect(names).toEqual(expected.names)
+    }
+
+    test("left to right: each pin and move label names the side the column goes to on screen", async ({ page }) => {
+      await checkLabels(page, "ja", "", { start: "left", names: ["担当者を左端に固定", "担当者を左へ移動", "担当者を右へ移動"] })
+    })
+
+    test("right to left: each pin and move label names the side the column goes to on screen", async ({ page }) => {
+      await checkLabels(page, "ja", "?dir=rtl", { start: "right", names: ["担当者を右端に固定", "担当者を右へ移動", "担当者を左へ移動"] })
+    })
+
+    test("left to right, English labels: each move label names the side the column goes to on screen", async ({ page }) => {
+      await checkLabels(page, "en", "", { start: "left", names: ["Pin Owner", "Move Owner left", "Move Owner right"] })
+    })
+
+    test("right to left, English labels: each move label names the side the column goes to on screen", async ({ page }) => {
+      await checkLabels(page, "en", "?dir=rtl", { start: "right", names: ["Pin Owner", "Move Owner right", "Move Owner left"] })
+    })
+
+    // 開いている間に文書の向き（html の dir 属性）を変えると、表を描き直さなくても、ボタンの名前と矢印が新しい向きになる
+    // （DataTableColumnOptions は文書の中の dir 属性の変更を監視する）。この場合は Popover も右から左になる。
+    test("a direction change while the settings are open renames the buttons, and the names still match the movement", async ({ page }) => {
+      const { c, options } = await openColumnSettings(page, "ja", "")
+      const buttons = options.getByRole("listitem").filter({ hasText: "担当者" }).getByRole("button")
+      const names = () => buttons.evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")))
+      expect(await names()).toEqual(["担当者を左端に固定", "担当者を左へ移動", "担当者を右へ移動"])
+      await page.evaluate(() => (document.documentElement.dir = "rtl"))
+      await expect.poll(names).toEqual(["担当者を右端に固定", "担当者を右へ移動", "担当者を左へ移動"])
+      expect(await options.evaluate((el) => getComputedStyle(el).direction)).toBe("rtl")
+      await expect(buttons.nth(1).locator("svg.lucide-arrow-right")).toHaveCount(1)
+      const x = (await at(c, "担当者")).x
+      await buttons.nth(1).click()
+      await expect.poll(async () => Math.sign((await at(c, "担当者")).x - x), "担当者を右へ移動: the column moves to the right").toBe(1)
+      await page.evaluate(() => document.documentElement.removeAttribute("dir"))
+      await expect.poll(names).toEqual(["担当者を左端に固定", "担当者を左へ移動", "担当者を右へ移動"])
+      await expect(buttons.nth(1).locator("svg.lucide-arrow-left")).toHaveCount(1)
     })
   })
 
