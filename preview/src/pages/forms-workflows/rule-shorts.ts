@@ -45,5 +45,9 @@ export const PHONE_SHORT: ShortText = { ja: "例：03-1234-5678", en: "e.g. 03-1
 export const ZIP_SHORT: ShortText = { ja: "7 桁の数字で入力", en: "Enter 7 digits" }
 /** 半角の数字だけの値（金額など） */
 export const DIGITS_SHORT: ShortText = { ja: "半角数字で入力", en: "Digits only" }
-/** 終了日が開始日より前 */
-export const END_AFTER_START_SHORT: ShortText = { ja: "開始日以降にしてください", en: "Start date or later" }
+/**
+ * 終了日が開始日より前。2 列の行（開始日と終了日）の終了日は、2 列に切り替わる幅（Create & Edit と Form Layout は 480px）で 216px と
+ * 最も狭い（ラベルは英語の Linux の CI のフォントで 129.83px、残りは 74px）。以前の「開始日以降にしてください」と「Start date or later」
+ * は、その幅で次の行へ送られた（PR #132 の独立レビュー M1）
+ */
+export const END_AFTER_START_SHORT: ShortText = { ja: "開始日以降の日付", en: "≥ start" }

@@ -4,7 +4,7 @@ import { CircleAlert, LoaderCircle, RotateCw } from "lucide-react"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Field, FieldControl, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLabelRow, FieldLegend, FieldOptionalMark, FieldSet } from "@/components/ui/field"
+import { Field, FieldControl, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLabelRow, FieldLegend, FieldOptionalMark, FieldSet, FieldStatus } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
@@ -287,7 +287,10 @@ export function CustomerForm({
   const codeStatus = form.asyncStatus("code")
   const checkingCode = codeStatus === "validating"
   // 顧客コードの確認の結果と、規則のエラー（未入力、形式）。配置を変えずに示す（ラベルの行の末尾の短い文と、入力欄の中のアイコンかボタン）。
-  // 入力欄の下の説明（形式と、重複できないこと）は、どの状態でも変えない。全文は読み上げの領域（status）と入力欄の説明で伝える
+  // 入力欄の下の説明（形式と、重複できないこと）は、どの状態でも変えない。全文は読み上げの領域（status）と入力欄の説明で伝える。
+  // 形式のエラーの短い文は、全文と同じ例（「例：C-0123」）。以前の「C-0123 の形にしてください」は、入力欄の幅（max-w-64）のラベルの行に
+  // 既定の文字の大きさでも収まらず、Chromium では 3〜5px 省かれた（Item 50）。収まらない短い文は次の行へ送るため、そのままでは既定の
+  // 文字の大きさで下の欄が動く
   const codeError = form.error("code")
   const codeValue = form.values.code
   const codeRule = codeError === null ? null : codeValue.trim() === "" ? ("required" as const) : !/^C-\d{4}$/.test(codeValue) ? ("format" as const) : null
@@ -304,7 +307,7 @@ export function CustomerForm({
     (codeRule === "required"
       ? { kind: codeRule, short: tr("入力してください"), full: tr(codeError!) }
       : codeRule === "format"
-        ? { kind: codeRule, short: tr("C-0123 の形にしてください"), full: tr(codeError!) }
+        ? { kind: codeRule, short: tr("例：C-0123"), full: tr(codeError!) }
         : null)
   // サーバーが保存の時に返したエラーは、これまでどおり入力欄の下に示す（保存の操作の後に出る）
   const codeServerError = codeError !== null && !codeRule && codeResult?.kind !== "duplicate" ? codeError : null
@@ -440,18 +443,19 @@ export function CustomerForm({
               {/*
                 確認中、確認の結果、規則のエラーは、配置を変えずに示す（#66、Item 43）。入力欄の下や横に文とボタンを出し入れすると、
                 下の欄と、開いている Select（契約プラン）の一覧が動き、押している間に動くと隣の候補が選ばれる。
-                - 短い文は、ラベルの行の末尾に置く（行の高さを変えない。折り返さない）。行の幅は入力欄に合わせる（文を入力欄の近くに置く）。
+                - 短い文は、ラベルの行の末尾に置く（FieldLabelRow と FieldStatus。既定の文字の大きさでは行の高さを変えない。文字を大きくして
+                  収まらない場合は、短い文を次の行へ送り、省かない。Item 50）。行の幅は入力欄に合わせる（文を入力欄の近くに置く）。
                 - 入力欄の中の末尾：確認中は Loading、重複と規則のエラーはエラーのアイコン、確かめられなかった場合は確かめ直すボタン。
                 - 全文：確認の結果は下の status（読み上げる）、規則のエラーは sr-only の FieldError（入力欄の説明）。
               */}
-              <div className="flex w-full max-w-64 min-w-0 items-center justify-between gap-3">
-                <FieldLabel className="shrink-0">{tr("顧客コード")}</FieldLabel>
+              <FieldLabelRow className="max-w-64" data-testid={`${idPrefix}-code-label-row`}>
+                <FieldLabel>{tr("顧客コード")}</FieldLabel>
                 {codeShown && (
-                  <span aria-hidden="true" data-testid={`${idPrefix}-code-result`} data-result={codeShown.kind} className={cn("min-w-0 truncate text-ui leading-snug", codeShown.kind === "valid" ? "text-muted-foreground" : "text-destructive")}>
+                  <FieldStatus variant={codeShown.kind === "valid" ? "muted" : "destructive"} data-testid={`${idPrefix}-code-result`} data-result={codeShown.kind}>
                     {codeShown.short}
-                  </span>
+                  </FieldStatus>
                 )}
-              </div>
+              </FieldLabelRow>
               <div className="relative w-full max-w-64">
                 {/* フォーカスがある間は、末尾の余白を最も広い値で固定する（WebKit は、フォーカスのある入力欄の余白が変わると、その入力欄へ
                     スクロールする。Record Create の会社名と同じ。Item 43） */}
@@ -526,15 +530,15 @@ export function CustomerForm({
               {phone.error}
             </Field>
             <Field invalid={!!zipError}>
-              <div className="flex w-full max-w-64 min-w-0 items-center justify-between gap-3">
-                <FieldLabel className="shrink-0">{tr("郵便番号")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
+              <FieldLabelRow className="max-w-64" data-testid={`${idPrefix}-zip-label-row`}>
+                <FieldLabel>{tr("郵便番号")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
                 </FieldLabel>
                 {zipRule && (
-                  <span aria-hidden="true" data-testid={`${idPrefix}-zip-rule`} className="min-w-0 truncate text-ui leading-snug text-destructive">
+                  <FieldStatus data-testid={`${idPrefix}-zip-rule`}>
                     {tr("7 桁の数字で入力")}
-                  </span>
+                  </FieldStatus>
                 )}
-              </div>
+              </FieldLabelRow>
               <div className="relative w-full max-w-40">
                 {/* フォーカスがある間は、末尾の余白を固定する（WebKit のスクロール。forms.md） */}
                 <Input {...text("zip")} inputMode="numeric" autoComplete="postal-code" className={cn(zipRule ? "pe-11" : undefined, "focus:pe-11")} />
@@ -553,15 +557,15 @@ export function CustomerForm({
                 郵便番号からの補完の状態は、配置を変えずに示す（Item 43）。探している間は入力欄の中の末尾の Loading、結果はラベルの行の
                 末尾の短い文。住所の下に文を出し入れすると、下の契約プランの Select と、開いている一覧が動く。全文は読み上げの領域で伝える
               */}
-              <div className="flex min-w-0 items-center justify-between gap-3">
-                <FieldLabel className="shrink-0">{tr("住所")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
+              <FieldLabelRow data-testid={`${idPrefix}-address-label-row`}>
+                <FieldLabel>{tr("住所")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
                 </FieldLabel>
                 {zipShort && (
-                  <span aria-hidden="true" data-testid={`${idPrefix}-zip-result`} data-result={zipState} className="min-w-0 truncate text-ui leading-snug text-muted-foreground">
+                  <FieldStatus variant="muted" data-testid={`${idPrefix}-zip-result`} data-result={zipState}>
                     {zipShort}
-                  </span>
+                  </FieldStatus>
                 )}
-              </div>
+              </FieldLabelRow>
               <div className="relative">
                 <Input {...text("address")} autoComplete="street-address" className={cn(zipState === "loading" ? "pe-11" : undefined, "focus:pe-11")} />
                 {zipState === "loading" && (

@@ -5,7 +5,7 @@ import { CircleAlert, LoaderCircle, RotateCw } from "lucide-react"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Field, FieldControl, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLabelRow } from "@/components/ui/field"
+import { Field, FieldControl, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLabelRow, FieldStatus } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -421,14 +421,14 @@ export function ContractWizard({
               {err("plan")}
             </Field>
             <Field invalid={!!seatsError || seatsStatus === "error"}>
-              <div className="flex w-full max-w-72 min-w-0 items-center justify-between gap-3">
-                <FieldLabel className="shrink-0">{tr("利用人数")}</FieldLabel>
+              <FieldLabelRow className="max-w-72" data-testid={`${id("seats")}-label-row`}>
+                <FieldLabel>{tr("利用人数")}</FieldLabel>
                 {seatsShort && (
-                  <span aria-hidden="true" data-testid={`${idPrefix}-seats-result`} data-result={seatsShort.kind} className="min-w-0 truncate text-ui leading-snug text-destructive">
+                  <FieldStatus data-testid={`${idPrefix}-seats-result`} data-result={seatsShort.kind}>
                     {seatsShort.text}
-                  </span>
+                  </FieldStatus>
                 )}
-              </div>
+              </FieldLabelRow>
               <div className="flex flex-wrap items-center gap-2">
                 {/* 確認中は、入力欄の中の末尾の Loading で示す。操作の行の「確認しています」は支援技術にだけ伝える（Item 43、SaveBlockerNotice）。
                     上限と規則のエラーは、入力欄の中の末尾のエラーのアイコン、確かめられなかった場合は確かめ直すボタン（Item 50） */}

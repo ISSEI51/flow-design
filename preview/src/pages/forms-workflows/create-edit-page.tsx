@@ -5,7 +5,7 @@ import { CircleAlert, LoaderCircle } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Field, FieldControl, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLabelRow } from "@/components/ui/field"
+import { Field, FieldControl, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLabelRow, FieldStatus } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { useToast } from "@/components/ui/toast"
 import { cn } from "@/lib/utils"
@@ -201,14 +201,14 @@ function InviteExample() {
     <form noValidate onSubmit={(e) => void save(e)} onKeyDown={(e) => submitOnEnter(e, save)} className="flex max-w-[40rem] flex-col gap-4" data-testid="invite-form">
       <Field invalid={!!emailError}>
         {/* 確認中は入力欄の中の末尾の Loading、結果と規則のエラーはラベルの行の末尾の短い文と、入力欄の中のエラーのアイコン（#66、Item 43、Item 50） */}
-        <div className="flex min-w-0 items-center justify-between gap-3">
-          <FieldLabel className="shrink-0">{tr("メールアドレス")}</FieldLabel>
+        <FieldLabelRow data-testid="invite-email-label-row">
+          <FieldLabel>{tr("メールアドレス")}</FieldLabel>
           {result && (
-            <span aria-hidden="true" data-testid="invite-email-result" data-result={result.kind} className={cn("min-w-0 truncate text-ui leading-snug", result.kind === "unverified" ? "text-muted-foreground" : "text-destructive")}>
+            <FieldStatus variant={result.kind === "unverified" ? "muted" : "destructive"} data-testid="invite-email-result" data-result={result.kind}>
               {result.short}
-            </span>
+            </FieldStatus>
           )}
-        </div>
+        </FieldLabelRow>
         <div className="relative">
           {/* フォーカスがある間は、末尾の余白を固定する（WebKit は、フォーカスのある入力欄の余白が変わると、その入力欄へスクロールする。forms.md） */}
           <Input {...form.inputProps("email")} id="invite-email" type="email" autoComplete="off" className={cn(status === "validating" || (result && result.kind !== "unverified") ? "pe-11" : undefined, "focus:pe-11")} />

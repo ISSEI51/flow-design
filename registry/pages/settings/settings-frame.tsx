@@ -389,6 +389,10 @@ const blockedTexts = {
  * 保存できない間（変更がない、結果が不明か競合）も保存のボタンは無効にせず（フォーカスを失わせない）、押したときに理由を示す。
  * 結果が不明な間は、変更を取り消せない（サーバーに保存された可能性がある）。
  */
+/**
+ * 保存の状態の英語の文。見える短い文（*Short）は、既定の文字の大きさで、名前の行が最も狭い場合（168px。状態の場所は 65% まで）にも
+ * 1 行に収まる長さにする（Linux の DejaVu Sans でも。PR #132 の独立レビュー S1。以前の「Changed elsewhere」は 390px の Switch の行で省かれた）
+ */
 export const englishSaveStatusTexts = {
   saving: "Saving…",
   verifying: "Checking whether the change was saved…",
@@ -396,12 +400,12 @@ export const englishSaveStatusTexts = {
   saved: "Saved",
   dirty: "Unsaved changes",
   failedShort: "Not saved",
-  invalidShort: "Invalid value",
-  forbiddenShort: "No permission",
-  conflictShort: "Changed elsewhere",
-  unknownShort: "Result unknown",
+  invalidShort: "Invalid",
+  forbiddenShort: "No access",
+  conflictShort: "Conflict",
+  unknownShort: "Unknown",
   replaced: "The latest saved setting is shown.",
-  replacedShort: "Showing latest",
+  replacedShort: "Reloaded",
 }
 export const englishSaveMessages = {
   instantFailed: "Could not save. The previous setting was restored.",
