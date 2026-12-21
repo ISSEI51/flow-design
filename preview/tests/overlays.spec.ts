@@ -1253,7 +1253,13 @@ test.describe("Overlay scroll containment (Popover, Dropdown Menu)", { tag: "@we
   // Chromium と WebKit（macOS と CI の Linux の build）は、どれも一覧をページの中に開く（手元の probe）。開いている間は止めないことを、
   // 実際の操作（desktop の project はホイール、Chromium の mobile は CDP の指。Playwright は mobile の WebKit にホイールとタッチの
   // スクロールを送れない）と、合成したイベントの判断（両方の向き、すべての project）で確かめる。WebKit は、止めなかった合成のホイール
-  // で要素を後からスクロールするため、合成したイベントは実際の操作の後に送る。閉じている間は、ほかの要素と同じく止める
+  // で要素を後からスクロールするため、合成したイベントは実際の操作の後に送る。閉じている間は、ほかの要素と同じく止める。
+  // select の下に Popover の内容（高さ 240px の兄弟の要素）を置き、一覧を Positioner のボックスに重ねる。一覧が Positioner のボックスの
+  // 外に出る配置（Popover の中が select だけ）では、desktop の Chromium は一覧の上の実際のホイールを cancelable でないイベントとして
+  // 送り、フックの判断を通らない（b5783f9e の版でも一覧が 60px スクロールした。PR #133 の delta review 2 のセッション T2 と
+  // delta review 3 の N2）。重ねた配置では、desktop の project の実際のホイールは cancelable で届く（Chromium と WebKit、macOS と
+  // Linux の build で計測）ため、実際のホイールの確認もフックの判断を確かめる。一覧が開いている間も、その select を経路に含まない
+  // 要素（兄弟の要素）の上の操作は止める（delta review 3 の N1。変異 MO は、Overlay の中に開いた select があればすべての操作を通した）
   test("inside a fitting popover, the open picker of a customizable select (appearance: base-select) scrolls with the wheel and a finger", async ({ page, browserName, isMobile }) => {
     const html = page.locator("html")
     const { popup } = await openContained(page, "popover", "short")
@@ -1262,9 +1268,11 @@ test.describe("Overlay scroll containment (Popover, Dropdown Menu)", { tag: "@we
       popup,
       `<style>[data-testid="fixture-picker"], [data-testid="fixture-picker"]::picker(select) { appearance: base-select }` +
         ` [data-testid="fixture-picker"]::picker(select) { max-height: 160px; overflow-y: auto }</style>` +
-        `<select data-testid="fixture-picker" aria-label="fixture-picker">${options}</select>`
+        `<select data-testid="fixture-picker" aria-label="fixture-picker">${options}</select>` +
+        `<div data-testid="fixture-picker-sibling" style="height:240px"></div>`
     )
     const select = popup.getByTestId("fixture-picker")
+    const sibling = popup.getByTestId("fixture-picker-sibling")
     expect(await select.evaluate((el) => getComputedStyle(el).appearance)).toBe("base-select")
     // 閉じている間：スクロールできる要素がないため止める
     expect(await wheelCancelled(select, { deltaY: 40 })).toBe(true)
@@ -1276,12 +1284,23 @@ test.describe("Overlay scroll containment (Popover, Dropdown Menu)", { tag: "@we
     const option = select.locator("option").nth(3)
     const b = await box(option)
     const center = { x: b.x + b.width / 2, y: b.y + b.height / 2 }
-    // 4 つ目の選択肢は、開いた一覧の中に見えている（その点の要素）
+    // 4 つ目の選択肢は、開いた一覧の中に見えている（その点の要素）。その点は Positioner のボックスの中にある
     expect(await option.evaluate((el, p) => document.elementFromPoint(p.x, p.y) === el, center)).toBe(true)
+    const positioner = await popup.evaluate((el) => {
+      const r = el.parentElement!.getBoundingClientRect()
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
+    })
+    expect(center.x > positioner.left && center.x < positioner.right && center.y > positioner.top && center.y < positioner.bottom).toBe(true)
     if (!isMobile || browserName === "chromium") {
       const before = await settledScrollTop(html)
       const firstTop = () => first.evaluate((el) => el.getBoundingClientRect().top)
       const top0 = await firstTop()
+      // 実際のホイールの cancelable を、window の passive のリスナー（捕捉の段階）で記録する
+      await page.evaluate(() => {
+        const w = window as unknown as { __pickerWheels: boolean[] }
+        w.__pickerWheels = []
+        window.addEventListener("wheel", (e) => w.__pickerWheels.push(e.cancelable), { capture: true, passive: true })
+      })
       if (isMobile) await touchDrag(page, center.x, center.y, -120)
       else {
         await page.mouse.move(center.x, center.y)
@@ -1290,11 +1309,22 @@ test.describe("Overlay scroll containment (Popover, Dropdown Menu)", { tag: "@we
       // 一覧がスクロールし、最初の選択肢が上へ動く。文書は動かない
       await expect.poll(async () => top0 - (await firstTop())).toBeGreaterThanOrEqual(30)
       expect(await settledScrollTop(html)).toBe(before)
+      // desktop の project の実際のホイールは、どれも cancelable で届いた（フックが止めることができた）
+      if (!isMobile) {
+        const wheels = await page.evaluate(() => (window as unknown as { __pickerWheels: boolean[] }).__pickerWheels)
+        expect(wheels.length).toBeGreaterThan(0)
+        expect(wheels).not.toContain(false)
+      }
     }
     expect(await wheelCancelled(option, { deltaY: 40 })).toBe(false)
     expect(await wheelCancelled(option, { deltaY: -40 })).toBe(false)
     expect(await touchmoveCancelled(option, -20)).toBe(false)
     expect(await touchmoveCancelled(option, 20)).toBe(false)
+    // 一覧が開いている間も、兄弟の要素の上の操作は止める（Popover の中にスクロールできる要素はない）
+    expect(await wheelCancelled(sibling, { deltaY: 40 })).toBe(true)
+    expect(await wheelCancelled(sibling, { deltaY: -40 })).toBe(true)
+    expect(await touchmoveCancelled(sibling, -20)).toBe(true)
+    expect(await touchmoveCancelled(sibling, 20)).toBe(true)
     expect(await select.evaluate((el) => el.matches(":open"))).toBe(true)
   })
 
