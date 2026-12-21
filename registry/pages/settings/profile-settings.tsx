@@ -94,7 +94,7 @@ export type ProfileSettingsProps = {
   password?: PasswordChange
   /**
    * バリデーションで拒否された理由（サーバーの検証の文など）。状態の場所に 1 行で収まる理由は、そのまま見える文にする。
-   * 収まらない場合は「使えない値です」と、全文を開く Popover。{ message, short } で原因の短い文を渡せる
+   * 収まらない場合は「使えない値」と、全文を開く Popover。{ message, short } で原因の短い文を渡せる
    */
   describeError?: (error: unknown) => SaveErrorText | undefined
 }

@@ -83,10 +83,12 @@ function SettingRow({
               <FieldLabel data-slot="setting-row-label" className="min-w-0 text-ui font-medium [word-break:auto-phrase]">
                 {label}
               </FieldLabel>
-              {/* 名前が長く幅が狭い場合も、状態は行の半分までにする（短い文は省略して 1 行に保つ） */}
+              {/* 名前が長く幅が狭い場合も、状態は名前の行の 65% までにする（名前に場所を残す）。既定の文字の大きさでは、保存の後に現れうる
+                  短い文は、名前の行が最も狭い場合（選択の項目が名前の横に並ぶ幅の下限で 168px）にも 1 行に収まる（いちばん長い「保存しました」は
+                  106px）。文字を大きくして収まらない場合は、短い文の中で折り返す（省かない。Item 50、PR #132 の独立レビュー S1） */}
               {status && (
                 <SettingRowStatusContext.Provider value={true}>
-                  <div data-slot="setting-row-status" className="ms-auto flex max-w-[50%] shrink-0">
+                  <div data-slot="setting-row-status" className="ms-auto flex max-w-[65%] shrink-0">
                     {status}
                   </div>
                 </SettingRowStatusContext.Provider>
@@ -135,13 +137,13 @@ const defaultTexts: StatusTexts = {
   verifyingShort: "確認中…",
   saved: "保存しました",
   dirty: "保存していない変更があります",
-  failedShort: "保存できませんでした",
-  invalidShort: "使えない値です",
-  forbiddenShort: "権限がありません",
-  conflictShort: "ほかの場所で変更済み",
-  unknownShort: "保存されたか不明",
+  failedShort: "保存に失敗",
+  invalidShort: "使えない値",
+  forbiddenShort: "権限なし",
+  conflictShort: "変更が競合",
+  unknownShort: "結果が不明",
   replaced: "保存されている最新の設定を表示しています。",
-  replacedShort: "最新の設定を表示",
+  replacedShort: "最新を表示",
 }
 
 /**
@@ -149,6 +151,13 @@ const defaultTexts: StatusTexts = {
  * status.message（利用する側の言語の文）だったため、渡さないと、別の言語の画面に既定の日本語の文が混ざる
  */
 type ShortTextKey = "verifyingShort" | "failedShort" | "invalidShort" | "forbiddenShort" | "conflictShort" | "unknownShort" | "replaced" | "replacedShort"
+
+/**
+ * 見える短い文は省かない（truncate を使わない）。状態の場所に収まらない場合は、短い文の中で折り返す（Item 50。所有者の判断、2026-12-21：
+ * 短い文が見えないことの方が、まれに動くことより問題が大きい）。既定の文字の大きさでは、短い文は 1 行に収まる長さにする（折り返すと
+ * 名前の行が高くなり、下の行が動く）。折り返すのは、ブラウザーの文字の大きさを大きくした場合などに限る
+ */
+const textWrap = "min-w-0 [overflow-wrap:anywhere] [word-break:auto-phrase]"
 
 /** 保存の後に（通信の結果で）現れうる短い文。幅をこのうちのいちばん長い文に保つ */
 const settledKeys = ["saving", "verifyingShort", "saved", "failedShort", "invalidShort", "forbiddenShort", "conflictShort", "unknownShort", "replacedShort"] as const
@@ -200,6 +209,10 @@ function SettingSaveStatus({
    * 渡すと、失敗していない間も空の要素を置く（参照先をなくさない）
    */
   messageId?: string
+  /**
+   * 文（英語などの画面）。保存の後に現れうる見える文（saving、verifyingShort、saved と、失敗の *Short、replacedShort）は、既定の文字の
+   * 大きさで、名前の行が最も狭い場合にも 1 行に収まる長さにする（名前の行が 168px で 109px まで。アイコンと間隔の 22px を含む）
+   */
   texts?: Partial<Omit<StatusTexts, ShortTextKey>> & Pick<StatusTexts, ShortTextKey>
 }) {
   const t = { ...defaultTexts, ...texts }
@@ -341,7 +354,9 @@ function SettingSaveStatus({
                   }
                 >
                   {!verify && Icon && <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />}
-                  <span className="truncate">{visible}</span>
+                  <span data-slot="setting-save-status-text" className={textWrap}>
+                    {visible}
+                  </span>
                 </PopoverTrigger>
                 <PopoverContent align="end" aria-label={visible}>
                   <p>{detail}</p>
@@ -350,7 +365,7 @@ function SettingSaveStatus({
             ) : (
               <>
                 {!verify && Icon && <Icon aria-hidden="true" className={cn("mt-0.5 size-4 shrink-0", (s === "saving" || s === "verifying") && "motion-safe:animate-spin")} />}
-                <span aria-hidden="true" className="truncate">
+                <span aria-hidden="true" data-slot="setting-save-status-text" className={textWrap}>
                   {visible}
                 </span>
               </>
