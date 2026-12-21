@@ -237,6 +237,10 @@ const table = useTable({
 ### 列の設定
 
 - `DataTableColumnOptions` は、列の表示・非表示（Checkbox）、左端への固定（`aria-pressed` のボタン）、左右への移動（ボタン）を並べる。Popover などの中に置く。
+  - 固定と移動のボタンの名前と矢印は、列が画面で動く向きを示す。右から左に書く表では、固定した列（`pin("start")`）は右端に並び、列の順の前への移動は画面の右への移動になる。名前は「〈列〉を右端に固定」、前への移動は「〈列〉を右へ移動」（→）、後への移動は「〈列〉を左へ移動」（←）になる（v0.1.2 から）。左から右に書く表の名前と矢印は変わらない。
+  - 向きは、列幅の区切りと同じく、`DataTable` が描いた表の要素（`table`）の計算済みの `direction` から読む。`DataTableColumnOptions` は Popover の中（`body` の直下）に置くため、自身の位置ではなく表の要素から読む。描くたびと、文書の中の `dir` 属性が変わったとき（`MutationObserver`）に読み、開いている間に向きが変わっても名前と矢印が変わる。`DataTable` で描いていない表（表の要素がない）では、左から右に書く表として扱う。
+  - `labels` の `moveLeft` と `moveRight` は、画面の左と右への移動の名前として使う（右から左に書く表では、前への移動に `moveRight` を使う）。`pin` は 2 つ目の引数に、固定した列が並ぶ画面の端（`"left"` か `"right"`）を受け取る。
+  - v0.1.1 までは、右から左に書く表でも左から右と同じ名前と矢印だった。「左端に固定」は列を右端に固定し、「右へ移動」（→）は列を左へ、「左へ移動」（←）は右へ動かした（v0.1.0 から）。
 - 並び替えはドラッグに頼らず、ボタンで行う。移動した後も、押したボタンにフォーカスを残す。固定した列は移動できない。
 - 識別に必要な列（会社名など）は、列の定義で `enableHiding: false` にする。Checkbox は選択済みのまま無効になり、「（常に表示）」と示す。
 - 列の幅は、`DataTableResizeHandle` をドラッグするか、フォーカスして ← → キーで 16px ずつ（Shift を押すと 64px ずつ）変える。Home で最小、End で最大の幅にする（WAI-ARIA APG の Window Splitter）。Enter とダブルクリックで元の幅に戻す。`role="separator"` で、`aria-valuenow` に現在の幅、`aria-valuemin` と `aria-valuemax` に範囲が入る。
@@ -248,7 +252,7 @@ const table = useTable({
     - `focusVisible` を扱わないブラウザー（Chrome と Edge の 144 まで、Safari の 18.3 まで。PR #126 の independent review が 2026-12-19 に caniuse で確認）では、区切りを押すたびにフォーカスの枠が出る（v0.1.1 では押しただけでは出なかった）。
     - iPadOS の Safari の Apple Pencil は、タッチのイベントを送ると考えられる（推測。確かめていない）。その場合、ペンの押下は指と同じ経路（`onTouchStart`）になり、フォーカスを区切りに移さない（指で押したときと同じ）。
     - v0.1.1 までは押下の既定の動作を止めていなかった（TanStack Table も `mousedown` と `mousemove` の既定の動作を止めない）。WebKit は `user-select: none` の区切りの押下からも文字の選択を始め、ドラッグの間に見出しの文字を選択した（文字のない選択を含む）。Linux の WebKit では、その選択の中で区切りを押した次のドラッグで、選択した文字のドラッグが始まり、ページにポインターの移動と `mouseup` が届かなかった。幅は最初の移動で止まり、列は幅を変えている状態（`data-resizing`）のまま残り、次の押下も同じになった。
-    - タッチの押下は変えていない。区切りは `touch-action: none` で、TanStack Table が `touchmove` と `touchend` の既定の動作を止める。
+    - タッチの押下（`onTouchStart`）は、既定の動作を止めず、フォーカスも移さない（右から左に書く表のための向きだけを読む。下の項目）。区切りは `touch-action: none` で、TanStack Table が `touchmove` と `touchend` の既定の動作を止める。
   - 右から左に書く表（表の要素の計算済みの `direction` が `rtl`。`dir="rtl"` の要素の中に置いた表など）では、区切りは列の左端（inline-end）にあり、列を広げると左に動く。← → キーとドラッグは、区切りをキーとポインターの向きに動かす。← キーと左へのドラッグで列を広げ、→ キーと右へのドラッグで狭める（v0.1.2 から）。幅の単位（16px、Shift で 64px）は同じで、Home と End は向きによらず最小と最大の幅にする。
     - `DataTable` は、区切りを押したとき（`mousedown`、`touchstart`、`keydown`）に、表の要素（`table`）の計算済みの `direction` を読む（祖先の `dir` 属性を受け継ぐ）。ドラッグには、TanStack Table の `columnResizeDirection` を同じ値にする（`"rtl"` では、TanStack Table がポインターの移動量の符号を反転する）。← → キーも同じ値で入れ替えるため、キーとドラッグの向きは常に一致する。
     - 押すたびに読むため、表を描き直さずに向き（`dir` 属性）が変わっても、次の押下から新しい向きに従う。`columnResizeDirection` を変えるのは向きが変わったときだけで、`table.setOptions` で表の options に書く。`useTable` は描画のたびに製品が渡した options を表の options に重ねるが、製品が渡していない `columnResizeDirection` は書いた値のまま残る。
