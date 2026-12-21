@@ -140,6 +140,70 @@ export async function openedOverlay(l: Locator) {
   await animationsDone(l)
 }
 
+// Chromium の CDP でタッチの操作を送る（(x, y) から指を dy 動かして離す。12 回に分けて 16ms ごと）。Playwright は WebKit に
+// タッチのスクロールを送れない。
+export async function touchDrag(page: Page, x: number, y: number, dy: number) {
+  const cdp = await page.context().newCDPSession(page)
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", ty: number) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: ty }] })
+  await send("touchStart", y)
+  const steps = 12
+  for (let i = 1; i <= steps; i++) {
+    await send("touchMove", y + (dy * i) / steps)
+    await page.waitForTimeout(16)
+  }
+  await send("touchEnd", y + dy)
+  await cdp.detach()
+}
+
+// 要素（Overlay、一覧など）の中のスクロールが端にあるか（end は下端、それ以外は上端）。位置の端数（拡大率による）は 1px まで端とみなす
+export const atEdge = (popup: Locator, end: boolean) =>
+  popup.evaluate((el, end) => (end ? el.scrollTop >= el.scrollHeight - el.clientHeight - 1 : el.scrollTop <= 1), end)
+
+// 合成した touchstart と touchmove（cancelable）を、target の中央から指を dy 動かす形で送り、touchmove の既定の動作が止められたかを
+// 返す。ブラウザーは合成したイベントではスクロールしない。スクリプトの判断だけを確かめる（passive の登録では止められない）。
+// Touch のコンストラクターがない環境があるため、touches は Event に付ける。composed：shadow root の中の target からも外へ届く。
+export const touchmoveCancelled = (target: Locator, dy: number) =>
+  target.evaluate((el, dy) => {
+    const r = el.getBoundingClientRect()
+    const x = r.left + r.width / 2
+    const y = r.top + r.height / 2
+    const send = (type: string, touches: object[]) => {
+      const event = new Event(type, { bubbles: true, cancelable: true, composed: true })
+      Object.defineProperty(event, "touches", { value: touches })
+      el.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    send("touchstart", [{ identifier: 1, target: el, clientX: x, clientY: y }])
+    const cancelled = send("touchmove", [{ identifier: 1, target: el, clientX: x, clientY: y + dy }])
+    send("touchend", [])
+    return cancelled
+  }, dy)
+
+// 合成したホイールのイベント（cancelable、composed）を target に送り、既定の動作が止められたかを返す（スクリプトの判断だけを確かめる）
+export const wheelCancelled = (target: Locator, init: { deltaX?: number; deltaY?: number; ctrlKey?: boolean }) =>
+  target.evaluate((el, init) => {
+    const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, composed: true, ...init })
+    el.dispatchEvent(event)
+    return event.defaultPrevented
+  }, init)
+
+// 合成したタッチのイベントの列を target に送り、それぞれの既定の動作が止められたかを返す。touches は、指の識別子と、target の
+// 左上からの位置（px）。2 本以上の指と、指の本数の変化を確かめるために使う（touchmoveCancelled は 1 本の指だけ）
+export type TouchStep = { type: "touchstart" | "touchmove" | "touchend" | "touchcancel"; touches: { id: number; x: number; y: number }[] }
+export const touchSequence = (target: Locator, steps: TouchStep[]) =>
+  target.evaluate((el, steps) => {
+    const r = el.getBoundingClientRect()
+    return steps.map((step) => {
+      const event = new Event(step.type, { bubbles: true, cancelable: true, composed: true })
+      Object.defineProperty(event, "touches", {
+        value: step.touches.map((t) => ({ identifier: t.id, target: el, clientX: r.left + t.x, clientY: r.top + t.y })),
+      })
+      el.dispatchEvent(event)
+      return event.defaultPrevented
+    })
+  }, steps)
+
 // スクロールの位置が、数フレーム続けて変わらなくなるまで待ち、その位置を返す（タッチのスクロールの慣性が終わるまで待つ）。
 export async function settledScrollTop(l: Locator) {
   return l.evaluate(async (el) => {
