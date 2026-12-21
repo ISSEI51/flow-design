@@ -1240,7 +1240,7 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
         expect(await status.evaluate((el) => getComputedStyle(el.closest("table")!).direction)).toBe("rtl")
         await expect(status).toHaveAttribute("aria-valuenow", "128")
         // 区切りは列の左端にある
-        const head = c.locator("thead th", { has: status })
+        const head = c.locator("thead th", { has: page.getByRole("separator", { name: "契約状況の列幅" }) })
         expect(Math.round((await settledBox(status)).x)).toBe(Math.round((await box(head)).x))
         const start = await separatorAt(status)
         // 幅が width のときの区切りの表の中の位置。列を広げると、区切りは同じ幅だけ左に動く
