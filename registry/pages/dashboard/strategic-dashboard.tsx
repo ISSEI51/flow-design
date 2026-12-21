@@ -326,15 +326,60 @@ function bridgeGap(v: MrrBridgeValues) {
   return v.end - (v.start + v.added + v.expansion - v.contraction - v.churn + v.transferIn - v.transferOut)
 }
 
+/** 期首から期末までの表の、増減の行の名前（要求の前に決まる。読み込み中の場所と同じ） */
+const bridgeItemLabels = {
+  added: { ja: "新規", en: "New" },
+  expansion: { ja: "増額", en: "Expansion" },
+  contraction: { ja: "減額", en: "Contraction" },
+  churn: { ja: "解約", en: "Churn" },
+} as const
+
+/**
+ * 増減の要因の読み込み中の場所（v0.1.2）。期首から期末までの表は、行（期首、新規、増額、減額、解約、期末）が要求の前に決まるため、
+ * 同じ表を代わりの値で作り、Skeleton にする。上の領域の読み込みが終わっても、下の領域（deferred）のエラーと再試行は、表の分は動かない。
+ * 区分の変更による移入と移出の行、照合の注意、区分ごとの表は応答で決まり、読み込みの後に高さが変わる（dashboard-layout.md の例外）
+ */
+function BridgePlaceholder({ locale = "ja" }: { locale?: "ja" | "en" }) {
+  const en = locale === "en"
+  return (
+    <div className="flex min-w-0 flex-col gap-8" data-part="bridge-pending">
+      <Skeleton className="w-full max-w-xl" data-part="bridge-total">
+        <TableScrollArea className="max-w-xl">
+          <Table>
+            <TableBody>
+              <TableRow>
+                <TableCell className="font-medium">{en ? "Start (1/1)" : "期首（1/1）"}</TableCell>
+                <TableCell align="right" className="tabular-nums">0</TableCell>
+              </TableRow>
+              {Object.entries(bridgeItemLabels).map(([key, label]) => (
+                <TableRow key={key}>
+                  <TableCell className="text-muted-foreground">{label[locale]}</TableCell>
+                  <TableCell align="right" className="tabular-nums">0</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+            <TableFooter>
+              <TableRow>
+                <TableCell className="font-semibold">{en ? "End (1/1)" : "期末（1/1）"}</TableCell>
+                <TableCell align="right" className="font-semibold tabular-nums">0</TableCell>
+              </TableRow>
+            </TableFooter>
+          </Table>
+        </TableScrollArea>
+      </Skeleton>
+    </div>
+  )
+}
+
 function BridgeContent({ data, title, locale = "ja" }: { data: StrategicBridge; title: string; locale?: "ja" | "en" }) {
   const en = locale === "en"
   const t = data.total
   const f = data.format
   const items = [
-    { key: "added", label: en ? "New" : "新規", value: t.added },
-    { key: "expansion", label: en ? "Expansion" : "増額", value: t.expansion },
-    { key: "contraction", label: en ? "Contraction" : "減額", value: -t.contraction },
-    { key: "churn", label: en ? "Churn" : "解約", value: -t.churn },
+    { key: "added", label: bridgeItemLabels.added[locale], value: t.added },
+    { key: "expansion", label: bridgeItemLabels.expansion[locale], value: t.expansion },
+    { key: "contraction", label: bridgeItemLabels.contraction[locale], value: -t.contraction },
+    { key: "churn", label: bridgeItemLabels.churn[locale], value: -t.churn },
     ...(data.showTransfers
       ? [
           { key: "transferIn", label: en ? `Transfer into ${data.rowLabel}` : `${data.rowLabel}の変更による移入`, value: t.transferIn },
@@ -727,7 +772,7 @@ function StrategicDashboard({
             error={regionErrorOf(bridge, bridgeTitle, locale)}
             data-testid="strategic-bridge"
           >
-            {bridge.data ? <BridgeContent data={bridge.data} title={bridgeTitle} locale={locale} /> : <div className="h-64" />}
+            {bridge.data ? <BridgeContent data={bridge.data} title={bridgeTitle} locale={locale} /> : <BridgePlaceholder locale={locale} />}
           </AnalysisRegion>
         )}
 

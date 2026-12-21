@@ -741,11 +741,13 @@ test.describe("a region's error is shown while a region above loads; its retry w
   // 1 つの指標の比較の文が場所より 1 行多く、+20.5px。CI の Linux のフォントでは場所の行数に収まり、高さは変わらない。CI run 50725210343）。
   // 上の領域の高さが変わった場合は、その差だけ 1 回動き、変わらなかった場合は動かない（どちらも dashboard-layout.md の例外の範囲）。
   // keep：位置が決まる前に取得を終えた deferred の領域。位置が決まって内容を示しても、高さが変わらない。
+  // reserved：上の領域の読み込み中の場所が確保する、要求で決まる部分（差分のレビュー 2 の V1、V2）。読み込み中（pending）と読み込みの後（loaded）の
+  // 各部分の高さが同じ（部分の数も同じ）。応答で決まる部分（1 日の目標の棒、区分ごとの表など）は含めない。
   // failAfterGate：分析の画面の入口（絞り込みの選択肢）も同じ種類の要求を送る。入口の要求は成功させ、領域の要求だけを失敗させる。
   // width：画面の幅。390px では、押した後の理由が再試行の下の行になる（理由の場所を押す前から確保していないと、エラーが高くなる。N5）。
   // 412px では指標が 1 列になり、比較の文は折り返さない（模擬のデータ）。1280px では指標が 4〜5 列になり、比較の文は
   // 折り返す。比較の行の場所は、読み込みの後と同じ部品（評価、比較期間の名前と値）を持つため、同じ行数になる。値の幅で行数が変わる場合だけ動く（once）
-  const cases: { name: string; url: string; region: string; fail: string; hold: string; error: string; move: "none" | "once" | "upToOnce"; above?: string; keep?: string; failAfterGate?: boolean; width?: number }[] = [
+  const cases: { name: string; url: string; region: string; fail: string; hold: string; error: string; move: "none" | "once" | "upToOnce"; above?: string; keep?: string; reserved?: { name: string; pending: string; loaded: string }[]; failAfterGate?: boolean; width?: number }[] = [
     { name: "Analysis Overview at 412 px: the trend fails while the summary loads", url: "/#/pages-analysis-overview", region: "overview-trend", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none", width: 412 },
     { name: "Analysis Overview: the breakdown fails while the trend loads (12 months, chart)", url: "/#/pages-analysis-overview?route=analytics.overview&period=last-12-months", region: "overview-breakdown", fail: "analytics.breakdown", hold: "analytics.series", error: "内訳を取得できませんでした", move: "none", failAfterGate: true },
     { name: "Comparison Report at 412 px: the trend fails while the key differences load", url: "/#/pages-comparison-report", region: "comparison-series", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none", width: 412 },
@@ -754,9 +756,45 @@ test.describe("a region's error is shown while a region above loads; its retry w
     { name: "Analysis Overview at 1440 px: the trend fails while the summary loads (the comparison lines wrap like the loaded lines)", url: "/#/pages-analysis-overview", region: "overview-trend", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none", width: 1440 },
     { name: "Analysis Overview at 1280 px, this month: the trend fails while the summary loads (point metrics compare the same point in time)", url: "/#/pages-analysis-overview?route=analytics.overview&period=this-month&comparison=previous-month", region: "overview-trend", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none", width: 1280 },
     { name: "Strategic Dashboard at 390 px: the bridge fails while the trend loads (the reason wraps under 再試行)", url: "/#/pages-strategic-dashboard", region: "strategic-bridge", fail: "analytics.bridge", hold: "analytics.series", error: "取得できませんでした", move: "none", width: 390 },
+    // 推移の読み込み中の場所（グラフ 320px と「数値を表で見る」の行）を、デスクトップの幅でも確かめる（差分のレビュー 2 の V9）
+    { name: "Strategic Dashboard at 1280 px: the bridge fails while the trend loads", url: "/#/pages-strategic-dashboard", region: "strategic-bridge", fail: "analytics.bridge", hold: "analytics.series", error: "取得できませんでした", move: "none", width: 1280 },
     { name: "Analysis Overview at 1280 px: the trend fails while the summary loads (a comparison text can take more lines than its place, by the values' width and the font)", url: "/#/pages-analysis-overview", region: "overview-trend", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "upToOnce", above: "overview-summary", width: 1280 },
     { name: "Strategic Dashboard: the trend fails while the key metrics load (the metric list comes with the response)", url: "/#/pages-strategic-dashboard", region: "strategic-trend", fail: "analytics.series", hold: "analytics.values", error: "取得できませんでした", move: "once" },
     { name: "Operational Dashboard: the queue fails while the jobs load (the issue list comes with the responses)", url: "/#/pages-operational-dashboard", region: "ops-queue", fail: "applications.list", hold: "jobs.list", error: "取得できませんでした", move: "once", keep: "ops-workload" },
+    // 増減の要因の読み込み中の場所は、行の決まった表（期首、新規、増額、減額、解約、期末）を確保する。区分ごとの表は応答で決まり、1 回動く
+    // （差分のレビュー 2 の V2。内訳の要求は、地域の選択肢の要求と同じ種類で、同時に送るため、地域の選択肢も失敗する。地域の絞り込みは置かない）
+    {
+      name: "Strategic Dashboard: the plan breakdown fails while the bridge loads (the total table is reserved; the per-plan table comes with the response)",
+      url: "/#/pages-strategic-dashboard",
+      region: "strategic-breakdown-plan",
+      fail: "analytics.breakdown",
+      hold: "analytics.bridge",
+      error: "取得できませんでした",
+      move: "upToOnce",
+      above: "strategic-bridge",
+      reserved: [{ name: "期首から期末までの表", pending: "[data-testid=strategic-bridge] [data-part=bridge-total]", loaded: "[data-testid=strategic-bridge-total]" }],
+    },
+    // 今日の状況の読み込み中の場所は、要求で決まる部分（指標の名前と値の行、確認中の件数の行、システムの処理、グラフ、「数値を表で見る」の行）を
+    // 確保する。1 日の目標の棒、業務時間の名前、集計の途中の説明は応答で決まる（差分のレビュー 2 の V1。修正の前は、空の 256px の場所で、
+    // 処理を待っている申込のエラーと再試行が、1280〜1440px で +371〜+395px、390px で +803.5px 動いた）
+    {
+      name: "Operational Dashboard: the queue fails while the workload loads (the workload placeholder has the parts that the request fixes)",
+      url: "/#/pages-operational-dashboard",
+      region: "ops-queue",
+      fail: "applications.list",
+      hold: "analytics.operations",
+      error: "取得できませんでした",
+      move: "upToOnce",
+      above: "ops-workload",
+      reserved: [
+        { name: "指標の名前", pending: "[data-part=workload-pending] [data-slot=metric] > dt", loaded: "[data-part=workload-content] [data-slot=metric] > dt" },
+        { name: "指標の値", pending: "[data-part=workload-pending] [data-slot=metric-value]", loaded: "[data-part=workload-content] [data-slot=metric-value]" },
+        { name: "目標の行のない指標", pending: "[data-part=workload-pending] [data-slot=metric]:not([data-part=workload-processed])", loaded: "[data-part=workload-content] [data-slot=metric]:not([data-part=workload-processed])" },
+        { name: "システムの処理", pending: "[data-part=workload-pending] [data-part=workload-jobs]", loaded: "[data-part=workload-content] [data-part=workload-jobs]" },
+        { name: "件数のグラフ", pending: "[data-part=workload-pending] [data-part=workload-chart]", loaded: "[data-part=workload-content] [data-slot=chart]" },
+        { name: "「数値を表で見る」の行", pending: "[data-part=workload-pending] details", loaded: "[data-part=workload-content] details" },
+      ],
+    },
   ]
   const requestsOf = (page: Page, kind: string) => page.evaluate((k) => (window.__fdReference?.control.requests() ?? []).filter((r) => r.kind === k).length, kind)
 
@@ -826,6 +864,9 @@ test.describe("a region's error is shown while a region above loads; its retry w
       const retryTop = await top(retry)
       const keepHeight = c.keep ? await page.getByTestId(c.keep).evaluate((el) => el.getBoundingClientRect().height) : 0
       const aboveHeight = c.above ? await page.getByTestId(c.above).evaluate((el) => el.getBoundingClientRect().height) : 0
+      const heightsOf = (selector: string) => page.locator(selector).evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))
+      const reservedPending: number[][] = []
+      for (const r of c.reserved ?? []) reservedPending.push(await heightsOf(r.pending))
       // 解放から落ち着くまで、毎フレーム、失敗の文と再試行の位置と、再試行を押せるかを記録する
       await page.evaluate((id) => {
         type Sample = { top: number; retryTop: number; disabled: boolean }
@@ -882,6 +923,14 @@ test.describe("a region's error is shown while a region above loads; its retry w
           expect(Math.abs(final.top - alertTop), `上の領域の高さは変わらないが、失敗の文が動いた: ${alertTop} → ${final.top}`).toBeLessThanOrEqual(1)
           expect(Math.abs(final.retryTop - retryTop), `上の領域の高さは変わらないが、再試行が動いた: ${retryTop} → ${final.retryTop}`).toBeLessThanOrEqual(1)
         }
+      }
+      // 読み込み中の場所が確保した部分は、読み込みの後と同じ高さ（部分の数も同じ）
+      for (const [i, r] of (c.reserved ?? []).entries()) {
+        const loaded = await heightsOf(r.loaded)
+        expect(loaded.length, `読み込みの後の「${r.name}」がない`).toBeGreaterThan(0)
+        expect(reservedPending[i].length, `読み込み中の場所に「${r.name}」がない: ${JSON.stringify(reservedPending[i])} / ${JSON.stringify(loaded)}`).toBe(loaded.length)
+        const diffs = loaded.map((h, j) => Math.abs(h - reservedPending[i][j]))
+        expect(Math.max(...diffs), `「${r.name}」の高さが、読み込み中と読み込みの後で違う: ${JSON.stringify(reservedPending[i])} → ${JSON.stringify(loaded)}`).toBeLessThanOrEqual(1)
       }
       if (c.keep) {
         const after = await page.getByTestId(c.keep).evaluate((el) => el.getBoundingClientRect().height)

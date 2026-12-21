@@ -20,7 +20,7 @@ import { ServiceHealthLabel, SystemStatusIndicator } from "@/patterns/service-st
 import { conditionLabels, type ConnectivityStatus, type JobProgress, type JobState, type ServiceHealth } from "@/patterns/system-status"
 import { cn } from "@/lib/utils"
 
-import { DashboardDailyBars, regionErrorOf, regionLabelsOf, useFocusKeeper, type DashboardDailyCount, type DashboardLink, type DashboardRegionData } from "./dashboard-parts"
+import { ChartDetails, DashboardDailyBars, regionErrorOf, regionLabelsOf, useFocusKeeper, type DashboardDailyCount, type DashboardLink, type DashboardRegionData } from "./dashboard-parts"
 
 // Flow Design Pages / Operational Dashboard（業務の処理の状況を確かめ、対応するダッシュボード）
 // 資料：docs/web/pages/operational-dashboard.md
@@ -375,6 +375,73 @@ function HeldNotice({ held, testId, locale = "ja" }: { held: { count: number; on
   )
 }
 
+/** 直近の日ごとの件数のグラフの高さ（読み込み中の場所と同じ） */
+const DAILY_BARS_HEIGHT = 200
+
+/**
+ * 今日の状況の名前（指標、システムの処理の見出しと件数、件数のグラフ）。要求の前に決まる（日数だけは応答で決まる）。
+ * 読み込み中の場所と、読み込みの後で同じ文にする
+ */
+function workloadNames(labels: OperationalLabels, locale: "ja" | "en", days: number) {
+  const en = locale === "en"
+  // 英語の名前の先頭は大文字にする。labels.item は文の途中に入れるため小文字で受け取る
+  const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+  return {
+    processed: en ? capitalized(`${labels.item}s processed today`) : `今日処理した${labels.item}`,
+    pending: en ? capitalized(`${labels.item}s awaiting action`) : `処理を待っている${labels.item}`,
+    received: en ? capitalized(`${labels.item}s received today`) : `今日受け付けた${labels.item}`,
+    noTarget: en ? "No daily target is set" : "1 日の目標は設定されていません",
+    inReview: (n: number) => (en ? `${n.toLocaleString("en-US")} under review` : `うち確認中 ${n.toLocaleString("ja-JP")}件`),
+    jobs: en ? "System jobs" : "システムの処理",
+    jobStates: en ? (["Running", "Queued", "Needs review"] as const) : (["処理中", "待機中", "確認が必要"] as const),
+    daily: labels.daily ?? (en ? capitalized(`${labels.item}s in the last ${days} days`) : `直近 ${days} 日の${labels.item}の件数`),
+    detailsLabel: en ? "View values as a table" : undefined,
+  }
+}
+
+/**
+ * 今日の状況の読み込み中の場所（v0.1.2）。読み込みの後と同じ部品を、要求で決まる文で作る：3 つの指標の名前と値の行、
+ * 1 日の目標の行（目標がない場合の注記と同じ 1 行）、確認中の件数の行、業務時間の経過の行、システムの処理の見出しと 3 つの件数、
+ * 件数のグラフの名前（日数は代わりの値 7）、グラフ（DAILY_BARS_HEIGHT）、「数値を表で見る」の行。値と文は Skeleton にする。
+ * 上の領域の読み込みが終わっても、下の領域（deferred）のエラーと再試行は、確保した部分の分は動かない。
+ * 応答で決まる部分（1 日の目標の棒、業務時間の名前、「今日は集計の途中です。」、値の幅による折り返し）は、
+ * 読み込みの後に高さが変わることがある（dashboard-layout.md の例外）
+ */
+function WorkloadPlaceholder({ labels, locale }: { labels: OperationalLabels; locale: "ja" | "en" }) {
+  const en = locale === "en"
+  const names = workloadNames(labels, locale, 7)
+  const count = { unit: en ? "" : "件", locale: en ? "en-US" : undefined }
+  const text = (value: string) => <Skeleton className="w-fit max-w-full rounded-sm">{value}</Skeleton>
+  return (
+    <div className="flex min-w-0 flex-col gap-10" data-part="workload-pending">
+      <MetricGroup minItemWidth="13rem">
+        <Metric label={names.processed} value={{ status: "loading" }} format={count} note={text(names.noTarget)} data-part="workload-processed" />
+        <Metric label={names.pending} value={{ status: "loading" }} format={count} note={text(names.inReview(0))} />
+        <Metric label={names.received} value={{ status: "loading" }} format={count} />
+      </MetricGroup>
+      <div className="flex min-w-0 flex-col gap-1 text-ui">{text(en ? "Business hours elapsed: 0%" : "業務時間の経過：0%")}</div>
+      <div className="flex min-w-0 flex-col gap-3" data-part="workload-jobs">
+        <h3 className="text-heading">{names.jobs}</h3>
+        {labels.systemNote && <p className="text-caption text-muted-foreground">{labels.systemNote}</p>}
+        <MetricGroup minItemWidth="10rem">
+          {names.jobStates.map((label) => (
+            <Metric key={label} size="compact" label={label} value={{ status: "loading" }} format={count} />
+          ))}
+        </MetricGroup>
+      </div>
+      <div className="flex min-w-0 flex-col gap-3">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+          <Skeleton className="w-fit max-w-full rounded-sm text-ui font-medium [word-break:auto-phrase]">{names.daily}</Skeleton>
+        </div>
+        <Skeleton className="w-full" style={{ height: DAILY_BARS_HEIGHT }} data-part="workload-chart" />
+        <Skeleton className="w-fit rounded-sm">
+          <ChartDetails label={names.detailsLabel}>{null}</ChartDetails>
+        </Skeleton>
+      </div>
+    </div>
+  )
+}
+
 function OperationalDashboard({
   title,
   locale = "ja",
@@ -394,8 +461,6 @@ function OperationalDashboard({
 }: OperationalDashboardProps) {
   const en = locale === "en"
   const tr = (ja: string, english: string) => en ? english : ja
-  // 英語の名前の先頭（指標とグラフの名前）は大文字にする。labels.item は文の途中に入れるため小文字で受け取る
-  const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
   const labels = { ...defaultLabels, ...(en ? { issues: "Needs attention", workload: "Today's activity", queue: "Applications awaiting action", jobs: "System jobs", item: "application" } : {}), ...labelsProp }
   title ??= tr("業務の状況", "Operations")
   focusJobLabel ??= tr("指定された処理", "Selected job")
@@ -494,6 +559,7 @@ function OperationalDashboard({
   }
 
   const w = workload.data
+  const names = workloadNames(labels, locale, w?.days.length ?? 0)
   // 対応が必要な事項は、機能の状態、処理対象、システムの処理から集める。いずれかが最初の読み込み中の間は、領域を読み込み中とする
   const firstLoad = (r: { status: string; unavailable?: unknown }) => !r.unavailable && r.status === "loading"
   const issuesStatus = firstLoad(services) || firstLoad(queue) || firstLoad(jobs) || services.status === "idle" ? "loading" : services.status === "error" ? "ready" : services.status
@@ -614,18 +680,19 @@ function OperationalDashboard({
             {workload.unavailable ? (
               <UnavailableNotice unavailable={workload.unavailable} what={labels.workload} locale={locale} />
             ) : w ? (
-              <div className="flex min-w-0 flex-col gap-10">
+              <div className="flex min-w-0 flex-col gap-10" data-part="workload-content">
                 <MetricGroup minItemWidth="13rem">
                   <Metric
-                    label={en ? capitalized(`${labels.item}s processed today`) : `今日処理した${labels.item}`}
+                    label={names.processed}
                     value={{ status: "ready", value: w.processed }}
                     format={{ unit: en ? "" : "件", locale: en ? "en-US" : undefined }}
                     target={w.dailyTarget !== null ? <MetricTarget value={w.processed} target={w.dailyTarget} format={{ unit: en ? "" : "件", locale: en ? "en-US" : undefined }} label={tr("1 日の目標", "Daily target")} className="max-w-72" /> : undefined}
-                    note={w.dailyTarget === null ? tr("1 日の目標は設定されていません", "No daily target is set") : undefined}
+                    note={w.dailyTarget === null ? names.noTarget : undefined}
+                    data-part="workload-processed"
                     data-testid="ops-processed"
                   />
-                  <Metric label={en ? capitalized(`${labels.item}s awaiting action`) : `処理を待っている${labels.item}`} value={{ status: "ready", value: w.pending }} format={{ unit: en ? "" : "件", locale: en ? "en-US" : undefined }} note={en ? `${w.inReview.toLocaleString("en-US")} under review` : `うち確認中 ${w.inReview.toLocaleString("ja-JP")}件`} data-testid="ops-pending" />
-                  <Metric label={en ? capitalized(`${labels.item}s received today`) : `今日受け付けた${labels.item}`} value={{ status: "ready", value: w.received }} format={{ unit: en ? "" : "件", locale: en ? "en-US" : undefined }} data-testid="ops-received" />
+                  <Metric label={names.pending} value={{ status: "ready", value: w.pending }} format={{ unit: en ? "" : "件", locale: en ? "en-US" : undefined }} note={names.inReview(w.inReview)} data-testid="ops-pending" />
+                  <Metric label={names.received} value={{ status: "ready", value: w.received }} format={{ unit: en ? "" : "件", locale: en ? "en-US" : undefined }} data-testid="ops-received" />
                 </MetricGroup>
                 {/* 業務時間の経過は、1 日の目標に対する割合（％）と同じ単位で示し、目標とは別の文にする。
                     経過に比例すると仮定した目安の件数は、2 つの割合から分かるため示さない */}
@@ -634,17 +701,17 @@ function OperationalDashboard({
                     {en ? `Business hours${w.businessHours.label ? ` (${w.businessHours.label})` : ""} elapsed: ` : `業務時間${w.businessHours.label ? `（${w.businessHours.label}）` : ""}の経過：`}<span className="font-medium tabular-nums">{Math.round(w.businessHours.elapsed * 100)}%</span>
                   </p>
                 </div>
-                <div className="flex min-w-0 flex-col gap-3" data-testid="ops-job-counts">
-                  <h3 className="text-heading">{tr("システムの処理", "System jobs")}</h3>
+                <div className="flex min-w-0 flex-col gap-3" data-part="workload-jobs" data-testid="ops-job-counts">
+                  <h3 className="text-heading">{names.jobs}</h3>
                   {labels.systemNote && <p className="text-caption text-muted-foreground">{labels.systemNote}</p>}
                   <MetricGroup minItemWidth="10rem">
-                    <Metric size="compact" label={tr("処理中", "Running")} value={{ status: "ready", value: w.jobs.running }} format={{ unit: en ? "" : "件", locale: en ? "en-US" : undefined }} />
-                    <Metric size="compact" label={tr("待機中", "Queued")} value={{ status: "ready", value: w.jobs.queued }} format={{ unit: en ? "" : "件", locale: en ? "en-US" : undefined }} />
-                    <Metric size="compact" label={tr("確認が必要", "Needs review")} value={{ status: "ready", value: w.jobs.needsReview }} format={{ unit: en ? "" : "件", locale: en ? "en-US" : undefined }} />
+                    {[w.jobs.running, w.jobs.queued, w.jobs.needsReview].map((value, i) => (
+                      <Metric key={i} size="compact" label={names.jobStates[i]} value={{ status: "ready", value }} format={{ unit: en ? "" : "件", locale: en ? "en-US" : undefined }} />
+                    ))}
                   </MetricGroup>
                 </div>
                 <DashboardDailyBars
-                  title={labels.daily ?? (en ? capitalized(`${labels.item}s in the last ${w.days.length} days`) : `直近 ${w.days.length} 日の${labels.item}の件数`)}
+                  title={names.daily}
                   // 系列（受け付けた件数、処理した件数）は凡例で示す。説明は、集計の途中の日がある場合だけ示す
                   description={w.days.some((d) => d.inProgress) ? tr("今日は集計の途中です。", "Today is still in progress.") : ""}
                   days={w.days}
@@ -654,11 +721,12 @@ function OperationalDashboard({
                   ]}
                   unit={en ? "" : "件"}
                   locale={locale}
+                  height={DAILY_BARS_HEIGHT}
                   testId="ops-daily"
                 />
               </div>
             ) : (
-              <div className="h-64" />
+              <WorkloadPlaceholder labels={labels} locale={locale} />
             )}
           </AnalysisRegion>
 
