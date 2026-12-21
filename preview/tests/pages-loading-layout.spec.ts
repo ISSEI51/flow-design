@@ -743,11 +743,14 @@ test.describe("a region's error is shown while a region above loads; its retry w
   // keep：位置が決まる前に取得を終えた deferred の領域。位置が決まって内容を示しても、高さが変わらない。
   // reserved：上の領域の読み込み中の場所が確保する、要求で決まる部分（差分のレビュー 2 の V1、V2）。読み込み中（pending）と読み込みの後（loaded）の
   // 各部分の高さが同じ（部分の数も同じ）。応答で決まる部分（1 日の目標の棒、区分ごとの表など）は含めない。
+  // 指標の値の行は、読み込み中（Skeleton）と読み込みの後（数値と単位）で、フォントにより 1px まで違う（各指標は「指標の値」で 1px まで確かめる）。
+  // metricRows の部分は、その中の指標の行ごとに 1px まで違ってよい（CI run 50761987205、Linux の Chromium の mobile で、指標 2 行の
+  // 「システムの処理」が 180 → 182px。各指標は 1px 以内）。見出しや間隔が違う場合は、4px 以上違う。
   // failAfterGate：分析の画面の入口（絞り込みの選択肢）も同じ種類の要求を送る。入口の要求は成功させ、領域の要求だけを失敗させる。
   // width：画面の幅。390px では、押した後の理由が再試行の下の行になる（理由の場所を押す前から確保していないと、エラーが高くなる。N5）。
   // 412px では指標が 1 列になり、比較の文は折り返さない（模擬のデータ）。1280px では指標が 4〜5 列になり、比較の文は
   // 折り返す。比較の行の場所は、読み込みの後と同じ部品（評価、比較期間の名前と値）を持つため、同じ行数になる。値の幅で行数が変わる場合だけ動く（once）
-  const cases: { name: string; url: string; region: string; fail: string; hold: string; error: string; move: "none" | "once" | "upToOnce"; above?: string; keep?: string; reserved?: { name: string; pending: string; loaded: string }[]; failAfterGate?: boolean; width?: number }[] = [
+  const cases: { name: string; url: string; region: string; fail: string; hold: string; error: string; move: "none" | "once" | "upToOnce"; above?: string; keep?: string; reserved?: { name: string; pending: string; loaded: string; metricRows?: boolean }[]; failAfterGate?: boolean; width?: number }[] = [
     { name: "Analysis Overview at 412 px: the trend fails while the summary loads", url: "/#/pages-analysis-overview", region: "overview-trend", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none", width: 412 },
     { name: "Analysis Overview: the breakdown fails while the trend loads (12 months, chart)", url: "/#/pages-analysis-overview?route=analytics.overview&period=last-12-months", region: "overview-breakdown", fail: "analytics.breakdown", hold: "analytics.series", error: "内訳を取得できませんでした", move: "none", failAfterGate: true },
     { name: "Comparison Report at 412 px: the trend fails while the key differences load", url: "/#/pages-comparison-report", region: "comparison-series", fail: "analytics.series", hold: "analytics.values", error: "推移を取得できませんでした", move: "none", width: 412 },
@@ -790,7 +793,7 @@ test.describe("a region's error is shown while a region above loads; its retry w
         { name: "指標の名前", pending: "[data-part=workload-pending] [data-slot=metric] > dt", loaded: "[data-part=workload-content] [data-slot=metric] > dt" },
         { name: "指標の値", pending: "[data-part=workload-pending] [data-slot=metric-value]", loaded: "[data-part=workload-content] [data-slot=metric-value]" },
         { name: "目標の行のない指標", pending: "[data-part=workload-pending] [data-slot=metric]:not([data-part=workload-processed])", loaded: "[data-part=workload-content] [data-slot=metric]:not([data-part=workload-processed])" },
-        { name: "システムの処理", pending: "[data-part=workload-pending] [data-part=workload-jobs]", loaded: "[data-part=workload-content] [data-part=workload-jobs]" },
+        { name: "システムの処理", pending: "[data-part=workload-pending] [data-part=workload-jobs]", loaded: "[data-part=workload-content] [data-part=workload-jobs]", metricRows: true },
         { name: "件数のグラフ", pending: "[data-part=workload-pending] [data-part=workload-chart]", loaded: "[data-part=workload-content] [data-slot=chart]" },
         { name: "「数値を表で見る」の行", pending: "[data-part=workload-pending] details", loaded: "[data-part=workload-content] details" },
       ],
@@ -929,8 +932,12 @@ test.describe("a region's error is shown while a region above loads; its retry w
         const loaded = await heightsOf(r.loaded)
         expect(loaded.length, `読み込みの後の「${r.name}」がない`).toBeGreaterThan(0)
         expect(reservedPending[i].length, `読み込み中の場所に「${r.name}」がない: ${JSON.stringify(reservedPending[i])} / ${JSON.stringify(loaded)}`).toBe(loaded.length)
-        const diffs = loaded.map((h, j) => Math.abs(h - reservedPending[i][j]))
-        expect(Math.max(...diffs), `「${r.name}」の高さが、読み込み中と読み込みの後で違う: ${JSON.stringify(reservedPending[i])} → ${JSON.stringify(loaded)}`).toBeLessThanOrEqual(1)
+        // 許される差：1px（metricRows の部分は、その中の指標の行の数 × 1px）
+        const allowed = r.metricRows
+          ? await page.locator(r.loaded).evaluateAll((els) => els.map((el) => Math.max(1, new Set([...el.querySelectorAll("[data-slot=metric]")].map((m) => Math.round(m.getBoundingClientRect().top))).size)))
+          : loaded.map(() => 1)
+        const over = loaded.map((h, j) => Math.abs(h - reservedPending[i][j]) - allowed[j])
+        expect(Math.max(...over), `「${r.name}」の高さが、読み込み中と読み込みの後で違う: ${JSON.stringify(reservedPending[i])} → ${JSON.stringify(loaded)}（許される差 ${JSON.stringify(allowed)}px）`).toBeLessThanOrEqual(0)
       }
       if (c.keep) {
         const after = await page.getByTestId(c.keep).evaluate((el) => el.getBoundingClientRect().height)
