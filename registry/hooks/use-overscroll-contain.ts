@@ -8,7 +8,13 @@ import * as React from "react"
 //   イベントの既定の動作を止める（preventDefault）。文書はスクロールしない。
 // - その向きにスクロールできる要素がある場合は止めない。Overlay の中のスクロールは変わらない。調べる要素は、イベントの合成された
 //   経路（composedPath）のうち Overlay の要素までで、開いた shadow root の中の要素も含む。閉じた shadow root（mode: "closed"）の
-//   中は Overlay の要素から見えないため、その中でスクロールする要素は調べられず、内容が収まる Overlay では操作を止める（制限）。
+//   中は Overlay の要素から見えないため、その中でスクロールする要素は調べられず、Overlay の中のほかの要素と Overlay 自身が
+//   その向きにスクロールできない場合（内容が収まる、またはその向きの端に達している）は操作を止める（制限）。
+// - 斜めの操作は、縦と横のうち大きい方の向きだけで判断する（小さい方の向きにスクロールできる要素があっても、大きい方の向きに
+//   なければ止める）。
+// - Chromium は、フォーカスのある数値の入力欄（type="number"）の上のホイールで値を増減する。入力欄はスクロールしないため、
+//   その向きにスクロールできる要素がなければ、このホイールも止める（値は変わらない）。WebKit は値を変えず、止めなければ文書が
+//   スクロールするため、例外にしない。
 // - Overlay の外で始まった操作には関わらない（Overlay の要素にだけ登録する）。
 // - 別の文書（iframe など）に Portal した Overlay でも同じに判断する（要素の判定と computed style をその要素の文書で行う）。
 // CSS の overscroll-behavior: contain（overscroll-contain）と同じ結果を、それを扱わない場合にも得るためのもの。
@@ -81,9 +87,12 @@ const isElement = (node: EventTarget): node is Element => (node as Node).nodeTyp
 // el が、delta の向き（正は下と右）にまだスクロールできるか。位置の端数（拡大率による）は 1px まで端とみなす。
 function canScroll(el: Element, axis: "x" | "y", delta: number) {
   const style = (el.ownerDocument.defaultView ?? window).getComputedStyle(el)
-  // 文字の入力欄は、overflow の値によらず、入りきらない文字を横にスクロールする
+  // 文字の入力欄は、overflow の値によらず、入りきらない文字を横にスクロールする。一覧のボックス（size が 2 以上、または multiple の
+  // select）は、overflow の値によらず縦にスクロールする（WebKit は computed の overflow-y を visible と返し、author の hidden でも
+  // ホイールでスクロールする。Chromium は scroll と返す。PR #133 の delta review の R1）。1 行の select は範囲が 0 で、動かせない
   const overflow = axis === "y" ? style.overflowY : style.overflowX
-  if (!/^(auto|scroll|overlay)$/.test(overflow) && !(axis === "x" && el.localName === "input")) return false
+  const scrollsItself = axis === "x" ? el.localName === "input" : el.localName === "select"
+  if (!/^(auto|scroll|overlay)$/.test(overflow) && !scrollsItself) return false
   if (axis === "y") {
     const max = el.scrollHeight - el.clientHeight
     return delta > 0 ? el.scrollTop < max - 1 : el.scrollTop > 1

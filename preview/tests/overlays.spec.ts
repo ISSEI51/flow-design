@@ -1165,6 +1165,53 @@ test.describe("Overlay scroll containment (Popover, Dropdown Menu)", { tag: "@we
     await expect(popup).toBeVisible()
   })
 
+  // 一覧のボックス（size が 2 以上、または multiple の select）。WebKit は、その computed の overflow-y を visible と返すが、一覧は
+  // ホイールでスクロールする。v0.1.2 の 2 つ目の案（a45fbeaf）は overflow だけで判断したため、WebKit では一覧の上のホイールを止め、
+  // 一覧はスクロールしなかった（PR #133 の delta review の R1。60px のホイールで、v0.1.1 では 54px、a45fbeaf では 0px）。合成した
+  // イベントの判断（すべての project。上端の一覧と、下端の multiple の一覧。各要素で止めないホイールを最後に送る）と、別の一覧の上の
+  // 実際のホイール（desktop の project）を確かめる
+  test("over a native list box (select with size or multiple) inside a fitting popover, the wheel scrolls it and is cancelled only at its ends", async ({ page, isMobile }) => {
+    const html = page.locator("html")
+    const { popup } = await openContained(page, "popover", "short")
+    const options = Array.from({ length: 30 }, (_, i) => `<option>${i + 1}</option>`).join("")
+    await replacePopoverContent(
+      popup,
+      `<select data-testid="fixture-listbox" size="4" aria-label="fixture-listbox">${options}</select>` +
+        `<select data-testid="fixture-listbox-multiple" multiple aria-label="fixture-listbox-multiple">${options}</select>` +
+        `<select data-testid="fixture-listbox-wheel" size="4" aria-label="fixture-listbox-wheel">${options}</select>`
+    )
+    const top = popup.getByTestId("fixture-listbox")
+    const end = popup.getByTestId("fixture-listbox-multiple")
+    const wheelTarget = popup.getByTestId("fixture-listbox-wheel")
+    for (const el of [top, end, wheelTarget]) {
+      expect(await el.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeGreaterThan(100)
+    }
+    // 上端：上へは動かせず、下へは動かせる
+    expect(await top.evaluate((el) => el.scrollTop)).toBe(0)
+    expect(await wheelCancelled(top, { deltaY: -40 })).toBe(true)
+    expect(await touchmoveCancelled(top, 20)).toBe(true)
+    expect(await touchmoveCancelled(top, -20)).toBe(false)
+    expect(await wheelCancelled(top, { deltaY: 40 })).toBe(false)
+    // 下端（multiple）：下へは動かせず、上へは動かせる
+    await end.evaluate((el) => (el.scrollTop = el.scrollHeight))
+    expect(await atEdge(end, true)).toBe(true)
+    expect(await end.evaluate((el) => el.scrollTop)).toBeGreaterThan(100)
+    expect(await wheelCancelled(end, { deltaY: 40 })).toBe(true)
+    expect(await touchmoveCancelled(end, -20)).toBe(true)
+    expect(await touchmoveCancelled(end, 20)).toBe(false)
+    expect(await wheelCancelled(end, { deltaY: -40 })).toBe(false)
+    if (!isMobile) {
+      const before = await settledScrollTop(html)
+      expect(await wheelTarget.evaluate((el) => el.scrollTop)).toBe(0)
+      const b = await box(wheelTarget)
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+      await page.mouse.wheel(0, 60)
+      // Linux の WebKit は、ホイールのスクロールを動きで進める。動くまで待つ
+      await expect.poll(() => wheelTarget.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+      expect(await settledScrollTop(html)).toBe(before)
+    }
+  })
+
   // Ctrl とホイール（ブラウザーの拡大と縮小。トラックパッドのピンチを含む）と、2 本の指の移動（拡大と縮小）は止めない。対照として、
   // 同じホイールと 1 本の指の移動は止める（内容が収まる Popover の中に、スクロールできる要素はない）
   test("over a fitting popover, Ctrl+wheel (zoom) and a two-finger touchmove (pinch) are not cancelled", async ({ page }) => {
