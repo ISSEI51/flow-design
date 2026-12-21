@@ -6,8 +6,11 @@ import * as React from "react"
 // （Multi Select を含む）が使う。
 // - Overlay の中に、その向きにスクロールできる要素がない場合（スクロールする範囲がない、または動かす向きの端に達している）は、
 //   イベントの既定の動作を止める（preventDefault）。文書はスクロールしない。
-// - その向きにスクロールできる要素がある場合は止めない。Overlay の中のスクロールは変わらない。
+// - その向きにスクロールできる要素がある場合は止めない。Overlay の中のスクロールは変わらない。調べる要素は、イベントの合成された
+//   経路（composedPath）のうち Overlay の要素までで、開いた shadow root の中の要素も含む。閉じた shadow root（mode: "closed"）の
+//   中は Overlay の要素から見えないため、その中でスクロールする要素は調べられず、内容が収まる Overlay では操作を止める（制限）。
 // - Overlay の外で始まった操作には関わらない（Overlay の要素にだけ登録する）。
+// - 別の文書（iframe など）に Portal した Overlay でも同じに判断する（要素の判定と computed style をその要素の文書で行う）。
 // CSS の overscroll-behavior: contain（overscroll-contain）と同じ結果を、それを扱わない場合にも得るためのもの。
 // macOS の WebKit（Safari）は、中にスクロールする範囲がない（内容が収まる）要素では overscroll-behavior を扱わず、その要素の上の
 // ホイールで文書がスクロールする（Playwright の macOS の WebKit の build で計測）。iPhone の Safari のタッチも同じと考えられる
@@ -20,17 +23,23 @@ export function useOverscrollContain<T extends HTMLElement>(): React.RefCallback
 }
 
 function containScroll(root: HTMLElement) {
-  let lastX = 0
-  let lastY = 0
+  // 最後に受け取ったタッチのイベントの 1 本目の指（touches[0]）と、その位置。指が触れる、動く、離れるたびに読み直す
+  // （指の本数が変わった後の最初の移動を、離れた指や古い位置と比べないため）
+  let last: { id: number; x: number; y: number } | null = null
+  const remember = (event: TouchEvent) => {
+    const touch = event.touches[0]
+    last = touch ? { id: touch.identifier, x: touch.clientX, y: touch.clientY } : null
+  }
   // 動かす向きに、root の中でスクロールできる要素がなければ止める。dx、dy は内容が動く向き（正は右と下）。
   // 縦と横のうち、大きい方の向きだけで判断する（トラックパッドの縦のスクロールには小さな横の成分が入る）。
   const block = (event: Event, dx: number, dy: number) => {
     if (!event.cancelable || (dx === 0 && dy === 0)) return
     const axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y"
     const delta = axis === "x" ? dx : dy
-    for (let el = event.target instanceof Element ? event.target : null; el; el = el.parentElement) {
-      if (canScroll(el, axis, delta)) return
-      if (el === root) break
+    // event.target は、shadow root の外（root）では shadow host に置き換わる。composedPath は開いた shadow root の中の要素も含む
+    for (const node of event.composedPath()) {
+      if (isElement(node) && canScroll(node, axis, delta)) return
+      if (node === root) break
     }
     event.preventDefault()
   }
@@ -38,37 +47,43 @@ function containScroll(root: HTMLElement) {
     // Ctrl とホイール（トラックパッドのピンチを含む）は、ブラウザーの拡大と縮小に使う。止めない
     if (!event.ctrlKey) block(event, event.deltaX, event.deltaY)
   }
-  const onTouchStart = (event: TouchEvent) => {
-    lastX = event.touches[0].clientX
-    lastY = event.touches[0].clientY
-  }
   const onTouchMove = (event: TouchEvent) => {
-    // 2 本以上の指（拡大と縮小）は止めない
-    if (event.touches.length !== 1) return
-    const { clientX, clientY } = event.touches[0]
+    const touch = event.touches[0]
+    // 2 本以上の指（拡大と縮小）は止めない。前の位置を持たない指（前のイベントの 1 本目と違う指）は、向きが分からないため止めず、
+    // 次の移動から判断する
+    if (event.touches.length !== 1 || !last || last.id !== touch.identifier) {
+      remember(event)
+      return
+    }
     // 指を上へ動かすと、内容は下へスクロールする
-    const dx = lastX - clientX
-    const dy = lastY - clientY
-    lastX = clientX
-    lastY = clientY
+    const dx = last.x - touch.clientX
+    const dy = last.y - touch.clientY
+    remember(event)
     block(event, dx, dy)
   }
   root.addEventListener("wheel", onWheel, { passive: false })
-  root.addEventListener("touchstart", onTouchStart, { passive: true })
+  root.addEventListener("touchstart", remember, { passive: true })
   root.addEventListener("touchmove", onTouchMove, { passive: false })
+  root.addEventListener("touchend", remember, { passive: true })
+  root.addEventListener("touchcancel", remember, { passive: true })
   return () => {
     root.removeEventListener("wheel", onWheel)
-    root.removeEventListener("touchstart", onTouchStart)
+    root.removeEventListener("touchstart", remember)
     root.removeEventListener("touchmove", onTouchMove)
+    root.removeEventListener("touchend", remember)
+    root.removeEventListener("touchcancel", remember)
   }
 }
 
+// instanceof Element は、別の文書（iframe）の要素では false になる。nodeType で判定する
+const isElement = (node: EventTarget): node is Element => (node as Node).nodeType === 1
+
 // el が、delta の向き（正は下と右）にまだスクロールできるか。位置の端数（拡大率による）は 1px まで端とみなす。
 function canScroll(el: Element, axis: "x" | "y", delta: number) {
-  const style = getComputedStyle(el)
+  const style = (el.ownerDocument.defaultView ?? window).getComputedStyle(el)
   // 文字の入力欄は、overflow の値によらず、入りきらない文字を横にスクロールする
   const overflow = axis === "y" ? style.overflowY : style.overflowX
-  if (!/^(auto|scroll|overlay)$/.test(overflow) && !(axis === "x" && el instanceof HTMLInputElement)) return false
+  if (!/^(auto|scroll|overlay)$/.test(overflow) && !(axis === "x" && el.localName === "input")) return false
   if (axis === "y") {
     const max = el.scrollHeight - el.clientHeight
     return delta > 0 ? el.scrollTop < max - 1 : el.scrollTop > 1

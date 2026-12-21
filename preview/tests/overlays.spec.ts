@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { atEdge, buttonContrast, colorContrast, css, pressedInside, pressScrollTops, recordPress, sameColor, settledBox, settledScrollTop, startTabbingAtContent, token, touchDrag, touchmoveCancelled } from "./helpers"
+import { atEdge, buttonContrast, colorContrast, css, pressedInside, pressScrollTops, recordPress, sameColor, settledBox, settledScrollTop, startTabbingAtContent, token, touchDrag, touchmoveCancelled, touchSequence, wheelCancelled } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Overlay（Dialog、Alert Dialog、Popover、Dropdown Menu、Sheet、Drawer）の検品。
@@ -1087,6 +1087,252 @@ test.describe("Overlay scroll containment (Popover, Dropdown Menu)", { tag: "@we
       await expect.poll(async () => (await settledScrollTop(html)) - before).toBeGreaterThanOrEqual(100)
     })
   }
+
+  // Overlay の中の、スクロールする要素の上の操作（スクリプトの判断。合成したイベント、すべての project）。内容が収まる Popover の
+  // 中身を、縦、横、右から左（dir="rtl"）にスクロールする要素と、長い文字の入力欄に置き換える。どれも、その要素がその向きに
+  // スクロールできる間は止めず、端では止める。イベントは各要素の中の子（入力欄は自身）に送り、親をたどる判断を確かめる。
+  // WebKit は、合成した（isTrusted が false の）ホイールでも、止めなければその要素を後からスクロールする（PR #133 のレビュー修正の
+  // 検品の trace：上端の要素が、下へのホイールの後に 12px、36px）。そのため、各要素の各位置で、止めないホイールを最後に送る
+  test("over a scroller inside a fitting popover, a wheel or touchmove is cancelled only when it cannot scroll that way (vertical, horizontal, right-to-left, text input)", async ({ page }) => {
+    const { popup } = await openContained(page, "popover", "short")
+    await replacePopoverContent(popup, scrollerFixture)
+    const v = popup.getByTestId("fixture-v")
+    const h = popup.getByTestId("fixture-h")
+    const rtl = popup.getByTestId("fixture-rtl")
+    const rtlEnd = popup.getByTestId("fixture-rtl-end")
+    const input = popup.getByTestId("fixture-input")
+    expect(await v.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(100)
+    for (const el of [h, rtl, rtlEnd, input]) {
+      expect(await el.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeGreaterThan(40)
+    }
+    // 縦（上端）
+    const vIn = v.locator(":scope > div")
+    expect(await v.evaluate((el) => el.scrollTop)).toBe(0)
+    expect(await wheelCancelled(vIn, { deltaY: -40 })).toBe(true)
+    expect(await touchmoveCancelled(vIn, 20)).toBe(true)
+    expect(await touchmoveCancelled(vIn, -20)).toBe(false)
+    expect(await wheelCancelled(vIn, { deltaY: 40 })).toBe(false)
+    // 横（左端）。縦の成分が大きい操作は縦で判断する（Popover の中に縦にスクロールできる要素はない）
+    const hIn = h.locator(":scope > div")
+    expect(await h.evaluate((el) => el.scrollLeft)).toBe(0)
+    expect(await wheelCancelled(hIn, { deltaX: -40 })).toBe(true)
+    expect(await wheelCancelled(hIn, { deltaX: 10, deltaY: 40 })).toBe(true)
+    expect(await wheelCancelled(hIn, { deltaX: 40 })).toBe(false)
+    // 右から左：初めは右端（scrollLeft 0）。右へは動かせず、左へは動かせる。左端（scrollLeft は負）の要素では逆
+    const rtlIn = rtl.locator(":scope > div")
+    expect(await rtl.evaluate((el) => el.scrollLeft)).toBe(0)
+    expect(await wheelCancelled(rtlIn, { deltaX: 40 })).toBe(true)
+    expect(await wheelCancelled(rtlIn, { deltaX: -40 })).toBe(false)
+    const rtlEndIn = rtlEnd.locator(":scope > div")
+    await rtlEnd.evaluate((el) => (el.scrollLeft = -(el.scrollWidth - el.clientWidth)))
+    expect(await rtlEnd.evaluate((el) => el.scrollLeft)).toBeLessThan(-40)
+    expect(await wheelCancelled(rtlEndIn, { deltaX: -40 })).toBe(true)
+    expect(await wheelCancelled(rtlEndIn, { deltaX: 40 })).toBe(false)
+    // 文字の入力欄（先頭）：overflow の値によらず横にスクロールする。縦には動かせない
+    expect(await input.evaluate((el) => el.scrollLeft)).toBe(0)
+    expect(await wheelCancelled(input, { deltaX: -40 })).toBe(true)
+    expect(await wheelCancelled(input, { deltaY: 40 })).toBe(true)
+    expect(await wheelCancelled(input, { deltaX: 40 })).toBe(false)
+  })
+
+  // 同じ要素の上の実際のホイールで、その要素がスクロールし、文書は動かない（desktop の project）。文字の入力欄は Chromium だけ：
+  // WebKit は、スクリプトの有無によらず、入力欄をホイールでスクロールしない（PR #133 の independent review の計測）
+  test("a wheel over a scroller inside a fitting popover scrolls it, and the page does not move", async ({ page, browserName, isMobile }) => {
+    test.skip(isMobile, "実際のホイールは desktop の project（合成したイベントの判断は上の検品が全 project で確かめる）")
+    const html = page.locator("html")
+    const { popup } = await openContained(page, "popover", "short")
+    await replacePopoverContent(popup, scrollerFixture)
+    const before = await settledScrollTop(html)
+    const wheelOver = async (testId: string, dx: number, dy: number) => {
+      const target = popup.getByTestId(testId)
+      const b = await box(target)
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+      await page.mouse.wheel(dx, dy)
+      return target
+    }
+    // Linux の WebKit は、ホイールのスクロールを動きで進める。動くまで待つ
+    const v = await wheelOver("fixture-v", 0, 60)
+    await expect.poll(() => v.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+    const h = await wheelOver("fixture-h", 60, 0)
+    await expect.poll(() => h.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
+    const rtl = await wheelOver("fixture-rtl", -60, 0)
+    await expect.poll(() => rtl.evaluate((el) => el.scrollLeft)).toBeLessThan(0)
+    if (browserName === "chromium") {
+      const input = await wheelOver("fixture-input", 60, 0)
+      await expect.poll(() => input.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
+    }
+    expect(await settledScrollTop(html)).toBe(before)
+    await expect(popup).toBeVisible()
+  })
+
+  // Ctrl とホイール（ブラウザーの拡大と縮小。トラックパッドのピンチを含む）と、2 本の指の移動（拡大と縮小）は止めない。対照として、
+  // 同じホイールと 1 本の指の移動は止める（内容が収まる Popover の中に、スクロールできる要素はない）
+  test("over a fitting popover, Ctrl+wheel (zoom) and a two-finger touchmove (pinch) are not cancelled", async ({ page }) => {
+    const { popup } = await openContained(page, "popover", "short")
+    expect(await popup.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0)
+    const inner = popup.locator(":scope > *").first()
+    expect(await wheelCancelled(inner, { deltaY: 40 })).toBe(true)
+    expect(await wheelCancelled(inner, { deltaY: 40, ctrlKey: true })).toBe(false)
+    expect(await wheelCancelled(inner, { deltaY: -40, ctrlKey: true })).toBe(false)
+    const pinch = await touchSequence(inner, [
+      { type: "touchstart", touches: [{ id: 1, x: 20, y: 20 }] },
+      { type: "touchstart", touches: [{ id: 1, x: 20, y: 20 }, { id: 2, x: 60, y: 60 }] },
+      { type: "touchmove", touches: [{ id: 1, x: 20, y: 10 }, { id: 2, x: 60, y: 70 }] },
+      { type: "touchmove", touches: [{ id: 1, x: 20, y: 0 }, { id: 2, x: 60, y: 80 }] },
+      { type: "touchend", touches: [] },
+    ])
+    expect(pinch).toEqual([false, false, false, false, false])
+    const oneFinger = await touchSequence(inner, [
+      { type: "touchstart", touches: [{ id: 1, x: 20, y: 20 }] },
+      { type: "touchmove", touches: [{ id: 1, x: 20, y: 10 }] },
+      { type: "touchend", touches: [] },
+    ])
+    expect(oneFinger).toEqual([false, true, false])
+  })
+
+  // 指の本数が変わった後の 1 本の指の移動は、その指の直前の位置と比べる（長い Popover を下端までスクロールした状態。指を下へ動かす
+  // 操作（内容は上へ）は動かせるため止めず、指を上へ動かす操作は止める）。v0.1.2 の最初の案（86da54d9）は、離れた指や、2 本の
+  // 指で動く前の位置と比べ、最初の 1 回を止めた（PR #133 の independent review の F4）
+  test("after the number of fingers changes, a one-finger touchmove is decided from that finger's last point", async ({ page }) => {
+    await page.setViewportSize({ width: page.viewportSize()!.width, height: 300 })
+    const { popup } = await openContained(page, "popover", "long")
+    expect(await popup.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(40)
+    await popup.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: "instant" }))
+    await expect.poll(() => atEdge(popup, true)).toBe(true)
+    const inner = popup.locator(":scope > *").first()
+    // 2 本目の指が離れ、1 本目の指が下へ 10px、次に上へ 10px 動く
+    const secondLifts = await touchSequence(inner, [
+      { type: "touchstart", touches: [{ id: 1, x: 20, y: 100 }] },
+      { type: "touchstart", touches: [{ id: 1, x: 20, y: 100 }, { id: 2, x: 60, y: 120 }] },
+      { type: "touchmove", touches: [{ id: 1, x: 20, y: 40 }, { id: 2, x: 60, y: 130 }] },
+      { type: "touchend", touches: [{ id: 1, x: 20, y: 40 }] },
+      { type: "touchmove", touches: [{ id: 1, x: 20, y: 50 }] },
+      { type: "touchmove", touches: [{ id: 1, x: 20, y: 40 }] },
+      { type: "touchend", touches: [] },
+    ])
+    expect(secondLifts).toEqual([false, false, false, false, false, true, false])
+    // 2 本目の指は Popover の外で触れた（その touchstart と touchend は Popover の要素に届かない）。1 本目の指が動いた 2 本の指の
+    // touchmove だけが届き、その後 1 本目の指が下へ 10px、次に上へ 10px 動く
+    const secondOutside = await touchSequence(inner, [
+      { type: "touchstart", touches: [{ id: 1, x: 20, y: 100 }] },
+      { type: "touchmove", touches: [{ id: 1, x: 20, y: 40 }, { id: 2, x: 60, y: 130 }] },
+      { type: "touchmove", touches: [{ id: 1, x: 20, y: 50 }] },
+      { type: "touchmove", touches: [{ id: 1, x: 20, y: 40 }] },
+      { type: "touchend", touches: [] },
+    ])
+    expect(secondOutside).toEqual([false, false, false, true, false])
+    // 1 本目の指が離れ、残った指（touches[0] が別の指になる）が上へ 10px、次に下へ 10px 動く
+    const firstLifts = await touchSequence(inner, [
+      { type: "touchstart", touches: [{ id: 1, x: 20, y: 100 }] },
+      { type: "touchstart", touches: [{ id: 1, x: 20, y: 100 }, { id: 2, x: 60, y: 20 }] },
+      { type: "touchend", touches: [{ id: 2, x: 60, y: 20 }] },
+      { type: "touchmove", touches: [{ id: 2, x: 60, y: 10 }] },
+      { type: "touchmove", touches: [{ id: 2, x: 60, y: 20 }] },
+      { type: "touchend", touches: [] },
+    ])
+    expect(firstLifts).toEqual([false, false, false, true, false, false])
+    // 同じ操作で、1 本目の指がブラウザーに取り消される（touchcancel。残った指が touches に入る）
+    const firstCancelled = await touchSequence(inner, [
+      { type: "touchstart", touches: [{ id: 1, x: 20, y: 100 }] },
+      { type: "touchstart", touches: [{ id: 1, x: 20, y: 100 }, { id: 2, x: 60, y: 20 }] },
+      { type: "touchcancel", touches: [{ id: 2, x: 60, y: 20 }] },
+      { type: "touchmove", touches: [{ id: 2, x: 60, y: 10 }] },
+      { type: "touchmove", touches: [{ id: 2, x: 60, y: 20 }] },
+      { type: "touchend", touches: [] },
+    ])
+    expect(firstCancelled).toEqual([false, false, false, true, false, false])
+    // 前の位置がない指：Popover の外で先に触れていた指（touches[0]）が、Popover の要素に届かない touchend で離れた後の移動。
+    // 向きが分からないため最初の 1 回は止めず、次の移動から判断する
+    const unknownFinger = await touchSequence(inner, [
+      { type: "touchstart", touches: [{ id: 2, x: 60, y: 200 }, { id: 1, x: 20, y: 100 }] },
+      { type: "touchmove", touches: [{ id: 1, x: 20, y: 110 }] },
+      { type: "touchmove", touches: [{ id: 1, x: 20, y: 100 }] },
+      { type: "touchend", touches: [] },
+    ])
+    expect(unknownFinger).toEqual([false, false, true, false])
+  })
+
+  // 開いた shadow root（Web Components の部品など）の中のスクロールする要素。Positioner に登録したリスナーでは event.target が
+  // shadow host に置き換わるため、v0.1.2 の最初の案（86da54d9）は中の要素を調べず、ホイールとタッチを止めた（その要素は
+  // スクロールしなかった。PR #133 の independent review の F1）。合成した composed のイベントの判断（すべての project。止めない
+  // ホイールを最後に送る。理由は上の検品と同じ）と、別の同じ要素の上の実際のホイール（desktop の project）を確かめる
+  test("inside an open shadow root in a fitting popover, a scroller still scrolls with the wheel and a finger", async ({ page, isMobile }) => {
+    const html = page.locator("html")
+    const { popup } = await openContained(page, "popover", "short")
+    const scroller = (id: string) => `<div data-testid="${id}" style="height:60px;overflow-y:auto"><div style="height:400px"></div></div>`
+    await replacePopoverContent(popup, scroller("fixture-shadow") + scroller("fixture-shadow-wheel"), true)
+    const inner = popup.getByTestId("fixture-shadow")
+    const wheelTarget = popup.getByTestId("fixture-shadow-wheel")
+    for (const el of [inner, wheelTarget]) {
+      expect(await el.evaluate((e) => e.getRootNode() instanceof ShadowRoot)).toBe(true)
+      expect(await el.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeGreaterThan(100)
+    }
+    const child = inner.locator(":scope > div")
+    expect(await inner.evaluate((el) => el.scrollTop)).toBe(0)
+    expect(await wheelCancelled(child, { deltaY: -40 })).toBe(true)
+    expect(await touchmoveCancelled(child, 20)).toBe(true)
+    expect(await touchmoveCancelled(child, -20)).toBe(false)
+    expect(await wheelCancelled(child, { deltaY: 40 })).toBe(false)
+    if (!isMobile) {
+      const before = await settledScrollTop(html)
+      expect(await wheelTarget.evaluate((el) => el.scrollTop)).toBe(0)
+      const b = await box(wheelTarget)
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+      await page.mouse.wheel(0, 60)
+      await expect.poll(() => wheelTarget.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+      expect(await settledScrollTop(html)).toBe(before)
+    }
+  })
+
+  // 別の文書（同じ origin の iframe）に移した Overlay。Base UI の Portal の container に別の文書の要素を渡した場合と同じく、中の
+  // 要素はその文書が作る。v0.1.2 の最初の案（86da54d9）は、要素の判定（instanceof Element）がこの文書のものと比べるため、別の
+  // 文書の要素の上の操作をすべて止めた（PR #133 の independent review の F2）。その文書が作ったスクロールする要素（高さ 40px）を
+  // Popup に入れ、上端と下端で、動かせる向きだけ止めないことを確かめる。その文書にはスタイルシートがなく、Popup 自身は
+  // スクロールしない（overflow: visible）
+  test("a popover moved into another document (iframe) still lets a scroller made by that document scroll, and stops only at its ends", async ({ page }) => {
+    const { popup } = await openContained(page, "popover", "short")
+    const r = await popup.evaluate(async (el) => {
+      const positioner = el.parentElement!
+      const parent = positioner.parentNode!
+      const next = positioner.nextSibling
+      const frame = document.createElement("iframe")
+      frame.style.cssText = "position:fixed;left:0;top:0;width:400px;height:280px;border:0"
+      document.body.append(frame)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      const win = frame.contentWindow as unknown as typeof globalThis
+      win.document.body.append(positioner)
+      const scroller = win.document.createElement("div")
+      scroller.style.cssText = "height:40px;overflow-y:auto"
+      const content = win.document.createElement("div")
+      content.style.height = "300px"
+      scroller.append(content)
+      el.prepend(scroller)
+      const fire = (deltaY: number) => {
+        const event = new win.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY })
+        content.dispatchEvent(event)
+        return event.defaultPrevented
+      }
+      const out = {
+        scrollerIsThisRealmElement: scroller instanceof Element,
+        popupOverflow: win.getComputedStyle(el).overflowY,
+        range: scroller.scrollHeight - scroller.clientHeight,
+        atTop: [fire(40), fire(-40)],
+        atBottom: [] as boolean[],
+      }
+      scroller.scrollTop = scroller.scrollHeight
+      out.atBottom = [fire(40), fire(-40)]
+      scroller.remove()
+      parent.insertBefore(positioner, next)
+      frame.remove()
+      return out
+    })
+    expect(r.scrollerIsThisRealmElement).toBe(false)
+    expect(r.popupOverflow).toBe("visible")
+    expect(r.range).toBeGreaterThan(100)
+    expect(r.atTop).toEqual([false, true])
+    expect(r.atBottom).toEqual([true, false])
+    await expect(popup).toBeVisible()
+  })
 })
 
 // Overlay scroll containment の対象。short は内容が収まる Overlay、long は画面の高さ 300px で中に範囲ができる Overlay。
@@ -1134,6 +1380,31 @@ async function dropOverscrollCss(popup: Locator) {
   await popup.evaluate((el) => (el as HTMLElement).style.setProperty("overscroll-behavior", "auto"))
   expect(await css(popup, "overscroll-behavior-y")).toBe("auto")
 }
+
+// 内容が収まる Popover の中身を、検品用の要素に置き換える（元の内容は display: none）。Popup 自身には範囲がない（その上の判断は、
+// 中の要素だけで決まる）。shadow を指定すると、開いた shadow root（mode: "open"）の中に置く
+async function replacePopoverContent(popup: Locator, html: string, shadow = false) {
+  await popup.evaluate(
+    (el, { html, shadow }) => {
+      for (const child of Array.from(el.children)) (child as HTMLElement).style.display = "none"
+      const host = document.createElement("div")
+      if (shadow) host.attachShadow({ mode: "open" }).innerHTML = html
+      else host.innerHTML = html
+      el.append(host)
+    },
+    { html, shadow }
+  )
+  expect(await popup.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0)
+}
+
+// 縦、横、右から左にスクロールする要素（高さ 40px、幅 150px。右から左は 2 つ：右端と左端で使う）と、長い文字の入力欄（幅 100px）
+const scrollerFixture = [
+  `<div data-testid="fixture-v" style="height:40px;overflow-y:auto"><div style="height:300px"></div></div>`,
+  `<div data-testid="fixture-h" style="width:150px;overflow-x:auto"><div style="width:600px;height:16px"></div></div>`,
+  `<div data-testid="fixture-rtl" dir="rtl" style="width:150px;overflow-x:auto"><div style="width:600px;height:16px"></div></div>`,
+  `<div data-testid="fixture-rtl-end" dir="rtl" style="width:150px;overflow-x:auto"><div style="width:600px;height:16px"></div></div>`,
+  `<input data-testid="fixture-input" aria-label="fixture" style="width:100px" value="${"abcdefghij".repeat(10)}">`,
+].join("")
 
 // Overlay の中のチェックボックス（メニューの項目と Popover の Checkbox）の状態
 const checkedStates = (popup: Locator) => popup.locator("[aria-checked]").evaluateAll((els) => els.map((el) => el.getAttribute("aria-checked")))
