@@ -1084,6 +1084,9 @@ test("the paths that the skills jobs read in quality.yml lie in their areas (rev
   // npm's workspace directory (review of PR #118, N4); -w of another command and --workspaces name no directory.
   assert.deepEqual(added((b) => b.replace(build, `${build}          npm ci --workspace preview\n          npm run build -w site -w=vendor && grep -w word notes\n` +
     "          npm ci --workspaces\n")), ["preview", "site", "vendor"])
+  // A quoted workspace value names the same directory (independent review of PR #127, nit 3).
+  assert.deepEqual(added((b) => b.replace(build, `${build}          npm ci -w "preview"\n          npm run build --workspace 'site' --workspace="vendor"\n`)),
+    ["preview", "site", "vendor"])
   // The checkout's ref and the job's if: are the expressions that are allowed, and name no path; another if: stops the check.
   assert.equal(before.some((path) => /github|needs/.test(path)), false)
   assert.throws(() => pathsOf((b) => b.replace("      - name: Build an isolated React fixture\n", "      - name: Build an isolated React fixture\n        if: hashFiles('package-lock.json') != ''\n")),

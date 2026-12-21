@@ -247,7 +247,25 @@ test.describe("buttonVariants on <a>", () => {
 
   // WebKit は Safari の既定の設定と同じく、Tab でリンクに移動しない（Option+Tab で移動する）。
   // 実機の Safari の「Tab キーで Web ページ上の各項目を強調表示」を有効にした状態に当たる Option+Tab で確かめる。
-  test("keyboard focus and navigation", { tag: "@webkit" }, async ({ page, browserName }) => {
+  // リンクの上での表示と操作（直前の要素から 1 回押す）と、ページの先頭からの到達を、2 つの test に分ける。
+  // 1 つの test では、先頭から押す回数が多く、CI の WebKit で 30 秒の期限に近かったため（docs/quality/ci-verification.md）。
+  test("keyboard focus and navigation from the element before the link", { tag: "@webkit" }, async ({ page, browserName }) => {
+    const outline = page.getByTestId("link-outline")
+    const key = browserName === "webkit" ? "Alt+Tab" : "Tab"
+    // リンクの直前のフォーカスできる要素は、「面の上の補助操作」の Outline のボタン（button-page.tsx で、リンクの 1 つ前の Row）。
+    // 間にフォーカスできる要素が加わると、1 回では届かず、下の toBeFocused で失敗する
+    const before = page.getByTestId("outline-on-muted")
+    await before.focus()
+    await expect(before).toBeFocused()
+    await page.keyboard.press(key)
+    await expect(outline).toBeFocused()
+    expect(await css(outline, "outline-width")).toBe("2px")
+    expect(sameColor(await css(outline, "outline-color"), await token(page, "--ring"))).toBe(true)
+    await page.keyboard.press("Enter")
+    await expect(page).toHaveURL(/#\/button\?from=link$/)
+  })
+
+  test("keyboard: Tab from the top of the page reaches the link", { tag: "@webkit" }, async ({ page, browserName }) => {
     const outline = page.getByTestId("link-outline")
     const key = browserName === "webkit" ? "Alt+Tab" : "Tab"
     // Tab を押す回数の上限は、ページのフォーカスできる要素の数にする（プレビューの上部の一覧の項目が増えても届く。
@@ -268,10 +286,6 @@ test.describe("buttonVariants on <a>", () => {
     }
     await reached.dispose()
     await expect(outline).toBeFocused()
-    expect(await css(outline, "outline-width")).toBe("2px")
-    expect(sameColor(await css(outline, "outline-color"), await token(page, "--ring"))).toBe(true)
-    await page.keyboard.press("Enter")
-    await expect(page).toHaveURL(/#\/button\?from=link$/)
   })
 
   test("long link label wraps inside the container", async ({ page }) => {
