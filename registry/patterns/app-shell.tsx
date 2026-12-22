@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils"
 // - メインコンテンツへのスキップリンク（最初にフォーカスが移る要素）。
 // - ページを移動した後のフォーカスとスクロールの位置（pageKey が変わったとき）。
 //   フォーカスを移した h1 を、製品が別の h1 に置き換えた場合（読み込み中の表示から、読み込みの後の表示へ）は、置き換えた後の h1 へ移す。
-// - 内容の変化と置き換え（読み込みの完了など）の間の、見ている位置の維持（WebKit だけ。useStableScroll）。
+// - 内容の置き換え（読み込みの完了など）で main のスクロールの範囲が一時的に短くならないようにすること（WebKit だけ。useStableScrollRange）。
 // - Safe Area の余白（--app-safe-top などの CSS 変数。既定は env(safe-area-inset-*)）。
 //
 // Sidebar を置かない構成（Header Shell、Bottom Navigation の例）では、keyboardShortcut={false} を渡す。
@@ -58,16 +58,13 @@ function useAppShell() {
   return context
 }
 
-// 内容を置き換えたときに、見ている位置が動かないようにする（WebKit）。
+// 内容を置き換えたときに、スクロールの位置が先頭や途中まで戻らないようにする（WebKit）。
 // WebKit は、Container Query の基準の要素（PageLayout の @container/page など）の中に新しく入った内容を、一度除いた高さでレイアウトし、
-// その後に中身を描画する。この一時的なレイアウトによって、次の 2 つが起きる。
-// 1. スクロールできる範囲が短くなり、位置がその範囲に切り詰められる（読み込みが終わると、先頭や途中まで戻る）。
-// 2. 見ていた要素が取り除かれた場合に、位置の調整（overflow-anchor）の基準を一時的なレイアウトの中で選び直し、中身が入ると先へ大きく進む。
-// そのため、位置を失うブラウザだけで（losesScrollPosition）、main をスクロールした時点から次を行う。
-// 1. 見ている範囲の下端までの高さを持つ、見えない要素（position: absolute）を main に置き、範囲がそれより短くならないようにする。
-//    高さは内容の高さを超えないため、通常のスクロールの範囲は変わらない。
-// 2. main の overflow-anchor を none にし、代わりに、見えていた要素のうち残っている最初のものが動かないように、描画の前に位置を合わせる。
-//    先頭にいる場合、製品や利用者が位置を変えた場合、並べ替えの場合、製品が main に overflow-anchor: none を指定した場合は合わせない。
+// その後に中身を描画する。スクロールできる範囲が一時的に短くなり、位置がその範囲に切り詰められる。
+// そのため、位置を失うブラウザだけで（losesScrollPosition）、内容と同じ高さの見えない要素（position: absolute）を main に置き、範囲を保つ。
+// - スクロールの位置は書き換えない。続いているスクロールを止めず、製品と利用者が決めた位置を変えない。
+// - 高さは、内容が変わったときだけ合わせる。スクロールの通知の中で変えると、WebKit の位置の調整（overflow-anchor）が次のスクロールまで働かなくなる。
+// - 上の内容の高さが変わったときに見ている文を動かさないことは、ブラウザの位置の調整に任せる（Safari 26.3 は持たない）。
 let losesScroll: boolean | undefined
 
 function losesScrollPosition() {
@@ -84,89 +81,31 @@ function losesScrollPosition() {
   scroller.appendChild(content())
   document.body.appendChild(scroller)
   scroller.scrollTop = 20
+  // 画面の倍率によっては端数になるため、置き換える前に読んだ値と比べる。
+  const before = scroller.scrollTop
   // スクロールできない（レイアウトされていない）場合は確かめられないため、結果を残さない
-  if (scroller.scrollTop > 0) {
+  if (before > 0) {
     scroller.replaceChildren(content())
-    losesScroll = scroller.scrollTop < 20
+    losesScroll = scroller.scrollTop < before
   }
   scroller.remove()
   return losesScroll ?? false
 }
 
-type ScrollAnchor = { element: HTMLElement; offset: number }
-
-/** main の内容の先頭からの距離。transform（表示のアニメーション）とスクロールの位置を含まない */
-function offsetWithin(main: HTMLElement, element: HTMLElement) {
-  let offset = 0
-  for (let node: HTMLElement | null = element; node && node !== main; node = node.offsetParent as HTMLElement | null) offset += node.offsetTop
-  return offset
-}
-
-/**
- * 見えている末端の要素。文か入力欄を先に、その中では上端が見えているものを先に、文書の順に返す。
- * 文のない要素（Skeleton など）は、続く読み込みで取り除かれることが多いため最後にする
- */
-function visibleAnchors(main: HTMLElement): ScrollAnchor[] {
-  const view = main.getBoundingClientRect()
-  const whole: ScrollAnchor[] = []
-  const cut: ScrollAnchor[] = []
-  const empty: ScrollAnchor[] = []
-  const visit = (parent: Element) => {
-    for (const child of parent.children) {
-      if (!("offsetTop" in child)) continue // SVG の中は基準にしない
-      const element = child as HTMLElement
-      const rect = element.getBoundingClientRect()
-      const boxless = rect.width === 0 && rect.height === 0
-      const outside = rect.bottom <= view.top || rect.top >= view.bottom
-      // 高さを固定した要素からはみ出した内容は、要素が範囲の外でも見えていることがある
-      if (!boxless && outside && element.scrollHeight <= element.offsetHeight) continue
-      const style = getComputedStyle(element)
-      if (style.position === "absolute" || style.position === "fixed" || style.position === "sticky") continue
-      if (style.getPropertyValue("overflow-anchor") === "none" || (boxless && style.display !== "contents")) continue
-      // 場所だけを確保している見えない要素（更新中の表示など）は基準にしない
-      if (style.opacity === "0") continue
-      const count = whole.length + cut.length + empty.length
-      visit(element)
-      if (boxless || outside || style.visibility !== "visible" || whole.length + cut.length + empty.length > count) continue
-      const filled = element.textContent !== "" || element.matches("input, select, textarea")
-      ;(!filled ? empty : rect.top >= view.top ? whole : cut).push({ element, offset: offsetWithin(main, element) })
-    }
-  }
-  visit(main)
-  return [...whole, ...cut, ...empty]
-}
-
-function useStableScroll(ref: React.RefObject<HTMLElement | null>) {
+function useStableScrollRange(ref: React.RefObject<HTMLElement | null>) {
   React.useEffect(() => {
     const el = ref.current
     if (!el || typeof ResizeObserver === "undefined") return
     let range: HTMLElement | null = null
-    let top = 0
-    let anchors: ScrollAnchor[] = []
-    let adjusts = true
-
-    const remember = () => {
-      top = el.scrollTop
-      anchors = adjusts && top > 0 ? visibleAnchors(el) : []
-    }
-    // 範囲を、見ている範囲の下端に合わせる。端を越えて引いている間（ラバーバンド）は scrollTop が範囲を超えるため、内容の高さまでにする。
-    // 内容が短くなった可能性がある場合は、いったん外してレイアウトする（位置はブラウザが新しい範囲に収める）
-    const hold = (position?: number) => {
+    // 範囲を内容の高さに合わせる。内容が短くなった可能性がある場合は、いったん外してレイアウトする（位置はブラウザが新しい範囲に収める）
+    const hold = () => {
       if (!range) return
       if (el.scrollHeight <= range.offsetHeight + 1) range.style.height = "0px"
-      if (position !== undefined) el.scrollTop = position
-      const height = el.scrollTop > 0 ? `${Math.min(el.scrollTop + el.clientHeight, el.scrollHeight)}px` : "0px"
+      const height = el.scrollHeight > el.clientHeight ? `${el.scrollHeight}px` : "0px"
       if (range.style.height !== height) range.style.height = height
     }
-    // 内容か大きさが変わった（描画の前）
-    const settle = () => {
-      const kept = top > 0 && el.scrollTop === top ? anchors.find(({ element }) => element.isConnected && element.getClientRects().length > 0) : undefined
-      const moved = kept ? offsetWithin(el, kept.element) - kept.offset : 0
-      hold(moved ? top + moved : undefined)
-      remember()
-    }
 
-    const size = new ResizeObserver(settle)
+    const size = new ResizeObserver(hold)
     // 大きさは、main とその子で確かめる。display: contents の要素は大きさを持たないため、その中の要素で確かめる
     const observeSizes = () => {
       size.disconnect()
@@ -185,40 +124,34 @@ function useStableScroll(ref: React.RefObject<HTMLElement | null>) {
       const direct = records.some((record) => record.type === "childList" && (record.target === el || getComputedStyle(record.target as Element).display === "contents"))
       if (!changes.length && !direct) return
       if (direct) observeSizes()
-      // 取り除いて入れ直した要素がある（並べ替え）：どの要素も基準にしない
-      const reordered = records.some((record) => [...record.removedNodes].some((node) => node.isConnected && anchors.some(({ element }) => node.contains(element))))
-      if (reordered) anchors = []
-      settle()
+      hold()
     })
 
-    const onScroll = () => {
-      if (!range) {
-        if (el.scrollTop <= 0) return
-        if (!losesScrollPosition()) {
-          if (losesScroll === false) el.removeEventListener("scroll", onScroll)
-          return
-        }
-        adjusts = getComputedStyle(el).getPropertyValue("overflow-anchor") !== "none"
-        el.style.setProperty("overflow-anchor", "none")
-        range = document.createElement("div")
-        range.setAttribute("aria-hidden", "true")
-        range.dataset.slot = "app-shell-scroll-range"
-        range.style.cssText = "position:absolute;top:0;left:0;width:1px;height:0;visibility:hidden;pointer-events:none"
-        el.prepend(range)
-        observeSizes()
-        content.observe(el, { subtree: true, childList: true, characterData: true, attributes: true })
-      }
+    const start = () => {
+      if (range || !losesScrollPosition()) return
+      range = document.createElement("div")
+      range.setAttribute("aria-hidden", "true")
+      range.dataset.slot = "app-shell-scroll-range"
+      // 印刷では内容の高さが変わるため、置かない
+      range.className = "print:hidden"
+      range.style.cssText = "position:absolute;top:0;left:0;width:1px;height:0;visibility:hidden;pointer-events:none;overflow-anchor:none"
+      el.prepend(range)
+      observeSizes()
+      content.observe(el, { subtree: true, childList: true, characterData: true, attributes: true })
       hold()
-      remember()
     }
-    el.addEventListener("scroll", onScroll, { passive: true })
+    // 表示した時点で確かめられなかった場合（見えない iframe の中など）は、スクロールしたときに確かめる
+    const onScroll = () => {
+      start()
+      if (losesScroll !== undefined) el.removeEventListener("scroll", onScroll)
+    }
+    start()
+    if (losesScroll === undefined) el.addEventListener("scroll", onScroll, { passive: true })
     return () => {
       el.removeEventListener("scroll", onScroll)
       content.disconnect()
       size.disconnect()
-      if (!range) return
-      range.remove()
-      el.style.removeProperty("overflow-anchor")
+      range?.remove()
     }
   }, [ref])
 }
@@ -406,7 +339,7 @@ function AppShellMain({
   scrollOnNavigate?: "top" | false
 }) {
   const { mainId, mainRef, pendingHeading, focusedHeading } = useAppShell()
-  useStableScroll(mainRef)
+  useStableScrollRange(mainRef)
   const previousKey = React.useRef(pageKey)
   // 設定は最新の値を読む。effect は pageKey の変化だけで動かし、待っている間に設定が変わってもフォーカスの処理を取り消さない。
   const options = React.useRef({ focusOnNavigate, scrollOnNavigate })
@@ -576,7 +509,7 @@ function MinimalShell({
   skipLinkLabel?: string
 }) {
   const mainRef = React.useRef<HTMLElement>(null)
-  useStableScroll(mainRef)
+  useStableScrollRange(mainRef)
   const mainId = `minimal-main-${React.useId().replace(/[^a-zA-Z0-9_-]/g, "")}`
   return (
     <div
