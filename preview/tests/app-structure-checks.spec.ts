@@ -350,6 +350,19 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
       expect(Math.abs(after.max - Math.max(0, await contentRange(page)))).toBeLessThanOrEqual(1)
     })
 
+    // 製品がすべての要素に transition を付けても、範囲を保つ要素の高さはすぐに変わる
+    test(`${name}: content made shorter leaves no extra scroll range when every element has a transition`, async ({ page }) => {
+      await openCheck(page, `case=replace&shell=${shell}`)
+      await page.addStyleTag({ content: "* { transition: all 0.2s !important }" })
+      const { before, after } = await replaceAt(page, 1200, "short")
+      expect(after.max).toBeGreaterThan(0)
+      expect(after.max).toBeLessThan(before.top)
+      expect(Math.abs(after.max - (await contentRange(page)))).toBeLessThanOrEqual(1)
+      // 変化が終わった後も同じ
+      await page.waitForTimeout(400)
+      expect((await scrollOf(page)).max).toBe(after.max)
+    })
+
     // DOM を変えずに終わるアニメーションの後に、余分な範囲を残さない（範囲を保つ要素がない場合と同じ範囲になる）
     for (const motion of ["an entry animation", "a panel closed by a transition", "a transition in an element of a fixed height", "a cancelled animation", "a cancelled transition"] as const) {
       test(`${name}: ${motion} leaves no extra scroll range`, async ({ page }) => {
@@ -454,21 +467,29 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
       expect(moved).toEqual([0, 0, 0, 0])
     })
 
-    // 続いているスクロールの間に内容が変わっても、スクロールを途中で止めない
+    // 続いているスクロールの間に内容が変わっても、App Shell はスクロールを途中で止めない。
+    // Linux の WebKit は、見えている行の高さがスクロールの間に変わると、ブラウザの位置の調整（overflow-anchor）でスクロールを止めることがある
+    // （App Shell が何もしない場合も同じ）。WebKit では調整を止め、App Shell の動作だけを確かめる
     for (const change of ["inserted", "replaced"] as const) {
-      test(`${name}: a smooth scroll reaches its target when content is ${change} during the scroll`, async ({ page }) => {
+      test(`${name}: a smooth scroll reaches its target when content is ${change} during the scroll`, async ({ page, browserName }) => {
         await openCheck(page, `case=replace&after=on&shell=${shell}`)
-        const { mid } = await main(page).evaluate(async (el, change) => {
-          el.scrollTop = 300
-          await new Promise((r) => setTimeout(r, 200))
+        const { mid } = await main(page).evaluate(async (el, { change, webkit }) => {
           const target = el.querySelectorAll("li")[70]
           const away = () => target.getBoundingClientRect().top - el.getBoundingClientRect().top
-          target.scrollIntoView({ block: "start", behavior: "smooth" })
-          await new Promise<void>((r) => {
-            const check = () => (el.scrollTop > 500 ? r() : requestAnimationFrame(check))
-            check()
-          })
-          const mid = away()
+          // 描画が遅れて、内容を変える前にスクロールが終わった場合は、始めからスクロールし直す（下で mid を確かめる）
+          let mid = 0
+          for (let i = 0; i < 5 && mid <= 300; i++) {
+            el.scrollTop = 300
+            await new Promise((r) => setTimeout(r, 200))
+            // 最初のスクロールの後に止める。先に止めると、main の overflow-anchor を読んで位置の書き換えをやめるコード（95e32cdd）の失敗を見つけられない
+            if (webkit) el.style.setProperty("overflow-anchor", "none")
+            target.scrollIntoView({ block: "start", behavior: "smooth" })
+            await new Promise<void>((r) => {
+              const check = () => (el.scrollTop > 500 ? r() : requestAnimationFrame(check))
+              check()
+            })
+            mid = away()
+          }
           const rows = [...el.querySelectorAll("li")]
           const first = rows.find((li) => li.getBoundingClientRect().bottom > el.getBoundingClientRect().top)!
           const added = rows[0].cloneNode(true) as HTMLElement
@@ -476,7 +497,7 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
           if (change === "replaced") first.replaceWith(added)
           else rows[0].before(added)
           return { mid }
-        }, change)
+        }, { change, webkit: browserName === "webkit" })
         await settled(page)
         const distance = await main(page).evaluate((el, i) => el.querySelectorAll("li")[i].getBoundingClientRect().top - el.getBoundingClientRect().top, change === "replaced" ? 70 : 71)
         expect(mid).toBeGreaterThan(300)

@@ -101,7 +101,8 @@ function useStableScrollRange(ref: React.RefObject<HTMLElement | null>) {
     range.dataset.slot = "app-shell-scroll-range"
     // 印刷では内容の高さが変わるため、置かない
     range.className = "print:hidden"
-    range.style.cssText = "position:absolute;top:0;left:0;width:1px;height:0;visibility:hidden;pointer-events:none;overflow-anchor:none"
+    // 製品のスタイル（* { transition: all } など）で高さが遅れて変わると、下の hold が前の高さを読み、範囲が縮まなくなる
+    range.style.cssText = "position:absolute;top:0;left:0;width:1px;height:0;visibility:hidden;pointer-events:none;overflow-anchor:none;transition:none !important"
     // 範囲を内容の高さに合わせる。内容が短くなった可能性がある場合は、いったん外してレイアウトする（位置はブラウザが新しい範囲に収める）
     const hold = () => {
       if (el.scrollHeight <= range.offsetHeight + 1) range.style.height = "0px"
