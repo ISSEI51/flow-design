@@ -787,6 +787,223 @@ test.describe("comparison reasons shown to users", { tag: "@webkit" }, () => {
   })
 })
 
+// item 60 のフォローアップの 2（PR #138 の独立したレビューの M1、L1、L2）：Reference Application の Strategic Dashboard の集計の文脈。
+// Analysis Overview（pages-analytics-overview.spec.ts）と同じ規則（preview/src/reference/pages/context-refresh.tsx）：組織の日付が変わったときと、
+// 組織の設定が変わったときに文脈を取得し直す。日付は、読み込んだ文脈のタイムゾーンで求める。取得し直しに失敗したら、前の文脈と内容を表示せず、
+// 最初の取得の失敗と同じ表示（見出し、DataRegionError、再試行）にする。業務データのほかの変更では文脈を取得し直さない（各領域が取得し直す）
+test.describe("Reference Application: the analysis context of Strategic Dashboard", { tag: "@webkit" }, () => {
+  const route = "dashboard.strategic&period=this-month&comparison=previous-month"
+  // 模擬の時計を、検品が advance で進めるときだけ進める（Date.now を止める）
+  const stopRealTime = (page: Page) => page.clock.setFixedTime(new Date("2026-11-25T10:00:00+09:00"))
+  const openApp = async (page: Page) => {
+    await page.goto("about:blank")
+    await page.goto(`/#/reference-app?route=${route}`)
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await page.evaluate(() => window.__fdReference!.control.signInAs("usr_sato" as never))
+    await expect(page.getByTestId("strategic-dashboard")).toBeVisible({ timeout: 10_000 })
+    await settle(page)
+  }
+  const frames = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  const settle = (page: Page) => expect.poll(() => page.evaluate(() => window.__fdReference!.control.requests().every((r) => r.settled)), { timeout: 10_000 }).toBe(true)
+  const contextRequests = (page: Page) => page.evaluate(() => window.__fdReference!.control.requests().filter((r) => r.kind === "analytics.context").map((r) => `${r.kind}${r.aborted ? ":aborted" : ""}`))
+  const clearRequests = (page: Page) => page.evaluate(() => window.__fdReference!.control.clearRequests())
+  const appliedPeriod = (page: Page) => page.locator("main [data-slot=analysis-period-applied]")
+  const h1Box = (page: Page) => page.locator("main h1").evaluate((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y } })
+  /** 模擬の時計を at まで進める。セッション（8 時間）が切れないよう、先に 6.5 時間進めて、同じ利用者でログインし直す */
+  const advanceLate = async (page: Page, at: string) => {
+    await page.evaluate(() => {
+      const b = window.__fdReference!
+      b.clock.advance(6.5 * 3_600_000)
+      b.control.signInAs("usr_sato" as never)
+    })
+    await expect(page.getByTestId("strategic-dashboard")).toBeVisible()
+    await settle(page)
+    await page.evaluate((t) => window.__fdReference!.clock.advanceTo(t), Date.parse(at))
+    await settle(page)
+    await expect(page.getByTestId("strategic-dashboard")).toBeVisible()
+  }
+  const changeTimeZone = (page: Page, failContext: boolean) =>
+    page.evaluate(async (fail) => {
+      const b = window.__fdReference!
+      const scope = { userId: "usr_sato", workspaceId: "ws_hq" } as never
+      const org = await b.api.settings.getOrganization(scope)
+      if (fail) b.control.failNext("analytics.context", "network-before")
+      const r = await b.api.settings.updateOrganization(scope, { expectedVersion: org.version, values: { ...org.basics, timeZone: "Pacific/Honolulu" } }, { operationId: "op_item60_followup_strategic_tz" as never })
+      return r.outcome
+    }, failContext)
+
+  // L1：0 時の前の 1 秒は要求せず、0 時を越えた後に 1 回だけ要求して、11/26 の期間を示す
+  test("when the workspace day changes, one request for the analysis context moves the page to the new day", async ({ page }) => {
+    await stopRealTime(page)
+    await openApp(page)
+    await expect(appliedPeriod(page)).toHaveText("2026/11/01〜2026/11/25（途中の期間）")
+    await advanceLate(page, "2026-11-25T23:59:59+09:00")
+    await clearRequests(page)
+    for (let i = 0; i < 2; i++) {
+      await page.evaluate(() => window.__fdReference!.clock.advance(250))
+      await frames(page)
+    }
+    expect(await contextRequests(page)).toEqual([])
+    await page.evaluate(() => window.__fdReference!.clock.advance(1_000))
+    await expect(appliedPeriod(page)).toHaveText("2026/11/01〜2026/11/26（途中の期間）")
+    await settle(page)
+    expect(await contextRequests(page)).toEqual(["analytics.context"])
+  })
+
+  // M1：0 時の文脈の取得し直しに失敗した。前の日の値を残さず、失敗の表示にする。見出しは同じ位置に置き、内容の中にあったフォーカスは見出しへ移す。
+  // 再試行で新しい日の期間を示す。修正の前は、11/25 の表示のまま、知らせも再試行もなかった
+  test("when the request for the analysis context at midnight fails, the page shows the failure with a retry, keeps the heading in place and moves focus from the removed content to it", async ({ page }) => {
+    await stopRealTime(page)
+    await openApp(page)
+    await advanceLate(page, "2026-11-25T23:59:59+09:00")
+    const heading = await h1Box(page)
+    const inside = page.getByTestId("strategic-plan-filter")
+    await inside.focus()
+    await expect(inside).toBeFocused()
+    await page.evaluate(() => {
+      const b = window.__fdReference!
+      b.control.failNext("analytics.context", "network-before")
+      b.clock.advance(1_500)
+    })
+    const failure = page.getByTestId("strategic-loading").locator("[data-slot=data-region-error]")
+    await expect(failure).toBeVisible({ timeout: 10_000 })
+    await expect(failure).toHaveAttribute("role", "alert")
+    await expect(failure).toContainText("集計の情報を取得できませんでした")
+    await expect(page.getByTestId("strategic-dashboard")).toHaveCount(0)
+    await expect(page.locator("main h1")).toHaveText("事業の状況")
+    await expect(page.locator("main h1")).toBeFocused()
+    expect(await h1Box(page)).toEqual(heading)
+    await failure.getByRole("button", { name: "再試行" }).click()
+    await expect(page.getByTestId("strategic-dashboard")).toBeVisible({ timeout: 10_000 })
+    await expect(appliedPeriod(page)).toHaveText("2026/11/01〜2026/11/26（途中の期間）")
+    expect(page.url()).toContain("period=this-month")
+  })
+
+  // M1 と L2：ほかのセッションが組織のタイムゾーンを変えた後の、文脈の取得し直しに失敗した（業務データのほかの変更では、文脈を取得し直さない）。
+  // 失敗の表示にし、フォーカスが内容の外（Header の Sidebar のボタン）にある場合は動かさない。再試行で、新しいタイムゾーンの日付（11/24）を示す。
+  // 修正の前は、タイムゾーンの変更で文脈を取得し直さず、東京の日付（11/25）のままだった
+  test("when fetching the analysis context again after another session changes the time zone fails, the page shows the failure with a retry and leaves focus outside the content alone", async ({ page }) => {
+    await stopRealTime(page)
+    await openApp(page)
+    const outside = page.getByTestId("app-sidebar-trigger")
+    await outside.focus()
+    await expect(outside).toBeFocused()
+    expect(await changeTimeZone(page, true)).toBe("succeeded")
+    const failure = page.getByTestId("strategic-loading").locator("[data-slot=data-region-error]")
+    await expect(failure).toBeVisible({ timeout: 10_000 })
+    await expect(failure).toHaveAttribute("role", "alert")
+    await expect(page.getByTestId("strategic-dashboard")).toHaveCount(0)
+    await expect(outside).toBeFocused()
+    await failure.getByRole("button", { name: "再試行" }).click()
+    await expect(page.getByTestId("strategic-dashboard")).toBeVisible({ timeout: 10_000 })
+    await expect(appliedPeriod(page)).toHaveText("2026/11/01〜2026/11/24（途中の期間）")
+  })
+
+  // L2：ほかのセッションが、組織のタイムゾーンを東京からホノルルに変えた（日本時間 11/25 10:00 は、ホノルルの 11/24 15:00）。
+  // 画面は文脈を取得し直して 11/24 を示し、ホノルルの 0 時（日本時間 19:00）に、文脈を 1 回だけ取得し直して 11/25 を示す
+  test("after another session changes the workspace time zone, the page follows the day of the new time zone", async ({ page }) => {
+    await stopRealTime(page)
+    await openApp(page)
+    await expect(appliedPeriod(page)).toHaveText("2026/11/01〜2026/11/25（途中の期間）")
+    expect(await changeTimeZone(page, false)).toBe("succeeded")
+    await expect(appliedPeriod(page)).toHaveText("2026/11/01〜2026/11/24（途中の期間）")
+    await advanceLate(page, "2026-11-25T18:59:59+09:00")
+    await expect(appliedPeriod(page)).toHaveText("2026/11/01〜2026/11/24（途中の期間）")
+    await clearRequests(page)
+    await page.evaluate(() => window.__fdReference!.clock.advance(1_500))
+    await expect(appliedPeriod(page)).toHaveText("2026/11/01〜2026/11/25（途中の期間）")
+    await settle(page)
+    expect(await contextRequests(page)).toEqual(["analytics.context"])
+  })
+
+  // ---------------------------------------------------------------- PR #139 の独立したレビューの M2、L2
+  const failureOf = (page: Page) => page.getByTestId("strategic-loading").locator("[data-slot=data-region-error]")
+  const releaseContext = (page: Page) =>
+    page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("analytics.context")
+      await c.release({ kind: "analytics.context" })
+    })
+  /** 内容の中（プランの絞り込み）にフォーカスを置いて、タイムゾーンの変更の後の文脈の取得し直しを失敗させる。フォーカスは失敗の表示の h1 に移る */
+  const failStrategic = async (page: Page) => {
+    await stopRealTime(page)
+    await openApp(page)
+    const inside = page.getByTestId("strategic-plan-filter")
+    await inside.focus()
+    await expect(inside).toBeFocused()
+    expect(await changeTimeZone(page, true)).toBe("succeeded")
+    const failure = failureOf(page)
+    await expect(failure).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator("main h1")).toBeFocused()
+    return failure
+  }
+  /** 失敗の表示の再試行をキーボードで押す。文脈の要求は保留する（読み込み中の表示を確かめるため）。fail は、その要求を失敗させる */
+  const retryWithKeyboard = async (page: Page, failure: Locator, fail: boolean) => {
+    await page.evaluate((fail) => {
+      const c = window.__fdReference!.control
+      c.hold("analytics.context")
+      if (fail) c.failNext("analytics.context", "network-before")
+    }, fail)
+    const retry = failure.getByRole("button", { name: "再試行" })
+    await retry.focus()
+    await expect(retry).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect(page.getByTestId("strategic-loading")).toHaveAttribute("aria-busy", "true")
+  }
+
+  // M2（a）：取得し直しの失敗の後、再試行を押すと、押したボタンは読み込み中の表示で外れる。フォーカスを読み込み中の表示の h1 に移し、
+  // 内容を表示したら、内容の h1 に移す。修正の前は、どちらも body に残った
+  test("after a retry of the failed refresh, focus moves from the removed retry button to the heading, then to the heading of the loaded page", async ({ page }) => {
+    const failure = await failStrategic(page)
+    await retryWithKeyboard(page, failure, false)
+    await expect(page.locator("main h1")).toBeFocused()
+    await releaseContext(page)
+    await expect(page.getByTestId("strategic-dashboard")).toBeVisible({ timeout: 10_000 })
+    await settle(page)
+    await frames(page)
+    await expect(page.getByTestId("strategic-dashboard").locator("h1")).toBeFocused()
+  })
+
+  // M2（b）：再試行も失敗した。フォーカスは h1 に残る。修正の前は body に残った
+  test("when the retry fails again, focus stays on the heading", async ({ page }) => {
+    const failure = await failStrategic(page)
+    await retryWithKeyboard(page, failure, true)
+    await expect(page.locator("main h1")).toBeFocused()
+    await releaseContext(page)
+    await expect(failure).toBeVisible({ timeout: 10_000 })
+    await frames(page)
+    await expect(page.locator("main h1")).toBeFocused()
+  })
+
+  // M2（c）：失敗の表示の h1 にフォーカスを移した後、組織の設定の変更の知らせ（原価率）で取得し直して、内容を表示した。フォーカスを内容の h1 に移す。
+  // 修正の前は、外れた h1 から body に移った
+  test("when a change of the workspace settings loads the page again after the failed refresh, focus moves from the heading of the failure to the heading of the page", async ({ page }) => {
+    await failStrategic(page)
+    await page.evaluate(() => window.__fdReference!.control.setCostRate("ws_hq" as never, "standard", 0.31))
+    await expect(page.getByTestId("strategic-dashboard")).toBeVisible({ timeout: 10_000 })
+    await settle(page)
+    await frames(page)
+    await expect(page.getByTestId("strategic-dashboard").locator("h1")).toBeFocused()
+  })
+
+  // L2：組織の設定ではない業務データの変更（目標）では、各領域を取得し直し、文脈は取得し直さない。組織の設定の変更（原価率）では、文脈を 1 回取得し直す。
+  // 業務データのすべての変更で文脈を取得し直す実装では、目標の変更でも文脈を要求する
+  test("a data change other than the workspace settings reloads the regions without a request for the analysis context", async ({ page }) => {
+    await stopRealTime(page)
+    await openApp(page)
+    await clearRequests(page)
+    await page.evaluate(() => window.__fdReference!.control.setTarget("ws_hq" as never, "revenue", "2026-09", 1))
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.requests().length)).toBeGreaterThan(0)
+    await settle(page)
+    expect(await contextRequests(page)).toEqual([])
+    await clearRequests(page)
+    await page.evaluate(() => window.__fdReference!.control.setCostRate("ws_hq" as never, "standard", 0.31))
+    await expect.poll(() => contextRequests(page)).toEqual(["analytics.context"])
+    await settle(page)
+    expect(await contextRequests(page)).toEqual(["analytics.context"])
+  })
+})
+
 // 保存した画像は、目視で確かめる（preview/screenshots/。Git の管理外）
 test.describe("screenshots", { tag: "@webkit" }, () => {
   test("strategic dashboard", async ({ page }, info) => {

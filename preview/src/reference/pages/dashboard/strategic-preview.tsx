@@ -33,7 +33,6 @@ import {
 import type { DashboardAction, DashboardLink, DashboardRegionData } from "@/pages/dashboard/dashboard-parts"
 
 import {
-  dateStringIn,
   destination,
   metricCatalog,
   monthKey,
@@ -58,6 +57,7 @@ import {
   type TargetMetric,
 } from "../.."
 import { contentScrollElement, ReferencePreview, useAccessSignal, useDataSignal, useMockNow, type ReferencePageContext } from "../../adapter"
+import { useFocusAcrossContextDisplays, useReloadOnWorkspaceDay, useWorkspaceSettingsSignal, type ContextDisplay } from "../context-refresh"
 import { baselineShort, comparisonShort, dateTime, describeFilters, filterParams, formatOf, monthDay, planDisplayName, regionName, unfairReason, yenFormat } from "./dashboard-preview-shared"
 import { unfairReasonShort } from "@/pages/analytics/analytics-format"
 
@@ -91,17 +91,25 @@ export function StrategicScreen(props: Ctx & { locale?: "ja" | "en" }) {
   const content = resolveContentAccess(access, { view: ["analytics.view"], feature: "analytics" })
   const dataSignal = useDataSignal(scope.workspaceId)
   const now = useMockNow()
-  const timeZone = access.grants?.workspace.timeZone ?? null
-  // 集計の文脈（今日、タイムゾーン、週の始まり、会計年度、集計済みの時刻）。組織の日付が変わったときに取得し直す。
-  // 業務データの変更では取得し直さない（集計済みの時刻が変わると条件のキーが変わり、同じ条件の再取得にならないため。
+  const settingsSignal = useWorkspaceSettingsSignal(scope.workspaceId)
+  // 集計の文脈（今日、タイムゾーン、週の始まり、会計年度、集計済みの時刻）。組織の日付が変わったとき（読み込んだ文脈のタイムゾーンの日付。
+  // context-refresh.tsx）と、組織の設定（タイムゾーン、週の始まり、会計年度など）が変わったときに取得し直す。
+  // 業務データのほかの変更では取得し直さない（集計済みの時刻が変わると条件のキーが変わり、同じ条件の再取得にならないため。
   // 業務データの変更は、各領域が同じ条件のまま reload する）。
   // 文脈は、認可の版を含めないスコープで持つ（権限の変更だけで、選んでいる期間と条件を失わない）。
-  const context = useBrowseData<{ day: string | null }, AnalysisContext>({
-    query: { day: timeZone ? dateStringIn(timeZone, now) : null },
+  // 取得し直しに失敗したら、前の文脈と画面の内容を表示せず、最初の取得の失敗と同じ表示にする（再試行は URL の条件を保つ）
+  const context = useBrowseData<number, AnalysisContext>({
+    query: settingsSignal,
     scopeKey,
     enabled: content.mode === "edit" || content.mode === "read-only",
+    discardOnError: () => true,
     fetcher: (_q, { signal }) => backend.api.analytics.context(scope, { signal }),
   })
+  useReloadOnWorkspaceDay(context, context.data, now)
+  const accessFailed = content.mode === "pending" && (content.status === "error" || content.status === "stale")
+  const display: ContextDisplay = content.mode === "hidden" ? "hidden" : accessFailed ? "access-error" : context.data ? "content" : context.status === "error" ? "failure" : "pending"
+  // 取得し直しの失敗で画面の内容を外したとき、その後に表示を置き換えたときに、外れた要素にあったフォーカスを、次の表示の h1 へ移す
+  const heading = useFocusAcrossContextDisplays(display)
   if (content.mode === "hidden") {
     return (
       <PageLayout width="wide">
@@ -110,10 +118,10 @@ export function StrategicScreen(props: Ctx & { locale?: "ja" | "en" }) {
     )
   }
   // 認可を確かめられない（通信の失敗など）：読み込み中のまま止めず、理由と取得し直す操作を示す
-  if (content.mode === "pending" && (content.status === "error" || content.status === "stale")) {
+  if (accessFailed) {
     return (
       <PageLayout width="wide" data-testid="strategic-access-error">
-        <h1 className="text-page-title">{locale === "en" ? "Business overview" : "事業の状況"}</h1>
+        <h1 ref={heading} className="text-page-title">{locale === "en" ? "Business overview" : "事業の状況"}</h1>
         <DataRegionError title={locale === "en" ? "Could not verify access" : "権限を確認できませんでした"} description={locale === "en" ? "Check your connection and try again. Metrics stay hidden until access is verified." : "接続を確かめてから、もう一度確認してください。権限を確認するまで、集計の値は表示しません。"} onRetry={access.reload} retryLabel={locale === "en" ? "Try again" : "もう一度確認"} />
       </PageLayout>
     )
@@ -122,7 +130,9 @@ export function StrategicScreen(props: Ctx & { locale?: "ja" | "en" }) {
     const failed = context.status === "error"
     return (
       <PageLayout width="wide" data-testid="strategic-loading" aria-busy={failed ? undefined : "true"}>
-        <h1 className="text-page-title">{locale === "en" ? "Business overview" : "事業の状況"}</h1>
+        <h1 ref={heading} className="text-page-title">
+          {locale === "en" ? "Business overview" : "事業の状況"}
+        </h1>
         {failed ? (
           <DataRegionError title={locale === "en" ? "Could not load analytics" : "集計の情報を取得できませんでした"} description={locale === "en" ? "Check your connection and try again." : "接続を確かめてから、もう一度取得してください。"} onRetry={context.reload} retryLabel={locale === "en" ? "Try again" : undefined} />
         ) : (
@@ -134,7 +144,9 @@ export function StrategicScreen(props: Ctx & { locale?: "ja" | "en" }) {
       </PageLayout>
     )
   }
-  return <StrategicContent {...props} locale={locale} context={context.data} access={access} verified={content.mode !== "pending"} dataSignal={dataSignal} />
+  return (
+    <StrategicContent {...props} locale={locale} context={context.data} access={access} verified={content.mode !== "pending"} dataSignal={dataSignal} />
+  )
 }
 
 type StrategicFilters = { regions: Region[]; plans: PlanId[] }
