@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import type { ReactNode, RefObject } from "react"
 
 import { Skeleton } from "@/components/ui/skeleton"
 import { fromDateString } from "@/lib/date"
@@ -7,12 +7,13 @@ import type { PeriodContext } from "@/patterns/analysis-period"
 import { AccessState } from "@/patterns/access-state"
 import { useBrowseData } from "@/patterns/browse-data"
 import { DataRegionError } from "@/patterns/data-states"
+import { PageHeader, PageHeaderContent, PageHeaderTitle } from "@/patterns/page-header"
 import { PageLayout } from "@/patterns/page-layout"
 import type { RegionState } from "@/pages/analytics/analytics-format"
 
 import { referenceDataScopeKey, referenceScopeKey, toPeriodContext, type AnalysisContext, type PermissionId, type ReferenceBackend, type ReferenceGrants, type RequestScope } from "../.."
 import { useAccessSignal, useDataSignal, useMockNow } from "../../adapter"
-import { useFocusAfterContentRemoval, useReloadOnWorkspaceDay } from "../context-refresh"
+import { useFocusAcrossContextDisplays, useReloadOnWorkspaceDay, type ContextDisplay } from "../context-refresh"
 import { failureOf, type DimensionChoices } from "./analytics-data"
 
 // Analytics の個別のプレビューの、3 つの画面が共有する接続（プレビュー専用）。
@@ -89,6 +90,7 @@ export function AnalyticsGate({
   title,
   permissions,
   forbiddenTitle,
+  breadcrumb,
   locale = "ja",
   children,
 }: {
@@ -98,6 +100,11 @@ export function AnalyticsGate({
   permissions: PermissionId[]
   /** 閲覧の権限がない場合の見出し（「明細を表示する権限がありません」など）。既定は分析の画面の文 */
   forbiddenTitle?: string
+  /**
+   * 画面の内容の h1 の上に置く Breadcrumb（Drill-down の、元の分析へ戻るリンク）。読み込み中、失敗、認可を確かめられない表示にも、
+   * 内容と同じ位置に置く（h1 と戻るリンクの位置を、表示を置き換えても変えない。PR #139 のレビューの M1）
+   */
+  breadcrumb?: ReactNode
   locale?: "ja" | "en"
   children: (props: { base: AnalyticsBase; access: AnalyticsAccess; scopeKey: string; dataScope: string; verifying: Verifying }) => ReactNode
 }) {
@@ -107,8 +114,9 @@ export function AnalyticsGate({
   const verifying: Verifying = access.status === "stale" ? "stale" : content.mode === "pending" ? "pending" : false
   const base = useAnalyticsBase(backend, scope, access, allowed || Boolean(verifying))
   const baseFailed = content.mode !== "hidden" && access.status !== "error" && base.status === "error"
-  // 取得し直しの失敗で画面の内容を外したときに、内容の中にあったフォーカスを、失敗の表示の見出しへ移す
-  const failureFocus = useFocusAfterContentRemoval(baseFailed)
+  const display: ContextDisplay = content.mode === "hidden" ? "hidden" : access.status === "error" ? "access-error" : baseFailed ? "failure" : !base.data ? "pending" : "content"
+  // 取得し直しの失敗で画面の内容を外したとき、その後に表示を置き換えたときに、外れた要素にあったフォーカスを、次の表示の h1 へ移す
+  const heading = useFocusAcrossContextDisplays(display)
   if (content.mode === "hidden") {
     return (
       <PageLayout width="wide">
@@ -119,19 +127,17 @@ export function AnalyticsGate({
   if (access.status === "error") {
     return (
       <PageLayout width="wide">
-        <h1 className="text-page-title">{title}</h1>
+        <GateHeading title={title} breadcrumb={breadcrumb} heading={heading} />
         <DataRegionError title={locale === "en" ? "Could not verify access" : "権限を確認できませんでした"} onRetry={access.reload} retryLabel={locale === "en" ? "Try again" : undefined} data-testid="analytics-access-error" />
       </PageLayout>
     )
   }
-  // 最初の取得の失敗と、取得し直しの失敗（前の文脈は破棄している）。見出しは、内容を表示していたときと同じ位置に置く
+  // 最初の取得の失敗と、取得し直しの失敗（前の文脈は破棄している）。見出し（と Breadcrumb）は、内容を表示していたときと同じ位置に置く
   if (baseFailed) {
     const f = failureOf(base.error, locale === "en" ? "Could not load analysis conditions" : "集計の条件を取得できませんでした", locale)
     return (
       <PageLayout width="wide">
-        <h1 ref={failureFocus.heading} className="text-page-title">
-          {title}
-        </h1>
+        <GateHeading title={title} breadcrumb={breadcrumb} heading={heading} />
         <DataRegionError
           title={f.title}
           // 画面の入口の失敗では、ほかの領域も表示していない（領域の失敗の既定の文を使わない）
@@ -148,7 +154,7 @@ export function AnalyticsGate({
   if (!base.data) {
     return (
       <PageLayout width="wide" aria-busy="true" data-testid="analytics-pending">
-        <h1 className="text-page-title">{title}</h1>
+        <GateHeading title={title} breadcrumb={breadcrumb} heading={heading} />
         <div className="flex flex-col gap-4" aria-hidden="true">
           <Skeleton className="h-10 w-full max-w-xl" />
           <Skeleton className="h-32 w-full" />
@@ -161,8 +167,6 @@ export function AnalyticsGate({
   }
   return (
     <>
-      {/* 内容より前に置く（外れるときの後片付けは、兄弟の順に動く。内容の要素が文書から外れる前に、フォーカスを記録する） */}
-      {failureFocus.recorder}
       {/* 権限の再確認に失敗した（stale）：画面の構造は残し、各領域の値は表示しない。再確認の操作を示す */}
       {access.status === "stale" && (
         <div className="mx-auto w-full max-w-(--page-width-wide,90rem) px-4 pt-4 md:px-6" data-testid="analytics-access-stale">
@@ -177,6 +181,28 @@ export function AnalyticsGate({
       )}
       {children({ base: base.data, access, scopeKey, dataScope, verifying })}
     </>
+  )
+}
+
+/**
+ * 画面の内容以外の表示（読み込み中、失敗、認可を確かめられない）の見出し。Breadcrumb がある画面（Drill-down）は、内容と同じ構造
+ * （PageHeader の中の Breadcrumb の行と h1）にして、h1 と Breadcrumb を内容と同じ位置に置く
+ */
+function GateHeading({ title, breadcrumb, heading }: { title: string; breadcrumb: ReactNode; heading: RefObject<HTMLHeadingElement | null> }) {
+  if (!breadcrumb) {
+    return (
+      <h1 ref={heading} className="text-page-title">
+        {title}
+      </h1>
+    )
+  }
+  return (
+    <PageHeader>
+      <div className="basis-full">{breadcrumb}</div>
+      <PageHeaderContent>
+        <PageHeaderTitle ref={heading}>{title}</PageHeaderTitle>
+      </PageHeaderContent>
+    </PageHeader>
   )
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type RefObject } from "react"
+import { useEffect, useLayoutEffect, useRef } from "react"
 
 import { dateStringIn, type AnalysisContext, type WorkspaceId } from ".."
 import { useReferenceSignal } from "../adapter"
@@ -19,51 +19,88 @@ export function useWorkspaceSettingsSignal(workspaceId: WorkspaceId | null): num
  * 日付は、読み込んだ文脈のタイムゾーン（サーバーが今日を求めたタイムゾーン）で求める。認可の情報の組織のタイムゾーンは使わない
  * （ほかのセッションがタイムゾーンを変えても、認可の変更の知らせは届かず、古いままになる。item 60 のフォローアップのレビューの L2）。
  * 取得の条件に現在の時刻を含めない（時計が進むたびに取得中の要求を取り消さない。item 60 のレビューの 3）。
- * 同じ日付への取得し直しは 1 回だけにする（応答の今日が時計の日付と一致しない場合に、取得し直しを繰り返さない）
+ * 同じタイムゾーンの同じ日付への取得し直しは 1 回だけにする（応答の今日が時計の日付と一致しない場合に、取得し直しを繰り返さない）。
+ * 記録はタイムゾーンと日付の組にする（東京で 11/26 を取得した後に、タイムゾーンがホノルルに変わった場合も、ホノルルの 11/26 で取得し直す。
+ * PR #139 のレビューの L1）
  */
 export function useReloadOnWorkspaceDay(result: { status: string; reload: () => void }, context: Pick<AnalysisContext, "timeZone" | "today"> | undefined, now: number) {
   const day = context ? dateStringIn(context.timeZone, now) : null
   const behind = result.status === "ready" && context !== undefined && day !== context.today
+  const key = context && day !== null ? `${context.timeZone} ${day}` : null
   const requested = useRef<string | null>(null)
   const { reload } = result
   useEffect(() => {
-    if (!behind || day === null || requested.current === day) return
-    requested.current = day
+    if (!behind || key === null || requested.current === key) return
+    requested.current = key
     reload()
-  }, [behind, day, reload])
+  }, [behind, key, reload])
 }
 
 /**
- * 表示中の画面の内容を、取得の失敗の表示（見出しと DataRegionError）に置き換えたときのフォーカス。
- * 置き換えで外れた内容の中にフォーカスがあった場合だけ、失敗の表示の見出しへ移す（body に残さない）。
- * 内容の外（Sidebar、Header など）にフォーカスがある場合と、フォーカスがどこにもなかった（body）場合は、動かさない。
- * - recorder を、内容と同じ親の中で、内容より前に置く。内容が外れるとき、フォーカスのある要素を記録する（外れる部品の layout effect の後片付けは、
- *   兄弟の順に動き、それぞれの要素を文書から外す前に動く。内容の後に置くと、内容の要素が外れた後に記録し、フォーカスは body になっている）
- * - heading を失敗の表示の h1 に渡す。記録は、記録した commit の中だけで使う（ほかの理由で内容が外れた記録を、後の失敗で使わない）
+ * 画面の入口の表示。hidden：権限がない。access-error：認可を確かめられない。failure：集計の文脈の取得の失敗。
+ * pending：認可の確認と、文脈の取得の間。content：画面の内容
  */
-export function useFocusAfterContentRemoval(failed: boolean) {
-  const removed = useRef<Element | null>(null)
+export type ContextDisplay = "hidden" | "access-error" | "failure" | "pending" | "content"
+
+/**
+ * 集計の文脈の取得し直しに失敗してから、画面の内容を再び表示するまでの、表示の置き換えでのフォーカス。
+ * 表示を置き換えて、フォーカスしていた要素が文書から外れた（フォーカスが body に移った）場合だけ、次の表示の h1 へ移す。
+ * - 対象：内容から失敗の表示への置き換えと、その後、内容を再び表示するまでの置き換え（再試行の後の読み込み中の表示、再試行の失敗、
+ *   業務データや組織の設定の変更の知らせで取得し直した後の内容）。PR #139 のレビューの M2
+ * - 最初の読み込みの失敗の再試行と、各領域の再試行は、対象にしない（別に扱う）
+ * - 利用者がフォーカスをほかへ移した場合（内容の外の Sidebar、Header など）と、フォーカスがどこにもなかった（body）場合は、動かさない。
+ *   フォーカスのある要素を document の focusin で記録する。フォーカスが要素から離れて、移る先がない（body）ままになった場合は、
+ *   body を記録する（利用者がフォーカスを受けない場所を押した。ウィンドウからフォーカスが離れただけの場合は、要素がフォーカスを持ったまま）
+ * - 移すときは、スクロールしない（preventScroll。内容を表示していた位置のまま、読み上げとキーボードの位置だけを h1 に置く）
+ * heading を、内容以外の表示の h1 に渡す。内容の表示の h1 は、同じ親の中から探す（App Shell の main の h1 と同じ規則）
+ */
+export function useFocusAcrossContextDisplays(display: ContextDisplay) {
   const heading = useRef<HTMLHeadingElement>(null)
+  const container = useRef<Element | null>(null)
+  const focused = useRef<Element | null>(null)
+  const previous = useRef(display)
+  const recovering = useRef(false)
+  useEffect(() => {
+    focused.current = document.activeElement
+    let timer = 0
+    const onFocusIn = (event: FocusEvent) => {
+      focused.current = event.target as Element
+    }
+    const onFocusOut = (event: FocusEvent) => {
+      if (event.relatedTarget) return
+      const target = event.target
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        const active = document.activeElement
+        if (focused.current === target && (!active || active === document.body)) focused.current = document.body
+      })
+    }
+    document.addEventListener("focusin", onFocusIn)
+    document.addEventListener("focusout", onFocusOut)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener("focusin", onFocusIn)
+      document.removeEventListener("focusout", onFocusOut)
+    }
+  }, [])
   useLayoutEffect(() => {
-    const element = removed.current
-    removed.current = null
-    if (!failed || !element || element.isConnected) return
+    const h1 = heading.current
+    // 内容の表示の h1 を探す親（内容以外の表示と、内容の表示は、同じ親の子になる）
+    if (h1) container.current = h1.closest('[data-slot="page-layout"]')?.parentElement ?? null
+    const from = previous.current
+    previous.current = display
+    if (from === display) return
+    if (from === "content" && display === "failure") recovering.current = true
+    if (!recovering.current) return
+    if (display === "content" || display === "hidden") recovering.current = false
+    const removed = focused.current
+    if (!removed || removed === document.body || removed.isConnected) return
     const active = document.activeElement
     if (active && active !== document.body) return
-    const h1 = heading.current
-    if (!h1) return
-    if (!h1.hasAttribute("tabindex")) h1.setAttribute("tabindex", "-1")
-    h1.focus({ preventScroll: true })
+    const next = display === "content" ? container.current?.querySelector<HTMLElement>("h1") : h1
+    if (!next) return
+    if (!next.hasAttribute("tabindex")) next.setAttribute("tabindex", "-1")
+    next.focus({ preventScroll: true })
   })
-  return { heading, recorder: <RemovalRecorder target={removed} /> }
-}
-
-function RemovalRecorder({ target }: { target: RefObject<Element | null> }) {
-  useLayoutEffect(
-    () => () => {
-      target.current = document.activeElement
-    },
-    [target]
-  )
-  return null
+  return heading
 }

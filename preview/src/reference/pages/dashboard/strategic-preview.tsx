@@ -57,7 +57,7 @@ import {
   type TargetMetric,
 } from "../.."
 import { contentScrollElement, ReferencePreview, useAccessSignal, useDataSignal, useMockNow, type ReferencePageContext } from "../../adapter"
-import { useFocusAfterContentRemoval, useReloadOnWorkspaceDay, useWorkspaceSettingsSignal } from "../context-refresh"
+import { useFocusAcrossContextDisplays, useReloadOnWorkspaceDay, useWorkspaceSettingsSignal, type ContextDisplay } from "../context-refresh"
 import { baselineShort, comparisonShort, dateTime, describeFilters, filterParams, formatOf, monthDay, planDisplayName, regionName, unfairReason, yenFormat } from "./dashboard-preview-shared"
 import { unfairReasonShort } from "@/pages/analytics/analytics-format"
 
@@ -106,9 +106,10 @@ export function StrategicScreen(props: Ctx & { locale?: "ja" | "en" }) {
     fetcher: (_q, { signal }) => backend.api.analytics.context(scope, { signal }),
   })
   useReloadOnWorkspaceDay(context, context.data, now)
-  const contextFailed = content.mode !== "hidden" && !(content.mode === "pending" && (content.status === "error" || content.status === "stale")) && !context.data && context.status === "error"
-  // 取得し直しの失敗で画面の内容を外したときに、内容の中にあったフォーカスを、失敗の表示の見出しへ移す
-  const failureFocus = useFocusAfterContentRemoval(contextFailed)
+  const accessFailed = content.mode === "pending" && (content.status === "error" || content.status === "stale")
+  const display: ContextDisplay = content.mode === "hidden" ? "hidden" : accessFailed ? "access-error" : context.data ? "content" : context.status === "error" ? "failure" : "pending"
+  // 取得し直しの失敗で画面の内容を外したとき、その後に表示を置き換えたときに、外れた要素にあったフォーカスを、次の表示の h1 へ移す
+  const heading = useFocusAcrossContextDisplays(display)
   if (content.mode === "hidden") {
     return (
       <PageLayout width="wide">
@@ -117,10 +118,10 @@ export function StrategicScreen(props: Ctx & { locale?: "ja" | "en" }) {
     )
   }
   // 認可を確かめられない（通信の失敗など）：読み込み中のまま止めず、理由と取得し直す操作を示す
-  if (content.mode === "pending" && (content.status === "error" || content.status === "stale")) {
+  if (accessFailed) {
     return (
       <PageLayout width="wide" data-testid="strategic-access-error">
-        <h1 className="text-page-title">{locale === "en" ? "Business overview" : "事業の状況"}</h1>
+        <h1 ref={heading} className="text-page-title">{locale === "en" ? "Business overview" : "事業の状況"}</h1>
         <DataRegionError title={locale === "en" ? "Could not verify access" : "権限を確認できませんでした"} description={locale === "en" ? "Check your connection and try again. Metrics stay hidden until access is verified." : "接続を確かめてから、もう一度確認してください。権限を確認するまで、集計の値は表示しません。"} onRetry={access.reload} retryLabel={locale === "en" ? "Try again" : "もう一度確認"} />
       </PageLayout>
     )
@@ -129,7 +130,7 @@ export function StrategicScreen(props: Ctx & { locale?: "ja" | "en" }) {
     const failed = context.status === "error"
     return (
       <PageLayout width="wide" data-testid="strategic-loading" aria-busy={failed ? undefined : "true"}>
-        <h1 ref={failureFocus.heading} className="text-page-title">
+        <h1 ref={heading} className="text-page-title">
           {locale === "en" ? "Business overview" : "事業の状況"}
         </h1>
         {failed ? (
@@ -144,11 +145,7 @@ export function StrategicScreen(props: Ctx & { locale?: "ja" | "en" }) {
     )
   }
   return (
-    <>
-      {/* 内容より前に置く（外れるときの後片付けは、兄弟の順に動く。内容の要素が文書から外れる前に、フォーカスを記録する） */}
-      {failureFocus.recorder}
-      <StrategicContent {...props} locale={locale} context={context.data} access={access} verified={content.mode !== "pending"} dataSignal={dataSignal} />
-    </>
+    <StrategicContent {...props} locale={locale} context={context.data} access={access} verified={content.mode !== "pending"} dataSignal={dataSignal} />
   )
 }
 

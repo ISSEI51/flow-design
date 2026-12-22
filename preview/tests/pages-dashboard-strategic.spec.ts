@@ -915,6 +915,93 @@ test.describe("Reference Application: the analysis context of Strategic Dashboar
     await settle(page)
     expect(await contextRequests(page)).toEqual(["analytics.context"])
   })
+
+  // ---------------------------------------------------------------- PR #139 の独立したレビューの M2、L2
+  const failureOf = (page: Page) => page.getByTestId("strategic-loading").locator("[data-slot=data-region-error]")
+  const releaseContext = (page: Page) =>
+    page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("analytics.context")
+      await c.release({ kind: "analytics.context" })
+    })
+  /** 内容の中（プランの絞り込み）にフォーカスを置いて、タイムゾーンの変更の後の文脈の取得し直しを失敗させる。フォーカスは失敗の表示の h1 に移る */
+  const failStrategic = async (page: Page) => {
+    await stopRealTime(page)
+    await openApp(page)
+    const inside = page.getByTestId("strategic-plan-filter")
+    await inside.focus()
+    await expect(inside).toBeFocused()
+    expect(await changeTimeZone(page, true)).toBe("succeeded")
+    const failure = failureOf(page)
+    await expect(failure).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator("main h1")).toBeFocused()
+    return failure
+  }
+  /** 失敗の表示の再試行をキーボードで押す。文脈の要求は保留する（読み込み中の表示を確かめるため）。fail は、その要求を失敗させる */
+  const retryWithKeyboard = async (page: Page, failure: Locator, fail: boolean) => {
+    await page.evaluate((fail) => {
+      const c = window.__fdReference!.control
+      c.hold("analytics.context")
+      if (fail) c.failNext("analytics.context", "network-before")
+    }, fail)
+    const retry = failure.getByRole("button", { name: "再試行" })
+    await retry.focus()
+    await expect(retry).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect(page.getByTestId("strategic-loading")).toHaveAttribute("aria-busy", "true")
+  }
+
+  // M2（a）：取得し直しの失敗の後、再試行を押すと、押したボタンは読み込み中の表示で外れる。フォーカスを読み込み中の表示の h1 に移し、
+  // 内容を表示したら、内容の h1 に移す。修正の前は、どちらも body に残った
+  test("after a retry of the failed refresh, focus moves from the removed retry button to the heading, then to the heading of the loaded page", async ({ page }) => {
+    const failure = await failStrategic(page)
+    await retryWithKeyboard(page, failure, false)
+    await expect(page.locator("main h1")).toBeFocused()
+    await releaseContext(page)
+    await expect(page.getByTestId("strategic-dashboard")).toBeVisible({ timeout: 10_000 })
+    await settle(page)
+    await frames(page)
+    await expect(page.getByTestId("strategic-dashboard").locator("h1")).toBeFocused()
+  })
+
+  // M2（b）：再試行も失敗した。フォーカスは h1 に残る。修正の前は body に残った
+  test("when the retry fails again, focus stays on the heading", async ({ page }) => {
+    const failure = await failStrategic(page)
+    await retryWithKeyboard(page, failure, true)
+    await expect(page.locator("main h1")).toBeFocused()
+    await releaseContext(page)
+    await expect(failure).toBeVisible({ timeout: 10_000 })
+    await frames(page)
+    await expect(page.locator("main h1")).toBeFocused()
+  })
+
+  // M2（c）：失敗の表示の h1 にフォーカスを移した後、組織の設定の変更の知らせ（原価率）で取得し直して、内容を表示した。フォーカスを内容の h1 に移す。
+  // 修正の前は、外れた h1 から body に移った
+  test("when a change of the workspace settings loads the page again after the failed refresh, focus moves from the heading of the failure to the heading of the page", async ({ page }) => {
+    await failStrategic(page)
+    await page.evaluate(() => window.__fdReference!.control.setCostRate("ws_hq" as never, "standard", 0.31))
+    await expect(page.getByTestId("strategic-dashboard")).toBeVisible({ timeout: 10_000 })
+    await settle(page)
+    await frames(page)
+    await expect(page.getByTestId("strategic-dashboard").locator("h1")).toBeFocused()
+  })
+
+  // L2：組織の設定ではない業務データの変更（目標）では、各領域を取得し直し、文脈は取得し直さない。組織の設定の変更（原価率）では、文脈を 1 回取得し直す。
+  // 業務データのすべての変更で文脈を取得し直す実装では、目標の変更でも文脈を要求する
+  test("a data change other than the workspace settings reloads the regions without a request for the analysis context", async ({ page }) => {
+    await stopRealTime(page)
+    await openApp(page)
+    await clearRequests(page)
+    await page.evaluate(() => window.__fdReference!.control.setTarget("ws_hq" as never, "revenue", "2026-09", 1))
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.requests().length)).toBeGreaterThan(0)
+    await settle(page)
+    expect(await contextRequests(page)).toEqual([])
+    await clearRequests(page)
+    await page.evaluate(() => window.__fdReference!.control.setCostRate("ws_hq" as never, "standard", 0.31))
+    await expect.poll(() => contextRequests(page)).toEqual(["analytics.context"])
+    await settle(page)
+    expect(await contextRequests(page)).toEqual(["analytics.context"])
+  })
 })
 
 // 保存した画像は、目視で確かめる（preview/screenshots/。Git の管理外）
