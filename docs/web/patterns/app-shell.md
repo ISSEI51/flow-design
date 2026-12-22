@@ -47,7 +47,8 @@
 - `AppShell` は画面の高さを `100dvh` に固定し、`overflow: hidden` にする。document はスクロールしない。
 - `AppShellMain`（`<main>`）だけが縦にスクロールする（`overflow-y: auto`、`overscroll-behavior: contain`）。
 - Sidebar のメニューは `SidebarContent` の中で独立してスクロールする。
-- 読み込みが終わって内容を新しい要素に置き換えても、main のスクロールの位置は変わらない。WebKit では、Container Query の基準の要素（`PageLayout` など）の中の新しい内容が、レイアウトの途中で一時的に高さを持たず、位置が先頭や途中まで戻るため、`AppShellMain` と `MinimalShell` が、main をスクロールしている間だけスクロールの範囲を保つ（v0.1.2）。main ではなく document や製品の要素をスクロールさせる構成では保たない。
+- main をスクロールした後に上の内容の高さが変わるか、読み込みが終わって内容が新しい要素に置き換わったときは、見えていた要素のうち残っている最初のもの（文を優先する）を動かさない。残っているものがなければ、スクロールの位置を変えない。Chromium と Firefox では、ブラウザの位置の調整（`overflow-anchor`）に任せる。WebKit は、Container Query の基準の要素（`PageLayout` など）の中を置き換えると、位置が戻るか先へ進むため、`AppShellMain` と `MinimalShell` が、最初にスクロールした時点で main に `overflow-anchor: none` を設定し、代わりに位置を合わせる。
+- 次の場合は合わせない：main の先頭にいる場合、製品が main のスクロールの位置を設定した場合、行を並べ替えた場合、製品が main に `overflow-anchor: none` を指定した場合、main ではなく document や製品の要素がスクロールする場合。内容が短くなって元の位置まで届かない場合は、新しい末尾になる。残っている要素の間の内容の高さが変わると、そのうちの 1 つだけが動かない。
 - ナビゲーションとヘッダーは `position: fixed` で内容に重ねず、レイアウトの中に置く。そのため、メインの内容の操作対象を隠さない。
 
 ## 設計の判断基準

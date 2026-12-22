@@ -533,7 +533,7 @@ test.describe("loading does not move pressable controls @webkit", () => {
     await expect(page.getByTestId("analysis-overview").getByRole("heading", { level: 1, name: title, exact: true })).toBeFocused()
   })
 
-  // item 61（v0.1.2）：読み込み中の表示をスクロールした後に読み込みが終わっても、main のスクロールの位置が変わらないこと。
+  // item 61：読み込み中の表示をスクロールした後に読み込みが終わっても、main のスクロールの位置が変わらないこと。
   // 修正の前は、WebKit の 2 つの project で 40 から 0 に戻り、見出しが 40px 下に動いた（flow-design-evidence/item61-webkit-scroll）
   for (const s of [
     { name: "ホーム", loading: "strategic-loading", loaded: "strategic-dashboard" },
@@ -555,7 +555,7 @@ test.describe("loading does not move pressable controls @webkit", () => {
       await page.setViewportSize({ width: isMobile ? 393 : 1280, height: 260 })
       const measure = () => page.getByTestId("app-main").evaluate((el) => ({ top: el.scrollTop, h1: Math.round(el.querySelector("h1")!.getBoundingClientRect().top) }))
       await page.getByTestId("app-main").evaluate((el) => { el.scrollTop = 40 })
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))) // App Shell が範囲を合わせるまで
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50)))))
       const before = await measure()
       expect(before.top).toBe(40)
       await releaseHeld(page, "analytics.context")
@@ -580,44 +580,55 @@ test.describe("loading does not move pressable controls @webkit", () => {
       return el.scrollTop
     })
     expect(top).toBeGreaterThan(400)
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))) // App Shell が範囲を合わせるまで
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50)))))
     await releaseHeld(page, "jobs.list")
     await quiet(page)
     expect(await main.evaluate((el) => el.scrollTop)).toBeGreaterThanOrEqual(top - 1)
   })
 
-  // ページの末尾まで読んでいる間に、目標の値が届いて上の領域が高くなる。見ている文は動かない（ブラウザの位置の調整）。
-  // App Shell がスクロールの範囲を合わせる時点が早すぎると、WebKit でこの調整が働かなくなる
-  test("Reference Application, Strategic Dashboard scrolled to its end: the visible text does not move when the targets arrive", async ({ page, isMobile }) => {
-    await page.setViewportSize(isMobile ? { width: 393, height: 400 } : { width: 1280, height: 260 })
-    await page.addInitScript(controlOnCreate, { hold: ["analytics.targets", "analytics.series", "analytics.bridge"] })
-    await page.goto("/#/reference-app?route=dashboard.strategic")
-    await page.waitForFunction(() => window.__fdReference !== undefined)
-    await signInSato(page)
-    await expect(page.getByTestId("strategic-dashboard")).toBeVisible()
-    await expect.poll(async () => (await held(page)).some((h) => h.kind === "analytics.targets")).toBe(true)
-    await expect.poll(async () => (await unsettled(page)) - (await held(page)).length).toBe(0)
-    const main = page.getByTestId("app-main")
-    await main.evaluate((el) => { el.scrollTop = el.scrollHeight })
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))) // App Shell が範囲を合わせるまで
-    const height = await main.evaluate((el) => el.scrollHeight)
-    // 見えている文の要素と、その上端の位置を覚える
-    const seen = await main.evaluateHandle((el) => {
-      const box = el.getBoundingClientRect()
-      return [...el.querySelectorAll("*")]
-        .filter((e) => e.children.length === 0 && e.textContent!.trim() !== "")
-        .map((e) => ({ e, rect: e.getBoundingClientRect() }))
-        .filter(({ rect }) => rect.height > 0 && rect.top >= box.top && rect.bottom <= box.bottom)
-        .map(({ e, rect }) => ({ e, top: rect.top }))
+  // 読んでいる途中で、上の領域や見ている領域が読み込みを終える。置き換えた後も残る、見えていた文は動かない。
+  // 修正の前は、WebKit の 2 つの project で 121px から 1528px 動いた
+  for (const s of [
+    { name: "Strategic Dashboard at its end, the targets", route: "dashboard.strategic", hold: ["analytics.targets", "analytics.series", "analytics.bridge"], ready: "strategic-dashboard", at: null },
+    { name: "Comparison Report in the middle, the values", route: "analytics.comparison", hold: ["analytics.values", "analytics.series"], ready: "comparison-report", at: { desktop: { heading: "解約率の分類別の差", y: 144 }, mobile: { heading: "解約率の推移", y: 262 } } },
+    { name: "Record Detail at its end, the customer", route: "data.detail&customerId=cus_0002", hold: ["customers.get", "customers.activity"], ready: "record-detail", at: null },
+  ]) {
+    test(`Reference Application, ${s.name}: the visible text does not move when the read finishes`, async ({ page, isMobile }) => {
+      await page.setViewportSize(isMobile ? { width: 393, height: 400 } : { width: 1280, height: 260 })
+      await page.addInitScript(controlOnCreate, { hold: s.hold })
+      await page.goto(`/#/reference-app?route=${s.route}`)
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      await signInSato(page)
+      await expect(page.getByTestId(s.ready)).toBeVisible()
+      await expect.poll(async () => (await held(page)).some((h) => h.kind === s.hold[0])).toBe(true)
+      await expect.poll(async () => (await unsettled(page)) - (await held(page)).length).toBe(0)
+      const main = page.getByTestId("app-main")
+      // 末尾まで、または見出しが main の上端から y の位置に来るまでスクロールする
+      await main.evaluate((el, at) => {
+        if (!at) return void (el.scrollTop = el.scrollHeight)
+        const heading = [...el.querySelectorAll("h2")].find((h) => h.textContent === at.heading)!
+        el.scrollTop += Math.round(heading.getBoundingClientRect().top - el.getBoundingClientRect().top - at.y)
+      }, s.at && (isMobile ? s.at.mobile : s.at.desktop))
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50)))))
+      const height = await main.evaluate((el) => el.scrollHeight)
+      // 見えている文の要素と、その上端の位置を覚える
+      const seen = await main.evaluateHandle((el) => {
+        const box = el.getBoundingClientRect()
+        return [...el.querySelectorAll("*")]
+          .filter((e) => e.children.length === 0 && e.textContent!.trim() !== "")
+          .map((e) => ({ e, rect: e.getBoundingClientRect() }))
+          .filter(({ rect }) => rect.height > 0 && rect.top >= box.top && rect.bottom <= box.bottom)
+          .map(({ e, rect }) => ({ e, top: rect.top }))
+      })
+      await releaseHeld(page, s.hold[0])
+      await expect.poll(() => main.evaluate((el) => el.scrollHeight)).not.toBe(height)
+      await expect.poll(async () => (await unsettled(page)) - (await held(page)).length).toBe(0)
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+      const moved = await seen.evaluate((list) => list.filter(({ e }) => e.isConnected && e.getBoundingClientRect().height > 0).map(({ e, top }) => Math.abs(e.getBoundingClientRect().top - top)))
+      expect(moved.length).toBeGreaterThan(0)
+      expect(Math.max(...moved)).toBeLessThanOrEqual(1)
     })
-    await releaseHeld(page, "analytics.targets")
-    await expect.poll(() => main.evaluate((el) => el.scrollHeight)).toBeGreaterThan(height + 300)
-    await expect.poll(async () => (await unsettled(page)) - (await held(page)).length).toBe(0)
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-    const moved = await seen.evaluate((list) => list.filter(({ e }) => e.isConnected && e.getBoundingClientRect().height > 0).map(({ e, top }) => Math.abs(e.getBoundingClientRect().top - top)))
-    expect(moved.length).toBeGreaterThan(0)
-    expect(Math.max(...moved)).toBeLessThanOrEqual(1)
-  })
+  }
 
   // 利用開始の準備の状態が一度決まった後に、権限を確かめ直す（認可の版が進む）間は、ページを読み込み中に戻さない（押せる状態とフォーカスを保つ）。
   // Checklist は、最後に表示した高さの Skeleton で場所を確保する（下の操作を動かさない）。

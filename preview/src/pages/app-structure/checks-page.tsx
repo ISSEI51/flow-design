@@ -58,7 +58,7 @@ export function StructureChecks() {
   if (c === "toast") return <ToastCheck params={params} />
   if (c === "toast-nested") return <ToastNestedCheck />
   if (c === "toast-minimal") return <ToastMinimalCheck params={params} />
-  if (c === "replace") return <ReplaceCheck minimal={params.get("shell") === "minimal"} />
+  if (c === "replace") return <ReplaceCheck minimal={params.get("shell") === "minimal"} after={params.get("after") === "on"} />
   return <FocusCheck params={params} />
 }
 
@@ -239,7 +239,7 @@ function FocusPage({ page, href }: { page: string; href: (id: string) => string 
 //   product-scroll  ページの全体を置き換え、製品が同じ描画（layout effect）で main のスクロールの位置を 120 に設定する
 type Replacement = "page" | "region" | "short" | "product-scroll"
 
-function ReplaceCheck({ minimal }: { minimal: boolean }) {
+function ReplaceCheck({ minimal, after }: { minimal: boolean; after: boolean }) {
   const [state, setState] = useState<{ kind: Replacement | null; page: number; region: number }>({ kind: null, page: 0, region: 0 })
   useEffect(() => {
     const w = window as unknown as { __replaceContent?: (kind: Replacement) => void }
@@ -272,6 +272,8 @@ function ReplaceCheck({ minimal }: { minimal: boolean }) {
             <div>{rows("領域の行", 30)}</div>
             <div>補足</div>
           </PageColumns>
+          {/* 置き換える領域の後に続く内容（after=on） */}
+          {after && rows("後の行", 40)}
         </>
       )}
     </PageLayout>

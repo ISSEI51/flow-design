@@ -199,11 +199,11 @@ test.describe("Navigation: links, routers, IDs", { tag: "@webkit" }, () => {
 
 // ------------------------------------------------------------------ 内容の置き換えとスクロールの位置
 
-// item 61（v0.1.2）：main をスクロールした状態で、製品が内容を新しい要素に置き換える（読み込みの完了など）。
+// item 61：main をスクロールした状態で、製品が内容を新しい要素に置き換える（読み込みの完了など）。
 // WebKit は、新しい Container Query の基準の要素（PageLayout、PageColumns）を中身のない高さで一度レイアウトし、その高さに
 // スクロールの位置を切り詰める。修正の前は、WebKit の 2 つの project で位置が失われた（Chromium は失われない）。
 test.describe("App Shell: scroll position when the content is replaced", { tag: "@webkit" }, () => {
-  // App Shell は、スクロールから 2 フレームの後に範囲を合わせる。それが終わるまで待つ
+  // スクロールの通知と、内容の変化に対する位置の調整が終わるまで待つ
   const frames = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50)))))
   const scrollOf = (page: Page) => main(page).evaluate((el) => ({ top: el.scrollTop, max: el.scrollHeight - el.clientHeight }))
   // 内容（ページ）の高さだけで決まるスクロールの範囲
@@ -260,7 +260,7 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
       expect(Math.abs(after.max - (await contentRange(page)))).toBeLessThanOrEqual(1)
     })
 
-    // ブラウザの位置の調整（overflow-anchor）を止めないこと。範囲を保つ要素の入れ方によっては、WebKit で調整が働かなくなる
+    // 上の内容の高さが変わっても、見えている行は動かない（ブラウザ、または App Shell が位置を合わせる）
     test(`${name}: rows removed above the visible part do not move the visible rows`, async ({ page }) => {
       await openCheck(page, `case=replace&shell=${shell}`)
       await main(page).evaluate((el) => { el.scrollTop = 1100 })
@@ -274,6 +274,143 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
         return Math.abs(row.getBoundingClientRect().top - top)
       })
       expect(moved).toBeLessThanOrEqual(1)
+    })
+
+    test(`${name}: content above the visible part made higher does not move the visible rows`, async ({ page }) => {
+      await openCheck(page, `case=replace&shell=${shell}`)
+      await main(page).evaluate((el) => { el.scrollTop = 1100 })
+      await frames(page)
+      const moved = await main(page).evaluate(async (el) => {
+        const row = [...el.querySelectorAll("li")].find((li) => li.getBoundingClientRect().top > el.getBoundingClientRect().top + 20)!
+        const top = row.getBoundingClientRect().top
+        el.querySelector("li")!.style.height = "200px"
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+        return Math.abs(row.getBoundingClientRect().top - top)
+      })
+      expect(moved).toBeLessThanOrEqual(1)
+    })
+
+    // 修正の前は、WebKit が、置き換えの途中のレイアウトで後の行を基準に選び、位置が大きく先へ進んだ
+    test(`${name}: replacing a region with content after it keeps the scroll position`, async ({ page }) => {
+      await openCheck(page, `case=replace&after=on&shell=${shell}`)
+      const { before, after } = await replaceAt(page, 1200, "region")
+      expect(after).toEqual(before)
+    })
+
+    test(`${name}: replacing the page after a second scroll keeps the scroll position`, async ({ page }) => {
+      await openCheck(page, `case=replace&shell=${shell}`)
+      await main(page).evaluate((el) => { el.scrollTop = 100 })
+      await frames(page)
+      const { before, after } = await replaceAt(page, 1200, "page")
+      expect(after).toEqual(before)
+    })
+
+    test(`${name}: replacing the page in the frame of the scroll keeps the scroll position`, async ({ page }) => {
+      await openCheck(page, `case=replace&shell=${shell}`)
+      await main(page).evaluate(async (el) => {
+        el.scrollTop = 600
+        await new Promise((r) => el.addEventListener("scroll", r, { once: true }))
+        ;(window as unknown as { __replaceContent: (kind: string) => void }).__replaceContent("page")
+      })
+      await expect(page.getByTestId("replace-page")).toHaveAttribute("data-version", "1")
+      await frames(page)
+      expect((await scrollOf(page)).top).toBe(600)
+    })
+
+    // main の子の大きさが変わらないため、子の大きさだけでは気付けない
+    test(`${name}: content made shorter inside an element of a fixed height leaves no extra scroll range`, async ({ page }) => {
+      await openCheck(page, `case=replace&shell=${shell}`)
+      await page.getByTestId("replace-page").evaluate((el) => { el.style.height = "300px" })
+      await main(page).evaluate((el) => { el.scrollTop = el.scrollHeight })
+      await frames(page)
+      const before = await scrollOf(page)
+      await page.getByTestId("replace-region").evaluate((el) => { el.style.display = "none" })
+      await frames(page)
+      const after = await scrollOf(page)
+      expect(after.max).toBeLessThan(before.max - 1000)
+      expect(Math.abs(after.top - after.max)).toBeLessThanOrEqual(1)
+      // 先頭に戻すと、内容だけで決まる範囲になる
+      await main(page).evaluate((el) => { el.scrollTop = 0 })
+      await frames(page)
+      expect(Math.abs((await scrollOf(page)).max - after.max)).toBeLessThanOrEqual(1)
+    })
+
+    // main の中の DOM を変えずに（スタイルシートで）、置き換えた後の内容を短くする
+    test(`${name}: replaced content made shorter by a style sheet leaves no extra scroll range`, async ({ page }) => {
+      await openCheck(page, `case=replace&shell=${shell}`)
+      await main(page).evaluate((el) => { el.scrollTop = el.scrollHeight })
+      await frames(page)
+      await page.evaluate(() => (window as unknown as { __replaceContent: (kind: string) => void }).__replaceContent("page"))
+      await expect(page.getByTestId("replace-page")).toHaveAttribute("data-version", "1")
+      await frames(page)
+      const before = await scrollOf(page)
+      await page.addStyleTag({ content: "[data-testid=replace-region] { display: none }" })
+      await frames(page)
+      const after = await scrollOf(page)
+      expect(after.max).toBeLessThan(before.max - 1000)
+      expect(Math.abs(after.max - Math.max(0, await contentRange(page)))).toBeLessThanOrEqual(1)
+    })
+
+    test(`${name}: rows put in another order do not change the scroll position`, async ({ page, browserName }) => {
+      test.skip(browserName !== "webkit", "App Shell が位置を合わせる WebKit だけの検品。Chromium は、ブラウザの位置の調整が動いた行に従う")
+      await openCheck(page, `case=replace&shell=${shell}`)
+      await main(page).evaluate((el) => { el.scrollTop = 200 })
+      await frames(page)
+      await main(page).evaluate((el) => {
+        const list = el.querySelector("ul")!
+        for (const row of [...list.children].reverse().slice(1)) list.append(row)
+      })
+      await frames(page)
+      expect((await scrollOf(page)).top).toBe(200)
+    })
+
+    // 見えている最初の行が取り除かれるか（replaced）、文のない要素（Skeleton など）である場合（empty）も、残っている文を動かさない
+    for (const first of ["replaced", "empty"] as const) {
+      test(`${name}: visible text stays when the first visible row is ${first} and the content above the text gets higher`, async ({ page, browserName }) => {
+        test.skip(browserName !== "webkit", "App Shell が位置を合わせる WebKit だけの検品。Chromium の位置の調整は、残っている次の行や、文のある行を選び直さない")
+        await openCheck(page, `case=replace&shell=${shell}`)
+        const list = main(page).locator("ul").first()
+        await list.evaluate((el, first) => { if (first === "empty") el.children[9].textContent = "" }, first)
+        await main(page).evaluate((el) => {
+          el.scrollTop += el.querySelector("ul")!.children[9].getBoundingClientRect().top - el.getBoundingClientRect().top - 10
+        })
+        await frames(page)
+        const moved = await list.evaluate(async (el, first) => {
+          const [row, text] = [el.children[9] as HTMLElement, el.children[10]]
+          const top = text.getBoundingClientRect().top
+          if (first === "replaced") {
+            const next = row.cloneNode(true) as HTMLElement
+            next.style.height = "200px"
+            row.replaceWith(next)
+          } else row.style.height = "200px"
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+          return Math.abs(text.getBoundingClientRect().top - top)
+        }, first)
+        expect(moved).toBeLessThanOrEqual(1)
+      })
+    }
+
+    test(`${name}: a position the product sets while content above gets higher is kept`, async ({ page }) => {
+      await openCheck(page, `case=replace&shell=${shell}`)
+      await main(page).evaluate((el) => { el.scrollTop = 1100 })
+      await frames(page)
+      await main(page).evaluate((el) => {
+        el.querySelector("li")!.style.height = "200px"
+        el.scrollTop = 500
+      })
+      await frames(page)
+      expect((await scrollOf(page)).top).toBe(500)
+    })
+
+    // 位置を失わないブラウザ（Chromium）には、何も加えない
+    test(`${name}: the element that keeps the range is added only in browsers that lose the position`, async ({ page, browserName }) => {
+      await openCheck(page, `case=replace&shell=${shell}`)
+      const range = main(page).locator("[data-slot=app-shell-scroll-range]")
+      await expect(range).toHaveCount(0)
+      await main(page).evaluate((el) => { el.scrollTop = 600 })
+      await frames(page)
+      await expect(range).toHaveCount(browserName === "webkit" ? 1 : 0)
+      expect(await main(page).evaluate((el) => el.style.getPropertyValue("overflow-anchor"))).toBe(browserName === "webkit" ? "none" : "")
     })
 
     test(`${name}: content made shorter in place, and a window made higher, leave no extra scroll range`, async ({ page }) => {
