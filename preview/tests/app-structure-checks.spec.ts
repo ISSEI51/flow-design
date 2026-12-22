@@ -399,11 +399,15 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
     })
   }
 
-  // 見えている最初の行（10 行目）が取り除かれるか（replaced）、文のない要素（Skeleton など）である場合（empty）に、行を高くする。次の行の文が動いた量を返す
-  async function growFirstVisibleRow(page: Page, shell: string, first: "replaced" | "empty") {
+  // 見えている最初の行（10 行目）が取り除かれるか（replaced）、文のない要素（Skeleton など）か、見えない文（更新中の表示の場所など）である場合（invisible）に、行を高くする。次の行の文が動いた量を返す
+  async function growFirstVisibleRow(page: Page, shell: string, first: "replaced" | "empty" | "invisible") {
     await openCheck(page, `case=replace&shell=${shell}`)
     const list = main(page).locator("ul").first()
-    await list.evaluate((el, first) => { if (first === "empty") el.children[9].textContent = "" }, first)
+    await list.evaluate((el, first) => {
+      const row = el.children[9] as HTMLElement
+      if (first === "empty") row.textContent = ""
+      if (first === "invisible") row.style.visibility = "hidden"
+    }, first)
     await main(page).evaluate((el) => {
       el.scrollTop += el.querySelector("ul")!.children[9].getBoundingClientRect().top - el.getBoundingClientRect().top - 10
     })
@@ -444,6 +448,11 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
     test(`${name}: visible text stays when the first visible row has no text and gets higher`, async ({ page, browserName }) => {
       test.skip(browserName !== "webkit", "Chromium の位置の調整は、文のない行も基準にする")
       expect(await growFirstVisibleRow(page, shell, "empty")).toBeLessThanOrEqual(1)
+    })
+
+    test(`${name}: visible text stays when the row above it is invisible and gets higher`, async ({ page, browserName }) => {
+      test.skip(browserName !== "webkit", "Chromium の位置の調整は、見えない行も基準にする")
+      expect(await growFirstVisibleRow(page, shell, "invisible")).toBeLessThanOrEqual(1)
     })
   }
 })

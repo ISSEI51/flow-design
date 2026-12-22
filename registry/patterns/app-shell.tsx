@@ -123,9 +123,11 @@ function visibleAnchors(main: HTMLElement): ScrollAnchor[] {
       const style = getComputedStyle(element)
       if (style.position === "absolute" || style.position === "fixed" || style.position === "sticky") continue
       if (style.getPropertyValue("overflow-anchor") === "none" || (boxless && style.display !== "contents")) continue
+      // 場所だけを確保している見えない要素（更新中の表示など）は基準にしない
+      if (style.opacity === "0") continue
       const count = whole.length + cut.length + empty.length
       visit(element)
-      if (boxless || outside || whole.length + cut.length + empty.length > count) continue
+      if (boxless || outside || style.visibility !== "visible" || whole.length + cut.length + empty.length > count) continue
       const filled = element.textContent !== "" || element.matches("input, select, textarea")
       ;(!filled ? empty : rect.top >= view.top ? whole : cut).push({ element, offset: offsetWithin(main, element) })
     }
