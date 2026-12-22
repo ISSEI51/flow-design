@@ -319,6 +319,60 @@ test.describe("App Shell: focus after navigation", { tag: "@webkit" }, () => {
     await expect(input).toBeFocused()
   })
 
+  // item 60 のフォローアップ（PR #137 の独立したレビューの L1）：修正の 3 つの規則の検品。
+  // それぞれの規則を外した変異（flow-design-evidence/item60-followups/mutants）は、対応する 1 件で失敗する
+  const finishLoadingAs = (page: Page, result: "partial") => page.evaluate((r) => (window as unknown as { __finishLoading: (result: "partial") => void }).__finishLoading(r), result)
+  // 一部を読み込んだ表示の h1（読み込み中の表示の h1 だけを、別の要素に置き換える）
+  const partialHeading = (page: Page) => page.getByTestId("replaced-partial-heading")
+
+  test("a heading replaced twice (loading, partly loaded, loaded): focus follows each replacement", async ({ page, isMobile }) => {
+    await openCheck(page, "case=focus&p=heading")
+    await navigate(page, isMobile, "見出しを置き換える")
+    await expect(replacedLoadingHeading(page)).toBeFocused()
+    await finishLoadingAs(page, "partial")
+    await expect(partialHeading(page)).toBeFocused()
+    // 1 回目の置き換えで移した h1 も記録する（記録しないと、2 回目の置き換えでフォーカスが body に移る）
+    await finishLoading(page)
+    await expect(page.getByTestId("replaced-loaded").getByRole("heading", { level: 1, name: "見出しを置き換える" })).toBeFocused()
+    expect(await focusIsOnBody(page)).toBe(false)
+  })
+
+  test("a heading replaced while main is scrolled: focus moves to the new h1 without scrolling main", async ({ page, isMobile }) => {
+    await openCheck(page, "case=focus&p=heading")
+    await navigate(page, isMobile, "見出しを置き換える")
+    await expect(replacedLoadingHeading(page)).toBeFocused()
+    // 利用者が読み込み中の表示をスクロールした（h1 は main の表示の範囲の外）
+    const scrolled = await main(page).evaluate((el) => {
+      el.scrollTop = 400
+      const h1 = el.querySelector("h1")!.getBoundingClientRect()
+      return { top: el.scrollTop, h1Above: h1.bottom <= el.getBoundingClientRect().top }
+    })
+    expect(scrolled).toEqual({ top: 400, h1Above: true })
+    // 置き換えた後の h1（一部を読み込んだ表示。Sticky の Page Header の中ではなく、main の表示の範囲の外にある）へ、スクロールせずに移す
+    await finishLoadingAs(page, "partial")
+    await expect(partialHeading(page)).toBeFocused()
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+    expect(await main(page).evaluate((el) => el.scrollTop)).toBe(400)
+  })
+
+  test("the window loses focus while the h1 has focus: a later replacement still moves focus to the new h1", async ({ page, isMobile }) => {
+    await openCheck(page, "case=focus&p=heading")
+    await navigate(page, isMobile, "見出しを置き換える")
+    await expect(replacedLoadingHeading(page)).toBeFocused()
+    // ウィンドウからフォーカスが離れると、フォーカスしている要素は blur と focusout を受け取り、document.activeElement のまま残る。
+    // その順序の event を送る（ヘッドレスのブラウザでは、ウィンドウのフォーカスを外せないため）
+    const stays = await replacedLoadingHeading(page).evaluate((el) => {
+      el.dispatchEvent(new FocusEvent("blur"))
+      el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }))
+      return document.activeElement === el
+    })
+    expect(stays).toBe(true)
+    // App Shell は、focusout の後のタスク（setTimeout 0）で記録を確かめる。ここで登録した setTimeout 0 が終わった時点で、確認は終わっている
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 0)))
+    await finishLoading(page)
+    await expect(page.getByTestId("replaced-loaded").getByRole("heading", { level: 1, name: "見出しを置き換える" })).toBeFocused()
+  })
+
   test("focusOnNavigate=false: when the next page replaces the h1 that received focus, focus is not moved to the new page's h1", async ({ page }) => {
     await openCheck(page, "case=focus&p=heading")
     await setHash(page, "#/structure-checks?case=focus&p=long")
