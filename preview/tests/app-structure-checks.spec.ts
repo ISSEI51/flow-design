@@ -197,6 +197,94 @@ test.describe("Navigation: links, routers, IDs", { tag: "@webkit" }, () => {
   })
 })
 
+// ------------------------------------------------------------------ 内容の置き換えとスクロールの位置
+
+// item 61（v0.1.2）：main をスクロールした状態で、製品が内容を新しい要素に置き換える（読み込みの完了など）。
+// WebKit は、新しい Container Query の基準の要素（PageLayout、PageColumns）を中身のない高さで一度レイアウトし、その高さに
+// スクロールの位置を切り詰める。修正の前は、WebKit の 2 つの project で位置が失われた（Chromium は失われない）。
+test.describe("App Shell: scroll position when the content is replaced", { tag: "@webkit" }, () => {
+  const frames = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  const scrollOf = (page: Page) => main(page).evaluate((el) => ({ top: el.scrollTop, max: el.scrollHeight - el.clientHeight }))
+  // 内容（ページ）の高さだけで決まるスクロールの範囲
+  const contentRange = (page: Page) => main(page).evaluate((el) => el.querySelector("[data-testid=replace-page]")!.getBoundingClientRect().height - el.clientHeight)
+  // main を top までスクロールし、scroll の event が届いた後に、内容を置き換える。置き換えの前後の位置と範囲を返す
+  async function replaceAt(page: Page, top: number, kind: "page" | "region" | "short" | "product-scroll") {
+    await main(page).evaluate((el, top) => { el.scrollTop = top }, top)
+    await frames(page)
+    const before = await scrollOf(page)
+    expect(before.top).toBe(top)
+    await page.evaluate((k) => (window as unknown as { __replaceContent: (kind: string) => void }).__replaceContent(k), kind)
+    await expect(page.getByTestId(kind === "region" ? "replace-region" : "replace-page")).toHaveAttribute("data-version", "1")
+    await frames(page)
+    return { before, after: await scrollOf(page) }
+  }
+
+  for (const shell of ["app", "minimal"] as const) {
+    const name = shell === "app" ? "AppShellMain" : "MinimalShell"
+
+    test(`${name}: replacing the page keeps the scroll position`, async ({ page }) => {
+      await openCheck(page, `case=replace&shell=${shell}`)
+      const { before, after } = await replaceAt(page, 40, "page")
+      expect(after).toEqual(before)
+    })
+
+    test(`${name}: replacing the page after the window was made higher keeps the scroll position`, async ({ page }) => {
+      await openCheck(page, `case=replace&shell=${shell}`)
+      const size = page.viewportSize()!
+      await page.setViewportSize({ width: size.width, height: size.height - 300 })
+      await main(page).evaluate((el) => { el.scrollTop = 600 })
+      await frames(page)
+      await page.setViewportSize(size)
+      await frames(page)
+      const before = await scrollOf(page)
+      expect(before.top).toBe(600)
+      await page.evaluate(() => (window as unknown as { __replaceContent: (kind: string) => void }).__replaceContent("page"))
+      await expect(page.getByTestId("replace-page")).toHaveAttribute("data-version", "1")
+      await frames(page)
+      expect(await scrollOf(page)).toEqual(before)
+    })
+
+    test(`${name}: replacing a region the user has scrolled into keeps the scroll position`, async ({ page }) => {
+      await openCheck(page, `case=replace&shell=${shell}`)
+      const { before, after } = await replaceAt(page, 1200, "region")
+      expect(after).toEqual(before)
+    })
+
+    test(`${name}: shorter content leaves the scroll position at the new end, with no extra scroll range`, async ({ page }) => {
+      await openCheck(page, `case=replace&shell=${shell}`)
+      const { before, after } = await replaceAt(page, 1200, "short")
+      expect(after.max).toBeGreaterThan(0)
+      expect(after.max).toBeLessThan(before.top)
+      expect(Math.abs(after.top - after.max)).toBeLessThanOrEqual(1)
+      expect(Math.abs(after.max - (await contentRange(page)))).toBeLessThanOrEqual(1)
+    })
+
+    test(`${name}: content made shorter in place, and a window made higher, leave no extra scroll range`, async ({ page }) => {
+      await openCheck(page, `case=replace&shell=${shell}`)
+      await main(page).evaluate((el) => { el.scrollTop = el.scrollHeight })
+      await frames(page)
+      const before = await scrollOf(page)
+      await page.getByTestId("replace-region").evaluate((el) => { el.style.display = "none" })
+      await frames(page)
+      const hidden = await scrollOf(page)
+      expect(hidden.max).toBeLessThan(before.max - 1000)
+      expect(Math.abs(hidden.max - (await contentRange(page)))).toBeLessThanOrEqual(1)
+      expect(Math.abs(hidden.top - hidden.max)).toBeLessThanOrEqual(1)
+      const size = page.viewportSize()!
+      await page.setViewportSize({ width: size.width, height: size.height + 60 })
+      await frames(page)
+      const higher = await scrollOf(page)
+      expect(Math.abs(higher.max - Math.max(0, await contentRange(page)))).toBeLessThanOrEqual(1)
+    })
+
+    test(`${name}: a position the product sets while replacing the page is kept`, async ({ page }) => {
+      await openCheck(page, `case=replace&shell=${shell}`)
+      const { after } = await replaceAt(page, 1200, "product-scroll")
+      expect(after.top).toBe(120)
+    })
+  }
+})
+
 // ------------------------------------------------------------------ App Shell のフォーカス
 
 test.describe("App Shell: focus after navigation", { tag: "@webkit" }, () => {

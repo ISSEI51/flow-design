@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useState, type MouseEvent, type ReactNode } from "react"
 import { BarChart3, Building2, CalendarDays, Compass, FileText, Heart, House, UserRound } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { ToastProvider, Toaster, useToast } from "@/components/ui/toast"
 import { AppShell, AppShellBody, AppShellHeader, AppShellMain, MinimalShell, useAppShell } from "@/patterns/app-shell"
 import { BottomNav, BottomNavItem } from "@/patterns/bottom-nav"
-import { PageLayout } from "@/patterns/page-layout"
+import { PageColumns, PageLayout } from "@/patterns/page-layout"
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
 import { Section, SectionActions, SectionHeader, SectionHeading, SectionStack, SectionTitle } from "@/patterns/section-layout"
 import { SidebarNav, type NavGroup, type RenderLink } from "@/patterns/sidebar-nav"
@@ -29,6 +29,8 @@ import { SidebarNav, type NavGroup, type RenderLink } from "@/patterns/sidebar-n
 //   toast-nested  ページの中の ToastProvider と Toaster（アプリの Toaster と同時に表示する。後から表示する、外す）。
 //             ページの Toaster の callback ref の呼び出しを window.__toasterRef に記録する
 //   toast-minimal 通知の表示中に、MinimalShell の main の中でキーボードのフォーカスを移す。n は通知の件数（既定 2、最大 3）
+//   replace   main をスクロールした状態で、内容を新しい要素に置き換える。shell=minimal で MinimalShell にする。
+//             置き換えは window.__replaceContent("page" | "region" | "short" | "product-scroll") で起こす
 
 function readParams() {
   return new URLSearchParams(window.location.hash.split("?")[1] ?? "")
@@ -56,6 +58,7 @@ export function StructureChecks() {
   if (c === "toast") return <ToastCheck params={params} />
   if (c === "toast-nested") return <ToastNestedCheck />
   if (c === "toast-minimal") return <ToastMinimalCheck params={params} />
+  if (c === "replace") return <ReplaceCheck minimal={params.get("shell") === "minimal"} />
   return <FocusCheck params={params} />
 }
 
@@ -225,6 +228,64 @@ function FocusPage({ page, href }: { page: string; href: (id: string) => string 
         </ul>
       )}
     </PageLayout>
+  )
+}
+
+// ---------------------------------------------------------------- replace
+// 読み込みの完了と同じように、内容を新しい要素に置き換える（key を変え、要素を使い回さない）。
+//   page            ページの全体（PageLayout。@container/page）
+//   region          ページの下部の領域だけ（PageColumns。@container/columns）
+//   short           ページの全体を、短い内容（それでも main より高い）に置き換える
+//   product-scroll  ページの全体を置き換え、製品が同じ描画（layout effect）で main のスクロールの位置を 120 に設定する
+type Replacement = "page" | "region" | "short" | "product-scroll"
+
+function ReplaceCheck({ minimal }: { minimal: boolean }) {
+  const [state, setState] = useState<{ kind: Replacement | null; page: number; region: number }>({ kind: null, page: 0, region: 0 })
+  useEffect(() => {
+    const w = window as unknown as { __replaceContent?: (kind: Replacement) => void }
+    w.__replaceContent = (kind) => setState((s) => (kind === "region" ? { ...s, kind, region: s.region + 1 } : { ...s, kind, page: s.page + 1 }))
+    return () => {
+      delete w.__replaceContent
+    }
+  }, [])
+  useLayoutEffect(() => {
+    if (state.kind === "product-scroll") document.querySelector("main")!.scrollTop = 120
+  }, [state])
+  const rows = (name: string, count: number) => (
+    <ul>
+      {Array.from({ length: count }, (_, i) => (
+        <li key={i} className="h-12 border-b border-border text-ui">
+          {name} {i + 1}
+        </li>
+      ))}
+    </ul>
+  )
+  const content = (
+    <PageLayout key={state.page} data-testid="replace-page" data-version={state.page}>
+      <h1 className="text-page-title">内容の置き換え</h1>
+      {state.kind === "short" ? (
+        rows("行", 24)
+      ) : (
+        <>
+          {rows("行", 20)}
+          <PageColumns key={state.region} data-testid="replace-region" data-version={state.region}>
+            <div>{rows("領域の行", 30)}</div>
+            <div>補足</div>
+          </PageColumns>
+        </>
+      )}
+    </PageLayout>
+  )
+  if (minimal) return <MinimalShell>{content}</MinimalShell>
+  return (
+    <AppShell>
+      <AppShellBody>
+        <AppShellMain>
+          {/* 製品が内容を display: contents の要素で囲む場合（大きさを持たない要素が main の子になる） */}
+          <div className="contents">{content}</div>
+        </AppShellMain>
+      </AppShellBody>
+    </AppShell>
   )
 }
 

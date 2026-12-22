@@ -533,6 +533,59 @@ test.describe("loading does not move pressable controls @webkit", () => {
     await expect(page.getByTestId("analysis-overview").getByRole("heading", { level: 1, name: title, exact: true })).toBeFocused()
   })
 
+  // item 61（v0.1.2）：読み込み中の表示をスクロールした後に読み込みが終わっても、main のスクロールの位置が変わらないこと。
+  // 修正の前は、WebKit の 2 つの project で 40 から 0 に戻り、見出しが 40px 下に動いた（flow-design-evidence/item61-webkit-scroll）
+  for (const s of [
+    { name: "ホーム", loading: "strategic-loading", loaded: "strategic-dashboard" },
+    { name: "分析", loading: "analytics-pending", loaded: "analysis-overview" },
+  ]) {
+    test(`Reference Application, ${s.name} in a low window: the scroll position stays when the loading layout is replaced`, async ({ page, isMobile }) => {
+      await page.goto("/#/reference-app?route=data.list")
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      await signInSato(page)
+      await expect(page.getByTestId("data-list")).toBeVisible()
+      // 「ホーム」の行き先は権限で決まるため、権限を確かめ終わるまで待つ
+      await expect(page.getByTestId("app-shell")).toHaveAttribute("data-access", "verified")
+      await page.evaluate(() => window.__fdReference!.control.hold("analytics.context"))
+      await navigateWithSidebar(page, isMobile, s.name)
+      await expect.poll(async () => (await held(page)).some((h) => h.kind === "analytics.context")).toBe(true)
+      await expect(page.locator("[data-layout-pending]")).toHaveCount(0)
+      await expect(page.getByTestId(s.loading).getByRole("heading", { level: 1 })).toBeFocused()
+      // 読み込み中の表示がスクロールできる、低いウィンドウにする（移動の後に行う。低いウィンドウでは Sidebar の項目もスクロールする）
+      await page.setViewportSize({ width: isMobile ? 393 : 1280, height: 260 })
+      const measure = () => page.getByTestId("app-main").evaluate((el) => ({ top: el.scrollTop, h1: Math.round(el.querySelector("h1")!.getBoundingClientRect().top) }))
+      await page.getByTestId("app-main").evaluate((el) => { el.scrollTop = 40 })
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+      const before = await measure()
+      expect(before.top).toBe(40)
+      await releaseHeld(page, "analytics.context")
+      await expect(page.getByTestId(s.loaded)).toBeVisible()
+      await expect(page.getByTestId(s.loading)).toHaveCount(0)
+      await quiet(page)
+      expect(await measure()).toEqual(before)
+    })
+  }
+
+  // ページの末尾まで読んでいる間に、取り込みのジョブの領域が読み込みを終える。修正の前は、WebKit で位置が途中まで戻った（393px で 2613 から 506）
+  test("Reference Application, Operational Dashboard scrolled to its end: the scroll position does not go back when the job list arrives", async ({ page }) => {
+    await page.addInitScript(controlOnCreate, { hold: ["jobs.list"] })
+    await page.goto("/#/reference-app?route=dashboard.operational")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await signInSato(page)
+    await expect.poll(async () => (await held(page)).length).toBeGreaterThan(0)
+    await expect.poll(async () => (await unsettled(page)) - (await held(page)).length).toBe(0)
+    const main = page.getByTestId("app-main")
+    const top = await main.evaluate((el) => {
+      el.scrollTop = el.scrollHeight
+      return el.scrollTop
+    })
+    expect(top).toBeGreaterThan(400)
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+    await releaseHeld(page, "jobs.list")
+    await quiet(page)
+    expect(await main.evaluate((el) => el.scrollTop)).toBeGreaterThanOrEqual(top - 1)
+  })
+
   // 利用開始の準備の状態が一度決まった後に、権限を確かめ直す（認可の版が進む）間は、ページを読み込み中に戻さない（押せる状態とフォーカスを保つ）。
   // Checklist は、最後に表示した高さの Skeleton で場所を確保する（下の操作を動かさない）。
   // 修正の前は、確かめ直す間ページ全体が inert になり、フォーカスが外れた

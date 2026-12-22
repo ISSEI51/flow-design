@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils"
 // - メインコンテンツへのスキップリンク（最初にフォーカスが移る要素）。
 // - ページを移動した後のフォーカスとスクロールの位置（pageKey が変わったとき）。
 //   フォーカスを移した h1 を、製品が別の h1 に置き換えた場合（読み込み中の表示から、読み込みの後の表示へ）は、置き換えた後の h1 へ移す。
+// - 内容の置き換え（読み込みの完了など）の間の、スクロールの位置の維持（useStableScrollRange）。
 // - Safe Area の余白（--app-safe-top などの CSS 変数。既定は env(safe-area-inset-*)）。
 //
 // Sidebar を置かない構成（Header Shell、Bottom Navigation の例）では、keyboardShortcut={false} を渡す。
@@ -55,6 +56,93 @@ function useAppShell() {
   const context = React.useContext(AppShellContext)
   if (!context) throw new Error("useAppShell must be used within an AppShell.")
   return context
+}
+
+// 内容を置き換えたときに、スクロールの位置が失われないようにする（WebKit）。
+// WebKit は、Container Query の基準の要素（PageLayout の @container/page など）の中に新しく入った内容を、一度除いた高さでレイアウトし、
+// その後に中身を描画する。スクロールできる範囲が一時的に短くなり、WebKit はその範囲にスクロールの位置を切り詰める
+// （読み込みが終わって表示が置き換わると、位置が先頭や途中まで戻る）。
+// main をスクロールしている間、見ている範囲の下端までの高さを持つ、見えない要素（position: absolute）を main に置き、範囲がそれより
+// 短くならないようにする。高さは内容の高さを超えないため、通常のスクロールの範囲は変わらない。内容が本当に短くなった場合は、
+// 描画の前（ResizeObserver の通知）に高さを合わせ直し、位置はブラウザが決める。スクロールの位置は書き換えない（製品が設定した位置を変えない）。
+// 位置を失うブラウザだけで動かす（最初のスクロールのときに、losesScrollPosition で 1 回だけ確かめる）。
+let losesScroll: boolean | undefined
+
+function losesScrollPosition() {
+  if (losesScroll !== undefined) return losesScroll
+  const scroller = document.createElement("div")
+  scroller.setAttribute("aria-hidden", "true")
+  scroller.style.cssText = "position:fixed;top:0;left:0;width:10px;height:10px;overflow:auto;visibility:hidden;pointer-events:none"
+  const content = () => {
+    const container = document.createElement("div")
+    container.style.containerType = "inline-size"
+    container.appendChild(document.createElement("div")).style.height = "100px"
+    return container
+  }
+  scroller.appendChild(content())
+  document.body.appendChild(scroller)
+  scroller.scrollTop = 20
+  scroller.replaceChildren(content())
+  losesScroll = scroller.scrollTop < 20
+  scroller.remove()
+  return losesScroll
+}
+
+function useStableScrollRange(ref: React.RefObject<HTMLElement | null>) {
+  React.useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === "undefined") return
+    let range: HTMLElement | null = null
+    // 見ている範囲の下端まで。端を越えて引いている間（ラバーバンド）は scrollTop が範囲を超えるため、内容の高さまでにする
+    const hold = () => {
+      if (range) range.style.height = el.scrollTop > 0 ? `${Math.min(el.scrollTop + el.clientHeight, el.scrollHeight)}px` : "0px"
+    }
+    // 内容か main の大きさが変わった：いったん外してレイアウトし（内容が短くなった場合は、位置が新しい範囲に収まる）、合わせ直す
+    const size = new ResizeObserver(() => {
+      if (!range) return
+      range.style.height = "0px"
+      hold()
+    })
+    // 内容の大きさは、main の子で確かめる。display: contents の要素は大きさを持たないため、その中の要素で確かめる
+    const observeContent = () => {
+      size.disconnect()
+      children.disconnect()
+      size.observe(el)
+      const visit = (parent: Element) => {
+        children.observe(parent, { childList: true })
+        for (const child of parent.children) {
+          if (child === range) continue
+          if (getComputedStyle(child).display === "contents") visit(child)
+          else size.observe(child)
+        }
+      }
+      visit(el)
+    }
+    const children = new MutationObserver(observeContent)
+    const onScroll = () => {
+      if (!range) {
+        if (el.scrollTop <= 0) return
+        if (!losesScrollPosition()) {
+          el.removeEventListener("scroll", onScroll)
+          return
+        }
+        range = document.createElement("div")
+        range.setAttribute("aria-hidden", "true")
+        range.dataset.slot = "app-shell-scroll-range"
+        range.style.cssText = "position:absolute;top:0;left:0;width:1px;height:0;visibility:hidden;pointer-events:none;overflow-anchor:none"
+        el.prepend(range)
+        observeContent()
+      }
+      hold()
+    }
+    el.addEventListener("scroll", onScroll, { passive: true })
+    return () => {
+      el.removeEventListener("scroll", onScroll)
+      children.disconnect()
+      size.disconnect()
+      range?.remove()
+    }
+  }, [ref])
 }
 
 // Safe Area の値。製品が env() 以外の値（検品での擬似的な値など）を使う場合は、これらの変数を上書きする。
@@ -240,6 +328,7 @@ function AppShellMain({
   scrollOnNavigate?: "top" | false
 }) {
   const { mainId, mainRef, pendingHeading, focusedHeading } = useAppShell()
+  useStableScrollRange(mainRef)
   const previousKey = React.useRef(pageKey)
   // 設定は最新の値を読む。effect は pageKey の変化だけで動かし、待っている間に設定が変わってもフォーカスの処理を取り消さない。
   const options = React.useRef({ focusOnNavigate, scrollOnNavigate })
@@ -409,6 +498,7 @@ function MinimalShell({
   skipLinkLabel?: string
 }) {
   const mainRef = React.useRef<HTMLElement>(null)
+  useStableScrollRange(mainRef)
   const mainId = `minimal-main-${React.useId().replace(/[^a-zA-Z0-9_-]/g, "")}`
   return (
     <div
@@ -442,7 +532,7 @@ function MinimalShell({
         data-slot="minimal-shell-main"
         // 通知（Toast）の並びの下にフォーカスした要素が隠れないよう、スクロールの余白を取る。main は画面の下端まであるため、
         // <html> の --toast-scroll-padding（通知の並びの高さ。theme.css、toast.tsx）を受け継いで使う。
-        className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain scroll-pb-(--toast-scroll-padding,0px) pr-(--app-safe-right) pb-(--app-safe-bottom) pl-(--app-safe-left) outline-none"
+        className="relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain scroll-pb-(--toast-scroll-padding,0px) pr-(--app-safe-right) pb-(--app-safe-bottom) pl-(--app-safe-left) outline-none"
       >
         <div className="my-auto w-full">{children}</div>
       </main>

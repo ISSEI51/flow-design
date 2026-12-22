@@ -47,6 +47,7 @@
 - `AppShell` は画面の高さを `100dvh` に固定し、`overflow: hidden` にする。document はスクロールしない。
 - `AppShellMain`（`<main>`）だけが縦にスクロールする（`overflow-y: auto`、`overscroll-behavior: contain`）。
 - Sidebar のメニューは `SidebarContent` の中で独立してスクロールする。
+- 読み込みが終わって内容を新しい要素に置き換えても、main のスクロールの位置は変わらない。WebKit では、Container Query の基準の要素（`PageLayout` など）の中の新しい内容が、レイアウトの途中で一時的に高さを持たず、位置が先頭や途中まで戻るため、`AppShellMain` と `MinimalShell` が、main をスクロールしている間だけスクロールの範囲を保つ（v0.1.2）。main ではなく document や製品の要素をスクロールさせる構成では保たない。
 - ナビゲーションとヘッダーは `position: fixed` で内容に重ねず、レイアウトの中に置く。そのため、メインの内容の操作対象を隠さない。
 
 ## 設計の判断基準
