@@ -127,6 +127,8 @@ function useStableScrollRange(ref: React.RefObject<HTMLElement | null>) {
       const changes = records.filter((record) => record.target !== range && record.target !== el)
       const direct = records.some((record) => record.type === "childList" && (record.target === el || getComputedStyle(record.target as Element).display === "contents"))
       if (!changes.length && !direct) return
+      // 製品が main の内容を文字列だけに変えると、React がこの要素も取り除くため、入れ直す
+      if (range.parentNode !== el) el.prepend(range)
       if (direct) observeSizes()
       hold()
     })
@@ -135,7 +137,11 @@ function useStableScrollRange(ref: React.RefObject<HTMLElement | null>) {
     observeSizes()
     content.observe(el, { subtree: true, childList: true, characterData: true, attributes: true })
     hold()
+    // アニメーションの終わりは、DOM も main の子の大きさも変えないことがある（中の要素の event も main に届く）
+    const ends = ["transitionend", "transitioncancel", "animationend", "animationcancel"]
+    for (const type of ends) el.addEventListener(type, hold)
     return () => {
+      for (const type of ends) el.removeEventListener(type, hold)
       content.disconnect()
       size.disconnect()
       range.remove()

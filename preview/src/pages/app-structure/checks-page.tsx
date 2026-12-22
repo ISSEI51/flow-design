@@ -30,7 +30,7 @@ import { SidebarNav, type NavGroup, type RenderLink } from "@/patterns/sidebar-n
 //             ページの Toaster の callback ref の呼び出しを window.__toasterRef に記録する
 //   toast-minimal 通知の表示中に、MinimalShell の main の中でキーボードのフォーカスを移す。n は通知の件数（既定 2、最大 3）
 //   replace   main をスクロールした状態で、内容を新しい要素に置き換える。shell=minimal で MinimalShell にする。
-//             置き換えは window.__replaceContent("page" | "region" | "short" | "product-scroll") で起こす
+//             置き換えは window.__replaceContent("page" | "region" | "short" | "text" | "product-scroll") で起こす
 
 function readParams() {
   return new URLSearchParams(window.location.hash.split("?")[1] ?? "")
@@ -58,7 +58,7 @@ export function StructureChecks() {
   if (c === "toast") return <ToastCheck params={params} />
   if (c === "toast-nested") return <ToastNestedCheck />
   if (c === "toast-minimal") return <ToastMinimalCheck params={params} />
-  if (c === "replace") return <ReplaceCheck minimal={params.get("shell") === "minimal"} after={params.get("after") === "on"} />
+  if (c === "replace") return <ReplaceCheck minimal={params.get("shell") === "minimal"} after={params.get("after") === "on"} wrap={params.get("wrap") !== "off"} />
   return <FocusCheck params={params} />
 }
 
@@ -236,10 +236,11 @@ function FocusPage({ page, href }: { page: string; href: (id: string) => string 
 //   page            ページの全体（PageLayout。@container/page）
 //   region          ページの下部の領域だけ（PageColumns。@container/columns）
 //   short           ページの全体を、短い内容（それでも main より高い）に置き換える
+//   text            AppShellMain の内容を、文字列だけに置き換える（AppShell だけ）
 //   product-scroll  ページの全体を置き換え、製品が同じ描画（layout effect）で main のスクロールの位置を 120 に設定する
-type Replacement = "page" | "region" | "short" | "product-scroll"
+type Replacement = "page" | "region" | "short" | "text" | "product-scroll"
 
-function ReplaceCheck({ minimal, after }: { minimal: boolean; after: boolean }) {
+function ReplaceCheck({ minimal, after, wrap }: { minimal: boolean; after: boolean; wrap: boolean }) {
   const [state, setState] = useState<{ kind: Replacement | null; page: number; region: number }>({ kind: null, page: 0, region: 0 })
   useEffect(() => {
     const w = window as unknown as { __replaceContent?: (kind: Replacement) => void }
@@ -279,13 +280,12 @@ function ReplaceCheck({ minimal, after }: { minimal: boolean; after: boolean }) 
     </PageLayout>
   )
   if (minimal) return <MinimalShell>{content}</MinimalShell>
+  // 製品が内容を display: contents の要素で囲む場合（大きさを持たない要素が main の子になる）。wrap=off では、内容を main の直接の子にする
+  const children = state.kind === "text" ? "文だけの内容" : wrap ? <div className="contents">{content}</div> : content
   return (
     <AppShell>
       <AppShellBody>
-        <AppShellMain>
-          {/* 製品が内容を display: contents の要素で囲む場合（大きさを持たない要素が main の子になる） */}
-          <div className="contents">{content}</div>
-        </AppShellMain>
+        <AppShellMain>{children}</AppShellMain>
       </AppShellBody>
     </AppShell>
   )

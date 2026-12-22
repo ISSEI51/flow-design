@@ -350,6 +350,64 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
       expect(Math.abs(after.max - Math.max(0, await contentRange(page)))).toBeLessThanOrEqual(1)
     })
 
+    // DOM を変えずに終わるアニメーションの後に、余分な範囲を残さない（範囲を保つ要素がない場合と同じ範囲になる）
+    for (const motion of ["an entry animation", "a panel closed by a transition", "a transition in an element of a fixed height", "a cancelled animation", "a cancelled transition"] as const) {
+      test(`${name}: ${motion} leaves no extra scroll range`, async ({ page }) => {
+        await openCheck(page, `case=replace&shell=${shell}`)
+        await page.addStyleTag({ content: "@keyframes check-enter { from { transform: translateY(400px) } }" })
+        const during = await page.getByTestId("replace-page").evaluate(async (el, motion) => {
+          const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+          const main = el.closest("main")!
+          const block = Object.assign(document.createElement("div"), { id: "check-motion" })
+          const started = main.scrollHeight
+          if (motion === "an entry animation" || motion === "a cancelled animation") {
+            block.style.cssText = `height: 100px; flex: none; animation: check-enter ${motion === "an entry animation" ? "1s" : "60s"} step-end`
+            el.append(block)
+          } else {
+            if (motion === "a transition in an element of a fixed height") (el as HTMLElement).style.height = "300px"
+            const inFlow = motion === "a transition in an element of a fixed height"
+            block.style.cssText = `${inFlow ? "flex: none" : "position: absolute; top: 0"}; width: 50px; height: ${started + 800}px; transition: height ${motion === "a cancelled transition" ? "60s" : "1s"} step-end`
+            el.append(block)
+            await wait(100)
+            block.style.height = "0px"
+          }
+          await wait(100)
+          return main.scrollHeight - started
+        }, motion)
+        expect(during).toBeGreaterThan(100)
+        // main の外のスタイルで止める
+        if (motion.includes("cancelled")) await page.addStyleTag({ content: "#check-motion { animation: none !important; transition: none !important }" })
+        await page.waitForFunction(() => document.getElementById("check-motion")!.getAnimations().length === 0)
+        await frames(page)
+        await main(page).evaluate((el) => { el.scrollTop = el.scrollHeight })
+        await frames(page)
+        const { top, height, absent } = await main(page).evaluate((el) => {
+          const range = el.querySelector<HTMLElement>("[data-slot=app-shell-scroll-range]")
+          const [top, height] = [el.scrollTop, el.scrollHeight]
+          if (range) range.style.display = "none"
+          const absent = el.scrollHeight
+          range?.style.removeProperty("display")
+          return { top, height, absent }
+        })
+        expect(height).toBe(absent)
+        expect(top).toBeLessThanOrEqual(absent)
+      })
+    }
+
+    test(`${name}: text made shorter inside an element of a fixed height leaves no extra scroll range`, async ({ page }) => {
+      await openCheck(page, `case=replace&shell=${shell}`)
+      const text = await page.getByTestId("replace-page").evaluateHandle((el) => {
+        el.replaceChildren(Object.assign(document.createElement("p"), { textContent: "行\n".repeat(200), style: "white-space: pre" }))
+        ;(el as HTMLElement).style.height = "300px"
+        return el.querySelector("p")!.firstChild as Text
+      })
+      await frames(page)
+      expect((await scrollOf(page)).max).toBeGreaterThan(1000)
+      await text.evaluate((node) => { node.data = "行" })
+      await frames(page)
+      expect((await scrollOf(page)).max).toBe(0)
+    })
+
     test(`${name}: a position the product sets while content above gets higher is kept`, async ({ page }) => {
       await openCheck(page, `case=replace&shell=${shell}`)
       await main(page).evaluate((el) => { el.scrollTop = 1100 })
@@ -534,7 +592,7 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
 
     // 位置を失わないブラウザ（Chromium）には、何も加えない
     test(`${name}: the element that keeps the range is added only in browsers that lose the position, and is removed with its observers`, async ({ page, browserName }) => {
-      // main か、その中の要素を監視している observer を数える
+      // main か、その中の要素を監視している observer と、main のアニメーションの終わりの event の listener を数える
       await page.addInitScript(() => {
         const live = new Map<object, Set<Node>>()
         for (const name of ["ResizeObserver", "MutationObserver"] as const) {
@@ -552,14 +610,26 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
             },
           })
         }
-        Object.assign(window, { __observing: (el: Element) => [...live.values()].filter((targets) => [...targets].some((target) => el.contains(target))).length })
+        const ends = new Map<EventTarget, number>()
+        for (const [name, step] of [["addEventListener", 1], ["removeEventListener", -1]] as const) {
+          const original = HTMLElement.prototype[name] as (...args: unknown[]) => void
+          Object.assign(HTMLElement.prototype, {
+            [name](this: HTMLElement, type: string, ...rest: unknown[]) {
+              if (this.tagName === "MAIN" && /^(transition|animation)(end|cancel)$/.test(type)) ends.set(this, (ends.get(this) ?? 0) + step)
+              original.call(this, type, ...rest)
+            },
+          })
+        }
+        Object.assign(window, { __observing: (el: Element) => [[...live.values()].filter((targets) => [...targets].some((target) => el.contains(target))).length, ends.get(el) ?? 0] })
       })
       await openCheck(page, `case=replace&shell=${shell}`)
       await frames(page)
       const range = main(page).locator("[data-slot=app-shell-scroll-range]")
-      const observing = (el: Element) => (window as unknown as { __observing: (el: Element) => number }).__observing(el)
+      const observing = (el: Element) => (window as unknown as { __observing: (el: Element) => number[] }).__observing(el)
       await expect(range).toHaveCount(browserName === "webkit" ? 1 : 0)
-      if (browserName === "webkit") expect(await main(page).evaluate(observing)).toBeGreaterThanOrEqual(2)
+      const [observers, listeners] = await main(page).evaluate(observing)
+      if (browserName === "webkit") expect(observers).toBeGreaterThanOrEqual(2)
+      expect(listeners).toBe(browserName === "webkit" ? 4 : 0)
       await main(page).evaluate((el) => { el.scrollTop = 600 })
       await frames(page)
       await expect(range).toHaveCount(browserName === "webkit" ? 1 : 0)
@@ -568,7 +638,7 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
       await setHash(page, "#/structure-checks?case=nav")
       await expect(page.getByTestId("replace-page")).toHaveCount(0)
       expect(await el.evaluate((el) => [el.isConnected, el.querySelectorAll("[data-slot=app-shell-scroll-range]").length])).toEqual([false, 0])
-      expect(await el.evaluate(observing)).toBe(0)
+      expect(await el.evaluate(observing)).toEqual([0, 0])
     })
 
     test(`${name}: content made shorter in place, and a window made higher, leave no extra scroll range`, async ({ page }) => {
@@ -595,6 +665,33 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
       expect(after.top).toBe(120)
     })
   }
+
+  // 内容が main の直接の子である場合（囲む要素がない）
+  test("AppShellMain: content that is a direct child of main keeps the scroll position, and leaves no extra scroll range when made shorter", async ({ page }) => {
+    await openCheck(page, "case=replace&shell=app&wrap=off")
+    expect(await page.getByTestId("replace-page").evaluate((el) => el.parentElement!.tagName)).toBe("MAIN")
+    const { before, after } = await replaceAt(page, 1200, "page")
+    expect(after).toEqual(before)
+    await page.addStyleTag({ content: "[data-testid=replace-region] { display: none }" })
+    await frames(page)
+    expect(Math.abs((await scrollOf(page)).max - Math.max(0, await contentRange(page)))).toBeLessThanOrEqual(1)
+  })
+
+  test("AppShellMain: the scroll position is kept after the children of main were only text for a time", async ({ page }) => {
+    await openCheck(page, "case=replace&shell=app")
+    const replace = (kind: string) => page.evaluate((k) => (window as unknown as { __replaceContent: (kind: string) => void }).__replaceContent(k), kind)
+    await replace("text")
+    await expect(main(page)).toHaveText("文だけの内容")
+    await frames(page)
+    await replace("page")
+    await expect(page.getByTestId("replace-page")).toBeVisible()
+    await main(page).evaluate((el) => { el.scrollTop = 600 })
+    await frames(page)
+    await replace("page")
+    await expect(page.getByTestId("replace-page")).toHaveAttribute("data-version", "3")
+    await frames(page)
+    expect((await scrollOf(page)).top).toBe(600)
+  })
 
   test("AppShellMain: a shell mounted in a hidden frame keeps the scroll position after it is shown", async ({ page, browserName }) => {
     await openCheck(page, "case=nav")
@@ -664,6 +761,20 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
 
   // 範囲を保つ要素を置く WebKit だけの検品。CI の検品の記録は、test の呼び出しだけを持つ繰り返しの中の skip を受け付ける
   for (const [name, shell] of [["AppShellMain", "app"], ["MinimalShell", "minimal"]] as const) {
+    // 位置の調整（ブラウザ）が、並べ替えた行に従わないこと
+    test(`${name}: rows put in another order do not change the scroll position`, async ({ page, browserName }) => {
+      test.skip(browserName !== "webkit", "Chromium は、ブラウザの位置の調整が動いた行に従う")
+      await openCheck(page, `case=replace&shell=${shell}`)
+      await main(page).evaluate((el) => { el.scrollTop = 200 })
+      await frames(page)
+      await main(page).evaluate((el) => {
+        const list = el.querySelector("ul")!
+        for (const row of [...list.children].reverse().slice(1)) list.append(row)
+      })
+      await frames(page)
+      expect((await scrollOf(page)).top).toBe(200)
+    })
+
     test(`${name}: the element that keeps the range adds no scroll range, takes no input, and is not exposed or printed`, async ({ page, browserName }) => {
       test.skip(browserName !== "webkit", "WebKit だけに置く")
       await openCheck(page, `case=replace&shell=${shell}`)
