@@ -125,15 +125,16 @@ function FocusPage({ page, href }: { page: string; href: (id: string) => string 
   const { focusHeading } = useAppShell()
   const loads = page === "delayed" || page === "replaced"
   // 読み込みの結果（見出しを置き換えるページの検品）。"no-heading" は、読み込みの後の表示に h1 がない場合。
-  // "autofocus" は、読み込みの後の表示が入力欄にフォーカスする場合（製品が、置き換えと同じ描画でフォーカスを移す）
-  type Loaded = boolean | "no-heading" | "autofocus"
+  // "autofocus" は、読み込みの後の表示が入力欄にフォーカスする場合（製品が、置き換えと同じ描画でフォーカスを移す）。
+  // "partial" は、一部を読み込んだ表示（別の h1 の要素）。その後の __finishLoading() で、h1 をもう一度置き換える
+  type Loaded = boolean | "no-heading" | "autofocus" | "partial"
   const [loaded, setLoaded] = useState<Loaded>(!loads)
   // 遅れて表示する見出し：読み込みの後に h1 を表示し、製品が focusHeading を呼ぶ。
   // 見出しを置き換える：読み込み中の表示に h1 があり（移動の後にフォーカスを受ける）、読み込みの後の表示が別の h1 に置き換える。
   // 読み込みの完了は、検品が window.__finishLoading() で起こす（時間に依存しない）。
   useEffect(() => {
     if (!loads) return
-    const w = window as unknown as { __finishLoading?: (result?: "no-heading" | "autofocus") => void }
+    const w = window as unknown as { __finishLoading?: (result?: "no-heading" | "autofocus" | "partial") => void }
     w.__finishLoading = (result) => setLoaded(result ?? true)
     return () => {
       delete w.__finishLoading
@@ -164,11 +165,29 @@ function FocusPage({ page, href }: { page: string; href: (id: string) => string 
         {links}
       </PageLayout>
     )
-  if (page === "replaced" && !loaded)
+  // 見出しを置き換えるページの各表示は、main より高い（main をスクロールした状態で置き換える検品のため。どの表示も同じ高さの行を持つ）
+  const rows =
+    page === "replaced" ? (
+      <ul data-testid="replaced-rows">
+        {Array.from({ length: 40 }, (_, i) => (
+          <li key={i} className="border-b border-border py-3 text-ui">
+            行 {i + 1}
+          </li>
+        ))}
+      </ul>
+    ) : null
+  // 読み込み中の表示。一部を読み込んだ表示（"partial"）では、h1 だけを別の要素に置き換える（h1 に別の key を付け、React が
+  // h1 の要素を使い回さないようにする。ほかの要素と文は変えない）。h1 のほかに文や属性も変えた場合は、WebKit では h1 からフォーカスを
+  // 外した状態でも main のスクロールの位置が変わり（400px から 468px。flow-design-evidence/item60-followups/probe-scroll）、
+  // App Shell がスクロールしないことを確かめられない
+  if (page === "replaced" && (!loaded || loaded === "partial"))
     return (
       <PageLayout data-testid="replaced-loading" aria-busy="true">
-        <h1 className="text-page-title">見出しを置き換える</h1>
+        <h1 key={loaded === "partial" ? "partial" : "loading"} data-testid={loaded === "partial" ? "replaced-partial-heading" : undefined} className="text-page-title">
+          見出しを置き換える
+        </h1>
         <p className="text-ui">読み込み中（読み込みの後の表示が、この h1 を別の h1 に置き換える）</p>
+        {rows}
       </PageLayout>
     )
   if (page === "replaced" && loaded === "no-heading")
@@ -195,6 +214,7 @@ function FocusPage({ page, href }: { page: string; href: (id: string) => string 
       </PageHeader>
       {links}
       {loaded === "autofocus" && <Input autoFocus aria-label="読み込みの後に製品がフォーカスする入力欄" data-testid="replaced-autofocus" className="max-w-xs" />}
+      {rows}
       {page === "long" && (
         <ul>
           {Array.from({ length: 60 }, (_, i) => (

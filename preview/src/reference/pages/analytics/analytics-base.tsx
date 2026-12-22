@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useMemo, type ReactNode } from "react"
 
 import { Skeleton } from "@/components/ui/skeleton"
 import { fromDateString } from "@/lib/date"
@@ -10,7 +10,7 @@ import { DataRegionError } from "@/patterns/data-states"
 import { PageLayout } from "@/patterns/page-layout"
 import type { RegionState } from "@/pages/analytics/analytics-format"
 
-import { referenceDataScopeKey, referenceScopeKey, toPeriodContext, type AnalysisContext, type PermissionId, type ReferenceBackend, type ReferenceGrants, type RequestScope } from "../.."
+import { dateStringIn, referenceDataScopeKey, referenceScopeKey, toPeriodContext, type AnalysisContext, type PermissionId, type ReferenceBackend, type ReferenceGrants, type RequestScope } from "../.."
 import { useAccessSignal, useDataSignal, useMockNow } from "../../adapter"
 import { failureOf, type DimensionChoices } from "./analytics-data"
 
@@ -18,7 +18,7 @@ import { failureOf, type DimensionChoices } from "./analytics-data"
 // 1. 認可（useAccess）：スコープ（利用者と組織）ごとに取得し、認可の変更の知らせで取得し直す。
 //    閲覧は resolveContentAccess（確認中は、保護された情報を表示しない）。
 // 2. 集計の文脈（今日、タイムゾーン、週の始まり、会計年度、集計済みの時刻）と、絞り込みの選択肢（地域、担当者の区分）。
-//    業務データの変更の知らせと、模擬の時計の変化で取得し直す。文脈のスコープは利用者と組織（認可の版を含めない。
+//    業務データの変更の知らせと、組織の日付の変化（模擬の時計）で取得し直す。文脈のスコープは利用者と組織（認可の版を含めない。
 //    権限の変更だけで画面を作り直さないため）。各領域の取得したデータのスコープには、認可の版を含める。
 // 3. 認可の再確認の間（verifying）は、画面を外さずに、各領域の値を表示しない（読み込み中として示す）。
 //    再確認に失敗した場合（stale）は、「最新の権限を確認できませんでした」と「権限を再確認」を示す（permission-states.md）。
@@ -50,8 +50,13 @@ export const can = (access: AnalyticsAccess, permissions: PermissionId[]) => acc
 export function useAnalyticsBase(backend: ReferenceBackend, scope: RequestScope, access: AnalyticsAccess, enabled: boolean) {
   const dataSignal = useDataSignal(scope.workspaceId)
   const now = useMockNow()
-  return useBrowseData<[number, number], AnalyticsBase>({
-    query: [dataSignal, now],
+  const timeZone = access.grants?.workspace.timeZone ?? null
+  // 模擬の時計の変化では、組織の日付が変わったときだけ取得し直す（Strategic Dashboard の集計の文脈と同じ）。
+  // 現在の時刻そのものを条件に含めると、時計が進むたびに（Reference Application では 250ms ごと）取得中の要求を取り消して
+  // 取得し直し、応答（文脈と内訳の 2 回）か描画がその間隔より遅い環境では、読み込み中の表示のまま止まる（item 60 のレビューの 3）
+  const day = useMemo(() => (timeZone ? dateStringIn(timeZone, now) : null), [timeZone, now])
+  return useBrowseData<[number, string | null], AnalyticsBase>({
+    query: [dataSignal, day],
     scopeKey: referenceScopeKey(scope),
     enabled: enabled && access.status !== "loading",
     fetcher: async (_q, { signal }) => {

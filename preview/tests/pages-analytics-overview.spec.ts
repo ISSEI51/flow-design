@@ -653,3 +653,103 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     expect.soft(calls!.formatToParts, "formatToParts を呼んだ回数").toBeLessThanOrEqual(2_000)
   })
 })
+
+// item 60 のフォローアップ（PR #137 の独立したレビューの 3）：Reference Application の分析の画面（Analysis Overview、Comparison Report、
+// Drill-down Detail が共有する AnalyticsGate）の、集計の文脈（analytics.context の後に analytics.breakdown を 2 回）の取得。
+// 修正の前は、取得の条件に模擬の時計の現在の時刻を含めていた。Reference Application の時計は 250ms ごとに実時間に合わせて進むため、
+// そのたびに取得中の要求を取り消して取得し直した（何もしていない画面でも要求が続き、応答か描画が遅い環境では読み込み中の表示のまま止まった）。
+// 修正の後は、Strategic Dashboard と同じく、組織の日付が変わったときと、業務データが変わったときだけ取得し直す。
+test.describe("Reference Application: the analysis context of the analytics screens", { tag: "@webkit" }, () => {
+  const screens = [
+    { name: "Analysis Overview", route: "analytics.overview", id: "analysis-overview" },
+    { name: "Comparison Report", route: "analytics.comparison", id: "comparison-report" },
+    { name: "Drill-down Detail", route: "analytics.drill-down&metric=churned-customers&from=2026-07-01&to=2026-09-30", id: "drill-down-detail" },
+  ] as const
+  // 模擬の時計を、検品が advance で進めるときだけ進める（Date.now を止め、時計が実時間に合わせて進まないようにする。pages-app-flows.spec.ts と同じ）
+  const stopRealTime = (page: Page) => page.clock.setFixedTime(new Date("2026-11-25T10:00:00+09:00"))
+  const openApp = async (page: Page, route: string, beforeSignIn?: () => Promise<unknown>) => {
+    await page.goto(`/#/reference-app?route=${route}`)
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await beforeSignIn?.()
+    await page.evaluate(() => window.__fdReference!.control.signInAs("usr_sato" as never))
+  }
+  const frames = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  /** 模擬の時計を、同じ日の中で 250ms ずつ count 回進める（Reference Application の時計が実時間に合わせて進む間隔と同じ）。進めるたびに描画を待つ */
+  const tick = async (page: Page, count: number) => {
+    for (let i = 0; i < count; i++) {
+      await page.evaluate(() => window.__fdReference!.clock.advance(250))
+      await frames(page)
+    }
+  }
+  const contextRequests = (page: Page) =>
+    page.evaluate(() => window.__fdReference!.control.requests().filter((r) => r.kind === "analytics.context" || r.kind === "analytics.breakdown").map((r) => `${r.kind}${r.aborted ? ":aborted" : ""}`))
+
+  for (const s of screens)
+    test(`${s.name}: while the page is idle, the clock moving within the day sends no request for the analysis context`, async ({ page }) => {
+      await stopRealTime(page)
+      await openApp(page, s.route)
+      await expect(page.getByTestId(s.id)).toBeVisible()
+      await page.evaluate(() => window.__fdReference!.control.clearRequests())
+      // 2 秒分（8 回）。修正の前は、進めるたびに文脈を取得し直した
+      await tick(page, 8)
+      expect(await contextRequests(page)).toEqual([])
+      await expect(page.getByTestId(s.id)).toBeVisible()
+    })
+
+  test("Analysis Overview: the clock moving during the first load does not cancel it: one request for the analysis context loads the page", async ({ page }) => {
+    await stopRealTime(page)
+    await openApp(page, "analytics.overview", () => page.evaluate(() => window.__fdReference!.control.hold("analytics.context")))
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().map((h) => h.kind))).toEqual(["analytics.context"])
+    await expect(page.getByTestId("analytics-pending")).toBeVisible()
+    await tick(page, 4)
+    // 修正の前は、進めるたびに保留中の要求を取り消し、新しい要求を送った
+    expect(await contextRequests(page)).toEqual(["analytics.context"])
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("analytics.context")
+      await c.release({ kind: "analytics.context" })
+    })
+    await expect(page.getByTestId("analysis-overview")).toBeVisible()
+    // 文脈の要求は 1 回だけ（読み込んだ後の内訳の要求には、Analysis Overview の内訳の領域の取得も含まれるため、文脈の要求だけを数える）
+    expect((await contextRequests(page)).filter((r) => r.startsWith("analytics.context"))).toEqual(["analytics.context"])
+  })
+
+  // 応答の遅い環境：文脈と内訳の応答をそれぞれ 300ms にする（1 回の取得は 600ms で、時計が進む間隔 250ms より長い）。時計は実時間に合わせて進める。
+  // 修正の前は、取得を終える前に時計が進んで取り消され、読み込み中の表示のまま止まった（レビューでは 15 秒の間、表示されなかった）
+  for (const s of screens)
+    test(`${s.name}: with 300 ms responses, the first load completes with one request for the analysis context`, async ({ page }) => {
+      await openApp(page, s.route, () =>
+        page.evaluate(() => {
+          const latency = window.__fdReference!.control.latency
+          latency["analytics.context"] = 300
+          latency["analytics.breakdown"] = 300
+        })
+      )
+      await expect(page.getByTestId(s.id)).toBeVisible({ timeout: 10_000 })
+      expect((await contextRequests(page)).filter((r) => r.startsWith("analytics.context"))).toEqual(["analytics.context"])
+    })
+
+  // ほかの場所での業務データの変更は、時計の変化と関係なく、表示に届く（業務データの変更の知らせで、文脈と各領域を取得し直す）。
+  // 時計は実時間に合わせて進める（Reference Application の通常の状態）
+  test("Analysis Overview: a customer deleted elsewhere changes the shown MRR, with one new request for the analysis context", async ({ page }) => {
+    await openApp(page, "analytics.overview&period=last-month&comparison=previous-month")
+    const summary = page.getByTestId("overview-summary")
+    await expect(summary).toHaveAttribute("data-status", "ready", { timeout: 10_000 })
+    const october = { from: "2026-10-01", to: "2026-10-31" }
+    const mrr = metricValue(page, "mrr")
+    const before = await values(page, ["mrr"], october)
+    await expect(mrr).toContainText(formatMetricValue(before.mrr, { style: "currency", unit: "円" })!.text)
+    await page.evaluate(() => window.__fdReference!.control.clearRequests())
+    // ほかの利用者が、本社の MRR の大きい顧客を削除する（契約も消える）
+    await page.evaluate(async () => {
+      const b = window.__fdReference!
+      const rows = await b.api.analytics.details({ userId: "usr_sato", workspaceId: "ws_hq" }, { metric: "mrr", range: { from: "2026-10-31", to: "2026-10-31" }, sort: { key: "amount", desc: true }, page: { index: 0, size: 1 } })
+      b.control.deleteCustomer(rows.rows[0].customerId)
+    })
+    const after = await values(page, ["mrr"], october)
+    expect(after.mrr).not.toBe(before.mrr)
+    await expect(mrr).toContainText(formatMetricValue(after.mrr, { style: "currency", unit: "円" })!.text, { timeout: 10_000 })
+    await expect(summary).toHaveAttribute("data-status", "ready")
+    expect((await contextRequests(page)).filter((r) => r.startsWith("analytics.context"))).toEqual(["analytics.context"])
+  })
+})
