@@ -752,4 +752,140 @@ test.describe("Reference Application: the analysis context of the analytics scre
     await expect(summary).toHaveAttribute("data-status", "ready")
     expect((await contextRequests(page)).filter((r) => r.startsWith("analytics.context"))).toEqual(["analytics.context"])
   })
+
+  // ---------------------------------------------------------------- item 60 のフォローアップの 2（PR #138 の独立したレビューの M1、L1、L2）
+  // 組織の日付が変わったとき（L1）、ほかのセッションが組織のタイムゾーンを変えたとき（L2）、取得し直しに失敗したとき（M1）
+
+  /** すべての要求の応答が届くまで待つ */
+  const settle = (page: Page) => expect.poll(() => page.evaluate(() => window.__fdReference!.control.requests().every((r) => r.settled)), { timeout: 10_000 }).toBe(true)
+  const contextOnly = async (page: Page) => (await contextRequests(page)).filter((r) => r.startsWith("analytics.context"))
+  /**
+   * 模擬の時計を at（時刻）まで進める。セッション（8 時間）が切れないよう、先に 6.5 時間進めて、同じ利用者でログインし直す
+   * （セッションを新しくする）。日本時間 10:00 に始めた場合、6.5 時間後は同じ日の 16:30 である
+   */
+  const advanceLate = async (page: Page, at: string, id: string) => {
+    await page.evaluate(() => {
+      const b = window.__fdReference!
+      b.clock.advance(6.5 * 3_600_000)
+      b.control.signInAs("usr_sato" as never)
+    })
+    await expect(page.getByTestId(id)).toBeVisible()
+    await settle(page)
+    await page.evaluate((t) => window.__fdReference!.clock.advanceTo(t), Date.parse(at))
+    await settle(page)
+    await expect(page.getByTestId(id)).toBeVisible()
+  }
+  const appliedPeriod = (page: Page) => page.locator("main [data-slot=analysis-period-applied]")
+  const h1Box = (page: Page) => page.locator("main h1").evaluate((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y } })
+
+  // L1：時計を止め、日本時間 23:59:59 から 0 時を越える。0 時の前の 1 秒は要求せず、0 時を越えた後に 1 回だけ要求して、11/26 の期間を示す。
+  // 日付を求めない実装（取得し直さない）と、日付を UTC で求める実装（日本時間の 0 時は UTC の 15 時で、日付が変わらない）では失敗する
+  test("Analysis Overview: when the workspace day changes, one request for the analysis context moves the page to the new day", async ({ page }) => {
+    await stopRealTime(page)
+    await openApp(page, "analytics.overview&period=this-month&comparison=previous-month")
+    await expect(page.getByTestId("analysis-overview")).toBeVisible()
+    await expect(appliedPeriod(page)).toHaveText("2026/11/01〜2026/11/25（途中の期間）")
+    await advanceLate(page, "2026-11-25T23:59:59+09:00", "analysis-overview")
+    await page.evaluate(() => window.__fdReference!.control.clearRequests())
+    await tick(page, 2)
+    expect(await contextRequests(page)).toEqual([])
+    await page.evaluate(() => window.__fdReference!.clock.advance(1_000))
+    await expect(appliedPeriod(page)).toHaveText("2026/11/01〜2026/11/26（途中の期間）")
+    await settle(page)
+    expect(await contextOnly(page)).toEqual(["analytics.context"])
+    await page.evaluate(() => window.__fdReference!.control.clearRequests())
+    await tick(page, 4)
+    await settle(page)
+    expect(await contextRequests(page)).toEqual([])
+  })
+
+  // M1：業務データの変更の後の、文脈の取得し直しに失敗した。前の値を残さず、最初の取得の失敗と同じ表示（見出し、DataRegionError、再試行）にする。
+  // 見出しは同じ位置に置き、内容の中にあったフォーカスは見出しへ移す。再試行は URL の条件を保ち、変更の後の値を示す。
+  // 修正の前は、要求を送り直さず、知らせも再試行もないまま、変更の前の値を示し続けた
+  test("Analysis Overview: when fetching the analysis context again after a data change fails, the page shows the failure with a retry, keeps the heading in place and moves focus from the removed content to it", async ({ page }) => {
+    await openApp(page, "analytics.overview&period=last-month&comparison=previous-month")
+    const summary = page.getByTestId("overview-summary")
+    await expect(summary).toHaveAttribute("data-status", "ready", { timeout: 10_000 })
+    const october = { from: "2026-10-01", to: "2026-10-31" }
+    const before = await values(page, ["mrr"], october)
+    await expect(metricValue(page, "mrr")).toContainText(formatMetricValue(before.mrr, { style: "currency", unit: "円" })!.text)
+    const heading = await h1Box(page)
+    // 内容の中の操作（指標の選択）にフォーカスを置く
+    const inside = page.getByTestId("overview-metric")
+    await inside.focus()
+    await expect(inside).toBeFocused()
+    await page.evaluate(async () => {
+      const b = window.__fdReference!
+      const rows = await b.api.analytics.details({ userId: "usr_sato", workspaceId: "ws_hq" }, { metric: "mrr", range: { from: "2026-10-31", to: "2026-10-31" }, sort: { key: "amount", desc: true }, page: { index: 0, size: 1 } })
+      b.control.failNext("analytics.context", "network-before")
+      b.control.deleteCustomer(rows.rows[0].customerId)
+    })
+    const failure = page.getByTestId("analytics-base-error")
+    await expect(failure).toBeVisible({ timeout: 10_000 })
+    await expect(failure).toHaveAttribute("role", "alert")
+    await expect(failure).toContainText("集計の条件を取得できませんでした")
+    await expect(page.getByTestId("analysis-overview")).toHaveCount(0)
+    await expect(page.locator("main h1")).toHaveText("解約の分析")
+    await expect(page.locator("main h1")).toBeFocused()
+    expect(await h1Box(page)).toEqual(heading)
+    const after = await values(page, ["mrr"], october)
+    expect(after.mrr).not.toBe(before.mrr)
+    await failure.getByRole("button", { name: "再試行" }).click()
+    await expect(summary).toHaveAttribute("data-status", "ready", { timeout: 10_000 })
+    await expect(metricValue(page, "mrr")).toContainText(formatMetricValue(after.mrr, { style: "currency", unit: "円" })!.text)
+    expect(page.url()).toContain("period=last-month")
+    expect(page.url()).toContain("comparison=previous-month")
+  })
+
+  // M1：0 時の文脈の取得し直しに失敗した。前の日の値を残さず、失敗の表示にする。フォーカスが内容の外（Header の Sidebar のボタン）にある場合は動かさない。
+  // 再試行で新しい日の期間を示す。修正の前は、11/25 の表示のまま、知らせも再試行もなかった
+  test("Analysis Overview: when the request for the analysis context at midnight fails, the page shows the failure with a retry and leaves focus outside the content alone", async ({ page }) => {
+    await stopRealTime(page)
+    await openApp(page, "analytics.overview&period=this-month&comparison=previous-month")
+    await expect(page.getByTestId("analysis-overview")).toBeVisible()
+    await advanceLate(page, "2026-11-25T23:59:59+09:00", "analysis-overview")
+    const outside = page.getByTestId("app-sidebar-trigger")
+    await outside.focus()
+    await expect(outside).toBeFocused()
+    await page.evaluate(() => {
+      const b = window.__fdReference!
+      b.control.failNext("analytics.context", "network-before")
+      b.clock.advance(1_500)
+    })
+    const failure = page.getByTestId("analytics-base-error")
+    await expect(failure).toBeVisible({ timeout: 10_000 })
+    await expect(failure).toHaveAttribute("role", "alert")
+    await expect(page.getByTestId("analysis-overview")).toHaveCount(0)
+    await expect(outside).toBeFocused()
+    await failure.getByRole("button", { name: "再試行" }).click()
+    await expect(page.getByTestId("analysis-overview")).toBeVisible({ timeout: 10_000 })
+    await expect(appliedPeriod(page)).toHaveText("2026/11/01〜2026/11/26（途中の期間）")
+  })
+
+  // L2：ほかのセッションが、組織のタイムゾーンを東京からホノルルに変えた（日本時間 11/25 10:00 は、ホノルルの 11/24 15:00）。
+  // 画面は業務データの変更の知らせで文脈を取得し直して 11/24 を示し、ホノルルの 0 時（日本時間 19:00）に、文脈を 1 回だけ取得し直して 11/25 を示す。
+  // 修正の前は、日付を認可の情報の古いタイムゾーン（東京）で求めたため、ホノルルの 0 時に取得し直さず、11/24 のままだった
+  test("Analysis Overview: after another session changes the workspace time zone, the page follows the day of the new time zone", async ({ page }) => {
+    await stopRealTime(page)
+    await openApp(page, "analytics.overview&period=this-month&comparison=previous-month")
+    await expect(page.getByTestId("analysis-overview")).toBeVisible()
+    await expect(appliedPeriod(page)).toHaveText("2026/11/01〜2026/11/25（途中の期間）")
+    expect(
+      await page.evaluate(async () => {
+        const b = window.__fdReference!
+        const scope = { userId: "usr_sato", workspaceId: "ws_hq" } as never
+        const org = await b.api.settings.getOrganization(scope)
+        const r = await b.api.settings.updateOrganization(scope, { expectedVersion: org.version, values: { ...org.basics, timeZone: "Pacific/Honolulu" } }, { operationId: "op_item60_followup_tz" as never })
+        return r.outcome
+      })
+    ).toBe("succeeded")
+    await expect(appliedPeriod(page)).toHaveText("2026/11/01〜2026/11/24（途中の期間）")
+    await advanceLate(page, "2026-11-25T18:59:59+09:00", "analysis-overview")
+    await expect(appliedPeriod(page)).toHaveText("2026/11/01〜2026/11/24（途中の期間）")
+    await page.evaluate(() => window.__fdReference!.control.clearRequests())
+    await page.evaluate(() => window.__fdReference!.clock.advance(1_500))
+    await expect(appliedPeriod(page)).toHaveText("2026/11/01〜2026/11/25（途中の期間）")
+    await settle(page)
+    expect(await contextOnly(page)).toEqual(["analytics.context"])
+  })
 })

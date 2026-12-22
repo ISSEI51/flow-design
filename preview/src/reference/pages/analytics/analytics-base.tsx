@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from "react"
+import type { ReactNode } from "react"
 
 import { Skeleton } from "@/components/ui/skeleton"
 import { fromDateString } from "@/lib/date"
@@ -10,16 +10,18 @@ import { DataRegionError } from "@/patterns/data-states"
 import { PageLayout } from "@/patterns/page-layout"
 import type { RegionState } from "@/pages/analytics/analytics-format"
 
-import { dateStringIn, referenceDataScopeKey, referenceScopeKey, toPeriodContext, type AnalysisContext, type PermissionId, type ReferenceBackend, type ReferenceGrants, type RequestScope } from "../.."
+import { referenceDataScopeKey, referenceScopeKey, toPeriodContext, type AnalysisContext, type PermissionId, type ReferenceBackend, type ReferenceGrants, type RequestScope } from "../.."
 import { useAccessSignal, useDataSignal, useMockNow } from "../../adapter"
+import { useFocusAfterContentRemoval, useReloadOnWorkspaceDay } from "../context-refresh"
 import { failureOf, type DimensionChoices } from "./analytics-data"
 
 // Analytics の個別のプレビューの、3 つの画面が共有する接続（プレビュー専用）。
 // 1. 認可（useAccess）：スコープ（利用者と組織）ごとに取得し、認可の変更の知らせで取得し直す。
 //    閲覧は resolveContentAccess（確認中は、保護された情報を表示しない）。
 // 2. 集計の文脈（今日、タイムゾーン、週の始まり、会計年度、集計済みの時刻）と、絞り込みの選択肢（地域、担当者の区分）。
-//    業務データの変更の知らせと、組織の日付の変化（模擬の時計）で取得し直す。文脈のスコープは利用者と組織（認可の版を含めない。
-//    権限の変更だけで画面を作り直さないため）。各領域の取得したデータのスコープには、認可の版を含める。
+//    業務データの変更の知らせと、組織の日付の変化（模擬の時計。読み込んだ文脈のタイムゾーンの日付）で取得し直す。
+//    文脈のスコープは利用者と組織（認可の版を含めない。権限の変更だけで画面を作り直さないため）。各領域の取得したデータのスコープには、
+//    認可の版を含める。取得し直しに失敗したら、前の文脈と画面の内容を表示せず、最初の取得の失敗と同じ表示にする（再試行は URL の条件を保つ）。
 // 3. 認可の再確認の間（verifying）は、画面を外さずに、各領域の値を表示しない（読み込み中として示す）。
 //    再確認に失敗した場合（stale）は、「最新の権限を確認できませんでした」と「権限を再確認」を示す（permission-states.md）。
 
@@ -50,15 +52,13 @@ export const can = (access: AnalyticsAccess, permissions: PermissionId[]) => acc
 export function useAnalyticsBase(backend: ReferenceBackend, scope: RequestScope, access: AnalyticsAccess, enabled: boolean) {
   const dataSignal = useDataSignal(scope.workspaceId)
   const now = useMockNow()
-  const timeZone = access.grants?.workspace.timeZone ?? null
-  // 模擬の時計の変化では、組織の日付が変わったときだけ取得し直す（Strategic Dashboard の集計の文脈と同じ）。
-  // 現在の時刻そのものを条件に含めると、時計が進むたびに（Reference Application では 250ms ごと）取得中の要求を取り消して
-  // 取得し直し、応答（文脈と内訳の 2 回）か描画がその間隔より遅い環境では、読み込み中の表示のまま止まる（item 60 のレビューの 3）
-  const day = useMemo(() => (timeZone ? dateStringIn(timeZone, now) : null), [timeZone, now])
-  return useBrowseData<[number, string | null], AnalyticsBase>({
-    query: [dataSignal, day],
+  const base = useBrowseData<number, AnalyticsBase>({
+    query: dataSignal,
     scopeKey: referenceScopeKey(scope),
     enabled: enabled && access.status !== "loading",
+    // 取得し直し（業務データの変更、組織の日付の変化）に失敗したら、前の文脈を破棄する（Data States：条件が変わった後の取得の失敗では、
+    // 前のデータを結果として表示しない）。各領域は文脈の dataVersion と今日で取得するため、前の文脈のまま、新しいデータを取得しない
+    discardOnError: () => true,
     fetcher: async (_q, { signal }) => {
       const context = await backend.api.analytics.context(scope, { signal })
       const day = { from: context.today, to: context.today }
@@ -74,6 +74,9 @@ export function useAnalyticsBase(backend: ReferenceBackend, scope: RequestScope,
       }
     },
   })
+  // 模擬の時計の変化では、組織の日付が変わったときだけ取得し直す（Strategic Dashboard と同じ。context-refresh.tsx）
+  useReloadOnWorkspaceDay(base, base.data?.context, now)
+  return base
 }
 
 /**
@@ -103,6 +106,9 @@ export function AnalyticsGate({
   const allowed = content.mode === "edit" || content.mode === "read-only"
   const verifying: Verifying = access.status === "stale" ? "stale" : content.mode === "pending" ? "pending" : false
   const base = useAnalyticsBase(backend, scope, access, allowed || Boolean(verifying))
+  const baseFailed = content.mode !== "hidden" && access.status !== "error" && base.status === "error"
+  // 取得し直しの失敗で画面の内容を外したときに、内容の中にあったフォーカスを、失敗の表示の見出しへ移す
+  const failureFocus = useFocusAfterContentRemoval(baseFailed)
   if (content.mode === "hidden") {
     return (
       <PageLayout width="wide">
@@ -118,11 +124,14 @@ export function AnalyticsGate({
       </PageLayout>
     )
   }
-  if (base.status === "error" && !base.data) {
+  // 最初の取得の失敗と、取得し直しの失敗（前の文脈は破棄している）。見出しは、内容を表示していたときと同じ位置に置く
+  if (baseFailed) {
     const f = failureOf(base.error, locale === "en" ? "Could not load analysis conditions" : "集計の条件を取得できませんでした", locale)
     return (
       <PageLayout width="wide">
-        <h1 className="text-page-title">{title}</h1>
+        <h1 ref={failureFocus.heading} className="text-page-title">
+          {title}
+        </h1>
         <DataRegionError
           title={f.title}
           // 画面の入口の失敗では、ほかの領域も表示していない（領域の失敗の既定の文を使わない）
@@ -152,6 +161,8 @@ export function AnalyticsGate({
   }
   return (
     <>
+      {/* 内容より前に置く（外れるときの後片付けは、兄弟の順に動く。内容の要素が文書から外れる前に、フォーカスを記録する） */}
+      {failureFocus.recorder}
       {/* 権限の再確認に失敗した（stale）：画面の構造は残し、各領域の値は表示しない。再確認の操作を示す */}
       {access.status === "stale" && (
         <div className="mx-auto w-full max-w-(--page-width-wide,90rem) px-4 pt-4 md:px-6" data-testid="analytics-access-stale">
