@@ -29,14 +29,14 @@ test("v0.1.0 release record and all archived bytes remain fixed", async () => {
   }
 })
 
-test("v0.1.1 latest uses only v0.1.1 internal and vendored URLs", async () => {
-  assert.equal(manifest.latest, "v0.1.1")
-  assert.equal(manifest.cli, "4.23.1")
+test("v0.1.1 release record and archived bytes remain fixed and use only v0.1.1 URLs", async () => {
   const record = manifest.versions["v0.1.1"]
   assert.equal(record.status, "released")
+  assert.equal(sha256(JSON.stringify(record)), "e21fa75b55897acfc457c9e68be43122099d32cbeb045852909700178575ec3a")
   assert.equal(Object.keys(record.files).length, 113)
   assert.deepEqual(Object.keys(record.packages), ["base-ui-react-1.9.0-flow.6036.1.tgz"])
   const archive = join(releases, "v0.1.1")
+  assert.deepEqual((await readdir(archive)).sort(), [...Object.keys(record.files), ...Object.keys(record.packages)].sort())
   const catalog = JSON.parse(await readFile(join(archive, "catalog.json"), "utf8"))
   assert.equal(catalog.version, "v0.1.1")
   validateReleaseNotes(record.release, new Set(catalog.items.map((item) => item.name)))

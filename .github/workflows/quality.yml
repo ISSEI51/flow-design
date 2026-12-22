@@ -115,7 +115,7 @@ jobs:
         run: npm run test:tokens
       - run: npm run site:typecheck
       - run: npm run registry:verify
-      - run: node --test scripts/registry/tests/artifact-integrity.test.mjs
+      - run: node --test scripts/registry/tests/artifact-integrity.test.mjs scripts/registry/tests/release-v011.test.mjs scripts/registry/tests/release-v012.test.mjs
       - run: node --test scripts/quality/github-artifact.test.mjs scripts/quality/publication-gate.test.mjs scripts/quality/site-update-gate.test.mjs scripts/quality/site-update-artifact.test.mjs scripts/quality/install-steps.test.mjs scripts/quality/shadcn-pin.test.mjs scripts/quality/install-check-docs.test.mjs scripts/quality/check-source-archive.test.mjs scripts/quality/check-release-http.test.mjs scripts/quality/preview-full-ci.test.mjs scripts/quality/parallel-full-ci.test.mjs scripts/quality/parallel-chromium-lanes.test.mjs scripts/quality/verify-release-date-only.test.mjs scripts/quality/release-date-integration-fixture.test.mjs scripts/quality/date-only-ci.test.mjs scripts/quality/full-reuse.test.mjs scripts/verify/full-scripts.test.mjs scripts/verify/lock.test.mjs scripts/verify/local-ci.test.mjs scripts/verify/verdict-entry.test.mjs scripts/verify/parallel-lane.test.mjs scripts/verify/apt-sources.test.mjs scripts/verify/quality-summary.test.mjs scripts/verify/check-skill-fixtures.test.mjs scripts/verify/measure-runtime-versions.test.mjs scripts/verify/runner-info.test.mjs site/scripts/gallery-capture-evidence.test.mjs
       - run: npm run quality:site
       - run: npm run quality:artifact
@@ -545,7 +545,7 @@ jobs:
       - run: echo 'The protected Environment review is recorded by GitHub.'
 
   # 正式な全件判定の check 名は preview-full のまま維持する。
-  # v0.1.0 と v0.1.1 の Pages gate は同一 SHA・最新 attempt の plan/static/site-browser/registry-install を判定し、
+  # v0.1.0、v0.1.1、v0.1.2 の Pages gate は同一 SHA・最新 attempt の plan/static/site-browser/registry-install を判定し、
   # この全件判定の完了や原票を待たない。全件の実行と原票の保存は継続する。
   # 対象の範囲では、前の job が失敗、取消、skipped でも実行して判定する（成功にしない）。範囲の外の PR では skipped のまま。
   # plan が成功しなかった場合は範囲が分からないため、実行して不合格にする（skipped を成功の代わりにしない）

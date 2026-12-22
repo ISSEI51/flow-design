@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { releaseCommit, releaseId, verifySiteUpdate } from "./site-update-gate.mjs"
+import { previousReleaseCommit, previousReleaseId, releaseCommit, releaseId, verifySiteUpdate } from "./site-update-gate.mjs"
 
 const sha = "a".repeat(40)
 const nextCommit = "c".repeat(40)
@@ -34,6 +34,8 @@ const verify = (changed = {}, api = {}) => verifySiteUpdate({
   lockUnchanged: changed.lockUnchanged ?? true,
   initialTagCommit: changed.initialTagCommit ?? releaseCommit,
   historicalUnchanged: changed.historicalUnchanged ?? true,
+  previousTagCommit: changed.previousTagCommit,
+  previousUnchanged: changed.previousUnchanged,
   manifest: changed.manifest ?? manifest,
   taggedManifest: changed.taggedManifest ?? manifest,
   get: async (path) => ({ ...responses, ...api })[path],
@@ -67,6 +69,49 @@ test("v0.1.1 accepts only the published canonical tag and identical Registry sou
     { "/releases/tags/v0.1.1": { ...published, id: 0 } },
     { "/git/ref/tags/v0.1.1": { ref: "refs/tags/v0.1.1", object: { type: "commit", sha } } },
   ]) await assert.rejects(verify(changed, { ...api, ...invalidApi }))
+})
+
+test("v0.1.2 accepts only the published tag, identical Registry source, and unchanged v0.1.0 and v0.1.1", async () => {
+  const versions = Object.fromEntries(["v0.1.0", "v0.1.1", "v0.1.2"].map((name) => [name, { status: "released" }]))
+  const selected = JSON.stringify({ latest: "v0.1.2", cli: "4.23.1", versions })
+  const published = { id: 600, tag_name: "v0.1.2", draft: false, prerelease: false, published_at: "2026-12-23T00:00:00Z" }
+  const previous = { id: previousReleaseId, tag_name: "v0.1.1", draft: false, prerelease: false, published_at: "2026-12-14T03:29:06Z" }
+  const api = { "/releases/tags/v0.1.2": published, "/releases/tags/v0.1.1": previous,
+    "/git/ref/tags/v0.1.2": { ref: "refs/tags/v0.1.2", object: { type: "commit", sha: nextCommit } },
+    "/git/ref/tags/v0.1.1": { ref: "refs/tags/v0.1.1", object: { type: "commit", sha: previousReleaseCommit } } }
+  const changed = { manifest: selected, taggedManifest: selected, tagCommit: nextCommit,
+    previousTagCommit: previousReleaseCommit, previousUnchanged: true }
+  assert.deepEqual(await verify(changed, api), { approved: sha, releaseCommit: nextCommit,
+    releaseId: 600, qualityRunId: 19, qualityAttempt: 2 })
+  for (const [invalid, reason] of [
+    [{ historicalUnchanged: false }, /Published v0\.1\.0 archive or release record changed/],
+    [{ initialTagCommit: nextCommit }, /Local v0\.1\.0 tag/],
+    [{ previousUnchanged: false }, /Published v0\.1\.1 archive or release record changed/],
+    [{ previousUnchanged: undefined }, /Published v0\.1\.1 archive or release record changed/],
+    [{ previousTagCommit: nextCommit }, /Local v0\.1\.1 tag/],
+    [{ registryUnchanged: false }, /Registry differs from published v0\.1\.2/],
+    [{ lockUnchanged: false }, /package-lock\.json differs from published v0\.1\.2/],
+    [{ taggedManifest: `${selected}\n` }, /Release manifest differs from published v0\.1\.2/],
+    [{ tagCommit: "short" }, /Local v0\.1\.2 tag/],
+  ]) await assert.rejects(verify({ ...changed, ...invalid }, api), reason)
+  for (const versionsChanged of [
+    { ...versions, "v0.1.1": undefined }, { ...versions, "v0.1.1": { status: "candidate" } },
+    { ...versions, "v0.1.2": { status: "candidate" } }, { ...versions, "v0.1.3": { status: "released" } },
+  ]) {
+    const invalid = JSON.stringify({ latest: "v0.1.2", cli: "4.23.1", versions: versionsChanged })
+    await assert.rejects(verify({ ...changed, manifest: invalid, taggedManifest: invalid }, api), /requires the published/)
+  }
+  const unsupported = JSON.stringify({ latest: "v0.1.3", cli: "4.23.1", versions: { ...versions, "v0.1.3": { status: "released" } } })
+  await assert.rejects(verify({ ...changed, manifest: unsupported, taggedManifest: unsupported }, api), /requires the published/)
+  for (const [invalidApi, reason] of [
+    [{ "/releases/tags/v0.1.2": { ...published, draft: true } }, /Published v0\.1\.2 GitHub Release/],
+    [{ "/releases/tags/v0.1.2": { ...published, id: 0 } }, /Published v0\.1\.2 GitHub Release/],
+    [{ "/releases/tags/v0.1.1": { ...previous, id: 1 } }, /Published v0\.1\.1 GitHub Release/],
+    [{ "/releases/tags/v0.1.1": { ...previous, draft: true } }, /Published v0\.1\.1 GitHub Release/],
+    [{ "/git/ref/tags/v0.1.2": { ref: "refs/tags/v0.1.2", object: { type: "commit", sha } } }, /Remote v0\.1\.2 tag moved/],
+    [{ "/git/ref/tags/v0.1.1": { ref: "refs/tags/v0.1.1", object: { type: "commit", sha } } }, /Remote v0\.1\.1 tag moved/],
+    [{ "/git/ref/tags/v0.1.0": { ref: "refs/tags/v0.1.0", object: { type: "commit", sha } } }, /Remote v0\.1\.0 tag moved/],
+  ]) await assert.rejects(verify(changed, { ...api, ...invalidApi }), reason)
 })
 
 test("each required Quality job belongs to the selected run attempt", async () => {
