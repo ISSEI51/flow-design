@@ -95,11 +95,15 @@ function losesScrollPosition() {
 function useStableScrollRange(ref: React.RefObject<HTMLElement | null>) {
   React.useEffect(() => {
     const el = ref.current
-    if (!el || typeof ResizeObserver === "undefined") return
-    let range: HTMLElement | null = null
+    if (!el || typeof ResizeObserver === "undefined" || !losesScrollPosition()) return
+    const range = document.createElement("div")
+    range.setAttribute("aria-hidden", "true")
+    range.dataset.slot = "app-shell-scroll-range"
+    // 印刷では内容の高さが変わるため、置かない
+    range.className = "print:hidden"
+    range.style.cssText = "position:absolute;top:0;left:0;width:1px;height:0;visibility:hidden;pointer-events:none;overflow-anchor:none"
     // 範囲を内容の高さに合わせる。内容が短くなった可能性がある場合は、いったん外してレイアウトする（位置はブラウザが新しい範囲に収める）
     const hold = () => {
-      if (!range) return
       if (el.scrollHeight <= range.offsetHeight + 1) range.style.height = "0px"
       const height = el.scrollHeight > el.clientHeight ? `${el.scrollHeight}px` : "0px"
       if (range.style.height !== height) range.style.height = height
@@ -127,31 +131,14 @@ function useStableScrollRange(ref: React.RefObject<HTMLElement | null>) {
       hold()
     })
 
-    const start = () => {
-      if (range || !losesScrollPosition()) return
-      range = document.createElement("div")
-      range.setAttribute("aria-hidden", "true")
-      range.dataset.slot = "app-shell-scroll-range"
-      // 印刷では内容の高さが変わるため、置かない
-      range.className = "print:hidden"
-      range.style.cssText = "position:absolute;top:0;left:0;width:1px;height:0;visibility:hidden;pointer-events:none;overflow-anchor:none"
-      el.prepend(range)
-      observeSizes()
-      content.observe(el, { subtree: true, childList: true, characterData: true, attributes: true })
-      hold()
-    }
-    // 表示した時点で確かめられなかった場合（見えない iframe の中など）は、スクロールしたときに確かめる
-    const onScroll = () => {
-      start()
-      if (losesScroll !== undefined) el.removeEventListener("scroll", onScroll)
-    }
-    start()
-    if (losesScroll === undefined) el.addEventListener("scroll", onScroll, { passive: true })
+    el.prepend(range)
+    observeSizes()
+    content.observe(el, { subtree: true, childList: true, characterData: true, attributes: true })
+    hold()
     return () => {
-      el.removeEventListener("scroll", onScroll)
       content.disconnect()
       size.disconnect()
-      range?.remove()
+      range.remove()
     }
   }, [ref])
 }

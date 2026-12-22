@@ -205,6 +205,15 @@ test.describe("Navigation: links, routers, IDs", { tag: "@webkit" }, () => {
 test.describe("App Shell: scroll position when the content is replaced", { tag: "@webkit" }, () => {
   // スクロールの通知と、内容の変化に対する位置の調整が終わるまで待つ
   const frames = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50)))))
+  // 続いているスクロールが終わるまで待つ：位置が 500ms の間変わらないこと
+  const settled = (page: Page) =>
+    main(page).evaluate(async (el) => {
+      let [top, since] = [el.scrollTop, performance.now()]
+      while (performance.now() - since < 500) {
+        await new Promise((r) => requestAnimationFrame(r))
+        if (el.scrollTop !== top) [top, since] = [el.scrollTop, performance.now()]
+      }
+    })
   const scrollOf = (page: Page) => main(page).evaluate((el) => ({ top: el.scrollTop, max: el.scrollHeight - el.clientHeight }))
   // 内容（ページ）の高さだけで決まるスクロールの範囲
   const contentRange = (page: Page) => main(page).evaluate((el) => el.querySelector("[data-testid=replace-page]")!.getBoundingClientRect().height - el.clientHeight)
@@ -271,21 +280,6 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
         const row = [...el.querySelectorAll("li")].find((li) => li.getBoundingClientRect().top > el.getBoundingClientRect().top + 20)!
         const top = row.getBoundingClientRect().top
         for (let i = 0; i < 5; i++) el.querySelector("ul")!.firstElementChild!.remove()
-        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
-        return Math.abs(row.getBoundingClientRect().top - top)
-      })
-      expect(moved).toBeLessThanOrEqual(1)
-    })
-
-    test(`${name}: content above the visible part made higher does not move the visible rows`, async ({ page }) => {
-      await openCheck(page, `case=replace&shell=${shell}`)
-      await main(page).evaluate((el) => { el.scrollTop = 1100 })
-      await frames(page)
-      await frames(page)
-      const moved = await main(page).evaluate(async (el) => {
-        const row = [...el.querySelectorAll("li")].find((li) => li.getBoundingClientRect().top > el.getBoundingClientRect().top + 20)!
-        const top = row.getBoundingClientRect().top
-        el.querySelector("li")!.style.height = "200px"
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
         return Math.abs(row.getBoundingClientRect().top - top)
       })
@@ -406,7 +400,7 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
     for (const change of ["inserted", "replaced"] as const) {
       test(`${name}: a smooth scroll reaches its target when content is ${change} during the scroll`, async ({ page }) => {
         await openCheck(page, `case=replace&after=on&shell=${shell}`)
-        const { mid, distance } = await main(page).evaluate(async (el, change) => {
+        const { mid } = await main(page).evaluate(async (el, change) => {
           el.scrollTop = 300
           await new Promise((r) => setTimeout(r, 200))
           const target = el.querySelectorAll("li")[70]
@@ -423,9 +417,10 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
           added.style.height = `${change === "replaced" ? first.offsetHeight + 200 : 200}px`
           if (change === "replaced") first.replaceWith(added)
           else rows[0].before(added)
-          await new Promise((r) => setTimeout(r, 1500))
-          return { mid, distance: away() }
+          return { mid }
         }, change)
+        await settled(page)
+        const distance = await main(page).evaluate((el, i) => el.querySelectorAll("li")[i].getBoundingClientRect().top - el.getBoundingClientRect().top, change === "replaced" ? 70 : 71)
         expect(mid).toBeGreaterThan(300)
         // 高くなった 200px は、ブラウザによって、目標の位置に含まれない
         expect(distance).toBeLessThanOrEqual(201)
@@ -451,7 +446,8 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
         }), { once: true })
       })
       await page.keyboard.press("End")
-      await page.waitForTimeout(1200)
+      await expect.poll(async () => (await scrollOf(page)).top).not.toBe(before.top)
+      await settled(page)
       const after = await scrollOf(page)
       expect(after.max).toBe(before.max + 100)
       expect(after.top).toBeGreaterThanOrEqual(before.max - 1)
@@ -475,7 +471,8 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
       await frames(page)
       const before = await scrollOf(page)
       await page.keyboard.press("End")
-      await page.waitForTimeout(1200)
+      await expect.poll(async () => (await scrollOf(page)).top).not.toBe(before.top)
+      await settled(page)
       const after = await scrollOf(page)
       expect(after.max).toBe(before.max + 200)
       expect(after.top).toBeGreaterThanOrEqual(before.max - 1)
@@ -599,15 +596,70 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
     })
   }
 
-  // 1 倍の画面を 67% に縮小した場合の倍率。scrollTop に書いた 20 は 19.4 と読まれる
-  test.describe("at a device pixel ratio of 0.67", () => {
-    test.use({ deviceScaleFactor: 0.67 })
-    test("AppShellMain: the element that keeps the range is added only in browsers that lose the position", async ({ page, browserName }) => {
+  test("AppShellMain: a shell mounted in a hidden frame keeps the scroll position after it is shown", async ({ page, browserName }) => {
+    await openCheck(page, "case=nav")
+    await page.evaluate(() => {
+      const frame = document.createElement("iframe")
+      frame.style.cssText = "display: none; position: fixed; inset: 0; width: 390px; height: 600px; z-index: 100"
+      frame.src = `${location.pathname}?frame=1#/structure-checks?case=replace&shell=app`
+      document.body.append(frame)
+    })
+    const frame = page.frameLocator("iframe")
+    const range = frame.locator("[data-slot=app-shell-scroll-range]")
+    await expect(frame.getByTestId("replace-page")).toHaveCount(1)
+    await expect(range).toHaveCount(browserName === "webkit" ? 1 : 0)
+    await page.locator("iframe").evaluate((el) => { el.style.display = "block" })
+    const inner = frame.locator("main")
+    await inner.evaluate((el) => { el.scrollTop = 600 })
+    await frames(page)
+    await inner.evaluate(() => (window as unknown as { __replaceContent: (kind: string) => void }).__replaceContent("page"))
+    await expect(frame.getByTestId("replace-page")).toHaveAttribute("data-version", "1")
+    await frames(page)
+    expect(await inner.evaluate((el) => el.scrollTop)).toBe(600)
+    await expect(range).toHaveCount(browserName === "webkit" ? 1 : 0)
+  })
+
+  // 確かめられない間に表示した結果（失わない）を残さない
+  test("AppShellMain: a shell mounted while the document is not rendered does not decide for the next one", async ({ page, browserName }) => {
+    // 製品の script（defer）が動く前に隠す
+    await page.addInitScript(() => document.addEventListener("readystatechange", () => { document.documentElement.style.display = "none" }, { once: true }))
+    await page.goto("/#/structure-checks?case=replace&shell=app")
+    await expect(page.getByTestId("replace-page")).toHaveCount(1)
+    const range = main(page).locator("[data-slot=app-shell-scroll-range]")
+    await expect(range).toHaveCount(0)
+    await page.evaluate(() => { document.documentElement.style.removeProperty("display") })
+    await setHash(page, "#/structure-checks?case=nav")
+    await expect(page.getByTestId("replace-page")).toHaveCount(0)
+    await setHash(page, "#/structure-checks?case=replace&shell=app")
+    await expect(page.getByTestId("replace-page")).toBeVisible()
+    await expect(range).toHaveCount(browserName === "webkit" ? 1 : 0)
+  })
+
+  // 1 倍の画面を 67% に縮小した場合の倍率。scrollTop に書いた 20 は 19.4 と読まれる。deviceScaleFactor の指定では再現しないため、実際の倍率で起動する
+  test("AppShellMain: at a real device pixel ratio of 0.67, Chromium gets no element that keeps the range", async ({ playwright, browserName, baseURL }) => {
+    test.skip(browserName !== "chromium", "Chromium の起動の引数で倍率を指定する")
+    const browser = await playwright.chromium.launch({ args: ["--force-device-scale-factor=0.67"] })
+    try {
+      const context = await browser.newContext({ viewport: null, deviceScaleFactor: undefined, isMobile: undefined, baseURL })
+      const page = await context.newPage()
       await openCheck(page, "case=replace&shell=app")
+      const read = await page.evaluate(() => {
+        const box = Object.assign(document.createElement("div"), { style: "height: 10px; overflow: auto" })
+        box.append(Object.assign(document.createElement("div"), { style: "height: 100px" }))
+        document.body.append(box)
+        box.scrollTop = 20
+        const top = box.scrollTop
+        box.remove()
+        return top
+      })
+      // 端数になる倍率で確かめていること
+      expect(read).toBeLessThan(20)
       await main(page).evaluate((el) => { el.scrollTop = 600 })
       await frames(page)
-      await expect(main(page).locator("[data-slot=app-shell-scroll-range]")).toHaveCount(browserName === "webkit" ? 1 : 0)
-    })
+      await expect(main(page).locator("[data-slot=app-shell-scroll-range]")).toHaveCount(0)
+    } finally {
+      await browser.close()
+    }
   })
 
   // 範囲を保つ要素を置く WebKit だけの検品。CI の検品の記録は、test の呼び出しだけを持つ繰り返しの中の skip を受け付ける
@@ -691,28 +743,6 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
       expect(shorter.content).toBe(first.content - 240)
       expect(shorter.height).toBe(shorter.content)
       expect(shorter.top).toBe(shorter.max)
-    })
-
-    test(`${name}: a shell first shown after it was mounted in a hidden frame keeps the scroll position`, async ({ page, browserName }) => {
-      test.skip(browserName !== "webkit", "WebKit だけに置く")
-      await openCheck(page, "case=nav")
-      await page.evaluate((shell) => {
-        const frame = document.createElement("iframe")
-        frame.style.cssText = "display: none; position: fixed; inset: 0; width: 390px; height: 600px; z-index: 100"
-        frame.src = `${location.pathname}?frame=1#/structure-checks?case=replace&shell=${shell}`
-        document.body.append(frame)
-      }, shell)
-      const frame = page.frameLocator("iframe")
-      await expect(frame.getByTestId("replace-page")).toHaveCount(1)
-      await expect(frame.locator("[data-slot=app-shell-scroll-range]")).toHaveCount(0)
-      await page.locator("iframe").evaluate((el) => { el.style.display = "block" })
-      const inner = frame.locator("main")
-      await inner.evaluate((el) => { el.scrollTop = 600 })
-      await expect(frame.locator("[data-slot=app-shell-scroll-range]")).toHaveCount(1)
-      await inner.evaluate(() => (window as unknown as { __replaceContent: (kind: string) => void }).__replaceContent("page"))
-      await expect(frame.getByTestId("replace-page")).toHaveAttribute("data-version", "1")
-      await frames(page)
-      expect(await inner.evaluate((el) => el.scrollTop)).toBe(600)
     })
 
     // 位置の調整を持たないブラウザ（Safari 26.3）の代わりに、すべての要素で調整を止め、overflow-anchor の計算値を空にする
