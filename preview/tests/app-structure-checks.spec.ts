@@ -351,45 +351,6 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
       expect(Math.abs(after.max - Math.max(0, await contentRange(page)))).toBeLessThanOrEqual(1)
     })
 
-    test(`${name}: rows put in another order do not change the scroll position`, async ({ page, browserName }) => {
-      test.skip(browserName !== "webkit", "App Shell が位置を合わせる WebKit だけの検品。Chromium は、ブラウザの位置の調整が動いた行に従う")
-      await openCheck(page, `case=replace&shell=${shell}`)
-      await main(page).evaluate((el) => { el.scrollTop = 200 })
-      await frames(page)
-      await main(page).evaluate((el) => {
-        const list = el.querySelector("ul")!
-        for (const row of [...list.children].reverse().slice(1)) list.append(row)
-      })
-      await frames(page)
-      expect((await scrollOf(page)).top).toBe(200)
-    })
-
-    // 見えている最初の行が取り除かれるか（replaced）、文のない要素（Skeleton など）である場合（empty）も、残っている文を動かさない
-    for (const first of ["replaced", "empty"] as const) {
-      test(`${name}: visible text stays when the first visible row is ${first} and the content above the text gets higher`, async ({ page, browserName }) => {
-        test.skip(browserName !== "webkit", "App Shell が位置を合わせる WebKit だけの検品。Chromium の位置の調整は、残っている次の行や、文のある行を選び直さない")
-        await openCheck(page, `case=replace&shell=${shell}`)
-        const list = main(page).locator("ul").first()
-        await list.evaluate((el, first) => { if (first === "empty") el.children[9].textContent = "" }, first)
-        await main(page).evaluate((el) => {
-          el.scrollTop += el.querySelector("ul")!.children[9].getBoundingClientRect().top - el.getBoundingClientRect().top - 10
-        })
-        await frames(page)
-        const moved = await list.evaluate(async (el, first) => {
-          const [row, text] = [el.children[9] as HTMLElement, el.children[10]]
-          const top = text.getBoundingClientRect().top
-          if (first === "replaced") {
-            const next = row.cloneNode(true) as HTMLElement
-            next.style.height = "200px"
-            row.replaceWith(next)
-          } else row.style.height = "200px"
-          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
-          return Math.abs(text.getBoundingClientRect().top - top)
-        }, first)
-        expect(moved).toBeLessThanOrEqual(1)
-      })
-    }
-
     test(`${name}: a position the product sets while content above gets higher is kept`, async ({ page }) => {
       await openCheck(page, `case=replace&shell=${shell}`)
       await main(page).evaluate((el) => { el.scrollTop = 1100 })
@@ -435,6 +396,54 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
       await openCheck(page, `case=replace&shell=${shell}`)
       const { after } = await replaceAt(page, 1200, "product-scroll")
       expect(after.top).toBe(120)
+    })
+  }
+
+  // 見えている最初の行（10 行目）が取り除かれるか（replaced）、文のない要素（Skeleton など）である場合（empty）に、行を高くする。次の行の文が動いた量を返す
+  async function growFirstVisibleRow(page: Page, shell: string, first: "replaced" | "empty") {
+    await openCheck(page, `case=replace&shell=${shell}`)
+    const list = main(page).locator("ul").first()
+    await list.evaluate((el, first) => { if (first === "empty") el.children[9].textContent = "" }, first)
+    await main(page).evaluate((el) => {
+      el.scrollTop += el.querySelector("ul")!.children[9].getBoundingClientRect().top - el.getBoundingClientRect().top - 10
+    })
+    await frames(page)
+    return list.evaluate(async (el, first) => {
+      const [row, text] = [el.children[9] as HTMLElement, el.children[10]]
+      const top = text.getBoundingClientRect().top
+      if (first === "replaced") {
+        const next = row.cloneNode(true) as HTMLElement
+        next.style.height = "200px"
+        row.replaceWith(next)
+      } else row.style.height = "200px"
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      return Math.abs(text.getBoundingClientRect().top - top)
+    }, first)
+  }
+
+  // App Shell が位置を合わせる WebKit だけの検品。CI の検品の記録は、test の呼び出しだけを持つ繰り返しの中の skip を受け付ける
+  for (const [name, shell] of [["AppShellMain", "app"], ["MinimalShell", "minimal"]] as const) {
+    test(`${name}: rows put in another order do not change the scroll position`, async ({ page, browserName }) => {
+      test.skip(browserName !== "webkit", "Chromium は、ブラウザの位置の調整が動いた行に従う")
+      await openCheck(page, `case=replace&shell=${shell}`)
+      await main(page).evaluate((el) => { el.scrollTop = 200 })
+      await frames(page)
+      await main(page).evaluate((el) => {
+        const list = el.querySelector("ul")!
+        for (const row of [...list.children].reverse().slice(1)) list.append(row)
+      })
+      await frames(page)
+      expect((await scrollOf(page)).top).toBe(200)
+    })
+
+    test(`${name}: visible text stays when the first visible row is replaced by a higher one`, async ({ page, browserName }) => {
+      test.skip(browserName !== "webkit", "Chromium の位置の調整は、取り除かれた行の次の行を選び直さない")
+      expect(await growFirstVisibleRow(page, shell, "replaced")).toBeLessThanOrEqual(1)
+    })
+
+    test(`${name}: visible text stays when the first visible row has no text and gets higher`, async ({ page, browserName }) => {
+      test.skip(browserName !== "webkit", "Chromium の位置の調整は、文のない行も基準にする")
+      expect(await growFirstVisibleRow(page, shell, "empty")).toBeLessThanOrEqual(1)
     })
   }
 })
