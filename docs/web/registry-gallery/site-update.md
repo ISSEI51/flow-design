@@ -2,7 +2,7 @@
 
 `pages-manual.yml` は Registry の版を公開する経路で、`main`、選択した版の tag、GitHub Release の対象 commit が同じ場合だけ使う。公開後に公式サイトだけを変更した commit では、この条件を変更せず、独立した `pages-site-update.yml` を使用する。Registry の固定版、tarball、latest の選択、利用側テーマ、tag、Release は変更しない。
 
-対象の版は `registry/releases/manifest.json` の `latest` で決まる。gate が受け付けるのは v0.1.0、v0.1.1、v0.1.2 だけである。2026-12-23 時点の `latest` は v0.1.2 である。
+対象の版は `registry/releases/manifest.json` の `latest` で決まる。gate が受け付けるのは v0.1.0、v0.1.1、v0.1.2 だけである。v0.1.2 の公開の後の `latest` は v0.1.2 である。
 
 ## PR と実行手順
 
