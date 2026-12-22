@@ -203,7 +203,8 @@ test.describe("Navigation: links, routers, IDs", { tag: "@webkit" }, () => {
 // WebKit は、新しい Container Query の基準の要素（PageLayout、PageColumns）を中身のない高さで一度レイアウトし、その高さに
 // スクロールの位置を切り詰める。修正の前は、WebKit の 2 つの project で位置が失われた（Chromium は失われない）。
 test.describe("App Shell: scroll position when the content is replaced", { tag: "@webkit" }, () => {
-  const frames = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  // App Shell は、スクロールから 2 フレームの後に範囲を合わせる。それが終わるまで待つ
+  const frames = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50)))))
   const scrollOf = (page: Page) => main(page).evaluate((el) => ({ top: el.scrollTop, max: el.scrollHeight - el.clientHeight }))
   // 内容（ページ）の高さだけで決まるスクロールの範囲
   const contentRange = (page: Page) => main(page).evaluate((el) => el.querySelector("[data-testid=replace-page]")!.getBoundingClientRect().height - el.clientHeight)
@@ -257,6 +258,22 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
       expect(after.max).toBeLessThan(before.top)
       expect(Math.abs(after.top - after.max)).toBeLessThanOrEqual(1)
       expect(Math.abs(after.max - (await contentRange(page)))).toBeLessThanOrEqual(1)
+    })
+
+    // ブラウザの位置の調整（overflow-anchor）を止めないこと。範囲を保つ要素の入れ方によっては、WebKit で調整が働かなくなる
+    test(`${name}: rows removed above the visible part do not move the visible rows`, async ({ page }) => {
+      await openCheck(page, `case=replace&shell=${shell}`)
+      await main(page).evaluate((el) => { el.scrollTop = 1100 })
+      await frames(page)
+      await frames(page)
+      const moved = await main(page).evaluate(async (el) => {
+        const row = [...el.querySelectorAll("li")].find((li) => li.getBoundingClientRect().top > el.getBoundingClientRect().top + 20)!
+        const top = row.getBoundingClientRect().top
+        for (let i = 0; i < 5; i++) el.querySelector("ul")!.firstElementChild!.remove()
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+        return Math.abs(row.getBoundingClientRect().top - top)
+      })
+      expect(moved).toBeLessThanOrEqual(1)
     })
 
     test(`${name}: content made shorter in place, and a window made higher, leave no extra scroll range`, async ({ page }) => {

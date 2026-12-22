@@ -555,7 +555,7 @@ test.describe("loading does not move pressable controls @webkit", () => {
       await page.setViewportSize({ width: isMobile ? 393 : 1280, height: 260 })
       const measure = () => page.getByTestId("app-main").evaluate((el) => ({ top: el.scrollTop, h1: Math.round(el.querySelector("h1")!.getBoundingClientRect().top) }))
       await page.getByTestId("app-main").evaluate((el) => { el.scrollTop = 40 })
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))) // App Shell が範囲を合わせるまで
       const before = await measure()
       expect(before.top).toBe(40)
       await releaseHeld(page, "analytics.context")
@@ -580,10 +580,43 @@ test.describe("loading does not move pressable controls @webkit", () => {
       return el.scrollTop
     })
     expect(top).toBeGreaterThan(400)
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))) // App Shell が範囲を合わせるまで
     await releaseHeld(page, "jobs.list")
     await quiet(page)
     expect(await main.evaluate((el) => el.scrollTop)).toBeGreaterThanOrEqual(top - 1)
+  })
+
+  // ページの末尾まで読んでいる間に、目標の値が届いて上の領域が高くなる。見ている文は動かない（ブラウザの位置の調整）。
+  // App Shell がスクロールの範囲を合わせる時点が早すぎると、WebKit でこの調整が働かなくなる
+  test("Reference Application, Strategic Dashboard scrolled to its end: the visible text does not move when the targets arrive", async ({ page, isMobile }) => {
+    await page.setViewportSize(isMobile ? { width: 393, height: 400 } : { width: 1280, height: 260 })
+    await page.addInitScript(controlOnCreate, { hold: ["analytics.targets", "analytics.series", "analytics.bridge"] })
+    await page.goto("/#/reference-app?route=dashboard.strategic")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await signInSato(page)
+    await expect(page.getByTestId("strategic-dashboard")).toBeVisible()
+    await expect.poll(async () => (await held(page)).some((h) => h.kind === "analytics.targets")).toBe(true)
+    await expect.poll(async () => (await unsettled(page)) - (await held(page)).length).toBe(0)
+    const main = page.getByTestId("app-main")
+    await main.evaluate((el) => { el.scrollTop = el.scrollHeight })
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))) // App Shell が範囲を合わせるまで
+    const height = await main.evaluate((el) => el.scrollHeight)
+    // 見えている文の要素と、その上端の位置を覚える
+    const seen = await main.evaluateHandle((el) => {
+      const box = el.getBoundingClientRect()
+      return [...el.querySelectorAll("*")]
+        .filter((e) => e.children.length === 0 && e.textContent!.trim() !== "")
+        .map((e) => ({ e, rect: e.getBoundingClientRect() }))
+        .filter(({ rect }) => rect.height > 0 && rect.top >= box.top && rect.bottom <= box.bottom)
+        .map(({ e, rect }) => ({ e, top: rect.top }))
+    })
+    await releaseHeld(page, "analytics.targets")
+    await expect.poll(() => main.evaluate((el) => el.scrollHeight)).toBeGreaterThan(height + 300)
+    await expect.poll(async () => (await unsettled(page)) - (await held(page)).length).toBe(0)
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+    const moved = await seen.evaluate((list) => list.filter(({ e }) => e.isConnected && e.getBoundingClientRect().height > 0).map(({ e, top }) => Math.abs(e.getBoundingClientRect().top - top)))
+    expect(moved.length).toBeGreaterThan(0)
+    expect(Math.max(...moved)).toBeLessThanOrEqual(1)
   })
 
   // 利用開始の準備の状態が一度決まった後に、権限を確かめ直す（認可の版が進む）間は、ページを読み込み中に戻さない（押せる状態とフォーカスを保つ）。

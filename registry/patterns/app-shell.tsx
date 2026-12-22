@@ -65,7 +65,8 @@ function useAppShell() {
 // main をスクロールしている間、見ている範囲の下端までの高さを持つ、見えない要素（position: absolute）を main に置き、範囲がそれより
 // 短くならないようにする。高さは内容の高さを超えないため、通常のスクロールの範囲は変わらない。内容が本当に短くなった場合は、
 // 描画の前（ResizeObserver の通知）に高さを合わせ直し、位置はブラウザが決める。スクロールの位置は書き換えない（製品が設定した位置を変えない）。
-// 位置を失うブラウザだけで動かす（最初のスクロールのときに、losesScrollPosition で 1 回だけ確かめる）。
+// 位置を失うブラウザだけで動かす（losesScrollPosition で 1 回だけ確かめる）。確かめるのは表示した時点で行う：スクロールの通知の中で確かめると、
+// WebKit の位置の調整（見ている行を動かさない。overflow-anchor）が main で働かなくなる。
 let losesScroll: boolean | undefined
 
 function losesScrollPosition() {
@@ -91,7 +92,7 @@ function losesScrollPosition() {
 function useStableScrollRange(ref: React.RefObject<HTMLElement | null>) {
   React.useEffect(() => {
     const el = ref.current
-    if (!el || typeof ResizeObserver === "undefined") return
+    if (!el || typeof ResizeObserver === "undefined" || !losesScrollPosition()) return
     let range: HTMLElement | null = null
     // 見ている範囲の下端まで。端を越えて引いている間（ラバーバンド）は scrollTop が範囲を超えるため、内容の高さまでにする
     const hold = () => {
@@ -119,25 +120,41 @@ function useStableScrollRange(ref: React.RefObject<HTMLElement | null>) {
       visit(el)
     }
     const children = new MutationObserver(observeContent)
-    const onScroll = () => {
+    const follow = () => {
       if (!range) {
         if (el.scrollTop <= 0) return
-        if (!losesScrollPosition()) {
-          el.removeEventListener("scroll", onScroll)
-          return
-        }
         range = document.createElement("div")
         range.setAttribute("aria-hidden", "true")
         range.dataset.slot = "app-shell-scroll-range"
         range.style.cssText = "position:absolute;top:0;left:0;width:1px;height:0;visibility:hidden;pointer-events:none;overflow-anchor:none"
+        // 高さを決めてから入れる。高さ 0 で入れてレイアウトした場合も、WebKit の位置の調整が働かなくなる
+        hold()
         el.prepend(range)
         observeContent()
+        return
       }
       hold()
+    }
+    // スクロールの通知の中や直後に高さを変えると、WebKit の位置の調整が、次のスクロールまで働かなくなる。2 フレームを描画した後に変える
+    let frame = 0
+    let timer = 0
+    const onScroll = () => {
+      if (frame || timer) return
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          frame = 0
+          timer = window.setTimeout(() => {
+            timer = 0
+            follow()
+          })
+        })
+      })
     }
     el.addEventListener("scroll", onScroll, { passive: true })
     return () => {
       el.removeEventListener("scroll", onScroll)
+      cancelAnimationFrame(frame)
+      window.clearTimeout(timer)
       children.disconnect()
       size.disconnect()
       range?.remove()
