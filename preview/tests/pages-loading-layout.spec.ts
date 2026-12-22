@@ -566,7 +566,7 @@ test.describe("loading does not move pressable controls @webkit", () => {
     })
   }
 
-  // ページの末尾まで読んでいる間に、取り込みのジョブの領域が読み込みを終える。修正の前は、WebKit で位置が途中まで戻った（393px で 2613 から 506）
+  // ページの末尾まで読んでいる間に、取り込みのジョブの領域が読み込みを終える。修正の前は、WebKit で位置が途中まで戻った（393×400 のウィンドウで 2613 から 506）
   test("Reference Application, Operational Dashboard scrolled to its end: the scroll position does not go back when the job list arrives", async ({ page }) => {
     await page.addInitScript(controlOnCreate, { hold: ["jobs.list"] })
     await page.goto("/#/reference-app?route=dashboard.operational")
