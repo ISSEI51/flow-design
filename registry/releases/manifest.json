@@ -642,7 +642,7 @@
             "Field に FieldLabelRow、FieldStatus、FieldControl を加えました。規則のエラーと確認の結果を、ラベルと同じ行の短い文と入力欄の中のアイコンで示します。短い文がラベルの行に収まらない場合は次の行へ送り、項目が高くなります。全文は読み上げで伝えます。",
             "Form Layout：SaveBlockerNotice に holdWhilePressed を加えました。Dialog や Sheet のフッターのボタンを押している間、保存できない理由の文を変えず、押したボタンの位置を保ちます。",
             "Form Layout：useFormState に locale（ja か en。既定は ja）を加えました。en を渡すと、既定の保存の失敗の文などを英語で示します。",
-            "Settings：保存の失敗の説明を返す関数（describe、describeError）は、文字列のほかに message と short（短い文）を返せます。SettingSaveStatus の messageId で、失敗の全文を保存のボタンなどに関連付けられます。",
+            "Settings：保存の失敗の説明を返す関数（useInstantSettings と useSettingsForm の describe、Profile Settings と Organization Settings の describeError）は、文字列のほかに message と short（短い文）を返せます。SettingSaveStatus の messageId で、失敗の全文を保存のボタンなどに関連付けられます。",
             "Dashboard Layout：AnalysisRegion に deferred と retryWaitLabel、関数 revealOrder を加えました。領域を上から順に表示し、上の領域が後から高さを変えて下の操作を動かすことを防ぎます。",
             "Skeleton に子要素を渡すと、Skeleton が子要素と同じ大きさになります（子要素は表示せず、操作できません）。DataRegionError に retryBlocked（再試行できない理由）、Chart の系列の設定に dash（線の種類）、Table に containerStyle を加えました。",
             "Dashboard と分析のページに、読み込みの状態を渡す任意の props を加えました：Strategic Dashboard の conditions.filtersPending、Operational Dashboard の updates.updatedPlaceholder、Drill-down Detail の context。Operational Dashboard の対応の一覧の detail は、文字列の配列も受け取ります。",
@@ -652,7 +652,7 @@
             "Field: added FieldLabelRow, FieldStatus and FieldControl. They show rule errors and check results as a short text on the label row and an icon in the input. A short text that does not fit on the label row moves to the next line, and the field becomes taller. The full text is available to screen readers.",
             "Form Layout: added holdWhilePressed to SaveBlockerNotice. While a button in a Dialog or Sheet footer is pressed, the text that explains why saving is unavailable does not change, so the pressed button stays in place.",
             "Form Layout: added locale (ja or en, default ja) to useFormState. With en, the default texts, such as the save failure texts, are in English.",
-            "Settings: the functions that describe a save failure (describe, describeError) can return message and short (a short text) as well as a string. With messageId on SettingSaveStatus, the full failure text can describe another control, such as a save button.",
+            "Settings: the functions that describe a save failure (describe of useInstantSettings and useSettingsForm, and describeError of Profile Settings and Organization Settings) can return message and short (a short text) as well as a string. With messageId on SettingSaveStatus, the full failure text can describe another control, such as a save button.",
             "Dashboard Layout: added deferred and retryWaitLabel to AnalysisRegion, and the function revealOrder. Regions appear from top to bottom, so a region that finishes loading later does not move the controls below it.",
             "Skeleton takes the size of the children passed to it (the children are not shown and cannot be used). Added retryBlocked (the reason a retry is unavailable) to DataRegionError, dash (the line pattern) to the Chart series configuration, and containerStyle to Table.",
             "Added optional props that pass loading states to the dashboard and analytics pages: conditions.filtersPending on Strategic Dashboard, updates.updatedPlaceholder on Operational Dashboard, and context on Drill-down Detail. detail in the Operational Dashboard queue also accepts an array of strings.",
@@ -692,6 +692,7 @@
             "フォーム：入力欄からフォーカスを外したときのエラーや確認の結果が内容を動かし、押したボタンや選択肢と別のものが反応する、または反応しない場合がありました。対象は、顧客の登録と編集、メンバーの招待、複数の手順の登録、オンボーディング、設定などです。",
             "フォーム：Radio Group の項目が未入力のとき、理由のボタンを押すか Enter で送信してもフォーカスが移りませんでした（v0.1.0 から）。メンバーの招待の役割と、複数の手順の登録のプランと支払いの条件が対象です。",
             "保存：useFormState、useInstantSave、useAutosave、useInstantSettings、useSettingsForm で、React の StrictMode か Suspense が effect を実行し直すと、保存中の表示のまま残る場合がありました。",
+            "保存：useAutosave の flush() を保存中に呼び、送った値から値が変わっていた場合、最新の値を送らずに false を返していました。実行中の保存が成功した後に最新の値を送り、その結果を返します。実行中の保存が成功しなかった場合は、これまでどおり、送らずに false を返します。",
             "英語の画面で、保存の失敗と移動の確認の文の間に空白がない場合と、項目名の大文字と小文字が文に合わない場合がありました。",
             "Import：開発用の build で、画面を開いた直後に選んだファイルが読み込み中のまま残る場合がありました。権限の再確認の後に、確認の前のボタンへフォーカスが戻らない場合もありました。開始の結果が不明の知らせは、再確認の間も表示し続けます。",
             "Popover、Dropdown Menu、Select、Combobox、Multi Select、Date Picker（幅 768px 以上で Popover として開く場合）：上で始めたホイールとタッチのスクロールで、中にその向きへスクロールできる部分がない場合に、ページがスクロールしていました。iPhone と iPad の Safari では確かめていません。",
@@ -707,6 +708,7 @@
             "Forms: an error shown when a field lost focus, or a check result, could move the content, so that a press reached a different control or none. This affected customer create and edit, member invitation, multi-step registration, onboarding, settings and other forms.",
             "Forms: when a Radio Group field was missing, pressing the reason button or submitting with Enter moved no focus (since v0.1.0). This affected the role in the invite dialog and the plan and term in multi-step registration.",
             "Saving: with useFormState, useInstantSave, useAutosave, useInstantSettings and useSettingsForm, the saving state could remain when React StrictMode or Suspense ran the effects again.",
+            "Saving: when flush() of useAutosave was called during a save and the value had changed from the one being saved, it returned false without sending the newest value. It now sends the newest value after the running save succeeds, and returns that result. If the running save does not succeed, it still returns false without sending.",
             "On English screens, sentences in save failure and leave confirmation messages could be joined without a space, and field names could have the wrong capitalization within a sentence.",
             "Import: in development builds, a file chosen right after the page opened could stay in the loading state. After permissions were checked again, focus could fail to return to the control that had it. The notice that the start result is unknown now stays visible during the check.",
             "Popover, Dropdown Menu, Select, Combobox, Multi Select and Date Picker (when it opens as a Popover, at 768px and wider): a wheel or touch scroll that started on them scrolled the page when nothing inside could scroll in that direction. This was not checked in Safari on iPhone and iPad.",
@@ -723,7 +725,8 @@
           "ja": [
             "Data Table：列の幅の既定の範囲を 80px から 640px にしました（dataTableDefaults の defaultColumn）。minSize のない 80px より狭い列は 80px、maxSize のない 640px より広い列は 640px で描きます。保存した幅と初期値（columnSizing）も、この範囲に収めます。",
             "Settings：SettingSaveStatus に texts を渡す場合、verifyingShort、failedShort、invalidShort、forbiddenShort、conflictShort、unknownShort、replaced、replacedShort が必須になりました。ない場合は TypeScript のエラーになります。SettingSaveState に状態 replaced を加えました。",
-            "保存の hook：画面を外した後と、effect の cleanup の中で呼んだ useAutosave の flush() は、保存を送りません。一方、画面を外す前に利用者が始めた保存は中止せず、Promise は aborted や false ではなく、実際の結果で解決します。",
+            "Settings：SettingSaveStatus は、失敗の全文を画面に常には表示しなくなりました。画面には短い文を示し、既定の全文は読み上げだけで伝えます。describe か describeError が返した全文は、画面の短い文と異なる場合に、短い文を押して開く Popover で示します。入力の拒否の理由は、状態の場所に収まれば、そのまま表示します。保存されたかを確認するボタンは、文字のボタンから、名前を Tooltip で示すアイコンのボタンに変わりました。",
+            "保存の hook：画面を外した後と、effect の cleanup の中で呼んだ useAutosave の flush() は、保存を送りません。一方、useInstantSave、useAutosave、useInstantSettings、useSettingsForm は、画面を外す前に利用者が始めた保存を中止しなくなりました。画面を外した後の Promise は、実際の結果で解決します。以前は、useInstantSettings の changeMany と useSettingsForm の submit は aborted、useAutosave の flush() と useFormState の handleSubmit は false で解決していました。",
             "期間の計算：集計の区間と単位の関数は、無効な日付と 1 年から 9999 年の外の日付で RangeError を投げます。タイムゾーンを渡す場合の終了日は 9999/12/30 までです。ComparisonRange の invalid の reason に out-of-range を加えました。",
             "Popover などの Overlay：斜めのホイールとタッチは、量の大きい方の向きで判断します。Overlay の中にその向きへスクロールできる部分がない場合、小さい方の向きにも動きません。同じ場合に、Chromium では数値の入力欄の上のホイールで値が変わりません。閉じた shadow root の中のスクロールする部分は、Overlay のほかの部分がその向きにスクロールできない場合、ホイールとタッチでスクロールしません。",
             "Toast：foundation の theme.css が、html に scroll-padding-bottom を設定します。Toast を表示していない間と、幅が 40rem 以上の画面では 0 です。",
@@ -732,7 +735,8 @@
           "en": [
             "Data Table: columns now have a default width range of 80px to 640px (defaultColumn in dataTableDefaults). A column below 80px without minSize is drawn at 80px, and a column above 640px without maxSize is drawn at 640px. Saved and initial widths (columnSizing) are also limited to this range.",
             "Settings: when texts is passed to SettingSaveStatus, verifyingShort, failedShort, invalidShort, forbiddenShort, conflictShort, unknownShort, replaced and replacedShort are required. Without them, TypeScript reports an error. SettingSaveState has the new state replaced.",
-            "Save hooks: flush() of useAutosave does not send a save when it is called after the component is unmounted or in an effect cleanup. A save that the user started before the unmount is no longer aborted, and its Promise resolves with the actual result, not with aborted or false.",
+            "Settings: SettingSaveStatus no longer always shows the full failure text on the screen. The screen shows a short text, and the default full text is for screen readers only. A full text returned by describe or describeError opens in a Popover from the short text when the two differ. The reason for a rejected value is shown as it is when it fits in the status area. The button that checks whether the setting was saved is now an icon button with its name in a Tooltip, not a text button.",
+            "Save hooks: flush() of useAutosave does not send a save when it is called after the component is unmounted or in an effect cleanup. useInstantSave, useAutosave, useInstantSettings and useSettingsForm no longer abort a save that the user started before the unmount. After the unmount, the Promise resolves with the actual result. Before, it resolved with aborted for changeMany (useInstantSettings) and submit (useSettingsForm), and with false for flush() (useAutosave) and handleSubmit (useFormState).",
             "Period calculation: the interval and granularity functions throw a RangeError for invalid dates and for dates outside the years 1 to 9999. With a time zone, the last end date is 9999/12/30. The reason of an invalid ComparisonRange can now be out-of-range.",
             "Popover and the other overlays: a diagonal wheel or touch is decided by its larger direction. When nothing in the overlay can scroll in that direction, it does not scroll in the smaller direction either. In the same case, the wheel over a number input does not change its value in Chromium, and a scrolling part inside a closed shadow root does not scroll with the wheel or touch when nothing else in the overlay can scroll in that direction.",
             "Toast: theme.css in foundation sets scroll-padding-bottom on html. It is 0 while no toast is shown and on screens 40rem and wider.",
@@ -744,19 +748,19 @@
             "Data Table の幅：80px より狭い列（選択、行の操作など）には minSize を書いてください（例：size: 48, minSize: 48）。640px より広い列と、minSize が 640px を超える列には maxSize を書いてください。useTable に独自の defaultColumn を渡している場合は、dataTableDefaults.defaultColumn の内容を含めてください。",
             "Data Table の列の設定に独自の labels を渡している場合：pin は 2 つ目の引数に、固定した列が並ぶ画面の端（left か right）を受け取ります。名前に端を書く場合は、この引数を使ってください。moveLeft と moveRight は、画面の左と右への移動の名前です。右から左に書く表では、列の順の前への移動に moveRight、後への移動に moveLeft を使います。左から右に書く表は変わりません。",
             "Settings の texts：上の 8 つの文を加えてください。短い文は、既定の文字の大きさで 1 行に収まる長さにしてください（名前の行の幅が 168px の場合、アイコンを含めて 109px まで）。SettingSaveState の状態で網羅的に分岐しているコードには、replaced を加えてください。",
-            "useAutosave：画面を移動する前に保存する場合は、flush() の結果を待ってから移動してください。結果 aborted か false をアンマウントの判定に使っているコードは、見直してください。",
+            "保存の hook：useAutosave で、画面を移動する前に保存する場合は、flush() の結果を待ってから移動してください。useInstantSettings の changeMany か useSettingsForm の submit の結果 aborted、または useAutosave の flush() か useFormState の handleSubmit の結果 false を、アンマウントの判定に使っているコードは、見直してください。",
             "期間の計算：利用者が入力した日付をこれらの関数に渡す前に確かめるか、RangeError を処理してください。ComparisonRange の reason で網羅的に分岐しているコードには、out-of-range を加えてください。",
             "theme.css：製品が html に独自の scroll-padding-bottom を設定している場合は、var(--toast-scroll-padding) と合わせた値にしてください。",
-            "popover を追加すると hooks/use-overscroll-contain.ts も追加され、popover.tsx は use client で始まります。CLI を使わずにファイルを写す場合は、このファイルも写してください。"
+            "Popover、Select、Combobox、Dropdown Menu は、hooks/use-overscroll-contain.ts を import します。CLI で追加すると、このファイルも追加されます。CLI を使わずにファイルを写す場合は、このファイルも写してください。popover.tsx は use client で始まるようになりました。"
           ],
           "en": [
             "Data Table widths: set minSize on columns narrower than 80px, such as selection and row actions (for example size: 48, minSize: 48). Set maxSize on columns wider than 640px and on columns whose minSize is above 640px. If you pass your own defaultColumn to useTable, include the contents of dataTableDefaults.defaultColumn.",
             "If you pass your own labels to the Data Table column settings: pin receives, as its second argument, the screen edge where the pinned columns are (left or right). Use it when the name mentions an edge. moveLeft and moveRight name moves to the left and right side of the screen. In a right-to-left table, the move toward the start of the column order uses moveRight and the move toward the end uses moveLeft. Left-to-right tables are unchanged.",
             "Settings texts: add the eight texts above. Keep each short text to one line at the default text size (up to 109px including the icon when the name line is 168px wide). Add replaced to code that branches exhaustively on the state of SettingSaveState.",
-            "useAutosave: to save before leaving a screen, wait for the result of flush() and then move. Review code that uses the result aborted or false to detect an unmount.",
+            "Save hooks: with useAutosave, to save before leaving a screen, wait for the result of flush() and then move. Review code that detects an unmount from the result aborted of changeMany (useInstantSettings) or submit (useSettingsForm), or from the result false of flush() (useAutosave) or handleSubmit (useFormState).",
             "Period calculation: check dates entered by users before passing them to these functions, or handle the RangeError. Add out-of-range to code that branches exhaustively on the reason of ComparisonRange.",
             "theme.css: if your product sets its own scroll-padding-bottom on html, combine its value with var(--toast-scroll-padding).",
-            "Adding popover also adds hooks/use-overscroll-contain.ts, and popover.tsx starts with use client. If you copy files without the CLI, copy this file too."
+            "Popover, Select, Combobox and Dropdown Menu import hooks/use-overscroll-contain.ts. The CLI adds this file with them. If you copy files without the CLI, copy this file too. popover.tsx now starts with use client."
           ]
         },
         "security": {
