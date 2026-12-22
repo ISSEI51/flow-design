@@ -528,7 +528,8 @@ test.describe("loading does not move pressable controls @webkit", () => {
     expect(title).not.toBe("")
     await releaseHeld(page, "analytics.context")
     // 以前は、この待ちだけを 30 秒にしていた（分析の文脈を、模擬の時計が 250ms ごとに進むたびに取得し直し、CI の Linux の image の WebKit で
-    // 0.7〜23.2 秒かかったため）。item 60 のフォローアップで、組織の日付が変わったときだけ取得し直すようにしたため、既定の待ちに戻した
+    // 0.7〜23.2 秒かかったため）。item 60 のフォローアップで、時計の変化では組織の日付が変わったときだけ取得し直すようにした（ほかには、
+    // 業務データの変更の知らせで取得し直す）。時計が進むだけでは取得し直さないため、既定の待ちに戻した
     await expect(pending).toHaveCount(0)
     await expect(page.getByTestId("analysis-overview").getByRole("heading", { level: 1, name: title, exact: true })).toBeFocused()
   })
