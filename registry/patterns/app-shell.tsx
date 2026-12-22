@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils"
 //   Sidebar（SidebarContent）は Sidebar の中で独立してスクロールする。
 // - メインコンテンツへのスキップリンク（最初にフォーカスが移る要素）。
 // - ページを移動した後のフォーカスとスクロールの位置（pageKey が変わったとき）。
+//   フォーカスを移した h1 を、製品が別の h1 に置き換えた場合（読み込み中の表示から、読み込みの後の表示へ）は、置き換えた後の h1 へ移す。
 // - Safe Area の余白（--app-safe-top などの CSS 変数。既定は env(safe-area-inset-*)）。
 //
 // Sidebar を置かない構成（Header Shell、Bottom Navigation の例）では、keyboardShortcut={false} を渡す。
@@ -36,13 +37,16 @@ type AppShellContextValue = {
   focusMain: () => void
   /**
    * 遅れて表示したページの見出し（h1）にフォーカスを移す。製品が見出しを表示した後で呼ぶ。
-   * 移すのは、直前のページの移動で h1 がなく（h1 が inert の中にある場合を含む）main にフォーカスし、その後もフォーカスが main にある場合だけ。
+   * 移すのは、直前のページの移動で h1 がなく（h1 が inert の中にある場合を含む）main にフォーカスし、その後もフォーカスが main にある場合だけ
+   * （フォーカスを移した h1 を製品が取り除き、置き換えた後の表示に h1 がなく main へ移した場合を含む）。
    * 最初の表示、focusOnNavigate が "heading" 以外の移動、利用者がフォーカスを移した後では移さない。
    * 移した場合は true を返す
    */
   focusHeading: () => boolean
   /** AppShellMain が使う。移動の後に h1 がなく main にフォーカスしたことの印 */
   pendingHeading: React.RefObject<boolean>
+  /** AppShellMain が使う。この部品がフォーカスを移した h1（移動の後と focusHeading）。フォーカスがほかへ移ったら null */
+  focusedHeading: React.RefObject<HTMLElement | null>
 }
 
 const AppShellContext = React.createContext<AppShellContextValue | null>(null)
@@ -88,6 +92,7 @@ function AppShell({
     main.focus({ preventScroll: true })
   }, [])
   const pendingHeading = React.useRef(false)
+  const focusedHeading = React.useRef<HTMLElement | null>(null)
   const focusHeading = React.useCallback(() => {
     const main = mainRef.current
     // 移動の後に main へフォーカスし、そのまま main にある場合だけ移す。利用者の操作の位置を奪わない。
@@ -96,10 +101,11 @@ function AppShell({
     if (!heading || heading === main) return false
     pendingHeading.current = false
     heading.focus({ preventScroll: true })
+    focusedHeading.current = heading
     return true
   }, [])
   const value = React.useMemo(
-    () => ({ mainId, mainRef, focusMain, focusHeading, pendingHeading }),
+    () => ({ mainId, mainRef, focusMain, focusHeading, pendingHeading, focusedHeading }),
     [mainId, focusMain, focusHeading]
   )
 
@@ -226,13 +232,14 @@ function AppShellMain({
   pageKey?: string
   /**
    * 移動の後にフォーカスを移す先。heading はページの h1（なければ <main>）。main は <main>。false は移さない。
-   * h1 を探すのは移動の描画の後（モバイルのメニューを閉じた後）の 1 回だけ。遅れて表示する見出しは useAppShell().focusHeading で移す
+   * h1 を探すのは移動の描画の後（モバイルのメニューを閉じた後）の 1 回だけ。遅れて表示する見出しは useAppShell().focusHeading で移す。
+   * 移した h1 を製品が置き換え、フォーカスが失われた（body に移った）場合は、置き換えた後の h1 へ移す
    */
   focusOnNavigate?: FocusTarget
   /** 移動の後のスクロール。top は先頭に戻す。false は製品が復元する */
   scrollOnNavigate?: "top" | false
 }) {
-  const { mainId, mainRef, pendingHeading } = useAppShell()
+  const { mainId, mainRef, pendingHeading, focusedHeading } = useAppShell()
   const previousKey = React.useRef(pageKey)
   // 設定は最新の値を読む。effect は pageKey の変化だけで動かし、待っている間に設定が変わってもフォーカスの処理を取り消さない。
   const options = React.useRef({ focusOnNavigate, scrollOnNavigate })
@@ -263,12 +270,65 @@ function AppShellMain({
       el?.focus({ preventScroll: true })
       // h1 を探したが、なかったため main にフォーカスした：遅れて表示する見出しを focusHeading で移せるようにする
       pendingHeading.current = target === "heading" && el === main
+      focusedHeading.current = el && el !== main ? el : null
     })
     return () => {
       document.removeEventListener("focusin", onFocusIn)
       cancel()
     }
-  }, [pageKey, mainRef, pendingHeading])
+  }, [pageKey, mainRef, pendingHeading, focusedHeading])
+
+  // 移動の描画の commit の中で、前のページの h1 の記録を消す。前のページの h1 がなくなったことを、下の監視が
+  // 「製品が h1 を置き換えた」と扱わないようにする（移動の後のフォーカスは、上の effect が移す）。
+  // layout effect は commit の中で動き、MutationObserver の通知（その後の microtask）より先に終わる
+  const committedKey = React.useRef(pageKey)
+  React.useLayoutEffect(() => {
+    if (committedKey.current === pageKey) return
+    committedKey.current = pageKey
+    focusedHeading.current = null
+  }, [pageKey, focusedHeading])
+
+  // フォーカスを移した h1 を、製品が別の要素に置き換えた場合（読み込み中の表示の h1 から、読み込みの後の表示の h1 へ）。
+  // フォーカスしていた要素が文書から外れると、フォーカスは body に移る（支援技術とキーボードの操作の位置が失われる）。
+  // その場合だけ、置き換えた後の h1（inert の中にあるか、ない場合は main）へ移す。main へ移した場合は、遅れて表示する見出しを
+  // focusHeading で移せるようにする。
+  // 利用者（または製品）がフォーカスをほかへ移した後（ほかの要素、フォーカスを受けない場所の押下による body）は、移さない
+  React.useEffect(() => {
+    const main = mainRef.current
+    if (!main) return
+    const observer = new MutationObserver((records) => {
+      const heading = focusedHeading.current
+      if (!heading) return
+      // h1 か、それを含む要素を取り除いた（取り除いて別の場所に入れ直した場合を含む。どちらもフォーカスは失われる）
+      if (!records.some((r) => [...r.removedNodes].some((n) => n === heading || n.contains(heading)))) return
+      focusedHeading.current = null
+      const active = document.activeElement
+      if (active && active !== document.body) return
+      const el = focusTargetIn(main, "heading")
+      if (!el) return
+      el.focus({ preventScroll: true })
+      if (el === main) pendingHeading.current = true
+      else focusedHeading.current = el
+    })
+    observer.observe(main, { childList: true, subtree: true })
+    // h1 からフォーカスが離れた：文書に残っていて、フォーカスがほかにある場合は、利用者が移した（記録を消す）。
+    // 文書から外れた場合は、上の監視が扱う。画面（ウィンドウ）からフォーカスが離れただけの場合は、h1 がフォーカスを持ったままである
+    let timer = 0
+    const onFocusOut = (event: FocusEvent) => {
+      const heading = focusedHeading.current
+      if (!heading || event.target !== heading) return
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        if (focusedHeading.current === heading && heading.isConnected && document.activeElement !== heading) focusedHeading.current = null
+      })
+    }
+    document.addEventListener("focusout", onFocusOut)
+    return () => {
+      observer.disconnect()
+      document.removeEventListener("focusout", onFocusOut)
+      window.clearTimeout(timer)
+    }
+  }, [mainRef, focusedHeading, pendingHeading])
 
   // 通知（Toast）の表示中に、main の中でフォーカスした要素が通知の並びの下に隠れないよう、main のスクロールの余白
   // （--toast-scroll-padding）を設定する。toast.tsx の Toaster が <html> に設定する --toast-stack-height は画面の下端から測る。

@@ -64,6 +64,7 @@ const focusPages = [
   { id: "heading", label: "見出しあり" },
   { id: "no-heading", label: "見出しなし" },
   { id: "delayed", label: "遅れて表示" },
+  { id: "replaced", label: "見出しを置き換える" },
   { id: "long", label: "長いページ" },
 ]
 
@@ -122,20 +123,26 @@ function ScrollRestore({ page }: { page: string }) {
 
 function FocusPage({ page, href }: { page: string; href: (id: string) => string }) {
   const { focusHeading } = useAppShell()
-  const [loaded, setLoaded] = useState(page !== "delayed")
+  const loads = page === "delayed" || page === "replaced"
+  // 読み込みの結果（見出しを置き換えるページの検品）。"no-heading" は、読み込みの後の表示に h1 がない場合。
+  // "autofocus" は、読み込みの後の表示が入力欄にフォーカスする場合（製品が、置き換えと同じ描画でフォーカスを移す）
+  type Loaded = boolean | "no-heading" | "autofocus"
+  const [loaded, setLoaded] = useState<Loaded>(!loads)
   // 遅れて表示する見出し：読み込みの後に h1 を表示し、製品が focusHeading を呼ぶ。
+  // 見出しを置き換える：読み込み中の表示に h1 があり（移動の後にフォーカスを受ける）、読み込みの後の表示が別の h1 に置き換える。
   // 読み込みの完了は、検品が window.__finishLoading() で起こす（時間に依存しない）。
   useEffect(() => {
-    if (page !== "delayed") return
-    const w = window as unknown as { __finishLoading?: () => void }
-    w.__finishLoading = () => setLoaded(true)
+    if (!loads) return
+    const w = window as unknown as { __finishLoading?: (result?: "no-heading" | "autofocus") => void }
+    w.__finishLoading = (result) => setLoaded(result ?? true)
     return () => {
       delete w.__finishLoading
     }
-  }, [page])
+  }, [loads])
   const [focusedLater, setFocusedLater] = useState<boolean | null>(null)
   useEffect(() => {
-    if (page === "delayed" && loaded) setFocusedLater(focusHeading())
+    // 見出しを置き換えるページでは、h1 のある表示になったときに呼ぶ（h1 のない表示から h1 のある表示に変わった場合の検品）
+    if ((page === "delayed" && loaded) || (page === "replaced" && loaded === true)) setFocusedLater(focusHeading())
   }, [page, loaded, focusHeading])
   const links = (
     <ul className="flex flex-wrap gap-2">
@@ -157,6 +164,19 @@ function FocusPage({ page, href }: { page: string; href: (id: string) => string 
         {links}
       </PageLayout>
     )
+  if (page === "replaced" && !loaded)
+    return (
+      <PageLayout data-testid="replaced-loading" aria-busy="true">
+        <h1 className="text-page-title">見出しを置き換える</h1>
+        <p className="text-ui">読み込み中（読み込みの後の表示が、この h1 を別の h1 に置き換える）</p>
+      </PageLayout>
+    )
+  if (page === "replaced" && loaded === "no-heading")
+    return (
+      <PageLayout data-testid="replaced-no-heading">
+        <p className="text-ui">読み込みの後の表示に h1 がない</p>
+      </PageLayout>
+    )
   if (page === "delayed" && !loaded)
     return (
       <PageLayout>
@@ -166,14 +186,15 @@ function FocusPage({ page, href }: { page: string; href: (id: string) => string 
       </PageLayout>
     )
   return (
-    <PageLayout>
+    <PageLayout data-testid={page === "replaced" ? "replaced-loaded" : undefined}>
       <PageHeader>
         <PageHeaderContent>
           <PageHeaderTitle>{focusPages.find((p) => p.id === page)?.label ?? "見出しあり"}</PageHeaderTitle>
-          {page === "delayed" && <PageHeaderDescription data-testid="focused-later">focusHeading の結果：{String(focusedLater)}</PageHeaderDescription>}
+          {(page === "delayed" || page === "replaced") && <PageHeaderDescription data-testid="focused-later">focusHeading の結果：{String(focusedLater)}</PageHeaderDescription>}
         </PageHeaderContent>
       </PageHeader>
       {links}
+      {loaded === "autofocus" && <Input autoFocus aria-label="読み込みの後に製品がフォーカスする入力欄" data-testid="replaced-autofocus" className="max-w-xs" />}
       {page === "long" && (
         <ul>
           {Array.from({ length: 60 }, (_, i) => (
