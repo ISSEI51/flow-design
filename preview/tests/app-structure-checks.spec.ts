@@ -750,8 +750,8 @@ test.describe("App Shell: scroll position when the content is replaced", { tag: 
       test.skip(browserName !== "webkit", "Chromium は、内容を置き換えても位置を失わず、App Shell は何もしない")
       await page.addInitScript(() => {
         const read = CSSStyleDeclaration.prototype.getPropertyValue
-        CSSStyleDeclaration.prototype.getPropertyValue = function (name) {
-          return name === "overflow-anchor" ? "" : read.call(this, name)
+        CSSStyleDeclaration.prototype.getPropertyValue = function (property) {
+          return property === "overflow-anchor" ? "" : read.call(this, property)
         }
       })
       await openCheck(page, `case=replace&shell=${shell}`)
