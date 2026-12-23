@@ -252,6 +252,11 @@ for (const locale of ["ja", "en"] as const) {
 
     test("Operational Dashboard：開く前から停止していた領域は、回復しても、押すまで内容に替えない", async ({ page }) => {
       await open(page, locale, "dashboard.strategic")
+      // 模擬の処理が途中で終わると、その行の高さが変わる（状態ではなくデータの変化）。先に終わらせる
+      await page.evaluate(() => {
+        const { control } = window.__fdReference!
+        for (const job of control.data().jobs.filter((j) => ["queued", "running", "cancel-requested"].includes(j.state))) control.setJobState(job.id, "succeeded")
+      })
       await setState(page, "analytics", true)
       await page.evaluate(() => { location.hash = "#/reference-app?route=dashboard.operational" })
       const notice = page.getByTestId("ops-region-unavailable")
