@@ -1387,24 +1387,24 @@ test.describe("import", { tag: "@webkit" }, () => {
 // スクリーンリーダーは使わない。role="alert" と role="status" の要素が文を持って DOM に入ったことと、既にあるその要素に文が加わったことを数え、
 // 文の内容を比べる。どの検品も、読み上げの後に同じ結果の再確認を 1 回行う（修正前は、その再確認で結果の Alert が入り直して失敗する）。
 
-/** role="alert" と role="status" の要素の、文を持った挿入と、文の追加の記録を始める */
-const startLiveLog = (page: Page) =>
-  page.evaluate(() => {
-    const live = "[role=alert], [role=status]"
-    const log: NonNullable<Window["__importLiveLog"]> = []
-    window.__importLiveLog = log
-    new MutationObserver((records) => {
-      const inserted = new Set<Element>()
-      const changed = new Set<Element>()
-      for (const record of records) {
-        for (const node of record.addedNodes) if (node instanceof Element) for (const e of [node, ...node.querySelectorAll(live)]) if (e.matches(live)) inserted.add(e)
-        const region = (record.target instanceof Element ? record.target : record.target.parentElement)?.closest(live)
-        if (region && (record.type === "characterData" || record.addedNodes.length > 0)) changed.add(region)
-      }
-      for (const element of new Set([...inserted, ...changed]))
-        if (element.isConnected && element.textContent) log.push({ how: inserted.has(element) ? "inserted" : "changed", role: element.getAttribute("role")!, text: element.textContent })
-    }).observe(document.body, { childList: true, characterData: true, subtree: true })
-  })
+/** role="alert" と role="status" の要素の、文を持った挿入と、文の追加の記録を始める。画面を開く前に addInitScript に渡すと、最初の描画から記録する */
+const installLiveLog = () => {
+  const live = "[role=alert], [role=status]"
+  const log: NonNullable<Window["__importLiveLog"]> = []
+  window.__importLiveLog = log
+  new MutationObserver((records) => {
+    const inserted = new Set<Element>()
+    const changed = new Set<Element>()
+    for (const record of records) {
+      for (const node of record.addedNodes) if (node instanceof Element) for (const e of [node, ...node.querySelectorAll(live)]) if (e.matches(live)) inserted.add(e)
+      const region = (record.target instanceof Element ? record.target : record.target.parentElement)?.closest(live)
+      if (region && (record.type === "characterData" || record.addedNodes.length > 0)) changed.add(region)
+    }
+    for (const element of new Set([...inserted, ...changed]))
+      if (element.isConnected && element.textContent) log.push({ how: inserted.has(element) ? "inserted" : "changed", role: element.getAttribute("role")!, text: element.textContent })
+  }).observe(document, { childList: true, characterData: true, subtree: true })
+}
+const startLiveLog = (page: Page) => page.evaluate(installLiveLog)
 /** 記録のうち、取り込みの結果の読み上げ。内容は、結果の種類の文から処理の対象の件数まで（句読点と空白を除く） */
 const resultAnnouncements = (page: Page) =>
   page.evaluate(() =>
@@ -1551,6 +1551,33 @@ test.describe("import: the result is announced once per content", { tag: "@webki
     expect(await shownResult(page)).toBe(first.content)
     expect(await resultAnnouncements(page)).toEqual([first])
   })
+})
+
+// 画面の境界（pages-import-recheck-client.tsx）で確かめる。参照の実装は、結果を取得し直すため、この経路にならない
+test.describe("import: announcements at the page boundary", { tag: "@webkit" }, () => {
+  /** 最初の描画から記録して、示した状態で画面を開く */
+  async function openLogged(page: Page, initial: NonNullable<Window["__importRecheckInitial"]>) {
+    await page.addInitScript((value) => void (window.__importRecheckInitial = value), initial)
+    await page.addInitScript(installLiveLog)
+    await openRecheck(page)
+  }
+
+  for (const [job, role] of [["succeeded", "status"], ["ready", "alert"]] as const) {
+    test(`the page is mounted with a finished job (${job}): the ${role} region is in the DOM before its text, and the result is announced once`, async ({ page }) => {
+      await openLogged(page, job)
+      await expect(recheckResult(page)).toBeVisible()
+      const content = await shownResult(page)
+      await expect.poll(() => resultAnnouncements(page)).toEqual([{ role, content }])
+      // changed：既に DOM にある領域に、文が加わった。inserted：領域と文が、同時に DOM に入った
+      expect(await page.evaluate(() => window.__importLiveLog!.map((x) => x.how))).toEqual(["changed"])
+      await set(page, "refreshing")
+      await expect(recheckResult(page)).toHaveCount(0)
+      await set(page, "granted")
+      await expect(recheckResult(page)).toBeVisible()
+      await focusedAfterFrames(page)
+      expect(await resultAnnouncements(page)).toEqual([{ role, content }])
+    })
+  }
 })
 
 // ---------------------------------------------------------------- 選んだファイルの読み込みと中断

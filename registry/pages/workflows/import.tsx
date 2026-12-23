@@ -305,14 +305,21 @@ const ShownResultContext = React.createContext<(result: ShownResult | null) => v
  * 処理の結果を読み上げる領域。画面を開いている間、常に DOM に置く（認可の確認中に隠す手順の外）。role は変えず、成功と、それ以外で 2 つに分ける。
  * - 内容（signature）が、最後に読み上げた結果と異なる場合だけ、文を書く。認可の再確認と取得し直しの後に、同じ結果を再び示しても書かない。
  * - 結果を示さなくなったら、文を消す（認可を確かめていない間は、結果を DOM に置かない。消しただけでは読み上げない）。
+ * - 画面を開いた直後は、領域を DOM に置いてから REGION_LEAD_MS の間、文を書かない（領域と文を同時に入れると、読み上げられない場合があるため）。
  */
+const REGION_LEAD_MS = 100
 function ResultAnnouncer({ children }: { children: React.ReactNode }) {
   const [shown, setShown] = React.useState<ShownResult | null>(null)
   const [live, setLive] = React.useState<ShownResult | null>(null)
   const [announced, setAnnounced] = React.useState<string | null>(null)
+  const [ready, setReady] = React.useState(false)
+  React.useEffect(() => {
+    const timer = setTimeout(() => setReady(true), REGION_LEAD_MS)
+    return () => clearTimeout(timer)
+  }, [])
   if (shown === null) {
     if (live !== null) setLive(null)
-  } else if (shown.signature !== announced) {
+  } else if (ready && shown.signature !== announced) {
     setAnnounced(shown.signature)
     setLive(shown)
   }
