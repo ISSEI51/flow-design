@@ -63,16 +63,126 @@ for (const [locale, copied, failed] of [["ja", "コピーしました", "コピ�
         const message = block.getByRole("alert")
         await expect(message, `${path} block ${index}`).toContainText(failed)
         expect(await layout(block), `${path} block ${index}: failed`).toEqual(before)
-        await message.scrollIntoViewIfNeeded()
         const shown = await message.evaluate((element) => {
           const rect = element.getBoundingClientRect()
           const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
           return { onTop: element.contains(hit), left: rect.left >= 0, right: rect.right <= innerWidth }
         })
         expect(shown, `${path} block ${index}`).toEqual({ onTop: true, left: true, right: true })
-        await page.keyboard.press("Shift")
+        await page.keyboard.press("Escape")
         await expect(message).toHaveCount(0)
       }
     }
+  })
+}
+
+// Where the message is, and whether it covers its command.
+const messageState = (block: Locator) => block.evaluate((element) => {
+  const message = element.querySelector('[role="alert"]')!.getBoundingClientRect(), box = element.getBoundingClientRect()
+  return { inside: message.top >= 0 && message.bottom <= innerHeight && message.left >= 0 && message.right <= document.documentElement.clientWidth, covers: message.top < box.bottom && message.bottom > box.top }
+})
+// A finger drag that scrolls the page. Playwright can send one only in Chromium; in WebKit its first event and the scroll are sent apart.
+async function touchScroll(page: Page, distance: number) {
+  const before = await page.evaluate(() => scrollY)
+  if (test.info().project.name === "chromium") {
+    const session = await page.context().newCDPSession(page)
+    const point = (y: number) => [{ x: 60, y }]
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(500) })
+    for (let step = 1; step <= 10; step++) await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point(500 - distance * step / 10) })
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+  } else await page.evaluate((y) => {
+    document.elementFromPoint(60, 500)!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }))
+    scrollBy({ top: y, behavior: "instant" })
+  }, distance)
+  await expect.poll(() => page.evaluate(() => scrollY)).not.toBe(before)
+}
+// Aligns the block with the bottom or the top of the window, 1 px inside.
+// WebKit ends a scroll to a fraction of a pixel one frame later, up to 1 px further, so this scrolls to whole pixels and waits.
+const align = (block: Locator, edge: "bottom" | "top") => block.evaluate(async (element, at) => {
+  const box = element.getBoundingClientRect()
+  scrollTo({ top: Math.round(scrollY + (at === "bottom" ? box.bottom - innerHeight + 1 : box.top - 1)), behavior: "instant" })
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+}, edge)
+
+for (const [locale, copyLabel] of [["ja", "コードをコピー"], ["en", "Copy code"]] as const) {
+  test.describe(`${locale}: the message of a failed copy on a phone`, { tag: "@webkit" }, () => {
+    test.use({ viewport: { width: 390, height: 700 }, hasTouch: true })
+    test("is in the window at each position of the block, and stays during a touch scroll", async ({ page }) => {
+      await setClipboard(page, false)
+      await page.goto(`${locale}/docs/get-started/`)
+      const blocks = await page.locator(".docs-code").all()
+      for (const [index, block] of blocks.entries()) for (const edge of ["bottom", "top"] as const) {
+        await align(block, edge)
+        const before = await page.evaluate(() => scrollY)
+        await block.getByRole("button").tap()
+        const message = block.getByRole("alert")
+        await expect(message).toBeVisible()
+        expect(await messageState(block), `block ${index} at the ${edge}`).toEqual({ inside: true, covers: false })
+        expect(await page.evaluate(() => scrollY)).toBe(before)
+        if (index === 1) { await touchScroll(page, 120); await expect(message).toBeVisible(); expect((await messageState(block)).covers).toBe(false) }
+        await page.keyboard.press("Shift")
+        await expect(message).toBeVisible()
+        // The next copy closes it, also when that copy is in another block.
+        await blocks[(index + 1) % blocks.length].getByRole("button").tap()
+        await expect(message).toHaveCount(0)
+        await page.keyboard.press("Escape")
+        await expect(page.locator(".copy-error")).toHaveCount(0)
+      }
+    })
+
+    test("stays while the command is selected and closes after the manual copy", async ({ page }) => {
+      await setClipboard(page, false)
+      await page.goto(`${locale}/docs/get-started/`)
+      const block = page.locator(".docs-code").first()
+      await block.getByRole("button").click()
+      const message = block.getByRole("alert")
+      await expect(message).toBeVisible()
+      const line = (await block.locator(".docs-code-line").first().boundingBox())!
+      await page.mouse.move(line.x + 4, line.y + 8)
+      await page.mouse.down()
+      await page.mouse.move(line.x + 120, line.y + 8, { steps: 5 })
+      await page.mouse.up()
+      expect(await page.evaluate(() => getSelection()!.toString().length)).toBeGreaterThan(0)
+      await expect(message).toBeVisible()
+      await page.evaluate(() => document.dispatchEvent(new ClipboardEvent("copy", { bubbles: true })))
+      await expect(message).toHaveCount(0)
+    })
+
+    test("is in the window when the block is higher than the window", async ({ page }) => {
+      await setClipboard(page, false)
+      await page.setViewportSize({ width: 320, height: 200 })
+      await page.goto(`${locale}/docs/get-started/`)
+      const block = page.locator(".docs-code").nth(1)
+      await align(block, "top")
+      await block.getByRole("button").tap()
+      await expect(block.getByRole("alert")).toBeVisible()
+      expect((await messageState(block)).inside).toBe(true)
+    })
+  })
+
+  test(`${locale}: the Code tab of a preview has the same copy button`, { tag: "@webkit" }, async ({ page }) => {
+    await setClipboard(page, true)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(`${locale}/docs/components/button/`)
+    await page.getByRole("tab", { name: locale === "ja" ? "コード" : "Code" }).click()
+    const block = page.locator(".component-preview-code")
+    const button = block.getByRole("button", { name: copyLabel })
+    const before = await layout(block)
+    await button.click()
+    await expect(block.getByRole("status")).toHaveText(locale === "ja" ? "コピーしました" : "Copied")
+    await expect(button.locator("svg")).toBeVisible()
+    expect(await layout(block)).toEqual(before)
+    await expect(button.locator("svg")).toHaveCount(0)
+    await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error("denied")) })
+    await align(block, "bottom")
+    await button.click()
+    const message = block.getByRole("alert")
+    await expect(message).toBeVisible()
+    expect(await messageState(block)).toEqual({ inside: true, covers: false })
+    // The rules for the paragraphs of the page do not change the message.
+    expect(await message.evaluate((element) => getComputedStyle(element).color)).toBe(await button.evaluate((element) => getComputedStyle(element).color))
+    // The frame of the preview does not cut the message.
+    expect(await message.evaluate((element) => { const box = element.getBoundingClientRect(); return [box.top + 2, box.bottom - 2].every((y) => element.contains(document.elementFromPoint(box.left + box.width / 2, y))) })).toBe(true)
+    expect(await layout(block)).toEqual(before)
   })
 }

@@ -141,7 +141,7 @@ test("code copy explains a denied Clipboard write", async ({ page }) => {
   })
   await page.goto("en/docs/components/button/")
   await page.getByRole("button", { name: "Copy code" }).click()
-  await expect(page.getByRole("alert")).toHaveText("Could not copy the code. Select it and copy manually.")
+  await expect(page.getByRole("alert")).toHaveText("Could not copy. Select the text and copy it manually.")
   await expect(page.getByRole("button", { name: "Copy code" })).toBeVisible()
 })
 

@@ -45,8 +45,9 @@ function assetLinks(page) {
   return [...[...styles].map((file) => `<link rel="stylesheet" crossorigin href="${base}${file}">`), ...[...scripts].map((file) => `<link rel="modulepreload" crossorigin href="${base}${file}">`)].join("")
 }
 const entries = []
-// The names that find a page besides its title: the names in searchTerms and, for a Docs page of a screen, its Gallery name.
-const pageNames = (page, locale) => [...new Set([page[locale].heading, ...pages.filter((candidate) => candidate.gallery && candidate.source === page.source).map((candidate) => candidate[locale].heading), ...(page.searchTerms?.[locale] ?? [])])]
+// The names that find a page: its heading and searchTerms, and those of the other page of the same screen (Docs and Gallery).
+const sameScreen = (page, other) => page.source === other.source && Boolean(page.docs && other.gallery || page.gallery && other.docs)
+const pageNames = (page, locale) => [...new Set(pages.filter((other) => other === page || sameScreen(page, other)).flatMap((other) => [other[locale].heading, ...(other.searchTerms?.[locale] ?? [])]))]
 const sitemap = []
 let markdownHeadingCount = 0
 const pageData = await createPageData(pages)
@@ -74,7 +75,7 @@ for (const page of pages) {
         ...[...section.text.matchAll(/\b[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*\b/g)].map((match) => match[0]),
         ...(section.searchTerms ?? []),
       ])
-      entries.push({ value: `${locale}:${page.id}`, label: copy.title, keywords: [copy.description, copy.heading, copy.body, ...(copy.usage ? [copy.usage] : []), ...new Set(guideKeywords)], href: url(locale, page), ...(page.searchTerms?.[locale]?.length ? { searchTerms: page.searchTerms[locale] } : {}), locale })
+      entries.push({ value: `${locale}:${page.id}`, label: copy.title, keywords: [copy.description, copy.heading, copy.body, ...(copy.usage ? [copy.usage] : []), ...new Set(guideKeywords)], href: url(locale, page), searchTerms: pageNames(page, locale), locale })
     }
     entries.push(...websiteStatic.searchEntries(page.id, locale).map((entry) => ({ value: entry.value, label: entry.label, keywords: entry.keywords, href: `${url(locale, page)}#${entry.anchor}`, locale })))
   }

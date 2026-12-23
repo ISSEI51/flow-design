@@ -33,6 +33,8 @@ for (const view of [{ name: "desktop", width: 1440, height: 900 }, { name: "mobi
       ["はじめる", "はじめる", "docs/get-started"], ["Get Started", "はじめる", "docs/get-started"], ["ボタン", "Button", "docs/components/button"],
       ["ﾎﾞﾀﾝ", "Button", "docs/components/button"], ["ダイアログ", "Dialog", "docs/components/dialog"], ["一括操作", "Bulk Actions", "docs/patterns/bulk-actions"],
       ["設定", "Settings", "docs/patterns/settings"], ["初期設定", "初期設定", "gallery/initial-setup"], ["変更履歴", "Changelog", "changelog"], ["テーマ", "Theme Builder", "theme-builder"],
+      ["サインアップ", "アカウント登録", "gallery/sign-up"], ["パスワード再設定", "アカウントの復旧", "gallery/account-recovery"], ["はじめに", "はじめる", "docs/get-started"], ["インストール", "はじめる", "docs/get-started"],
+      ["プルダウン", "Select", "docs/components/select"], ["セレクトボックス", "Select", "docs/components/select"], ["トグル", "Switch", "docs/components/switch"],
     ]) {
       await input.fill(query)
       await expect(first.locator("span").first(), query).toHaveText(title)
@@ -42,6 +44,17 @@ for (const view of [{ name: "desktop", width: 1440, height: 900 }, { name: "mobi
       await expect(page).toHaveURL(new RegExp(`/ja/${path}/$`))
       await page.goto("ja/")
       await page.getByRole("button", { name: "検索" }).click()
+    }
+  })
+
+  test(`${view.name}: a page is the first result for a common English word`, { tag: "@webkit" }, async ({ page }) => {
+    await page.setViewportSize(view)
+    await page.goto("en/")
+    await page.getByRole("button", { name: "Search" }).click()
+    const input = page.getByRole("combobox", { name: "Search documentation" })
+    for (const [query, title] of [["login", "Sign In"], ["password", "Account Recovery"], ["register", "Sign Up"], ["toggle", "Switch"], ["modal", "Dialog"], ["install", "Get Started"], ["getting started", "Get Started"]]) {
+      await input.fill(query)
+      await expect(page.getByRole("option").first().locator("span").first(), query).toHaveText(title)
     }
   })
 }

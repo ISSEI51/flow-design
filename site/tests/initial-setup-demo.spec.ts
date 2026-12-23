@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test"
 
 for (const view of [{ name: "desktop", width: 1440, height: 900 }, { name: "mobile", width: 390, height: 844 }]) for (const locale of ["ja", "en"] as const) {
-  test(`${locale} ${view.name}: Initial Setup opens the setup itself, also after Reset`, { tag: "@webkit" }, async ({ page }) => {
+  test(`${locale} ${view.name}: Initial Setup opens the setup itself, also after Reset and after signing out`, { tag: "@webkit" }, async ({ page }) => {
     await page.setViewportSize(view)
     // Records every screen of the frame, so that a sign-in screen shown for a moment fails too.
     await page.addInitScript(() => {
@@ -23,6 +23,11 @@ for (const view of [{ name: "desktop", width: 1440, height: 900 }, { name: "mobi
       await expect(name).toBeVisible()
       const frame = page.frames().find((candidate) => candidate.url().includes("/flow-design/preview-frame/"))!
       expect(await frame.evaluate(() => (window as unknown as { signInShown: boolean }).signInShown)).toBe(false)
+      // Signing out opens the sign-in. Reset opens the setup again, not the sign-in of a signed-in account.
+      await preview.getByRole("button", { name: locale === "ja" ? "ログアウト" : /^(Log|Sign) out$/ }).click()
+      await expect(preview.getByTestId("sign-in-email")).toBeVisible()
+      await page.getByRole("button", { name: locale === "ja" ? "初期化" : "Reset", exact: true }).first().click()
+      await expect(name).toBeVisible()
     }
   })
 }

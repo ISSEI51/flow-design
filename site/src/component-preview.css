@@ -5,7 +5,9 @@
 .component-preview-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; padding: .75rem; border-bottom: 1px solid var(--border); font-size: .85rem; }
 .component-preview-controls label { display: inline-flex; align-items: center; gap: .5rem; }
 .component-preview-shadow { display: block; min-height: 10rem; }
-.component-preview-code { padding: .75rem; }
+.component-preview-code { position: relative; padding: .75rem; }
+/* The message of a failed copy lies outside the frame. */
+.component-preview:has(.copy-error) { overflow: visible; }
 .component-preview-code button { display: block; margin-left: auto; }
 .component-preview-code pre { margin: .75rem 0 0; padding: 1rem; overflow: auto; background: var(--muted); line-height: 1.6; }
 .component-preview-code .code-string { color: #0b6846; }
