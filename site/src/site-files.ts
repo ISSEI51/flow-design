@@ -19,7 +19,7 @@ import type { Locale } from "./content"
 export type FileFailure = "offline" | "updated" | "missing"
 /** press: Search needed the file. start: a script of the page. file: its CSS, an image or a preview. */
 type FailedFile = "press" | "start" | "file"
-type SavedReload = { at: number; search: boolean; hash: string; top: number }
+type SavedReload = { search: boolean; hash: string; top: number }
 declare global {
   interface Window {
     flowFiles?: {
@@ -66,26 +66,19 @@ export function recoverFiles(search: string[]) {
     } catch { return false }
   }
 
-  let hash = ""
-  const restoreAddress = () => {
-    history.scrollRestoration = "auto"
-    if (hash && !location.hash) history.replaceState(history.state, "", hash)
-  }
-  // If the page is still here after 5 seconds, because the reader has stopped the reload or the answer is slow, Search works again.
-  // The address follows only after 30 seconds: a change of it while the reload waits would lose flowReload.
+  // If the page is still here after 15 seconds, because the reader has stopped the reload, Search works again. The server has just
+  // answered within 10 seconds (readHtml), so a reload that takes longer is rare.
   let leaving: Promise<void> | undefined
-  let addressTimer: ReturnType<typeof setTimeout> | undefined
+  let hash = ""
   const reload = (search: boolean) => {
     // The browser would restore the position too late: the search that opens again stops it. Released Safari would also go to the
     // fragment instead, so the address has none during the reload. history.state stays with the page also when storage is blocked.
     history.scrollRestoration = "manual"
     hash = location.hash || hash
-    const flowReload: SavedReload = { at: Date.now(), search, hash, top: scrollY }
+    const flowReload: SavedReload = { search, hash, top: scrollY }
     history.replaceState({ ...history.state, flowReload }, "", location.pathname + location.search)
     location.reload()
-    leaving = new Promise((done) => setTimeout(() => { leaving = undefined; done() }, 5_000))
-    clearTimeout(addressTimer)
-    addressTimer = setTimeout(restoreAddress, 30_000)
+    leaving = new Promise((done) => setTimeout(() => { leaving = undefined; done() }, 15_000))
   }
   // Goes to the position before the reload, first with the whole HTML and then with the CSS, unless the reader has scrolled.
   let top: number | undefined
@@ -99,15 +92,16 @@ export function recoverFiles(search: string[]) {
     const last = (history.state as { flowReload?: SavedReload } | null)?.flowReload
     if (!last) return
     history.replaceState({ ...history.state, flowReload: undefined }, "")
-    // A reload that the reader started much later is another one.
-    if (Date.now() - last.at > 60_000) return
     top = last.top
     hash = last.hash
     place()
     const search = trigger()
     if (last.search && search) window.flowEarlyActions?.set(search, { element: search })
     // Until its load event, Safari would still go to a fragment that comes back.
-    addEventListener("load", () => setTimeout(restoreAddress), { once: true })
+    addEventListener("load", () => setTimeout(() => {
+      history.scrollRestoration = "auto"
+      if (hash && !location.hash) history.replaceState(history.state, "", hash)
+    }), { once: true })
   })
 
   // Files that fail together share the request. "" when the server has no such page.

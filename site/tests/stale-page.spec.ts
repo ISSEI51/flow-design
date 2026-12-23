@@ -205,7 +205,7 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
     expect(await isOnTop(searchField(page))).toBe(true)
   })
 
-  for (const answer of ["never comes", "takes 7 seconds"]) test(`a reload whose answer ${answer}`, async ({ page }) => {
+  for (const answer of ["never comes", "takes 20 seconds"]) test(`a reload whose answer ${answer}`, async ({ page }) => {
     test.setTimeout(60_000)
     const deploy = await twoVersions(page)
     await page.goto("en/docs/components/button/#docs-api")
@@ -215,24 +215,17 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
     await page.route(/\/en\/docs\/components\/button\/$/, async (route) => {
       if (!route.request().isNavigationRequest()) return route.fallback()
       if (answer === "never comes") return route.fulfill({ status: 204 })
-      await new Promise((done) => setTimeout(done, 7_000))
+      await new Promise((done) => setTimeout(done, 20_000))
       return route.fallback()
     })
-    const search = page.getByRole("button", { name: "Search", exact: true })
-    await search.click()
+    await page.getByRole("button", { name: "Search", exact: true }).click()
     if (answer === "never comes") {
-      await expect(message(page)).toContainText("Reload the page to search.", { timeout: 10_000 })
-      await message(page).getByRole("button", { name: "Reload" }).click()
-      await search.click()
-      await expect(message(page)).toContainText("Reload the page to search.", { timeout: 10_000 })
+      await expect(message(page)).toContainText("Reload the page to search.", { timeout: 20_000 })
       await page.unrouteAll({ behavior: "ignoreErrors" })
-      await search.click()
-      await expect(searchField(page)).toBeFocused()
-    } else {
-      await expect.poll(() => isNewVersion(page).catch(() => false), { timeout: 15_000 }).toBe(true)
-      await expect(searchField(page)).toBeFocused()
-    }
-    await expect.poll(() => page.evaluate(() => location.hash), { timeout: 35_000 }).toBe("#docs-api")
+      await message(page).getByRole("button", { name: "Reload" }).click()
+    } else await expect.poll(() => isNewVersion(page).catch(() => false), { timeout: 30_000 }).toBe(true)
+    await expect(searchField(page)).toBeFocused()
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe("#docs-api")
   })
 
   for (const action of ["Search", "a colour"]) test(`a cached old page while the reader uses it: ${action}`, async ({ page }) => {
