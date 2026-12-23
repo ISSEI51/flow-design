@@ -19,6 +19,7 @@ async function mount() {
   const route = routeFromPath(window.location.pathname)
   // The first HTML stays as it is until React can render the same page; React then keeps its elements.
   const [PageContent, data] = await Promise.all([loadPageContent(route?.page), loadPageData(route), stylesheetsLoaded()])
+  window.flowFiles?.started()
   const root = document.getElementById("root")!
   const site = <Site route={route} PageContent={PageContent} data={data}/>
   // Without a route (for example a URL that ends in index.html), App only goes to Home, so its content differs from the first HTML.
@@ -26,4 +27,4 @@ async function mount() {
   else createRoot(root).render(site)
 }
 
-void mount().catch((error: unknown) => console.error("Unable to load the interactive page", error))
+void mount().catch((error: unknown) => { console.error("Unable to load the interactive page", error); void window.flowFiles?.startFailed() })

@@ -1,0 +1,24 @@
+import { Component, useEffect, type ReactNode } from "react"
+import type { Locale } from "./content"
+import { searchFailureText, type FileFailure } from "./site-files"
+
+/** Says why the search did not open. onClose: the message lies over the page, and closes with Escape or a click elsewhere. */
+export function SearchFailure({ failure, locale, className, onClose }: { failure: FileFailure; locale: Locale; className?: string; onClose?: () => void }) {
+  useEffect(() => {
+    if (!onClose) return
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") onClose() }
+    const onClick = (event: MouseEvent) => { if (!(event.target as Element).closest(".search-failure")) onClose() }
+    document.addEventListener("keydown", onKeyDown)
+    document.addEventListener("click", onClick)
+    return () => { document.removeEventListener("keydown", onKeyDown); document.removeEventListener("click", onClick) }
+  }, [onClose])
+  return <div className={className} role={onClose ? "alert" : undefined}>{searchFailureText(failure, locale)}{failure === "updated" && <button type="button" onClick={() => window.flowFiles?.reload(true)}>{locale === "ja" ? "再読み込み" : "Reload"}</button>}</div>
+}
+
+/** A file of another version can also fail while it renders. Without a boundary, React would then remove the whole page. */
+export class FileBoundary extends Component<{ children: ReactNode; onError: () => void }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  componentDidCatch() { this.props.onError() }
+  render() { return this.state.failed ? null : this.props.children }
+}

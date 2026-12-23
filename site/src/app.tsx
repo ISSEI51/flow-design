@@ -1,13 +1,15 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType } from "react"
 import { Globe2, Menu, Moon, Search, Sun } from "lucide-react"
 import { commandShortcutLabel, useCommandShortcut } from "@/components/ui/command-shortcut"
 import { pageUrl, pages, type routeFromPath, type Locale, type SitePage } from "./content"
 import { applyTheme, preferredLocale, savedTheme, saveLocale, saveTheme, subscribeSystemTheme, systemTheme, type SiteTheme } from "./preferences"
 import { useEarlyActions, useHydrated } from "./hydration"
+import { fileFailed, loadSearch, type FileFailure } from "./site-files"
+import { FileBoundary, SearchFailure } from "./search-failure"
 import { HomeContent, PhilosophyContent } from "./website-content"
 import "./website.css"
 
-const LazySearch = lazy(() => import("./search").then((module) => ({ default: module.SearchDialog })))
+type SearchDialog = Awaited<ReturnType<typeof loadSearch>>
 const github = "https://github.com/ISSEI51/flow-design"
 const labels = { ja: { philosophy: "Philosophy", docs: "Docs", gallery: "Gallery", search: "検索", theme: "ダークモード", menu: "メニュー", github: "GitHub" }, en: { philosophy: "Philosophy", docs: "Docs", gallery: "Gallery", search: "Search", theme: "Dark mode", menu: "Menu", github: "GitHub" } }
 const heroLines: Partial<Record<SitePage["id"], Partial<Record<Locale, string[]>>>> = {
@@ -45,17 +47,25 @@ export function App({ route, PageContent }: { route: ReturnType<typeof routeFrom
     ? locale === "ja" ? "ライトモードに切り替える" : "Switch to light mode"
     : locale === "ja" ? "ダークモードに切り替える" : "Switch to dark mode"
   const [searchOpen, setSearchOpen] = useState(false)
-  const [searchLoaded, setSearchLoaded] = useState(false)
+  const [SearchDialog, setSearchDialog] = useState<SearchDialog>()
+  const [searchFailure, setSearchFailure] = useState<FileFailure>()
   const searchReturnFocus = useRef<HTMLElement | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
+  const searchFailed = async () => {
+    setSearchDialog(undefined)
+    setSearchFailure(await fileFailed("press"))
+    setSearchOpen(false)
+  }
   const openSearch = (trigger?: HTMLElement) => {
     if (searchOpen) return
     const active = document.activeElement
     searchReturnFocus.current = trigger ?? (active instanceof HTMLElement && active !== document.body ? active : document.querySelector<HTMLElement>(".search-trigger"))
-    setSearchLoaded(true)
+    setSearchFailure(undefined)
     setSearchOpen(true)
+    if (!SearchDialog) loadSearch().then((loaded) => setSearchDialog(() => loaded), searchFailed)
   }
-  const changeSearchOpen = (next: boolean) => { setSearchOpen(next); if (!next) window.setTimeout(() => searchReturnFocus.current?.focus(), 0) }
+  // The page keeps its position, also when the keyboard opened the search far below the header.
+  const changeSearchOpen = (next: boolean) => { setSearchOpen(next); if (!next) window.setTimeout(() => searchReturnFocus.current?.focus({ preventScroll: true }), 0) }
   // setBrowserValues writes the label for macOS into the first HTML.
   const shortcutLabel = hydrated ? commandShortcutLabel() : "Ctrl+K"
   useCommandShortcut(() => openSearch())
@@ -83,9 +93,10 @@ export function App({ route, PageContent }: { route: ReturnType<typeof routeFrom
         <button className="icon-button mobile-menu-button" type="button" aria-label={labels[locale].menu} aria-expanded={menuOpen} aria-controls="mobile-nav" onClick={() => setMenuOpen((value) => !value)}><Menu size={20} aria-hidden="true"/></button>
       </div>
     </div><nav id="mobile-nav" className="mobile-nav" hidden={!menuOpen} aria-label={locale === "ja" ? "モバイルナビゲーション" : "Mobile navigation"}>{nav.map((id) => <a key={id} href={pageUrl(locale, id)} aria-current={navCurrent(page.id, id)}>{labels[locale][id]}</a>)}<GitHubLink locale={locale}/></nav><noscript><nav className="mobile-nav" aria-label={locale === "ja" ? "モバイルナビゲーション" : "Mobile navigation"}>{nav.map((id) => <a key={id} href={pageUrl(locale, id)} aria-current={navCurrent(page.id, id)}>{labels[locale][id]}</a>)}<GitHubLink locale={locale}/></nav></noscript></header>
+    {searchFailure && <SearchFailure className="search-failure" failure={searchFailure} locale={locale} onClose={() => setSearchFailure(undefined)}/>}
     <main id="main" className="main">{PageContent && !isThemeBuilder ? <PageContent page={page} locale={locale} theme={theme}/> : <><div className={isThemeBuilder ? "hero hero-builder" : page.id === "home" ? "hero hero-home" : page.id === "philosophy" ? "hero hero-philosophy" : "hero"}>{page.id !== "home" && <p className="eyebrow">{copy.eyebrow}<span className="eyebrow-rule"/></p>}<h1 aria-label={heroLines[page.id]?.[locale] ? copy.heading : undefined}>{heroLines[page.id]?.[locale]?.map((line) => <span className="hero-line" key={line}>{line}</span>) ?? copy.heading}</h1><p className="intro">{copy.body}</p><div className="hero-links">{copy.links.map((link) => <a key={link.label} href={link.target ? pageUrl(locale, link.target) : link.external}>{link.label}<span aria-hidden="true">{link.target ? "→" : "↗"}</span></a>)}</div></div>
       {PageContent ? <PageContent page={page} locale={locale} theme={theme}/> : page.id === "home" ? <HomeContent locale={locale}/> : page.id === "philosophy" ? <PhilosophyContent locale={locale}/> : <section className="foundation" aria-label={locale === "ja" ? "デザインシステムの構造" : "Design system structure"}><p className="section-index">01 / 04</p><div><h2>{locale === "ja" ? "思想から画面へ。" : "From principles to screens."}</h2><p>{locale === "ja" ? "Foundation、Components、Patterns、Pages。4つの層が、一貫した実装を支えます。" : "Foundation, Components, Patterns, Pages. Four layers support consistent implementation."}</p><ol><li>Foundation</li><li>Components</li><li>Patterns</li><li>Pages</li></ol></div></section>}</>}
     </main><footer className="footer"><span>Flow Design</span><span>{locale === "ja" ? "目的からゴールまでをデザインする。" : "Design the journey, not just the interface."}</span></footer>
-    {searchLoaded && <Suspense fallback={null}><LazySearch open={searchOpen} onOpenChange={changeSearchOpen} locale={locale}/></Suspense>}
+    {SearchDialog && <FileBoundary onError={searchFailed}><SearchDialog open={searchOpen} onOpenChange={changeSearchOpen} locale={locale}/></FileBoundary>}
   </>
 }

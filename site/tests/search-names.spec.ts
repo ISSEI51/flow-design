@@ -62,3 +62,23 @@ for (const view of [{ name: "desktop", width: 1440, height: 900 }, { name: "mobi
     }
   })
 }
+
+test("a section with the word in its heading comes before results that only mention the word", { tag: "@webkit" }, async ({ page }) => {
+  const options = page.getByRole("option")
+  const position = async (title: string) => (await options.locator("span:first-child").allTextContents()).indexOf(title)
+  for (const [locale, words] of [
+    ["ja", [["基準", "8つの美的基準", "静けさと上品さ"], ["理解", "操作や理解を妨げるアニメーションを使う", "考えなくてもわかる"], ["設計", "8つの設計ステップ", "考えなくてもわかる"]]],
+    ["en", [["design", "Eight design principles", "Make understanding effortless"], ["menu", "Hiding primary actions deep in menus", "Hiding primary actions deep in menus"]]],
+  ] as const) {
+    await page.goto(`${locale}/`)
+    await page.getByRole("button", { name: locale === "ja" ? "検索" : "Search" }).click()
+    for (const [query, section, mention] of words) {
+      await page.getByRole("combobox", { name: locale === "ja" ? "資料を検索" : "Search documentation" }).fill(query)
+      await expect(options.first(), query).toHaveAttribute("data-highlighted")
+      await expect(options.getByText(section, { exact: true }), query).toHaveCount(1)
+      // The page of the word stays before the section.
+      if (query === "menu") expect(await position("Dropdown Menu")).toBeLessThan(await position(section))
+      else expect(await position(section), query).toBeLessThan(await position(mention))
+    }
+  }
+})

@@ -21,7 +21,9 @@ const appScript = document.createElement("script")
 appScript.id = "preview-app"
 appScript.src = previewPageIds.has(id) ? `/flow-design/preview-pages/${id}.js` : "/flow-design/preview-frame-app.js"
 appScript.addEventListener("load", () => {
-  if (typeof window.__fdPreviewRender !== "function") { if (output) output.textContent = "Preview unavailable"; return }
+  // The link of the CSS removes itself when the CSS fails. The screen would then be wrong, so the page around the frame gets no signal and
+  // reports that the preview is missing.
+  if (typeof window.__fdPreviewRender !== "function" || !document.querySelector("link[rel=stylesheet]")) { if (output) output.textContent = "Preview unavailable"; return }
   window.parent.postMessage({ channel: previewChannel, version: 1, type: "ready", id, generation }, expectedParentOrigin)
 })
 appScript.addEventListener("error", () => { if (output) output.textContent = "Preview unavailable" })
