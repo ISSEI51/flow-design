@@ -71,6 +71,10 @@ test("English static Docs heading fits a 320 px browser without JavaScript", asy
   })
   expect(dimensions.documentWidth).toBeLessThanOrEqual(dimensions.viewport)
   expect(dimensions.textWidth).toBeLessThanOrEqual(dimensions.headingWidth)
+  // The dependency names in the installation section are long words.
+  await page.goto("en/docs/components/button/")
+  await expect(page.getByText(/^npm dependencies: /)).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
   await context.close()
 })
 
