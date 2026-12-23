@@ -243,6 +243,7 @@ test("actual pull request path fixtures select site and Skill checks without los
   assert.deepEqual(classify(["site/src/app.tsx"]), { full: false, preview: false, site: true, registry: false })
   // The Get Started install steps come from pages.json through docs.tsx; registry-install runs them.
   assert.deepEqual(classify(["site/content/pages.json"]), { full: false, preview: false, site: true, registry: true })
+  assert.deepEqual(classify(["site/scripts/website-static.mjs"]), { full: false, preview: false, site: true, registry: true })
   assert.deepEqual(classify(["site/scripts/docs-static.mjs"]), { full: false, preview: false, site: true, registry: true })
   // registry-install compares step 4's Next.js theme.css path with the source document of Get Started.
   assert.deepEqual(classify(["docs/web/registry-gallery/get-started.md"]), { full: false, preview: false, site: true, registry: true })

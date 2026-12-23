@@ -70,7 +70,8 @@ for (const page of pages) {
     // Without JavaScript, controls that need it are hidden; all text and links stay.
     const noScript = "<noscript><style>[data-needs-js]{display:none!important}</style></noscript>"
     const { content, dataElement } = await websiteStatic.render(page, locale, await pageData(page, locale))
-    const html = shell.replace('<html lang="en">', `<html lang="${locale}">`).replace("<head>", () => `<head>${themeBoot}<script>${websiteStatic.headScript}</script>`).replace(/<title>Flow Design<\/title>/, head).replace("</head>", () => `${assetLinks(page)}${noScript}</head>`).replace('<div id="root"></div>', () => `<div id="root">${content}</div>${dataElement}`)
+    // async: the browser ends the HTML, and goes to the fragment of the URL, without waiting for the script.
+    const html = shell.replace('<script type="module"', '<script type="module" async').replace('<html lang="en">', `<html lang="${locale}">`).replace("<head>", () => `<head>${themeBoot}<script>${websiteStatic.headScript}</script>`).replace(/<title>Flow Design<\/title>/, head).replace("</head>", () => `${assetLinks(page)}${noScript}</head>`).replace('<div id="root"></div>', () => `<div id="root">${content}</div>${dataElement}`)
     const file = resolve(dist, locale, page.path, "index.html")
     await mkdir(dirname(file), { recursive: true })
     await writeFile(file, html)
