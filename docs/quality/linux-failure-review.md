@@ -1,6 +1,6 @@
 # Linux 全件検品の失敗記録と v0.1.0 公開判断
 
-[公開判断の正本](../web/registry-gallery/quality-release.md#publication-decision-for-verification-findings)を適用する。この文書は失敗の一件ごとの記録方法を定める。現行の台帳、9つのLinuxブラウザlane、raw artifact、`preview-full-review` と `preview-full` の判定契約は[CI検品の運用](ci-verification.md)に記す。v0.1.0 Pages gate は同一SHA・最新attemptの `plan`、`static`、`site-browser`、`registry-install` の成功を別に判定し、全件laneの終了を待たない。
+[公開判断の基準](../web/registry-gallery/quality-release.md#publication-decision-for-verification-findings)を適用する。この文書は失敗の一件ごとの記録方法を定める。現行の台帳、9つのLinuxブラウザlane、raw artifact、`preview-full-review` と `preview-full` の判定契約は[CI検品の運用](ci-verification.md)に記す。v0.1.0 Pages gate は同一SHA・最新attemptの `plan`、`static`、`site-browser`、`registry-install` の成功を別に判定し、全件laneの終了を待たない。
 
 ## 順序と原票
 

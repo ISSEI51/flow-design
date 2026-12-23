@@ -22,7 +22,7 @@ export type SettingsScope = { userId: UserId; workspaceId: WorkspaceId; permissi
 export const can = (scope: SettingsScope, p: Permission) => scope.permissions.includes(p)
 export const permissionKey = (scope: SettingsScope) => [...scope.permissions].sort().join(",")
 export const userName = (scope: SettingsScope) => users[scope.userId].name
-/** 組織の名前。正本は Settings の模擬のサーバー（保存した組織名を表示する） */
+/** 組織の名前。Settings の模擬のサーバーから読む（保存した組織名を表示する） */
 export const workspaceName = (scope: SettingsScope) => orgNameOf(scope.workspaceId)
 
 /** 組織の設定（名前、ポリシー）の変更で描画し直す。組織名を表示する部品の上位で呼ぶ */

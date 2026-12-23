@@ -8,7 +8,7 @@
 // 入力されたパスワードと確認コードは、比較にだけ使い、記録（requests）にも残さない。
 
 import { MockRequestError, mockRequest, type MockOutcome } from "./mock"
-// 組織のポリシーの正本は Settings の模擬のサーバー（保存した組織の設定を、ログインの判定に使う）
+// 組織のポリシーは Settings の模擬のサーバーから読む（保存した組織の設定を、ログインの判定に使う）
 import { orgPolicyOf } from "./settings-server"
 import {
   demoPassword,

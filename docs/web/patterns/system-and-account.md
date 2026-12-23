@@ -175,7 +175,7 @@ const undo = async (snapshot: ScopeSnapshot, id: string) => {
 | 保存の結果が不明 | 設定の保存の結果「結果が不明」。移動の確認は「保存できたかを確認していません」と示し（「保存されていません」と断定しない）、「保存して移動」を示さない |
 | 長時間の処理 | 「処理の状況」（書き出しと取り込み）。開始の直前に `access.latest()` で書き出しの権限を判断し直す |
 | 権限の再確認と保護された情報 | ロールの切り替えの後、権限を取得し直すまで、顧客の内容、メンバーの一覧、組織の設定の値（保護された情報）を表示しない（`whileUnverified` の既定の `hide`）。画面の構造は保つ。組織の設定の保存、ポリシーの保存、ワークスペースの削除、招待は、送る直前に `access.latest()` で判断し直す |
-| 組織の設定の保存の反映 | 組織名とセキュリティのポリシーの正本は Settings の模擬のサーバー。保存した組織名は Sidebar と Header に、保存したポリシー（多要素認証、SSO、外部アカウント）はログインの判定に反映される |
+| 組織の設定の保存の反映 | 組織名とセキュリティのポリシーは、Settings の模擬のサーバーに保存した値だけを使う。保存した組織名は Sidebar と Header に、保存したポリシー（多要素認証、SSO、外部アカウント）はログインの判定に反映される |
 | オフラインの間の保存と既読 | 端末のネットワーク「切断した」。設定の即時保存と明示的な保存、お知らせの既読の更新と一括既読を送らない（確定した失敗として示す）。接続が回復したら、お知らせを取得し直す |
 | 通知の取得の失敗 | お知らせの取得「失敗する」 |
 | 接続の未確認 | 最初の疎通の確認が終わるまで、接続は `unknown`。顧客の保存と操作は「接続を確認しています」として止める（オフラインとは示さない）。障害とメンテナンスは、接続の問題と区別して示す |
@@ -263,7 +263,7 @@ Patterns Integration Review（指示書 6 章、11 章、12.1、12.2、12.6）�
 | 事項 | 変更 | 理由と影響 | 採らなかった案 |
 | --- | --- | --- | --- |
 | 権限の再確認中の組織の設定 | `SettingsArea` に `access` を渡し、組織の設定とメンバーの一覧を `resolveContentAccess`（既定の `hide`）で表示しない。入力を残すため、フォームはアンマウントせず `hidden` と `inert` にする。保存、ポリシーの保存、削除、招待は `access.latest()` で判断し直す | ロールの変更の後、権限を取得し直すまで、組織名を表示し、保存の要求を送れた（PERM-1） | フォームをアンマウントする案：表示中の入力が、権限が変わらない場合にも失われるため採らなかった |
-| 組織の設定の正本 | 組織名とポリシーの正本を Settings の模擬のサーバーにした（`orgNameOf`、`orgPolicyOf`、`subscribeOrgSettings`）。認証の模擬のサーバー、ログインの画面、Permission States の例、Sidebar と Header が読む | 保存した設定が、ログインの判定と Sidebar の組織名に反映されなかった（SET-3）。`model.ts` の `orgSettings` は初期値として残す | `model.ts` の値を書き換える案：模擬のサーバーの `reset` で初期値に戻せなくなるため採らなかった |
+| 組織の設定を読む場所 | 組織名とポリシーを、Settings の模擬のサーバーに保存した値だけから読むようにした（`orgNameOf`、`orgPolicyOf`、`subscribeOrgSettings`）。認証の模擬のサーバー、ログインの画面、Permission States の例、Sidebar と Header が読む | 保存した設定が、ログインの判定と Sidebar の組織名に反映されなかった（SET-3）。`model.ts` の `orgSettings` は初期値として残す | `model.ts` の値を書き換える案：模擬のサーバーの `reset` で初期値に戻せなくなるため採らなかった |
 | 未保存の変更の確認 | `UnsavedChangesProvider`（Forms & Workflows）に置き換え、ブラウザの戻る・進む（`hashchange`）も確認する。確認の間は `history.pushState` で表示中の URL に戻し、移動するときは `history.replaceState` で移動先の URL にする | ブラウザの戻る操作で、確認せずに入力を失った（SET-1）。戻った後に取りやめると、戻る前の履歴の 1 つ先（進む）は失われる | 履歴の位置を `history.go(1)` で戻す案：非同期で、移動の向きを判断できないため採らなかった |
 | 結果が不明な保存と移動 | 移動の確認の文を `describeUnsavedSettings` で変え、「保存できたかを確認していません」と示す。「保存して移動」は示さない | 結果が不明でも「入力した内容は保存されません」と示していた（SET-2） | 移動を禁止する案：確認の操作ができない状態（通信の障害）で移動できなくなるため採らなかった |
 | 保存して移動 | 明示的な保存のフォームの `onSave` を登録する。入力の誤り、確認の Dialog が必要なポリシーの変更、最新の権限を確認していない間は示さない | SET-7 | |
@@ -289,7 +289,7 @@ Patterns Integration Review（指示書 6 章、11 章、12.1、12.2、12.6）�
 | --- | --- | --- |
 | 統合の検証画面の Checklist | 製品のデータ（顧客、メンバー、処理の状況）から作業結果を作って渡す。画面のない作業（支払い方法、プロフィールの写真）を対象にしない。権限を確認できない間は Checklist を導かない | ONB-1、ONB-2。作成した直後の組織を App Shell の製品の画面に接続しないことは、プレビューの制約として記録した（ONB-3） |
 | 0 件と完了、サンプルの分離 | 変更なし。既存の検品で確かめた：`system-account-onboarding-logic.spec.ts` の `zero tasks…`、`invited member whose remaining tasks…`、`adding to the sample space…`、`sample data does not enter billing usage…`、`system-account-onboarding.spec.ts` の `sample data is not counted for billing…`、`after all tasks are done…`。統合の検証画面では `ONB-1` の検品で、閲覧者（0 件）に完了を示さないことを加えた | 11.4 |
-| タイムゾーンの正本 | 通知の設定は、個人の設定の `timezone` を使う | SET-4 |
+| タイムゾーンを読む場所 | 通知の設定は、個人の設定の `timezone` を使う | SET-4 |
 | 書き出しの開始できない理由 | `monitor.mutation("export").reason` ごとの文 | PERM-4 |
 | 権限の再確認中の新着 | `holdIncoming` で保留する | PERM-5 |
 | Authentication の例のセッション切れ | 保存の失敗をセッション切れとして扱うかを、セッションごとの `useScopeGuard` の Ticket で判断する（closure のセッションの ID を比べない） | AUTH-8。応答を待つ間に再認証した場合に、新しいセッションを再認証の画面に戻していた |
