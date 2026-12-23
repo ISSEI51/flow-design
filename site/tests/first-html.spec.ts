@@ -154,7 +154,7 @@ for (const view of views) {
 }
 
 test("the Gallery reserves the width of the viewport size and no more", { tag: "@webkit" }, async ({ page }) => {
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 1440, height: 1200 }, { width: 1024, height: 1000 }, { width: 390, height: 844 }, { width: 390, height: 1200 }]) {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1440, height: 1200 }, { width: 1024, height: 1000 }, { width: 390, height: 844 }, { width: 390, height: 1100 }, { width: 390, height: 1145 }, { width: 390, height: 1146 }, { width: 390, height: 1200 }, { width: 1440, height: 1100 }]) {
     await page.setViewportSize(viewport)
     for (const locale of ["ja", "en"]) {
       const release = await openFirstHtml(page, `${locale}/gallery/data-list/`)
@@ -184,6 +184,27 @@ test("React waits for CSS that arrives after the scripts, but not for CSS that f
   await page.route(/\/flow-design\/assets\/[^/]+\.css$/, (route) => route.abort())
   await page.goto("en/changelog/")
   await waitForReact(page)
+})
+
+test("React starts after 10 seconds when a CSS request never ends", { tag: "@webkit" }, async ({ page }) => {
+  await page.clock.install()
+  let requested = () => {}
+  const hanging = new Promise<void>((done) => { requested = done })
+  await page.route("**/never-ends.css", () => requested())
+  await page.route("**/en/changelog/", async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: (await response.text()).replace("</head>", '<link rel="stylesheet" href="/never-ends.css"></head>') })
+  })
+  const script = page.waitForResponse(/\/assets\/index-[^/]+\.js$/)
+  await page.goto("en/changelog/", { waitUntil: "commit" })
+  await Promise.all([hanging, script])
+  const started = () => page.evaluate(() => Object.keys(document.querySelector(".search-trigger") ?? {}).some((key) => key.startsWith("__reactProps")))
+  // Slow CSS can still arrive now. The real wait lets the scripts of the page load and run.
+  await page.waitForTimeout(1500)
+  await page.clock.runFor(7000)
+  expect(await started()).toBe(false)
+  await page.clock.runFor(3000)
+  await expect.poll(started).toBe(true)
 })
 
 test("a URL without a page goes to Home without an error", { tag: "@webkit" }, async ({ page }) => {

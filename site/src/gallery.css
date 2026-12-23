@@ -62,11 +62,12 @@
 .gallery-stage-inner[data-unmeasured] { width: 100%; height: 100%; }
 .gallery-stage-image { display: block; width: 100%; height: auto; }
 /* The text is empty until the script measures the preview. ::before has as many digits as that first text (the digits have equal
-   widths), and the zero-width space keeps the line. A scaled Desktop has a longer height but a shorter percentage. */
+   widths), and the zero-width space keeps the line. The preview is 146px less high than the window, so its height has four digits from
+   1146px. A scaled Desktop has a longer height but a shorter percentage. */
 .gallery-viewport-size::before { content: "1440 × 000 px · 100%"; display: block; height: 0; visibility: hidden; }
-@media (min-width: 1440px) and (min-height: 1060px) { .gallery-viewport-size::before { content: "1440 × 0000 px · 100%"; } }
+@media (min-width: 1440px) and (min-height: 1146px) { .gallery-viewport-size::before { content: "1440 × 0000 px · 100%"; } }
 @media (max-width: 600px) { .gallery-viewport-size::before { content: "390 × 000 px · 100%"; } }
-@media (max-width: 600px) and (min-height: 1060px) { .gallery-viewport-size::before { content: "390 × 0000 px · 100%"; } }
+@media (max-width: 600px) and (min-height: 1146px) { .gallery-viewport-size::before { content: "390 × 0000 px · 100%"; } }
 .gallery-viewport-size::after { content: "\200b"; }
 .gallery-status { min-height: 1.5em; margin: .6rem 0 0; color: var(--muted-foreground); font-size: .8rem; font-variant-numeric: tabular-nums; }
 .gallery-detail-notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4rem; padding-top: 4rem; }
