@@ -36,8 +36,11 @@ const outputs = await bundle("virtual:preview-item", virtualEntry(legacyCode))
 const frameJs = outputs.find((item) => item.type === "chunk")?.code
 const frameCss = outputs.find((item) => item.type === "asset" && item.fileName.endsWith(".css"))?.source
 if (!frameJs || !frameCss) throw new Error("Preview frame bundle is incomplete")
+// Previews that open in another state on this site than in the Preview app.
+const siteDemos = { "pages-initial-setup": { imported: "InitialSetupDemo", path: fileURLToPath(new URL("../src/initial-setup-demo.tsx", import.meta.url)) } }
 const pageJs = {}
-for (const item of await previewPageInventory()) {
+for (const page of await previewPageInventory()) {
+  const item = { ...page, ...siteDemos[page.id] }
   const entryCode = `import { ${item.imported} as Page } from ${JSON.stringify(item.path)}; import { mountPreview } from ${JSON.stringify(bootstrap)}; mountPreview(Page);`
   const itemOutputs = await bundle("virtual:preview-item", virtualEntry(entryCode))
   const code = itemOutputs.find((output) => output.type === "chunk")?.code

@@ -3,12 +3,14 @@ import { routeFromPath } from "./content"
 import { loadPageContent, Site } from "./page-content"
 import { loadPageData } from "./page-data"
 
-/** Components measure the page when they start, so its CSS must be there. The load event ends the wait also when a file failed. */
+/** Components measure the page when they start, so its CSS must be there. The load event ends the wait also when a file failed.
+ * A request that never ends also holds the load event, so the wait has a limit. It starts when this script runs. In 10 seconds a slow
+ * mobile connection (400 kbit/s) loads 500 KB, several times all CSS of a page, so only a request that hangs reaches the limit. */
 async function stylesheetsLoaded() {
   const pending = [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].filter((link) => !link.sheet)
   if (!pending.length || document.readyState === "complete") return
   const settled = (link: HTMLLinkElement) => new Promise((done) => { link.onload = link.onerror = done })
-  await Promise.race([Promise.all(pending.map(settled)), new Promise((done) => window.addEventListener("load", done, { once: true }))])
+  await Promise.race([Promise.all(pending.map(settled)), new Promise((done) => window.addEventListener("load", done, { once: true })), new Promise((done) => setTimeout(done, 10_000))])
 }
 
 async function mount() {

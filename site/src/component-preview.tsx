@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Separator } from "@/components/ui/separator"
+import { CopyButton } from "./copy-button"
 import { ManagedPreview, previewBrandTokens, type ManagedPreviewProps } from "./managed-preview"
 import { isPreviewTokens } from "./preview-contract"
 import previewCss from "./preview-theme.css?inline"
@@ -43,10 +44,8 @@ function ShadowPreview({ theme, tokens, children }: { theme: "light" | "dark"; t
 }
 
 function Code({ value, locale }: { value: string; locale: "ja" | "en" }) {
-  const [copied, setCopied] = useState(false)
   const pieces = value.split(/("[^"]*"|\b(?:import|from|true|false)\b|<[\w/]+|\/>)/g)
-  const copy = async () => { try { await navigator.clipboard.writeText(value); setCopied(true) } catch { setCopied(false) } }
-  return <div className="component-preview-code"><button type="button" onClick={copy}>{copied ? (locale === "ja" ? "コピーしました" : "Copied") : (locale === "ja" ? "コードをコピー" : "Copy code")}</button><pre><code>{pieces.map((piece, index) => <span key={index} className={piece.startsWith('"') ? "code-string" : /^(import|from|true|false|<)/.test(piece) ? "code-keyword" : undefined}>{piece}</span>)}</code></pre></div>
+  return <div className="component-preview-code"><CopyButton code={value} label={locale === "ja" ? "コードをコピー" : "Copy code"} locale={locale}/><pre><code>{pieces.map((piece, index) => <span key={index} className={piece.startsWith('"') ? "code-string" : /^(import|from|true|false|<)/.test(piece) ? "code-keyword" : undefined}>{piece}</span>)}</code></pre></div>
 }
 
 function DirectPreview(props: ComponentPreviewProps & { id: DirectId }) {
