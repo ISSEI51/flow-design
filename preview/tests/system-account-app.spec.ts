@@ -819,8 +819,9 @@ test.describe("Account app: abnormal conditions", () => {
       await expect(banner.locator("[data-slot=system-banner-item]")).toHaveAttribute("data-condition", "offline", { timeout: 8000 })
       await expectHeaderButtonsFixed(page, "Banner が現れた後")
       await page.evaluate(() => window.__fdSaSystemServer!.setBrowserOnline(true))
-      await expect(banner.locator("[data-slot=system-banner-item]")).toHaveCount(0, { timeout: 15_000 })
-      await expectHeaderButtonsFixed(page, "Banner が消えた後")
+      // 予定のメンテナンスのお知らせが残るため、オフラインの表示が消えたことだけを待つ
+      await expect(banner.locator("[data-condition=offline]")).toHaveCount(0, { timeout: 15_000 })
+      await expectHeaderButtonsFixed(page, "オフラインの表示が消えた後")
     })
 
   test("product-wide outage replaces the product screen; recovery brings it back with the session", async ({ page }) => {
