@@ -617,7 +617,9 @@ test("Data List：一覧を取得し直している間に止めた行のメニ�
   const archive = page.getByTestId("data-list-row-archive")
   await stopped(archive)
   await expect(archive).toHaveAccessibleDescription("一覧を取得し直すまで操作できません")
-  await expect(menu.getByText("一覧を取得し直すまで操作できません")).toBeVisible()
+  // 押せる項目（詳細を開く、編集）が残るため、止まっている操作の名前を示す
+  await expect(menu.locator("[data-slot=menu-blocked-reason]")).toHaveText("アーカイブ：一覧を取得し直すまで操作できません")
+  await expect(menu.getByRole("menuitem", { name: "編集" })).not.toHaveAttribute("aria-disabled", "true")
   await page.evaluate(async () => { const c = window.__fdReference!.control; c.unhold("customers.list"); await c.release({ kind: "customers.list" }) })
   // 並べ替えで行が替わると、メニューは行と一緒に閉じる。開き直すと、理由はなく、項目を押せる
   await expect(menu).toHaveCount(0)
@@ -755,6 +757,8 @@ for (const locale of ["ja", "en"] as const) {
       const line = menu.getByText(reason)
       await expect(line).toHaveCount(1)
       await expect(line).toBeVisible()
+      // 「詳細を表示」は押せるため、止まっているのがどの項目かを示す
+      await expect(menu.locator("[data-slot=menu-blocked-reason]")).toHaveText(locale === "en" ? /^All except “Show details”: / : /^「詳細を表示」以外：/)
       expect((await line.boundingBox())!.width).toBeGreaterThan(40)
       const places = () => menu.getByRole("menuitem").evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().y)))
       const before = await places()

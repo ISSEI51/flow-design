@@ -42,12 +42,23 @@ function BlockedReason({ kind, className, ...props }: React.ComponentProps<"p"> 
  * 行を置くかは、メニューを開いたときに決める（開いている間に項目を動かさない）。開いた後に現れた理由は、配置に加わらない文にし、
  * 開いている間に解けた理由は、場所だけを残す。
  * 止まっている間に押し始めた項目を、離すまで実行しない処理（useBlockedPress と同じ規則）も、この部品が、自分を含むメニューに加える。
- * そのため、理由がないときも描画したままにする（条件で外さず、children に null を渡す）
+ * そのため、理由がないときも描画したままにする（条件で外さず、children に null を渡す）。
+ * 押せる項目が残る場合は、止めた操作の名前を prefix に渡す（「アーカイブ：」）。名前がないと、すべての項目が止まっているように読める。
+ * 項目の説明には、名前を含めない
  */
-function MenuBlockedReason({ id, children, className }: { id?: string; children: string | null | undefined; className?: string }) {
+function MenuBlockedReason({ id, prefix, children, className }: { id?: string; prefix?: string; children: string | null | undefined; className?: string }) {
   const [placed] = React.useState(Boolean(children))
-  const [last, setLast] = React.useState(children)
-  if (children && children !== last) setLast(children)
+  const [last, setLast] = React.useState({ prefix, children })
+  if (children && (children !== last.children || prefix !== last.prefix)) setLast({ prefix, children })
+  const shown = children ? { prefix, children } : last
+  const text = (
+    <>
+      {shown.prefix}
+      <span id={id} data-blocked-reason="">
+        {shown.children}
+      </span>
+    </>
+  )
   const ref = React.useRef<HTMLDivElement>(null)
   React.useEffect(() => {
     const menu = ref.current?.closest<HTMLElement>("[role=menu]")
@@ -82,11 +93,11 @@ function MenuBlockedReason({ id, children, className }: { id?: string; children:
       menu.removeEventListener("click", cancelStoppedClick, true)
     }
   }, [])
-  if (!placed) return <div ref={ref} role="none" id={id} data-slot="menu-blocked-reason" data-blocked-reason="" hidden={!children} className="sr-only">{children}</div>
+  if (!placed) return <div ref={ref} role="none" data-slot="menu-blocked-reason" hidden={!children} className="sr-only">{children && text}</div>
   return (
     // 幅は項目で決め、理由の文で広げない
-    <div ref={ref} role="none" id={id} data-slot="menu-blocked-reason" data-blocked-reason="" className={cn("w-0 min-w-full px-3 pt-2 pb-1 text-caption text-muted-foreground [word-break:auto-phrase]", !children && "invisible", className)}>
-      {children || last}
+    <div ref={ref} role="none" data-slot="menu-blocked-reason" className={cn("w-0 min-w-full px-3 pt-2 pb-1 text-caption text-muted-foreground [word-break:auto-phrase]", !children && "invisible", className)}>
+      {text}
     </div>
   )
 }

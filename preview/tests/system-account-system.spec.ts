@@ -1664,15 +1664,16 @@ test.describe("System Banner: presses and layout", { tag: "@webkit" }, () => {
       const name = "東日本エンタープライズ営業本部 首都圏第一営業部"
       await openHarness(page, "header", `&locale=${locale}&name=${encodeURIComponent(name)}`)
       const label = page.locator("[data-slot=system-banner-label]")
-      for (const [width, size] of [[390, "100%"], [320, "100%"], [390, "200%"]] as const) {
+      // 書体によって文字の幅が違う（CI の Linux の和文は 1 文字 1.024em）。字間を 2% 広げても、語が切れない余白があることを確かめる
+      for (const [width, size, spacing] of [[390, "100%", "0"], [320, "100%", "0"], [390, "200%", "0"], [390, "100%", "0.02em"], [320, "100%", "0.02em"], [390, "200%", "0.02em"]] as const) {
         await page.setViewportSize({ width, height: 800 })
-        await page.evaluate((size) => (document.documentElement.style.fontSize = size), size)
+        await page.evaluate(([size, spacing]) => { document.documentElement.style.fontSize = size; document.documentElement.style.setProperty("letter-spacing", spacing) }, [size, spacing])
         for (const condition of ["connecting", "offline", "degraded", "partial-outage", "outage", "maintenance", "recovering", "unknown", "planned"] as const) {
           const issue = { id: condition, condition: condition === "planned" ? "maintenance" : condition, timing: condition === "planned" ? "upcoming" : "current", scope: "product", title: "問題の題名" } as const
           await set(page, { issues: [issue] })
           await expect(item(page)).toHaveAttribute("data-issue", condition)
           await expect(label).toBeVisible()
-          expect(await brokenWords(region(page)), `${condition}, ${width}px, ${size}`).toEqual([])
+          expect(await brokenWords(region(page)), `${condition}, ${width}px, ${size}, ${spacing}`).toEqual([])
           // 元の語が収まる幅では、短い語に替えない（文字が 100% の 320px と 390px）
           if (size === "100%") expect(await visibleText(item(page)), `${condition}, ${width}px`).toMatch(fullWords[locale][condition])
           if (condition === "connecting") {
