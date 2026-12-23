@@ -28,6 +28,7 @@ import {
 //   ImportValidationSummary … 正常（登録できる）、要確認（重複の候補など）、エラー（登録できない）の件数と絞り込み
 //   ImportIssueTable        … 元のファイルの行番号、項目、原因、直し方
 //   ImportResultSummary     … 新規登録、更新、スキップ、失敗の件数。結果が不明な行があれば、再実行ではなく確認を促す
+//   importResultAnnouncement … ImportResultSummary が示す結果と同じ内容の、読み上げの文。製品が live region を持つ場合に使う
 
 const NONE = "__none__"
 type ImportLocale = "ja" | "en"
@@ -244,38 +245,8 @@ function ImportIssueTable({ issues, caption, locale = "ja", className }: { issue
 
 const countLabels: Record<string, string> = { created: "新規登録", updated: "更新", skipped: "スキップ", failed: "失敗", unknown: "結果が不明" }
 
-/**
- * 処理の結果。件数の合計が処理の対象と一致しない場合は、結果が不明として扱う。
- * - 結果の種類は importOutcome(result, integrity) で決める。integrity を省略すると、照合していない件数として扱い、成功として示さない。
- * - 照合に矛盾がある（integrity.complete が false）が、対象のすべての行の結果が確定している（重なった結果、対象ではない行の結果、
- *   件数と行ごとの結果の不一致だけ）場合は、件数で判定した結果を示す。成功の形（success の色、role="status"）にはせず、矛盾を一覧で示す。
- * - 失敗した行だけを再処理できる（onRetryFailed）。成功した行は再処理の対象にしない（製品が対象を絞る）。
- * - 結果が不明な場合は、再処理のボタンを置かず、状態の確認を促す（onCheckStatus）。
- */
-function ImportResultSummary({
-  result,
-  integrity,
-  onRetryFailed,
-  onDownloadFailed,
-  onCheckStatus,
-  retrying,
-  locale = "ja",
-  className,
-}: {
-  result: ImportResult
-  /**
-   * reconcileImportResult の照合の結果。矛盾がある場合は、成功として示さず、件数に含めなかった結果と理由を示す。
-   * 省略すると、件数を照合していないため、件数の上で成功でも結果が不明として示す
-   */
-  integrity?: ImportIntegrity
-  onRetryFailed?: () => void
-  onDownloadFailed?: () => void
-  onCheckStatus?: () => void
-  retrying?: boolean
-  /** Display language. Omitted for the existing Japanese display. */
-  locale?: ImportLocale
-  className?: string
-}) {
+/** 結果の表示と読み上げの文に使う内容。両方が同じ値を使い、表示と読み上げの内容が異ならないようにする */
+function resultContent(result: ImportResult, integrity: ImportIntegrity | undefined, locale: ImportLocale) {
   const counted = importOutcome(result, integrity)
   // 照合していない件数（integrity がない）は、件数の上で成功していても、成功として示さない
   const outcome = !integrity && counted === "success" ? "unknown" : counted
@@ -293,7 +264,6 @@ function ImportResultSummary({
     failed: "取り込めませんでした",
     unknown: "結果を確かめられていない行があります",
   }[outcome]
-  const variant = outcome === "success" && !anomalies ? "success" : outcome === "failed" ? "destructive" : "warning"
   const missingCounts = integrity?.missingCounts ?? []
   // 結果が不明な理由。事実と異なる理由を示さない（合計が一致しているのに「一致しません」と書かない）
   const unknownReason = locale === "en"
@@ -319,10 +289,90 @@ function ImportResultSummary({
     ["失敗", result.failed],
     ["結果が不明", result.unknown + Math.max(0, missing)],
   ] as const
+  const counts = [
+    ...parts
+      .filter(([k, v]) => v > 0 || k === "新規登録" || k === "失敗")
+      .map(([k, v]) => ({
+        key: k as string,
+        label: locale === "en" ? ({ "新規登録": "Created", "更新": "Updated", "スキップ": "Skipped", "失敗": "Failed", "結果が不明": "Unknown" } as const)[k] : k,
+        value: locale === "en" ? fmt(v) : `${fmt(v)}件`,
+      })),
+    { key: "total", label: locale === "en" ? "Target rows" : "処理の対象", value: locale === "en" ? fmt(result.total) : `${fmt(result.total)}件` },
+  ]
+  // 照合の矛盾
+  const notes: string[] = []
+  if (integrity && !integrity.complete) {
+    const { missingRows, duplicateRows, unexpectedRows } = integrity
+    if (missingRows.length > 0) notes.push(locale === "en" ? `No result was returned for ${fmt(missingRows.length)} rows (counted as unknown).` : `${fmt(missingRows.length)}行の結果が返されませんでした（結果が不明として数えています）`)
+    if (missingCounts.length > 0) notes.push(locale === "en" ? "The server omitted some result counts; they are not treated as zero." : `サーバーが${missingCounts.map((k) => `「${countLabels[k] ?? k}」`).join("")}の件数を返しませんでした（0 件とはみなしていません）`)
+    if (duplicateRows.length > 0) notes.push(locale === "en" ? `Duplicate results were returned for ${fmt(duplicateRows.length)} rows. Identical results count once; conflicting results are unknown.` : `${fmt(duplicateRows.length)}行について、結果が重なって返されました（同じ結果は 1 つとして数え、異なる結果は結果が不明として扱いました）`)
+    if (unexpectedRows.length > 0) notes.push(locale === "en" ? `Results for ${fmt(unexpectedRows.length)} rows outside the import target were returned (excluded from counts).` : `取り込みの対象ではない ${fmt(unexpectedRows.length)}行の結果が返されました（件数に含めていません）`)
+    if (integrity.countsDisagree) notes.push(locale === "en" ? "Server counts do not match the row results; row results are used." : "サーバーが返した件数が、行ごとの結果と一致しません（行ごとの結果で数えています）")
+    if (integrity.invalidCounts.length > 0) notes.push(locale === "en" ? "Some result counts have invalid formats." : "件数の形式が正しくない結果がありました")
+  }
+  const guidance: string[] = []
+  if (outcome === "unknown") guidance.push(`${unknownReason}${locale === "en" ? " Check status before importing again." : "もう一度取り込む前に、状態を確認してください。"}`)
+  if (anomalies) guidance.push(locale === "en" ? "Every target row has a definite result. Check the inconsistent response against the server records." : "処理の対象のすべての行の結果は確定しています。応答の矛盾は、サーバーの記録で確認してください。")
+  const tone: "status" | "alert" = outcome === "success" && !anomalies ? "status" : "alert"
+  return { outcome, anomalies, tone, title, counts, notes, guidance }
+}
+
+/**
+ * ImportResultSummary が示す結果と同じ内容の、読み上げの文（結果の種類、件数、照合の矛盾、次にすること。ボタンの名前は含まない）。
+ * ImportResultSummary に announce={false} を渡し、製品が常に DOM にある live region を持つ場合に使う。
+ * tone は、文を書く領域の role（成功は status、それ以外は alert）。
+ */
+function importResultAnnouncement({ result, integrity, locale = "ja" }: { result: ImportResult; integrity?: ImportIntegrity; locale?: ImportLocale }): { tone: "status" | "alert"; text: string } {
+  const { tone, title, counts, notes, guidance } = resultContent(result, integrity, locale)
+  const sentences = [title, counts.map((c) => `${c.label} ${c.value}`).join(locale === "en" ? ", " : "、"), ...notes, ...guidance]
+  return { tone, text: sentences.map((s) => (/[。.]$/.test(s) ? s : `${s}${locale === "en" ? "." : "。"}`)).join(locale === "en" ? " " : "") }
+}
+
+/**
+ * 処理の結果。件数の合計が処理の対象と一致しない場合は、結果が不明として扱う。
+ * - 結果の種類は importOutcome(result, integrity) で決める。integrity を省略すると、照合していない件数として扱い、成功として示さない。
+ * - 照合に矛盾がある（integrity.complete が false）が、対象のすべての行の結果が確定している（重なった結果、対象ではない行の結果、
+ *   件数と行ごとの結果の不一致だけ）場合は、件数で判定した結果を示す。成功の形（success の色、role="status"）にはせず、矛盾を一覧で示す。
+ * - 失敗した行だけを再処理できる（onRetryFailed）。成功した行は再処理の対象にしない（製品が対象を絞る）。
+ * - 結果が不明な場合は、再処理のボタンを置かず、状態の確認を促す（onCheckStatus）。
+ */
+function ImportResultSummary({
+  result,
+  integrity,
+  onRetryFailed,
+  onDownloadFailed,
+  onCheckStatus,
+  retrying,
+  announce = true,
+  locale = "ja",
+  className,
+}: {
+  result: ImportResult
+  /**
+   * reconcileImportResult の照合の結果。矛盾がある場合は、成功として示さず、件数に含めなかった結果と理由を示す。
+   * 省略すると、件数を照合していないため、件数の上で成功でも結果が不明として示す
+   */
+  integrity?: ImportIntegrity
+  onRetryFailed?: () => void
+  onDownloadFailed?: () => void
+  onCheckStatus?: () => void
+  retrying?: boolean
+  /**
+   * 結果を、この要素の role（成功は status、それ以外は alert）で読み上げさせるか。省略時は true。
+   * 同じ結果を DOM に入れ直す画面（認可の再確認、結果の取得し直し）は、false にして role を付けず、常に DOM にある live region に、
+   * 結果の内容が変わった時だけ importResultAnnouncement の文を書く。false だけを渡すと、結果は読み上げられない
+   */
+  announce?: boolean
+  /** Display language. Omitted for the existing Japanese display. */
+  locale?: ImportLocale
+  className?: string
+}) {
+  const { outcome, anomalies, tone, title, counts, notes, guidance } = resultContent(result, integrity, locale)
+  const variant = outcome === "success" && !anomalies ? "success" : outcome === "failed" ? "destructive" : "warning"
   return (
     <Alert
       variant={variant}
-      role={outcome === "success" && !anomalies ? "status" : "alert"}
+      role={announce ? tone : undefined}
       data-slot="import-result"
       data-outcome={outcome}
       data-complete={integrity ? String(integrity.complete) : undefined}
@@ -331,36 +381,25 @@ function ImportResultSummary({
       <AlertTitle>{title}</AlertTitle>
       <AlertDescription>
         <dl className="flex flex-wrap gap-x-6 gap-y-1 tabular-nums">
-          {parts
-            .filter(([k, v]) => v > 0 || k === "新規登録" || k === "失敗")
-            .map(([k, v]) => (
-              <div key={k} className="flex gap-1">
-                <dt>{locale === "en" ? ({ "新規登録": "Created", "更新": "Updated", "スキップ": "Skipped", "失敗": "Failed", "結果が不明": "Unknown" } as Record<string, string>)[k] : k}</dt>
-                <dd className="font-medium text-foreground">{locale === "en" ? fmt(v) : `${fmt(v)}件`}</dd>
-              </div>
-            ))}
-          <div className="flex gap-1">
-            <dt>{locale === "en" ? "Target rows" : "処理の対象"}</dt>
-            <dd className="font-medium text-foreground">{locale === "en" ? fmt(result.total) : `${fmt(result.total)}件`}</dd>
-          </div>
+          {counts.map((c) => (
+            <div key={c.key} className="flex gap-1">
+              <dt>{c.label}</dt>
+              <dd className="font-medium text-foreground">{c.value}</dd>
+            </div>
+          ))}
         </dl>
         {integrity && !integrity.complete && (
           <ul className="mt-2 list-disc pl-5" data-slot="import-integrity">
-            {integrity.missingRows.length > 0 && <li>{locale === "en" ? `No result was returned for ${fmt(integrity.missingRows.length)} rows (counted as unknown).` : `${fmt(integrity.missingRows.length)}行の結果が返されませんでした（結果が不明として数えています）`}</li>}
-            {missingCounts.length > 0 && <li>{locale === "en" ? "The server omitted some result counts; they are not treated as zero." : <>サーバーが{missingCounts.map((k) => `「${countLabels[k] ?? k}」`).join("")}の件数を返しませんでした（0 件とはみなしていません）</>}</li>}
-            {integrity.duplicateRows.length > 0 && <li>{locale === "en" ? `Duplicate results were returned for ${fmt(integrity.duplicateRows.length)} rows. Identical results count once; conflicting results are unknown.` : `${fmt(integrity.duplicateRows.length)}行について、結果が重なって返されました（同じ結果は 1 つとして数え、異なる結果は結果が不明として扱いました）`}</li>}
-            {integrity.unexpectedRows.length > 0 && <li>{locale === "en" ? `Results for ${fmt(integrity.unexpectedRows.length)} rows outside the import target were returned (excluded from counts).` : `取り込みの対象ではない ${fmt(integrity.unexpectedRows.length)}行の結果が返されました（件数に含めていません）`}</li>}
-            {integrity.countsDisagree && <li>{locale === "en" ? "Server counts do not match the row results; row results are used." : "サーバーが返した件数が、行ごとの結果と一致しません（行ごとの結果で数えています）"}</li>}
-            {integrity.invalidCounts.length > 0 && <li>{locale === "en" ? "Some result counts have invalid formats." : "件数の形式が正しくない結果がありました"}</li>}
+            {notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
           </ul>
         )}
-        {outcome === "unknown" && (
-          <p className="mt-2">
-            {unknownReason}
-            {locale === "en" ? " Check status before importing again." : "もう一度取り込む前に、状態を確認してください。"}
+        {guidance.map((text) => (
+          <p key={text} className="mt-2">
+            {text}
           </p>
-        )}
-        {anomalies && <p className="mt-2">{locale === "en" ? "Every target row has a definite result. Check the inconsistent response against the server records." : "処理の対象のすべての行の結果は確定しています。応答の矛盾は、サーバーの記録で確認してください。"}</p>}
+        ))}
       </AlertDescription>
       {(outcome === "partial" || outcome === "failed" || outcome === "unknown") && (
         <AlertAction>
@@ -390,6 +429,6 @@ function ImportResultSummary({
   )
 }
 
-export { ColumnMappingList, ImportIssueTable, ImportResultSummary, ImportValidationSummary }
+export { ColumnMappingList, ImportIssueTable, ImportResultSummary, ImportValidationSummary, importResultAnnouncement }
 // 結果の型と判定は import-mapping.ts にある（React を使わず、サーバーでも使える）。ここからも使えるように再び公開する
 export { importOutcome, type ImportOutcome, type ImportResult }
