@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
 import { collectPageErrors } from "./page-errors"
+import { pressWhileRuleErrorAppears } from "./rule-error-layout"
 
 // Administration / Role Management の検品（#/pages-role-management、#/pages-administration-checks）。
 // 模擬のバックエンドは window.__fdReference から操作する。応答の順序と失敗は control で決める（固定の時間で待たない）。
@@ -373,4 +374,32 @@ test.describe("role management on mobile and fixed data", () => {
     await page.reload()
     await expect(page.getByTestId("checks-roles-error")).toContainText("ロールを取得できませんでした")
   })
+})
+
+// Item 50：ロールの名前と説明の規則のエラー（未入力、文字数、同じ名前）は、配置を変えずに示す。Blur で出るため、次の欄や権限を押した
+// mousedown の時点で出る。以前はエラーの文が入力欄の下に入り、項目が高くなって、押している説明の欄やチェックボックスが動いた
+// （離した位置が外れ、押した操作が失われる）。短い文はラベルの行の終わり、アイコンは入力欄の中、全文は入力欄の説明
+test.describe("role editor: name and description rule errors that appear on blur do not move the pressed control (item 50)", { tag: "@webkit" }, () => {
+  const CASES = [
+    { locale: "ja", field: "name", value: "あ".repeat(41), press: "#roles-editor-description", short: "40 文字以内にしてください", full: "ロールの名前は 40 文字以内で入力してください" },
+    { locale: "ja", field: "name", value: "", press: "#roles-editor-description", short: "入力してください", full: "ロールの名前を入力してください" },
+    // 読み込んだ一覧と同じ名前。原因を示す（正しい直し方が、そのロールを使うことである場合がある）
+    { locale: "ja", field: "name", value: "営業リーダー", press: "#roles-editor-description", short: "登録済みの名前です", full: "同じ名前のロールがあります" },
+    { locale: "ja", field: "description", value: "あ".repeat(201), press: "[data-testid='roles-editor-perm-check-customers.view']", short: "200 文字以内にしてください", full: "説明は 200 文字以内で入力してください" },
+    { locale: "en", field: "name", value: "a".repeat(41), press: "#roles-editor-description", short: "≤ 40 characters", full: "Please enter a role name of up to 40 characters" },
+    { locale: "en", field: "description", value: "a".repeat(201), press: "[data-testid='roles-editor-perm-check-customers.view']", short: "≤ 200 characters", full: "Please enter a description of 200 characters or less" },
+  ] as const
+  for (const c of CASES) {
+    test(`${c.locale}: the ${c.field} error (${c.short}) appears while the next control is pressed; the field keeps its height, the pressed control stays and receives the click`, async ({ page }) => {
+      await page.goto(`/${c.locale === "en" ? "?locale=en" : ""}${BASE}`)
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      await page.getByTestId("roles-create").click()
+      const control = page.locator(`#roles-editor-${c.field}`)
+      await control.fill("x")
+      await control.fill(c.value)
+      await pressWhileRuleErrorAppears(page, control, page.locator(c.press), c)
+      if (c.field === "name") await expect(page.locator(c.press)).toBeFocused()
+      else await expect(page.locator(c.press)).toHaveAttribute("aria-checked", "true")
+    })
+  }
 })

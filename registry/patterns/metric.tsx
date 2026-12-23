@@ -6,6 +6,7 @@ import { Line, LineChart, ResponsiveContainer, YAxis } from "recharts"
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
   describeComparison,
   getTargetProgress,
@@ -172,7 +173,11 @@ function Metric({
     >
       <dt className="flex min-w-0 items-center gap-1 text-ui font-medium text-muted-foreground">
         <span className="min-w-0 [word-break:auto-phrase]">{label}</span>
-        {definition}
+        {/*
+          値の読み込み中は、定義のボタンを同じ大きさの Skeleton にする（押せない）。
+          読み込みの後に上の指標の高さが変わっても、押した場所に別の操作が来ない
+        */}
+        {definition && value.status === "loading" ? <Skeleton className="flex w-fit shrink-0 rounded-sm">{definition}</Skeleton> : definition}
       </dt>
       <dd className="flex min-w-0 flex-col gap-2">
         <MetricValue value={value} format={format} size={size} emptyLabel={emptyLabel} />
@@ -315,7 +320,10 @@ function MetricTarget({
     // 丸めると 0 になる小さな差を「0.0pt」と示さない
     return gap !== 0 && Number(pt.toFixed(digits)) === 0 ? (en ? `<${(1 / 10 ** digits).toFixed(digits)}pt` : `${(1 / 10 ** digits).toFixed(digits)}pt未満`) : `${pt.toFixed(digits)}pt`
   }
-  const ratioText = p.ratio === null ? null : percent(p.ratio, locale)
+  // 丸めると 100.0% になる達成率（目標 100件 に対して 99.96件 と 100.04件）は、未達と達成が同じ表示になる。状態の文を画面に
+  // 置かないため（v0.1.2 から）、その場合は達成率を示さず、差（「あと 0.04件」「0.04件 超過」）を示す。目標とちょうど同じ値は 100.0%
+  const roundedRatio = p.ratio === null ? null : percent(p.ratio, locale)
+  const ratioText = roundedRatio !== null && p.remaining !== 0 && roundedRatio === percent(1, locale) ? null : roundedRatio
   const gapPhrase = en
     ? p.kind === "achievement" ? (p.met ? (p.remaining === 0 ? "Met" : `${gapText(p.remaining)} above`) : `${gapText(p.remaining)} remaining`) : p.met ? `${gapText(p.remaining)} remaining` : `${gapText(p.remaining)} above`
     : p.kind === "achievement" ? (p.met ? (p.remaining === 0 ? "達成" : `${gapText(p.remaining)} 超過`) : `あと ${gapText(p.remaining)}`) : p.met ? `あと ${gapText(p.remaining)}` : `${gapText(p.remaining)} 超過`
@@ -341,7 +349,9 @@ function MetricTarget({
         : p.met
           ? `${name} ${targetText} まで、あと ${gapText(p.remaining)}`
           : `${name} ${targetText} を ${gapText(p.remaining)} 超えています`
-  const labelSuffix = en ? (ratioText !== null ? " compared with" : "") : p.kind === "achievement" ? (ratioText !== null ? "に対して" : "") : p.met ? "まで" : "を"
+  // 英語の名前は、目標と値だけにする（"Nov target ¥95.3M" と "102.2%"）。" compared with" を添えると、指標の幅で値が次の行に
+  // 折り返し、上限では「上限と比べて残り」と意味が通らなかった（"Nov limit 1.5% compared with / 1.0pt remaining"。v0.1.2 から）
+  const labelSuffix = en ? "" : p.kind === "achievement" ? (ratioText !== null ? "に対して" : "") : p.met ? "まで" : "を"
   return (
     <div data-slot="metric-target" data-kind={p.kind} data-met={p.met || undefined} className={cn("flex min-w-0 flex-col gap-1.5", className)}>
       {p.barValue !== null ? (
@@ -367,14 +377,13 @@ function MetricTarget({
           <span className="sr-only">{aria}</span>
         </p>
       )}
-      {(statusText || elapsed) && (
+      {/* 達成・超過の状態の文（「目標を超えています」「月の上限を超えています」）は、画面に置かない（v0.1.2 から）。達成率（102.2%）と
+          差（「0.3pt 超過」「達成」）が同じことを示すため。読み上げの値（aria-valuetext、バーがない場合は sr-only の文）には含める */}
+      {elapsed && (
         <p className="flex flex-wrap gap-x-3 text-caption text-muted-foreground">
-          {statusText && <span>{statusText}</span>}
-          {elapsed && (
-            <span data-slot="metric-target-elapsed">
-              {en ? `Period elapsed ${elapsed.elapsedDays} / ${elapsed.totalDays} days (${percent(elapsed.ratio, locale)})` : `期間の経過 ${elapsed.elapsedDays} / ${elapsed.totalDays}日（${percent(elapsed.ratio)}）`}
-            </span>
-          )}
+          <span data-slot="metric-target-elapsed">
+            {en ? `Period elapsed ${elapsed.elapsedDays} / ${elapsed.totalDays} days (${percent(elapsed.ratio, locale)})` : `期間の経過 ${elapsed.elapsedDays} / ${elapsed.totalDays}日（${percent(elapsed.ratio)}）`}
+          </span>
         </p>
       )}
     </div>

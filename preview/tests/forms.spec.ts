@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { animationsDone, colorContrast, css, sameColor, settledBox, startTabbingAtContent, token } from "./helpers"
+import { animationsDone, atEdge, colorContrast, css, openedOverlay, sameColor, settledBox, settledScrollTop, startTabbingAtContent, token, touchDrag, touchmoveCancelled } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // 捕捉されなかった例外と、製品のコードから出たコンソールのエラーを失敗にする（page-errors.ts）。
@@ -261,6 +261,165 @@ test.describe("Select", { tag: "@webkit" }, () => {
     expect(sameColor(await css(e, "border-top-color"), await token(page, "--destructive"))).toBe(true)
   })
 })
+
+// Select の上のスクロール（registry/hooks/use-overscroll-contain.ts と一覧の overscroll-contain）。タップで開いた Select は、
+// Base UI が背景のスクロールを止めない（画面の幅との差が 20px 以下のメニューを除く）。開いている間、メニューの上で始まった
+// ホイールとタッチのスクロールは、メニューの中でその向きにスクロールできない場合は文書に続かない。スクリプトのない版
+// （7bdf6fa8）では、タップで開いた Select の上のホイールで、内容が収まる一覧（select-plan）では文書が 579〜600px、長い一覧
+// （select-industry）では一覧が端に達した後に 120〜121px スクロールした（Chromium と macOS の WebKit。docs/web/components/select.md）。
+// - タップで開く（マウスとキーボードで開くと、Base UI が背景のスクロールを止め、検品が違いを区別できない）。デスクトップの
+//   project でもタップできるよう hasTouch を付ける（上の Select の describe とは分ける）。
+// - ホイールは desktop の project だけ。Playwright は mobile WebKit にホイールを送れない。mobile の Chromium では、タップで開いた
+//   select-plan の背景のスクロールが止まった（Base UI はこの開き方をタッチとして記録しなかった）。
+// - タッチのスクロールは Chromium の CDP（touchDrag）で送る。WebKit のタッチは、合成した touchmove の既定の動作をスクリプトが
+//   止めるか（touchmoveCancelled）で確かめる。
+test.describe("Select scroll containment", { tag: "@webkit" }, () => {
+  test.use({ hasTouch: true })
+
+  test("a wheel over a select opened by a tap does not scroll the page; a long list and the page outside still scroll", async ({ page, isMobile }) => {
+    test.skip(isMobile, "ホイールは desktop の project だけ（上の説明）")
+    const html = page.locator("html")
+    const wheelAt = async (x: number, y: number, dys: number[]) => {
+      await page.mouse.move(x, y)
+      for (const dy of dys) {
+        await page.mouse.wheel(0, dy)
+        await page.waitForTimeout(80)
+      }
+    }
+    const wheelOver = async (target: Locator, dys: number[]) => {
+      const b = await box(target)
+      await wheelAt(b.x + b.width / 2, b.y + b.height / 2, dys)
+    }
+    // 内容が収まる一覧。一覧の CSS の指定を外した状態（overscroll-behavior: auto）も確かめる
+    const plan = await openSelectForScroll(page, "select-plan", (x, y) => wheelAt(x, y, [200]))
+    expect(await plan.list.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0)
+    const before = await settledScrollTop(html)
+    // 向きごとに確かめる（下へ動いた文書が上へ戻ると、最後の位置だけでは区別できない）
+    const wheelBothWays = async (target: Locator) => {
+      for (const dy of [120, -120]) {
+        await wheelOver(target, [dy, dy, dy])
+        expect(await settledScrollTop(html)).toBe(before)
+      }
+    }
+    await wheelBothWays(plan.list)
+    await plan.list.evaluate((el) => (el as HTMLElement).style.setProperty("overscroll-behavior", "auto"))
+    expect(await css(plan.list, "overscroll-behavior-y")).toBe("auto")
+    await wheelBothWays(plan.list)
+    await expect(plan.popup).toBeVisible()
+
+    // 長い一覧：中がスクロールし、両端に達しても文書は動かない。CSS の指定を外し、端から端の向きに回しても動かない
+    const industry = await openSelectForScroll(page, "select-industry", (x, y) => wheelAt(x, y, [200]))
+    const range = await industry.list.evaluate((el) => el.scrollHeight - el.clientHeight)
+    expect(range).toBeGreaterThan(120)
+    const start = await settledScrollTop(html)
+    for (const dy of [120, -120]) {
+      await wheelOver(industry.list, Array(Math.ceil(range / 120) + 2).fill(dy))
+      await expect.poll(() => atEdge(industry.list, dy > 0)).toBe(true)
+      expect(await settledScrollTop(html)).toBe(start)
+    }
+    await industry.list.evaluate((el) => (el as HTMLElement).style.setProperty("overscroll-behavior", "auto"))
+    for (const dy of [120, -120]) {
+      await industry.list.evaluate((el, end) => el.scrollTo({ top: end ? el.scrollHeight : 0, behavior: "instant" }), dy > 0)
+      await expect.poll(() => atEdge(industry.list, dy > 0)).toBe(true)
+      await wheelOver(industry.list, [dy, dy])
+      expect(await settledScrollTop(html)).toBe(start)
+      expect(await atEdge(industry.list, dy > 0)).toBe(true)
+    }
+    // メニューの外のホイールは、文書をスクロールする
+    const p = await pointOutsideSelect(page, industry.popup)
+    await wheelAt(p.x, p.y, [200])
+    await expect.poll(async () => (await settledScrollTop(html)) - start).toBeGreaterThanOrEqual(100)
+  })
+
+  test("a touch scroll over a select opened by a tap does not scroll the page at the ends of its list; the page outside still scrolls", async ({ page, browserName, isMobile }) => {
+    test.skip(!isMobile || browserName !== "chromium", "タッチのスクロールは Chromium の CDP で送る（タッチの画面の project だけ）")
+    const html = page.locator("html")
+    const { trigger, popup, list } = await openSelectForScroll(page, "select-industry", (x, y) => touchDrag(page, x, y, -200))
+    const range = await list.evaluate((el) => el.scrollHeight - el.clientHeight)
+    expect(range).toBeGreaterThan(40)
+    const before = await settledScrollTop(html)
+    const b = await box(list)
+    for (const dy of [-100, 100]) {
+      // 指を上へ（内容は下へ）、次に下へ動かす。範囲より 2 回多く動かす（端に達した後も動かす）
+      for (let i = 0; i < Math.ceil(range / 100) + 2; i++) {
+        await touchDrag(page, Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2 - dy / 2), dy)
+        await settledScrollTop(list)
+      }
+      await expect.poll(() => atEdge(list, dy < 0)).toBe(true)
+      expect(await settledScrollTop(html)).toBe(before)
+    }
+    await expect(popup).toBeVisible()
+    // 指を動かした操作は、選択肢を選ばない
+    await expect(trigger).toHaveText("選択してください")
+    const p = await pointOutsideSelect(page, popup)
+    await touchDrag(page, p.x, p.y, -200)
+    await expect.poll(async () => (await settledScrollTop(html)) - before).toBeGreaterThanOrEqual(100)
+  })
+
+  // WebKit を含むすべての project：合成した touchmove。メニューの中で始まり、メニューがその向きにスクロールできない場合だけ止める
+  test("a touchmove that starts on a select is cancelled only when it cannot scroll that way", async ({ page }) => {
+    const plan = await openSelectForScroll(page, "select-plan")
+    const option = plan.list.getByRole("option").first()
+    expect(await touchmoveCancelled(option, -40)).toBe(true)
+    expect(await touchmoveCancelled(option, 40)).toBe(true)
+    const { list } = await openSelectForScroll(page, "select-industry")
+    expect(await list.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(40)
+    const first = list.getByRole("option").first()
+    expect(await atEdge(list, false)).toBe(true)
+    expect(await touchmoveCancelled(first, -40)).toBe(false)
+    expect(await touchmoveCancelled(first, 40)).toBe(true)
+    await list.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: "instant" }))
+    await expect.poll(() => atEdge(list, true)).toBe(true)
+    const last = list.getByRole("option").last()
+    expect(await touchmoveCancelled(last, -40)).toBe(true)
+    expect(await touchmoveCancelled(last, 40)).toBe(false)
+    // 見出し（メニューの外）では止めない。最後に確かめる：Linux の WebKit では、外で始まった合成のタッチで Select が閉じる
+    // （Base UI の外を押す操作）。モーダルのメニューが外側に aria-hidden を付けるため、role では探さない
+    expect(await touchmoveCancelled(page.locator("h1").first(), -40)).toBe(false)
+  })
+})
+
+// Select をタップで開く。トリガーを画面の上端から 120px に置き、文書は上へ 120px 以上、下へ 360px 以上スクロールできる。
+// control を渡した場合は、開く前に、メニューが開く位置（トリガーの下 80px）で同じ操作をして、文書がスクロールすることを確かめ、
+// 開いた後に背景のスクロールが止まっていないことを確かめる（入力が文書に届かない環境や、背景が止まっている場合は、文書が
+// 動かないことだけを確かめる検品は素通りする）。
+async function openSelectForScroll(page: Page, id: "select-plan" | "select-industry", control?: (x: number, y: number) => Promise<void>) {
+  await page.goto("about:blank")
+  await open(page, "select")
+  const html = page.locator("html")
+  const trigger = page.getByTestId(id)
+  const place = async () => {
+    await trigger.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 120))
+    return settledScrollTop(html)
+  }
+  if (control) {
+    const start = await place()
+    const t = await box(trigger)
+    await control(Math.round(t.x + t.width / 2), Math.round(t.y + t.height + 80))
+    // Linux の WebKit は、ホイールのスクロールを動きで進め、動きが途中で数フレーム止まることがある。1 回の読み取りでなく、動くまで待つ
+    await expect.poll(async () => (await settledScrollTop(html)) - start, { message: "開く前の同じ操作で、文書がスクロールする" }).toBeGreaterThanOrEqual(100)
+  }
+  await place()
+  await trigger.tap()
+  const popup = page.locator("[data-slot=select-content]").first()
+  await openedOverlay(popup)
+  if (control) {
+    expect(await page.evaluate(() => [getComputedStyle(document.documentElement).overflowY, getComputedStyle(document.body).overflowY])).toEqual(["visible", "visible"])
+    const room = await page.evaluate(() => ({ up: document.documentElement.scrollTop, down: document.documentElement.scrollHeight - window.innerHeight - document.documentElement.scrollTop }))
+    expect(room.up).toBeGreaterThanOrEqual(120)
+    expect(room.down).toBeGreaterThanOrEqual(360)
+  }
+  return { trigger, popup, list: popup.getByRole("listbox") }
+}
+
+// メニューの外の点。プレビューの内容（main）の左端から 16px、画面の下端から 40px。その点がメニューの Positioner の外にあることを
+// 確かめる
+async function pointOutsideSelect(page: Page, popup: Locator) {
+  const main = await box(page.locator("main").first())
+  const p = { x: Math.round(main.x + 16), y: page.viewportSize()!.height - 40 }
+  expect(await popup.evaluate((el, p) => !el.parentElement!.contains(document.elementFromPoint(p.x, p.y)), p)).toBe(true)
+  return p
+}
 
 test.describe("Checkbox", { tag: "@webkit" }, () => {
   test("tokens, states, hit area", async ({ page, isMobile }) => {

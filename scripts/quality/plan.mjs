@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs"
 import { fileURLToPath } from "node:url"
+import { previousRunBaseFromEnv } from "./plan-base.mjs"
 
 function readSpecOwners() {
   const manifest = new URL("../../preview/test-ledger.json", import.meta.url)
@@ -23,10 +24,21 @@ function knownAgentDocsPath(file) {
     || file === "docs/agent-skills/fixtures/react-host/.gitignore"
 }
 
+// The area of each skills job of quality.yml: the files whose change selects it (classifySkills), the plan field and the
+// plan job output that select it, and the words for a commit without a file of the area (noFiles). skills-package checks the Agent Skill package and the pages
+// that describe it; skills-fixtures builds the fixtures. plan.test.mjs binds the paths the two jobs read in quality.yml
+// to these areas.
+export const SKILLS_AREAS = Object.freeze({
+  "skills-package": Object.freeze({ field: "skills", output: "skills",
+    pattern: /^(?:skills\/flow-design\/|docs\/agent-skills\/|site\/content\/agent-skills\.json$)/,
+    noFiles: "no file under skills/flow-design/ or docs/agent-skills/, and no site/content/agent-skills.json" }),
+  "skills-fixtures": Object.freeze({ field: "skillsFixtures", output: "skills_fixtures", pattern: /^docs\/agent-skills\/fixtures\//,
+    noFiles: "no file under docs/agent-skills/fixtures/" }),
+})
+
 export function classifySkills(files) {
-  const skill = files.some(file => /^(?:skills\/flow-design\/|docs\/agent-skills\/|site\/content\/agent-skills\.json$)/.test(file))
-  const fixtures = files.some(file => file.startsWith("docs/agent-skills/fixtures/"))
-  return { skills: skill, skillsFixtures: fixtures }
+  const selects = (job) => files.some((file) => SKILLS_AREAS[job].pattern.test(file))
+  return { skills: selects("skills-package"), skillsFixtures: selects("skills-fixtures") }
 }
 
 export function classify(files) {
@@ -53,7 +65,10 @@ export function classify(files) {
     || !/^(?:preview\/|site\/|registry\/|scripts\/|vendor\/|docs\/web\/|docs\/diagrams\/|docs\/agent-skills\/|skills\/flow-design\/|\.github\/|(?:\.agents|\.claude|\.codex)\/|README\.md$|SOURCE_IMAGE_NOTICES\.md$)/.test(file))
   const preview = full || matches(/^(preview\/|registry\/(?:pages|patterns)\/|docs\/web\/(components|patterns|pages)\/)/)
   const site = full || matches(/^(site\/|docs\/web\/|docs\/diagrams\/|README\.md$|SOURCE_IMAGE_NOTICES\.md$)/)
-  const registry = full || matches(/^(registry\/|site\/scripts\/postbuild\.mjs$)/)
+  // registry-install runs the install steps of the built Get Started page (site/content/pages.json, rendered to static HTML by
+  // site/scripts/docs-static.mjs), so a change to those steps runs it. It also compares step 4's Next.js theme.css path with
+  // the source document docs/web/registry-gallery/get-started.md.
+  const registry = full || matches(/^(registry\/|site\/scripts\/(?:postbuild|docs-static)\.mjs$|site\/content\/pages\.json$|docs\/web\/registry-gallery\/get-started\.md$)/)
   return { full, preview, site, registry }
 }
 
@@ -125,15 +140,20 @@ const fullSha = /^[a-f0-9]{40}$/
 //   changes in the tree under test. The event's pull_request.base.sha is not used: it can remain an
 //   older base tip after the base branch moved (run 48326783209 reported 09aac78 while its merge commit
 //   was made on 1a28c90), and an older base adds the base branch's own changes to the range.
-// - push: github.event.before is the branch tip before this push, so before..head is the pushed commits.
+// - push: the head SHA of the newest earlier main push Quality run whose selected jobs ran to a conclusion
+//   (`previous`, found by scripts/quality/plan-base.mjs), so base..head also holds the pushes of runs that were
+//   cancelled while pending or did not finish their selected jobs. github.event.before is only recorded: a newer
+//   push cancels the pending run of the previous push, and before..head would leave that push's range unchecked
+//   (run 50083051873 for 8aa77592, cancelled by run 50089008835 for ec5ee0d2).
 // When the range cannot be established, every check runs (full) and the reason is recorded: a head that
 // is not a full commit SHA or not in the clone, a pull_request head that is not a two-parent merge commit,
 // a missing pull request head SHA, a second parent that is not the event's pull request head, a first
-// parent that is not in the clone (shallow fetch), a zero or missing before, a before that is not in the
-// clone (in a clone that is not shallow: no fetched ref reaches it, as after a force push; in a shallow
-// clone the fetch depth is a second possible cause), a before that is not an ancestor of head (rewritten
+// parent that is not in the clone (shallow fetch), a push base that could not be determined (plan-base.mjs
+// gives the reason: a failed GitHub request, no earlier run that counts, and so on), a push base that is not
+// in the clone (in a clone that is not shallow: no fetched ref reaches it, as after a force push; in a shallow
+// clone the fetch depth is a second possible cause), a push base that is not an ancestor of head (rewritten
 // history), or an event other than pull_request and push.
-export function resolveRange({ event, head, prHead, before, git }) {
+export function resolveRange({ event, head, prHead, before, previous, git }) {
   const unresolved = (reason) => ({ event: event ?? null, base: null, head: head ?? null, source: "unresolved", reason })
   const commit = (sha) => { try { git(["cat-file", "-e", `${sha}^{commit}`]); return true } catch { return false } }
   if (!fullSha.test(head ?? "")) return unresolved(`head is not a full commit SHA: ${JSON.stringify(head ?? null)}`)
@@ -149,36 +169,73 @@ export function resolveRange({ event, head, prHead, before, git }) {
     return { event, base: parents[0], head, source: "merge-first-parent", reason: null }
   }
   if (event === "push") {
-    if (!fullSha.test(before ?? "") || /^0+$/.test(before)) return unresolved(`push before is not a previous commit: ${JSON.stringify(before ?? null)}`)
-    if (!commit(before)) {
-      // A clone that is not shallow has every commit reachable from its fetched refs, so before is missing only
+    // How the base was chosen, recorded in the plan whether or not the range is resolved.
+    const push = { before: before ?? null, baseRun: previous?.baseRun ?? null, passedOver: previous?.passedOver ?? [] }
+    const unresolvedPush = (reason) => ({ ...unresolved(reason), push })
+    if (!previous || previous.base === null) return unresolvedPush(previous?.reason ?? "the base of the push was not searched")
+    const base = previous.base
+    const of = `the head of run ${previous.baseRun?.id ?? "?"}`
+    if (!fullSha.test(base)) return unresolvedPush(`push base is not a full commit SHA: ${JSON.stringify(base)}`)
+    if (!commit(base)) {
+      // A clone that is not shallow has every commit reachable from its fetched refs, so the base is missing only
       // when none of them reaches it (a force push moved the branch away from it). A shallow clone can also
       // miss it because of the fetch depth, and the two causes cannot be told apart from the clone.
       let shallow = null
       try { shallow = git(["rev-parse", "--is-shallow-repository"]).trim() } catch {}
-      return unresolved(shallow === "false"
-        ? `push before ${before} is not in the clone, which is not shallow: no fetched ref reaches it (for example after a force push)`
-        : `push before ${before} is not in the clone, which is ${shallow === "true" ? "shallow" : "of unknown depth"}: ` +
+      return unresolvedPush(shallow === "false"
+        ? `push base ${base} (${of}) is not in the clone, which is not shallow: no fetched ref reaches it (for example after a force push)`
+        : `push base ${base} (${of}) is not in the clone, which is ${shallow === "true" ? "shallow" : "of unknown depth"}: ` +
           "the fetch depth or a force push can have left it out, and the two causes cannot be told apart")
     }
-    try { git(["merge-base", "--is-ancestor", before, head]) } catch {
-      return unresolved(`push before ${before} is not an ancestor of ${head} (rewritten history)`)
+    try { git(["merge-base", "--is-ancestor", base, head]) } catch {
+      return unresolvedPush(`push base ${base} (${of}) is not an ancestor of ${head} (rewritten history)`)
     }
-    return { event, base: before, head, source: "push-before", reason: null }
+    return { event, base, head, source: "push-previous-run", reason: null, push }
   }
   return unresolved(`event ${JSON.stringify(event ?? null)} has no defined range`)
 }
 
-/** The plan for a resolved range's files, or every check when the range is unresolved. */
-export function planFromRange(range, files, { attempt } = {}) {
+// The files tracked in a commit, relative to the repository root (git ls-tree; the working tree is not read). --full-tree
+// lists the whole tree also when cwd is a subdirectory; without it, git lists only that subdirectory's files.
+export function trackedFilesOf(commit, cwd) {
+  return execFileSync("git", ["ls-tree", "-r", "--full-tree", "--name-only", "-z", commit], { cwd, encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 }).split("\0").filter(Boolean)
+}
+
+/**
+ * The skills jobs for an unresolved range: classifySkills over every file tracked in the checked-out commit (trackedFiles),
+ * as if each had changed. So a job runs when any file of its area is tracked, and a deleted or renamed file that it needs
+ * makes it fail, as on a resolved range. A job is left out only when no file of its area is tracked (main before Agent
+ * Skills: run 50188000567 failed both jobs because they ran without their files); unselectedJobs names it and why.
+ */
+export function unresolvedSkillsScope(trackedFiles) {
+  const scope = classifySkills(trackedFiles)
+  const unselectedJobs = Object.entries(SKILLS_AREAS).filter(([, area]) => !scope[area.field])
+    .map(([job, area]) => ({ job, reason: `the commit tracks ${area.noFiles}` }))
+  return { ...scope, unselectedJobs }
+}
+
+/**
+ * The plan for a resolved range's files, or every check when the range is unresolved. On an unresolved range the skills
+ * jobs follow unresolvedSkillsScope(trackedFiles), the files tracked in the checked-out commit.
+ */
+export function planFromRange(range, files, { attempt, trackedFiles } = {}) {
   const resolved = range.base !== null
+  if (!resolved && !Array.isArray(trackedFiles)) throw new Error("an unresolved range needs the tracked files of the commit")
   const scope = resolved ? classify(files) : { full: true, preview: true, site: true, registry: true }
   const dateCandidate = resolved && scope.full && dateOnlyPlan({ files, event: range.event, attempt })
   const previewGroups = resolved ? classifyPreviewGroups(files) : [...allPreviewGroups]
-  const skillsScope = resolved ? classifySkills(files) : { skills: true, skillsFixtures: true }
+  const skillsScope = resolved ? { ...classifySkills(files), unselectedJobs: [] } : unresolvedSkillsScope(trackedFiles)
   const lanes = scopedLanes({ ...scope, previewGroups })
-  return { base: range.base, head: range.head, range: { event: range.event, source: range.source, reason: range.reason },
+  return { base: range.base, head: range.head,
+    range: { event: range.event, source: range.source, reason: range.reason, ...(range.push ? { push: range.push } : {}) },
     files, ...scope, ...skillsScope, previewGroups, scopedLanes: lanes, dateCandidate }
+}
+
+// The warning of an unresolved range: the reason, and the skills jobs left out because no file of their area is tracked.
+function everyCheckWarning(plan) {
+  const leftOut = plan.unselectedJobs.map((item) => `${item.job} (${item.reason})`).join("; ")
+  return `${plan.range.reason}${leftOut ? `. Not selected, because they have no file to check: ${leftOut}` : ""}`
 }
 
 const usage = "usage: node scripts/quality/plan.mjs --event <pull_request|push> --head <sha> [--pr-head <sha>] [--before <sha>]\n" +
@@ -200,8 +257,10 @@ if (directRun) {
       options[name] = args[i + 1]
     }
     if (!options["--event"] || options["--head"] === undefined) throw new Error(usage)
+    // A push needs the earlier runs (GitHub API, GITHUB_TOKEN of the plan step); a pull request does not.
+    const previous = options["--event"] === "push" ? await previousRunBaseFromEnv({ env: process.env, head: options["--head"] }) : undefined
     range = resolveRange({ event: options["--event"], head: options["--head"], prHead: options["--pr-head"] || undefined,
-      before: options["--before"] || undefined, git })
+      before: options["--before"] || undefined, previous, git })
   } else {
     const base = args[0]
     const head = args[1] ?? "HEAD"
@@ -210,17 +269,27 @@ if (directRun) {
   }
   const files = range.base === null ? [] : git(["diff", "--no-renames", "--name-only", "-z",
     range.source === "explicit" ? `${range.base}...${range.head}` : `${range.base}..${range.head}`]).split("\0").filter(Boolean)
-  const plan = planFromRange(range, files, { attempt: Number(process.env.GITHUB_RUN_ATTEMPT) })
+  // The plan job and the skills jobs check out the same commit (github.sha), so HEAD's tree is the tree those jobs check.
+  const plan = planFromRange(range, files, { attempt: Number(process.env.GITHUB_RUN_ATTEMPT),
+    trackedFiles: range.base === null ? trackedFilesOf("HEAD") : undefined })
   console.log(JSON.stringify(plan))
+  const escape = (text) => text.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A")
   if (range.base === null && process.env.GITHUB_ACTIONS === "true") {
-    const escape = (text) => text.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A")
-    console.log(`::warning title=Quality plan selects every check::${escape(range.reason)}`)
+    console.log(`::warning title=Quality plan selects every check::${escape(everyCheckWarning(plan))}`)
+  }
+  if (range.base !== null && range.push && process.env.GITHUB_ACTIONS === "true") {
+    const run = range.push.baseRun
+    const passed = range.push.passedOver.map((item) => `#${item.number} ${item.headSha.slice(0, 8)} (${item.reason})`)
+    console.log(`::notice title=Quality plan base::${escape(`base ${range.base} is the head of run ${run.id} (#${run.number}, attempt ` +
+      `${run.attempt}, ${run.conclusion}), the newest earlier main push run whose selected jobs ran to a conclusion; ` +
+      `push before ${range.push.before ?? "none"}; newer runs passed over: ${passed.length ? passed.join("; ") : "none"}`)}`)
   }
   if (process.env.GITHUB_OUTPUT) {
     for (const key of ["full", "preview", "site", "registry"]) appendFileSync(process.env.GITHUB_OUTPUT, `${key}=${plan[key]}\n`)
     appendFileSync(process.env.GITHUB_OUTPUT, `preview_groups=${plan.previewGroups.join(",")}\n`)
     appendFileSync(process.env.GITHUB_OUTPUT, `scoped_lanes=${JSON.stringify(plan.scopedLanes)}\n`)
     appendFileSync(process.env.GITHUB_OUTPUT, `skills=${plan.skills}\nskills_fixtures=${plan.skillsFixtures}\n`)
+    appendFileSync(process.env.GITHUB_OUTPUT, `unselected_jobs=${JSON.stringify(plan.unselectedJobs)}\n`)
     appendFileSync(process.env.GITHUB_OUTPUT, `date_candidate=${plan.dateCandidate}\nbase_sha=${plan.base ?? ""}\n`)
   }
 }

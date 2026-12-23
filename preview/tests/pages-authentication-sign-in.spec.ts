@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test"
 import { serializeDestination } from "../src/reference"
 import { collectPageErrors } from "./page-errors"
 import { advance, DEMO_PASSWORD, expectNoSecrets, expectRoute, NAKAMURA, openAuth, requestCount, SATO, submitSignIn, SUZUKI, TANAKA } from "./pages-authentication-helpers"
+import { pressWhileRuleErrorAppears } from "./rule-error-layout"
 
 // Sign In（#/pages-sign-in）の検品。Registry の SignInPage を、模擬のバックエンドに接続したプレビューで確かめる。
 collectPageErrors(test)
@@ -222,4 +223,29 @@ test.describe("Sign In", () => {
     // メールアドレスは、URL に入れずに引き継ぐ
     expect(page.url()).not.toContain("pending")
   })
+})
+
+// Item 50：メールアドレスの形式の誤り（EmailField。ログイン、登録、再設定の申請で共有する）は、配置を変えずに示す。Blur で出るため、
+// 次の欄やボタンを押した mousedown の時点で出る。以前は誤りの文が入力欄の下に入り、項目が高くなって、押しているパスワードの欄や送信の
+// ボタンが動いた（離した位置が外れ、押した操作が失われる）。短い文はラベルの行の終わり、アイコンは入力欄の中、全文は入力欄の説明
+test.describe("EmailField: format errors that appear on blur do not move the pressed control (item 50)", { tag: "@webkit" }, () => {
+  const CASES = [
+    { locale: "ja", preview: "sign-in", testId: "sign-in", value: "name＠example.com", press: "sign-in-password", short: "「@」を半角に", full: "全角の「＠」を、半角の「@」にしてください" },
+    { locale: "ja", preview: "sign-up", testId: "sign-up", value: "name@", press: "sign-up-password", short: "「@」の後を入力", full: "「@」の後にドメイン名を入力してください（例：example.com）" },
+    { locale: "ja", preview: "account-recovery", testId: "recovery", value: "na me@example.com", press: "recovery-submit", short: "空白なしで入力", full: "空白を取り除いてください" },
+    { locale: "en", preview: "sign-in", testId: "sign-in", value: "name＠example.com", press: "sign-in-password", short: "Half-width \"@\"", full: "Please change full-width \"@\" to half-width \"@\"" },
+  ] as const
+  for (const c of CASES) {
+    test(`${c.locale}: ${c.preview}: "${c.value}" shows ${c.short} while ${c.press} is pressed; the field keeps its height, the pressed control stays and receives the click`, async ({ page }) => {
+      await page.goto(`/${c.locale === "en" ? "?locale=en" : ""}#/pages-${c.preview}`)
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      const control = page.getByTestId(`${c.testId}-email`)
+      await control.fill("x")
+      await control.fill(c.value)
+      await pressWhileRuleErrorAppears(page, control, page.getByTestId(c.press), c)
+      if (c.press.endsWith("-password")) await expect(page.getByTestId(c.press)).toBeFocused()
+      // 送信のボタンは、形式の誤りがあるため送らない（申請の要求は 0 件）
+      else expect(await requestCount(page, "auth.request-recovery")).toBe(0)
+    })
+  }
 })

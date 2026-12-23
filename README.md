@@ -1,6 +1,6 @@
 # Flow Design
 
-Registry & Gallery の共通基盤（Phase 1）の契約は [foundation.md](docs/web/registry-gallery/foundation.md) に記録しています。公式サイトと Registry v0.1.0（2026-12-08）、v0.1.1（2026-12-14）は公開済みです。
+Registry & Gallery の共通基盤（Phase 1）の契約は [foundation.md](docs/web/registry-gallery/foundation.md) に記録しています。公式サイトと Registry v0.1.0（2026-12-08）、v0.1.1（2026-12-14）、v0.1.2（公開日は [v0.1.2 のリリースノート](registry/releases/v0.1.2-release-notes.md)）は公開済みです。
 
 **Design the journey, not just the interface.**
 
@@ -248,7 +248,7 @@ Natural Motion
 | 4 | Components v0.1（39 種） | 完了 |
 | 5 | Patterns v0.1（27 種。複数のコンポーネントを組み合わせた画面の型） | 完了（v0.1 確定。2026-11-28） |
 | 6 | Pages（Reference Pages。Registry の第 4 層） | 完了（v0.1 確定。2026-12-02 JST。初期の 20 種類と Reference Application） |
-| 7 | Registry & Gallery | 公開済み（Registry v0.1.0: 2026-12-08、v0.1.1: 2026-12-14） |
+| 7 | Registry & Gallery | 公開済み（Registry v0.1.0: 2026-12-08、v0.1.1: 2026-12-14、v0.1.2: [リリースノート](registry/releases/v0.1.2-release-notes.md)の日付） |
 | 8 | Agent Skills | 未着手 |
 | 9 | Benchmarks | 未着手 |
 
@@ -274,4 +274,4 @@ Web で実装するときの技術構成は [Web 技術スタック](docs/web/st
 
 図は [draw.io](https://www.drawio.com/) で作成している。正本は `docs/diagrams/*.drawio` で、そこから書き出したライト用とダーク用の SVG を掲載している。`.drawio` は `scripts/diagrams/gen.py`（Advanced Components の図は `gen_advanced.py`、Data Display の図は `gen_data_display.py`、App Structure の図は `gen_app_structure.py`、Data Browsing の図は `gen_data_browsing.py`、Forms & Workflows の図は `gen_forms_workflows.py`、Data Analysis の図は `gen_data_analysis.py`、System & Account の図は `gen_system_account.py` と `sa_*.py`、Patterns Integration Review の図は `gen_patterns_integration.py`、Pages の図は `gen_pages_<グループ>.py`（共通の基盤は `gen_pages_foundation.py`、Integration Review は `gen_pages_integration.py`））で生成し、`scripts/diagrams/build.sh` で SVG まで書き出せる。
 
-Flow Design が権利を有する部分には [MIT ライセンス](LICENSE)を適用する。第三者由来の部分は [第三者通知](registry/THIRD_PARTY_NOTICES.md)を参照。Home・Gallery の掲載画像に表示される第三者要素の通知は [掲載画像の第三者通知](SOURCE_IMAGE_NOTICES.md)を参照。来歴を確認できていない素材について、MIT による利用許諾を表明するものではない。権利確認の状況は [ライセンス監査](docs/web/registry-gallery/license-audit.md)に記録している。
+Flow Design が権利を有する部分には [MIT ライセンス](LICENSE)を適用する。第三者由来の部分は [第三者通知](registry/THIRD_PARTY_NOTICES.md)を参照（Registryの導入の検品が記録した shadcn/ui の応答は [その通知](scripts/quality/shadcn-pin/THIRD_PARTY_NOTICES.md)）。Home・Gallery の掲載画像に表示される第三者要素の通知は [掲載画像の第三者通知](SOURCE_IMAGE_NOTICES.md)を参照。来歴を確認できていない素材について、MIT による利用許諾を表明するものではない。権利確認の状況は [ライセンス監査](docs/web/registry-gallery/license-audit.md)に記録している。

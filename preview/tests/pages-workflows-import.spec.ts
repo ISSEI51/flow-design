@@ -21,6 +21,14 @@ declare global {
 
 const JOB_STEP_MS = 2_000
 
+test("in English, the file button is English (Choose file, not ファイルを選択)", async ({ page }) => {
+  await page.goto("/?locale=en#/pages-import?route=workflow.import")
+  await page.waitForFunction(() => window.__fdReference !== undefined)
+  const dropzone = page.locator("[data-slot=file-upload-dropzone]")
+  await expect(dropzone.getByRole("button", { name: "Choose file", exact: true })).toBeVisible()
+  await expect(dropzone).not.toContainText("ファイルを選択")
+})
+
 test("a verified restriction is announced while results remain readable and retry stays absent", { tag: "@webkit" }, async ({ page }) => {
   await page.route("**/ssr.html", async (route) => {
     const response = await route.fetch()

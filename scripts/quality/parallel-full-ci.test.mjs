@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { test } from "node:test"
@@ -8,7 +9,7 @@ import { fileURLToPath } from "node:url"
 import { parse } from "@babel/parser"
 import { LANE_SCOPES, RUNTIME_DIAGNOSTIC_TYPES, TRACE_PROFILES, TRACE_PROFILE_LANES, collectScoped, commandMain, decide, inputHashes, inspectLane, laneTrace,
   laneTraceProfile, recordRunnerInfo, requireCurrentLaneArtifacts, requireScopedLaneArtifacts, runtimeDiagnostic, runtimeSkipFromSource, scopedCoverageProblems,
-  scopedDecision, scopedPlan, selectJobs, selectScopedJobs, staticJobProblems } from "./parallel-full-ci.mjs"
+  scopedDecision, scopedPlan, getJson, selectJobs, selectScopedJobs, staticJobProblems } from "./parallel-full-ci.mjs"
 import { enginesForLane } from "../verify/measure-runtime-versions.mjs"
 import { captureRunnerInfo } from "../verify/runner-info.mjs"
 import { LANES, hash, lanesForPlanGroups, listLaneCheckout, plannedGroupTests, selectionEvidence, selectionFromListings, testIdentity,
@@ -1595,13 +1596,24 @@ test("lane records and the scoped judge use the scope of their own job", async (
   } finally { rmSync(temp, { recursive: true, force: true }) }
 })
 
+// A pull_request run of PR 9 for judgeRun: the checkout (SHA, TREE) is the merge commit of PR_HEAD into TESTED_BASE,
+// which descends from the PR base PR_BASE and is an ancestor of the base branch tip BASE_TIP.
+const PR = { number: 9, head: "1".repeat(40), base: "2".repeat(40), testedBase: "3".repeat(40), tip: "4".repeat(40) }
+const prEnv = { ...env, GITHUB_EVENT_NAME: "pull_request", GITHUB_REF: `refs/pull/${PR.number}/merge`,
+  GITHUB_WORKFLOW_REF: `${REPO}/.github/workflows/quality.yml@refs/pull/${PR.number}/merge` }
+
 // One run as the judges receive it: each lane's evidence behind the artifact download and the lane listing, the run, its
 // jobs and its artifacts behind the GitHub API, and the checkout and listings of the judged commit. runnerInfos gives a
 // lane's runner-info.json content (undefined: no file); every other lane has runnerInfo(lane). listCurrentListings
 // assumes that the run's lanes use different projects (the scoped Components lanes), since their tests share one file.
-function judgeRun({ scope = LANE_SCOPES.full, lanes = Object.keys(LANES), runnerInfos = {}, changes = {}, extraArtifacts = [] } = {}) {
+// With pullRequest, the run is the pull_request run of PR (judged with prEnv), and pullRequest.currentMerge is the PR's
+// merge_commit_sha when the judge reads it (SHA while GitHub has not replaced the run's merge commit).
+function judgeRun({ scope = LANE_SCOPES.full, lanes = Object.keys(LANES), runnerInfos = {}, changes = {}, extraArtifacts = [],
+  pullRequest = null } = {}) {
   const inputs = inputHashes()
   const states = {}
+  // GitHub records the PR head on a pull_request run, its jobs and its artifacts.
+  const metadataSha = pullRequest ? PR.head : SHA
   // Each lane's one test has its own file (a Pages spec file of its shard for pages-chromium-1 and -2), so that the lanes'
   // tests are distinct IDs, as in a real partition.
   const laneFile = (lane) => PAGES_SHARD_FILE[lane] ?? `${lane}.spec.ts`
@@ -1613,9 +1625,14 @@ function judgeRun({ scope = LANE_SCOPES.full, lanes = Object.keys(LANES), runner
     s.end.inputs = inputs
     s.job.id = 700 + i
     s.runnerInfo = Object.hasOwn(runnerInfos, lane) ? runnerInfos[lane] : runnerInfo(lane)
+    if (pullRequest) {
+      for (const record of [s.start, s.end]) record.github = { ...record.github, ref: prEnv.GITHUB_REF, workflow: prEnv.GITHUB_WORKFLOW_REF, event: "pull_request" }
+      s.job.head_sha = metadataSha
+      s.artifact.metadataSha = metadataSha
+    }
     changes[lane]?.(s)
   }, lane, PROFILED[lane]?.[1] ?? UNPROFILED[lane], laneFile(lane))
-  const job = (id, name) => ({ id, name, run_id: 47, run_attempt: 2, head_sha: SHA, status: "completed", conclusion: "success" })
+  const job = (id, name) => ({ id, name, run_id: 47, run_attempt: 2, head_sha: metadataSha, status: "completed", conclusion: "success" })
   const jobs = [...lanes.map((lane) => states[lane].job), job(20, "plan"), { ...job(21, "static"), steps: ["Static typecheck",
     "Static preview build", "Static design tokens"].map((name, i) => ({ name, number: i + 1, status: "completed", conclusion: "success" })) },
     ...(scope === LANE_SCOPES.full ? [job(22, "preview-full-run1")] : [])]
@@ -1634,9 +1651,25 @@ function judgeRun({ scope = LANE_SCOPES.full, lanes = Object.keys(LANES), runner
     listCurrentListings: () => ({ full: listing(Object.keys(LANES).map(laneTest)),
       ...Object.fromEntries(["ssr", "patterns", "pages", "components"].map((group) => [group, listing(groupLanes(group).map(laneTest))])) }),
     get: async (path) => {
-      if (path === "/actions/runs/47/attempts/2") return { id: 47, run_attempt: 2, repository: { full_name: REPO }, event: "push", head_sha: SHA }
       if (path === "/actions/runs/47/attempts/2/jobs?per_page=100") return { jobs, total_count: jobs.length }
       if (path === "/actions/runs/47/artifacts?per_page=100") return { artifacts, total_count: artifacts.length }
+      if (!pullRequest) {
+        if (path === "/actions/runs/47/attempts/2") return { id: 47, run_attempt: 2, repository: { full_name: REPO }, event: "push", head_sha: SHA }
+        throw new Error(`unexpected request ${path}`)
+      }
+      const url = `https://api.github.com/repos/${REPO}`
+      const ancestor = (older) => ({ status: "ahead", ahead_by: 1, behind_by: 0, base_commit: { sha: older }, merge_base_commit: { sha: older } })
+      const responses = {
+        "/actions/runs/47/attempts/2": { id: 47, run_attempt: 2, repository: { full_name: REPO }, event: "pull_request", head_sha: PR.head,
+          pull_requests: [{ number: PR.number, head: { sha: PR.head, repo: { url } }, base: { sha: PR.base, repo: { url } } }] },
+        [`/pulls/${PR.number}`]: { number: PR.number, state: "open", head: { sha: PR.head, repo: { full_name: REPO } },
+          base: { sha: PR.base, ref: "main", repo: { full_name: REPO } }, merge_commit_sha: pullRequest.currentMerge },
+        [`/commits/${SHA}`]: { sha: SHA, commit: { tree: { sha: TREE } }, parents: [{ sha: PR.testedBase }, { sha: PR.head }] },
+        "/git/ref/heads/main": { ref: "refs/heads/main", object: { sha: PR.tip, type: "commit" } },
+        [`/compare/${PR.base}...${PR.testedBase}?per_page=1`]: ancestor(PR.base),
+        [`/compare/${PR.testedBase}...${PR.tip}?per_page=1`]: ancestor(PR.testedBase),
+      }
+      if (Object.hasOwn(responses, path)) return responses[path]
       throw new Error(`unexpected request ${path}`)
     },
     verifiedArtifact: async ({ prefix = "preview-full", suffix, extractTo }) => {
@@ -1728,6 +1761,40 @@ test("aggregate and judge fail when the attempt has an extra artifact that match
   } finally { rmSync(temp, { recursive: true, force: true }) }
 })
 
+// A judge that stops with an error records the commit and tree it tested, when its checkout is a clean checkout of
+// github.sha: the reuse search (full-reuse.mjs) compares an error of a run (for example a lane that timed out) with its own
+// inputs by this tree, and a record without a tree is of unknown inputs. Here every GitHub request fails after the checkout.
+test("an error verdict of aggregate, judge and scoped-judge records the tested tree only for a clean checkout of github.sha", async (t) => {
+  t.mock.method(console, "log", () => {})
+  t.mock.method(console, "error", () => {})
+  const temp = mkdtempSync(join(tmpdir(), "parallel-judge-error-tree-"))
+  const run = judgeRun()
+  const lanes = lanesForPlanGroups(["Components"])
+  const fullNeeds = JSON.stringify({ plan: { result: "success" }, static: { result: "success" },
+    "preview-full-run1": { result: "success", outputs: { review_eligible: "false" } } })
+  const scopedNeedsJson = JSON.stringify(scopedNeeds({ preview_groups: "Components", scoped_lanes: JSON.stringify(lanes) }))
+  try {
+    for (const [name, change, expected] of [
+      ["clean checkout of github.sha", {}, [SHA, TREE]],
+      ["dirty checkout", { dirty: 1 }, [undefined, undefined]],
+      ["checkout of another commit", { head: "c".repeat(40) }, [undefined, undefined]],
+      ["tree that is not a full SHA", { tree: "b".repeat(39) }, [undefined, undefined]],
+    ]) {
+      const deps = { ...run.deps, checkoutOf: () => ({ ...run.deps.checkoutOf(), ...change }), get: async () => { throw new Error("HTTP 502") } }
+      for (const [command, file, needs] of [["aggregate", "raw-verdict.json", fullNeeds], ["judge", "verdict.json", fullNeeds],
+        ["scoped-judge", "verdict.json", scopedNeedsJson]]) {
+        const dir = join(temp, `${command}-${name.replaceAll(" ", "-")}`)
+        assert.equal(await commandMain([command, dir], { ...env, GITHUB_TOKEN: "token", NEEDS_JSON: needs }, deps), 1, `${command} ${name}`)
+        const verdict = JSON.parse(readFileSync(join(dir, file), "utf8"))
+        assert.deepEqual([verdict.verdict, verdict.decision, verdict.sha, verdict.tree], ["fail", "error", ...expected], `${command} ${name}`)
+      }
+    }
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+    run.cleanup()
+  }
+})
+
 test("the scoped judge passes on the raw evidence alone with a planned lane without runner-info.json", async (t) => {
   const lanes = lanesForPlanGroups(["Components"])
   const run = judgeRun({ scope: LANE_SCOPES.scoped, lanes, runnerInfos: { "components-webkit": undefined } })
@@ -1754,6 +1821,56 @@ test("the scoped judge passes on the raw evidence alone with a planned lane with
     rmSync(temp, { recursive: true, force: true })
     run.cleanup()
   }
+})
+
+// GitHub creates a new merge commit for an open PR when its base branch moves; a run keeps the merge commit of its event.
+// The three judges accept the run's merge commit when every other identity check passes (checkoutIdentity), and record
+// the tested merge commit, its tree, its first parent as the tested base, and the PR's merge_commit_sha when they read
+// it. merge_commit_sha is null when GitHub cannot merge the PR (PR #91 after main 2ecec6fa). A main push records null.
+test("aggregate, judge and scoped-judge record the tested merge commit of a pull request run, also after GitHub replaced it", async (t) => {
+  t.mock.method(console, "log", () => {})
+  t.mock.method(console, "error", () => {})
+  const temp = mkdtempSync(join(tmpdir(), "parallel-judge-merge-"))
+  const needs = { plan: { result: "success" }, static: { result: "success" },
+    "preview-full-run1": { result: "success", outputs: { review_eligible: "false" } } }
+  const record = (currentMerge) => ({ mergeCommit: SHA, tree: TREE, testedBase: PR.testedBase, head: PR.head, prBase: PR.base,
+    currentMergeCommit: currentMerge, superseded: currentMerge !== SHA })
+  const replaced = "5".repeat(40)
+  const lanes = lanesForPlanGroups(["Components"])
+  try {
+    for (const [i, [name, pullRequest, runEnv, expected]] of [
+      ["a merge commit GitHub replaced", { currentMerge: replaced }, prEnv, record(replaced)],
+      ["a PR GitHub cannot merge", { currentMerge: null }, prEnv, record(null)],
+      ["the PR's current merge commit", { currentMerge: SHA }, prEnv, record(SHA)],
+      ["main push", null, env, null],
+    ].entries()) {
+      const full = judgeRun({ pullRequest })
+      try {
+        for (const [command, file, decision] of [["aggregate", "raw-verdict.json", "raw"], ["judge", "verdict.json", "raw-pass"]]) {
+          const dir = join(temp, `${command}-${i}`)
+          assert.equal(await commandMain([command, dir], { ...runEnv, GITHUB_TOKEN: "token", NEEDS_JSON: JSON.stringify(needs) }, full.deps), 0,
+            `${command}: ${name}`)
+          const verdict = JSON.parse(readFileSync(join(dir, file), "utf8"))
+          assert.deepEqual([verdict.verdict, verdict.decision, verdict.reasons, verdict.sha, verdict.tree], ["pass", decision, [], SHA, TREE],
+            `${command}: ${name}`)
+          assert.deepEqual(verdict.pullRequestMerge, expected, `${command}: ${name}`)
+        }
+      } finally { full.cleanup() }
+      const scoped = judgeRun({ scope: LANE_SCOPES.scoped, lanes, pullRequest })
+      try {
+        const dir = join(temp, `scoped-judge-${i}`)
+        const output = join(temp, `github-output-${i}`)
+        writeFileSync(output, "")
+        assert.equal(await commandMain(["scoped-judge", dir], { ...runEnv, GITHUB_TOKEN: "token", GITHUB_OUTPUT: output,
+          NEEDS_JSON: JSON.stringify(scopedNeeds({ preview_groups: "Components", scoped_lanes: JSON.stringify(lanes) })) }, scoped.deps), 0,
+          `scoped-judge: ${name}`)
+        const verdict = JSON.parse(readFileSync(join(dir, "verdict.json"), "utf8"))
+        assert.deepEqual([verdict.verdict, verdict.decision, verdict.reasons, verdict.sha, verdict.tree], ["pass", "scoped-pass", [], SHA, TREE],
+          `scoped-judge: ${name}`)
+        assert.deepEqual(verdict.pullRequestMerge, expected, `scoped-judge: ${name}`)
+      } finally { scoped.cleanup() }
+    }
+  } finally { rmSync(temp, { recursive: true, force: true }) }
 })
 
 test("aggregate, judge and scoped-judge fail a run whose lane used another lane's workers", async (t) => {
@@ -1859,4 +1976,55 @@ test("the scoped matrix runs the full lane steps for the plan's lanes and keeps 
   // the full path keeps its jobs and check names
   for (const name of ["preview-full-run1", "preview-full-review", "preview-full", "quality-summary"]) jobBlock(name)
   assert.doesNotMatch(workflow, /scoped-ci\.sh/)
+})
+
+// getJson (the REST reader of the judges): HTTP 5xx is retried twice and logged; 4xx is not retried.
+test("getJson retries HTTP 5xx twice with a log line each time, and does not retry 4xx", async () => {
+  const run = async (statuses) => {
+    const requests = []
+    const server = createServer((request, response) => {
+      const status = statuses[Math.min(requests.length, statuses.length - 1)]
+      requests.push({ url: request.url, authorization: request.headers.authorization })
+      response.writeHead(status, { "content-type": "application/json" })
+      response.end(JSON.stringify(status === 200 ? { total_count: 0, jobs: [] } : { message: `stub ${status}` }))
+    })
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))
+    const lines = []
+    const get = getJson("fixture-token", "ISSEI51/flow-design", { api: `http://127.0.0.1:${server.address().port}`,
+      retry: { log: (line) => lines.push(line), sleep: async () => {} } })
+    try {
+      return { result: await get("/actions/runs/4747/attempts/1/jobs?per_page=100"), requests, lines }
+    } catch (error) { return { error, requests, lines } } finally { await new Promise((resolve) => server.close(resolve)) }
+  }
+  const retried = await run([500, 200])
+  assert.deepEqual(retried.result, { total_count: 0, jobs: [] })
+  assert.equal(retried.requests.length, 2)
+  assert.ok(retried.requests.every((request) => request.url === "/repos/ISSEI51/flow-design/actions/runs/4747/attempts/1/jobs?per_page=100" &&
+    request.authorization === "Bearer fixture-token"))
+  assert.deepEqual(retried.lines, ["GitHub request GET /actions/runs/4747/attempts/1/jobs?per_page=100 failed with HTTP 500; retry 1 of 2 in 2000 ms"])
+  const always = await run([502])
+  assert.equal(always.error?.message, "GitHub API /actions/runs/4747/attempts/1/jobs?per_page=100 returned HTTP 502")
+  assert.equal(always.requests.length, 3)
+  assert.equal(always.lines.length, 2)
+  for (const status of [403, 404]) {
+    const client = await run([status, 200])
+    assert.equal(client.error?.message, `GitHub API /actions/runs/4747/attempts/1/jobs?per_page=100 returned HTTP ${status}`)
+    assert.equal(client.requests.length, 1)
+    assert.deepEqual(client.lines, [])
+  }
+})
+
+test("each attempt of getJson ends after 30 s by default, so a request without a response fails in about 100 s", async () => {
+  const calls = []
+  const lines = []
+  const fetchImpl = async (url, options) => {
+    calls.push(options)
+    throw new DOMException("The operation was aborted due to timeout", "TimeoutError")
+  }
+  const get = getJson("fixture-token", "ISSEI51/flow-design", { retry: { fetchImpl, log: (line) => lines.push(line), sleep: async () => {} } })
+  await assert.rejects(get("/actions/runs/4747"),
+    /^Error: GitHub request GET \/actions\/runs\/4747 failed after 3 attempts: no response within 30000 ms$/)
+  assert.equal(calls.length, 3)
+  assert.ok(calls.every((options) => options.signal instanceof AbortSignal))
+  assert.equal(lines.length, 2)
 })

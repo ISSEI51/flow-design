@@ -43,6 +43,9 @@ const headings: Record<string, string> = {
   "sign-up-invited": "検品の組織に参加",
   "account-recovery": "パスワードを再設定",
   "initial-setup": "組織を作成",
+  // 再開した値の場面は、2 つ目の手順（地域と会計年度）から始まる
+  "initial-setup-restored-empty": "地域と会計年度",
+  "initial-setup-restored-empty-en": "Region and fiscal year",
 }
 
 test.describe("SSR (Authentication & Onboarding)", { tag: "@webkit" }, () => {
@@ -65,6 +68,20 @@ test.describe("SSR (Authentication & Onboarding)", { tag: "@webkit" }, () => {
       expect(await page.evaluate(() => window.__ssrErrors)).toEqual([])
       await expect(page.getByRole("heading", { level: 1, name: headings[name] })).toBeVisible()
       await expect(page.locator("main")).toHaveCount(1)
+      expect(await page.evaluate(() => window.__ssrErrors)).toEqual([])
+    })
+  }
+
+  // 再開した値で選択の項目が空の場合の必須の文（Item 50 PR B の requiredMessage。PR #108 の独立レビューの N7）。
+  // requiredMessage がないと、form-state の既定の文（「タイムゾーンを入力してください」、英語は "Enter the time zone."）になる
+  const restoredEmpty = {
+    "initial-setup-restored-empty": ["タイムゾーンを選んでください", "会計年度の開始月を選んでください"],
+    "initial-setup-restored-empty-en": ["Please select a time zone", "Please select the fiscal year start month"],
+  } as const
+  for (const [name, texts] of Object.entries(restoredEmpty)) {
+    test(`${name}: the empty time zone and fiscal year start month show their required texts`, async ({ page }) => {
+      await openSsr(page, name)
+      await expect(page.locator("main [data-slot=field-error]")).toHaveText([...texts])
       expect(await page.evaluate(() => window.__ssrErrors)).toEqual([])
     })
   }

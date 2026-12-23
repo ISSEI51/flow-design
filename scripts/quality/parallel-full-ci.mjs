@@ -6,8 +6,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writ
 import { basename, isAbsolute, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { isDeepStrictEqual } from "node:util"
-import { artifactHeadForCheckout, checkoutOf, dirtyCount, fileHashes } from "./preview-full-ci.mjs"
-import { verifiedArtifact } from "./github-artifact.mjs"
+import { checkoutIdentity, checkoutOf, dirtyCount, fileHashes } from "./preview-full-ci.mjs"
+import { githubRequest, verifiedArtifact } from "./github-artifact.mjs"
 import { parallelReviewProblems } from "./parallel-review.mjs"
 import { LANES, hash, lanesForPlanGroups, listCurrentCheckout, listCurrentListings, listLaneCheckout, plannedGroupTests,
   selectedFromFiles, selectionEvidence, selectionFromListings, testIdentity, testsOf } from "./parallel-selection.mjs"
@@ -393,12 +393,14 @@ export function inspectLane({ dir, lane, env, checkout, selection, laneListing, 
     timeoutDifferences, runtimeVersions, artifact: artifact && { id: artifact.id, digest: artifact.digest, zipSha256: artifact.zipSha256 }, jobId: job?.id ?? null } }
 }
 
-const getJson = (token, repository) => async (path) => {
-  const response = await fetch(`https://api.github.com/repos/${repository}${path}`, { headers: {
+// GET of the REST API below /repos/<repository>, through githubRequest (a bounded retry on HTTP 5xx and network errors).
+// api and retry (githubRequest's options) are for tests.
+export const getJson = (token, repository, { api = "https://api.github.com", retry = {} } = {}) => async (path) => {
+  const result = await githubRequest(`${api}/repos/${repository}${path}`, { headers: {
     Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
-  } })
-  if (!response.ok) throw new Error(`GitHub API ${path} returned HTTP ${response.status}`)
-  return response.json()
+  }, read: (response) => response.json(), label: `GET ${path}`, ...retry })
+  if (!result.ok) throw new Error(`GitHub API ${path} returned HTTP ${result.status}`)
+  return result.body
 }
 
 function currentAttemptJob(listing, env, name) {
@@ -557,7 +559,7 @@ export async function collectRaw({ dir, env, checkout, get, token, selectionByLa
   const reasons = []
   if (checkout.head !== env.GITHUB_SHA || checkout.dirty !== 0 || !sha.test(checkout.tree ?? "") ||
       env.GITHUB_REPOSITORY !== "ISSEI51/flow-design") throw new Error("raw aggregation checkout is invalid")
-  const metadataSha = await artifactHeadForCheckout({ env, checkout, get })
+  const { metadataSha, pullRequestMerge } = await checkoutIdentity({ env, checkout, get })
   const listing = await get(`/actions/runs/${env.GITHUB_RUN_ID}/attempts/${env.GITHUB_RUN_ATTEMPT}/jobs?per_page=100`)
   const jobs = selectJobs(listing, env)
   requireCurrentLaneArtifacts(await get(`/actions/runs/${env.GITHUB_RUN_ID}/artifacts?per_page=100`), env)
@@ -585,7 +587,7 @@ export async function collectRaw({ dir, env, checkout, get, token, selectionByLa
   }
   reasons.push(...fullCoverageProblems({ laneSelections, selectionByLane }))
   if (new Set(failures.map((failure) => failure.id)).size !== failures.length) reasons.push("duplicate failure ID across lanes")
-  return { reasons, failures, summaries, artifacts, jobs, runners }
+  return { reasons, failures, summaries, artifacts, jobs, runners, pullRequestMerge }
 }
 
 /**
@@ -598,7 +600,7 @@ export async function collectScoped({ dir, env, checkout, get, token, listings, 
   const { labels, lanes } = scopedPlan(needs)
   const reasons = []
   if (needs?.static?.result !== "success") reasons.push("static prerequisite did not succeed")
-  const metadataSha = await artifactHeadForCheckout({ env, checkout, get })
+  const { metadataSha, pullRequestMerge } = await checkoutIdentity({ env, checkout, get })
   const jobs = selectScopedJobs(await get(`/actions/runs/${env.GITHUB_RUN_ID}/attempts/${env.GITHUB_RUN_ATTEMPT}/jobs?per_page=100`), env, lanes)
   requireScopedLaneArtifacts(await get(`/actions/runs/${env.GITHUB_RUN_ID}/artifacts?per_page=100`), env, lanes)
   reasons.push(...staticJobProblems(jobs, env, metadataSha))
@@ -633,7 +635,7 @@ export async function collectScoped({ dir, env, checkout, get, token, listings, 
   const laneResult = needs?.["preview-scoped-lane"]?.result
   if (laneResult !== (failures.length ? "failure" : "success")) reasons.push(`NEEDS_JSON scoped lane result differs: ${laneResult ?? "missing"}`)
   const executed = Object.values(laneSelections).reduce((sum, selected) => sum + selected.length, 0)
-  return { labels, lanes, inspected, reasons, failures, summaries, artifacts, runners,
+  return { labels, lanes, inspected, reasons, failures, summaries, artifacts, runners, pullRequestMerge,
     coverage: { plannedGroupTests: groupTests.size, executedLaneSelections: executed } }
 }
 
@@ -663,7 +665,7 @@ export async function decide({ raw, env, checkout, needs, get }) {
   if (failed && needs?.["preview-full-run1"]?.outputs?.review_eligible !== "true") reasons.push("raw aggregate did not mark the failure review eligible")
   const base = { schemaVersion: 2, verdict: "fail", decision: "raw-invalid", runId: env.GITHUB_RUN_ID,
     attempt: env.GITHUB_RUN_ATTEMPT, repository: env.GITHUB_REPOSITORY, workflow: env.GITHUB_WORKFLOW_REF,
-    sha: checkout.head, tree: checkout.tree, rawOutcome: failed ? "failure" : "success", rawReasons: raw.reasons,
+    sha: checkout.head, tree: checkout.tree, pullRequestMerge: raw.pullRequestMerge, rawOutcome: failed ? "failure" : "success", rawReasons: raw.reasons,
     lanes: raw.summaries, failedTests: raw.failures, reasons, runnerEnvironments: runnerEnvironments(raw.runners ?? []) }
   if (reasons.length) return base
   if (!failed) return { ...base, verdict: "pass", decision: "raw-pass", reasons: [] }
@@ -717,6 +719,14 @@ function appendRunnerSummary(env, environments) {
 }
 
 /**
+ * The tested commit and tree of a judge whose decision is "error", read from the checkout when it is a clean checkout of
+ * github.sha (otherwise nothing): a later reuse search (full-reuse.mjs, failureOnSameInputs) compares a result other than
+ * a pass with its own inputs by this tree, for example a lane that timed out and left no artifact.
+ */
+export const errorInputs = (checkout, env) => checkout && checkout.head === env.GITHUB_SHA && checkout.dirty === 0 && sha.test(checkout.tree ?? "")
+  ? { sha: checkout.head, tree: checkout.tree } : {}
+
+/**
  * deps replaces, in tests, the checkout (checkoutOf), the test listings (listCurrentCheckout, listCurrentListings), the
  * runner capture of lane-start (captureRunnerInfo), and for the judges the GitHub API (get), the artifact download
  * (verifiedArtifact) and the lane listing (listLaneCheckout).
@@ -761,19 +771,22 @@ export async function commandMain(argv, env = process.env, deps = {}) {
     mkdirSync(target, { recursive: true })
     let result
     let inspected = []
+    let checkout = null
     try {
       if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is missing")
       const needs = needsOf(env)
-      const checkout = { ...(deps.checkoutOf ?? checkoutOf)(root), inputs: inputHashes(root) }
+      checkout = { ...(deps.checkoutOf ?? checkoutOf)(root), inputs: inputHashes(root) }
       const raw = await collectScoped({ dir: target, env, checkout, get: deps.get ?? getJson(env.GITHUB_TOKEN, env.GITHUB_REPOSITORY),
         token: env.GITHUB_TOKEN, listings: (deps.listCurrentListings ?? listCurrentListings)(root), needs, deps })
       inspected = raw.inspected
       result = { schemaVersion: 2, scope: "scoped", ...scopedDecision(raw), previewGroups: raw.labels, plannedLanes: raw.lanes,
         reasons: raw.reasons, failedTests: raw.failures, lanes: raw.summaries, coverage: raw.coverage,
         runnerEnvironments: runnerEnvironments(raw.runners),
-        artifacts: raw.artifacts.map((a) => ({ lane: a.lane, id: a.id, digest: a.digest })),
+        artifacts: raw.artifacts.map((a) => ({ lane: a.lane, id: a.id, digest: a.digest })), pullRequestMerge: raw.pullRequestMerge,
         runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: checkout.head, tree: checkout.tree }
-    } catch (error) { result = { schemaVersion: 2, scope: "scoped", verdict: "fail", decision: "error", reasons: [String(error?.message ?? error)] } }
+    } catch (error) {
+      result = { schemaVersion: 2, scope: "scoped", verdict: "fail", decision: "error", reasons: [String(error?.message ?? error)], ...errorInputs(checkout, env) }
+    }
     if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `lanes=${JSON.stringify(inspected)}\n`)
     writeFileSync(join(target, "verdict.json"), JSON.stringify(result) + "\n")
     appendRunnerSummary(env, result.runnerEnvironments)
@@ -783,9 +796,10 @@ export async function commandMain(argv, env = process.env, deps = {}) {
   if (command !== "aggregate" && command !== "judge") throw new Error("unknown command")
   mkdirSync(target, { recursive: true })
   let result
+  let checkout = null
   try {
     if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is missing")
-    const checkout = { ...(deps.checkoutOf ?? checkoutOf)(root), inputs: inputHashes(root) }
+    checkout = { ...(deps.checkoutOf ?? checkoutOf)(root), inputs: inputHashes(root) }
     const get = deps.get ?? getJson(env.GITHUB_TOKEN, env.GITHUB_REPOSITORY)
     const raw = await collectRaw({ dir: target, env, checkout, get, token: env.GITHUB_TOKEN,
       selectionByLane: (deps.listCurrentCheckout ?? listCurrentCheckout)(root), deps })
@@ -797,9 +811,10 @@ export async function commandMain(argv, env = process.env, deps = {}) {
       result = { schemaVersion: 2, verdict: reasons.length || raw.failures.length ? "fail" : "pass", decision: "raw",
         reviewEligible,
         reasons, failedTests: raw.failures, lanes: raw.summaries, runnerEnvironments: runnerEnvironments(raw.runners),
-        runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: checkout.head, tree: checkout.tree }
+        runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: checkout.head, tree: checkout.tree,
+        pullRequestMerge: raw.pullRequestMerge }
     } else result = await decide({ raw, env, checkout, needs: needsOf(env), get })
-  } catch (error) { result = { schemaVersion: 2, verdict: "fail", decision: "error", reasons: [String(error?.message ?? error)] } }
+  } catch (error) { result = { schemaVersion: 2, verdict: "fail", decision: "error", reasons: [String(error?.message ?? error)], ...errorInputs(checkout, env) } }
   if (command === "aggregate") {
     result.reviewEligible ??= false
     if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `review_eligible=${result.reviewEligible ? "true" : "false"}\n`)

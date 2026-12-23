@@ -307,7 +307,8 @@ function CasesDemo() {
 // ---------------------------------------------------------------- 比較のグラフ
 const overlayConfig = {
   current: { label: "今月（11/1〜11/25）", color: "var(--chart-1)", indicator: "line" },
-  baseline: { label: "前月（10/1〜10/31）", color: "var(--border-strong)", indicator: "dashed" },
+  // 凡例の印の間隔（dash）は、比較期間の Line の strokeDasharray と同じ
+  baseline: { label: "前月（10/1〜10/31）", color: "var(--border-strong)", indicator: "dashed", dash: "4 4" },
 } satisfies ChartConfig
 
 function OverlayChart() {
@@ -433,8 +434,8 @@ function PlanComparison() {
       <ComparisonTable
         testId="pc-table"
         caption={__previewLocale === "en" ? "Comparison of sales by plan" : "プラン別の売上の比較"}
-        currentLabel={__previewLocale === "en" ? "This month (11/1~11/25)" : "今月（11/1〜11/25）"}
-        baselineLabel={__previewLocale === "en" ? "Previous month (10/1-10/25)" : "前月（10/1〜10/25）"}
+        currentLabel={__previewLocale === "en" ? "This month (11/1–11/25)" : "今月（11/1〜11/25）"}
+        baselineLabel={__previewLocale === "en" ? "Previous month (10/1–10/25)" : "前月（10/1〜10/25）"}
         notation="compact"
         rows={rows.map((r) => ({ key: r.key, label: r.label, current: r.current, baseline: r.baseline, format: yenFormat, direction: "increase" }))}
       />

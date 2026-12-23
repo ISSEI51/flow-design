@@ -9,7 +9,8 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Sidebar, SidebarContent, SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
 import { Textarea } from "@/components/ui/textarea"
-import { AppShell, AppShellBody, AppShellHeader, AppShellMain, useAppShell } from "@/patterns/app-shell"
+import { ToastProvider, Toaster, useToast } from "@/components/ui/toast"
+import { AppShell, AppShellBody, AppShellHeader, AppShellMain, MinimalShell, useAppShell } from "@/patterns/app-shell"
 import { BottomNav, BottomNavItem } from "@/patterns/bottom-nav"
 import { PageLayout } from "@/patterns/page-layout"
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
@@ -23,6 +24,11 @@ import { SidebarNav, type NavGroup, type RenderLink } from "@/patterns/sidebar-n
 //   sections  Section の見出しの階層、level、landmark、titleId、見出しのない Section、長い見出し、操作の折り返し
 //   bottom    Bottom Navigation と入力欄の種類、5 項目、長いラベル、hideWhileTyping
 //   sticky    Sticky の Page Header の高さの変化と、Sticky をやめた後の scroll-padding-top
+//   toast     通知（Toast）の表示中に、AppShellMain の中でキーボードのフォーカスを移す（scroll-padding-bottom）。
+//             nav=1 で Header と Bottom Navigation を加える。n は通知の件数（既定 2、最大 3）
+//   toast-nested  ページの中の ToastProvider と Toaster（アプリの Toaster と同時に表示する。後から表示する、外す）。
+//             ページの Toaster の callback ref の呼び出しを window.__toasterRef に記録する
+//   toast-minimal 通知の表示中に、MinimalShell の main の中でキーボードのフォーカスを移す。n は通知の件数（既定 2、最大 3）
 
 function readParams() {
   return new URLSearchParams(window.location.hash.split("?")[1] ?? "")
@@ -47,6 +53,9 @@ export function StructureChecks() {
   if (c === "sections") return <SectionsCheck />
   if (c === "bottom") return <BottomCheck params={params} />
   if (c === "sticky") return <StickyCheck />
+  if (c === "toast") return <ToastCheck params={params} />
+  if (c === "toast-nested") return <ToastNestedCheck />
+  if (c === "toast-minimal") return <ToastMinimalCheck params={params} />
   return <FocusCheck params={params} />
 }
 
@@ -55,6 +64,7 @@ const focusPages = [
   { id: "heading", label: "見出しあり" },
   { id: "no-heading", label: "見出しなし" },
   { id: "delayed", label: "遅れて表示" },
+  { id: "replaced", label: "見出しを置き換える" },
   { id: "long", label: "長いページ" },
 ]
 
@@ -113,20 +123,27 @@ function ScrollRestore({ page }: { page: string }) {
 
 function FocusPage({ page, href }: { page: string; href: (id: string) => string }) {
   const { focusHeading } = useAppShell()
-  const [loaded, setLoaded] = useState(page !== "delayed")
+  const loads = page === "delayed" || page === "replaced"
+  // 読み込みの結果（見出しを置き換えるページの検品）。"no-heading" は、読み込みの後の表示に h1 がない場合。
+  // "autofocus" は、読み込みの後の表示が入力欄にフォーカスする場合（製品が、置き換えと同じ描画でフォーカスを移す）。
+  // "partial" は、一部を読み込んだ表示（別の h1 の要素）。その後の __finishLoading() で、h1 をもう一度置き換える
+  type Loaded = boolean | "no-heading" | "autofocus" | "partial"
+  const [loaded, setLoaded] = useState<Loaded>(!loads)
   // 遅れて表示する見出し：読み込みの後に h1 を表示し、製品が focusHeading を呼ぶ。
+  // 見出しを置き換える：読み込み中の表示に h1 があり（移動の後にフォーカスを受ける）、読み込みの後の表示が別の h1 に置き換える。
   // 読み込みの完了は、検品が window.__finishLoading() で起こす（時間に依存しない）。
   useEffect(() => {
-    if (page !== "delayed") return
-    const w = window as unknown as { __finishLoading?: () => void }
-    w.__finishLoading = () => setLoaded(true)
+    if (!loads) return
+    const w = window as unknown as { __finishLoading?: (result?: "no-heading" | "autofocus" | "partial") => void }
+    w.__finishLoading = (result) => setLoaded(result ?? true)
     return () => {
       delete w.__finishLoading
     }
-  }, [page])
+  }, [loads])
   const [focusedLater, setFocusedLater] = useState<boolean | null>(null)
   useEffect(() => {
-    if (page === "delayed" && loaded) setFocusedLater(focusHeading())
+    // 見出しを置き換えるページでは、h1 のある表示になったときに呼ぶ（h1 のない表示から h1 のある表示に変わった場合の検品）
+    if ((page === "delayed" && loaded) || (page === "replaced" && loaded === true)) setFocusedLater(focusHeading())
   }, [page, loaded, focusHeading])
   const links = (
     <ul className="flex flex-wrap gap-2">
@@ -148,6 +165,37 @@ function FocusPage({ page, href }: { page: string; href: (id: string) => string 
         {links}
       </PageLayout>
     )
+  // 見出しを置き換えるページの各表示は、main より高い（main をスクロールした状態で置き換える検品のため。どの表示も同じ高さの行を持つ）
+  const rows =
+    page === "replaced" ? (
+      <ul data-testid="replaced-rows">
+        {Array.from({ length: 40 }, (_, i) => (
+          <li key={i} className="border-b border-border py-3 text-ui">
+            行 {i + 1}
+          </li>
+        ))}
+      </ul>
+    ) : null
+  // 読み込み中の表示。一部を読み込んだ表示（"partial"）では、h1 だけを別の要素に置き換える（h1 に別の key を付け、React が
+  // h1 の要素を使い回さないようにする。ほかの要素と文は変えない）。h1 のほかに文や属性も変えた場合は、WebKit では h1 からフォーカスを
+  // 外した状態でも main のスクロールの位置が変わり（400px から 468px。flow-design-evidence/item60-followups/probe-scroll）、
+  // App Shell がスクロールしないことを確かめられない
+  if (page === "replaced" && (!loaded || loaded === "partial"))
+    return (
+      <PageLayout data-testid="replaced-loading" aria-busy="true">
+        <h1 key={loaded === "partial" ? "partial" : "loading"} data-testid={loaded === "partial" ? "replaced-partial-heading" : undefined} className="text-page-title">
+          見出しを置き換える
+        </h1>
+        <p className="text-ui">読み込み中（読み込みの後の表示が、この h1 を別の h1 に置き換える）</p>
+        {rows}
+      </PageLayout>
+    )
+  if (page === "replaced" && loaded === "no-heading")
+    return (
+      <PageLayout data-testid="replaced-no-heading">
+        <p className="text-ui">読み込みの後の表示に h1 がない</p>
+      </PageLayout>
+    )
   if (page === "delayed" && !loaded)
     return (
       <PageLayout>
@@ -157,14 +205,16 @@ function FocusPage({ page, href }: { page: string; href: (id: string) => string 
       </PageLayout>
     )
   return (
-    <PageLayout>
+    <PageLayout data-testid={page === "replaced" ? "replaced-loaded" : undefined}>
       <PageHeader>
         <PageHeaderContent>
           <PageHeaderTitle>{focusPages.find((p) => p.id === page)?.label ?? "見出しあり"}</PageHeaderTitle>
-          {page === "delayed" && <PageHeaderDescription data-testid="focused-later">focusHeading の結果：{String(focusedLater)}</PageHeaderDescription>}
+          {(page === "delayed" || page === "replaced") && <PageHeaderDescription data-testid="focused-later">focusHeading の結果：{String(focusedLater)}</PageHeaderDescription>}
         </PageHeaderContent>
       </PageHeader>
       {links}
+      {loaded === "autofocus" && <Input autoFocus aria-label="読み込みの後に製品がフォーカスする入力欄" data-testid="replaced-autofocus" className="max-w-xs" />}
+      {rows}
       {page === "long" && (
         <ul>
           {Array.from({ length: 60 }, (_, i) => (
@@ -520,5 +570,150 @@ function StickyCheck() {
         </AppShellMain>
       </AppShellBody>
     </AppShell>
+  )
+}
+
+// ---------------------------------------------------------------- toast
+// 自動で消えない通知（失敗）を表示し、AppShellMain の下部の行を通知の並びで覆う。
+const failures = [
+  { title: "請求書を送付できませんでした", description: "送付先のメールアドレスを確かめてください。" },
+  { title: "請求書を確認済みにできませんでした", description: "時間をおいて、もう一度お試しください。" },
+  { title: "支払いの予定を保存できませんでした", description: "入力した日付を確かめてください。" },
+]
+
+function useShowFailures(params: URLSearchParams) {
+  const { toast } = useToast()
+  const count = Math.min(failures.length, Number(params.get("n") ?? 2))
+  return () => {
+    for (const f of failures.slice(0, count)) toast({ variant: "destructive", ...f })
+  }
+}
+
+function ToastCheck({ params }: { params: URLSearchParams }) {
+  const nav = params.get("nav") === "1"
+  const show = useShowFailures(params)
+  return (
+    <AppShell keyboardShortcut={false}>
+      <AppShellBody>
+        {nav && <AppShellHeader>請求の確認</AppShellHeader>}
+        <AppShellMain data-testid="toast-main">
+          <PageLayout width="standard">
+            <PageHeader>
+              <PageHeaderContent>
+                <PageHeaderTitle>11 月の請求の確認</PageHeaderTitle>
+              </PageHeaderContent>
+              <PageHeaderActions>
+                <Button variant="secondary" onClick={show} data-testid="show-toasts">
+                  通知を表示
+                </Button>
+              </PageHeaderActions>
+            </PageHeader>
+            <InvoiceRows />
+          </PageLayout>
+        </AppShellMain>
+        {nav && (
+          <BottomNav data-testid="bottom-nav">
+            {consumer.map((c) => (
+              <BottomNavItem key={c.id} icon={c.icon} label={c.label} href={`${base}?case=toast&nav=1`} isActive={c.id === "home"} />
+            ))}
+          </BottomNav>
+        )}
+      </AppShellBody>
+    </AppShell>
+  )
+}
+
+function InvoiceRows() {
+  return (
+    <ul>
+      {Array.from({ length: 40 }, (_, i) => (
+        <li key={i} className="flex items-center justify-between border-b border-border py-3">
+          <span className="text-ui">請求書 INV-{String(i + 1).padStart(3, "0")}</span>
+          <Button variant="ghost" size="sm">
+            開く {i + 1}
+          </Button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+// MinimalShell の main（画面の下端までのスクロールの領域）の下部の行を、通知の並びで覆う。
+function ToastMinimalCheck({ params }: { params: URLSearchParams }) {
+  const show = useShowFailures(params)
+  return (
+    <MinimalShell header={<span className="text-ui font-semibold">請求の確認</span>}>
+      <PageLayout width="standard">
+        <PageHeader>
+          <PageHeaderContent>
+            <PageHeaderTitle>11 月の請求の確認</PageHeaderTitle>
+          </PageHeaderContent>
+          <PageHeaderActions>
+            <Button variant="secondary" onClick={show} data-testid="show-toasts">
+              通知を表示
+            </Button>
+          </PageHeaderActions>
+        </PageHeader>
+        <InvoiceRows />
+      </PageLayout>
+    </MinimalShell>
+  )
+}
+
+// ページの Toaster の callback ref。React 19 の callback ref は cleanup の関数を返せる。返した場合、React は要素を外すときに
+// null で呼ばず、cleanup を呼ぶ。呼び出しを window.__toasterRef に記録する（"attach"、"null"、"cleanup"）。
+function toasterRef(el: HTMLDivElement | null) {
+  const w = window as unknown as { __toasterRef?: string[] }
+  const log = (w.__toasterRef ??= [])
+  if (!el) {
+    log.push("null")
+    return
+  }
+  log.push("attach")
+  return () => {
+    log.push("cleanup")
+  }
+}
+
+// ページの中に、もう 1 つの ToastProvider と Toaster を置く（アプリの Toaster は通知なしで表示したまま）。
+// ページの Toaster は「Toaster を表示」で後から表示する。表示する前に通知を追加できる。「Toaster を外す」で外す。
+function ToastNestedCheck() {
+  const [mounted, setMounted] = useState(false)
+  return (
+    <ToastProvider>
+      <AppShell keyboardShortcut={false}>
+        <AppShellBody>
+          <AppShellMain data-testid="toast-main">
+            <PageLayout width="standard">
+              <PageHeader>
+                <PageHeaderContent>
+                  <PageHeaderTitle>ページの中の通知</PageHeaderTitle>
+                </PageHeaderContent>
+                <PageHeaderActions>
+                  <NestedToastButton />
+                  <Button variant="secondary" onClick={() => setMounted(true)} disabled={mounted} data-testid="mount-toaster">
+                    Toaster を表示
+                  </Button>
+                  <Button variant="secondary" onClick={() => setMounted(false)} disabled={!mounted} data-testid="unmount-toaster">
+                    Toaster を外す
+                  </Button>
+                </PageHeaderActions>
+              </PageHeader>
+              <InvoiceRows />
+            </PageLayout>
+          </AppShellMain>
+        </AppShellBody>
+      </AppShell>
+      {mounted && <Toaster aria-label="ページの通知" ref={toasterRef} />}
+    </ToastProvider>
+  )
+}
+
+function NestedToastButton() {
+  const { toast } = useToast()
+  return (
+    <Button variant="secondary" onClick={() => failures.slice(0, 2).forEach((f) => toast({ variant: "destructive", ...f }))} data-testid="show-toasts">
+      通知を表示
+    </Button>
   )
 }

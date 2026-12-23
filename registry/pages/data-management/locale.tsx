@@ -23,7 +23,7 @@ const english: Record<string, string> = {
   "件の顧客の": "of customers",
   "が完了しました": "has been completed",
   "変更されていませんでした": "was not changed",
-  "顧客が見つかりません": "customer not found",
+  "顧客が見つかりません": "Customer not found",
   "件は変更されていませんでした": "The item was not changed",
   "状態を確かめました：": "I checked the status:",
   "件は変更されていました": "The matter had been changed",
@@ -170,12 +170,12 @@ const english: Record<string, string> = {
   "削除されたかを確認": "Check if deleted",
   "最新の情報を取得できませんでした": "Could not get latest information",
   "の時点の情報を表示しています。": "Displaying information as of .",
-  "状態": "situation",
+  "状態": "Status",
   "アーカイブ済みのため、一覧の既定の表示に含めません。契約と月額の集計は変わりません。": "Since it has been archived, it will not be included in the default display of the list. The contract and monthly totals remain unchanged.",
   "基本の情報": "Basic information",
   "登録日時": "Registration date and time",
   "メモ": "memo",
-  "契約": "contract",
+  "契約": "Contracts",
   "契約を登録": "Register contract",
   "業務の履歴": "Business history",
   "この顧客は削除できません": "This customer cannot be deleted",
@@ -201,9 +201,9 @@ const english: Record<string, string> = {
   "契約を閲覧する権限がないため、契約は表示しません。": "The contract will not be displayed because you do not have permission to view it.",
   "契約はまだありません。顧客の登録だけでは、契約と月額の集計は変わりません。": "There is no contract yet. Simply registering a customer does not change the contract and monthly totals.",
   "契約の一覧": "List of contracts",
-  "契約の月額": "Monthly amount of contract",
+  "契約の月額": "Monthly fee",
   "契約期間": "Contract period",
-  "開始日": "start date",
+  "開始日": "Start date",
   "解約の発効日": "Effective date of cancellation",
   "業務の履歴を取得できませんでした": "Unable to retrieve business history",
   "業務の履歴はありません。": "There is no business history.",
@@ -229,7 +229,6 @@ const english: Record<string, string> = {
   "登録する": "Register",
   "保存されたかを確かめられていません。閲覧できなくなったため、入力した内容と保存の結果は表示しません。": "It has not been confirmed whether it has been saved. Since you can no longer view it, the entered information and saved results will not be displayed.",
   "入力した内容は保存されていません。": "The information you entered is not saved.",
-  "を編集": "edit",
   "顧客を編集": "Edit Customer",
   "最新の内容を表示しています。閲覧できなかった間の保存が反映されたかは、この内容で確かめてください。": "Displaying the latest content. Please check this content to see if the saves you made while you were unable to view them have been reflected.",
   "この顧客を表示できません": "This customer cannot be displayed",
@@ -273,7 +272,7 @@ const english: Record<string, string> = {
   "保存する": "Save",
   "会社名は": "The company name is",
   "文字以内で入力してください": "Please enter within characters",
-  "メールアドレスの形式が正しくありません（例：yamada@example.com）": "Email address format is incorrect (e.g. yamada@example.com)",
+  "メールアドレスの形式が正しくありません（例：you@example.com）": "Email address format is incorrect (e.g. you@example.com)",
   "電話番号は、数字とハイフンで入力してください（例：03-1234-5678）": "Please enter your phone number using numbers and hyphens (e.g. 03-1234-5678)",
   "メモは": "The memo is",
   "（選べないメンバー）": "(Members that cannot be selected)",
@@ -288,7 +287,7 @@ const english: Record<string, string> = {
   "にする": "to make",
   "担当者の候補を取得できませんでした。担当者は、後から設定できます": "Could not get candidate for person in charge. The person in charge can be set later.",
   "閲覧を限った顧客のため、この顧客を閲覧できるメンバーだけを選べます": "Because this customer has limited visibility, you can select only the members who can view this customer.",
-  "連絡先とメモ": "contacts and notes",
+  "連絡先とメモ": "Contacts and notes",
   "連絡先とメモを入力": "Enter contacts and notes",
   "契約なし": "No contract",
   "有効": "Valid",
@@ -319,7 +318,7 @@ Object.assign(english, {
   "入力した内容は保存されません。": "Your input will not be saved.",
   "保存されたかを確認できていません。閉じる前に、保存されたかを確かめてください。": "The save result is unknown. Check whether it was saved before closing.",
   "キャンセル": "Cancel",
-  "メールアドレスの形式が正しくありません（例：yamada@example.com）": "Enter a valid email address, such as yamada@example.com.",
+  "メールアドレスの形式が正しくありません（例：you@example.com）": "Enter a valid email address, such as you@example.com.",
   "電話番号は、数字とハイフンで入力してください（例：03-1234-5678）": "Use digits and hyphens, such as 03-1234-5678.",
   "件": " items", "取得中": "Loading", "選べない値": "Unavailable value", "有効な顧客": "Active customers", "アーカイブ済みの顧客": "Archived customers",
   "・": " · ",
@@ -389,14 +388,8 @@ const dynamic: [string, string][] = [
   ["{x}。入力した内容は残っています。", "{1}. Your input is still available."],
   ["削除されたか、閲覧できない顧客です。{x}", "This customer was deleted or cannot be viewed. {1}"],
   ["閲覧する権限がなくなったか、顧客を表示できなくなりました。{x}", "You no longer have permission to view this customer, or it is unavailable. {1}"],
-  // 非同期の検証を確かめられなかった場合の文（useFormState が項目名から作る。読み上げの領域で全文を伝える）。
-  // 項目名は文の途中に入るため、{1:label} で先頭の大文字を小文字にする（"Company name" → "the company name"）
-  ["{x}を確かめられませんでした。通信の状態を確認して、もう一度確かめてください", "Could not check the {1:label}. Check your connection, then check again."],
-  ["{x}の確認が時間内に終わりませんでした。もう一度確かめてください", "Checking the {1:label} did not finish in time. Check again."],
+  // 非同期の検証を確かめられなかった場合の文は、useFormState が locale の言語で作る（locale: "en" で英語）。ここでは訳さない
 ]
-
-/** 文の途中に入る項目名。先頭だけが大文字の語（"Company name"）は小文字にする。略語（"URL"）はそのまま */
-const midSentenceLabel = (label: string) => (/^[A-Z][a-z]/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label)
 
 const patterns = dynamic.map(([source, target]) => ({
   expression: new RegExp(`^${source.split("{x}").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("([\\s\\S]*?)")}$`),
@@ -417,10 +410,7 @@ export function pageText(locale: PageLocale, source: string): string {
   for (const { expression, target } of patterns) {
     const match = expression.exec(trimmed)
     if (match) {
-      return source.replace(trimmed, target.replace(/\{(\d+)(:label)?\}/g, (_, index: string, label?: string) => {
-        const value = match[Number(index)] ?? ""
-        return label ? midSentenceLabel(value) : value
-      }))
+      return source.replace(trimmed, target.replace(/\{(\d+)\}/g, (_, index: string) => match[Number(index)] ?? ""))
     }
   }
   let value = source

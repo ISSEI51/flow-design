@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Bell, ChevronsUpDown, House, LogOut, Settings, UserRound, Users } from "lucide-react"
 
 import { Avatar, AvatarFallback, getInitials } from "@/components/ui/avatar"
@@ -138,7 +138,7 @@ export const orgDataScope = (scope: RequestScope, access: ScreenAccess) => refer
  * 模擬のサーバーの拒否の文のうち、利用者に示せる具体的な理由だけを返す（バリデーションの拒否の describeError）。
  * - 項目の理由（fieldErrors）：何が使えないか。
  * - ポリシーと必須の通知による固定（precondition）：なぜ変えられないか。
- * 全体の文（「入力した内容を受け付けられませんでした。」「この値は設定できません。」）は、画面の短い文（「使えない値です」）と
+ * 全体の文（「入力した内容を受け付けられませんでした。」「この値は設定できません。」）は、画面の短い文（「使えない値」）と
  * 既定の全文より多くを伝えないため返さない。返すと、同じことを言う全文の Popover が置かれる（Item 43 の独立レビュー L2）
  */
 export function describeReferenceError(error: unknown): string | undefined {
@@ -383,11 +383,3 @@ function SettingsSidebar({ router, session, scope, setWorkspace, backend, destin
   )
 }
 
-/** 検証用の表示：この個別のプレビューでの模擬の処理であることの注記 */
-export function MockNote({ children }: { children: ReactNode }) {
-  return (
-    <p className="text-ui text-muted-foreground" data-testid="settings-mock-note">
-      {children}
-    </p>
-  )
-}

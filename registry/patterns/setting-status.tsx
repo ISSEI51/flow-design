@@ -78,15 +78,36 @@ function SettingRow({
         <Field className="contents">
           <div data-slot="setting-row-text" className="flex min-w-0 flex-col gap-1 pt-1">
             {/* 保存の状態は名前の行の終わりに置く（状態が変わっても、行の高さと次の行の位置を変えない）。
-                「保存されたかを確認」のボタンは Field の操作として関連付けない（Button は Field の文脈を使わない） */}
-            <div data-slot="setting-row-label-line" className="flex min-w-0 items-start gap-x-3">
-              <FieldLabel data-slot="setting-row-label" className="min-w-0 text-ui font-medium [word-break:auto-phrase]">
+                「保存されたかを確認」のボタンは Field の操作として関連付けない（Button は Field の文脈を使わない）。
+                - 既定の文字の大きさ（ルートの文字の大きさ 16px）：PR #132 と同じ配置。状態は名前の横（行の終わり）に置き、状態の場所は名前の行の
+                  65% まで。名前は残りの幅で折り返す（名前の要素の flex-basis は 0）。状態の中身の幅（SettingSaveStatus 以外を渡した場合を
+                  含む）によらない（PR #135 の独立レビュー M1）。名前の行が 0.75rem ÷ 35%（34.29px）より狭い場合だけは、状態の場所と列の間隔が
+                  行の幅を超えることがあり、その場合は状態が名前の下へ移る（PR #132 では、名前の幅が 0 になり、状態が行の終わりからはみ出した。
+                  出荷している画面の名前の行は 168px 以上）。
+                - 文字を大きくした画面（16px より大きい）：名前に残る幅が下限より狭くなる場合は、名前を縮めずに、状態を名前の下（次の行の先頭）へ
+                  移す（FieldLabelRow と同じ。Item 50、PR #132 の差分のレビュー D2。以前は状態の場所が名前の行の 65% まで広がり、名前が 1 行に
+                  2〜3 文字になった。640px・32px で 12 行）。状態の場所は名前の行の幅まで。下限は名前の要素の flex-basis で決める：
+                  - SettingSaveStatus の短い文を示している間：名前の幅そのもの（(1rem - 16px) に 9999 を掛けた値。名前の行の幅を超え、max-w-max で
+                    名前の文字の幅までになる）。名前の横に収まらない状態は名前の下へ移り、状態が現れても名前の行数は変わらない。
+                  - それ以外（状態を示す前、SettingSaveStatus 以外の中身）：名前の行の 35% から列の間隔を引いた幅と、名前の文字の 3.25 文字分の、
+                    広い方（状態を示す前に名前の幅そのものにすると、空の状態の場所だけが次の行へ移り、名前の下に行の間隔が空く）。
+                  16px と、16px より大きい場合を、(1rem - 16px) に 9999 を掛けた値で分ける（16px で 0、それより大きいと名前の行の幅を超える）。
+                状態の場所の幅は保存中から結果まで変わらない（保存の後に現れうる短い文のいちばん長い幅）ため、名前の横か下かも、結果が届いた時に
+                変わらない。名前の要素は文字の幅までにする（max-w-max。名前の右の空いた場所を押しても操作に触れない） */}
+            <div
+              data-slot="setting-row-label-line"
+              className="group/setting-row-label-line flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1"
+            >
+              <FieldLabel
+                data-slot="setting-row-label"
+                className="max-w-max min-w-0 grow basis-[min(max(3.25em,calc(35%_-_0.75rem)),calc((1rem_-_16px)_*_9999))] text-ui font-medium [word-break:auto-phrase] group-has-[[data-slot=setting-save-status-short]]/setting-row-label-line:basis-[calc((1rem_-_16px)_*_9999)]"
+              >
                 {label}
               </FieldLabel>
-              {/* 名前が長く幅が狭い場合も、状態は行の半分までにする（短い文は省略して 1 行に保つ） */}
+              {/* 状態の場所の中で、文字を大きくして収まらない短い文は折り返す（省かない。Item 50、PR #132 の独立レビュー S1） */}
               {status && (
                 <SettingRowStatusContext.Provider value={true}>
-                  <div data-slot="setting-row-status" className="ms-auto flex max-w-[50%] shrink-0">
+                  <div data-slot="setting-row-status" className="flex max-w-[min(100%,max(65%,calc((1rem_-_16px)_*_9999)))] shrink-0">
                     {status}
                   </div>
                 </SettingRowStatusContext.Provider>
@@ -135,13 +156,13 @@ const defaultTexts: StatusTexts = {
   verifyingShort: "確認中…",
   saved: "保存しました",
   dirty: "保存していない変更があります",
-  failedShort: "保存できませんでした",
-  invalidShort: "使えない値です",
-  forbiddenShort: "権限がありません",
-  conflictShort: "ほかの場所で変更済み",
-  unknownShort: "保存されたか不明",
+  failedShort: "保存に失敗",
+  invalidShort: "使えない値",
+  forbiddenShort: "権限なし",
+  conflictShort: "変更が競合",
+  unknownShort: "結果が不明",
   replaced: "保存されている最新の設定を表示しています。",
-  replacedShort: "最新の設定を表示",
+  replacedShort: "最新を表示",
 }
 
 /**
@@ -149,6 +170,13 @@ const defaultTexts: StatusTexts = {
  * status.message（利用する側の言語の文）だったため、渡さないと、別の言語の画面に既定の日本語の文が混ざる
  */
 type ShortTextKey = "verifyingShort" | "failedShort" | "invalidShort" | "forbiddenShort" | "conflictShort" | "unknownShort" | "replaced" | "replacedShort"
+
+/**
+ * 見える短い文は省かない（truncate を使わない）。状態の場所に収まらない場合は、短い文の中で折り返す（Item 50。所有者の判断、2026-12-21：
+ * 短い文が見えないことの方が、まれに動くことより問題が大きい）。既定の文字の大きさでは、短い文は 1 行に収まる長さにする（折り返すと
+ * 名前の行が高くなり、下の行が動く）。折り返すのは、ブラウザーの文字の大きさを大きくした場合などに限る
+ */
+const textWrap = "min-w-0 [overflow-wrap:anywhere] [word-break:auto-phrase]"
 
 /** 保存の後に（通信の結果で）現れうる短い文。幅をこのうちのいちばん長い文に保つ */
 const settledKeys = ["saving", "verifyingShort", "saved", "failedShort", "invalidShort", "forbiddenShort", "conflictShort", "unknownShort", "replacedShort"] as const
@@ -200,6 +228,11 @@ function SettingSaveStatus({
    * 渡すと、失敗していない間も空の要素を置く（参照先をなくさない）
    */
   messageId?: string
+  /**
+   * 文（英語などの画面）。保存の後に現れうる見える文（saving、verifyingShort、saved と、失敗の *Short、replacedShort）は、既定の文字の
+   * 大きさで、名前の行が最も狭い場合にも名前の横に 1 行で収まる長さにする（名前の行が 168px で 109px まで。アイコンと間隔の 22px を含む）。
+   * いちばん長い既定の文より長い文は、状態の場所を広げる（既定の文字の大きさでは名前の行の 65% まで広げ、それを超える部分は状態の場所の中で折り返す）
+   */
   texts?: Partial<Omit<StatusTexts, ShortTextKey>> & Pick<StatusTexts, ShortTextKey>
 }) {
   const t = { ...defaultTexts, ...texts }
@@ -341,7 +374,9 @@ function SettingSaveStatus({
                   }
                 >
                   {!verify && Icon && <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />}
-                  <span className="truncate">{visible}</span>
+                  <span data-slot="setting-save-status-text" className={textWrap}>
+                    {visible}
+                  </span>
                 </PopoverTrigger>
                 <PopoverContent align="end" aria-label={visible}>
                   <p>{detail}</p>
@@ -350,7 +385,7 @@ function SettingSaveStatus({
             ) : (
               <>
                 {!verify && Icon && <Icon aria-hidden="true" className={cn("mt-0.5 size-4 shrink-0", (s === "saving" || s === "verifying") && "motion-safe:animate-spin")} />}
-                <span aria-hidden="true" className="truncate">
+                <span aria-hidden="true" data-slot="setting-save-status-text" className={textWrap}>
                   {visible}
                 </span>
               </>

@@ -14,7 +14,7 @@ import { PageHeader, PageHeaderContent, PageHeaderTitle } from "@/patterns/page-
 import { PageLayout } from "@/patterns/page-layout"
 import { DiscardChangesAlert, useUnsavedChanges } from "@/patterns/unsaved-changes"
 
-import { emptyCustomerValues, permitLatest, permitOf, viewAccessOf, type AccessInput, type CustomerValues, type MutationOutcome, type Option, type OwnerOption, type UnknownResolution } from "./customer-data"
+import { emptyCustomerValues, permitLatest, permitOf, transientReason, viewAccessOf, type AccessInput, type CustomerValues, type MutationOutcome, type Option, type OwnerOption, type UnknownResolution } from "./customer-data"
 import { CustomerFormFields, customerFormFields } from "./customer-form"
 import { RecordBreadcrumb, type TrailLink } from "./record-parts"
 import { PageLocaleProvider } from "./locale"
@@ -138,7 +138,7 @@ function CreateForm(props: CreateFormProps) {
   const create = permitOf(props, "create")
   const [initial] = React.useState<CustomerValues>(() => ({ ...emptyCustomerValues, ...initialValues }))
   const fields = React.useMemo(() => customerFormFields(checkName, locale), [checkName, locale])
-  const form = useFormState<CustomerValues>({ initialValues: initial, fields, scopeKey })
+  const form = useFormState<CustomerValues>({ initialValues: initial, fields, scopeKey, locale })
   const [created, setCreated] = React.useState<CreatedCustomer | null>(null)
   const [notice, setNotice] = React.useState<string | null>(null)
   const [checking, setChecking] = React.useState(false)
@@ -256,7 +256,10 @@ function CreateForm(props: CreateFormProps) {
         onFocusField={(name) => focusFormControl(`${idPrefix}-${name}`)}
       />
       {!create.allowed && create.reason && (
-        <p id={blockedId} className="text-ui text-muted-foreground" data-testid={`${idPrefix}-blocked`}>
+        // 権限の確認中（読み込みの間だけの理由）は、見える行に置かない（確認が終わると消え、下のボタンを動かすため）。
+        // 登録のボタンの aria-describedby から読めるよう、配置に加わらない読み上げ用の文として置く。
+        // 確認中であることは、登録のボタンの読み込みの表示（loading、aria-busy）で示す
+        <p id={blockedId} className={transientReason(create) ? "sr-only" : "text-ui text-muted-foreground"} data-testid={`${idPrefix}-blocked`}>
           {create.reason}
         </p>
       )}
@@ -267,7 +270,7 @@ function CreateForm(props: CreateFormProps) {
       <Button type="button" variant="secondary" onClick={onCancel} disabled={form.submitting} data-testid={`${idPrefix}-cancel`}>
         {t("キャンセル")}
       </Button>
-      <Button type="submit" form={`${idPrefix}-form`} loading={form.submitting} disabled={!canPress} focusableWhenDisabled aria-describedby={!create.allowed && create.reason ? `${noticeId} ${blockedId}` : noticeId} data-testid={`${idPrefix}-submit`}>
+      <Button type="submit" form={`${idPrefix}-form`} loading={form.submitting || transientReason(create)} disabled={!canPress} focusableWhenDisabled aria-describedby={!create.allowed && create.reason ? `${noticeId} ${blockedId}` : noticeId} data-testid={`${idPrefix}-submit`}>
         {t("登録する")}
       </Button>
     </>

@@ -75,6 +75,9 @@ export const PAGES_CHROMIUM_SHARDS = Object.freeze({
   "pages-foundation-routes.spec.ts": 1,
   "pages-foundation-service.spec.ts": 2,
   "pages-foundation-shell.spec.ts": 2,
+  // Added after the measurement (item 50, PR for the label-row wrap): pages-chromium-1, the lane with the smaller sum.
+  "pages-label-row-wrap.spec.ts": 1,
+  "pages-loading-layout.spec.ts": 1,
   "pages-review-probes.spec.ts": 1,
   "pages-settings-navigation.spec.ts": 1,
   "pages-settings-notifications.spec.ts": 1,

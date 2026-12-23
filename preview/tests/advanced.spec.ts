@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { colorContrast, css, pressedInside, recordPress, revealOption, sameColor, token } from "./helpers"
+import { colorContrast, css, openedOverlay, pressedInside, recordPress, revealOption, sameColor, settledScrollTop, token, touchDrag } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // ページで捕捉されなかった例外があれば、テストを失敗にする。
@@ -557,6 +557,225 @@ test.describe("Combobox", { tag: "@webkit" }, () => {
     expect(await css(page.getByTestId("combobox-basic").locator("[data-slot=combobox-icon]"), "transform")).toBe("none")
     expect(await css(page.getByTestId("combobox-basic-content"), "scale")).toBe("none")
   })
+
+  // メニューの上で始まったホイールとタッチのスクロールは、メニューの中でその向きにスクロールできない場合は文書に続かない
+  // （useOverscrollContain。Popover、Dropdown Menu、Select と共通。docs/web/components/combobox.md の 5 章）。Combobox は
+  // 背景のスクロールを止めない。スクリプトのない版（7bdf6fa8）では、検索欄の上の操作で、Chromium、macOS と Linux の WebKit の
+  // どれでも文書が 200〜265px スクロールした。内容が収まる一覧（「北海」で 1 件）の上のホイールは、macOS の WebKit で文書が
+  // 200px スクロールした（一覧の overscroll-contain を、範囲がない要素では扱わない）。一覧の CSS の指定を外した状態
+  // （overscroll-behavior: auto）も確かめる
+  test("a wheel over the search field or a short list does not scroll the page; a long list and the page outside still scroll", async ({ page, browserName, isMobile }) => {
+    test.skip(isMobile && browserName === "webkit", "Playwright は mobile WebKit でホイールを送れない")
+    const html = page.locator("html")
+    const wheelAt = async (x: number, y: number, dys: number[]) => {
+      await page.mouse.move(x, y)
+      for (const dy of dys) {
+        await page.mouse.wheel(0, dy)
+        await page.waitForTimeout(80)
+      }
+    }
+    const wheelOver = async (target: Locator, dys: number[]) => {
+      const b = await box(target)
+      await wheelAt(b.x + b.width / 2, b.y + b.height / 2, dys)
+    }
+    const { menu } = await openForScroll(page, "click", (x, y) => wheelAt(x, y, [200]))
+    const field = menu.locator("[data-slot=combobox-input-wrapper]")
+    const list = menu.locator("[data-slot=combobox-list]")
+    const before = await settledScrollTop(html)
+    // 向きごとに確かめる（下へ動いた文書が上へ戻ると、最後の位置だけでは区別できない）
+    const wheelBothWays = async (target: Locator) => {
+      for (const dy of [120, -120]) {
+        await wheelOver(target, [dy, dy])
+        expect(await settledScrollTop(html)).toBe(before)
+      }
+    }
+    await wheelBothWays(field)
+    // 長い一覧は中がスクロールする
+    await wheelOver(list, [120, 120])
+    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(100)
+    expect(await settledScrollTop(html)).toBe(before)
+    await menu.locator("[data-slot=combobox-input]").fill("北海")
+    await expect(menu.getByRole("option")).toHaveCount(1)
+    expect(await list.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0)
+    await wheelBothWays(list)
+    await list.evaluate((el) => (el as HTMLElement).style.setProperty("overscroll-behavior", "auto"))
+    expect(await css(list, "overscroll-behavior-y")).toBe("auto")
+    await wheelBothWays(list)
+    await expect(menu).toBeVisible()
+    // メニューの外のホイールは、文書をスクロールする
+    const p = await pointOutside(page, menu)
+    await wheelAt(p.x, p.y, [200])
+    await expect.poll(async () => (await settledScrollTop(html)) - before).toBeGreaterThanOrEqual(100)
+  })
+
+  test("a touch scroll over the search field does not scroll the page; a long list and the page outside still scroll", async ({ page, browserName, isMobile }) => {
+    test.skip(!isMobile || browserName !== "chromium", "タッチのスクロールは Chromium の CDP で送る（タッチの画面の project だけ）")
+    const html = page.locator("html")
+    const { menu } = await openForScroll(page, "tap", (x, y) => touchDrag(page, x, y, -200))
+    const field = menu.locator("[data-slot=combobox-input-wrapper]")
+    const list = menu.locator("[data-slot=combobox-list]")
+    const before = await settledScrollTop(html)
+    const f = await box(field)
+    await touchDrag(page, Math.round(f.x + f.width / 2), Math.round(f.y + f.height / 2), -200)
+    expect(await settledScrollTop(html)).toBe(before)
+    await touchDrag(page, Math.round(f.x + f.width / 2), Math.round(f.y + f.height / 2), 200)
+    expect(await settledScrollTop(html)).toBe(before)
+    const l = await box(list)
+    await touchDrag(page, Math.round(l.x + l.width / 2), Math.round(l.y + l.height / 2 + 60), -120)
+    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(40)
+    expect(await settledScrollTop(html)).toBe(before)
+    await expect(menu).toBeVisible()
+    // 指を動かした操作は、選択肢を選ばない
+    await expect(page.getByTestId("combobox-pref")).toHaveText("選択してください")
+    const p = await pointOutside(page, menu)
+    await touchDrag(page, p.x, p.y, -200)
+    await expect.poll(async () => (await settledScrollTop(html)) - before).toBeGreaterThanOrEqual(100)
+  })
+})
+
+// 都道府県の Combobox（combobox-pref）を開く。トリガーを画面の上端から 120px に置き、文書は下へ 360px 以上スクロールできる。
+// control は、開く前に、メニューが開く位置（トリガーの下 80px）で同じ操作をして、文書がスクロールすることを確かめる
+// （入力が文書に届かない環境では、文書が動かないことだけを確かめる検品は素通りする）。
+async function openForScroll(page: Page, how: "click" | "tap", control: (x: number, y: number) => Promise<void>, id = "combobox-pref", hash = "combobox") {
+  await open(page, hash)
+  const html = page.locator("html")
+  const trigger = id.startsWith("multi") ? msTrigger(page, id) : page.getByTestId(id)
+  const place = async () => {
+    await trigger.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 120))
+    return settledScrollTop(html)
+  }
+  const start = await place()
+  const t = await box(trigger)
+  await control(Math.round(t.x + t.width / 2), Math.round(t.y + t.height + 80))
+  // Linux の WebKit は、ホイールのスクロールを動きで進め、動きが途中で数フレーム止まることがある。1 回の読み取りでなく、動くまで待つ
+  await expect.poll(async () => (await settledScrollTop(html)) - start, { message: "開く前の同じ操作で、文書がスクロールする" }).toBeGreaterThanOrEqual(100)
+  await place()
+  if (how === "tap") await trigger.tap()
+  else await openMenu(page, trigger)
+  const menu = page.locator("[data-slot=combobox-content]").first()
+  await openedOverlay(menu)
+  // Combobox は背景のスクロールを止めない（止めていれば、検品は違いを区別しない）
+  expect(await page.evaluate(() => [getComputedStyle(document.documentElement).overflowY, getComputedStyle(document.body).overflowY])).toEqual(["visible", "visible"])
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight - document.documentElement.scrollTop)).toBeGreaterThanOrEqual(360)
+  return { trigger, menu }
+}
+
+// メニューの外の点。プレビューの内容（main）の左端から 16px、画面の下端から 40px。その点がメニューの Positioner の外にあることを
+// 確かめる
+async function pointOutside(page: Page, menu: Locator) {
+  const main = await box(page.locator("main").first())
+  const p = { x: Math.round(main.x + 16), y: page.viewportSize()!.height - 40 }
+  expect(await menu.evaluate((el, p) => !el.parentElement!.contains(document.elementFromPoint(p.x, p.y)), p)).toBe(true)
+  return p
+}
+
+// ---------------------------------------------------------------- Combobox の基準と、ComboboxTrigger と SelectTrigger の ref
+// preview/src/ssr/trigger-anchor-harness.tsx を開く（画面には置かない。StrictMode で描画する）。
+async function openAnchorHarness(page: Page) {
+  await page.route("**/ssr.html", async (route) => {
+    const res = await route.fetch()
+    const body = (await res.text()).replace("/src/ssr/client.tsx", "/src/ssr/trigger-anchor-harness.tsx")
+    await route.fulfill({ response: res, body })
+  })
+  await page.goto("/ssr.html")
+  await page.waitForFunction(() => (window as unknown as { __anchorHarnessReady?: boolean }).__anchorHarnessReady === true)
+}
+
+type RefKind = "combobox" | "select"
+const harnessLog = (page: Page, kind: RefKind) =>
+  page.evaluate((kind) => [...(window as unknown as { __anchorHarness: { logs: Record<string, string[]> } }).__anchorHarness.logs[kind]], kind)
+
+// トリガーに渡した ref は、描画し直しても付け直さない。外すときは、ref が返した後始末の関数（React 19）を呼び、null では呼ばない
+// （React が ref を直接扱う場合と同じ）。描画のたびに新しい関数を ref に渡すと、React が描画のたびに ref を外して付け直し、
+// 後始末の関数を呼ばずに null を渡す（ComboboxTrigger は PR #106 のレビュー、SelectTrigger は fd46e1d7 から）。
+async function expectCallbackRefKept(page: Page, kind: RefKind) {
+  await openAnchorHarness(page)
+  const trigger = page.getByTestId(`ref-${kind}-trigger`)
+  await expect(trigger).toBeVisible()
+  const mounted = await harnessLog(page, kind)
+  // StrictMode の開発版の描画は、付けた後に 1 回外して付け直す（attach、cleanup、attach）
+  expect(mounted.at(-1)).toBe("attach")
+  expect(mounted).not.toContain("null")
+  const rerender = page.getByTestId(`ref-${kind}-rerender`)
+  for (let n = 1; n <= 3; n++) {
+    await rerender.click()
+    await expect(rerender).toContainText(`（${n}）`)
+  }
+  expect(await harnessLog(page, kind)).toEqual(mounted)
+  // 描画し直した後も、メニューの基準がトリガーの登録から作られる。トリガーを囲む要素に、止めた拡大の動き（scale 0.9 → 1 の
+  // 始まりの位置）を付けて開く。登録が残っていれば、メニューの幅（--anchor-width）は動きの後の幅（レイアウトの幅）になる。
+  // 登録がなくなると、Base UI の既定の基準（トリガーの要素）から、表示上の幅（レイアウトの幅の 0.9 倍）になる。
+  const frame = page.getByTestId(`ref-${kind}-frame`)
+  await frame.evaluate((el) => {
+    const animation = el.animate([{ scale: "0.9" }, { scale: "1" }], { duration: 10000 })
+    animation.pause()
+    ;(window as unknown as { __frameAnimation?: Animation }).__frameAnimation = animation
+  })
+  const layoutWidth = await trigger.evaluate((el) => (el as HTMLElement).offsetWidth)
+  expect(layoutWidth - (await box(trigger)).width, "the paused scale narrows the trigger").toBeGreaterThan(20)
+  await trigger.click()
+  const menu = page.getByTestId(`ref-${kind}-content`)
+  await openedOverlay(menu)
+  const anchorWidth = await menu.evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue("--anchor-width")))
+  expect(Math.abs(anchorWidth - layoutWidth)).toBeLessThanOrEqual(1)
+  await page.keyboard.press("Escape")
+  await expect(menu).toBeHidden()
+  await page.evaluate(() => (window as unknown as { __frameAnimation?: Animation }).__frameAnimation?.cancel())
+  await page.getByTestId(`ref-${kind}-unmount`).click()
+  await expect(trigger).toHaveCount(0)
+  expect(await harnessLog(page, kind)).toEqual([...mounted, "cleanup"])
+}
+
+test.describe("Combobox anchor and trigger ref", { tag: "@webkit" }, () => {
+  // ComboboxTrigger を使わない構成では、ComboboxContent は anchor を指定せず、Base UI の既定の基準（検索欄がメニューの外に
+  // ある場合は InputGroup）を使う。トリガーがないときも anchor の関数を渡すと、関数が null を返し、メニューは既定の基準ではなく
+  // Input に揃う（PR #106 のレビュー）。
+  test("without ComboboxTrigger, the menu aligns to the input group (Base UI's default anchor)", async ({ page }) => {
+    await openAnchorHarness(page)
+    const group = page.getByTestId("anchor-group")
+    const input = page.getByTestId("anchor-input")
+    const g = await box(group)
+    const i = await box(input)
+    // 前提：Input の左端は InputGroup より 40px 以上右にあり、幅は 40px 以上狭い。どちらに揃ったかを区別できる
+    expect(i.x - g.x).toBeGreaterThan(40)
+    expect(g.width - i.width).toBeGreaterThan(40)
+    await input.focus()
+    await input.press("ArrowDown")
+    const menu = page.getByTestId("anchor-content")
+    await openedOverlay(menu)
+    const m = await box(menu)
+    expect(Math.abs(m.x - g.x)).toBeLessThanOrEqual(1)
+    expect(Math.abs(m.width - g.width)).toBeLessThanOrEqual(1)
+  })
+
+  test("a callback ref on ComboboxTrigger stays attached across re-renders, and its cleanup runs on unmount", async ({ page }) => {
+    await expectCallbackRefKept(page, "combobox")
+  })
+})
+
+test.describe("Select trigger ref", { tag: "@webkit" }, () => {
+  // SelectTrigger を使わず、Base UI の Select.Trigger を直接使う構成では、SelectContent は anchor を指定せず、Base UI の既定の
+  // 基準（Select.Trigger）を使う。SelectTrigger が登録されていないときも基準の VirtualElement を渡すと、トリガーの矩形がなく、
+  // メニューは幅 0 の基準（最小幅）で画面の左上に開いた（登録を足す前の版の手元の確認）。
+  test("without SelectTrigger, the menu aligns to Base UI's Select.Trigger (Base UI's default anchor)", async ({ page }) => {
+    await openAnchorHarness(page)
+    const trigger = page.getByTestId("primitive-select-trigger")
+    await trigger.click()
+    const menu = page.getByTestId("primitive-select-content")
+    await openedOverlay(menu)
+    const t = await box(trigger)
+    const m = await box(menu)
+    expect(Math.abs(m.x - t.x), `menu x ${m.x}, trigger x ${t.x}`).toBeLessThanOrEqual(1)
+    expect(Math.abs(m.width - t.width), `menu ${m.width}px, trigger ${t.width}px`).toBeLessThanOrEqual(1)
+    // トリガーの上か下に接している（間隔は sideOffset の範囲）
+    const gap = m.y >= t.y + t.height ? m.y - (t.y + t.height) : t.y - (m.y + m.height)
+    expect(gap).toBeGreaterThanOrEqual(0)
+    expect(gap).toBeLessThanOrEqual(16)
+  })
+
+  test("a callback ref on SelectTrigger stays attached across re-renders, and its cleanup runs on unmount", async ({ page }) => {
+    await expectCallbackRefKept(page, "select")
+  })
 })
 
 // ---------------------------------------------------------------- Select（既存の不具合の回帰の検品）
@@ -808,6 +1027,29 @@ test.describe("Multi Select", { tag: "@webkit" }, () => {
     const c = await box(control(page, "multi-long"))
     expect(c.width).toBeLessThanOrEqual(field.width + 0.5)
     for (const chip of await chips(page, "multi-long").all()) expect((await box(chip)).width).toBeLessThanOrEqual(c.width)
+  })
+
+  // Combobox と同じメニュー（ComboboxContent）。検索欄の上のホイールは、文書をスクロールしない（スクリプトのない版 7bdf6fa8 では、
+  // Chromium、macOS と Linux の WebKit のどれでも 200px スクロールした）
+  test("a wheel over the search field does not scroll the page", async ({ page, browserName, isMobile }) => {
+    test.skip(isMobile && browserName === "webkit", "Playwright は mobile WebKit でホイールを送れない")
+    const html = page.locator("html")
+    const wheelAt = async (x: number, y: number, dys: number[]) => {
+      await page.mouse.move(x, y)
+      for (const dy of dys) {
+        await page.mouse.wheel(0, dy)
+        await page.waitForTimeout(80)
+      }
+    }
+    const { menu } = await openForScroll(page, "click", (x, y) => wheelAt(x, y, [200]), "multi-1", "multi-select")
+    const before = await settledScrollTop(html)
+    const f = await box(menu.locator("[data-slot=combobox-input-wrapper]"))
+    // 向きごとに確かめる（下へ動いた文書が上へ戻ると、最後の位置だけでは区別できない）
+    for (const dy of [120, -120]) {
+      await wheelAt(f.x + f.width / 2, f.y + f.height / 2, [dy, dy])
+      expect(await settledScrollTop(html)).toBe(before)
+    }
+    await expect(menu).toBeVisible()
   })
 })
 
@@ -1151,6 +1393,9 @@ test.describe("Calendar", { tag: "@webkit" }, () => {
 
 // ---------------------------------------------------------------- Date Picker
 
+// 文書のスクロールの位置
+const documentScroll = (page: Page) => page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }))
+
 // Calendar を開く。768px 未満は Drawer、それ以外は Popover。
 async function openCalendar(page: Page, scope: Locator, name = "カレンダーから選ぶ") {
   await scope.getByRole("button", { name }).click()
@@ -1158,6 +1403,10 @@ async function openCalendar(page: Page, scope: Locator, name = "カレンダー�
     ? page.locator("[data-slot=date-picker-drawer][data-open]")
     : page.locator("[data-slot=date-picker-content][data-open]")
   await expect(overlay).toBeVisible()
+  // 開き終わってから返す。768px 未満の Drawer は下から開き、それ以外の Popover は拡大しながら開くため、開き終わる前に押すと、
+  // 押す位置の日付が動いている（Popover の開く途中の押下は、Playwright が "not stable" で押し直すたびに文書を scroll する。
+  // docs/web/pages/verification-stability.md の規則 1）
+  await openedOverlay(overlay)
   return overlay
 }
 
@@ -1306,7 +1555,14 @@ test.describe("Date Picker", { tag: "@webkit" }, () => {
       ["今年", new Date(t.getFullYear(), 0, 1), t],
     ] as const) {
       const overlay = await openCalendar(page, scope, "カレンダーから期間を選ぶ")
-      await overlay.getByRole("button", { name: label, exact: true }).click()
+      // 開く動きが終わってから、文書をスクロールせずに押す（Playwright の再試行の scrollIntoView を使わない）。
+      // 開く途中に押すと、最初の試行が "element is not stable" になり、再試行が文書をスクロールする。欄が動くと Popover が
+      // 上下に反転し、押す位置の要素が変わる（Quality run 49486189391：scrollTop 1653 → 1284、Popover が下から上に反転し、
+      // 「今日」が選ばれなかった）。押す間に文書がスクロールしないことを確かめる。
+      await openedOverlay(overlay)
+      const scrollBefore = await documentScroll(page)
+      await overlay.getByRole("button", { name: label, exact: true }).click({ scroll: "none" })
+      expect(await documentScroll(page), `${label}: the click does not scroll the document`).toEqual(scrollBefore)
       await expect(value, label).toHaveText(`送信される値：${iso(from)} 〜 ${iso(to)}`)
       // 閉じる動きが終わってから、次に開く
       await expect(page.locator("[data-slot=date-picker-content], [data-slot=date-picker-drawer]")).toHaveCount(0)

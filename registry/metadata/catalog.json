@@ -1,5 +1,5 @@
 {
-  "version": "v0.1.1",
+  "version": "v0.1.2",
   "namespace": "@flow-design",
   "items": [
     {
@@ -24,7 +24,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -136,7 +136,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz"
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz"
       ],
       "status": "verified",
       "auxiliary": false,
@@ -223,6 +223,7 @@
         "page-layout",
         "period-comparison",
         "section-layout",
+        "skeleton",
         "support-lib-date",
         "support-pages-analytics-analytics-format",
         "support-pages-analytics-analytics-parts",
@@ -264,7 +265,7 @@
         "support-lib-utils"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz"
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz"
       ],
       "status": "verified",
       "auxiliary": false,
@@ -356,7 +357,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -392,7 +393,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz",
         "class-variance-authority@0.7.1"
       ],
       "status": "verified",
@@ -428,7 +429,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -508,7 +509,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz",
         "class-variance-authority@0.7.1",
         "lucide-react@1.80.0"
       ],
@@ -652,7 +653,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -685,12 +686,13 @@
       "registryDependencies": [
         "button",
         "foundation",
+        "support-hooks-use-overscroll-contain",
         "support-lib-search",
         "support-lib-utils",
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -730,7 +732,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -772,6 +774,7 @@
         "page-layout",
         "period-comparison",
         "section-layout",
+        "skeleton",
         "support-lib-date",
         "support-pages-analytics-analytics-format",
         "support-pages-analytics-analytics-parts",
@@ -886,7 +889,9 @@
       "registryDependencies": [
         "data-states",
         "foundation",
+        "popover",
         "section-layout",
+        "skeleton",
         "support-lib-utils"
       ],
       "npmDependencies": [
@@ -1114,7 +1119,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -1151,7 +1156,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -1231,6 +1236,7 @@
         "metric-overview",
         "page-header",
         "page-layout",
+        "period-comparison",
         "sheet",
         "skeleton",
         "support-pages-analytics-analytics-format",
@@ -1268,11 +1274,12 @@
       "document": "docs/web/components/dropdown-menu.md",
       "registryDependencies": [
         "foundation",
+        "support-hooks-use-overscroll-contain",
         "support-lib-utils",
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -1344,7 +1351,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz",
         "class-variance-authority@0.7.1",
         "lucide-react@1.80.0"
       ],
@@ -1621,7 +1628,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz"
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz"
       ],
       "status": "verified",
       "auxiliary": false,
@@ -1789,6 +1796,7 @@
         "period-comparison",
         "popover",
         "progress",
+        "skeleton",
         "support-lib-utils",
         "support-patterns-metric-format"
       ],
@@ -1832,7 +1840,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -1955,7 +1963,7 @@
         "support-lib-utils"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -2145,6 +2153,7 @@
         "page-layout",
         "permission-states",
         "section-layout",
+        "skeleton",
         "support-lib-utils",
         "support-pages-dashboard-dashboard-parts",
         "switch",
@@ -2419,11 +2428,12 @@
       "document": "docs/web/components/popover.md",
       "registryDependencies": [
         "foundation",
+        "support-hooks-use-overscroll-contain",
         "support-lib-utils",
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz"
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz"
       ],
       "status": "verified",
       "auxiliary": false,
@@ -2463,6 +2473,7 @@
         "section-layout",
         "select",
         "settings",
+        "skeleton",
         "support-pages-settings-settings-frame",
         "unsaved-changes"
       ],
@@ -2500,7 +2511,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz"
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz"
       ],
       "status": "verified",
       "auxiliary": false,
@@ -2535,7 +2546,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz"
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz"
       ],
       "status": "verified",
       "auxiliary": false,
@@ -2826,11 +2837,12 @@
       "document": "docs/web/components/select.md",
       "registryDependencies": [
         "foundation",
+        "support-hooks-use-overscroll-contain",
         "support-lib-utils",
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -2866,7 +2878,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz"
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz"
       ],
       "status": "verified",
       "auxiliary": false,
@@ -2956,7 +2968,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -2999,7 +3011,7 @@
         "tooltip"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz",
         "class-variance-authority@0.7.1",
         "lucide-react@1.80.0"
       ],
@@ -3235,6 +3247,37 @@
           "path": "registry/hooks/use-mobile.ts",
           "type": "registry:file",
           "target": "src/flow-design/hooks/use-mobile.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-hooks-use-overscroll-contain",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-hooks-use-overscroll-contain"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/hooks/use-overscroll-contain.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/hooks/use-overscroll-contain.ts"
         }
       ]
     },
@@ -3475,14 +3518,17 @@
         "button",
         "chart",
         "checkbox",
+        "data-states",
         "data-table",
         "drill-down",
         "foundation",
         "list-and-detail",
+        "metric-overview",
         "period-comparison",
         "popover",
         "search-and-filter",
         "select",
+        "skeleton",
         "support-lib-utils",
         "support-pages-analytics-analytics-format",
         "support-patterns-metric-format",
@@ -3846,6 +3892,7 @@
         "permission-states",
         "section-layout",
         "settings",
+        "skeleton",
         "unsaved-changes"
       ],
       "npmDependencies": [
@@ -4011,7 +4058,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz"
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz"
       ],
       "status": "verified",
       "auxiliary": false,
@@ -4136,7 +4183,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz",
         "class-variance-authority@0.7.1"
       ],
       "status": "verified",
@@ -4173,7 +4220,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz"
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz"
       ],
       "status": "verified",
       "auxiliary": false,
@@ -4240,7 +4287,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -4276,7 +4323,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz"
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz"
       ],
       "status": "verified",
       "auxiliary": false,

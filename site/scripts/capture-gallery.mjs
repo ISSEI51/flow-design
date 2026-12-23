@@ -5,7 +5,8 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import { chromium } from "@playwright/test"
 
-import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, digestDirectory, galleryBlankShare, galleryCardImage, galleryFrameCandidates, galleryFrameCut, galleryFrameHeight, galleryImageHeight, jpegDimensions, pngDimensions, requestPolicy, sha256 } from "./gallery-capture-evidence.mjs"
+import { assertBuildIdentity, assertDateFieldFormat, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, digestDirectory, galleryBlankShare, galleryCardImage, galleryCutThrough, galleryFrameCandidates, galleryFrameCut, galleryFrameHeight, galleryImageHeight, jpegDimensions, pngDimensions, requestPolicy, sha256 } from "./gallery-capture-evidence.mjs"
+import { captureBrowserOptions, contractRegistrationFromCustomer, demoAccounts, prepareGalleryItem, shownDate } from "./capture-frame-steps.mjs"
 
 const items = JSON.parse(await readFile("site/content/pages.json", "utf8")).filter((page) => page.gallery)
 const locale = process.argv[2] === "en" ? "en" : "ja"
@@ -14,8 +15,6 @@ const targets = items.filter((item) => (locale === "ja" || item.gallery.previewI
 const port = Number(process.env.GALLERY_CAPTURE_PORT ?? 5199)
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`Invalid GALLERY_CAPTURE_PORT: ${process.env.GALLERY_CAPTURE_PORT}`)
 const origin = `http://127.0.0.1:${port}`
-const demoPassword = "flow-demo-2026"
-const demoAccounts = { flowBusiness: "hanako.sato@example.com", initialSetup: "aoi.nakamura@example.com" }
 const settingsCategories = { "pages-profile-settings": "profile", "pages-organization-settings": "organization", "pages-notification-settings": "notifications" }
 const head = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim()
 const trackedChanges = () => execFileSync("git", ["status", "--porcelain", "--untracked-files=no"], { encoding: "utf8" }).trim().split("\n").filter(Boolean)
@@ -35,7 +34,7 @@ await mkdir(staged, { recursive: true })
 await Promise.all([writeFile(stdoutPath, ""), writeFile(networkPath, ""), writeFile(vitePath, ""), writeFile(buildLogPath, "")])
 
 const sources = {}
-for (const path of ["site/content/pages.json", "site/scripts/capture-gallery.mjs", "site/scripts/gallery-capture-evidence.mjs", "preview/src/reference/fixture.ts", "preview/src/reference/pages/catalog.ts"]) {
+for (const path of ["site/content/pages.json", "site/scripts/capture-gallery.mjs", "site/scripts/capture-frame-steps.mjs", "site/scripts/gallery-capture-evidence.mjs", "preview/src/reference/fixture.ts", "preview/src/reference/pages/catalog.ts"]) {
   sources[path] = sha256(await readFile(path))
 }
 const englishFeaturePath = "site/public/images/reference-application-dashboard-en.png"
@@ -44,9 +43,9 @@ const manifest = {
   schema: 1, runId, status: "running", startedAt: new Date().toISOString(), completedAt: null,
   head, trackedChangesAtStart, untrackedAtStart, command: [process.execPath, ...process.argv.slice(1)], node: process.version,
   build: { command: ["npm", "run", "site:build"], head: null, exitCode: null, outputDigest: null, fileCount: null, filesPath: buildFilesPath },
-  localServer: origin, viewport: { width: 1920, height: 900, deviceScaleFactor: 1, reducedMotion: "reduce" },
+  localServer: origin, browser: { launch: captureBrowserOptions(locale), version: null }, viewport: { width: 1920, height: 900, deviceScaleFactor: 1, reducedMotion: "reduce" },
   listingFrame: { cardAspect: "16:10", cardHeight: Math.floor(1440 / 1.6), maxFrameHeight: 1020, retryBlankShare: 0.2, acceptBlankShare: 0.1, minimumGain: 0.05, step: 10, jpegQuality: 78 },
-  localMockData: { backend: "existing in-process Reference Page previews at this Git head", sourceHashes: sources, flowBusiness: `normal form sign-in as ${demoAccounts.flowBusiness}; no external authentication`, initialSetup: `normal form sign-in as ${demoAccounts.initialSetup}; existing no-workspace fixture` },
+  localMockData: { backend: "existing in-process Reference Page previews at this Git head", sourceHashes: sources, flowBusiness: `normal form sign-in as ${demoAccounts.flowBusiness}; no external authentication`, initialSetup: `normal form sign-in as ${demoAccounts.initialSetup}; existing no-workspace fixture`, contractRegistration: `opened from a customer: frame hash ${contractRegistrationFromCustomer}`, recordCreate: "contacts and notes section opened (record-create-show-details)", import: "sample file (fictional data) chosen, then Next: column mapping step" },
   targets: { galleryItems: items.length, selected: selected ?? null, expectedCaptured: targets.length, expectedFullJapanese: 21, expectedFullEnglish: 20,
     englishException: locale === "en" ? { previewId: "reference-app", reason: "Existing Website English dashboard PNG is used for the feature card, so no duplicate JPEG is published.", path: englishFeaturePath, sha256: sha256(englishFeatureBytes), dimensions: pngDimensions(englishFeatureBytes) } : null },
   items: [], blockedRequests: [], networkFailures: [], pageErrors: [], error: null,
@@ -62,9 +61,11 @@ function log(message) {
 // (visibility: hidden; the layout does not change). Fixed and sticky elements and other areas (side panels) are not changed.
 // When the line leaves more than 20% of the image blank (it is above a section with a chart or a table that the frame cuts), taller
 // frames are tried, 10px at a time, up to 1020px (the tallest frame the stage gives); see galleryFrameHeight. The frame grows with the
-// capture page's height, as in a taller window. The Gallery card is 16:10: up to 900px the image is the frame itself, and the card
-// shows it whole, scaled to its size; a taller frame is scaled down to 900px and the right edge is filled with the Page's background
-// (galleryCardImage). The heights tried, their blank shares, the scaling, the lines and the hidden counts are recorded in the manifest.
+// capture page's height, as in a taller window. The Gallery card is 16:10 and covers its box with the image (gallery.css), so an image
+// shorter than 1440x900 loses its right side on the card. The frame therefore starts at the card's height (900px), not at the stage's
+// default height at a 900px capture page (755px); a taller frame is scaled down to 900px and the right edge is filled with the Page's
+// background (galleryCardImage). Every listing image is 1440x900. The heights tried, their blank shares, the scaling, the lines and
+// the hidden counts are recorded in the manifest.
 async function frameAreas(frame) {
   return frame.evaluate(() => {
     for (const marked of document.querySelectorAll("[data-gallery-frame-area]")) marked.removeAttribute("data-gallery-frame-area")
@@ -135,7 +136,9 @@ async function frameAreas(frame) {
         const role = element.getAttribute("role")
         const innerSvg = element instanceof SVGElement && element.ownerSVGElement
         let kind = null
-        if (tag === "tr" || role === "row") kind = "row"
+        // A row: a table row, role=row, or an item of Import's column mapping (registry/patterns/import-review.tsx: one <li> per file
+        // column, with a line between the items), so that a line between two mapping rows is a row boundary
+        if (tag === "tr" || role === "row" || (tag === "li" && element.parentElement?.matches('[data-slot="column-mapping"]'))) kind = "row"
         else if ((graphics.has(tag) && !innerSvg) || role === "img") kind = "graphic"
         else if (element instanceof SVGElement) continue
         else if ((controls.has(tag) && element.getAttribute("type") !== "hidden") || controlRoles.has(role)) kind = "control"
@@ -144,7 +147,7 @@ async function frameAreas(frame) {
           const border = ["Top", "Right", "Bottom", "Left"].some((side) => parseFloat(style[`border${side}Width`]) > 0 && style[`border${side}Style`] !== "none" && !transparent(style[`border${side}Color`]))
           if (border || !transparent(style.backgroundColor) || style.boxShadow !== "none") kind = "box"
         }
-        if (kind) atoms.push({ top: rect.top, bottom: rect.bottom, kind })
+        if (kind) atoms.push({ top: rect.top, bottom: rect.bottom, kind, name: `${tag}${element.getAttribute("data-slot") ? `[data-slot=${element.getAttribute("data-slot")}]` : ""}` })
         if (element.matches("section, article, fieldset, [role=region], [data-slot=analysis-region]")) {
           const heading = [...element.querySelectorAll("h1, h2, h3, h4, h5, h6, [role=heading]")].find((candidate) => visible(candidate) && candidate.getBoundingClientRect().height > 0)
           sections.push({ top: rect.top, bottom: rect.bottom, headingBottom: heading ? heading.getBoundingClientRect().bottom : null })
@@ -208,7 +211,8 @@ async function measureFraming(frame) {
   const areas = await frameAreas(frame)
   return areas.map((area) => {
     const { cut, changed, fallback, steps } = galleryFrameCut({ top: area.top, bottom: area.bottom }, area.atoms, area.sections)
-    return { index: area.index, area: area.label, top: round(area.top), bottom: round(area.bottom), ...(area.blankBottom === null ? {} : { blankBottom: round(area.blankBottom) }), coveredBy: area.coveredBy, ...(area.endsAbove === null ? {} : { endsAbove: area.endsAbove }), cut: round(cut), changed, fallback, steps: steps.map((step) => ({ at: round(step.at), reason: step.reason })), atoms: area.atoms.length, sections: area.sections.length }
+    const through = galleryCutThrough(cut, area.atoms).map((atom) => ({ kind: atom.kind, name: atom.name, top: round(atom.top), bottom: round(atom.bottom) }))
+    return { index: area.index, area: area.label, top: round(area.top), bottom: round(area.bottom), ...(area.blankBottom === null ? {} : { blankBottom: round(area.blankBottom) }), coveredBy: area.coveredBy, ...(area.endsAbove === null ? {} : { endsAbove: area.endsAbove }), cut: round(cut), changed, fallback, steps: steps.map((step) => ({ at: round(step.at), reason: step.reason })), atoms: area.atoms.length, sections: area.sections.length, ...(through.length ? { cutsThrough: through } : {}) }
   })
 }
 
@@ -235,10 +239,12 @@ async function frameListingImage(page, frame) {
   const box = await page.locator(".managed-preview iframe").boundingBox()
   const imageHeight = galleryImageHeight(box)
   const base = { viewportHeight: page.viewportSize().height, imageHeight, outside: imageHeight - Math.round(box.height), chrome: Math.round(box.height) - await frame.evaluate(() => window.innerHeight) }
-  const tried = [{ height: imageHeight, framing: await measureFraming(frame) }]
-  tried[0].blank = galleryBlankShare(tried[0].framing, imageHeight)
+  const startHeight = Math.max(imageHeight, listingFrame.cardHeight)
+  if (startHeight !== imageHeight) await setImageHeight(page, frame, base, startHeight)
+  const tried = [{ height: startHeight, framing: await measureFraming(frame) }]
+  tried[0].blank = galleryBlankShare(tried[0].framing, startHeight)
   if (tried[0].blank > listingFrame.retryBlankShare) {
-    for (const height of galleryFrameCandidates(imageHeight, listingFrame.maxFrameHeight, { step: listingFrame.step })) {
+    for (const height of galleryFrameCandidates(startHeight, listingFrame.maxFrameHeight, { step: listingFrame.step })) {
       await setImageHeight(page, frame, base, height)
       const framing = await measureFraming(frame)
       tried.push({ height, framing, blank: galleryBlankShare(framing, height) })
@@ -249,9 +255,12 @@ async function frameListingImage(page, frame) {
   if (tried.at(-1).height !== chosen.height) await setImageHeight(page, frame, base, chosen.height)
   // Measured again at the chosen height: it marks the areas that hideBelowCuts uses
   const framing = await measureFraming(frame)
+  // An area kept as it is ends at its bottom edge; the run fails when that edge cuts a row or a control
+  const cutAreas = framing.filter((entry) => entry.cutsThrough)
+  if (cutAreas.length) throw new Error(`The listing image of ${currentId} (${locale}, ${chosen.height}px) ends inside content: ${cutAreas.map((entry) => `${entry.area} at y ${entry.cut} cuts ${entry.cutsThrough.map((atom) => `${atom.kind} ${JSON.stringify(atom.name)} (${atom.top}-${atom.bottom})`).join(", ")}`).join("; ")}`)
   const hidden = await hideBelowCuts(frame, framing.filter((entry) => entry.changed).map(({ index, cut }) => ({ index, cut })))
   return {
-    defaultHeight: imageHeight, imageHeight: chosen.height, reason: chosen.reason, blank: round(galleryBlankShare(framing, chosen.height)),
+    defaultHeight: imageHeight, startHeight, imageHeight: chosen.height, reason: chosen.reason, blank: round(galleryBlankShare(framing, chosen.height)),
     iframe: { top: round(box.y), height: round(box.height), outsideRows: base.outside, frameChrome: base.chrome },
     tried: tried.map((entry) => ({ height: entry.height, blank: round(entry.blank) })),
     areas: framing.map((entry) => ({ ...entry, ...(hidden.find((item) => item.index === entry.index) ?? { hiddenElements: 0, hiddenTextNodes: 0 }) })),
@@ -337,7 +346,11 @@ try {
   }
   if (!ready) throw new Error(`Site server did not start; see ${vitePath}`)
 
-  browser = await chromium.launch()
+  // The Japanese run uses full Chromium, so that a native date field shows the Japanese format; the English run uses the headless
+  // shell (capture-frame-steps.mjs: captureBrowserOptions)
+  browser = await chromium.launch(captureBrowserOptions(locale))
+  manifest.browser.version = browser.version()
+  log(`Browser: ${JSON.stringify(manifest.browser)}`)
   const page = await browser.newPage({ viewport: { width: 1920, height: 900 }, deviceScaleFactor: 1, reducedMotion: "reduce", serviceWorkers: "block" })
   const identities = new WeakMap()
   let nextRequestId = 0
@@ -393,23 +406,10 @@ try {
       entry.frameUrl = requestPolicy(frame.url(), origin).url
       const frameLocale = await frame.locator("html").getAttribute("lang")
       if (frameLocale !== locale) throw new Error(`Preview locale mismatch for ${id}: expected ${locale}, received ${frameLocale}`)
-      if (id === "reference-app") {
-        await frame.waitForFunction(() => window.__fdReference !== undefined)
-        await frame.getByTestId("sign-in-email").fill(demoAccounts.flowBusiness)
-        await frame.getByTestId("sign-in-password").fill(demoPassword)
-        await frame.getByTestId("sign-in-submit").click()
-        await frame.getByTestId("app-shell").waitFor({ state: "visible", timeout: 10_000 })
-        await frame.getByTestId("strategic-metric-mrr").locator("data").waitFor({ state: "visible", timeout: 10_000 })
-      }
-      if (id === "pages-initial-setup") {
-        // The published preview starts signed out. Use its normal form and the existing no-workspace account.
-        await frame.waitForFunction(() => window.__fdReference !== undefined)
-        await frame.getByTestId("sign-in-email").fill(demoAccounts.initialSetup)
-        await frame.getByTestId("sign-in-password").fill(demoPassword)
-        await frame.getByTestId("sign-in-submit").click()
-        await frame.getByTestId("initial-setup").waitFor({ state: "visible", timeout: 10_000 })
-        await frame.getByTestId("initial-setup-name").waitFor({ state: "visible", timeout: 10_000 })
-      }
+      const iframe = page.locator(".managed-preview iframe")
+      const frameTop = (await iframe.boundingBox()).y
+      // Sign-in for the Reference Application and Initial Setup, and Multi-step Registration opened from a customer (capture-frame-steps.mjs)
+      const itemState = await prepareGalleryItem(frame, id)
       await frame.locator('[aria-busy="true"]').first().waitFor({ state: "hidden", timeout: 10_000 })
       // Pending checks end before the capture: no save blocker notice reads 「…を確認しています」 / "Checking …" for 1.5 s in a row
       // (Record Edit checks the loaded company name when it opens, after a 400 ms pause), so a listing image does not show that
@@ -424,7 +424,12 @@ try {
       const heading = (await frame.locator("h1:visible").first().innerText({ timeout: 10_000 })).trim()
       const signInVisible = await frame.getByTestId("sign-in").isVisible()
       if (!heading || (id !== "pages-sign-in" && signInVisible)) throw new Error(`Unexpected sign-in or missing Page heading for ${id}`)
-      entry.screen = { heading, signInVisible }
+      entry.screen = { heading, signInVisible, ...(itemState ?? {}) }
+      if (id === "pages-contract-registration") {
+        // The start date is a native date field, drawn by the browser: the run fails when it is not in the locale's format
+        const value = await frame.getByTestId("registration-startDate").inputValue()
+        entry.screen.startDate = { value, shown: assertDateFieldFormat(locale, await shownDate(page, frame, "registration-startDate"), value) }
+      }
       const expectedCategory = settingsCategories[id]
       if (expectedCategory) {
         const category = await frame.locator('[data-slot="settings-page"]').getAttribute("data-category")
@@ -461,6 +466,14 @@ try {
         }
       }
       if (manifest.blockedRequests.length || manifest.networkFailures.length || manifest.pageErrors.length) throw new Error(`Blocked request, failed request, or page error during ${id}`)
+      // A click in the steps scrolls the capture page when its target is below the window (Record Create, Import, the English Initial
+      // Setup stepper), which moved the frame up by up to 492px, and the frame screenshot then ended with a gray row from outside the
+      // frame. The page is scrolled back, and the run fails unless the frame is where it was before the steps
+      const movedTo = (await iframe.boundingBox()).y
+      await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }))
+      const capturedAt = (await iframe.boundingBox()).y
+      entry.frameTop = { beforeSteps: round(frameTop), afterSteps: round(movedTo), captured: round(capturedAt) }
+      if (Math.abs(capturedAt - frameTop) > 0.01) throw new Error(`The preview frame of ${id} is at y ${capturedAt}, not at y ${frameTop} as before the capture steps`)
       entry.framing = await frameListingImage(page, frame)
       log(`Framing ${id} (${locale}): height ${entry.framing.defaultHeight}->${entry.framing.imageHeight} (${entry.framing.reason}; blank ${entry.framing.tried.map((tried) => `${tried.height}:${tried.blank}`).join(" ")}); ${entry.framing.areas.map((area) => `${area.area} ${area.bottom}->${area.cut}${area.fallback ? " (unchanged: line too high)" : ""}`).join("; ") || "no cut area"}`)
       const { bytes, card } = await cardImageBytes(page, frame)

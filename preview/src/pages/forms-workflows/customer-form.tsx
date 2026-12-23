@@ -4,7 +4,7 @@ import { CircleAlert, LoaderCircle, RotateCw } from "lucide-react"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldOptionalMark, FieldSet } from "@/components/ui/field"
+import { Field, FieldControl, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLabelRow, FieldLegend, FieldOptionalMark, FieldSet, FieldStatus } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
@@ -27,6 +27,7 @@ import {
   type Customer,
 } from "../../data/forms-workflows/server"
 import { usePreviewLocale } from "../../preview-locale"
+import { EMAIL_FORMAT_SHORT, END_AFTER_START_SHORT, PHONE_SHORT, REQUIRED_SHORT, emailFormatRule, shortText, type ShortText } from "./rule-shorts"
 
 // 顧客の登録と編集のフォーム（製品側のコードの例）。登録と編集で、項目の順序とまとまりを同じにする。
 // - 保存ボタンは、必須の項目がそろい、すべての検証が成功するまで押せない。理由をボタンの近くに示す。
@@ -71,6 +72,9 @@ export const emptyCustomer: CustomerValues = {
 export const customerToValues = (c: Customer): CustomerValues => ({ ...emptyCustomer, ...c, plan: c.plan || null })
 
 const NOTE_MAX = 200
+const EMAIL_FORMAT = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const PHONE_FORMAT = /^[0-9-]{10,13}$/
+const ZIP_FORMAT = /^\d{3}-?\d{4}$/
 const kinds = [
   { value: "corporate", label: "法人" },
   { value: "individual", label: "個人" },
@@ -100,10 +104,10 @@ function customerFields(exceptId: string | undefined, ws: string, tr: (text: str
       requiredMessage: tr("メールアドレスを入力してください"),
       normalize: (v) => v.trim().toLowerCase(),
       validate: (v) =>
-        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? null : tr("メールアドレスの形式が正しくありません。「@」の後にドメイン名を入力してください（例：yamada@example.com）"),
+        EMAIL_FORMAT.test(v.trim()) ? null : tr("メールアドレスの形式が正しくありません。「@」の後にドメイン名を入力してください（例：yamada@example.com）"),
     },
-    phone: { label: tr("電話番号"), validate: (v) => (/^[0-9-]{10,13}$/.test(v) ? null : tr("電話番号は数字とハイフンで入力してください（例：03-1234-5678）")) },
-    zip: { label: tr("郵便番号"), validate: (v) => (/^\d{3}-?\d{4}$/.test(v) ? null : tr("郵便番号は 7 桁の数字で入力してください（例：100-0001）")) },
+    phone: { label: tr("電話番号"), validate: (v) => (PHONE_FORMAT.test(v) ? null : tr("電話番号は数字とハイフンで入力してください（例：03-1234-5678）")) },
+    zip: { label: tr("郵便番号"), validate: (v) => (ZIP_FORMAT.test(v) ? null : tr("郵便番号は 7 桁の数字で入力してください（例：100-0001）")) },
     address: { label: tr("住所"), normalize: (v) => v.trim() },
     plan: { label: tr("契約プラン"), required: true, requiredMessage: tr("契約プランを選んでください") },
     start: { label: tr("開始日"), required: true, requiredMessage: tr("契約の開始日を入力してください") },
@@ -155,7 +159,7 @@ export function CustomerForm({
   const locale = usePreviewLocale()
   const fields = useMemo(() => customerFields(customerId, ws, tr, locale), [customerId, ws, locale])
   // スコープ：ワークスペースとレコード。編集は変更がなければ保存しない（requireChanges）
-  const form = useFormState<CustomerValues>({ initialValues: initial, fields, scopeKey: `${ws}:${customerId ?? "new"}`, requireChanges: mode === "edit" })
+  const form = useFormState<CustomerValues>({ initialValues: initial, fields, scopeKey: `${ws}:${customerId ?? "new"}`, requireChanges: mode === "edit", locale })
   const id = (name: keyof CustomerValues) => `${idPrefix}-${name}`
   const noticeId = `${idPrefix}-save-notice`
   const continueRef = useRef(false)
@@ -283,7 +287,10 @@ export function CustomerForm({
   const codeStatus = form.asyncStatus("code")
   const checkingCode = codeStatus === "validating"
   // 顧客コードの確認の結果と、規則のエラー（未入力、形式）。配置を変えずに示す（ラベルの行の末尾の短い文と、入力欄の中のアイコンかボタン）。
-  // 入力欄の下の説明（形式と、重複できないこと）は、どの状態でも変えない。全文は読み上げの領域（status）と入力欄の説明で伝える
+  // 入力欄の下の説明（形式と、重複できないこと）は、どの状態でも変えない。全文は読み上げの領域（status）と入力欄の説明で伝える。
+  // 形式のエラーの短い文は、全文と同じ例（「例：C-0123」）。以前の「C-0123 の形にしてください」は、入力欄の幅（max-w-64）のラベルの行に
+  // 既定の文字の大きさでも収まらず、Chromium では 3〜5px 省かれた（Item 50）。収まらない短い文は次の行へ送るため、そのままでは既定の
+  // 文字の大きさで下の欄が動く
   const codeError = form.error("code")
   const codeValue = form.values.code
   const codeRule = codeError === null ? null : codeValue.trim() === "" ? ("required" as const) : !/^C-\d{4}$/.test(codeValue) ? ("format" as const) : null
@@ -300,15 +307,62 @@ export function CustomerForm({
     (codeRule === "required"
       ? { kind: codeRule, short: tr("入力してください"), full: tr(codeError!) }
       : codeRule === "format"
-        ? { kind: codeRule, short: tr("C-0123 の形にしてください"), full: tr(codeError!) }
+        ? { kind: codeRule, short: tr("例：C-0123"), full: tr(codeError!) }
         : null)
   // サーバーが保存の時に返したエラーは、これまでどおり入力欄の下に示す（保存の操作の後に出る）
   const codeServerError = codeError !== null && !codeRule && codeResult?.kind !== "duplicate" ? codeError : null
   const recheckCodeLabel = tr("顧客コードをもう一度確かめる")
   const recheckCode = useRemovalFocus(id("code"))
+  // 郵便番号の形のエラー（規則のエラー）。Blur で出るため、次の欄（契約のプランの Select など）を押した瞬間に出る。入力欄の下の説明を
+  // エラーの文に入れ替えると行の数が変わり（393px の日本語で 1 行から 2 行）、押している Select が 21px 動いた（Item 50）。顧客コードと
+  // 同じく、ラベルの行の末尾の短い文と入力欄の中のアイコンで示し、全文は sr-only の FieldError（入力欄の説明）にする。説明は入れ替えない
+  const zipError = form.error("zip")
+  const zipRule = zipError !== null && form.values.zip.trim() !== "" && !ZIP_FORMAT.test(form.values.zip)
+  // サーバーが保存の時に返したエラーは、入力欄の下に示す（保存の操作の後に出る）
+  const zipServerError = zipError !== null && !zipRule ? zipError : null
   // 郵便番号からの住所の補完の状態。住所の入力欄の中の Loading と、住所のラベルの行の末尾の短い文で示す（配置を変えない）
   const zipShort =
     zipState === "filled" ? tr("郵便番号から入力しました") : zipState === "none" ? tr("住所が見つかりませんでした") : zipState === "kept" ? tr("入力した住所を残しました") : null
+  // そのほかの項目の規則のエラー（未入力、形式、範囲、文字数）も、配置を変えずに示す（Item 50）。Blur で出るため（日付は値を変えた時点）、
+  // 次の欄や保存のボタンを押した瞬間に出る。以前は入力欄の下に文が入り、項目が高くなって、押している次の欄が動いた（離した位置が外れ、
+  // 押した操作が失われる）。ラベルの行の終わりの短い文（直し方）、入力欄の中のアイコン、全文は入力欄の説明（sr-only の FieldError）。
+  // 規則のエラーかは値で決める（サーバーが保存の時に返したエラーは、規則に合う値に返るため、これまでどおり入力欄の下に示す）。
+  // 備考の文字数は、入力欄の下の文字数（「201 / 200文字」）が上限を示すため、短い文を置かない。文字数の文はエラーの間も置き換えない
+  const values = form.values
+  const ruleOf = (name: "company" | "lastName" | "firstName" | "email" | "phone" | "start" | "end" | "note"): ShortText | null | undefined => {
+    const value = values[name]
+    if (name === "company" || name === "lastName" || name === "firstName" || name === "start") return value.trim() === "" ? REQUIRED_SHORT : undefined
+    if (name === "email") {
+      if (value.trim() === "") return REQUIRED_SHORT
+      if (EMAIL_FORMAT.test(value.trim())) return undefined
+      return EMAIL_FORMAT_SHORT[emailFormatRule(value.trim()) ?? "incomplete-domain"]
+    }
+    if (name === "phone") return value !== "" && !PHONE_FORMAT.test(value) ? PHONE_SHORT : undefined
+    if (name === "end") return values.start && value && value < values.start ? END_AFTER_START_SHORT : undefined
+    return value.length > NOTE_MAX ? null : undefined
+  }
+  const rule = (name: Parameters<typeof ruleOf>[0]) => {
+    const error = form.error(name)
+    const kind = error === null ? undefined : ruleOf(name)
+    const isRule = kind !== undefined
+    return {
+      rule: isRule,
+      short: kind ? shortText(kind, locale) : null,
+      error: error && (
+        <FieldError className={isRule ? "sr-only" : undefined} data-testid={`${idPrefix}-${name}-error`}>
+          {tr(error)}
+        </FieldError>
+      ),
+    }
+  }
+  const company = rule("company")
+  const lastName = rule("lastName")
+  const firstName = rule("firstName")
+  const email = rule("email")
+  const phone = rule("phone")
+  const start = rule("start")
+  const end = rule("end")
+  const note = rule("note")
 
   return (
     <form
@@ -352,24 +406,36 @@ export function CustomerForm({
             </Field>
             {corporate && (
               <Field invalid={!!form.error("company")}>
-                <FieldLabel>{tr("会社名")}</FieldLabel>
-                <Input {...text("company")} autoComplete="organization" />
+                <FieldLabelRow status={company.short} data-testid={`${idPrefix}-company-label-row`}>
+                  <FieldLabel>{tr("会社名")}</FieldLabel>
+                </FieldLabelRow>
+                <FieldControl invalid={company.rule}>
+                  <Input {...text("company")} autoComplete="organization" />
+                </FieldControl>
                 <FieldDescription>{tr("「株式会社」などを含む正式な名前")}</FieldDescription>
-                {err("company")}
+                {company.error}
               </Field>
             )}
             <FieldSet>
               <FieldLegend variant="label">{corporate ? tr("担当者の氏名") : tr("氏名")}</FieldLegend>
               <FormRow>
                 <Field invalid={!!form.error("lastName")}>
-                  <FieldLabel>{tr("姓")}</FieldLabel>
-                  <Input {...text("lastName")} autoComplete="family-name" />
-                  {err("lastName")}
+                  <FieldLabelRow status={lastName.short} data-testid={`${idPrefix}-lastName-label-row`}>
+                    <FieldLabel>{tr("姓")}</FieldLabel>
+                  </FieldLabelRow>
+                  <FieldControl invalid={lastName.rule}>
+                    <Input {...text("lastName")} autoComplete="family-name" />
+                  </FieldControl>
+                  {lastName.error}
                 </Field>
                 <Field invalid={!!form.error("firstName")}>
-                  <FieldLabel>{tr("名")}</FieldLabel>
-                  <Input {...text("firstName")} autoComplete="given-name" />
-                  {err("firstName")}
+                  <FieldLabelRow status={firstName.short} data-testid={`${idPrefix}-firstName-label-row`}>
+                    <FieldLabel>{tr("名")}</FieldLabel>
+                  </FieldLabelRow>
+                  <FieldControl invalid={firstName.rule}>
+                    <Input {...text("firstName")} autoComplete="given-name" />
+                  </FieldControl>
+                  {firstName.error}
                 </Field>
               </FormRow>
             </FieldSet>
@@ -377,18 +443,19 @@ export function CustomerForm({
               {/*
                 確認中、確認の結果、規則のエラーは、配置を変えずに示す（#66、Item 43）。入力欄の下や横に文とボタンを出し入れすると、
                 下の欄と、開いている Select（契約プラン）の一覧が動き、押している間に動くと隣の候補が選ばれる。
-                - 短い文は、ラベルの行の末尾に置く（行の高さを変えない。折り返さない）。行の幅は入力欄に合わせる（文を入力欄の近くに置く）。
+                - 短い文は、ラベルの行の末尾に置く（FieldLabelRow と FieldStatus。既定の文字の大きさでは行の高さを変えない。文字を大きくして
+                  収まらない場合は、短い文を次の行へ送り、省かない。Item 50）。行の幅は入力欄に合わせる（文を入力欄の近くに置く）。
                 - 入力欄の中の末尾：確認中は Loading、重複と規則のエラーはエラーのアイコン、確かめられなかった場合は確かめ直すボタン。
                 - 全文：確認の結果は下の status（読み上げる）、規則のエラーは sr-only の FieldError（入力欄の説明）。
               */}
-              <div className="flex w-full max-w-64 min-w-0 items-center justify-between gap-3">
-                <FieldLabel className="shrink-0">{tr("顧客コード")}</FieldLabel>
+              <FieldLabelRow className="max-w-64" data-testid={`${idPrefix}-code-label-row`}>
+                <FieldLabel>{tr("顧客コード")}</FieldLabel>
                 {codeShown && (
-                  <span aria-hidden="true" data-testid={`${idPrefix}-code-result`} data-result={codeShown.kind} className={cn("min-w-0 truncate text-ui leading-snug", codeShown.kind === "valid" ? "text-muted-foreground" : "text-destructive")}>
+                  <FieldStatus variant={codeShown.kind === "valid" ? "muted" : "destructive"} data-testid={`${idPrefix}-code-result`} data-result={codeShown.kind}>
                     {codeShown.short}
-                  </span>
+                  </FieldStatus>
                 )}
-              </div>
+              </FieldLabelRow>
               <div className="relative w-full max-w-64">
                 {/* フォーカスがある間は、末尾の余白を最も広い値で固定する（WebKit は、フォーカスのある入力欄の余白が変わると、その入力欄へ
                     スクロールする。Record Create の会社名と同じ。Item 43） */}
@@ -444,36 +511,61 @@ export function CustomerForm({
           </SectionHeader>
           <FieldGroup>
             <Field invalid={!!form.error("email")}>
-              <FieldLabel>{tr("メールアドレス")}</FieldLabel>
-              <Input {...text("email")} type="email" autoComplete="email" />
-              {err("email")}
+              <FieldLabelRow status={email.short} data-testid={`${idPrefix}-email-label-row`}>
+                <FieldLabel>{tr("メールアドレス")}</FieldLabel>
+              </FieldLabelRow>
+              <FieldControl invalid={email.rule}>
+                <Input {...text("email")} type="email" autoComplete="email" />
+              </FieldControl>
+              {email.error}
             </Field>
             <Field invalid={!!form.error("phone")}>
-              <FieldLabel>{tr("電話番号")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
-              </FieldLabel>
-              <Input {...text("phone")} type="tel" autoComplete="tel" className="max-w-60" />
-              {err("phone")}
+              <FieldLabelRow status={phone.short} className="max-w-72" data-testid={`${idPrefix}-phone-label-row`}>
+                <FieldLabel>{tr("電話番号")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
+                </FieldLabel>
+              </FieldLabelRow>
+              <FieldControl invalid={phone.rule} className="max-w-72">
+                <Input {...text("phone")} type="tel" autoComplete="tel" />
+              </FieldControl>
+              {phone.error}
             </Field>
-            <Field invalid={!!form.error("zip")}>
-              <FieldLabel>{tr("郵便番号")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
-              </FieldLabel>
-              <Input {...text("zip")} inputMode="numeric" autoComplete="postal-code" className="max-w-40" />
-              {form.error("zip") ? err("zip") : <FieldDescription>{tr("入力すると、住所の都道府県と市区町村を補完します")}</FieldDescription>}
+            <Field invalid={!!zipError}>
+              <FieldLabelRow className="max-w-64" data-testid={`${idPrefix}-zip-label-row`}>
+                <FieldLabel>{tr("郵便番号")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
+                </FieldLabel>
+                {zipRule && (
+                  <FieldStatus data-testid={`${idPrefix}-zip-rule`}>
+                    {tr("7 桁の数字で入力")}
+                  </FieldStatus>
+                )}
+              </FieldLabelRow>
+              <div className="relative w-full max-w-40">
+                {/* フォーカスがある間は、末尾の余白を固定する（WebKit のスクロール。forms.md） */}
+                <Input {...text("zip")} inputMode="numeric" autoComplete="postal-code" className={cn(zipRule ? "pe-11" : undefined, "focus:pe-11")} />
+                {zipRule && <CircleAlert aria-hidden="true" data-testid={`${idPrefix}-zip-rule-icon`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-destructive" />}
+              </div>
+              <FieldDescription>{tr("入力すると、住所の都道府県と市区町村を補完します")}</FieldDescription>
+              {zipServerError && <FieldError data-testid={`${idPrefix}-zip-error`}>{tr(zipServerError)}</FieldError>}
+              {zipRule && (
+                <FieldError className="sr-only" data-testid={`${idPrefix}-zip-error`}>
+                  {tr(zipError!)}
+                </FieldError>
+              )}
             </Field>
             <Field>
               {/*
                 郵便番号からの補完の状態は、配置を変えずに示す（Item 43）。探している間は入力欄の中の末尾の Loading、結果はラベルの行の
                 末尾の短い文。住所の下に文を出し入れすると、下の契約プランの Select と、開いている一覧が動く。全文は読み上げの領域で伝える
               */}
-              <div className="flex min-w-0 items-center justify-between gap-3">
-                <FieldLabel className="shrink-0">{tr("住所")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
+              <FieldLabelRow data-testid={`${idPrefix}-address-label-row`}>
+                <FieldLabel>{tr("住所")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
                 </FieldLabel>
                 {zipShort && (
-                  <span aria-hidden="true" data-testid={`${idPrefix}-zip-result`} data-result={zipState} className="min-w-0 truncate text-ui leading-snug text-muted-foreground">
+                  <FieldStatus variant="muted" data-testid={`${idPrefix}-zip-result`} data-result={zipState}>
                     {zipShort}
-                  </span>
+                  </FieldStatus>
                 )}
-              </div>
+              </FieldLabelRow>
               <div className="relative">
                 <Input {...text("address")} autoComplete="street-address" className={cn(zipState === "loading" ? "pe-11" : undefined, "focus:pe-11")} />
                 {zipState === "loading" && (
@@ -520,28 +612,40 @@ export function CustomerForm({
               <FieldLegend variant="label">{tr("契約の期間")}</FieldLegend>
               <FormRow>
                 <Field invalid={!!form.error("start")}>
-                  <FieldLabel>{tr("開始日")}</FieldLabel>
-                  <Input id={id("start")} type="date" value={form.values.start} required onChange={(e) => form.setValue("start", e.target.value, { commit: true })} />
-                  {err("start")}
+                  <FieldLabelRow status={start.short} data-testid={`${idPrefix}-start-label-row`}>
+                    <FieldLabel>{tr("開始日")}</FieldLabel>
+                  </FieldLabelRow>
+                  <FieldControl invalid={start.rule}>
+                    <Input id={id("start")} type="date" value={form.values.start} required onChange={(e) => form.setValue("start", e.target.value, { commit: true })} />
+                  </FieldControl>
+                  {start.error}
                 </Field>
                 <Field invalid={!!form.error("end")}>
-                  <FieldLabel>{tr("終了日")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
-                  </FieldLabel>
-                  <Input id={id("end")} type="date" value={form.values.end} onChange={(e) => form.setValue("end", e.target.value, { commit: true })} />
-                  {err("end")}
+                  <FieldLabelRow status={end.short} data-testid={`${idPrefix}-end-label-row`}>
+                    <FieldLabel>{tr("終了日")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
+                    </FieldLabel>
+                  </FieldLabelRow>
+                  <FieldControl invalid={end.rule}>
+                    <Input id={id("end")} type="date" value={form.values.end} onChange={(e) => form.setValue("end", e.target.value, { commit: true })} />
+                  </FieldControl>
+                  {end.error}
                 </Field>
               </FormRow>
             </FieldSet>
             <Field invalid={!!form.error("note")}>
-              <FieldLabel>{tr("備考")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
-              </FieldLabel>
-              <Textarea {...text("note")} rows={3} />
-              {form.error("note") ? (
-                err("note")
-              ) : (
-                <FieldDescription>
-                  {form.values.note.length} / {NOTE_MAX}{tr("文字")}</FieldDescription>
-              )}
+              <FieldLabelRow status={note.short} data-testid={`${idPrefix}-note-label-row`}>
+                <FieldLabel>{tr("備考")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
+                </FieldLabel>
+              </FieldLabelRow>
+              <FieldControl invalid={note.rule}>
+                <Textarea {...text("note")} rows={3} />
+              </FieldControl>
+              {/* 文字数は、エラーの間も置き換えない（上限と超えた数を示す。短い文の代わり） */}
+              {/* 英語は数と単位の間に空白を入れる（以前は「201 / 200characters」） */}
+              <FieldDescription data-testid={`${idPrefix}-note-count`}>
+                {locale === "en" ? `${form.values.note.length} / ${NOTE_MAX} characters` : `${form.values.note.length} / ${NOTE_MAX}文字`}
+              </FieldDescription>
+              {note.error}
             </Field>
           </FieldGroup>
         </Section>
@@ -616,7 +720,7 @@ export function CustomerForm({
  * （<body> に落とさない）。キーボード（Enter、Space）、支援技術の操作、フォーカスがある間に結果が変わった場合を含む。
  * ポインターで押す場合は、mousedown の既定の動作を止め、フォーカスをそれまでの場所に残す（Record Create の会社名と同じ）
  */
-function useRemovalFocus(inputId: string) {
+export function useRemovalFocus(inputId: string) {
   const node = useRef<HTMLButtonElement | null>(null)
   const hadFocus = useRef(false)
   const ref = useCallback((next: HTMLButtonElement | null) => {

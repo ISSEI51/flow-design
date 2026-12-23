@@ -520,7 +520,7 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
         pending: w.summary.pending,
         inReview: w.summary.inReview,
         dailyTarget: w.dailyTarget,
-        businessHours: { label: hours ? `${hours.start}〜${hours.end}` : null, elapsed: w.summary.businessHoursElapsed },
+        businessHours: { label: hours ? `${hours.start}${en ? "–" : "〜"}${hours.end}` : null, elapsed: w.summary.businessHoursElapsed },
         asOfLabel: clockTime(w.meta.asOf, timeZone),
         days: w.byDay.map((d) => ({ key: d.day, label: monthDay(d.day), fullLabel: en ? dateTime(new Date(`${d.day}T00:00:00Z`).getTime(), "UTC", "en").split(" ")[0] : fullDay(d.day), values: { processed: d.processed, received: d.received }, inProgress: d.day === w.summary.day })),
         jobs: { running: w.jobs.running + w.jobs["cancel-requested"], queued: w.jobs.queued, needsReview: w.jobs.unknown + w.jobs.failed + w.jobs.partial },
@@ -542,9 +542,11 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
           id: a.id,
           version: a.version,
           title: a.companyName,
-          detail: en ? `${planDisplayName(a.planId, locale)} · ${a.assigneeName ? `Assigned to ${a.assigneeName}` : "Unassigned"}` : `${planName(a.planId)}・${a.assigneeName ? `担当 ${a.assigneeName}` : "担当なし"}`,
+          // 担当者は別の部分にする（名前の途中で改行しない。QueueRow.detail）
+          detail: en ? [planDisplayName(a.planId, locale), a.assigneeName ? `Assigned to ${a.assigneeName}` : "Unassigned"] : [planName(a.planId), a.assigneeName ? `担当 ${a.assigneeName}` : "担当なし"],
           statusLabel: en ? ({ received: "Received", "in-review": "In review", approved: "Approved", rejected: "Rejected" } as Record<typeof a.status, string>)[a.status] : applicationStatusLabels[a.status],
-          receivedLabel: en ? `Received ${dateTime(a.receivedAt, timeZone, locale)}` : `${dateTime(a.receivedAt, timeZone)} 受付`,
+          // 受け付けた日時。状態の「受付」/ "Received" と同じ語にしない（「受付・… 受付」と重なった。v0.1.2 から）
+          receivedLabel: en ? `Submitted ${dateTime(a.receivedAt, timeZone, locale)}` : `${dateTime(a.receivedAt, timeZone)} 申込`,
           processedLabel,
           operation: processedLabel ? null : (rowOps[a.id] ?? null),
           link: a.customerId ? { label: en ? `View ${a.companyName} details` : `${a.companyName}の詳細`, ...linkTo(destination("data.detail", { customerId: a.customerId })) } : undefined,
@@ -637,6 +639,9 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
         },
         onRefresh: reloadAll,
         updatedLabel: updatedAt > 0 ? (en ? `Updated ${clockTime(updatedAt, timeZone)}` : `${clockTime(updatedAt, timeZone)} に更新`) : null,
+        // 最初の取得を待っている間（権限の確認中を含む。確認が終わるまで取得を始めない）は、現在の時刻で同じ形の文を作り、同じ大きさの場所を確保する。
+        // 3 つの領域がすべて取得しない状態（機能の停止）では置かない（更新の時刻は示されないため）
+        updatedPlaceholder: updatedAt === 0 && (content.mode === "pending" || [workload, jobs, queue].some((r) => r.status === "loading")) ? (en ? `Updated ${clockTime(backend.clock.now(), timeZone)}` : `${clockTime(backend.clock.now(), timeZone)} に更新`) : null,
         refreshing: workload.status === "refreshing" || jobs.status === "refreshing" || queue.status === "refreshing",
       }}
       services={{

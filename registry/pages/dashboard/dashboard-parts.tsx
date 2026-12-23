@@ -48,10 +48,14 @@ type DashboardLink = { href: string; onClick?: (event: React.MouseEvent<HTMLAnch
 /** ラベル付きの移動先。linkLabel は、移動のリンクの名前（label が事項の文の場合。同じ名前のリンクを並べないために、対象を含める） */
 type DashboardAction = { id: string; label: string; description?: string; link: DashboardLink; linkLabel?: string }
 
-/** 領域の取得の失敗の表示（AnalysisRegion の error）。前の結果がある再取得の失敗は warning にして、前の結果を残す */
+/**
+ * 領域の取得の失敗の表示（AnalysisRegion の error）。前の結果がある再取得の失敗は warning にして、前の結果を残す。
+ * 取得の失敗には説明の文を置かない。見出しが何を取得できなかったかを示し、再試行のボタンは失敗した領域の中にあり、ほかの領域は画面に見えている
+ * （v0.1.1 までは「ほかの領域は表示しています。この領域だけを取得し直せます。」を示していた）
+ */
 function regionErrorOf<T>(region: DashboardRegionData<T>, name: string, locale: "ja" | "en" = "ja") {
   if (region.status === "error") {
-    return { title: locale === "en" ? `Could not load ${name}` : `${name}を取得できませんでした`, description: locale === "en" ? "Other sections remain available. You can retry this section." : "ほかの領域は表示しています。この領域だけを取得し直せます。", onRetry: region.onRetry }
+    return { title: locale === "en" ? `Could not load ${name}` : `${name}を取得できませんでした`, onRetry: region.onRetry }
   }
   if (region.refreshFailed) {
     return { title: locale === "en" ? `Could not refresh ${name}` : `${name}を更新できませんでした`, description: locale === "en" ? "Previously loaded results are shown." : "前に取得した結果を表示しています。", onRetry: region.onRetry, variant: "warning" as const }
@@ -60,7 +64,7 @@ function regionErrorOf<T>(region: DashboardRegionData<T>, name: string, locale: 
 }
 
 /** AnalysisRegion の再取得の表示と再試行の名前。英語の画面で、Pattern の既定の日本語（「更新中」「表示中：」「再試行」）を示さない */
-const regionLabelsOf = (locale: "ja" | "en" = "ja") => (locale === "en" ? { stalePrefix: "Showing: ", refreshLabel: "Refreshing", retryLabel: "Try again" } : {})
+const regionLabelsOf = (locale: "ja" | "en" = "ja") => (locale === "en" ? { stalePrefix: "Showing: ", refreshLabel: "Refreshing", retryLabel: "Try again", retryWaitLabel: "You can retry after the sections above load" } : {})
 
 /**
  * 一覧の項目の中で押したボタンが消えた（結果の文に置き換わった、項目が一覧から外れた）ときに、フォーカスを body に落とさない。
@@ -175,8 +179,8 @@ function DashboardTrendChart({
   const firstPartial = points.findIndex((p) => p.inProgress)
   const config = {
     confirmed: { label: currentLabel, color: "var(--chart-1)", indicator: "line" },
-    ...(firstPartial >= 0 ? { partial: { label: locale === "en" ? "In progress" : "集計の途中", color: "var(--chart-1)", indicator: "dashed" } } : {}),
-    ...(baselineLabel ? { baseline: { label: baselineLabel, color: "var(--border-strong)", indicator: "dashed" } } : {}),
+    ...(firstPartial >= 0 ? { partial: { label: locale === "en" ? "In progress" : "集計の途中", color: "var(--chart-1)", indicator: "dashed", dash: "2 3" } } : {}),
+    ...(baselineLabel ? { baseline: { label: baselineLabel, color: "var(--border-strong)", indicator: "dashed", dash: "4 4" } } : {}),
   } satisfies ChartConfig
   // 描画のたびに配列を作り直さない（同じ値で、グラフの線の描き直しの動きを繰り返さない）
   const rows = React.useMemo(

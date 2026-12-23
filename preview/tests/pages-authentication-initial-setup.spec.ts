@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test"
 
 import { collectPageErrors } from "./page-errors"
 import { DEMO_PASSWORD, expectRoute, NAKAMURA, openAuth, requestCount, SATO, submitSignIn, WATANABE } from "./pages-authentication-helpers"
+import { actWhileRuleErrorAppears } from "./rule-error-layout"
 
 // Initial Setup（#/pages-initial-setup）と、Getting Started の Checklist（作成の後の利用画面の上部）の検品。
 collectPageErrors(test)
@@ -193,4 +194,26 @@ test.describe("Initial Setup", () => {
     await page.getByTestId("initial-setup-member-continue").click()
     await expectRoute(page, "dashboard.strategic")
   })
+})
+
+// Item 50：組織名の規則のエラー（未入力、文字数）は、配置を変えずに示す。組織名から離れた時（Blur）に出る。次へは、組織名に誤りがある間は
+// Focusable Disabled のため、押しても Blur は起きない（Tab や、ほかの場所を押した時に出る）。以前はエラーの文が入力欄の下に入り、
+// 項目が高くなって、次へが動いた。短い文はラベルの行の終わり、アイコンは入力欄の中、全文は入力欄の説明
+test.describe("Initial Setup: organization-name rule errors that appear on blur do not move 次へ (item 50)", { tag: "@webkit" }, () => {
+  const CASES = [
+    { locale: "ja", rule: "too-long", value: "あ".repeat(61), short: "60 文字以内にしてください", full: "組織名は 60 文字以内で入力してください（入力：61 文字）" },
+    { locale: "ja", rule: "required", value: "", short: "入力してください", full: "組織名を入力してください" },
+    { locale: "en", rule: "too-long", value: "a".repeat(61), short: "≤ 60 characters", full: "Please enter the organization name within 60 characters (input: 61 characters)" },
+  ] as const
+  for (const c of CASES) {
+    test(`${c.locale}: the ${c.rule} error keeps the field height and 次へ in place`, async ({ page }) => {
+      await page.goto(`/${c.locale === "en" ? "?locale=en" : ""}#/pages-initial-setup`)
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      await submitSignIn(page, NAKAMURA)
+      const control = page.getByTestId("initial-setup-name")
+      await control.fill("x")
+      await control.fill(c.value)
+      await actWhileRuleErrorAppears(page, control, page.getByTestId("initial-setup-next"), () => control.blur(), c)
+    })
+  }
 })

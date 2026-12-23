@@ -160,7 +160,7 @@ const [confirm, setConfirm] = useState(false)
 | 重なり順 | 2 つの層に分ける（下表）。同じ層の中では、開いた順に DOM の後ろへ追加され、後から開いたものが前面になる。z-index を上げて重なりを直さない |
 | 背景 | 黒 40%、ぼかしなし。Dialog、Alert Dialog、Sheet（編集）、Drawer で同じ |
 | フォーカス | モーダルは開くと中に移し、閉じ込め、閉じると戻す（Base UI） |
-| スクロール | モーダルは背景のスクロールを止める。Popover と閲覧の Sheet は止めない |
+| スクロール | モーダルは背景のスクロールを止める。ただし、Dropdown Menu と Select をタップで開いたときは、Base UI が止めない（メニューの外で指を動かして閉じられるようにするため。画面の幅に近いメニューを除く）。Popover、閲覧の Sheet、Combobox と Multi Select のメニューは止めない。Popover、Dropdown Menu、Select、Combobox と Multi Select のメニューの上で始まったホイールとタッチのスクロールは、中でその向きにスクロールできない場合は文書に続けない（`overscroll-contain` と、v0.1.2 から `registry/hooks/use-overscroll-contain.ts`。[Popover](popover.md#5-behavior)、[Dropdown Menu](dropdown-menu.md#5-behavior)、[Select](select.md#5-behavior)、[Combobox](combobox.md#5-behavior)） |
 | 画面の端 | Popover と Dropdown Menu は、画面の端から 8px 以内に入らないよう、位置と向きを変える（`collisionPadding`） |
 | 動き | 開閉は Base UI の `data-starting-style` と `data-ending-style` による CSS の transition。動きを減らす設定では、大きさと位置を変えない |
 | 名前と説明 | タイトルが `aria-labelledby`、説明が `aria-describedby` に入る（Base UI） |

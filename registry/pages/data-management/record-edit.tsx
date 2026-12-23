@@ -83,6 +83,7 @@ export function RecordEdit(props: RecordEditProps) {
 
 function RecordEditBody(props: RecordEditProps) {
   const t = usePageText()
+  const en = usePageLocale() === "en"
   const { scopeKey, dataScopeKey, customerId, fetchDetail, listLink, detailLink, refreshKey = 0 } = props
   const viewAccess = viewAccessOf(props.access, props.permissions)
   const viewing = viewAccess === "allowed"
@@ -136,7 +137,8 @@ function RecordEditBody(props: RecordEditProps) {
   // 知らせは保護された情報を含まないため、認可の確認中も表示を保つ（確認のたびに入れ替えて、読み上げとフォーカスを繰り返さない）
   const missing = viewAccess !== "denied" && lostKind === "missing"
   const refused = viewAccess !== "denied" && lostKind === "refused"
-  // 通信の一時的な失敗：入力を残し、フォームの上に理由と再試行を示す
+  // 通信の一時的な失敗：入力を残し、保存のボタンの近くの理由（FormActions の notice の先頭）に、理由と再試行を示す（Item 50。以前は
+  // フォームの上に示し、現れると、押している欄と開いている一覧が動いた）
   const temporaryFailure = viewing && !lostKind && first !== null && detail.status === "error"
   const showName = viewing && first !== null && !lostKind
   // フォームを外したときは、知らせの見出しへフォーカスを移す（入力欄にあったフォーカスを <body> に落とさない）
@@ -193,11 +195,19 @@ function RecordEditBody(props: RecordEditProps) {
         <PageHeaderContent>
           {/* 認可の確認中は、見出しに顧客の名前を入れない */}
           <PageHeaderTitle data-testid="record-edit-title">
+            {/* 英語は動詞を先に置く（「Edit 富士見印刷株式会社」）。日本語の語順の訳を名前の後に付けない */}
             {showName ? (
-              <>
-                {first.name}
-                <span className="whitespace-nowrap">{t("を編集")}</span>
-              </>
+              en ? (
+                <>
+                  <span className="whitespace-nowrap">Edit </span>
+                  {first.name}
+                </>
+              ) : (
+                <>
+                  {first.name}
+                  <span className="whitespace-nowrap">{t("を編集")}</span>
+                </>
+              )
             ) : (
               t("顧客を編集")
             )}
@@ -247,12 +257,8 @@ function RecordEditBody(props: RecordEditProps) {
         <DataRegionError retryLabel={t("再試行")} title={t("顧客の情報を取得できませんでした")} onRetry={reload} data-testid="record-edit-error" />
       ) : first ? (
         // 閲覧の権限を失った場合だけ作り直す（入力を表示しない）。認可の再確認や、編集の権限の変更では作り直さない
-        <>
-          {temporaryFailure && (
-            <DataRegionError retryLabel={t("再試行")} variant="warning" title={t("最新の内容を取得できませんでした")} description={t("入力した内容は残っています。保存すると、サーバーがほかの人の変更を確かめます。")} onRetry={reload} data-testid="record-edit-refresh-failed" />
-          )}
-          <EditForm key={`${scopeKey}:${first.id}`} {...props} record={first} latest={viewing ? latest : null} hidden={!viewing} reloadLatest={reload} latestFailed={viewing && (detail.status === "error" || detail.refreshFailed)} onStateChange={setFormState} />
-        </>
+        // 取得し直しの失敗（temporaryFailure）は、フォームの上ではなく、操作の領域（FormActions）の理由の文に示す（EditForm）
+        <EditForm key={`${scopeKey}:${first.id}`} {...props} record={first} latest={viewing ? latest : null} hidden={!viewing} reloadLatest={reload} latestFailed={viewing && (detail.status === "error" || detail.refreshFailed)} refreshFailed={temporaryFailure} onStateChange={setFormState} />
       ) : viewAccess === "pending" ? (
         <AccessPending status={props.access.status} />
       ) : (
@@ -282,14 +288,14 @@ const fieldKeys: (keyof CustomerValues)[] = ["name", "region", "ownerId", "conta
 const fieldLabels: Record<keyof CustomerValues, string> = { name: "会社名", region: "地域", ownerId: "担当者", contactName: "連絡先の氏名", email: "メールアドレス", phone: "電話番号", note: "メモ" }
 const same = (a: unknown, b: unknown) => String(a ?? "").trim() === String(b ?? "").trim()
 
-function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: CustomerRecord | null; hidden: boolean; reloadLatest: () => void; latestFailed: boolean; onStateChange: (state: { unknown: boolean; submitting: boolean; dirty: boolean }) => void }) {
+function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: CustomerRecord | null; hidden: boolean; reloadLatest: () => void; latestFailed: boolean; refreshFailed: boolean; onStateChange: (state: { unknown: boolean; submitting: boolean; dirty: boolean }) => void }) {
   const t = usePageText()
   const locale = usePageLocale()
-  const { scopeKey, record, latest, hidden, reloadLatest, latestFailed, onStateChange, regionOptions, ownerOptions, ownerOptionsFailed, checkName, suggestRegion, save: saveRecord, confirmUnknown, conflictResolution = "none", onSaved, onCancel } = props
+  const { scopeKey, record, latest, hidden, reloadLatest, latestFailed, refreshFailed, onStateChange, regionOptions, ownerOptions, ownerOptionsFailed, checkName, suggestRegion, save: saveRecord, confirmUnknown, conflictResolution = "none", onSaved, onCancel } = props
   const { toast } = useToast()
   const edit = permitOf(props, "edit")
   const fields = React.useMemo(() => customerFormFields(checkName, locale), [checkName, locale])
-  const form = useFormState<CustomerValues>({ initialValues: valuesOfRecord(record), fields, scopeKey: `${scopeKey}:${record.id}`, requireChanges: true })
+  const form = useFormState<CustomerValues>({ initialValues: valuesOfRecord(record), fields, scopeKey: `${scopeKey}:${record.id}`, requireChanges: true, locale })
   // 保存に使う版。保存に成功したら、サーバーが返した版に進める
   const version = React.useRef(record.version)
   // ほかの人の変更：保存されている内容（current）と、入力した値を分けて示す
@@ -562,7 +568,16 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
         sticky
         notice={
           <>
+            {/*
+              通信の一時的な失敗（最新の内容を取得し直せなかった）。入力を残し、理由と再試行を示す。フォームの上に入れると、入力欄と、
+              開いている一覧（担当者など）が押している間に動き、別の候補が選ばれた（Item 50。5 回のうち 5 回）。操作の領域は、文が
+              増えてもボタンと入力欄を動かさない（FormActions）
+            */}
+            {refreshFailed && (
+              <DataRegionError retryLabel={t("再試行")} variant="warning" title={t("最新の内容を取得できませんでした")} description={t("入力した内容は残っています。保存すると、サーバーがほかの人の変更を確かめます。")} onRetry={reloadLatest} data-testid="record-edit-refresh-failed" />
+            )}
             <SaveBlockerNotice
+              className={refreshFailed ? "[&:has(>:not(.sr-only))]:mt-3" : undefined}
               locale={locale}
               id="record-edit-notice"
               blockers={form.blockers}

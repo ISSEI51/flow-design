@@ -510,7 +510,14 @@ function DataListBody(props: DataListProps) {
   const [exportRequest, setExportRequest] = React.useState<{ target: ExportTarget; scope: ExportScope; count: number | null; columns: ExportColumn[] } | null>(null)
   const [exportBusy, setExportBusy] = React.useState(false)
   const [exportStatus, setExportStatus] = React.useState("")
-  const exportBlocked = locked ? t("一覧を取得し終えるまで、エクスポートできません") : total === 0 ? t("エクスポートする顧客がありません") : exporting.reason
+  // 取得中でも、権限か接続でエクスポートできない場合は、その理由を示す（取得し終えても使えないため、取得中の理由にしない）
+  const exportBlocked = locked
+    ? exporting.allowed
+      ? t("一覧を取得し終えるまで、エクスポートできません")
+      : exporting.reason
+    : total === 0
+      ? t("エクスポートする顧客がありません")
+      : exporting.reason
   const exportGuard = useScopeGuard(scopeKey)
   const download = async (request: NonNullable<typeof exportRequest>) => {
     const latest = permitLatest(props, "export")
@@ -561,6 +568,7 @@ function DataListBody(props: DataListProps) {
           header: ({ table }) => <DataTablePageCheckbox table={table} label={t("このページの行をすべて選択")} />,
           cell: ({ row }) => <DataTableRowCheckbox row={row} label={t(`${row.original.name}を選択`)} />,
           size: 48,
+          minSize: 48,
           enableSorting: false,
           enableHiding: false,
         }),
@@ -616,6 +624,7 @@ function DataListBody(props: DataListProps) {
           header: () => <span className="sr-only">{t("操作")}</span>,
           cell: ({ row }) => <RowMenu record={row.original} />,
           size: 56,
+          minSize: 56,
           enableSorting: false,
           enableHiding: false,
         }),
@@ -677,7 +686,14 @@ function DataListBody(props: DataListProps) {
   const allCount = countActiveFilters(q.filters, defaultCustomerFilters)
 
   // ---------------------------------------------------------------- 操作できない理由（1 か所に 1 回だけ示す）
+  // 一覧の取得中だけの理由（「一覧を取得し終えるまで、エクスポートできません」）は、見える行に置かない（取得が終わると消え、下の表と操作を動かすため）。
+  // エクスポートの aria-describedby から読めるよう、配置に加わらない読み上げ用の文として置き、エクスポートのボタンに読み込みの表示（loading、aria-busy）を置く。
+  // 取得と再取得の失敗では、理由を見える行に示す（確定した状態）。
+  // 権限の確認中の理由は、ここにはない（確認中は一覧と操作を表示しない。viewAccessOf）
+  const exportPending = locked && exporting.allowed && !data.refreshFailed && data.status !== "error"
+  const pendingReason = exportPending ? exportBlocked : null
   const reasons = uniqueReasons(exportBlocked, edit.reason, archiving.reason)
+  const shownReasons = reasons.filter((r) => r !== pendingReason)
   // 権限による制限は、操作ごとの文（支援技術が各操作から読む）を重ねて見せずに、1 行にまとめて見せる
   const byAuthorization = (p: ReturnType<typeof permitOf>) => !p.allowed && p.presentation.mode !== "hidden" && p.presentation.reason?.kind === "authorization"
   const deniedLabels = ([[t("登録"), create], [t("エクスポート"), exporting], [t("編集"), edit], [t("アーカイブと削除"), archiving]] as const).filter(([, p]) => byAuthorization(p)).map(([label]) => label)
@@ -913,7 +929,7 @@ function DataListBody(props: DataListProps) {
               </>
             )}
           </div>
-          {applied.length > 0 && <DataTableAppliedFilters filters={applied} onClearAll={browse.isFiltered ? () => { browse.clearAll(); searchRef.current?.focus() } : undefined} {...(locale === "en" ? { labels: { group: "Applied filters", remove: (label: string, value: string) => `Remove ${label}: ${value} filter`, clearAll: "Clear all" } } : {})} />}
+          {applied.length > 0 && <DataTableAppliedFilters filters={applied} onClearAll={browse.isFiltered ? () => { browse.clearAll(); searchRef.current?.focus() } : undefined} {...(locale === "en" ? { labels: { group: "Applied filters", separator: ": ", remove: (label: string, value: string) => `Remove ${label}: ${value} filter`, clearAll: "Clear all" } } : {})} />}
           {selection.notice && (
             <p role="status" className="text-ui text-muted-foreground" data-testid="data-list-selection-notice">
               {selection.notice}
@@ -962,7 +978,7 @@ function DataListBody(props: DataListProps) {
               {exporting.presentation.mode !== "hidden" && (
                 <DropdownMenu>
                   <DropdownMenuTrigger
-                    render={<Button variant="outline" disabled={exportBlocked !== null || exportBusy} focusableWhenDisabled aria-describedby={reasonId(exportBlocked)} loading={exportBusy} data-testid="data-list-export" />}
+                    render={<Button variant="outline" disabled={exportBlocked !== null || exportBusy} focusableWhenDisabled aria-describedby={reasonId(exportBlocked)} loading={exportBusy || exportPending} data-testid="data-list-export" />}
                   >
                     {t("エクスポート")}
                     <ChevronDown />
@@ -993,7 +1009,7 @@ function DataListBody(props: DataListProps) {
                     <PopoverTitle>{t("表示")}</PopoverTitle>
                   </PopoverHeader>
                   <div className="flex flex-col gap-6">
-                    <DataTableColumnOptions table={table} reorder={false} {...(locale === "en" ? { labels: { group: "Column options", alwaysVisible: " (always visible)", pin: (column: string) => `Pin ${column} to the left`, moveLeft: (column: string) => `Move ${column} left`, moveRight: (column: string) => `Move ${column} right` } } : {})} />
+                    <DataTableColumnOptions table={table} reorder={false} {...(locale === "en" ? { labels: { group: "Column options", alwaysVisible: " (always visible)", pin: (column: string, side: "left" | "right") => `Pin ${column} to the ${side}`, moveLeft: (column: string) => `Move ${column} left`, moveRight: (column: string) => `Move ${column} right` } } : {})} />
                     <Field>
                       <FieldLabel>{t("行の高さ")}</FieldLabel>
                       <Select items={densityItems.map((item) => ({ ...item, label: t(item.label) }))} value={density} onValueChange={(v) => setDensity((v ?? "default") as TableDensity)}>
@@ -1014,15 +1030,20 @@ function DataListBody(props: DataListProps) {
               </Popover>
             </div>
           </div>
-          {(reasons.length > 0 || deniedLabels.length > 0) && (
+          {(shownReasons.length > 0 || deniedLabels.length > 0) && (
             <div className="flex flex-col gap-1 text-ui text-muted-foreground" data-testid="data-list-restrictions">
               {deniedLabels.length > 0 && <p aria-hidden="true">{locale === "en" ? `Your permissions in this organization do not allow these customer actions: ${deniedLabels.join(", ")}.` : <>{t("この組織でのあなたの権限では、顧客の")}{deniedLabels.join("、")}{t("はできません。")}</>}</p>}
-              {reasons.map((r) => (
+              {shownReasons.map((r) => (
                 <p key={r} id={reasonId(r)} className={authorizationReasons.has(r) ? "sr-only" : undefined}>
                   {r}
                 </p>
               ))}
             </div>
+          )}
+          {pendingReason && (
+            <p id={reasonId(pendingReason)} className="sr-only" data-testid="data-list-pending-reason">
+              {pendingReason}
+            </p>
           )}
           <p role="status" className="sr-only" data-testid="data-list-export-status">
             {exportStatus}

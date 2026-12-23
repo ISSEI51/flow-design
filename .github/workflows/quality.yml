@@ -27,6 +27,7 @@ jobs:
       registry: ${{ steps.scope.outputs.registry }}
       skills: ${{ steps.scope.outputs.skills }}
       skills_fixtures: ${{ steps.scope.outputs.skills_fixtures }}
+      unselected_jobs: ${{ steps.scope.outputs.unselected_jobs }}
       date_only: ${{ steps.date_ready.outputs.date_only }}
       base_sha: ${{ steps.scope.outputs.base_sha }}
     steps:
@@ -35,15 +36,21 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # The range is derived from the checked-out commit: the merge commit's first parent for
-      # pull_request (the event's pull_request.base.sha can be an older base tip) and the push's
-      # before for push. An unresolved range selects every check and records the reason.
-      # fetch-depth 0 above keeps the first parent and before in the clone.
+      # pull_request (the event's pull_request.base.sha can be an older base tip). For push, the base
+      # is the head of the newest earlier main push run whose selected jobs ran to a conclusion
+      # (scripts/quality/plan-base.mjs reads the runs and their quality-summary artifacts with the
+      # token), so a push whose run was cancelled while pending stays in the next range; before is
+      # only recorded. An unresolved range selects every check and records the reason; a skills job only
+      # when the commit tracks a file of its area, else unselected_jobs (and quality-summary) says why not.
+      # Only a push reads the API, so a pull_request run's step gets an empty token.
+      # fetch-depth 0 above keeps the first parent and the push base in the clone.
       - id: scope
         env:
           EVENT_NAME: ${{ github.event_name }}
           HEAD_SHA: ${{ github.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
+          GITHUB_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
         run: node scripts/quality/plan.mjs --event "$EVENT_NAME" --head "$HEAD_SHA" --pr-head "$PR_HEAD_SHA" --before "$PUSH_BEFORE"
       # A source-shaped candidate alone does not skip the seven stages. The
       # baseline GitHub artifacts and both clean builds must pass first.
@@ -108,8 +115,8 @@ jobs:
         run: npm run test:tokens
       - run: npm run site:typecheck
       - run: npm run registry:verify
-      - run: node --test scripts/registry/tests/artifact-integrity.test.mjs
-      - run: node --test scripts/quality/github-artifact.test.mjs scripts/quality/publication-gate.test.mjs scripts/quality/site-update-gate.test.mjs scripts/quality/site-update-artifact.test.mjs scripts/quality/check-source-archive.test.mjs scripts/quality/check-release-http.test.mjs scripts/quality/preview-full-ci.test.mjs scripts/quality/parallel-full-ci.test.mjs scripts/quality/parallel-chromium-lanes.test.mjs scripts/quality/verify-release-date-only.test.mjs scripts/quality/release-date-integration-fixture.test.mjs scripts/quality/date-only-ci.test.mjs scripts/verify/full-scripts.test.mjs scripts/verify/lock.test.mjs scripts/verify/verdict-entry.test.mjs scripts/verify/parallel-lane.test.mjs scripts/verify/apt-sources.test.mjs scripts/verify/quality-summary.test.mjs scripts/verify/check-skill-fixtures.test.mjs scripts/verify/measure-runtime-versions.test.mjs scripts/verify/runner-info.test.mjs site/scripts/gallery-capture-evidence.test.mjs
+      - run: node --test scripts/registry/tests/artifact-integrity.test.mjs scripts/registry/tests/release-v011.test.mjs scripts/registry/tests/release-v012.test.mjs
+      - run: node --test scripts/quality/github-artifact.test.mjs scripts/quality/publication-gate.test.mjs scripts/quality/site-update-gate.test.mjs scripts/quality/site-update-artifact.test.mjs scripts/quality/install-steps.test.mjs scripts/quality/shadcn-pin.test.mjs scripts/quality/install-check-docs.test.mjs scripts/quality/check-source-archive.test.mjs scripts/quality/check-release-http.test.mjs scripts/quality/preview-full-ci.test.mjs scripts/quality/parallel-full-ci.test.mjs scripts/quality/parallel-chromium-lanes.test.mjs scripts/quality/verify-release-date-only.test.mjs scripts/quality/release-date-integration-fixture.test.mjs scripts/quality/date-only-ci.test.mjs scripts/quality/full-reuse.test.mjs scripts/verify/full-scripts.test.mjs scripts/verify/lock.test.mjs scripts/verify/local-ci.test.mjs scripts/verify/verdict-entry.test.mjs scripts/verify/parallel-lane.test.mjs scripts/verify/apt-sources.test.mjs scripts/verify/quality-summary.test.mjs scripts/verify/check-skill-fixtures.test.mjs scripts/verify/measure-runtime-versions.test.mjs scripts/verify/runner-info.test.mjs site/scripts/gallery-capture-evidence.test.mjs
       - run: npm run quality:site
       - run: npm run quality:artifact
 
@@ -132,6 +139,10 @@ jobs:
       - run: node scripts/verify/apt-sources.mjs prune
       - run: npx playwright install --with-deps chromium
       - run: npm run registry:verify
+      # The install check runs the steps of the built Get Started page (site/dist/<locale>/docs/get-started/index.html)
+      # with the pinned set in scripts/quality/shadcn-pin/: the shadcn template commit, the recorded ui.shadcn.com
+      # responses and npm's before time. npm tarballs still come from the npm registry.
+      - run: npm run site:build
       - run: npm run quality:install-candidate
         env:
           QUALITY_INSTALL_OUT: ${{ runner.temp }}/registry-install
@@ -143,7 +154,10 @@ jobs:
           path: |
             ${{ runner.temp }}/registry-install/*.log
             ${{ runner.temp }}/registry-install/*.png
+            ${{ runner.temp }}/registry-install/*.sh
+            ${{ runner.temp }}/registry-install/get-started-*.html
             ${{ runner.temp }}/registry-install/versions.json
+            ${{ runner.temp }}/registry-install/projects/
           if-no-files-found: ignore
           retention-days: 7
 
@@ -227,6 +241,86 @@ jobs:
           cd "$dest"
           npm ci --ignore-scripts
           npm run build
+
+  # Reuse an earlier accepted full Preview result (decision raw-pass of the nine lanes) when this run's lane inputs are
+  # shown to be identical: the same Git tree, or a tree that differs only in release metadata (the release date and
+  # notes), with the source tree rebuilt from its blobs, no lane input mentioning a release path, byte-identical
+  # Preview builds and the same runner image (scripts/quality/full-reuse.mjs). The runs inspected, the decision and
+  # the identity evidence are kept in the artifact preview-reuse-<run>-<attempt>-proof and in the job summary.
+  # An error, a timeout or a missing proof leaves reuse=false and the nine lanes run. The step limits (6 + 5 + 5 + 2 + 2
+  # minutes) stay below the job limit, so a slow step ends as reuse=false, not as a job timeout. The lanes and the
+  # judge also run when this job itself fails (checkout, setup-node, a lost runner, the job limit): only a successful
+  # job with reuse=true skips them. The job-level continue-on-error keeps such a failure from failing the run, whose
+  # result then comes from the nine lanes. Attempt 2 or later never reuses, so "Re-run all jobs" executes the nine lanes.
+  preview-full-reuse:
+    needs: plan
+    if: ${{ needs.plan.outputs.full == 'true' && needs.plan.outputs.date_only != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      reuse: ${{ steps.ready.outputs.reuse || 'false' }}
+      proof_attempt: ${{ steps.ready.outputs.proof_attempt }}
+      source_run: ${{ steps.ready.outputs.source_run }}
+      source_attempt: ${{ steps.ready.outputs.source_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      # No npm cache: npm ci runs only for release metadata. On a cache miss without npm ci, the post step of setup-node
+      # can try to save a cache directory that does not exist and fail the job (not confirmed on GitHub).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Search earlier full results for identical lane inputs
+        id: search
+        continue-on-error: true
+        timeout-minutes: 6
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/quality/full-reuse.mjs search "$RUNNER_TEMP/preview-full-reuse"
+      - name: Install dependencies for the Preview build comparison
+        id: install
+        if: steps.search.outputs.kind == 'release-metadata'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: npm ci
+      - name: Compare the Preview build of this tree and of the source tree
+        id: builds
+        if: steps.install.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: node scripts/quality/full-reuse.mjs builds "$RUNNER_TEMP/preview-full-reuse"
+      - name: Decide reuse or the nine lanes
+        id: decide
+        if: steps.search.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: node scripts/quality/full-reuse.mjs decide "$RUNNER_TEMP/preview-full-reuse"
+      - name: Preserve the reuse proof
+        id: upload
+        if: ${{ always() && steps.decide.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-reuse-${{ github.run_id }}-${{ github.run_attempt }}-proof
+          path: |
+            ${{ runner.temp }}/preview-full-reuse/proof.json
+            ${{ runner.temp }}/preview-full-reuse/search.json
+            ${{ runner.temp }}/preview-full-reuse/builds.json
+          if-no-files-found: error
+          retention-days: 7
+      - id: ready
+        if: steps.decide.outputs.reuse == 'true' && steps.upload.outcome == 'success'
+        env:
+          SOURCE_RUN: ${{ steps.decide.outputs.source_run }}
+          SOURCE_ATTEMPT: ${{ steps.decide.outputs.source_attempt }}
+        run: printf 'reuse=true\nproof_attempt=%s\nsource_run=%s\nsource_attempt=%s\n' "$GITHUB_RUN_ATTEMPT" "$SOURCE_RUN" "$SOURCE_ATTEMPT" >> "$GITHUB_OUTPUT"
 
   # A scoped pull request runs every full-matrix lane of the planned preview groups
   # (plan.outputs.scoped_lanes) and no other lane. The steps are those of
@@ -338,8 +432,8 @@ jobs:
   # in one lane does not cancel the others.
   preview-full-lane:
     name: preview-full-run1 (${{ matrix.lane }})
-    needs: [plan, static]
-    if: ${{ needs.plan.outputs.full == 'true' && needs.plan.outputs.date_only != 'true' }}
+    needs: [plan, static, preview-full-reuse]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.static.result == 'success' && needs.plan.outputs.full == 'true' && needs.plan.outputs.date_only != 'true' && !(needs.preview-full-reuse.result == 'success' && needs.preview-full-reuse.outputs.reuse == 'true') }}
     env:
       PREVIEW_TEST_PORT: "5489"
     strategy:
@@ -407,8 +501,8 @@ jobs:
   # Keep the established check name while preserving a separate raw result for
   # the nine real lanes. The aggregate runs after every matrix result.
   preview-full-run1:
-    needs: [plan, static, preview-full-lane]
-    if: ${{ always() && needs.plan.outputs.date_only != 'true' && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
+    needs: [plan, static, preview-full-reuse, preview-full-lane]
+    if: ${{ always() && needs.plan.outputs.date_only != 'true' && !(needs.preview-full-reuse.result == 'success' && needs.preview-full-reuse.outputs.reuse == 'true') && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
     runs-on: ubuntu-24.04
     outputs:
       review_eligible: ${{ steps.aggregate.outputs.review_eligible }}
@@ -451,12 +545,12 @@ jobs:
       - run: echo 'The protected Environment review is recorded by GitHub.'
 
   # 正式な全件判定の check 名は preview-full のまま維持する。
-  # v0.1.0 と v0.1.1 の Pages gate は同一 SHA・最新 attempt の plan/static/site-browser/registry-install を判定し、
+  # v0.1.0、v0.1.1、v0.1.2 の Pages gate は同一 SHA・最新 attempt の plan/static/site-browser/registry-install を判定し、
   # この全件判定の完了や原票を待たない。全件の実行と原票の保存は継続する。
   # 対象の範囲では、前の job が失敗、取消、skipped でも実行して判定する（成功にしない）。範囲の外の PR では skipped のまま。
   # plan が成功しなかった場合は範囲が分からないため、実行して不合格にする（skipped を成功の代わりにしない）
   preview-full:
-    needs: [plan, static, preview-full-run1, preview-full-review]
+    needs: [plan, static, preview-full-reuse, preview-full-run1, preview-full-review]
     if: ${{ always() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
     runs-on: ubuntu-24.04
     permissions:
@@ -477,12 +571,21 @@ jobs:
       - run: npm ci --ignore-scripts
       # judge が GitHub 発行の artifact ID/digest を照合し、ZIP の実バイトを検証してから展開する。
       - name: Judge the run
-        if: ${{ always() && needs.plan.outputs.date_only != 'true' }}
+        if: ${{ always() && needs.plan.outputs.date_only != 'true' && !(needs.preview-full-reuse.result == 'success' && needs.preview-full-reuse.outputs.reuse == 'true') }}
         shell: bash
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/quality/parallel-full-ci.mjs judge "$RUNNER_TEMP/preview-full-judge"
+      # The nine lanes did not run: authenticate this attempt's reuse proof and check the source run, its verdict
+      # artifact, the tree comparison, the release-metadata evidence and the runner image again.
+      - name: Judge the reused full result
+        if: ${{ always() && (needs.preview-full-reuse.result == 'success' && needs.preview-full-reuse.outputs.reuse == 'true') }}
+        shell: bash
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/quality/full-reuse.mjs judge "$RUNNER_TEMP/preview-full-judge"
       - name: Judge the date-only inheritance
         if: ${{ always() && needs.plan.outputs.date_only == 'true' }}
         shell: bash
@@ -510,6 +613,7 @@ jobs:
       - registry-install
       - skills-package
       - skills-fixtures
+      - preview-full-reuse
       - preview-scoped-lane
       - preview-scoped
       - preview-full-lane

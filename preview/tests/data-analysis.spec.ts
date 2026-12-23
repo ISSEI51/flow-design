@@ -5,7 +5,7 @@ import { comparisonRange, fullPeriodOf, resolvePeriod } from "../../registry/pat
 import { formatMetricValue } from "../../registry/patterns/metric-format"
 import { churnedAccountList, overviewData, retentionSummary } from "../src/data/data-analysis/analysis-model"
 import { ANALYSIS_TODAY, defaultAnalysisFilters, type AnalysisFilters } from "../src/data/data-analysis/subscriptions"
-import { revealOption } from "./helpers"
+import { openedOverlay, revealOption } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / Data Analysis（Metric Overview、Dashboard Layout、Analysis Filters、Period Comparison、Drill-down）の検品。
@@ -167,15 +167,18 @@ test.describe("Metric Overview", () => {
     const t = page.getByTestId("mo-target")
     const over = t.locator("[data-slot=metric]").filter({ hasText: "目標を超過" })
     await expect(over).toContainText("111.9%")
-    await expect(over).toContainText("目標を超えています")
+    // 状態の文（「目標を超えています」）は画面に置かず、読み上げの値にだけ含める。111.9% が同じことを示す（v0.1.2 から）
+    await expect(over).not.toContainText("目標を超えています")
     await expect(over.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100")
-    await expect(over.getByRole("progressbar")).toHaveAttribute("aria-valuetext", /111\.9%/)
+    await expect(over.getByRole("progressbar")).toHaveAttribute("aria-valuetext", /111\.9%、目標を超えています/)
     const under = t.locator("[data-slot=metric]").filter({ hasText: "目標に未達" })
     await expect(under).toContainText("期間の経過 25 / 30日")
     // 目標に届かないことだけを理由に Destructive にしない
     expect(await under.locator("[data-slot=progress-indicator]").evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe("rgb(211, 36, 36)")
     const limit = t.locator("[data-slot=metric]").filter({ hasText: "上限の目標" })
-    await expect(limit).toContainText("月の上限を超えています")
+    // 「0.3pt 超過」が示すため、「月の上限を超えています」は画面に置かない。読み上げの値は差を含む
+    await expect(limit).not.toContainText("月の上限を超えています")
+    await expect(limit.getByRole("progressbar")).toHaveAttribute("aria-valuetext", /0\.3pt 超えています/)
     // 上限は、割合の割合（120.0%）ではなく、同じ単位の差で示す
     await expect(limit).toContainText("0.3pt 超過")
     await expect(limit).not.toContainText("120.0%")
@@ -185,9 +188,13 @@ test.describe("Metric Overview", () => {
     // 目標値が 0 や負でも、達成率を作らずに達成・未達と実数の差を示す（バーは描かない）
     const zeroLimit = t.locator("[data-slot=metric]").filter({ hasText: "上限 0 件" })
     await expect(zeroLimit).toContainText("3件 超過")
-    await expect(zeroLimit).toContainText("上限を超えています")
+    await expect(zeroLimit).not.toContainText("上限を超えています")
     await expect(zeroLimit.getByRole("progressbar")).toHaveCount(0)
-    await expect(t.locator("[data-slot=metric]").filter({ hasText: "損益 0 円" })).toContainText("目標に達しました")
+    const breakEven = t.locator("[data-slot=metric]").filter({ hasText: "損益 0 円" })
+    // 達成したことは、差（「120,000円 超過」）が示す。「目標に達しました」は画面に置かず、読み上げの文（「達成（…）」）に含める
+    await expect(breakEven.locator("[data-slot=metric-target-text] > span.font-medium")).toHaveText("120,000円 超過")
+    await expect(breakEven.locator("[data-slot=metric-target-text] > .sr-only")).toContainText("達成")
+    await expect(breakEven).not.toContainText("目標に達しました")
     const loss = t.locator("[data-slot=metric]").filter({ hasText: "赤字の削減" })
     await expect(loss).toContainText("あと 700,000円")
     await expect(loss).not.toContainText("%")
@@ -356,6 +363,36 @@ test.describe("Analysis Filters", () => {
 
 // ------------------------------------------------------------------ Period Comparison
 test.describe("Period Comparison", () => {
+  test("in English, every date range uses an en dash, not 〜", async ({ page }) => {
+    // 比較期間の表示（describeRange）は、英語では「10/01/2026 – 10/25/2026」。日本語の「〜」を使わない（v0.1.2 から）
+    await page.goto("/?locale=en#/period-comparison")
+    await expect(page.getByTestId("pc-ranges").getByTestId("pc-range-previous-month").first()).toContainText(/\d{2}\/\d{2}\/\d{4} – \d{2}\/\d{2}\/\d{4}/)
+    await expect(page.locator("#root")).not.toContainText("〜")
+  })
+
+  test("each dashed legend marker has the dash pattern of its line (Period Comparison and retention trend)", async ({ page }) => {
+    // 凡例の印は、系列の線と同じ stroke-dasharray（途中の区間 "2 3"、前年と前月 "4 4"）。ChartConfig の dash を渡さないと、
+    // 印は既定の "6 4" になり、線と違った（v0.1.2 から）
+    const pairs = () => page.evaluate(() => [...document.querySelectorAll("[data-slot=chart-indicator][data-kind=dashed] line")].map((marker) => {
+      const stroke = marker.getAttribute("stroke")
+      const line = marker.closest("[data-chart]")?.querySelector(`path.recharts-line-curve[stroke="${stroke}"]`)
+      return { stroke, marker: marker.getAttribute("stroke-dasharray"), line: line?.getAttribute("stroke-dasharray") ?? null }
+    }).filter((p) => p.line !== null))
+    for (const [goto, strokes] of [
+      [() => page.goto("/#/period-comparison"), ["var(--color-baseline)"]],
+      [() => openApp(page, "page=retention"), ["var(--color-partialPct)"]],
+    ] as const) {
+      await goto()
+      // 線が描かれ、描画の動きが終わるまで待つ。Recharts は、動きの間は線の stroke-dasharray を px の列（"0px, 341px" など）にし、
+      // 終わると Line の strokeDasharray（"4 4"）にする。動きの途中の値とは比べない
+      await expect.poll(async () => {
+        const all = await pairs()
+        return all.some((p) => p.line!.includes("px")) ? [] : all.map((p) => p.stroke)
+      }).toEqual(expect.arrayContaining([...strokes]))
+      for (const p of await pairs()) expect(p.marker, `${page.url()} ${p.stroke}`).toBe(p.line)
+    }
+  })
+
   test("comparison ranges at month ends, leap days and year boundaries", async ({ page }) => {
     await page.goto("/#/period-comparison")
     const d = page.getByTestId("pc-ranges")
@@ -587,6 +624,16 @@ test.describe("Strategic dashboard", () => {
     expect(page.url()).toContain("cto=2025-11-10")
   })
 
+  test("in English, the MRR bridge table names the comparison period in English, with an en dash", async ({ page }) => {
+    // 表の列の名前は「比較期間（10/01/2026〜10/25/2026）」だった（日本語の名前と「〜」）
+    await page.goto("/?locale=en#/analysis-app?page=business")
+    await expect(page.getByTestId("business-overview")).toHaveAttribute("data-status", "ready")
+    const table = page.getByTestId("business-bridge-table")
+    await expect(table.locator("th").filter({ hasText: /^Comparison period/ })).toHaveText(/^Comparison period \(\d{2}\/\d{2}\/\d{4} – \d{2}\/\d{2}\/\d{4}\)$/)
+    await expect(table).not.toContainText("比較期間")
+    await expect(page.locator("#root")).not.toContainText("〜")
+  })
+
   test("while refreshing after a comparison change, the comparison label belongs to the shown result", async ({ page }) => {
     await openApp(page, "page=business")
     await expect(page.getByTestId("business-overview")).toHaveAttribute("data-status", "ready")
@@ -751,10 +798,12 @@ test.describe("Analytical dashboard", () => {
     await openApp(page, "page=retention")
     await page.getByTestId("retention-more").click()
     const pop = page.getByTestId("retention-more-popover")
+    await openedOverlay(pop)
     await pop.getByRole("checkbox", { name: "月契約", exact: true }).click()
     await pop.getByRole("button", { name: "キャンセル" }).click()
     await expect(page.locator("[data-slot=data-table-applied-filters]")).toHaveCount(0)
     await page.getByTestId("retention-more").click()
+    await openedOverlay(pop)
     await expect(pop.getByRole("checkbox", { name: "月契約", exact: true })).not.toBeChecked()
     await pop.getByRole("checkbox", { name: "月契約", exact: true }).click()
     await pop.getByRole("button", { name: "適用する" }).click()
@@ -853,6 +902,7 @@ test.describe("Analytical dashboard", () => {
     const names = await rows.locator("button[data-drill-origin]").allTextContents()
     await rows.first().getByRole("button").click()
     const sheet = page.getByTestId("account-sheet")
+    await openedOverlay(sheet)
     await expect(sheet.locator("[data-slot=sheet-title]")).toHaveText(names[0])
     await expect(sheet).toContainText("1 / ")
     await server(page, (s) => (s.latency.account = 700))
@@ -1277,23 +1327,38 @@ test.describe("Integration review", () => {
     await expect(page.getByTestId("business-trend")).toHaveAttribute("data-status", "ready", { timeout: 5000 })
   })
 
-  test("the stale label wraps instead of being cut, and describes the region", async ({ page, isMobile }) => {
+  // item 45（v0.1.2）で変更：表示中の結果の条件は、見出しの行に並べない（狭い画面で折り返して見出しが高くなり、下の操作が動くため）。
+  // 全文は「更新中」を押して開く Popover で示し、領域の aria-describedby で関連付ける。title 属性に頼らない
+  test("the stale label keeps the header unchanged; its full text opens from 更新中 and describes the region", async ({ page, isMobile }) => {
     if (!isMobile) await page.setViewportSize({ width: 320, height: 900 })
     await openApp(page, "page=business")
     const region = page.getByTestId("business-overview")
     await expect(region).toHaveAttribute("data-status", "ready")
-    await server(page, (s) => (s.latency.default = 1500))
+    const contentOffset = () => region.evaluate((el) => el.querySelector("[data-region-content]")!.getBoundingClientRect().top - el.getBoundingClientRect().top)
+    const offset = await contentOffset()
+    await server(page, (s) => (s.latency.default = 5000))
     await chooseOption(page, page.getByTestId("analysis-region-filter"), "近畿")
-    const label = region.locator("[data-slot=analysis-region-stale] span[id]")
+    const stale = region.locator("[data-slot=analysis-region-stale]")
+    await expect(stale).toHaveAttribute("data-visible", "true")
+    const label = stale.locator("span[id]")
     await expect(label).toHaveText("表示中：2026/11/01〜2026/11/25・絞り込みなしの結果（前の条件）")
-    // 省略せずに折り返す（全文が見える）。title 属性に頼らない
-    const style = await label.evaluate((el) => ({ ws: getComputedStyle(el).whiteSpace, to: getComputedStyle(el).textOverflow, cut: el.scrollWidth > el.clientWidth + 1, title: el.getAttribute("title") }))
-    expect(style).toEqual({ ws: "normal", to: "clip", cut: false, title: null })
+    // 見出しの行は変わらない（内容の位置が同じ）
+    expect(Math.abs((await contentOffset()) - offset)).toBeLessThan(1)
+    // 全文は「更新中」を押して開く Popover で、省略せずに示す
+    const trigger = stale.getByRole("button", { name: "更新中" })
+    await expect(trigger).not.toHaveAttribute("title")
+    await trigger.click()
+    const detail = page.locator("[data-slot=analysis-region-stale-detail]")
+    await expect(detail).toHaveText("表示中：2026/11/01〜2026/11/25・絞り込みなしの結果（前の条件）")
+    const style = await detail.locator("p").evaluate((el) => ({ ws: getComputedStyle(el).whiteSpace, cut: el.scrollWidth > el.clientWidth + 1, title: el.getAttribute("title") }))
+    expect(style).toEqual({ ws: "normal", cut: false, title: null })
     // 領域の説明として関連付ける
     const id = await label.getAttribute("id")
     expect((await region.getAttribute("aria-describedby"))?.split(" ")).toContain(id)
     expect(await region.locator("[data-region-content]").evaluate((el) => getComputedStyle(el).opacity)).toBe("1")
-    await expect(region).toHaveAttribute("data-status", "ready", { timeout: 5000 })
+    // 再取得が終わると、Popover を閉じる
+    await expect(region).toHaveAttribute("data-status", "ready", { timeout: 10_000 })
+    await expect(detail).toHaveCount(0)
     await expect(region).not.toHaveAttribute("aria-describedby", /.+/)
   })
 

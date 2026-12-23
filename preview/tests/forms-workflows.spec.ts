@@ -1,10 +1,12 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
+import { readFileSync } from "node:fs"
 
 import { escapeCsvCell, exportFileName, exportScopeLabel, defaultExportScope } from "../../registry/patterns/export"
 import { autoMapColumns, createImportColumns, getMappingIssues, importOutcome } from "../../registry/patterns/import-mapping"
 import type { HeldFilter, HoldKind } from "../src/data/forms-workflows/server"
-import { expectMappingChosen, revealOption } from "./helpers"
+import { closeToasts, coveredPoint, expectMappingChosen, openedOverlay, pressedOnTarget, recordPress, revealOption, toastsOver, toastsSettled } from "./helpers"
 import { collectPageErrors } from "./page-errors"
+import { actWhileRuleErrorAppears, pressWhileRuleErrorAppears, tapWhileRuleErrorAppears } from "./rule-error-layout"
 
 // Patterns / Forms & Workflows（Form Layout、Create & Edit、Unsaved Changes、Confirmation、Multi-step Workflow、Import & Export）の検品。
 // 捕捉されなかった例外と、製品のコードから出たコンソールのエラーを失敗にする（page-errors.ts）。
@@ -447,7 +449,7 @@ test.describe("Create & Edit: asyncFailure allow", { tag: "@webkit" }, () => {
     expect(during, "the invite button moved while the email was being checked").toBeCloseTo(before, 0)
     await expect(demo.getByTestId("invite-email-checking")).toBeVisible()
     await expect(demo.getByTestId("invite-email-check-status")).toHaveText("招待済みかを確かめています")
-    await expect(demo.locator("#invite-email")).toHaveAccessibleName("招待する担当者のメールアドレス")
+    await expect(demo.locator("#invite-email")).toHaveAccessibleName("メールアドレス")
   })
 
   test("a failed check does not block inviting; the server rejects a duplicate on save; the message does not ask to check again", async ({ page }) => {
@@ -676,14 +678,15 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
     }
   })
 
-  // 招待のメールアドレスの規則のエラー（形式）は、Blur で出る（招待する を押した mousedown。タッチでは離した後）。入力欄の中の末尾に
-  // 直し方の短い文（正しい形式の例）で示し、全文は入力欄の説明にする。以前は入力欄の下に 1 行が入り、メールアドレスの項目が 29px
-  // 高くなって、押している 招待する が動いた。招待する は押せない間も押せる状態（aria-disabled）のため、押すと Blur が起き、
+  // 招待のメールアドレスの規則のエラー（形式）は、Blur で出る（招待する を押した mousedown。タッチでは離した後）。ラベルの行の末尾に
+  // 直し方の短い文（誤りの種類ごと。ここでは「@」の後に「.」がない）で示し、全文（例を含む）は入力欄の説明にする。短い文は、以前は
+  // 例（「例：you@example.com」）で、全文の例（yamada@example.com）と違っていた（Item 50 PR D。Registry の招待と同じ短い文）。
+  // 以前は入力欄の下に 1 行が入り、メールアドレスの項目が 29px 高くなって、押している 招待する が動いた。招待する は押せない間も押せる状態（aria-disabled）のため、押すと Blur が起き、
   // 送信の処理が理由を示して入力欄へフォーカスを移す。以前は disabled（focusableWhenDisabled）で pointerdown が止められ、押しても
   // エラーが出なかった（独立レビュー M3）
   const FORMAT = {
-    ja: { short: "形式：name@example.com", full: "メールアドレスの形式が正しくありません（例：yamada@example.com）", notice: "1 項目に修正が必要です" },
-    en: { short: "Format: name@example.com", full: "Enter a valid email address, such as yamada@example.com", notice: "1 field needs correction" },
+    ja: { short: "「@」の後を確認", full: "メールアドレスの形式が正しくありません（例：yamada@example.com）", notice: "1 項目に修正が必要です" },
+    en: { short: "Fix the domain", full: "Enter a valid email address, such as yamada@example.com.", notice: "1 field needs correction" },
   } as const
   for (const locale of ["ja", "en"] as const) {
     test(`invite email (${locale}): pressing 招待する with an invalid address shows the format error without moving the field or the button; focus returns to the address; nothing is sent`, async ({ page, browserName, isMobile }) => {
@@ -732,15 +735,33 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
         await expect(input).toBeFocused()
         await expect(demo.locator("#invite-notice")).toHaveText(FORMAT[locale].notice)
         expect(await requests(page, "invite-member")).toHaveLength(0)
-        // 短い文（直し方）は入力欄の中に 1 行で収まり、全文は入力欄の説明。英語の画面に日本語の文を混ぜない
+        // 短い文（直し方）はラベルの行の末尾に 1 行で収まり（省略しない）、全文は入力欄の説明。英語の画面に日本語の文を混ぜない。
+        // 入力欄の中には、エラーのアイコンだけを置く（Item 50 F1。以前は入力欄の中に文を置き、その幅の分だけ入力の文字の幅が減った）
         const result = demo.getByTestId("invite-email-result")
         await expect(result).toHaveText(FORMAT[locale].short)
-        const fit = await result.evaluate((el) => {
+        const fitOf = (el: HTMLElement) => {
           const r = el.getBoundingClientRect()
-          const i = el.parentElement!.querySelector("input")!.getBoundingClientRect()
-          return { inside: r.left >= i.left && r.right <= i.right, oneLine: r.height <= parseFloat(getComputedStyle(el).lineHeight) + 0.5 }
-        })
-        expect(fit, "the short format text fits inside the input on one line").toEqual({ inside: true, oneLine: true })
+          const label = el.parentElement!.querySelector("[data-slot=field-label]")!.getBoundingClientRect()
+          const i = el.closest("[data-slot=field]")!.querySelector("input")!.getBoundingClientRect()
+          return {
+            labelRow: Math.abs(r.top + r.height / 2 - (label.top + label.height / 2)) <= 1 && r.right <= i.right + 0.5 && r.bottom <= i.top,
+            oneLine: r.height <= parseFloat(getComputedStyle(el).lineHeight) + 0.5,
+            whole: el.scrollWidth <= el.clientWidth + 0.5,
+          }
+        }
+        expect(await result.evaluate(fitOf), "the short format text fits at the end of the label row on one line").toEqual({ labelRow: true, oneLine: true, whole: true })
+        // 320px の幅でも、短い文は 1 行に収まり、省かれない（PR #93 の独立レビュー M1。英語の以前の文「Format: name@example.com」は、
+        // 320px で 187px が要り、使える幅は 184px だった）。モバイルの project は、その端末の幅（393px、412px）で上で確かめている
+        if (!isMobile) {
+          const size = page.viewportSize()!
+          await page.setViewportSize({ width: 320, height: 800 })
+          await frames(page, 2)
+          await expect(result).toHaveText(FORMAT[locale].short)
+          expect(await result.evaluate(fitOf), "the short format text fits at the end of the label row on one line at 320 px").toEqual({ labelRow: true, oneLine: true, whole: true })
+          await page.setViewportSize(size)
+          await frames(page, 2)
+        }
+        await expect(demo.getByTestId("invite-email-result-icon")).toBeVisible()
         await expect(input).toHaveAccessibleDescription(new RegExp(FORMAT[locale].full.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
         if (locale === "en") expect(await input.evaluate((el) => (el.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" "))).not.toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/)
       }
@@ -759,20 +780,169 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
     expect(await demo.getByTestId("invite-email-result").evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true)
   })
 
-  // 英語の画面の未入力のエラー（顧客コード、会社名、メールアドレス）に、form-state の既定の文を使わない。既定の文は英訳でも
-  // 冠詞を欠く（「Enter customer code」「Enter email address」。独立レビュー L4、N3）
+  // 英語の画面の未入力のエラー（顧客コード、会社名、メールアドレス）は、英語の文にする（独立レビュー L4、N3）。文の形は form-state の
+  // 既定の文（locale を渡したフォーム）と同じ "Enter the {label}."（PR #108 のレビュー L3。以前は "Enter a customer code" と
+  // "Enter the name." が同じページに並んだ）
   test("English: the required errors of the customer code, the company name and the email are English sentences", async ({ page }) => {
     await page.goto("about:blank")
     await page.goto("/?locale=en#/create-edit")
     await fast(page)
-    for (const [id, full] of [["#ce-code", "Enter a customer code"], ["#ce-company", "Enter a company name"], ["#ce-email", "Enter an email address"]] as const) {
+    for (const [id, full] of [["#ce-code", "Enter the customer code."], ["#ce-company", "Enter the company name."], ["#ce-email", "Enter the email address."]] as const) {
       const input = page.locator(id)
       await input.fill("x")
       await input.fill("")
       await input.blur()
       await expect(input).toHaveAttribute("aria-invalid", "true")
       await expect(input).toHaveAccessibleDescription(new RegExp(full))
-      expect(await input.evaluate((el) => (el.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" "))).not.toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/)
+      expect(await input.evaluate((el) => (el.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" "))).not.toMatch(/[぀-ヿ一-鿿]/)
+    }
+  })
+
+  // PR #108 のレビュー L3：Preview のフォームの英語の未入力のエラーは 1 つの書き方にする。動詞（Enter、Select）で始まり、項目名に冠詞か
+  // 所有格（the、a、an、your、at least one）を付け、句点で終える（例："Enter the company name."、"Select a plan."）。以前は
+  // "Enter the invoice recipient" と "Enter the name." のように句点の有無が混ざり、Tabs の例は "Enter the invoice recipient"、
+  // Patterns Integration のログインは "Enter your password" だった。訳の辞書の「〜を入力してください」「〜を選択してください」「〜を選んでください」の項目と、
+  // localizedCopy の日本語と英語の組をすべて確かめる（ほかの辞書が優先して表示に使われない項目も含む。後から使われたときに書き方が戻らないようにする）
+  test("English: every required text in the Preview translations is a sentence with an article and a period (PR #108 review L3)", () => {
+    const files = [
+      "../src/pages/interaction-translations.ts",
+      "../src/pages/interaction-quality.ts",
+      "../src/pages/interaction-overrides.ts",
+      "../src/pages/forms-workflows/forms-copy.ts",
+      "../src/pages/system-account/locale.tsx",
+      "../src/pages/app-structure/structure-screens.tsx",
+    ]
+    // 「確認のため、…」（確認の入力）や「」を入力してください」（文の一部）は未入力のエラーではないので、読点、句点、括弧を含むキーは除く。
+    // 「〜を 1 つ以上選んでください」も含める（PR #119 のレビューの N1。以前の形は、を の直後に動詞が続くキーだけを拾った）
+    const entry = /"([^"」「、。]+を(?: ?1 つ以上)?(?:(?:入力|選択)して|選んで)ください)"(?::\s*|,\s*)"((?:[^"\\]|\\.)*)"/g
+    const style = /^(?:Enter|Select) (?:the|a|an|your|at least one) [^.]+\.$/
+    const found: string[] = []
+    const bad: string[] = []
+    for (const file of files) {
+      const source = readFileSync(new URL(file, import.meta.url), "utf8")
+      for (const [, ja, en] of source.matchAll(entry)) {
+        found.push(`${file}: ${ja}`)
+        if (!style.test(en)) bad.push(`${file}: ${ja} → ${en}`)
+      }
+    }
+    // 空の照合（パスや正規表現の誤り）で通らないように、既知の項目が含まれることを確かめる
+    expect(found).toEqual(expect.arrayContaining([
+      "../src/pages/interaction-quality.ts: 請求書の送付先を入力してください",
+      "../src/pages/forms-workflows/forms-copy.ts: 顧客コードを入力してください",
+      "../src/pages/app-structure/structure-screens.tsx: 会社名を入力してください",
+      "../src/pages/interaction-quality.ts: 請求書の送付方法を 1 つ以上選んでください",
+    ]))
+    expect(found.length).toBeGreaterThan(20)
+    expect(bad).toEqual([])
+  })
+
+  // PR #119 のレビューの N3：Forms & Workflows のフォームの英語の形式のエラー（入力欄の説明の全文）は、未入力のエラーと同じく句点で
+  // 終える（例："Enter digits and hyphens, such as 03-1234-5678."）。以前は句点がなかった。ラベルの行の末尾の短い文（"Enter 7 digits"、
+  // "Add \"@\""）は文ではないので、句点を付けない（対象にしない）。日本語の文が「（例：…）」で終わるエラーと、例のない 2 つのエラーを確かめる
+  test("English: every format error in the Forms & Workflows copy ends with a period (PR #119 review N3)", () => {
+    const source = readFileSync(new URL("../src/pages/forms-workflows/forms-copy.ts", import.meta.url), "utf8")
+    const entries = new Map([...source.matchAll(/^\s*"((?:[^"\\]|\\.)*)":\s*"((?:[^"\\]|\\.)*)",?$/gm)].map(([, ja, en]) => [ja, en]))
+    const withExample = [...entries.keys()].filter((ja) => /（例：[^）]+）$/.test(ja))
+    const checked = [...withExample, "終了日は開始日と同じか、後の日付にしてください", "利用人数は 1〜999 の整数で入力してください"]
+    // 空の照合で通らないように、既知のエラーが含まれることを確かめる
+    expect(withExample).toEqual(expect.arrayContaining(["電話番号は数字とハイフンで入力してください（例：03-1234-5678）", "郵便番号は 7 桁の数字で入力してください（例：100-0001）"]))
+    expect(withExample.length).toBeGreaterThanOrEqual(7)
+    const bad = checked.filter((ja) => !/^[A-Z].*[^.]\.$/.test(entries.get(ja) ?? "")).map((ja) => `${ja} → ${entries.get(ja)}`)
+    expect(bad).toEqual([])
+  })
+
+  // Item 50（独立レビューの残り 4）：郵便番号の形のエラーは、ラベルの行の末尾の短い文と入力欄の中のアイコンで示し、入力欄の下の説明を
+  // 入れ替えない。全文は入力欄の説明（sr-only の FieldError）。以前は説明がエラーの文に変わって行の数が変わり（393px の日本語で 1 行から
+  // 2 行）、押している契約のプランの Select が 21px 動いた（一覧は開いたまま）。Blur は、プランの Select を押した時点（mousedown）で起きる
+  for (const locale of ["ja", "en"] as const) {
+    test(`${locale}: a postal-code format error that appears when the plan Select is pressed does not move the Select`, async ({ page, isMobile }) => {
+      const FULL = { ja: "郵便番号は 7 桁の数字で入力してください（例：100-0001）", en: "Enter a seven-digit postal code, such as 100-0001." }[locale]
+      const SHORT = { ja: "7 桁の数字で入力", en: "Enter 7 digits" }[locale]
+      for (const size of isMobile ? [null] : [{ width: 393, height: 852 }, { width: 1280, height: 900 }]) {
+        if (size) await page.setViewportSize(size)
+        await page.goto("about:blank")
+        await page.goto(locale === "en" ? "/?locale=en#/create-edit" : "/#/create-edit")
+        await fast(page)
+        const zip = page.locator("#ce-zip")
+        await zip.fill("12")
+        await expect(zip).toBeFocused()
+        const trigger = page.getByTestId("ce-plan")
+        await trigger.scrollIntoViewIfNeeded()
+        await frames(page, 2)
+        const before = (await trigger.boundingBox())!
+        await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2)
+        await page.mouse.down()
+        await expect(zip).toHaveAttribute("aria-invalid", "true")
+        await frames(page, 2)
+        const during = (await trigger.boundingBox())!
+        await page.mouse.up()
+        expect(during.y, `the plan Select moved when the postal-code error appeared (${size ? size.width : "project"}px)`).toBeCloseTo(before.y, 0)
+        // エラーは、短い文（ラベルの行に 1 行で収まる）、入力欄の中のアイコン、入力欄の説明（全文）で伝える。補完の説明は残す
+        const rule = page.getByTestId("ce-zip-rule")
+        await expect(rule).toHaveText(SHORT)
+        expect(await rule.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5), "the short text is cut off").toBe(true)
+        await expect(page.getByTestId("ce-zip-rule-icon")).toBeVisible()
+        await expect(zip).toHaveAccessibleDescription(new RegExp(FULL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+        await expect(page.getByTestId("ce-zip-error")).toHaveClass(/sr-only/)
+        await page.keyboard.press("Escape")
+        await expect(page.locator("[data-slot=select-content][data-open]")).toHaveCount(0)
+      }
+    })
+  }
+
+  // Item 50（F1）：招待のメールアドレスの入力欄は、フォーカスがある間、確認中と結果（招待済み、確かめられなかった、問題なし）で末尾の
+  // 余白を変えない（入力欄の中にはアイコンだけを置き、短い文はラベルの行に置く）。以前は短い文の幅に合わせて余白を変え（日本語で最大
+  // 200px、英語で最大 211px）、その分だけ入力できる文字の幅が減った。WebKit は、フォーカスのある入力欄の余白が変わると、その入力欄が
+  // 見えるようにページをスクロールした（独立レビュー F1）。入力欄が画面の外にある状態で結果が届いても、ページはスクロールしない
+  test("invite email: the end padding stays while the input has focus, through checking and each result; the page does not scroll to the input", async ({ page }) => {
+    await page.goto("/#/create-edit")
+    await fast(page)
+    const demo = page.getByTestId("invite-demo")
+    const input = demo.locator("#invite-email")
+    const padding = () => input.evaluate((el) => getComputedStyle(el).paddingInlineEnd)
+    /** フォーカスを残したまま、入力欄を画面の外へスクロールする */
+    const scrollAway = () =>
+      page.evaluate(() => {
+        const el = document.getElementById("invite-email")!
+        window.scrollTo(0, 0)
+        if (el.getBoundingClientRect().top > innerHeight) return true
+        window.scrollTo(0, window.scrollY + el.getBoundingClientRect().bottom + 40)
+        return el.getBoundingClientRect().bottom < 0
+      })
+    for (const [email, mode, kind] of [["unverified@example.com", "fail", "unverified"], ["yamada@example.com", "success", "duplicate"], ["new.person@example.com", "success", null]] as const) {
+      await server(page, (s) => (s.latency.check = 2500))
+      if (mode === "fail") await server(page, (s) => (s.checkMode = "fail"))
+      else await server(page, (s) => (s.checkMode = "success"))
+      await input.fill(email)
+      await expect(input).toBeFocused()
+      await expect(demo.getByTestId("invite-email-checking")).toBeVisible()
+      const checking = await padding()
+      expect(await scrollAway(), "the input could not be scrolled out of view").toBe(true)
+      await expect(input).toBeFocused()
+      const scrollY = await page.evaluate(() => window.scrollY)
+      await expect(demo.getByTestId("invite-email-checking")).toHaveCount(0, { timeout: 10_000 })
+      if (kind) await expect(demo.getByTestId("invite-email-result")).toHaveAttribute("data-result", kind)
+      else await expect(demo.getByTestId("invite-email-result")).toHaveCount(0)
+      await frames(page, 2)
+      expect(await padding(), `the end padding changed when the ${kind ?? "valid"} result arrived`).toBe(checking)
+      expect(await page.evaluate(() => window.scrollY), `the page scrolled when the ${kind ?? "valid"} result arrived`).toBe(scrollY)
+      await expect(input).toBeFocused()
+    }
+  })
+
+  // requiredMessage のない必須の項目は、form-state の既定の文を使う。英語の画面では、英語の既定の文（locale: "en"）にする。
+  // 以前は、英語の項目名を入れた日本語の文（"Nameを入力してください"）をページの翻訳が "Enter name" に組み立て直していた（Item 50 PR B）
+  test("English: a required field without its own message shows the English default sentence", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/create-edit")
+    await fast(page)
+    await page.getByTestId("member-open").click()
+    for (const [id, full] of [["#member-name", "Enter the name."], ["#member-email", "Enter the email address."]] as const) {
+      const input = page.locator(id)
+      await input.fill("x")
+      await input.fill("")
+      await input.blur()
+      await expect(page.getByTestId("member-dialog").locator("[data-slot=field]").filter({ has: input }).locator("[data-slot=field-error]")).toHaveText(full)
     }
   })
 })
@@ -832,6 +1002,36 @@ test.describe("Create & Edit in the app", () => {
     }
   })
 
+  // 通知（Toast）の表示中は、固定した操作ボタンの高さと、スクロールの領域の通知の並びの分の余白（--toast-scroll-padding。
+  // AppShellMain は main に、foundation は <html> に設定する）の大きい方を、スクロールの領域の scroll-padding-bottom に使う。
+  // ここでは、AppShellMain と Toaster が書き換えないスタイルシートで、スクロールの領域に値を与えて、FormActions の組み合わせ
+  // だけを確かめる（余白の値の検品は、Confirmation と App Shell）。
+  test("sticky actions: scroll-padding-bottom is the larger of the bar and the toast stack height", async ({ page, isMobile }) => {
+    test.skip(isMobile, "操作ボタンを固定するのは 640px 以上")
+    await openApp(page, "page=customer-new")
+    const actions = page.getByTestId("customer-new-form").locator("[data-slot=form-actions]")
+    await expect(actions).toHaveAttribute("data-sticky")
+    const padding = () =>
+      actions.evaluate((el) => {
+        let container: Element = document.scrollingElement ?? document.documentElement
+        for (let p = el.parentElement; p; p = p.parentElement) {
+          const o = getComputedStyle(p).overflowY
+          if (o === "auto" || o === "scroll") {
+            container = p
+            break
+          }
+        }
+        container.setAttribute("data-test-scroll-container", "")
+        return parseFloat(getComputedStyle(container).scrollPaddingBottom)
+      })
+    const bar = Math.ceil((await box(actions)).height) + 16
+    await expect.poll(padding).toBe(bar)
+    const style = await page.addStyleTag({ content: "[data-test-scroll-container] { --toast-scroll-padding: 400px; }" })
+    await expect.poll(padding).toBe(400)
+    await style.evaluate((el) => (el as Element).remove())
+    await expect.poll(padding).toBe(bar)
+  })
+
   test("mobile: sticky actions are not fixed on narrow screens; buttons wrap without breaking their labels", async ({ page, isMobile }) => {
     test.skip(!isMobile, "狭い画面（640px 未満）だけ")
     await openApp(page, "page=customer-new")
@@ -861,6 +1061,7 @@ test.describe("Create & Edit in the app", () => {
     await openApp(page, "page=customer&id=cu-1")
     await page.getByTestId("contact-edit").click()
     const sheet = page.getByTestId("contact-sheet")
+    await openedOverlay(sheet)
     await page.locator("#contact-email").fill("new@example.com")
     // 外側のクリックでは閉じない
     await page.mouse.click(10, 10)
@@ -892,6 +1093,7 @@ test.describe("Unsaved Changes", { tag: "@webkit" }, () => {
 
   async function goSidebar(page: Page, name: string, isMobile: boolean) {
     if (isMobile) await page.getByRole("button", { name: "メニュー" }).first().click()
+    if (isMobile) await openedOverlay(page.locator("[data-slot=sidebar][data-mobile=true]"))
     await sidebarLink(page, name).click()
   }
 
@@ -929,6 +1131,30 @@ test.describe("Unsaved Changes", { tag: "@webkit" }, () => {
     await expect(page.locator("#settings-billing-recipient")).toHaveValue("株式会社フロー 経理部")
     await goSidebar(page, "顧客", isMobile)
     await expect(page.getByTestId("forms-customers")).toBeVisible()
+  })
+
+  // 英語の移動の確認の文は、保存の単位の名前を引用符で囲み、結果が不明な単位の文の主語を changes にする（PR #112 の独立レビュー N6。
+  // 以前は "Changes to Company information have not been saved. Could not confirm whether Team note were saved."。数が合わず、
+  // 名前と文の区切りが分からなかった。forms-app.tsx の UnsavedChangesProvider の英語の文）
+  test("English: the leave confirmation quotes the unit names, and the unknown sentence is about changes to the unit (PR #112 review N6)", async ({ page, isMobile }) => {
+    await page.goto("/?locale=en#/forms-app?page=settings")
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+    await fast(page)
+    // チームのメモ：自動保存の結果が不明
+    await server(page, (s) => (s.autosaveMode = "unknown"))
+    await page.getByTestId("autosave-memo").fill("Check renewals on the second business day")
+    await expect(page.getByTestId("autosave-status")).toHaveAttribute("data-status", "unknown", { timeout: 4000 })
+    // 会社の情報：保存していない変更
+    await page.locator("#settings-company-name").fill("Flow Inc. (draft)")
+    await expect(page.getByTestId("settings-company")).toHaveAttribute("data-dirty")
+    if (isMobile) await page.locator("[data-slot=sidebar-trigger]").first().click()
+    if (isMobile) await openedOverlay(page.locator("[data-slot=sidebar][data-mobile=true]"))
+    await sidebarLink(page, "Customers").click()
+    const dialog = page.getByRole("alertdialog")
+    await expect(dialog).toBeVisible()
+    await expect(dialog.locator("[data-slot=alert-dialog-description]")).toHaveText(
+      "Changes to “Company information” have not been saved. Could not confirm whether changes to “Team note” were saved. Check before leaving.",
+    )
   })
 
   test("multiple forms: saving one keeps the other unsaved; save and move saves all, failure stays", async ({ page, isMobile }) => {
@@ -1152,6 +1378,7 @@ test.describe("Unsaved Changes", { tag: "@webkit" }, () => {
     await page.locator("#edit-phone").click()
     await page.keyboard.type("1")
     if (isMobile) await page.getByRole("button", { name: "メニュー" }).first().click()
+    if (isMobile) await openedOverlay(page.locator("[data-slot=sidebar][data-mobile=true]"))
     await page.locator("[data-slot=sidebar]").getByRole("button", { name: /佐藤/ }).click()
     await page.getByRole("menuitem", { name: "ログアウト" }).click({ scroll: "none" })
     const dialog = page.getByRole("alertdialog")
@@ -1234,7 +1461,8 @@ test.describe("Confirmation", { tag: "@webkit" }, () => {
     await expect(dialog).toBeHidden()
   })
 
-  test("undo: each toast undoes its own action; undo failure is reported; the archived list remains", async ({ page }) => {
+  // 2 件をアーカイブし、1 件目だけを Toast から元に戻し、2 件目の取り消しを失敗させる（失敗の通知が表示されるまで）
+  async function undoOneAndFailTheOther(page: Page) {
     const ex = page.getByTestId("undo-example")
     const toasts = page.locator("[data-slot=toast]")
     await ex.getByRole("button", { name: "アーカイブ" }).nth(0).click()
@@ -1250,9 +1478,99 @@ test.describe("Confirmation", { tag: "@webkit" }, () => {
     await server(page, (s) => (s.undoMode = "fail"))
     await toasts.filter({ hasText: "「契約書の確認」をアーカイブしました" }).getByRole("button", { name: "元に戻す" }).click()
     await expect(toasts.filter({ hasText: "元に戻せませんでした" })).toBeVisible()
-    // Toast が消えても、アーカイブ済みの一覧から戻せる
-    await ex.getByRole("button", { name: "元に戻す" }).click()
+    return { ex, restore: ex.getByRole("button", { name: "元に戻す" }) }
+  }
+
+  // アーカイブの前の一覧（「アーカイブ」のボタンがある一覧）の項目
+  const mainItem = (ex: Locator, name: string) => ex.locator(":scope > ul > li", { hasText: name })
+
+  test("undo: each toast undoes its own action; undo failure is reported; the archived list remains", async ({ page }) => {
+    const { ex, restore } = await undoOneAndFailTheOther(page)
+    await expect(mainItem(ex, "契約書の確認")).toHaveCount(0)
+    // Toast が消えても、アーカイブ済みの一覧から戻せる。
+    // 狭い画面では Toast の並びがアーカイブ済みの一覧を覆うため、利用者と同じく、通知を閉じてから押す（次の test を参照）
+    await closeToasts(page)
+    await restore.click()
     await expect(ex).not.toContainText("アーカイブ済み")
+    // 戻した項目は、アーカイブの前の一覧に戻る
+    await expect(mainItem(ex, "契約書の確認")).toHaveCount(1)
+    await expect(mainItem(ex, "契約書の確認").getByRole("button", { name: "アーカイブ" })).toBeVisible()
+  })
+
+  // 回帰の検品（item 36。PR #95 の CI、run 49471997887 の [webkit-mobile]）。CI（Linux の WebKit、393×659）では、アーカイブ済みの
+  // 一覧の「元に戻す」の中央（y 464.8）が、成功の通知（下端 461）と失敗の通知（上端 469）の間の 8px のすき間にあり、ボタンの残りは
+  // 2 つの通知に覆われていた。失敗の通知の表示の直後（成功の通知が上へ動く動きの終わりの間）に押し、ボタンの click は発生しなかった。
+  // trace では、押す間に通知の data-expanded（ポインターの出入りで付け外しされる）が外れて付き直した。ポインターが押す間に通知に
+  // 入ったと推測しているが、イベントごとの対象は記録になく、ローカルでは再現していない。
+  // この test は、通知に覆われていた位置を page.mouse で押す（Playwright の確認とスクロールを通さず、利用者が見えている位置を
+  // 押すのと同じ）。この test から閉じる手順（closeToasts）を除くと、押下が通知に届き（pressedOnTarget が [false, false]）、戻らない。
+  // PR #97 までの test は restore.click() で押していた。Playwright の locator の操作は、止まった通知の重なりを見つけるとスクロールして
+  // やり直すため、閉じる手順がなくても通ることがある。
+  test("undo at 393×659: the toasts cover the archived list until they are closed; a press where a toast was reaches the button", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 })
+    const { ex, restore } = await undoOneAndFailTheOther(page)
+    // 製品の配置（この test の前提）：通知の並びが動き終わった後も、アーカイブ済みの一覧の「元に戻す」の一部を覆う。
+    // 製品が重ならない配置に変わった場合は、この test を見直す
+    await toastsSettled(page)
+    expect(await toastsOver(restore)).toBeGreaterThan(0)
+    const covered = await coveredPoint(restore)
+    expect(covered, "通知に覆われた「元に戻す」の位置").not.toBeNull()
+    const origin = (await restore.boundingBox())!
+    const offset = { x: covered!.x - origin.x, y: covered!.y - origin.y }
+    await closeToasts(page)
+    // 閉じる前に通知が覆っていた位置（ボタンの枠の中の同じ位置）を押す
+    const b = (await restore.boundingBox())!
+    await recordPress(restore)
+    await page.mouse.click(b.x + offset.x, b.y + offset.y)
+    expect(await pressedOnTarget(page)).toEqual([true, true])
+    await expect(ex).not.toContainText("アーカイブ済み")
+    await expect(mainItem(ex, "契約書の確認")).toHaveCount(1)
+  })
+
+  // 通知の表示中に、キーボードでフォーカスを移した要素が通知の並びの下に隠れない（WCAG 2.2 の 2.4.11。independent review の
+  // 指摘 1）。Toaster が通知の並びの高さを --toast-stack-height に設定し（40rem 未満の画面）、foundation が文書の
+  // scroll-padding-bottom に使う。
+  // 修正の前は、フォーカスを移しても文書はスクロールせず、ボタンは通知の下に残った（WebKit では 27 か所のどこも見えなかった）。
+  test("undo at 393×659: keyboard focus on the archived list's 元に戻す is scrolled above the toasts without a layout change", async ({ page, browserName }) => {
+    await page.setViewportSize({ width: 393, height: 659 })
+    const { ex, restore } = await undoOneAndFailTheOther(page)
+    await toastsSettled(page)
+    // 前提：フォーカスを移す前は、通知の並びが「元に戻す」を覆う
+    expect(await toastsOver(restore)).toBeGreaterThan(0)
+    const layout = () => restore.evaluate((el) => ({ top: Math.round(el.getBoundingClientRect().top + window.scrollY), height: document.documentElement.scrollHeight }))
+    const before = await layout()
+    // 直前の操作（アーカイブの前の一覧の最後のボタン）にスクロールせずにフォーカスを置き、Tab で「元に戻す」へ移る
+    await ex.getByRole("button", { name: "アーカイブ" }).last().evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+    // WebKit は、Tab だけではボタンへ移らない（Safari の既定）
+    await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab")
+    await expect(restore).toBeFocused()
+    // フォーカスの移動と同時にスクロールする。通知を 2 件表示したまま、通知はボタンに重ならない
+    // （待たずに確かめる。待つと、修正の前でも、成功の通知が閉じてから重ならなくなる）
+    await expect(page.locator("[data-slot=toast]")).toHaveCount(2)
+    expect(await toastsOver(restore)).toBe(0)
+    expect((await restore.boundingBox())!.y).toBeGreaterThanOrEqual(0)
+    // 配置は変わらない（文書の中の位置と、文書の高さが同じ。変わったのはスクロールの位置だけ）
+    expect(await layout()).toEqual(before)
+    // 通知を表示している間の --toast-stack-height は、画面の下端から最も上の通知の上端までの高さ + 8px
+    const stack = await page.evaluate(() => {
+      const tops = [...document.querySelectorAll("[data-slot=toast]")].map((t) => t.getBoundingClientRect().top)
+      return {
+        expected: document.documentElement.clientHeight - Math.min(...tops) + 8,
+        value: parseFloat(document.documentElement.style.getPropertyValue("--toast-stack-height")),
+        padding: parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom),
+      }
+    })
+    // 値は切り上げた px。通知の高さは整数の offsetHeight で数えるため、実際の位置との差は 1.5px 未満
+    expect(Math.abs(stack.value - stack.expected)).toBeLessThan(1.5)
+    expect(stack.padding).toBe(stack.value)
+    // Enter で戻せる
+    await page.keyboard.press("Enter")
+    await expect(ex).not.toContainText("アーカイブ済み")
+    await expect(mainItem(ex, "契約書の確認")).toHaveCount(1)
+    // 通知がなくなると、--toast-stack-height を外し、scroll-padding-bottom は 0 に戻る
+    await closeToasts(page)
+    await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue("--toast-stack-height"))).toBe("")
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).scrollPaddingBottom)).toBe("0px")
   })
 
   test("undo expires with its window: the toast closes and undo is no longer offered", async ({ page }) => {
@@ -1407,6 +1725,7 @@ test.describe("Multi-step Workflow", { tag: "@webkit" }, () => {
     await openApp(page, "page=contract-new")
     await choose(page, page.locator("#contract-contractType"), "新規の契約")
     if (isMobile) await page.getByRole("button", { name: "メニュー" }).first().click()
+    if (isMobile) await openedOverlay(page.locator("[data-slot=sidebar][data-mobile=true]"))
     await page.locator("[data-slot=sidebar]").getByRole("link", { name: "顧客", exact: true }).click()
     const dialog = page.getByRole("alertdialog")
     await expect(dialog).toContainText("「契約の登録」の変更は保存されていません")
@@ -1414,6 +1733,7 @@ test.describe("Multi-step Workflow", { tag: "@webkit" }, () => {
     await page.getByRole("button", { name: "下書きを保存" }).click()
     await expect(page.getByText(/に下書きを保存しました/)).toBeVisible()
     if (isMobile) await page.getByRole("button", { name: "メニュー" }).first().click()
+    if (isMobile) await openedOverlay(page.locator("[data-slot=sidebar][data-mobile=true]"))
     await page.locator("[data-slot=sidebar]").getByRole("link", { name: "顧客", exact: true }).click()
     await expect(page.getByTestId("forms-customers")).toBeVisible()
     await expect(page.getByRole("alertdialog")).toHaveCount(0)
@@ -1445,13 +1765,144 @@ test.describe("Multi-step Workflow", { tag: "@webkit" }, () => {
     await server(page, (s) => (s.checkMode = "fail"))
     await choose(page, page.locator("#ms-plan"), /^ライト/)
     await page.locator("#ms-seats").fill("8")
-    await expect(page.getByTestId("ms-seats-status")).toBeVisible()
+    await expect(page.getByTestId("ms-seats-result")).toHaveText("確かめられませんでした")
     await expect(page.getByTestId("ms-notice")).toContainText("利用人数を確かめられませんでした")
     await expect(next(page)).toHaveAttribute("aria-disabled", "true")
     await server(page, (s) => (s.checkMode = "success"))
-    await page.getByTestId("ms-seats-recheck").click()
-    await expect(page.getByTestId("ms-seats-status")).toHaveCount(0)
+    // 確かめ直すボタンは、入力欄の中の、アイコンだけのボタン（名前は aria-label）。キーボードで押すと消え（確認中）、フォーカスは
+    // 利用人数の入力欄へ移る（<body> に落とさない）
+    const recheck = page.getByTestId("ms-seats-recheck")
+    await expect(recheck).toHaveAccessibleName("利用人数をもう一度確かめる")
+    await recheck.focus()
+    await page.keyboard.press("Enter")
+    await expect(page.getByTestId("ms-seats-result")).toHaveCount(0)
+    await expect(recheck).toHaveCount(0)
+    await expect(page.locator("#ms-seats")).toBeFocused()
     await expect(page.getByTestId("ms-notice")).not.toContainText("確かめられませんでした")
+  })
+
+  // Item 50（O2）：利用人数の確認中と、確かめられなかったことは、場所を取らない読み上げの領域（role="status"、常に置き、文だけを変える）で
+  // 伝える。以前は、確認中を伝える領域がなく（入力欄の中の Loading だけ）、確かめられなかった文は、表示と同時に挿入する role="status" で、
+  // 読み上げられない場合があった（独立レビューの O2）
+  test("the seats check is announced by a status region that is always present: checking, then could not check", async ({ page }) => {
+    await toTerms(page)
+    await choose(page, page.locator("#ms-plan"), /^ライト/)
+    const region = page.getByTestId("ms-seats-check-status")
+    await expect(region).toHaveAttribute("role", "status")
+    await expect(region).toHaveText("")
+    expect(await region.evaluate((el) => el.getBoundingClientRect().height <= 1), "the status region takes space").toBe(true)
+    await server(page, (s) => (s.latency.check = 2500))
+    await server(page, (s) => (s.checkMode = "fail"))
+    const seats = page.locator("#ms-seats")
+    await seats.fill("8")
+    await expect(page.getByTestId("ms-seats-checking")).toBeVisible()
+    await expect(region).toHaveText("利用人数を確かめています")
+    await expect(seats).toHaveAccessibleDescription(/利用人数を確かめています/)
+    await expect(region).toHaveText(/^利用人数を確かめられませんでした。/, { timeout: 10_000 })
+    // 画面に見える短い文は、2 つ目の読み上げの領域にしない（同じ内容を 2 回読み上げない）
+    await expect(page.getByTestId("ms-seats-result")).toHaveText("確かめられませんでした")
+    await expect(page.getByTestId("ms-seats-result")).toHaveAttribute("aria-hidden", "true")
+    await expect(page.getByTestId("ms-seats-result")).not.toHaveAttribute("role", "status")
+  })
+
+  // Item 50：利用人数の確認の結果（確かめられなかった、プランの上限を超える）と入力の規則のエラーは、ラベルの行の末尾の短い文と入力欄の中の
+  // アイコンで示し、入力欄の下に文を出し入れしない。以前は入力欄の下に 1〜2 行が入り、下の開始日の入力欄と「次へ」が 393px で 50px、
+  // 1280px で 29px 動いた（確かめられなかった場合は結果が届いた時点。上限を超える場合は、以前は Blur の時点で、form-state の変更の後は
+  // 結果が届いた時点）。規則のエラーは、開始日を押した時点（mousedown の Blur）で現れる。確かめられなかった場合の確かめ直すボタンは、
+  // 入力欄の中の末尾に置く（PR #93 のレビュー。以前は入力欄の右に加え、320px では次の行に送られた）
+  test("the seats check results and rule errors do not move the start date or Next; they are shown in the label row and the input", async ({ page, isMobile }) => {
+    test.setTimeout(120_000)
+    for (const size of isMobile ? [null] : [{ width: 320, height: 640 }, { width: 393, height: 852 }, { width: 1280, height: 900 }]) {
+      if (size) await page.setViewportSize(size)
+      for (const [value, mode, kind, full] of [
+        ["8", "fail", "failed", /^利用人数を確かめられませんでした。/],
+        ["12", "success", "limit", /ライト（月額 9,800円）の利用人数は 10 人までです/],
+        ["0", "success", "format", /利用人数は 1〜999 の整数で入力してください/],
+      ] as const) {
+        await page.goto("about:blank")
+        await page.goto("/#/multi-step")
+        await fast(page)
+        await toTerms(page)
+        await choose(page, page.locator("#ms-plan"), /^ライト/)
+        await server(page, (s) => (s.latency.check = 1500))
+        if (mode === "fail") await server(page, (s) => (s.checkMode = "fail"))
+        const seats = page.locator("#ms-seats")
+        const start = page.locator("#ms-start")
+        await seats.fill(value)
+        if (kind !== "format") await expect(page.getByTestId("ms-seats-checking")).toBeVisible()
+        await start.scrollIntoViewIfNeeded()
+        const before = { start: (await start.boundingBox())!.y, next: (await next(page).boundingBox())!.y }
+        if (kind === "format") {
+          // 開始日を押す（mousedown で利用人数から離れ、規則のエラーが現れる）。押している間の位置を測る
+          const box = (await start.boundingBox())!
+          await page.mouse.move(box.x + 24, box.y + box.height / 2)
+          await page.mouse.down()
+          await expect(seats).toHaveAttribute("aria-invalid", "true")
+        } else {
+          await expect(page.getByTestId("ms-seats-checking")).toHaveCount(0, { timeout: 10_000 })
+          await expect(seats).toBeFocused()
+        }
+        await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+        const after = { start: (await start.boundingBox())!.y, next: (await next(page).boundingBox())!.y }
+        if (kind === "format") await page.mouse.up()
+        const at = `${kind}, ${size ? size.width : "project"}px`
+        expect(after.start, `the start date moved (${at})`).toBeCloseTo(before.start, 0)
+        expect(after.next, `Next moved (${at})`).toBeCloseTo(before.next, 0)
+        // 短い文（ラベルの行に 1 行で収まる）、入力欄の中のアイコン（上限と規則のエラー）、全文（入力欄の説明）
+        const short = page.getByTestId("ms-seats-result")
+        await expect(short).toHaveAttribute("data-result", kind)
+        expect(await short.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5), `the short text is cut off (${at})`).toBe(true)
+        if (kind === "failed") {
+          // 確かめ直すボタンは、入力欄の中にある
+          const [button, input] = [(await page.getByTestId("ms-seats-recheck").boundingBox())!, (await seats.boundingBox())!]
+          expect(
+            button.x >= input.x - 0.5 && button.x + button.width <= input.x + input.width + 0.5 && button.y >= input.y - 0.5 && button.y + button.height <= input.y + input.height + 0.5,
+            `the recheck button is outside the input (${at})`
+          ).toBe(true)
+        } else await expect(page.getByTestId("ms-seats-result-icon")).toBeVisible()
+        await expect(seats).toHaveAttribute("aria-invalid", "true")
+        await expect(seats).toHaveAccessibleDescription(full)
+      }
+    }
+  })
+
+  // 確かめられなかった場合の文は、form-state が locale の言語で作る（Item 50 PR B）。以前の英語の画面は、英語の項目名を入れた
+  // 日本語の文をページの翻訳が組み立て直し、"Could not check Number of users right now. Check your connection and try again." だった
+  test("English: a failed seats check is described in an English sentence", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/multi-step")
+    await fast(page)
+    await server(page, (s) => (s.checkMode = "fail"))
+    await choose(page, page.locator("#ms-contractType"), "New contract")
+    await next(page).click()
+    await choose(page, page.locator("#ms-customerId"), /^C-0001 /)
+    await next(page).click()
+    await expect(heading(page)).toHaveText("Contract details")
+    await choose(page, page.locator("#ms-plan"), /^Light/)
+    await page.locator("#ms-seats").fill("8")
+    await expect(page.locator("#ms-seats")).toHaveAccessibleDescription(/Could not check the number of users\. Check your connection, then check again\./)
+  })
+
+  // 次への近くの理由の文（SaveBlockerNotice）も、英語では項目名を文の途中の形にする（先頭だけが大文字の名前を小文字にし、the を付ける）。
+  // 以前は "Could not check Number of users" だった（PR #108 の独立レビューの P2。form-layout.tsx）
+  test("English: the reason near Next names the field that could not be checked mid-sentence", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/multi-step")
+    await fast(page)
+    await server(page, (s) => (s.checkMode = "fail"))
+    await choose(page, page.locator("#ms-contractType"), "New contract")
+    await next(page).click()
+    await choose(page, page.locator("#ms-customerId"), /^C-0001 /)
+    await next(page).click()
+    await expect(heading(page)).toHaveText("Contract details")
+    await choose(page, page.locator("#ms-plan"), /^Light/)
+    await page.locator("#ms-seats").fill("8")
+    // 確かめられなかった結果が届くまで待つ（結果は利用人数の入力欄の説明になる。上のテスト）
+    await expect(page.locator("#ms-seats")).toHaveAccessibleDescription(/Could not check the number of users\./)
+    // ms-notice は SaveBlockerNotice。最初の段落が理由の文（項目へ移動するボタンは、ラベルのまま）。この手順には、ほかに入力を終えて
+    // いない項目が 1 つある（"1 field incomplete"）ため、確かめられなかった項目は 2 つ目の文になる
+    const notice = page.getByTestId("ms-notice").locator(":scope > p").first()
+    await expect(notice).toHaveText("1 field incomplete. Could not check the number of users")
   })
 
   test("draft: resume restores values and steps and re-validates against current options", async ({ page }) => {
@@ -1803,4 +2254,588 @@ test.describe("Common", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("fl-submit")).toBeFocused()
     await expect(page.getByTestId("fl-submit")).toHaveAccessibleDescription(/項目を入力すると保存できます/)
   })
+})
+
+// ------------------------------------------------------------------ Item 50 PR D：規則のエラーで押している操作を動かさない
+// 規則のエラー（未入力、形式、範囲、文字数）は、Blur で出る（別の欄を押した mousedown の時点。日付は値を変えた時点）。以前はエラーの文が
+// 入力欄の下に入り、項目が高くなって、下の欄とボタンが動いた（押している欄が動くと、離した位置が外れて押した操作が失われる）。
+// 修正の後は、短い文をラベルの行の終わり、アイコンを入力欄の中に示し、全文は入力欄の説明（sr-only の FieldError）で伝える。
+// press：次の欄を押してエラーを出す（押している欄が動かず、click が届くことを確かめる）。
+// below：押せない操作（押せない間の保存のボタンは pointerdown を止め、Blur が起きない）や日付の場合は、Blur か値の変更でエラーを出し、
+// 下の操作が動かないことを確かめる
+type RuleCase = {
+  locale: "ja" | "en"
+  field: string
+  /** エラーを出す前に入れる値（日付の終了日の前の開始日など） */
+  before?: [string, string][]
+  value: string
+  press?: string
+  below?: string
+  /** 値を入れた時点でエラーが出る（日付） */
+  commit?: boolean
+  short: string | null
+  full: string
+}
+const REQUIRED = { ja: "入力してください", en: "Required" } as const
+const ruleCaseName = (c: RuleCase) => `${c.locale}: ${c.field} "${c.value.length > 20 ? `${c.value.slice(0, 3)}…×${c.value.length}` : c.value}"${c.press ? ` while ${c.press} is pressed` : ` keeps ${c.below} in place`}`
+const urlIn = (locale: "ja" | "en", hash: string) => `/${locale === "en" ? "?locale=en" : ""}#/${hash}`
+
+/** 1 つの規則のエラーを出し、配置と表示を確かめる。root：入力欄を探す範囲（Dialog、Sheet） */
+async function checkRuleCase(page: Page, c: RuleCase, root: Locator | Page = page) {
+  for (const [selector, value] of c.before ?? []) await root.locator(selector).fill(value)
+  const control = root.locator(c.field)
+  if (c.commit) {
+    await actWhileRuleErrorAppears(page, control, root.locator(c.below!), () => control.fill(c.value), c)
+    return
+  }
+  // 空の値は、いったん文字を入れてから消す（入力の後に空にした状態）
+  if (c.value === "") await control.fill("x")
+  await control.fill(c.value)
+  await expect(control).toBeFocused()
+  if (c.press) await pressWhileRuleErrorAppears(page, control, root.locator(c.press), c)
+  else await actWhileRuleErrorAppears(page, control, root.locator(c.below!), () => control.blur(), c)
+}
+
+test.describe("item 50 PR D: rule errors that appear on blur do not move the pressed control", { tag: "@webkit" }, () => {
+  // Create & Edit の顧客のフォーム（検証画面の顧客の登録と編集と同じ部品）
+  const CUSTOMER: RuleCase[] = (["ja", "en"] as const).flatMap((locale) => {
+    const t = <T,>(ja: T, en: T) => (locale === "en" ? en : ja)
+    const emailFull = t("メールアドレスの形式が正しくありません。「@」の後にドメイン名を入力してください（例：yamada@example.com）", "Enter a valid email address with a domain after @, such as yamada@example.com.")
+    return [
+      { locale, field: "#ce-company", value: "", press: "#ce-lastName", short: REQUIRED[locale], full: t("会社名を入力してください", "Enter the company name.") },
+      { locale, field: "#ce-lastName", value: "", press: "#ce-firstName", short: REQUIRED[locale], full: t("姓を入力してください", "Enter the last name.") },
+      { locale, field: "#ce-firstName", value: "", press: "#ce-code", short: REQUIRED[locale], full: t("名を入力してください", "Enter the first name.") },
+      { locale, field: "#ce-email", value: "", press: "#ce-phone", short: REQUIRED[locale], full: t("メールアドレスを入力してください", "Enter the email address.") },
+      { locale, field: "#ce-email", value: "yamada", press: "#ce-phone", short: t("「@」を入力", "Add \"@\""), full: emailFull },
+      { locale, field: "#ce-email", value: "yamada@example", press: "#ce-phone", short: t("「@」の後を確認", "Fix the domain"), full: emailFull },
+      { locale, field: "#ce-phone", value: "03 1234 5678", press: "#ce-zip", short: t("例：03-1234-5678", "e.g. 03-1234-5678"), full: t("電話番号は数字とハイフンで入力してください（例：03-1234-5678）", "Enter digits and hyphens, such as 03-1234-5678.") },
+      { locale, field: "#ce-start", before: [["#ce-start", "2027-04-01"]], value: "", commit: true, below: "#ce-note", short: REQUIRED[locale], full: t("契約の開始日を入力してください", "Enter the contract start date.") },
+      { locale, field: "#ce-end", before: [["#ce-start", "2027-04-01"]], value: "2027-03-01", commit: true, below: "#ce-note", short: t("開始日以降の日付", "≥ start"), full: t("終了日は開始日と同じか、後の日付にしてください", "End date must be on or after the start date.") },
+      // 備考は、入力欄の下の文字数（「201 / 200文字」）が上限を示すため、短い文を置かない。次は保存のボタン（押せない間は Blur が起きない）
+      { locale, field: "#ce-note", value: "あ".repeat(201), below: "[data-testid=ce-submit]", short: null, full: t("備考は 200 文字以内で入力してください（現在 201 文字）", "Enter no more than 200 characters (currently 201).") },
+    ]
+  })
+  for (const c of CUSTOMER) {
+    test(`Create & Edit, customer: ${ruleCaseName(c)}`, async ({ page }) => {
+      await page.goto(urlIn(c.locale, "create-edit"))
+      await fast(page)
+      await checkRuleCase(page, c)
+      if (c.field === "#ce-note") await expect(page.getByTestId("ce-note-count")).toHaveText("201 / 200" + (c.locale === "en" ? " characters" : "文字"))
+    })
+  }
+
+  // Create & Edit の担当者の追加（Dialog）。メールアドレスの次はキャンセル（未保存の入力があるため、破棄の確認が開く）
+  const MEMBER: RuleCase[] = (["ja", "en"] as const).flatMap((locale) => {
+    const t = <T,>(ja: T, en: T) => (locale === "en" ? en : ja)
+    return [
+      { locale, field: "#member-name", value: "", press: "#member-email", short: REQUIRED[locale], full: t("名前を入力してください", "Enter the name.") },
+      { locale, field: "#member-email", value: "yamada", press: "[data-testid=member-dialog] [data-slot=dialog-footer] button:not([type=submit])", short: t("「@」を入力", "Add \"@\""), full: t("メールアドレスの形式が正しくありません（例：yamada@example.com）", "Enter a valid email address, such as yamada@example.com.") },
+    ]
+  })
+  for (const c of MEMBER) {
+    test(`Create & Edit, add member: ${ruleCaseName(c)}`, async ({ page }) => {
+      await page.goto(urlIn(c.locale, "create-edit"))
+      await fast(page)
+      await page.getByTestId("member-open").click()
+      const dialog = page.getByTestId("member-dialog")
+      await openedOverlay(dialog)
+      await checkRuleCase(page, c)
+      if (c.field === "#member-email") await expect(page.getByTestId("member-discard")).toBeVisible()
+    })
+  }
+
+  // Form Layout の請求先
+  const BILLING: RuleCase[] = (["ja", "en"] as const).flatMap((locale) => {
+    const t = <T,>(ja: T, en: T) => (locale === "en" ? en : ja)
+    const emailFull = t("メールアドレスの形式が正しくありません（例：keiri@example.com）", "Enter a valid email address, such as keiri@example.com.")
+    return [
+      { locale, field: "#fl-lastName", value: "", press: "#fl-firstName", short: REQUIRED[locale], full: t("姓を入力してください", "Enter the last name.") },
+      { locale, field: "#fl-firstName", value: "", press: "#fl-email", short: REQUIRED[locale], full: t("名を入力してください", "Enter the first name.") },
+      { locale, field: "#fl-email", value: "", press: "#fl-limit", short: REQUIRED[locale], full: t("送付先のメールアドレスを入力してください", "Enter the recipient email.") },
+      { locale, field: "#fl-email", value: "keiri", press: "#fl-limit", short: t("「@」を入力", "Add \"@\""), full: emailFull },
+      { locale, field: "#fl-email", value: "@example.com", press: "#fl-limit", short: t("「@」の前を入力", "Add before \"@\""), full: emailFull },
+      { locale, field: "#fl-email", value: "keiri＠example.com", press: "#fl-limit", short: t("「@」を半角に", "Half-width \"@\""), full: emailFull },
+      { locale, field: "#fl-email", value: "keiri@", press: "#fl-limit", short: t("「@」の後を入力", "Add a domain"), full: emailFull },
+      { locale, field: "#fl-email", value: "keiri@@example.com", press: "#fl-limit", short: t("「@」を 1 つに", "Use one \"@\""), full: emailFull },
+      { locale, field: "#fl-email", value: "kei ri@example.com", press: "#fl-limit", short: t("空白なしで入力", "Remove spaces"), full: emailFull },
+      { locale, field: "#fl-zip", value: "12", press: "#fl-address", short: t("7 桁の数字で入力", "Enter 7 digits"), full: t("郵便番号は 7 桁の数字で入力してください（例：100-0001）", "Enter a seven-digit postal code, such as 100-0001.") },
+      { locale, field: "#fl-address", value: "", press: "#fl-limit", short: REQUIRED[locale], full: t("住所を入力してください", "Enter the address.") },
+      { locale, field: "#fl-start", before: [["#fl-start", "2027-04-01"]], value: "", commit: true, below: "#fl-limit", short: REQUIRED[locale], full: t("開始日を入力してください", "Enter the start date.") },
+      { locale, field: "#fl-end", before: [["#fl-start", "2027-04-01"]], value: "2027-03-01", commit: true, below: "#fl-limit", short: t("開始日以降の日付", "≥ start"), full: t("終了日は開始日と同じか、後の日付にしてください", "End date must be on or after the start date.") },
+      // 上限の金額の次は通貨の Select と登録のボタン（押せない間は Blur が起きない）。Blur で出し、登録のボタンが動かないことを確かめる
+      { locale, field: "#fl-limit", value: "5万", below: "[data-testid=fl-submit]", short: t("半角数字で入力", "Digits only"), full: t("金額は半角の数字で入力してください（例：50000）", "Enter the amount in digits, such as 50000.") },
+    ]
+  })
+  for (const c of BILLING) {
+    test(`Form Layout, billing: ${ruleCaseName(c)}`, async ({ page }) => {
+      await page.goto(urlIn(c.locale, "form-layout"))
+      await expect(page.getByTestId("fl-form")).toBeVisible()
+      if (c.field === "#fl-zip" || c.field === "#fl-address") await choose(page, page.getByTestId("fl-delivery"), c.locale === "en" ? "Postal mail" : "郵送")
+      await checkRuleCase(page, c)
+    })
+  }
+
+  // Multi-step Workflow の契約の登録（開始日、請求書の送付先、カードの名義）。次へは押せない間は Blur が起きないため、Blur で出す
+  const CONTRACT: (RuleCase & { payment?: "invoice" | "card" })[] = (["ja", "en"] as const).flatMap((locale) => {
+    const t = <T,>(ja: T, en: T) => (locale === "en" ? en : ja)
+    return [
+      { locale, field: "#ms-start", before: [["#ms-start", "2027-04-01"]], value: "", commit: true, below: "[data-testid=ms-next]", short: REQUIRED[locale], full: t("開始日を入力してください", "Enter the start date.") },
+      { locale, payment: "invoice" as const, field: "#ms-billingEmail", value: "keiri", below: "[data-testid=ms-next]", short: t("「@」を入力", "Add \"@\""), full: t("メールアドレスの形式が正しくありません（例：keiri@example.com）", "Enter a valid email address, such as keiri@example.com.") },
+      { locale, payment: "invoice" as const, field: "#ms-billingEmail", value: "", below: "[data-testid=ms-next]", short: REQUIRED[locale], full: t("請求書の送付先を入力してください", "Enter the invoice recipient.") },
+      { locale, payment: "card" as const, field: "#ms-cardHolder", value: "", below: "[data-testid=ms-next]", short: REQUIRED[locale], full: t("カードの名義を入力してください", "Enter the name on card.") },
+    ]
+  })
+  for (const c of CONTRACT) {
+    test(`Multi-step Workflow, contract: ${ruleCaseName(c)}${c.payment ? ` (${c.payment})` : ""}`, async ({ page }) => {
+      const en = c.locale === "en"
+      await page.goto(urlIn(c.locale, "multi-step"))
+      await fast(page)
+      await choose(page, page.locator("#ms-contractType"), en ? "New contract" : "新規の契約")
+      await page.getByTestId("ms-next").click()
+      await choose(page, page.locator("#ms-customerId"), /^C-0001 /)
+      await page.getByTestId("ms-next").click()
+      await expect(page.locator("#ms-start")).toBeVisible()
+      if (c.payment) {
+        await choose(page, page.locator("#ms-plan"), en ? /^Light/ : /^ライト/)
+        await page.locator("#ms-seats").fill("5")
+        await page.locator("#ms-start").fill("2027-04-01")
+        await expect(page.getByTestId("ms-next")).not.toHaveAttribute("aria-disabled", "true")
+        await page.getByTestId("ms-next").click()
+        await choose(page, page.locator("#ms-payment"), c.payment === "card" ? (en ? "Credit card" : "クレジットカード") : en ? "Invoice (bank transfer)" : "請求書（銀行振込）")
+      }
+      await checkRuleCase(page, c)
+    })
+  }
+
+  // Unsaved Changes の例（表示名、所属）
+  const SMALL: RuleCase[] = (["ja", "en"] as const).flatMap((locale) => {
+    const t = <T,>(ja: T, en: T) => (locale === "en" ? en : ja)
+    return [
+      { locale, field: "#uc-name-input", value: "", press: "#uc-team-input", short: REQUIRED[locale], full: t("表示名を入力してください", "Enter the display name.") },
+      { locale, field: "#uc-team-input", value: "", below: "[data-testid=uc-team-save]", short: REQUIRED[locale], full: t("所属を入力してください", "Enter the team.") },
+    ]
+  })
+  for (const c of SMALL) {
+    test(`Unsaved Changes, small forms: ${ruleCaseName(c)}`, async ({ page }) => {
+      await page.goto(urlIn(c.locale, "unsaved-changes"))
+      await fast(page)
+      await checkRuleCase(page, c)
+    })
+  }
+
+  // 検証画面の連絡先の変更（Sheet）と設定。電話番号の次はキャンセル（未保存の入力があるため、破棄の確認が開く）
+  const APP: (RuleCase & { query: string })[] = (["ja", "en"] as const).flatMap((locale) => {
+    const t = <T,>(ja: T, en: T) => (locale === "en" ? en : ja)
+    const phoneFull = t("電話番号は数字とハイフンで入力してください（例：03-1234-5678）", "Enter digits and hyphens, such as 03-1234-5678.")
+    const phoneShort = t("例：03-1234-5678", "e.g. 03-1234-5678")
+    return [
+      { locale, query: "page=customer&id=cu-1", field: "#contact-email", value: "yamada", press: "#contact-phone", short: t("「@」を入力", "Add \"@\""), full: t("メールアドレスの形式が正しくありません（例：yamada@example.com）", "Enter a valid email address, such as yamada@example.com.") },
+      { locale, query: "page=customer&id=cu-1", field: "#contact-email", value: "", press: "#contact-phone", short: REQUIRED[locale], full: t("メールアドレスを入力してください", "Enter the email address.") },
+      { locale, query: "page=customer&id=cu-1", field: "#contact-phone", value: "03 1234 5678", press: "[data-testid=contact-sheet] [data-slot=sheet-footer] button:not([type=submit])", short: phoneShort, full: phoneFull },
+      { locale, query: "page=settings", field: "#settings-company-name", value: "", press: "#settings-company-phone", short: REQUIRED[locale], full: t("会社名を入力してください", "Enter the company name.") },
+      { locale, query: "page=settings", field: "#settings-company-phone", value: "03 1234 5678", press: "#settings-billing-recipient", short: phoneShort, full: phoneFull },
+      { locale, query: "page=settings", field: "#settings-billing-recipient", value: "", press: "#settings-billing-email", short: REQUIRED[locale], full: t("宛名を入力してください", "Enter the billing contact.") },
+      { locale, query: "page=settings", field: "#settings-billing-email", value: "keiri@example", below: "[data-testid=settings-billing-save]", short: t("「@」の後を確認", "Fix the domain"), full: t("メールアドレスの形式が正しくありません（例：keiri@example.com）", "Enter a valid email address, such as keiri@example.com.") },
+    ]
+  })
+  for (const c of APP) {
+    test(`forms app, ${c.query}: ${ruleCaseName(c)}`, async ({ page }) => {
+      await page.goto(urlIn(c.locale, `forms-app?${c.query}`))
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+      await fast(page)
+      if (c.field.startsWith("#contact-")) {
+        await page.getByTestId("contact-edit").click()
+        await openedOverlay(page.getByTestId("contact-sheet"))
+      }
+      await checkRuleCase(page, c)
+      if (c.field === "#contact-phone") await expect(page.getByTestId("contact-discard")).toBeVisible()
+    })
+  }
+})
+
+// Item 50 PR D：Dialog と Sheet の下端の理由の文（SaveBlockerNotice の holdWhilePressed）。下端のボタンを主ボタンで押している間は、
+// 見えている文だけを押した時点の文に保つ。項目のエラー（短い文、アイコン、入力欄の説明）、保存ボタンの説明（支援技術に伝える文）、
+// 保存ボタンを押せるかは、Blur の時点で変わる。保持は pointerup、pointercancel、lostpointercapture の早いもので終わり、click を待たない。
+// キーボードの操作は保たない（PR D の調整役の条件）
+test.describe("item 50 PR D: a footer notice keeps only its visible text while a footer button is pressed (holdWhilePressed)", { tag: "@webkit" }, () => {
+  type Overlay = {
+    name: string
+    open: (page: Page, locale: "ja" | "en") => Promise<void>
+    root: string
+    control: string
+    value: string
+    notice: string
+    labelRow: string
+    text: Record<"ja" | "en", { before: string; after: string; short: string; full: string }>
+  }
+  const OVERLAYS: Overlay[] = [
+    {
+      name: "Create & Edit, add member Dialog",
+      open: async (page, locale) => {
+        await page.goto(urlIn(locale, "create-edit"))
+        await fast(page)
+        await page.getByTestId("member-open").click()
+      },
+      root: "[data-testid=member-dialog]",
+      control: "#member-email",
+      value: "yamada",
+      notice: "#member-notice",
+      labelRow: "[data-testid=member-email-label-row]",
+      text: {
+        ja: { before: "あと 2 項目を入力すると保存できます", after: "未入力の項目が 1 つ、修正が必要な項目が 1 つあります", short: "「@」を入力", full: "メールアドレスの形式が正しくありません（例：yamada@example.com）" },
+        en: { before: "Complete 2 fields and you can save", after: "1 field incomplete; 1 field needs correction", short: "Add \"@\"", full: "Enter a valid email address, such as yamada@example.com." },
+      },
+    },
+    {
+      name: "forms app, contact Sheet",
+      open: async (page, locale) => {
+        await page.goto(urlIn(locale, "forms-app?page=customer&id=cu-1"))
+        await fast(page)
+        await page.getByTestId("contact-edit").click()
+      },
+      root: "[data-testid=contact-sheet]",
+      control: "#contact-phone",
+      value: "03 1234 5678",
+      notice: "#contact-notice",
+      labelRow: "[data-testid=contact-phone-label-row]",
+      text: {
+        ja: { before: "あと 1 項目を入力すると保存できます", after: "1 項目に修正が必要です", short: "例：03-1234-5678", full: "電話番号は数字とハイフンで入力してください（例：03-1234-5678）" },
+        en: { before: "Complete 1 field and you can save", after: "1 field needs correction", short: "e.g. 03-1234-5678", full: "Enter digits and hyphens, such as 03-1234-5678." },
+      },
+    },
+  ]
+  const overlayNamed = (name: string) => OVERLAYS.find((o) => o.name === name)!
+  async function prepare(page: Page, o: Overlay, locale: "ja" | "en") {
+    await o.open(page, locale)
+    const root = page.locator(o.root)
+    await openedOverlay(root)
+    const control = root.locator(o.control)
+    await control.fill(o.value)
+    await expect(control).toBeFocused()
+    const notice = root.locator(o.notice)
+    const visible = notice.locator("p[aria-hidden=true]")
+    await expect(visible).toHaveText(o.text[locale].before)
+    const footer = root.locator("[data-slot=dialog-footer], [data-slot=sheet-footer]")
+    return {
+      root,
+      control,
+      notice,
+      visible,
+      spoken: notice.locator("p.sr-only").first(),
+      cancel: footer.locator("button:not([type=submit])"),
+      submit: footer.locator("button[type=submit]"),
+    }
+  }
+  const visibleText = (notice: Locator) => notice.evaluate((el) => el.querySelector("p[aria-hidden=true]")?.textContent ?? null)
+
+  for (const o of OVERLAYS) {
+    for (const locale of ["ja", "en"] as const) {
+      test(`${o.name}, ${locale}: only the visible notice is kept during a press on Cancel; released outside Cancel, the new text shows at once`, async ({ page }) => {
+        const t = o.text[locale]
+        const { root, control, notice, visible, spoken, cancel, submit } = await prepare(page, o, locale)
+        const box = (await cancel.boundingBox())!
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+        await page.mouse.down()
+        try {
+          // 項目のエラーは保たない（Blur の時点で、短い文、アイコン、入力欄の説明の全文が現れる）
+          await expect(control).toHaveAttribute("aria-invalid", "true")
+          await expect(root.locator(`${o.labelRow} [data-slot=field-status]`)).toHaveText(t.short)
+          await expect(root.locator("[data-slot=field-control-icon]")).toBeVisible()
+          await expect(control).toHaveAccessibleDescription(new RegExp(t.full.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+          // 保存ボタンの説明（支援技術に伝える文）と、押せないことは保たない
+          await expect(spoken).toHaveText(t.after)
+          await expect(submit).toHaveAccessibleDescription(t.after)
+          await expect(submit).toHaveAttribute("aria-disabled", "true")
+          // 見えている文だけを保つ
+          await expect(notice).toHaveAttribute("data-held", "")
+          expect(await visibleText(notice)).toBe(t.before)
+          // ボタンの外へ動かしてから離す（click は届かない）
+          await page.mouse.move(box.x + box.width / 2, box.y - 120)
+        } finally {
+          await page.mouse.up()
+        }
+        // pointerup の時点で保持が終わり、今の文を示す（待たずに読む）
+        expect(await visibleText(notice)).toBe(t.after)
+        await expect(notice).not.toHaveAttribute("data-held", "")
+        await expect(visible).toHaveText(t.after)
+        // キャンセルは押されていない（変更の破棄の確認は開かず、面は開いたまま）
+        await expect(root).toBeVisible()
+        await expect(page.getByRole("alertdialog")).toHaveCount(0)
+      })
+    }
+  }
+
+  for (const locale of ["ja", "en"] as const) {
+    const o = OVERLAYS[0]
+    test(`${o.name}, ${locale}: a pointercancel during the press shows the new text at once`, async ({ page }) => {
+      const t = o.text[locale]
+      const { control, notice, cancel } = await prepare(page, o, locale)
+      const box = (await cancel.boundingBox())!
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await page.mouse.down()
+      try {
+        await expect(control).toHaveAttribute("aria-invalid", "true")
+        await expect(notice).toHaveAttribute("data-held", "")
+        expect(await visibleText(notice)).toBe(t.before)
+        // 押下の取り消し（スクロールの開始など）。主ボタンは押したまま
+        await cancel.dispatchEvent("pointercancel", { bubbles: true, isPrimary: true, pointerId: 1, pointerType: "mouse" })
+        expect(await visibleText(notice)).toBe(t.after)
+        await expect(notice).not.toHaveAttribute("data-held", "")
+        await page.mouse.move(box.x + box.width / 2, box.y - 120)
+      } finally {
+        await page.mouse.up()
+      }
+    })
+
+    // キーボードで保たないことは、この確認では失敗にならない（Space の押下で保つように変えても通る。PR #119 のレビューの L2）。Tab で
+    // ボタンへ移った時点で入力欄の Blur が起き、Space を押す前に文が変わるため、Space を押している間に保つ文の変化がない。キーボードで
+    // 保たないことは、保持を pointerdown だけで始めるコードで守る
+    test(`${o.name}, ${locale}: a keyboard press is not held (Tab to Cancel shows the new text, Space on Cancel does not hold it)`, async ({ page }) => {
+      const t = o.text[locale]
+      const { control, notice, cancel } = await prepare(page, o, locale)
+      await page.keyboard.press("Tab")
+      await expect(cancel).toBeFocused()
+      await expect(control).toHaveAttribute("aria-invalid", "true")
+      expect(await visibleText(notice)).toBe(t.after)
+      await page.keyboard.down("Space")
+      try {
+        await expect(notice).not.toHaveAttribute("data-held", "")
+        expect(await visibleText(notice)).toBe(t.after)
+      } finally {
+        await page.keyboard.up("Space")
+      }
+    })
+
+    // 押した時点では DOM に何も書かない（WebKit は押している間の DOM の変更の後のレイアウトで、文書のスクロール位置を変えることが
+    // ある。PR #115 のレビュー）。文の変わらない押下では、離すまで理由の文の要素は変わらない
+    test(`${o.name}, ${locale}: a press that does not change the text writes nothing into the notice`, async ({ page }) => {
+      const t = o.text[locale]
+      const { root, control, notice, cancel } = await prepare(page, o, locale)
+      // 押す前に Blur を済ませる（エラーと今の文を出す）。押下で Blur は起きない
+      await control.blur()
+      await expect(control).toHaveAttribute("aria-invalid", "true")
+      await expect(notice.locator("p[aria-hidden=true]")).toHaveText(t.after)
+      await notice.evaluate((el) => {
+        const w = window as unknown as { noticeMutations: string[] }
+        w.noticeMutations = []
+        new MutationObserver((records) => {
+          for (const r of records) w.noticeMutations.push(r.type === "attributes" ? `attribute ${r.attributeName}` : r.type)
+        }).observe(el, { attributes: true, childList: true, subtree: true, characterData: true })
+      })
+      const mutations = () =>
+        page.evaluate(() => new Promise<string[]>((resolve) => setTimeout(() => resolve((window as unknown as { noticeMutations: string[] }).noticeMutations), 100)))
+      const box = (await cancel.boundingBox())!
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await page.mouse.down()
+      try {
+        expect(await mutations()).toEqual([])
+        await page.mouse.move(box.x + box.width / 2, box.y - 120)
+      } finally {
+        await page.mouse.up()
+      }
+      expect(await mutations()).toEqual([])
+      expect(await visibleText(notice)).toBe(t.after)
+      await expect(root).toBeVisible()
+      await expect(page.getByRole("alertdialog")).toHaveCount(0)
+    })
+  }
+
+  // PR #119 のレビューの L2：マウスの保持は pointerup で終わる（click を待たない）。window の mouseup の捕捉で見えている文を読む。
+  // pointerup で終えると、React は pointerup の後のマイクロタスクで描画し、mouseup の時点で新しい文を示している。click で終える場合は、
+  // mouseup の時点でまだ押した時点の文を示す（以前の確認は、キャンセルの外で離したため、共通の祖先に届く click で終える変異でも通った）
+  for (const o of OVERLAYS) {
+    for (const locale of ["ja", "en"] as const) {
+      test(`${o.name}, ${locale}: a mouse press on Cancel ends the hold at pointerup; the new text shows at mouseup, and the press reaches Cancel`, async ({ page }) => {
+        const t = o.text[locale]
+        const { control, notice, cancel } = await prepare(page, o, locale)
+        await notice.evaluate((n) => {
+          const w = window as unknown as { __fdAtMouseUp?: { text: string | null; held: boolean }[] }
+          w.__fdAtMouseUp = []
+          window.addEventListener("mouseup", () => w.__fdAtMouseUp!.push({ text: n.querySelector("p[aria-hidden=true]")?.textContent ?? null, held: n.hasAttribute("data-held") }), true)
+        })
+        const box = (await cancel.boundingBox())!
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+        await page.mouse.down()
+        try {
+          await expect(control).toHaveAttribute("aria-invalid", "true")
+          await expect(notice).toHaveAttribute("data-held", "")
+          expect(await visibleText(notice)).toBe(t.before)
+        } finally {
+          await page.mouse.up()
+        }
+        expect(await page.evaluate(() => (window as unknown as { __fdAtMouseUp: unknown[] }).__fdAtMouseUp)).toEqual([{ text: t.after, held: false }])
+        // キャンセルに click が届く（変更があるので、変更の破棄の確認が開く）
+        await expect(page.getByRole("alertdialog")).toBeVisible()
+      })
+    }
+  }
+
+  // PR #119 のレビューの M1：640px 未満では、Dialog と Sheet の下端は子をボタンの行に均等の幅で並べる（*:flex-1）。以前は理由の文が
+  // ボタンの行に入り、ボタンが文の高さまで伸びた（エラーがなくても 63〜126px）。理由の文は 1 行を占め、ボタンは自身の高さのまま。
+  // 見える文がない間は、理由の文は行を作らない（空の行と行の間隔を残さない）。デスクトップの project は幅を 412px にする
+  for (const o of OVERLAYS) {
+    for (const locale of ["ja", "en"] as const) {
+      test(`${o.name}, ${locale}: below 640px the notice takes its own row above the buttons, and the buttons keep their own height`, async ({ page, isMobile }) => {
+        if (!isMobile) await page.setViewportSize({ width: 412, height: 839 })
+        const t = o.text[locale]
+        await o.open(page, locale)
+        const root = page.locator(o.root)
+        await openedOverlay(root)
+        const visible = root.locator(`${o.notice} p[aria-hidden=true]`)
+        const geometry = () =>
+          root.evaluate((r, sel) => {
+            const box = (el: Element) => el.getBoundingClientRect()
+            const footer = r.querySelector("[data-slot=dialog-footer], [data-slot=sheet-footer]")!
+            const n = r.querySelector(sel)!
+            const c = footer.querySelector("button:not([type=submit])")!
+            const s = footer.querySelector("button[type=submit]")!
+            return {
+              footerContentTop: box(footer).top + parseFloat(getComputedStyle(footer).borderTopWidth) + parseFloat(getComputedStyle(footer).paddingTop),
+              notice: { bottom: box(n).bottom, position: getComputedStyle(n).position },
+              cancel: { top: box(c).top, height: box(c).height, minHeight: parseFloat(getComputedStyle(c).minHeight) },
+              submit: { top: box(s).top, height: box(s).height },
+            }
+          }, o.notice)
+        // 見える文がない間（Sheet は変更がない状態）は、理由の文は行を作らない。ボタンの行が下端の内容の先頭に来る
+        // （Dialog は登録のフォームで、開いた時点から未入力の項目の文がある）
+        if (o.root === "[data-testid=contact-sheet]") {
+          await expect(visible).toHaveCount(0)
+          const empty = await geometry()
+          expect(empty.notice.position, "an empty notice takes a row in the footer").toBe("absolute")
+          expect(empty.cancel.top, "an empty notice leaves an empty row and a gap above the buttons").toBeCloseTo(empty.footerContentTop, 0)
+          expect(empty.cancel.height).toBeCloseTo(empty.cancel.minHeight, 0)
+        }
+        await root.locator(o.control).fill(o.value)
+        await expect(visible).toHaveText(t.before)
+        for (const state of ["before", "after"] as const) {
+          if (state === "after") {
+            await root.locator(o.control).blur()
+            await expect(visible).toHaveText(t.after)
+          }
+          const g = await geometry()
+          expect(g.notice.position).toBe("static")
+          expect(g.notice.bottom, `the notice shares the row with the buttons (${state} the blur)`).toBeLessThanOrEqual(g.cancel.top + 0.5)
+          expect(g.submit.top).toBe(g.cancel.top)
+          expect(g.cancel.height, `Cancel is stretched to the height of the notice (${state} the blur)`).toBeCloseTo(g.cancel.minHeight, 0)
+          expect(g.submit.height).toBeCloseTo(g.cancel.minHeight, 0)
+        }
+      })
+    }
+  }
+
+  // PR #119 のレビューの M1：タッチのタップ（タッチの project）。Blur は pointerup と touchend の後の互換の mousedown で起き、click の前に
+  // 理由の文が変わる。以前は保持が pointerup で終わっていたため保たず（36 回のタップで 0 回）、Sheet ではボタンの高さが変わって
+  // キャンセルの上端が 15〜36px 動き、高さの 20% の位置のタップが失われた。Dialog ではキャンセルが高くなった（84px から 105px）。
+  // 保持はタップの後の click まで続き、click の捕捉で終わる（click の後すぐに新しい文を示す。上限の時間を待たない）
+  // CI の判定（scripts/quality/parallel-skip-source.mjs）が実行時の skip を確かめられるように、1 段の for...of で、項目名と言語の組を
+  // 直接並べる（オブジェクトの配列や 2 段のループでは、test の名前と skip の条件を確かめられない）
+  for (const [name, locale] of [
+    ["Create & Edit, add member Dialog", "ja"],
+    ["Create & Edit, add member Dialog", "en"],
+    ["forms app, contact Sheet", "ja"],
+    ["forms app, contact Sheet", "en"],
+  ] as const) {
+    test(`${name}, ${locale}: a touch tap on Cancel at 20% of its height while the rule error appears reaches Cancel, and Cancel does not move`, async ({ page, isMobile }) => {
+      test.skip(!isMobile, "touch taps need a touch project (mobile, webkit-mobile)")
+      const o = overlayNamed(name)
+      const t = o.text[locale]
+      const { control, notice, cancel, spoken } = await prepare(page, o, locale)
+      const records = await tapWhileRuleErrorAppears(page, control, cancel, notice, 0.2)
+      // 互換の mousedown（Blur）から mouseup まで、見えている文は押した時点の文
+      const at = (type: string) => records.find((r) => r.type === type)!
+      expect([at("mousedown").text, at("mouseup").text, at("mouseup").held]).toEqual([t.before, t.before, true])
+      // 支援技術に伝える文は、すぐに変わっている
+      await expect(spoken).toHaveText(t.after)
+      // click の捕捉で保持が終わる（タップが終わった直後に、新しい文を示している）
+      expect(await visibleText(notice)).toBe(t.after)
+      await expect(notice).not.toHaveAttribute("data-held", "")
+      await expect(page.getByRole("alertdialog")).toBeVisible()
+    })
+  }
+
+  // タッチのタップの後に click が続かない場合（長押しや、タップの取り消し）は、離してから 1 秒で保持を終える。1 秒より前に次の押下が
+  // 始まれば、保持はその押下の終わり（タッチでは click）まで続く。click を止めるため、この確認だけで、キャンセルの touchend を
+  // preventDefault する（互換のマウスのイベントと click が送られない）。Blur は互換の mousedown で起きなくなるため、キャンセルの pointerdown で入力欄の Blur を起こす。
+  // 保っていることは touchend の捕捉で読み（タップの後の確認の時間に左右されない）、離した時刻（pointerup）と保持の終わりの時刻
+  // （data-held が外れた時刻）を記録する
+  async function tapWithoutClick(page: Page, o: Overlay, locale: "ja" | "en") {
+    const t = o.text[locale]
+    const prepared = await prepare(page, o, locale)
+    const { control, cancel } = prepared
+    await cancel.evaluate((el, sel) => {
+      const input = document.querySelector<HTMLElement>(sel)!
+      const n = el.closest("[data-slot=dialog-content], [data-slot=sheet-content]")!.querySelector("[data-slot=save-blocker-notice]")!
+      el.addEventListener("pointerdown", () => input.blur())
+      el.addEventListener("touchend", (e) => e.preventDefault())
+      const w = window as unknown as { __fdClicks?: number; __fdUpAt?: number; __fdAtTouchEnd?: { text: string | null; held: boolean }; __fdHeldEndAt?: number }
+      w.__fdClicks = 0
+      window.addEventListener("click", () => void (w.__fdClicks = (w.__fdClicks ?? 0) + 1), true)
+      window.addEventListener("pointerup", () => void (w.__fdUpAt = performance.now()), { capture: true, once: true })
+      window.addEventListener("touchend", () => void (w.__fdAtTouchEnd = { text: n.querySelector("p[aria-hidden=true]")?.textContent ?? null, held: n.hasAttribute("data-held") }), { capture: true, once: true })
+      new MutationObserver((_, observer) => {
+        if (n.hasAttribute("data-held") || w.__fdAtTouchEnd === undefined) return
+        w.__fdHeldEndAt = performance.now()
+        observer.disconnect()
+      }).observe(n, { attributes: true, attributeFilter: ["data-held"] })
+    }, o.control)
+    const box = (await cancel.boundingBox())!
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+    await expect(control).toHaveAttribute("aria-invalid", "true")
+    expect(await page.evaluate(() => (window as unknown as { __fdAtTouchEnd: unknown }).__fdAtTouchEnd)).toEqual({ text: t.before, held: true })
+    return prepared
+  }
+  const clicks = (page: Page) => page.evaluate(() => (window as unknown as { __fdClicks: number }).__fdClicks)
+
+  for (const locale of ["ja", "en"] as const) {
+    test(`Create & Edit, add member Dialog, ${locale}: a touch tap that no click follows ends the hold 1 s after the release`, async ({ page, isMobile }) => {
+      test.skip(!isMobile, "touch taps need a touch project (mobile, webkit-mobile)")
+      const o = overlayNamed("Create & Edit, add member Dialog")
+      const { notice } = await tapWithoutClick(page, o, locale)
+      await expect(notice).not.toHaveAttribute("data-held", "", { timeout: 3000 })
+      expect(await visibleText(notice)).toBe(o.text[locale].after)
+      // 1 秒より前には終えない（click を 300〜350ms 遅らせるブラウザーでも、click の前に終えない）。上限は、遅い環境の描画の遅れを含める
+      const { upAt, endAt } = await page.evaluate(() => {
+        const w = window as unknown as { __fdUpAt: number; __fdHeldEndAt: number }
+        return { upAt: w.__fdUpAt, endAt: w.__fdHeldEndAt }
+      })
+      expect(endAt - upAt, "the hold ended this many ms after the release").toBeGreaterThanOrEqual(990)
+      expect(endAt - upAt, "the hold ended this many ms after the release").toBeLessThan(2500)
+      expect(await clicks(page)).toBe(0)
+      await expect(page.getByRole("alertdialog")).toHaveCount(0)
+    })
+
+    // 次の押下（面の見出しへのタップ）が 1 秒より前に始まると、保持はその押下の click まで続く。以前は次の pointerdown で保持を終え、
+    // その押下の下で文が変わった（PR #119 の差分のレビュー：英語の招待の Dialog で、メールアドレスの項目のボタンへのタップが、ロールの
+    // 項目のボタンへ届いた）。見出しの pointerup の捕捉で見えている文と保持を読み、保持の終わりの時刻を、見出しの pointerup の時刻と
+    // 比べる（その押下の click で終わる。その押下を離した時点から数え直す 1 秒の上限で終わったのではない）
+    test(`Create & Edit, add member Dialog, ${locale}: after a touch tap that no click follows, the hold continues through the next tap and ends at its click`, async ({ page, isMobile }) => {
+      test.skip(!isMobile, "touch taps need a touch project (mobile, webkit-mobile)")
+      const o = overlayNamed("Create & Edit, add member Dialog")
+      const { root, notice } = await tapWithoutClick(page, o, locale)
+      await notice.evaluate((n) => {
+        const w = window as unknown as { __fdAtNextUp?: { text: string | null; held: boolean; at: number }[] }
+        w.__fdAtNextUp = []
+        window.addEventListener(
+          "pointerup",
+          () => w.__fdAtNextUp!.push({ text: n.querySelector("p[aria-hidden=true]")?.textContent ?? null, held: n.hasAttribute("data-held"), at: performance.now() }),
+          { capture: true, once: true }
+        )
+      })
+      const title = (await root.locator("[data-slot=dialog-title], [data-slot=sheet-title]").boundingBox())!
+      await page.touchscreen.tap(title.x + 8, title.y + title.height / 2)
+      await expect(notice).not.toHaveAttribute("data-held", "")
+      expect(await visibleText(notice)).toBe(o.text[locale].after)
+      const { upAt, nextUp, endAt } = await page.evaluate(() => {
+        const w = window as unknown as { __fdUpAt: number; __fdAtNextUp: { text: string | null; held: boolean; at: number }[]; __fdHeldEndAt: number }
+        return { upAt: w.__fdUpAt, nextUp: w.__fdAtNextUp, endAt: w.__fdHeldEndAt }
+      })
+      // 次の押下は、最初のタップを離してから 1 秒より前に始まった。その pointerup の時点では、押した時点の文を保っている
+      expect(nextUp.map(({ text, held }) => ({ text, held }))).toEqual([{ text: o.text[locale].before, held: true }])
+      expect(nextUp[0].at - upAt, "the next tap was released this many ms after the first release").toBeLessThan(1000)
+      expect(endAt - nextUp[0].at, "the hold ended this many ms after the next release").toBeGreaterThanOrEqual(0)
+      expect(endAt - nextUp[0].at, "the hold ended this many ms after the next release").toBeLessThan(990)
+      expect(await clicks(page)).toBe(1)
+      await expect(page.getByRole("alertdialog")).toHaveCount(0)
+    })
+  }
 })

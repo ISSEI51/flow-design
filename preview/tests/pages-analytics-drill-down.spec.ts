@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Drill-down Detail（#/pages-drill-down-detail）のブラウザでの検品。
@@ -38,6 +39,14 @@ async function open(page: Page, query = base) {
   await page.waitForFunction(() => window.__fdReference !== undefined)
   await expect(page.getByTestId("drill-results")).toHaveAttribute("data-status", /ready|error/)
 }
+
+test("in English, the list heading starts with a capital letter (Customer list, not customer list)", async ({ page }) => {
+  await page.goto(`/?locale=en#/pages-drill-down-detail${base}`)
+  await page.waitForFunction(() => window.__fdReference !== undefined)
+  await expect(page.getByTestId("drill-results")).toHaveAttribute("data-status", "ready")
+  await expect(page.getByRole("heading", { name: "Customer list", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "customer list", exact: true })).toHaveCount(0)
+})
 
 const rowsOf = (page: Page) => page.getByTestId("drill-table").locator("tbody tr")
 
@@ -237,6 +246,7 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
     await first.getByRole("button", { name: `${name}の詳細を開く` }).click()
     await expect(page).toHaveURL(/open=cus_/)
     const sheet = page.getByTestId("drill-sheet")
+    await openedOverlay(sheet)
     await expect(sheet.getByRole("heading", { name })).toBeVisible()
     await sheet.getByTestId("drill-open-customer").click()
     // Data Management の顧客の詳細（このプレビューでは、接続していない移動先の検証用の表示）
@@ -251,6 +261,7 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
   test("an open row that is no longer in the results says so, and closing returns focus to the table", async ({ page }) => {
     await open(page, `${base}&open=cus_9999`)
     const sheet = page.getByTestId("drill-sheet")
+    await openedOverlay(sheet)
     await expect(sheet.getByTestId("drill-sheet-missing")).toBeVisible()
     await sheet.getByRole("button", { name: "閉じる" }).click()
     await expect(page).not.toHaveURL(/open=/)
@@ -262,6 +273,7 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
     const first = rowsOf(page).first()
     const name = (await first.locator("td").first().textContent())!
     await first.getByRole("button", { name: `${name}の詳細を開く` }).click()
+    await openedOverlay(page.getByTestId("drill-sheet"))
     await expect(page.getByTestId("drill-sheet").getByRole("heading", { name })).toBeVisible()
     const id = new URL(page.url().replace("#/", "")).searchParams.get("open")!
     await page.evaluate((id) => window.__fdReference!.control.deleteCustomer(id), id)

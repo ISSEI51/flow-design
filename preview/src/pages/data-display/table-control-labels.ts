@@ -31,6 +31,7 @@ export const englishSelectionLabels = {
 
 export const englishAppliedFilterLabels = {
   group: "Applied filters",
+  separator: ": ",
   remove: (label: string, value: string) => `Remove ${label}: ${value}`,
   clearAll: "Clear all",
 }

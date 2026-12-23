@@ -404,6 +404,7 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
           header: ({ table }) => <DataTablePageCheckbox table={table} label={locale === "en" ? "Select all rows on this page" : undefined} />,
           cell: ({ row }) => <DataTableRowCheckbox row={row} label={customerSelectionLabel(row.original, locale, i18nText)} />,
           size: 48,
+          minSize: 48,
           enableSorting: false,
           enableHiding: false,
         }),

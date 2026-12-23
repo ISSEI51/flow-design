@@ -1,0 +1,97 @@
+{
+  "note": "Recorded by QUALITY_SHADCN_RECORD=1 npm run quality:install-candidate; update the whole set in one reviewed pull request (docs/quality/ci-verification.md).",
+  "source": "https://ui.shadcn.com",
+  "template": {
+    "repository": "https://github.com/shadcn-ui/ui.git",
+    "commit": "c666d3cf934de461faf5ebfb24717cf06ab3bbd5",
+    "tree": "b2020499b7b600fee3cb1919755309475537a31f"
+  },
+  "templateRead": "2026-12-15T06:45:15Z",
+  "recorded": "2026-12-15T06:45:15Z",
+  "npmBefore": "2026-12-15T06:45:15Z",
+  "installed": {
+    "docs": {
+      "shadcn": "4.24.1",
+      "vite": "8.4.3",
+      "tailwindcss": "4.3.5",
+      "react": "19.3.1",
+      "typescript": "6.0.3"
+    },
+    "vite": {
+      "shadcn": "4.24.1",
+      "vite": "8.4.3",
+      "tailwindcss": "4.3.5",
+      "react": "19.3.1",
+      "typescript": "7.0.2"
+    },
+    "next": {
+      "shadcn": "4.24.1",
+      "vite": null,
+      "tailwindcss": "4.3.3",
+      "react": "19.3.1",
+      "typescript": "5.9.3"
+    }
+  },
+  "responses": {
+    "/init?base=base&style=nova&baseColor=neutral&theme=neutral&iconLibrary=lucide&font=geist&rtl=false&menuAccent=subtle&menuColor=default&radius=default&template=next&track=1": {
+      "status": 200,
+      "contentType": "application/json",
+      "sha256": "d0d57a05ebac499a6069ac94d0523e8b53b26a1d46cbe5a0d240ebccc2cff5c3"
+    },
+    "/init?base=base&style=nova&baseColor=neutral&theme=neutral&iconLibrary=lucide&font=geist&rtl=false&menuAccent=subtle&menuColor=default&radius=default&template=vite&track=1": {
+      "status": 200,
+      "contentType": "application/json",
+      "sha256": "d0d57a05ebac499a6069ac94d0523e8b53b26a1d46cbe5a0d240ebccc2cff5c3"
+    },
+    "/r/colors/neutral.json": {
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "58f847c9413f0c0e326f4796702a40c31a6d115e2b73b07edc288e7ef949af7f"
+    },
+    "/r/styles/base-nova/button.json": {
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "9ba7e870178813f0552b818a913a2792fb500c779e36395740b4973e3025d427"
+    },
+    "/r/styles/base-nova/font-geist.json": {
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "4bc6731fc3c1becb1c14a2ec19aac64cbaf95a60937a00ff6257500fed225f8a"
+    },
+    "/r/styles/base-nova/utils.json": {
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "74f5bc88a74dfc19f7cbfaa0c152a5e9b9d3a62823b32b48677652968b442593"
+    },
+    "/r/styles/index.json": {
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "50b28aff6c86eb4236e9f37ea5b3ae10566ad9c41e1fa94679ad0be8b0ff9e4f"
+    },
+    "/r/styles/new-york-v4/font-geist.json": {
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "4bc6731fc3c1becb1c14a2ec19aac64cbaf95a60937a00ff6257500fed225f8a"
+    },
+    "/r/styles/new-york-v4/utils.json": {
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "c22651d566e943525910eb81a31a84eed9ad8ae24c6cdfa3ec609cc0fb04b0d5"
+    },
+    "/r/styles/new-york/button.json": {
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "4d8f39c3bd25e630b5962667722e8707e7b18122ad6842a5c22acf8a3ff9f93a"
+    },
+    "/r/styles/new-york/font-geist.json": {
+      "status": 404,
+      "contentType": "text/html; charset=utf-8",
+      "sha256": "4bb9e7c1f85db4fed3f72ad89d38910e93af248a5fc028eae1b58a052f60478d"
+    },
+    "/r/styles/new-york/utils.json": {
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "5ee7ca619ff89f9229c0c756cfef2b6c78356d81ce72944cb122beb3816e51e5"
+    }
+  }
+}

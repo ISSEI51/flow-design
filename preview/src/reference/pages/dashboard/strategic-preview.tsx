@@ -33,7 +33,6 @@ import {
 import type { DashboardAction, DashboardLink, DashboardRegionData } from "@/pages/dashboard/dashboard-parts"
 
 import {
-  dateStringIn,
   destination,
   metricCatalog,
   monthKey,
@@ -58,6 +57,7 @@ import {
   type TargetMetric,
 } from "../.."
 import { contentScrollElement, ReferencePreview, useAccessSignal, useDataSignal, useMockNow, type ReferencePageContext } from "../../adapter"
+import { useFocusAcrossContextDisplays, useReloadOnWorkspaceDay, useWorkspaceSettingsSignal, type ContextDisplay } from "../context-refresh"
 import { baselineShort, comparisonShort, dateTime, describeFilters, filterParams, formatOf, monthDay, planDisplayName, regionName, unfairReason, yenFormat } from "./dashboard-preview-shared"
 import { unfairReasonShort } from "@/pages/analytics/analytics-format"
 
@@ -91,17 +91,25 @@ export function StrategicScreen(props: Ctx & { locale?: "ja" | "en" }) {
   const content = resolveContentAccess(access, { view: ["analytics.view"], feature: "analytics" })
   const dataSignal = useDataSignal(scope.workspaceId)
   const now = useMockNow()
-  const timeZone = access.grants?.workspace.timeZone ?? null
-  // 集計の文脈（今日、タイムゾーン、週の始まり、会計年度、集計済みの時刻）。組織の日付が変わったときに取得し直す。
-  // 業務データの変更では取得し直さない（集計済みの時刻が変わると条件のキーが変わり、同じ条件の再取得にならないため。
+  const settingsSignal = useWorkspaceSettingsSignal(scope.workspaceId)
+  // 集計の文脈（今日、タイムゾーン、週の始まり、会計年度、集計済みの時刻）。組織の日付が変わったとき（読み込んだ文脈のタイムゾーンの日付。
+  // context-refresh.tsx）と、組織の設定（タイムゾーン、週の始まり、会計年度など）が変わったときに取得し直す。
+  // 業務データのほかの変更では取得し直さない（集計済みの時刻が変わると条件のキーが変わり、同じ条件の再取得にならないため。
   // 業務データの変更は、各領域が同じ条件のまま reload する）。
   // 文脈は、認可の版を含めないスコープで持つ（権限の変更だけで、選んでいる期間と条件を失わない）。
-  const context = useBrowseData<{ day: string | null }, AnalysisContext>({
-    query: { day: timeZone ? dateStringIn(timeZone, now) : null },
+  // 取得し直しに失敗したら、前の文脈と画面の内容を表示せず、最初の取得の失敗と同じ表示にする（再試行は URL の条件を保つ）
+  const context = useBrowseData<number, AnalysisContext>({
+    query: settingsSignal,
     scopeKey,
     enabled: content.mode === "edit" || content.mode === "read-only",
+    discardOnError: () => true,
     fetcher: (_q, { signal }) => backend.api.analytics.context(scope, { signal }),
   })
+  useReloadOnWorkspaceDay(context, context.data, now)
+  const accessFailed = content.mode === "pending" && (content.status === "error" || content.status === "stale")
+  const display: ContextDisplay = content.mode === "hidden" ? "hidden" : accessFailed ? "access-error" : context.data ? "content" : context.status === "error" ? "failure" : "pending"
+  // 取得し直しの失敗で画面の内容を外したとき、その後に表示を置き換えたときに、外れた要素にあったフォーカスを、次の表示の h1 へ移す
+  const heading = useFocusAcrossContextDisplays(display)
   if (content.mode === "hidden") {
     return (
       <PageLayout width="wide">
@@ -110,10 +118,10 @@ export function StrategicScreen(props: Ctx & { locale?: "ja" | "en" }) {
     )
   }
   // 認可を確かめられない（通信の失敗など）：読み込み中のまま止めず、理由と取得し直す操作を示す
-  if (content.mode === "pending" && (content.status === "error" || content.status === "stale")) {
+  if (accessFailed) {
     return (
       <PageLayout width="wide" data-testid="strategic-access-error">
-        <h1 className="text-page-title">{locale === "en" ? "Business overview" : "事業の状況"}</h1>
+        <h1 ref={heading} className="text-page-title">{locale === "en" ? "Business overview" : "事業の状況"}</h1>
         <DataRegionError title={locale === "en" ? "Could not verify access" : "権限を確認できませんでした"} description={locale === "en" ? "Check your connection and try again. Metrics stay hidden until access is verified." : "接続を確かめてから、もう一度確認してください。権限を確認するまで、集計の値は表示しません。"} onRetry={access.reload} retryLabel={locale === "en" ? "Try again" : "もう一度確認"} />
       </PageLayout>
     )
@@ -122,7 +130,9 @@ export function StrategicScreen(props: Ctx & { locale?: "ja" | "en" }) {
     const failed = context.status === "error"
     return (
       <PageLayout width="wide" data-testid="strategic-loading" aria-busy={failed ? undefined : "true"}>
-        <h1 className="text-page-title">{locale === "en" ? "Business overview" : "事業の状況"}</h1>
+        <h1 ref={heading} className="text-page-title">
+          {locale === "en" ? "Business overview" : "事業の状況"}
+        </h1>
         {failed ? (
           <DataRegionError title={locale === "en" ? "Could not load analytics" : "集計の情報を取得できませんでした"} description={locale === "en" ? "Check your connection and try again." : "接続を確かめてから、もう一度取得してください。"} onRetry={context.reload} retryLabel={locale === "en" ? "Try again" : undefined} />
         ) : (
@@ -134,7 +144,9 @@ export function StrategicScreen(props: Ctx & { locale?: "ja" | "en" }) {
       </PageLayout>
     )
   }
-  return <StrategicContent {...props} locale={locale} context={context.data} access={access} verified={content.mode !== "pending"} dataSignal={dataSignal} />
+  return (
+    <StrategicContent {...props} locale={locale} context={context.data} access={access} verified={content.mode !== "pending"} dataSignal={dataSignal} />
+  )
 }
 
 type StrategicFilters = { regions: Region[]; plans: PlanId[] }
@@ -592,9 +604,27 @@ function StrategicContent({
     : []
 
   const regionChoices = regionOptions.data ?? []
+  const regionOptionsLoading = regionOptions.status === "loading" || regionOptions.status === "idle"
   const filterControls = (
     <>
-      {regionChoices.length > 1 && (
+      <FilterSelect
+        label={en ? "Plan" : "プラン"}
+        testId="strategic-plan-filter"
+        value={a.query.filters.plans[0] ?? "all"}
+        items={[{ value: "all", label: en ? "All plans" : "すべてのプラン" }, ...referencePlans.map((p) => ({ value: p.id, label: planDisplayName(p.id, locale) }))]}
+        onChange={(v) => a.setFilters({ plans: v === "all" ? [] : [v as PlanId] })}
+      />
+      {/*
+        地域の絞り込みは、地域が 2 つ以上ある組織だけに置く。置くかは選択肢の取得の後に決まるため、行の最後に置く
+        （取得の後に消えても、前の「プラン」などを動かさない）。取得中は、同じ大きさの Skeleton で場所を確保する。
+        取得に失敗した場合は置かない（地域で絞り込まない。ほかの操作は使える）
+      */}
+      {regionOptionsLoading && (
+        <Skeleton className="w-fit rounded-md">
+          <FilterSelect label={en ? "Region" : "地域"} testId="strategic-region-filter-pending" value="all" items={[{ value: "all", label: en ? "All regions" : "すべての地域" }]} onChange={() => {}} />
+        </Skeleton>
+      )}
+      {!regionOptionsLoading && regionChoices.length > 1 && (
         <FilterSelect
           label={en ? "Region" : "地域"}
           testId="strategic-region-filter"
@@ -603,13 +633,6 @@ function StrategicContent({
           onChange={(v) => a.setFilters({ regions: v === "all" ? [] : [v as Region] })}
         />
       )}
-      <FilterSelect
-        label={en ? "Plan" : "プラン"}
-        testId="strategic-plan-filter"
-        value={a.query.filters.plans[0] ?? "all"}
-        items={[{ value: "all", label: en ? "All plans" : "すべてのプラン" }, ...referencePlans.map((p) => ({ value: p.id, label: planDisplayName(p.id, locale) }))]}
-        onChange={(v) => a.setFilters({ plans: v === "all" ? [] : [v as PlanId] })}
-      />
     </>
   )
   const shownFilters = o?.meta.filters ?? filters
@@ -636,6 +659,8 @@ function StrategicContent({
           context: pctx,
           min: fromDateString(raw.dataStart),
           filters: filterControls,
+          // 地域の選択肢の取得中は、地域の絞り込みを置くかが決まらない（条件の行の高さが変わる場合がある）
+          filtersPending: regionOptionsLoading,
           notice: [restored.notice, a.notice].filter(Boolean).join(en ? " " : "。") || null,
         }}
         scopeNote={scopeText ? en ? `Showing contracts for ${scopeText}. Workspace-wide targets are hidden while filters are active.` : `${scopeText}の契約だけを集計しています。目標は組織の全体の目標のため、絞り込んでいる間は示しません。` : null}

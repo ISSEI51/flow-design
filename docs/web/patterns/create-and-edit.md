@@ -16,7 +16,7 @@
 
 | 部分 | 部品 | 仕様 |
 | --- | --- | --- |
-| フォームの状態 | `useFormState({ initialValues, fields, asyncDebounceMs, scopeKey, requireChanges })` | 下の「状態管理」。`scopeKey` は下の「スコープと世代」、`requireChanges` は編集のフォーム |
+| フォームの状態 | `useFormState({ initialValues, fields, asyncDebounceMs, scopeKey, requireChanges, locale })` | 下の「状態管理」。`scopeKey` は下の「スコープと世代」、`requireChanges` は編集のフォーム、`locale` は製品が渡さない文（既定の文）の言語（`"ja"`、既定）か `"en"`。下の「既定の文の言語」 |
 | 項目の定義 | `FormFields<V>`（`label`、`required`、`requiredMessage`、`isEmpty`、`validate`、`validateAsync`、`asyncDeps`、`asyncFailure`、`asyncTimeoutMs`、`active`、`normalize`） | 検証の規則の中身は製品が書く |
 | 文字の入力欄 | `form.inputProps(name)` を Input、Textarea に渡す | `name`、`value`、`required`、`onChange`、`onCompositionStart`、`onCompositionEnd`、`onBlur` |
 | 選択式の項目 | `form.setValue(name, value, { commit: true })` | Select、Checkbox、日付。選んだ時点で入力を終えたとみなす |
@@ -225,6 +225,7 @@
 | エラーの表示の後 | 修正に応じて再検証する | 描画のたびに現在の値から計算するため、入力のたびにエラーが変わり、正しくなると消える |
 | IME の変換中 | 検証を止める | 変換中の項目は `error` が null。非同期の検証を始めない。`canSubmit` は false。`compositionend` の確定した値を検証する |
 | 必要な非同期の検証中 | 保存ボタンを無効にする | 同期の検証が成功した値だけを、入力が止まってから（`asyncDebounceMs`、既定 400ms）確かめる。結果を待つ間は理由の種類が `checking` |
+| 非同期の検証の結果がエラー（重複など） | 結果が届いた時点で示す（Blur を待たない） | `error(name)` が結果の文を返し、理由の種類は `invalid`。入力が止まった後の値に対する確定した結果のため、入力中の不完全な値には当たらない。以前は Blur まで示さず、Focusable Disabled の保存ボタンを押しても（Blur が起きない）エラーが現れず、保存できない理由は「会社名（入力の途中）」のままだった（Item 50、Item 43 の独立レビュー O3） |
 | 非同期の検証ができなかった | 保存ボタンを無効にし、確かめ直す手段を示す（`asyncFailure: "block"`、既定） | 理由の種類が `check-failed`。`revalidate(name)` で確かめ直す |
 | すべての項目の検証が成功 | 保存ボタンを有効にする | `canSubmit` が true |
 | 保存時 | 最後の検証とサーバー側の検証を行う | `handleSubmit` は描画の前の値ではなく最新の状態で確かめる。サーバーの `invalid` の結果を項目に示す |
@@ -250,6 +251,7 @@
 - 値やキーが変わったら、前のキーの確認を中止する（`AbortSignal`）。古いキーの応答、`reset` の後、スコープの変更の後、アンマウントの後の応答は使わない。`AbortSignal` を無視して遅れて応答する validator の結果も、キーと世代で照合して捨てる（A → B → A と値を戻した場合も、最初の A の応答で現在の A を決めない）。
 - 期限は `asyncTimeoutMs`（既定 10000ms）。期限を過ぎたら検証できなかった（`error` か `unverified`）とし、その後に届いた応答は使わない。例の顧客コードは 5000ms。
 - 文は `asyncMessage(name)` で読む。`asyncFailure` が `"block"`（`error`）の場合、期限切れは「{label}の確認が時間内に終わりませんでした。もう一度確かめてください」、それ以外は「{label}を確かめられませんでした。通信の状態を確認して、もう一度確かめてください」。`"allow"`（`unverified`）の場合は確かめ直しを求めず、期限切れは「{label}の確認が時間内に終わりませんでした。保存するときに確かめます」、それ以外は「{label}をいまは確かめられませんでした。保存するときに確かめます」。v0.1 の途中では、`unverified` でも「もう一度確かめてください」と示していた（保存できるのに、確かめ直しが必要と誤解させた）。
+- 既定の文の言語：`locale: "en"` の場合、上の文は英語になる。`"block"` は "Checking the {label} did not finish in time. Check again."、"Could not check the {label}. Check your connection, then check again."、`"allow"` は "Checking the {label} did not finish in time. It will be checked when you save."、"Could not check the {label} now. It will be checked when you save."（{label} は先頭だけが大文字の語を小文字にする。"Number of users" → "number of users"。"URL" はそのまま）。同じく、`requiredMessage` がない必須の項目の文は "Enter the {label}."、保存の結果が不明な場合の `formError`（`FormSaveError` ではない例外）は "Could not confirm whether this was saved. Check whether it was saved, then save again only if needed."（確かめる操作の名前はページごとに違うため書かない）。製品が渡した文（`requiredMessage`、`validate` と `validateAsync` の戻り値、`FormSaveError` の文）は変えない。英語の画面では `locale` を渡す。以前は日本語の文だけで、英語の画面では、英語の項目名を入れた日本語の文（"Number of usersを確かめられませんでした。…"）を、ページの翻訳が組み立て直していた。
 - 例：顧客コードを確かめられなかった場合は、保存ボタンの近くに「顧客コードを確かめられませんでした。確かめ直すと保存できます」、項目のラベルの行に「確かめられませんでした」、入力欄の中に確かめ直すアイコンだけのボタン（名前と Tooltip は「顧客コードをもう一度確かめる」。`revalidate("code")`）を示す（`#/forms-app?page=customer-new`、「非同期の検証（顧客コードの重複）」の「通信の失敗」「応答しない」）。重複の確認はワークスペースごとに行う（九州支店には `C-0001` がない）。
 
 `asyncFailure` の選び方：
@@ -421,7 +423,7 @@ Registry が保証する範囲と、製品が保証する範囲：
 | `handleSubmit(save, { onBlocked, onSuccess })` | 送信の処理。保存できた場合だけ true を返す Promise |
 | `clearFormError()` | フォーム全体のエラーの文を消す。結果が不明の間も文だけを消し、保存できない状態（`unknown`）は解かない |
 
-関数：`stableKey(value)`（構造の比較のためのキー）、`submitOnEnter(event, submit)`。型：`FormFields`、`FieldConfig`、`FormSaveResult`、`FormBlocker`、`FormBlockerKind`、`AsyncCheckStatus`、`FormStatus`、`AutofillToken`、`FormState`。クラス：`FormSaveError`。
+関数：`stableKey(value)`（構造の比較のためのキー）、`submitOnEnter(event, submit)`。型：`FormFields`、`FieldConfig`、`FormSaveResult`、`FormBlocker`、`FormBlockerKind`、`AsyncCheckStatus`、`FormStatus`、`AutofillToken`、`FormState`、`FormLocale`（`locale` の値。`"ja"` か `"en"`）。クラス：`FormSaveError`。
 
 hook が持たないもの：検証の規則の中身、サーバー側の検証、保存の API と冪等性、保存の後の移動、Toast、入力欄の id とフォーカスの移動。
 
@@ -434,20 +436,25 @@ hook が持たないもの：検証の規則の中身、サーバー側の検証
 - 確かめている間（`validating`）は、入力欄の中の末尾に Loading のアイコン（`LoaderCircle`、`aria-hidden`、`motion-safe:animate-spin`）を示し、入力欄の下に文を出し入れしない。入力欄の末尾の余白を広げ、文字がアイコンに重ならないようにする。フォーカスがある間は最も広い値で固定し（`focus:pe-14`。[Forms](../components/forms.md) の WebKit のスクロールの規則）、フォーカスがない間はアイコンを示す間だけ広げる（`pe-11`）。入力欄の大きさと、ほかの要素の位置は変えない。確かめていることの文（「登録済みのコードと重ならないかを確かめています」）は、場所を取らない読み上げの領域（`sr-only` の FieldDescription、`role="status"`）で伝える。この領域は常に置き、文だけを変える（後から加えた `role="status"` は読み上げられない場合がある）。入力欄の説明（`aria-describedby`）にもなり、欄の名前は変えない。
   - 理由：入力欄の下に確認中の文を出し入れすると、下の欄と、開いている Select の一覧が動く。一覧を開いてから 400ms より後に、押している間に一覧が動くと、離した位置の隣の候補が選ばれる（[#66](https://github.com/ISSEI51/flow-design/issues/66)。Record Create の会社名の確認で、10 回中 10 回、隣の地域が選ばれて保存された）。
   - 確認の結果（重複、確かめられなかった）も、配置を変えずに示す。ほかの部品の状態（Select の一覧が開いているかなど）には依存させない。Record Create と Record Edit の会社名（`CustomerFormFields`）で実装した。
-    - ラベルと同じ行の末尾に短い文を置く（「登録済みの会社名です」「確かめられませんでした」。英語は「Already registered」「Could not check」）。ラベルの行の高さを変えない（ラベルと同じ文字の大きさと行の高さ、折り返さない）。320px の幅でも 1 行に収まることを test で確かめる。重複は、短い文も全文も原因だけを示す。正しい直し方が、別の会社名にすることではなく、登録済みの顧客を使うことである場合があるため（[forms.md](../components/forms.md) のエラー）。
+    - ラベルと同じ行の末尾に短い文を置く（「登録済みの会社名です」「確かめられませんでした」。英語は「Already registered」「Could not check」）。既定の文字の大きさでは、ラベルの行の高さを変えない（ラベルと同じ文字の大きさと行の高さ。320px の幅でも 1 行に収まることを test で確かめる）。文字を大きくして収まらない場合は、短い文を次の行へ送り、省かない（`FieldLabelRow` と `FieldStatus`。[forms.md](../components/forms.md) のエラー）。重複は、短い文も全文も原因だけを示す。正しい直し方が、別の会社名にすることではなく、登録済みの顧客を使うことである場合があるため（[forms.md](../components/forms.md) のエラー）。
     - 入力欄の中の末尾に、重複はエラーのアイコン（`CircleAlert`、`aria-hidden`）、確かめられなかった場合は確かめ直すボタン（`RotateCw` のアイコンだけのボタン。アクセシブルな名前は「会社名をもう一度確かめる」。同じ名前を Tooltip でも示す）を置く。赤い枠は Field の `invalid`（`aria-invalid`）。
     - 全文（「同じ会社名の顧客が登録されています」「会社名を確かめられませんでした。通信の状態を確認して、もう一度確かめてください」）は、上の読み上げの領域で伝える。入力欄の説明にもなる。短い文は、全文と重ねて読み上げないよう `aria-hidden` にする。
     - 確かめ直すボタンは、押すと（確認中になると）消える。ボタンにフォーカスがある状態で消えた場合は、入力欄へフォーカスを移す（`<body>` に落とさない）。キーボード（Enter、Space）、iOS の VoiceOver やスイッチコントロールの操作、ボタンにフォーカスがある間に結果が変わった場合のどれも同じ。ポインターで押した場合は、`mousedown` の既定の動作を止めるため、ボタンにフォーカスが移らず、フォーカスはそれまでの場所に残る（タッチの端末で、入力欄のキーボードを開かない）。
-    - 会社名の規則のエラー（未入力、文字数）も、ラベルの行の末尾の短い文（「入力してください」「80 文字以内にしてください」。英語は「Required」「80 characters or fewer」）と入力欄の中のエラーのアイコンで示す（Item 43）。規則のエラーは会社名から離れたとき（Blur）に出る。地域の Select を押した `mousedown` で Blur が起き、入力欄の下に文が入ると、押している Select が 29px 動き、離した位置が外れて一覧が閉じた（16 回のうち 16 回）。全文（「会社名を入力してください」）は `sr-only` の FieldError にし、入力欄の説明にする。エラーは Select の状態に関係なく Blur の時に示す。サーバーのエラーは、これまでどおり入力欄の下の FieldError で示す。
+    - 会社名の規則のエラー（未入力、文字数）も、ラベルの行の末尾の短い文（「入力してください」「80 文字以内にしてください」。英語は「Required」「≤ 80 characters」）と入力欄の中のエラーのアイコンで示す（Item 43）。規則のエラーは会社名から離れたとき（Blur）に出る。地域の Select を押した `mousedown` で Blur が起き、入力欄の下に文が入ると、押している Select が 29px 動き、離した位置が外れて一覧が閉じた（16 回のうち 16 回）。全文（「会社名を入力してください」）は `sr-only` の FieldError にし、入力欄の説明にする。エラーは Select の状態に関係なく Blur の時に示す。サーバーのエラーは、これまでどおり入力欄の下の FieldError で示す。
     - 表示だけを変える。保存できるか（`blockers`、`canSubmit`、`handleSubmit`）と、保存できない理由（`SaveBlockerNotice`）は変えない。
   - 非同期の検証の確認中は、その項目の入力欄の中の末尾の Loading（`LoaderCircle`、`aria-hidden`）だけで示し、操作ボタンの近くに行を足さない（Item 43）。`SaveBlockerNotice` の「{項目の名前}を確認しています」は `sr-only` にし、保存ボタンの説明として支援技術にだけ伝える。以前はこの行を画面に示していたため、保存できない理由がボタンの上にある配置（`FormActions` の幅が 32rem 未満。393px）で、確認の結果が届いて行が消えると、押しているボタンが 21px 上へ動いた。ボタン（48px）の下側の 21px を押していた場合は、離した位置がボタンの外になり、押した操作が失われた（独立レビューの計測：ボタンの高さの 85% の位置を押して 6 回のうち 6 回。中央を押した場合は 8 回のうち 8 回保たれた）。Record Create と Record Edit の会社名、この例の顧客コードと招待のメールアドレス、契約の登録の利用人数で、入力欄の中の Loading を示す。
   - Patterns の例（`CustomerForm`、招待）も、同じ方法で配置を変えずに示す（Item 43）。
-    - 顧客コード：確認中は入力欄の中の Loading、結果（「使えます」「登録済みのコードです」「確かめられませんでした」）と規則のエラー（「入力してください」「C-0123 の形にしてください」）はラベルの行の末尾の短い文と入力欄の中のアイコン。形の説明（「C-0123 の形。ほかの顧客と同じコードは使えません」）は、状態に関係なく入力欄の下に置く。
+    - 顧客コード：確認中は入力欄の中の Loading、結果（「使えます」「登録済みのコードです」「確かめられませんでした」）と規則のエラー（「入力してください」「例：C-0123」）はラベルの行の末尾の短い文と入力欄の中のアイコン。形の説明（「C-0123 の形。ほかの顧客と同じコードは使えません」）は、状態に関係なく入力欄の下に置く。
     - 郵便番号からの住所の補完：探している間は住所の入力欄の中の Loading、結果は住所のラベルの行の短い文（「郵便番号から入力しました」「住所が見つかりませんでした」「入力した住所を残しました」）。全文は読み上げの領域で伝える。
-    - 招待のメールアドレス：ラベルが長く、ラベルの行に収まらないため、結果の短い文（「招待済み」「招待するときに確認」）と規則のエラーの短い文（「入力してください」「形式：name@example.com」）を入力欄の中の末尾に置く。規則のエラーの短い文は直し方を示す（形式のエラーは正しい形式の例。[forms.md](../components/forms.md) のエラー）。短い文の幅だけ入力欄の末尾の余白を広げ、入力欄の大きさは変えない。規則のエラーの全文は、`sr-only` の FieldError（入力欄の説明）。招待の時にサーバーが返すエラーは、入力欄の下に示す。
-    - 「招待する」は、招待できない間も押せる状態のまま、`aria-disabled="true"` で押せないことを伝える（`disabled` を使わない）。押すと、`mousedown` で入力欄から離れ（Blur）、規則のエラーが入力欄の中に現れる（配置は変えない）。続く送信の処理（`handleSubmit`）は招待の要求を送らず、保存できない理由（「1 項目に修正が必要です」）を示し、入力欄へフォーカスを移す。確認中だけが理由の場合は何もしない（確認中は入力欄の中の Loading で示している）。以前は `disabled` と `focusableWhenDisabled` だったため、Base UI が `pointerdown` を取り消し、押しても Blur が起きず、エラーが現れなかった（Item 43 の独立レビュー）。この方式は、[Button](../components/button.md) の Focusable Disabled（Base UI がクリックを取り消す）とは異なる。ほかの保存ボタン（Record Create など）は Focusable Disabled のままであり、押しても何も起きない。
+    - 招待のメールアドレス：結果の短い文（「招待済み」「招待するときに確認」）と規則のエラーの短い文（「入力してください」と、形式の誤りの種類ごとの直し方（「「@」を入力」「「@」の後を確認」など）。英語は「Required」「Add "@"」「Fix the domain」など）を、ラベルの行の末尾に置く。重複と規則のエラーは、入力欄の中の末尾にエラーのアイコンも示す。規則のエラーの短い文は直し方を示す（形式のエラーは、Preview のほかのメールアドレスの項目と同じく誤りの種類ごとの直し方。以前は正しい形式の例「例：you@example.com」で、全文の例 yamada@example.com と違っていた。PR #112 の独立レビュー N4。[forms.md](../components/forms.md) のエラー）。規則のエラーの全文は、`sr-only` の FieldError（入力欄の説明）。招待の時にサーバーが返すエラーは、入力欄の下に示す。
+      - Item 50 で、入力欄の中の短い文からラベルの行に移した。以前はラベル（「招待する担当者のメールアドレス」）が長く、短い文を入力欄の中に置き、末尾の余白を文の幅に 24px を足した値（日本語で最大 200px、英語で最大 211px）に変えていた。フォーカスのある入力欄の余白が変わると WebKit がページをスクロールし（Item 43 の独立レビュー F1：webkit で 489px、webkit-mobile で 393px）、入力できる幅も狭くなった。ラベルを「メールアドレス」（英語は「Email address」）にし、短い文をラベルの行に収めた。
+      - 比べた方式（Item 50 の計測。393px の行の幅は 361px）：(1) 以前の方式は、結果を示す間、入力できる幅が 64〜195px 狭くなる。(2) フォーカスがある間、余白を最も広い短い文に合わせて固定すると、スクロールは起きないが、フォーカスがある間は 184px（日本語）、195px（英語）狭くなる。(3) 以前のラベルのままラベルの行に置くと、日本語の「形式：name@example.com」（行に 396px が要る）と、英語の 4 つの短い文のうち「Required」以外の 3 つ（ラベルだけで 286px）が行に収まらない。(4) ラベルを短くしてラベルの行に置く（採用）と、日本語は 284px、英語は 291px で収まる（以前の形式の文「形式：name@example.com」「Format: name@example.com」での値）。320px の幅（行は 288px）では、Linux の CI のフォント（DejaVu Sans）で短い文に使える幅は 178px のため、形式の例を短い値にした（「例：you@example.com」は 162px、「e.g. you@example.com」は 165px。以前の文は 190px と 207px で、英語は macOS のフォントでも 320px で省かれていた。PR #93 の独立レビュー M1）。その後、形式の短い文は誤りの種類ごとの直し方にした（Item 50 の PR D）。検品は、デスクトップの project で幅を 320px にしても確かめる。余白はフォーカスがある間 `focus:pe-11`（44px）に固定し、入力できる幅はフォーカスがある間だけ 28px 狭くなる（会社名、住所、利用人数と同じ）。(5) 確認中の Loading もラベルの行に置けば、入力できる幅は狭くならないが、ほかの非同期の検証の項目（入力欄の中の Loading）と異なるため採らなかった。
+    - 「招待する」は、招待できない間も押せる状態のまま、`aria-disabled="true"` で押せないことを伝える（`disabled` を使わない）。押すと、`mousedown` で入力欄から離れ（Blur）、規則のエラーが、ラベルの行の末尾の短い文と入力欄の中のエラーのアイコンで現れる（配置は変えない）。続く送信の処理（`handleSubmit`）は招待の要求を送らず、保存できない理由（「1 項目に修正が必要です」）を示し、入力欄へフォーカスを移す。確認中だけが理由の場合は何もしない（確認中は入力欄の中の Loading で示している）。以前は `disabled` と `focusableWhenDisabled` だったため、Base UI が `pointerdown` を取り消し、押しても Blur が起きず、エラーが現れなかった（Item 43 の独立レビュー）。この方式は、[Button](../components/button.md) の Focusable Disabled（Base UI がクリックを取り消す）とは異なる。ほかの保存ボタン（Record Create など）は Focusable Disabled のままであり、押しても何も起きない。会社名の重複は、確認の結果が届いた時点で示すため（上の表）、押す前から、ラベルの行の短い文と保存できない理由（「会社名（修正が必要）」）で伝わる（Item 50）。
     - 即時保存と明示的な保存の状態は、[Settings](settings.md) の保存の単位。
-    - 残り（Item 43 の計測。位置の変化と画像は Item 43 の PR に記録した）：Record Edit で最新の内容の取得に失敗した知らせ（「最新の内容を取得できませんでした」）がフォームの上に入ると、開いている担当者の一覧が trigger とともに 164〜185px 動き、押していた候補と別の担当者が選ばれる。保存できない理由（`SaveBlockerNotice`）がボタンの上にある配置（`FormActions` の幅が 32rem 未満）では、理由の行が増えると押しているボタンが動く。Record Create と Record Edit の会社名の確認の結果では、393px と 412px で、重複は 69px、確かめられなかった場合は 90px 動き、押した操作が失われる（確認中の行を示さないため、結果の行がすべて増える）。Item 50 で扱う。この例の郵便番号の形のエラーは、393px で、押している契約のプランの Select を 21px 動かす（押した操作は保たれた）。契約の登録の追加の席数のエラーと、Record Create と Record Edit のメモのエラーは、押している間に現れず、操作を動かさなかった（0px）。
+    - 郵便番号の形のエラー：顧客コードと同じく、ラベルの行の末尾の短い文（「7 桁の数字で入力」。英語は「Enter 7 digits」）と入力欄の中のエラーのアイコンで示し、全文は `sr-only` の FieldError（入力欄の説明）にする。入力欄の下の説明（「入力すると、住所の都道府県と市区町村を補完します」）は入れ替えない。以前は説明をエラーの文に入れ替え、393px と 412px の日本語で行が 1 行から 2 行になり、押している契約のプランの Select が 21px 動いた（Item 50。英語と 1280px は 0px）。
+    - 契約の登録の利用人数：確認中（「利用人数を確かめています」）と確かめられなかったことを、常に置く `sr-only` の読み上げの領域（`role="status"`）で伝える（Item 50。以前は確かめられなかった場合だけ、後から加える領域だった）。確認の結果（「確かめられませんでした」「プランの上限を超えています」）と規則のエラー（「入力してください」「1〜999 の整数で入力」）は、ラベルの行の末尾の短い文で示し、上限と規則のエラーは入力欄の中のエラーのアイコンも示す。全文は、上限と規則のエラーは `sr-only` の FieldError（入力欄の説明）、確かめられなかったことは上の読み上げの領域。確かめ直すボタンは、顧客コードと同じく、入力欄の中の末尾のアイコンだけのボタン（名前は「利用人数をもう一度確かめる」。`aria-label` と Tooltip）にする。押すと消え、ボタンにフォーカスがあった場合は入力欄へ移す。以前は入力欄の右に「もう一度確かめる」を加え、320px では行に収まらずに次の行へ送られ、開始日と「次へ」が 48px 動いた（PR #93 のレビュー。desktop と webkit で計測）。以前は入力欄の下に文が入り、下の開始日と「次へ」が動いた（Item 50 の計測。desktop、mobile、webkit、webkit-mobile）：確かめられなかった結果が届くと、393px と 412px で 50px、1280px で 29px。上限を超える結果も同じ量（以前は Blur の時点で現れ、form-state の変更（上の表）の後は結果が届いた時点で現れる）。規則のエラーも Blur の時点で入力欄の下に入った。
+    - Record Edit の最新の内容の取得の失敗（「最新の内容を取得できませんでした」）は、フォームの上ではなく、操作の領域（`FormActions`）の理由の文に示す（[Record Edit](../pages/record-edit.md)。Item 50）。
+    - 契約の登録の追加の席数のエラーと、Record Create と Record Edit のメモのエラーは、押している間に現れず、操作を動かさなかった（Item 43 の計測。0px）。
 - 保存できない状態での明示的な送信では、最初の問題の項目にフォーカスを移す（`onBlocked` と `focusFormControl`）。
 - 新規の登録の後は、作成した詳細の見出しにフォーカスが移る（`AppShellMain` の `pageKey`）。「登録して次へ」の後は、最初の項目にフォーカスを移す。
 - 即時保存と自動保存の状態は、FieldDescription の `role="status"` で伝える。結果が不明は、色だけでなく文で伝える（「保存されたかを確かめられていません。表示はサーバーの値と異なる場合があります」）。
@@ -510,7 +517,7 @@ const unknown = form.status === "unknown"
 // ラベルの行の末尾の短い文（原因か直し方だけ）。全文は読み上げの領域と FieldError（sr-only）
 const codeStatus = form.asyncStatus("code")
 const codeShort =
-  codeStatus === "invalid" ? "登録済みのコードです" : codeStatus === "error" ? "確かめられませんでした" : form.error("code") ? (form.values.code === "" ? "入力してください" : "C-0123 の形にしてください") : null
+  codeStatus === "invalid" ? "登録済みのコードです" : codeStatus === "error" ? "確かめられませんでした" : form.error("code") ? (form.values.code === "" ? "入力してください" : "例：C-0123") : null
 const checkSaved = async () => {
   // 送信した値で、保存されたかを確かめる
   const found = await api.findCustomerByCode(form.submittedValues!.code)
@@ -519,11 +526,12 @@ const checkSaved = async () => {
 
 <form noValidate onSubmit={(e) => void save(e)} onKeyDown={(e) => submitOnEnter(e, save)}>
   <Field invalid={!!form.error("code") || form.asyncStatus("code") === "error"}>
-    {/* 結果と規則のエラーは、ラベルの行の末尾の短い文（aria-hidden）。入力欄の下に文を出し入れしない */}
-    <div className="flex w-full max-w-64 items-center justify-between gap-3">
-      <FieldLabel className="shrink-0">顧客コード</FieldLabel>
-      {codeShort && <span aria-hidden="true" className="min-w-0 truncate text-ui text-destructive">{codeShort}</span>}
-    </div>
+    {/* 結果と規則のエラーは、ラベルの行の末尾の短い文（FieldStatus。aria-hidden）。入力欄の下に文を出し入れしない。
+        短い文がラベルと同じ行に収まらない場合（文字を大きくした場合）は、短い文を次の行へ送り、省かない */}
+    <FieldLabelRow className="max-w-64">
+      <FieldLabel>顧客コード</FieldLabel>
+      {codeShort && <FieldStatus>{codeShort}</FieldStatus>}
+    </FieldLabelRow>
     <div className="relative w-full max-w-64">
       <Input {...form.inputProps("code")} id="customer-code" className={form.asyncStatus("code") === "validating" || codeShort ? "pe-11" : undefined} />
       {form.asyncStatus("code") === "validating" && <LoaderCircle aria-hidden="true" className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 motion-safe:animate-spin" />}

@@ -192,6 +192,86 @@ function FieldError({ className, children, match, ...props }: FieldPrimitive.Err
   )
 }
 
+// 規則のエラー（未入力、文字数、形式）を、配置を変えずに示す部品（Item 43、Item 50。docs/web/components/forms.md の「エラー」）。
+// 別の操作を押した mousedown で Blur が起き、そこでエラーが現れる。入力欄の下に文を足すと、押している操作が動き、押した操作が失われる。
+// - FieldLabelRow：ラベルの行の終わりに、エラーの短い文（直し方）を示す。読み上げない（全文は入力欄の説明で伝える）。
+//   ラベルと同じ行に収まらない場合は、短い文を次の行へ送る（省かない）。
+// - FieldStatus：短い文の部品。FieldLabelRow の status は、これで示す。確認の結果（「使えます」など）のように、色や data 属性を
+//   製品が決める短い文は、FieldLabelRow の子に FieldStatus を直接置く。
+// - FieldControl：入力欄の中の末尾に、エラーのアイコンを示す。アイコンの幅の余白は、エラーの有無とフォーカスに関係なく常に取る。
+// - 全文は className="sr-only" の FieldError（入力欄の説明）。サーバーが返したエラーは、これまでどおり入力欄の下の FieldError。
+// 短い文は製品が決める（全文から作らない）。どの規則のエラーかは、製品が値から判定する。
+
+/**
+ * ラベルの行。status（短い文）は行の終わりに置く。ラベルと同じ行に収まらない場合は、短い文を次の行の先頭へ送り、その行にも
+ * 収まらない場合は短い文の中で折り返す。ラベルも、1 つで行の幅を超える場合は折り返す。
+ * 以前は収まらない部分を省いた（truncate）。ブラウザーの文字の大きさを 20px にした 320px の幅で、30 例のうち 11〜13 例の短い文が
+ * 一部しか見えず、全文は sr-only で画面になかった（PR #112 の独立レビュー M1。WCAG 1.4.4、1.4.10）。
+ * 既定の文字の大きさでは、短い文がラベルと同じ行に収まる長さにする（行の高さは変わらず、下の内容は動かない）。文字を大きくした場合に
+ * 限り、行が高くなって下の内容が動くことを受け入れる（文が見えないことの方が問題が大きい。所有者の判断、2026-12-21）
+ */
+function FieldLabelRow({ className, status, children, ...props }: React.ComponentProps<"div"> & { status?: React.ReactNode }) {
+  return (
+    <div
+      data-slot="field-label-row"
+      className={cn("flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1", className)}
+      {...props}
+    >
+      {children}
+      {status ? <FieldStatus>{status}</FieldStatus> : null}
+    </div>
+  )
+}
+
+/**
+ * ラベルの行の短い文。読み上げない（全文は、入力欄の説明か読み上げの領域で伝える）。省かずに折り返す。
+ * variant は文字の色：destructive（既定。エラー）、muted（確認の結果のうち、エラーではないもの。「使えます」など）。
+ * 名前は、同じ選択を持つほかの部品（Alert、Badge、Button、DropdownMenuItem、Toast の variant）にそろえる（PR #132 の独立レビュー N1）
+ */
+function FieldStatus({ className, variant = "destructive", ...props }: React.ComponentProps<"span"> & { variant?: "destructive" | "muted" }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-slot="field-status"
+      className={cn(
+        "min-w-0 text-ui leading-snug [overflow-wrap:anywhere] [word-break:auto-phrase]",
+        variant === "muted" ? "text-muted-foreground" : "text-destructive",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+/**
+ * 入力欄（Input、Textarea）を 1 つ囲み、invalid の間、入力欄の中の末尾にエラーのアイコンを示す。
+ * アイコンの位置の余白（padding-inline-end）は常に取り、エラーとフォーカスで変えない。余白が変わると、Textarea は折り返しが変わって
+ * 高さが変わり（field-sizing: content）、日付の入力欄はカレンダーのボタンが動く。WebKit は、フォーカスのある入力欄の余白が変わると、
+ * その入力欄が見えるようにページをスクロールする（Item 43）。アイコンは 1 行目の中央に置く。
+ * 電話番号（type="tel"）の入力欄を囲む場合は、囲みを左から右の向き（direction: ltr）にする。Chromium は、右から左の文書でも
+ * type="tel" の入力欄を左から右で表示するため、入力欄の末尾の余白は右に残り、囲みの末尾（end-4）に置いたアイコンは左に移って、
+ * 番号の先頭の数字に重なった（PR #112 の独立レビュー N1）。囲みの向きをそろえると、アイコンは余白の側に置かれる
+ */
+function FieldControl({ className, invalid = false, children, ...props }: React.ComponentProps<"div"> & { invalid?: boolean }) {
+  return (
+    <div
+      data-slot="field-control"
+      data-invalid={invalid || undefined}
+      className={cn("relative min-w-0 *:data-[slot=input]:pe-11 *:data-[slot=textarea]:pe-11 has-[>input[type=tel]]:[direction:ltr]", className)}
+      {...props}
+    >
+      {children}
+      {invalid && (
+        <CircleAlert
+          aria-hidden="true"
+          data-slot="field-control-icon"
+          className="pointer-events-none absolute end-4 top-[min(50%,1.5rem)] size-5 -translate-y-1/2 text-destructive"
+        />
+      )}
+    </div>
+  )
+}
+
 // 必須・任意の表示。どちらを使うかはフォーム全体で決める（docs/web/components/forms.md）。
 // 必須は required 属性で支援技術に伝わるため、記号は読み上げない。
 function FieldRequiredMark({ className, ...props }: React.ComponentProps<"span">) {
@@ -213,15 +293,18 @@ function FieldOptionalMark({ className, children = "任意", ...props }: React.C
 export {
   Field,
   FieldContent,
+  FieldControl,
   FieldDescription,
   FieldError,
   FieldGroup,
   FieldItem,
   FieldLabel,
+  FieldLabelRow,
   FieldLegend,
   FieldOptionalMark,
   FieldRequiredMark,
   FieldSeparator,
   FieldSet,
+  FieldStatus,
   FieldTitle,
 }

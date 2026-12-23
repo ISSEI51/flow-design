@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb"
 import { DrillDownLink, type AnalysisPosition } from "@/patterns/drill-down"
 import { useBrowseData } from "@/patterns/browse-data"
 import { DataRegionError } from "@/patterns/data-states"
@@ -25,10 +26,61 @@ const RECORD = "analytics-drill-down"
 const sourceTitles = { "analytics.overview": "解約の分析", "analytics.comparison": "期間の比較", "dashboard.strategic": "事業の状況" } as const
 
 export function DrillDownScreen({ params, backend, router, scope, locale = "ja" }: ReferencePageContext<"analytics.drill-down"> & { scope: RequestScope; locale?: "ja" | "en" }) {
+  const title = locale === "en" ? `${metricSpec(params.metric, locale).label} details` : `${metricCatalog[params.metric].label}の明細`
+  // 元の分析へ戻るリンクは、route の条件だけで決まる。読み込み中と失敗の表示にも、内容と同じ位置に置く（AnalyticsGate の breadcrumb）
+  const back = drillBack(params, router, locale)
   return (
-    <AnalyticsGate backend={backend} scope={scope} title={locale === "en" ? `${metricSpec(params.metric, locale).label} details` : `${metricCatalog[params.metric].label}の明細`} permissions={["analytics.view", "customers.view"]} forbiddenTitle={locale === "en" ? "You cannot view these details" : "明細を表示する権限がありません"} locale={locale}>
-      {(gate) => <DrillDownLoaded {...gate} params={params} backend={backend} router={router} scope={scope} locale={locale} />}
+    <AnalyticsGate
+      backend={backend}
+      scope={scope}
+      title={title}
+      permissions={["analytics.view", "customers.view"]}
+      forbiddenTitle={locale === "en" ? "You cannot view these details" : "明細を表示する権限がありません"}
+      breadcrumb={<BackBreadcrumb back={back} title={title} />}
+      locale={locale}
+    >
+      {(gate) => <DrillDownLoaded {...gate} params={params} backend={backend} router={router} scope={scope} locale={locale} back={back} />}
     </AnalyticsGate>
+  )
+}
+
+type Back = { label: string; href: string; onClick: (e: React.MouseEvent<HTMLAnchorElement>) => void }
+
+// 元の分析の画面：アプリの中から開いた場合は履歴を戻る。直接開いた場合は、同じ期間（固定の日付）と条件の画面へ移る
+function drillBack(params: ReferencePageContext<"analytics.drill-down">["params"], router: ReferencePageContext<"analytics.drill-down">["router"], locale: "ja" | "en"): Back {
+  const filters = filtersFromDrill(params)
+  const source = params.source ?? "analytics.overview"
+  const fallback =
+    source === "dashboard.strategic"
+      ? destination("dashboard.strategic", { from: params.from, to: params.to, ...pick(filters), metric: params.metric })
+      : destination(source, { from: params.from, to: params.to, ...pick(filters), metric: params.metric, ...(params.dimension ? { dimension: params.dimension } : {}) })
+  return {
+    label: locale === "en" ? ({ "analytics.overview": "Churn analysis", "analytics.comparison": "Period comparison", "dashboard.strategic": "Business overview" } as const)[source] : sourceTitles[source],
+    href: router.href(fallback),
+    onClick: (e) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+      e.preventDefault()
+      router.back(fallback)
+    },
+  }
+}
+
+/** 内容の表示以外の Breadcrumb。DrillDownDetail（registry/pages/analytics/drill-down-detail.tsx）の Breadcrumb と同じ構造と文 */
+function BackBreadcrumb({ back, title }: { back: Back; title: string }) {
+  return (
+    <Breadcrumb>
+      <BreadcrumbList>
+        <BreadcrumbItem>
+          <BreadcrumbLink href={back.href} onClick={back.onClick} data-testid="drill-back">
+            {back.label}
+          </BreadcrumbLink>
+        </BreadcrumbItem>
+        <BreadcrumbSeparator />
+        <BreadcrumbItem>
+          <BreadcrumbPage>{title}</BreadcrumbPage>
+        </BreadcrumbItem>
+      </BreadcrumbList>
+    </Breadcrumb>
   )
 }
 
@@ -43,7 +95,8 @@ function DrillDownLoaded({
   dataScope,
   verifying,
   locale,
-}: Pick<ReferencePageContext<"analytics.drill-down">, "params" | "backend" | "router"> & { scope: RequestScope; base: AnalyticsBase; access: AnalyticsAccess; scopeKey: string; dataScope: string; verifying: Verifying; locale: "ja" | "en" }) {
+  back,
+}: Pick<ReferencePageContext<"analytics.drill-down">, "params" | "backend" | "router"> & { scope: RequestScope; base: AnalyticsBase; access: AnalyticsAccess; scopeKey: string; dataScope: string; verifying: Verifying; locale: "ja" | "en"; back: Back }) {
   const en = locale === "en"
   const [record] = useState(() => (router.entry.arrival === "pop" ? router.records.read<Record_>(RECORD, scopeKey) : null))
   // 検索：入力の値（searchInput）と、取得に使う値（search）を分ける。入力が 300ms 止まったら適用する（search-and-filter.md）
@@ -103,22 +156,6 @@ function DrillDownLoaded({
     return base.choices.owners.find((o) => o.value === k)?.label ?? k
   }
 
-  // 元の分析の画面：アプリの中から開いた場合は履歴を戻る。直接開いた場合は、同じ期間（固定の日付）と条件の画面へ移る
-  const source = params.source ?? "analytics.overview"
-  const fallback =
-    source === "dashboard.strategic"
-      ? destination("dashboard.strategic", { from: range.from, to: range.to, ...pick(filters), metric: params.metric })
-      : destination(source, { from: range.from, to: range.to, ...pick(filters), metric: params.metric, ...(params.dimension ? { dimension: params.dimension } : {}) })
-  const back = {
-    label: en ? ({ "analytics.overview": "Churn analysis", "analytics.comparison": "Period comparison", "dashboard.strategic": "Business overview" } as const)[source] : sourceTitles[source],
-    href: router.href(fallback),
-    onClick: (e: React.MouseEvent<HTMLAnchorElement>) => {
-      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-      e.preventDefault()
-      router.back(fallback)
-    },
-  }
-
   const today = base.context.today
   const outside = range.from < base.context.dataStart || range.to > today
   const canEdit = can(access, ["customers.edit"])
@@ -145,6 +182,8 @@ function DrillDownLoaded({
       conditions={{ range, filters, member: member ? { dimensionLabel: dimensionsFor(locale).find((d) => d.value === member.dimension)!.label, labels: verifying ? [verifying === "stale" ? en ? "(access not verified)" : "（権限を確認できていません）" : en ? "(verifying access)" : "（権限を確認しています）"] : member.keys.map(memberLabel) } : null }}
       filterFields={fields}
       freshness={!verifying && result.isCurrent && data ? { asOf: data.asOf, timeZone: base.context.timeZone } : null}
+      // 期間が今日を含む場合に、最初の結果が届く前から集計の時刻の文の場所を確保する
+      context={base.period}
       notice={
         outside ? (
           <DataRegionError

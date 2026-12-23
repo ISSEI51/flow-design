@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/data-table"
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { Field, FieldError, FieldItem, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
+import { Field, FieldControl, FieldError, FieldItem, FieldLabel, FieldLabelRow, FieldLegend, FieldSet } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -436,6 +436,11 @@ function MemberList<P extends string, F extends string, R extends string>({
 
   // ---------------------------------------------------------------- 一括の選択と操作（ロールの変更だけ）
   const bulkEnabled = canEdit && !!actions.bulkChangeRole && rolesReady
+  // 一括の選択の列（bulkEnabled）は、ロールの一覧が届いてから置く。最初の取得でロールの一覧がまだない間は、メンバーの一覧が届いていても
+  // 表を読み込み中として示す（列が後から加わり、行と列の見出しと、表の下のページ送りが動くことを避ける）。
+  // ロールの一覧の取得に失敗した場合と、権限で取得しない場合（unavailable）は待たない
+  const waitingForRoles = canEdit && !!actions.bulkChangeRole && roles.status === "loading" && roles.items.length === 0 && members.status !== "error"
+  const tableStatus = members.status === "idle" || waitingForRoles ? "loading" : members.status
   // 一括の操作の対象：自分と、所有者のロールのメンバーを除く。所有者のロールの付与と解除は重要な操作で、再認証が必要な場合がある
   // （一括の操作には再認証の経路を置かない）。所有者が関わる変更は、1 人ずつのロールの変更（再認証の Dialog がある）で行う
   const ownerRoleIds = new Set(roles.items.filter((r) => r.isOwner).map((r) => r.id as string))
@@ -741,6 +746,7 @@ function MemberList<P extends string, F extends string, R extends string>({
                 header: ({ table }) => <DataTablePageCheckbox table={table} label={t("このページの行をすべて選択")} />,
                 cell: ({ row }) => <DataTableRowCheckbox row={row} label={t(`${nameOf(row.original)}を選択`)} />,
                 size: 48,
+                minSize: 48,
                 enableSorting: false,
                 enableHiding: false,
                 enableResizing: false,
@@ -803,6 +809,7 @@ function MemberList<P extends string, F extends string, R extends string>({
                 header: () => <span className="sr-only">{t("操作")}</span>,
                 cell: ({ row }) => <RowMenu item={row.original} />,
                 size: 64,
+                minSize: 64,
                 enableSorting: false,
                 enableHiding: false,
                 enableResizing: false,
@@ -832,7 +839,8 @@ function MemberList<P extends string, F extends string, R extends string>({
     manualFiltering: true,
     manualSorting: true,
     manualPagination: true,
-    rowCount: total ?? undefined,
+    // ロールの一覧を待つ間は、件数を渡さない（読み込み中と同じく、ページの番号を置かない。行が届いた後に番号が動かない）
+    rowCount: waitingForRoles ? undefined : (total ?? undefined),
     autoResetPageIndex: false,
     enableRowSelection: (row) => bulkEnabled && bulkSelectable(row.original),
   })
@@ -845,7 +853,7 @@ function MemberList<P extends string, F extends string, R extends string>({
   }
 
   const countText =
-    members.status === "loading"
+    tableStatus === "loading"
       ? t("読み込み中")
       : members.status === "error"
         ? t("件数を取得できませんでした")
@@ -912,6 +920,13 @@ function MemberList<P extends string, F extends string, R extends string>({
             onValueChange={browse.setSearchInput}
             data-testid={`${idPrefix}-search`}
           />
+          {/* ロールの一覧の取得中は、同じ大きさの Skeleton で場所を確保する（取得の後に、右（狭い画面では下）の「状態」と、同じ行の検索を動かさない）。
+              大きさは、読み込んだ後の絞り込み（「すべてのロール」）を見えない状態で置いてとる。フォントと言語によって文字が 2 行に折り返す場合も、同じ高さになる */}
+          {roles.status === "loading" && (
+            <Skeleton className="w-full sm:w-44" data-testid={`${idPrefix}-filter-role-pending`}>
+              <FilterSelect label={t("ロール")} value="all" allLabel={t("すべてのロール")} multipleLabel="" options={[]} onChange={() => {}} testId={`${idPrefix}-filter-role-placeholder`} />
+            </Skeleton>
+          )}
           {t(rolesReady && (
             <FilterSelect
               label={t("ロール")}
@@ -985,18 +1000,18 @@ function MemberList<P extends string, F extends string, R extends string>({
               </p>
             ))}
             <p className="sr-only" aria-live="polite">
-              {t(running ? `${action.running!.action}を実行中` : members.isCurrent ? countText : "")}
+              {t(running ? `${action.running!.action}を実行中` : members.isCurrent && !waitingForRoles ? countText : "")}
             </p>
           </div>
           <DataRefreshIndicator active={members.status === "refreshing"}>{t("更新中")}</DataRefreshIndicator>
         </div>
 
-        <LoadingReveal loading={members.status === "loading"}>
+        <LoadingReveal loading={tableStatus === "loading"}>
           <TableScrollArea data-testid={`${idPrefix}-scroll`}>
             <DataTable
               announcementLabels={locale === "en" ? englishTableAnnouncements : undefined}
               table={table}
-              status={t(members.status === "idle" ? "loading" : members.status)}
+              status={t(tableStatus)}
               locked={locked}
               filtered={browse.isFiltered}
               caption={t("メンバーと招待の一覧")}
@@ -1029,7 +1044,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           </TableScrollArea>
         </LoadingReveal>
         <div className={cn("transition-opacity duration-(--duration-fast)", showLoading && members.status === "refreshing" && "opacity-60")}>
-          <DataTablePagination table={table} pageSizeOptions={pageSizeOptions} disabled={members.status === "loading" || members.status === "error"} labels={locale === "en" ? englishPaginationLabels : undefined} unit={locale === "en" ? " members" : undefined} aria-label={locale === "en" ? "Member pages" : undefined} />
+          <DataTablePagination table={table} pageSizeOptions={pageSizeOptions} disabled={tableStatus === "loading" || members.status === "error"} labels={locale === "en" ? englishPaginationLabels : undefined} unit={locale === "en" ? " members" : undefined} aria-label={locale === "en" ? "Member pages" : undefined} />
         </div>
       </div>
 
@@ -1794,6 +1809,15 @@ const emailMessages: Record<Exclude<EmailCheck, { ok: true }>["reason"], string>
   "missing-domain": "「@」の後を入力してください",
   space: "空白を取り除いてください",
 }
+// ラベルの行の終わりに示す、規則のエラーの短い文（直し方）。全文は入力欄の説明で伝える（Item 50）
+const emailShort: Record<Exclude<EmailCheck, { ok: true }>["reason"], string> = {
+  empty: "入力してください",
+  "missing-at": "「@」を入力",
+  "fullwidth-at": "「@」を半角に",
+  "missing-local": "「@」の前を入力",
+  "missing-domain": "「@」の後を入力",
+  space: "空白なしで入力",
+}
 
 function InviteDialog<P extends string, R extends string>({
   scopeKey,
@@ -1829,6 +1853,7 @@ function InviteDialog<P extends string, R extends string>({
       email: {
         label: t("メールアドレス"),
         required: true,
+        requiredMessage: t(emailMessages.empty),
         normalize: (v) => v.trim().toLowerCase(),
         validate: (v) => {
           const r = checkEmailFormat(v)
@@ -1839,7 +1864,7 @@ function InviteDialog<P extends string, R extends string>({
     }),
     [t]
   )
-  const form = useFormState<InviteValues>({ initialValues: { email: "", roleId: "" }, fields, scopeKey })
+  const form = useFormState<InviteValues>({ initialValues: { email: "", roleId: "" }, fields, scopeKey, locale })
   // 照会の結果は、照会を始めたときのスコープにだけ反映する（アンマウントと組織の切り替えの後に、続きの処理を始めない）
   const guard = useScopeGuard(scopeKey)
   const check = React.useRef<(() => Promise<AdminCheckResult<unknown>>) | null>(null)
@@ -1910,6 +1935,13 @@ function InviteDialog<P extends string, R extends string>({
   }
   const emailId = `${idPrefix}-invite-email`
   const roleError = form.error("roleId")
+  // メールアドレスの規則のエラーは、配置を変えずに示す（Item 50。Record Create の会社名と同じ）。Blur で出るため、ロールを押した瞬間
+  // （mousedown）に出る。入力欄の下に文を足すと、押しているロールの選択肢が動き、離した位置で別のロールが選ばれるか、何も選ばれない。
+  // ラベルの行の終わりの短い文（直し方）、入力欄の中のアイコン、全文は入力欄の説明（sr-only の FieldError）。
+  // 規則のエラーかは値で決める（招待の時にサーバーが返したエラーは、入力欄の下に示す）
+  const emailError = form.error("email")
+  const emailCheck = checkEmailFormat(form.values.email)
+  const emailRule = emailError !== null && !emailCheck.ok ? emailCheck.reason : null
   return (
     <>
       <Dialog open unsavedChanges={dirty} onDiscardRequest={() => setDiscardOpen(true)} onOpenChange={(open) => !open && close()}>
@@ -1921,10 +1953,14 @@ function InviteDialog<P extends string, R extends string>({
             </DialogHeader>
             <DialogBody className="flex flex-col gap-6">
               {t(notice && <div className="text-ui text-muted-foreground">{t(notice)}</div>)}
-              <Field invalid={!!form.error("email")}>
-                <FieldLabel htmlFor={emailId}>{t("メールアドレス")}</FieldLabel>
-                <Input {...form.inputProps("email")} id={emailId} type="email" autoComplete="off" inputMode="email" data-testid={`${idPrefix}-invite-email`} />
-                {t(form.error("email") && <FieldError data-testid={`${idPrefix}-invite-email-error`}>{t(form.error("email"))}</FieldError>)}
+              <Field invalid={!!emailError}>
+                <FieldLabelRow status={emailRule && t(emailShort[emailRule])} data-testid={`${idPrefix}-invite-email-label-row`}>
+                  <FieldLabel htmlFor={emailId}>{t("メールアドレス")}</FieldLabel>
+                </FieldLabelRow>
+                <FieldControl invalid={emailRule !== null}>
+                  <Input {...form.inputProps("email")} id={emailId} type="email" autoComplete="off" inputMode="email" data-testid={`${idPrefix}-invite-email`} />
+                </FieldControl>
+                {t(emailError && <FieldError className={emailRule ? "sr-only" : undefined} data-testid={`${idPrefix}-invite-email-error`}>{t(emailError)}</FieldError>)}
               </Field>
               <Field invalid={!!roleError}>
                 <FieldSet
@@ -1974,6 +2010,7 @@ function InviteDialog<P extends string, R extends string>({
                 hidden={form.submitting || form.composing}
                 goal={t("招待できます")}
                 detail
+                holdWhilePressed
                 onFocusField={(name) => focusFormControl(`${idPrefix}-invite-${String(name)}`)}
                 data-testid={`${idPrefix}-invite-notice`}
               />

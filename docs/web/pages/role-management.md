@@ -28,7 +28,7 @@
 | ロールの一覧 | 名前、標準か組織が作成したか、人数。選んでいるロールは `aria-current` | 製品の構成（ボタンの一覧） |
 | 詳細 | 名前、種類（標準のロールは変更できない）、説明、メンバーと招待の人数（「メンバーを見る」）、できる操作 | Section の構成、Permission States |
 | 権限の Matrix | 業務の領域（行）× 操作（列：閲覧、登録、変更、削除、出力、管理）。存在しない組み合わせには選択肢を置かない。継承した権限は継承元を示す | `PermissionMatrix`（administration-parts。Table） |
-| 編集と作成 | 名前、説明（任意）、権限。前提の権限の検証、保存すると増える・減る操作 | Create & Edit（`useFormState`、`FormActions`、`SaveBlockerNotice`）、Unsaved Changes |
+| 編集と作成 | 名前、説明（任意。`FieldOptionalMark` に、英語は "Optional" を渡す）、権限。前提の権限の検証、保存すると増える・減る操作 | Create & Edit（`useFormState`、`FormActions`、`SaveBlockerNotice`）、Unsaved Changes |
 | 影響の確認 | 影響を受けるメンバーの人数と名前、増える操作、減る操作 | Confirmation（`ConfirmActionDialog` の `targetKey`） |
 | 削除 | 使用中は移行先のロールを選ぶ。移行で変わる操作を示す | Confirmation、Select |
 

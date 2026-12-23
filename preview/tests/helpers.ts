@@ -140,6 +140,70 @@ export async function openedOverlay(l: Locator) {
   await animationsDone(l)
 }
 
+// Chromium の CDP でタッチの操作を送る（(x, y) から指を dy 動かして離す。12 回に分けて 16ms ごと）。Playwright は WebKit に
+// タッチのスクロールを送れない。
+export async function touchDrag(page: Page, x: number, y: number, dy: number) {
+  const cdp = await page.context().newCDPSession(page)
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", ty: number) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: ty }] })
+  await send("touchStart", y)
+  const steps = 12
+  for (let i = 1; i <= steps; i++) {
+    await send("touchMove", y + (dy * i) / steps)
+    await page.waitForTimeout(16)
+  }
+  await send("touchEnd", y + dy)
+  await cdp.detach()
+}
+
+// 要素（Overlay、一覧など）の中のスクロールが端にあるか（end は下端、それ以外は上端）。位置の端数（拡大率による）は 1px まで端とみなす
+export const atEdge = (popup: Locator, end: boolean) =>
+  popup.evaluate((el, end) => (end ? el.scrollTop >= el.scrollHeight - el.clientHeight - 1 : el.scrollTop <= 1), end)
+
+// 合成した touchstart と touchmove（cancelable）を、target の中央から指を dy 動かす形で送り、touchmove の既定の動作が止められたかを
+// 返す。ブラウザーは合成したイベントではスクロールしない。スクリプトの判断だけを確かめる（passive の登録では止められない）。
+// Touch のコンストラクターがない環境があるため、touches は Event に付ける。composed：shadow root の中の target からも外へ届く。
+export const touchmoveCancelled = (target: Locator, dy: number) =>
+  target.evaluate((el, dy) => {
+    const r = el.getBoundingClientRect()
+    const x = r.left + r.width / 2
+    const y = r.top + r.height / 2
+    const send = (type: string, touches: object[]) => {
+      const event = new Event(type, { bubbles: true, cancelable: true, composed: true })
+      Object.defineProperty(event, "touches", { value: touches })
+      el.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    send("touchstart", [{ identifier: 1, target: el, clientX: x, clientY: y }])
+    const cancelled = send("touchmove", [{ identifier: 1, target: el, clientX: x, clientY: y + dy }])
+    send("touchend", [])
+    return cancelled
+  }, dy)
+
+// 合成したホイールのイベント（cancelable、composed）を target に送り、既定の動作が止められたかを返す（スクリプトの判断だけを確かめる）
+export const wheelCancelled = (target: Locator, init: { deltaX?: number; deltaY?: number; ctrlKey?: boolean }) =>
+  target.evaluate((el, init) => {
+    const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, composed: true, ...init })
+    el.dispatchEvent(event)
+    return event.defaultPrevented
+  }, init)
+
+// 合成したタッチのイベントの列を target に送り、それぞれの既定の動作が止められたかを返す。touches は、指の識別子と、target の
+// 左上からの位置（px）。2 本以上の指と、指の本数の変化を確かめるために使う（touchmoveCancelled は 1 本の指だけ）
+export type TouchStep = { type: "touchstart" | "touchmove" | "touchend" | "touchcancel"; touches: { id: number; x: number; y: number }[] }
+export const touchSequence = (target: Locator, steps: TouchStep[]) =>
+  target.evaluate((el, steps) => {
+    const r = el.getBoundingClientRect()
+    return steps.map((step) => {
+      const event = new Event(step.type, { bubbles: true, cancelable: true, composed: true })
+      Object.defineProperty(event, "touches", {
+        value: step.touches.map((t) => ({ identifier: t.id, target: el, clientX: r.left + t.x, clientY: r.top + t.y })),
+      })
+      el.dispatchEvent(event)
+      return event.defaultPrevented
+    })
+  }, steps)
+
 // スクロールの位置が、数フレーム続けて変わらなくなるまで待ち、その位置を返す（タッチのスクロールの慣性が終わるまで待つ）。
 export async function settledScrollTop(l: Locator) {
   return l.evaluate(async (el) => {
@@ -263,17 +327,22 @@ export async function revealOption(option: Locator) {
  * scroll していないこと（Issue #67。scroll を止めた一覧やメニューの背後で文書が動くと、押してから離すまでの間に項目が動く）を、
  * 押した後の表示の変化（選んだ後の高さの変化など）と分けて確かめるために使う。
  * 押す要素が pointer-events: none（選べない候補）でも、位置で判定するため使える。
+ * あわせて、押したときと離したときのイベントの対象が target か、その子孫だったかを記録する（pressedOnTarget(page)）。
+ * 位置が target の枠の中でも、上に重なった要素（Toast など）がイベントを受け取った場合を見つけるために使う
+ * （pressedInside は位置だけで判定するため、この場合も true になる）。
  */
 export async function recordPress(target: Locator) {
   await target.evaluate((el) => {
-    const w = window as unknown as { __fdPressInside?: boolean[]; __fdPressScrollTops?: number[] }
+    const w = window as unknown as { __fdPressInside?: boolean[]; __fdPressOnTarget?: boolean[]; __fdPressScrollTops?: number[] }
     w.__fdPressInside = []
+    w.__fdPressOnTarget = []
     w.__fdPressScrollTops = [document.scrollingElement!.scrollTop]
     for (const type of ["pointerdown", "pointerup"]) {
       const record = (e: Event) => {
         const r = el.getBoundingClientRect()
         const { clientX: x, clientY: y } = e as PointerEvent
         w.__fdPressInside!.push(x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
+        w.__fdPressOnTarget!.push(e.target instanceof Node && el.contains(e.target))
         w.__fdPressScrollTops!.push(document.scrollingElement!.scrollTop)
       }
       document.addEventListener(type, record, { capture: true, once: true })
@@ -284,6 +353,98 @@ export async function recordPress(target: Locator) {
 /** recordPress の後の押下で、押した位置と離した位置が target の枠の中にあったか（[押した位置, 離した位置]） */
 export const pressedInside = (page: Page) => page.evaluate(() => (window as unknown as { __fdPressInside?: boolean[] }).__fdPressInside)
 
+/**
+ * recordPress の後の押下で、押したときと離したときのイベントの対象が、target か、その子孫だったか（[押したとき, 離したとき]）。
+ * 位置が target の枠の中でも、上に重なった要素（Toast など）が受け取った場合は false になる。
+ */
+export const pressedOnTarget = (page: Page) => page.evaluate(() => (window as unknown as { __fdPressOnTarget?: boolean[] }).__fdPressOnTarget)
+
 /** recordPress の後の押下で、呼んだ時点、押した時点、離した時点の文書の scrollTop（[呼んだ時点, 押した時点, 離した時点]） */
 export const pressScrollTops = (page: Page) =>
   page.evaluate(() => (window as unknown as { __fdPressScrollTops?: number[] }).__fdPressScrollTops)
+
+/**
+ * target の枠に重なる Toast の数。閉じる動きの間の Toast（data-ending-style。透明になる途中も押す位置を覆う）を含め、
+ * 表示上限で隠れた Toast（data-limited。pointer-events: none）は数えない。
+ */
+export const toastsOver = (target: Locator) =>
+  target.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    return [...document.querySelectorAll("[data-slot=toast]:not([data-limited])")].filter((t) => {
+      const b = t.getBoundingClientRect()
+      return b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top
+    }).length
+  })
+
+/**
+ * Toast の並びが動き終わるまで待つ。表示と閉じる動きの間の Toast（data-starting-style、data-ending-style）がなく、
+ * 動き（transform と透明度の transition）が止まり、2 フレームの間に Toast の位置が変わらないこと。
+ * 新しい Toast の高さを Base UI が測った後に、上の Toast が動き始める。表示された直後は、動きが始まる前の場合がある。
+ */
+export async function toastsSettled(page: Page) {
+  const settled = () =>
+    page.evaluate(async () => {
+      const snapshot = () =>
+        [...document.querySelectorAll("[data-slot=toast]")].map((t) => {
+          const r = t.getBoundingClientRect()
+          const moving = t.hasAttribute("data-starting-style") || t.hasAttribute("data-ending-style") || t.getAnimations().some((a) => a.playState === "running")
+          return { top: r.top, bottom: r.bottom, moving }
+        })
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+      const before = snapshot()
+      await frame()
+      await frame()
+      const after = snapshot()
+      return JSON.stringify(before) === JSON.stringify(after) && after.every((t) => !t.moving)
+    })
+  await expect.poll(settled).toBe(true)
+}
+
+/**
+ * target の枠の中で、Toast が覆っている位置（document.elementFromPoint が Toast の中の要素になる位置）。なければ null。
+ * 中央から順に、枠の中の 15 か所（縦 3 × 横 5）を調べる。
+ */
+export const coveredPoint = (target: Locator) =>
+  target.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    for (const fy of [0.5, 0.25, 0.75])
+      for (const fx of [0.5, 0.25, 0.75, 0.1, 0.9]) {
+        const point = { x: r.left + r.width * fx, y: r.top + r.height * fy }
+        if (document.elementFromPoint(point.x, point.y)?.closest("[data-slot=toast]")) return point
+      }
+    return null
+  })
+
+/**
+ * 文書をスクロールして、target の下端を Toast の並び（表示上限で隠れた Toast を除く）の上端より 8px 上に置く。
+ * 利用者が、通知に覆われた要素を通知の上までスクロールしてから押す操作に当たる。Toast の並びが動き終わってから呼ぶ。
+ * Toast の内容を確かめる検品（閉じられない）で使う。文書がそれ以上スクロールできない場合は、覆われたまま残る（toastsOver で確かめる）。
+ */
+export async function scrollAboveToasts(target: Locator) {
+  await target.evaluate((el) => {
+    const tops = [...document.querySelectorAll("[data-slot=toast]:not([data-limited])")].map((t) => t.getBoundingClientRect().top)
+    if (tops.length === 0) return
+    const over = el.getBoundingClientRect().bottom - (Math.min(...tops) - 8)
+    if (over > 0) window.scrollBy({ top: over, behavior: "instant" })
+  })
+}
+
+/**
+ * 表示中の Toast を、上（古いもの）から順に閉じるボタンで閉じ、すべてが DOM から外れるまで待つ。
+ * 狭い画面では、Toast の並び（下中央）が画面の下の内容を覆う。覆われた要素は、利用者と同じく、通知を閉じてから押す。
+ * - 閉じる動きの間の Toast も押す位置を覆うため、DOM から外れるまで待つ。
+ * - 上から閉じると、残りの Toast は動かない（Toast の位置は、その下にある新しい Toast の高さで決まる）。下から閉じると、
+ *   上の Toast が下へ動き、次に押す閉じるボタンや、その下の内容の上を通る。
+ * - 失敗の通知（priority が high）は、F6 で通知の領域へ移るまで支援技術から隠れるため、閉じるボタンを role ではなく
+ *   data-slot で探す。
+ */
+export async function closeToasts(page: Page) {
+  const remaining = page.locator("[data-slot=toast]:not([data-ending-style])")
+  const pressable = page.locator("[data-slot=toast]:not([data-ending-style]):not([data-limited])")
+  for (let n = await remaining.count(); n > 0; n = await remaining.count()) {
+    await pressable.last().locator("[data-slot=toast-close]").click()
+    // 閉じる前に自動で閉じた Toast があっても、数が減ったことだけを確かめる
+    await expect.poll(() => remaining.count()).toBeLessThan(n)
+  }
+  await expect(page.locator("[data-slot=toast]")).toHaveCount(0)
+}

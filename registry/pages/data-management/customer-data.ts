@@ -104,6 +104,7 @@ export type ActivityItem = {
   at: number
   actorName: string | null
   summary: string
+  /** 変更の前後の値。日付は "YYYY-MM-DD" で渡す（Page が契約の表と同じ日付の形で示す）。null は未設定 */
   changes: { label: string; before: string | null; after: string | null }[]
 }
 export type ActivityPage = { items: ActivityItem[]; hasMore: boolean }
@@ -202,6 +203,12 @@ export function permitOf(input: AccessInput, action: ActionName, snapshot: Acces
   }
   return { allowed: true, reason: null, presentation }
 }
+
+/**
+ * 権限の確認中（最初の確認と、確認し直している間）だけの理由か。確認が終わると消えるため、見える行に置かず、
+ * 操作の aria-describedby から読める読み上げ用の文として置く（消えたときに、下の操作を動かさない）
+ */
+export const transientReason = (permit: Permit) => !permit.allowed && permit.presentation.reason?.kind === "unresolved" && (permit.presentation.reason.status === "loading" || permit.presentation.reason.status === "refreshing")
 
 /** 実行の直前に、最新の認可（access.latest()）と接続で確かめる。イベントの処理の中で呼ぶ */
 export const permitLatest = (input: AccessInput, action: ActionName) => permitOf(input, action, input.access.latest())

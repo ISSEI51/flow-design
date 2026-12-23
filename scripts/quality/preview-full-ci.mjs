@@ -446,6 +446,26 @@ export function judge({ dir, env, checkout }) {
 
 /** GitHub records a PR's head on runs, jobs and artifacts, while checkout uses the tested merge commit. */
 export async function artifactHeadForCheckout({ env, checkout, get }) {
+  return (await checkoutIdentity({ env, checkout, get })).metadataSha
+}
+
+/**
+ * The identity of the judged checkout. metadataSha is the SHA GitHub records on the run, its jobs and its artifacts:
+ * the PR head for a pull_request run and github.sha for a main push. pullRequestMerge is null for a main push. For a
+ * pull_request run it records the tested merge commit (github.sha), its tree, its first parent (the tested base), its
+ * second parent (the PR head), the PR's base.sha when the judge reads it (prBase; GitHub computes the run's pull_requests
+ * when it is read, so this is not necessarily the base of the event), and the PR's merge_commit_sha when the judge reads
+ * it. superseded is true when the judge cannot confirm that the tested merge commit is the PR's current one: the PR's
+ * merge_commit_sha differs, or it is null (GitHub cannot merge the PR, or is still computing the merge commit).
+ *
+ * GitHub creates a new merge commit for an open PR when its base branch moves, and a re-run keeps the run's github.sha.
+ * The run's merge commit is therefore accepted although the PR's current merge_commit_sha differs (superseded: true;
+ * merge_commit_sha is null when GitHub cannot merge the PR), when every other check passes: it is a merge commit whose
+ * second parent is the PR head of the run, whose tree is the checkout tree, and whose first parent is the PR base or a
+ * descendant of it and in the base branch (requireBaseBranchParent). A PR head that moved after the run started is
+ * rejected.
+ */
+export async function checkoutIdentity({ env, checkout, get }) {
   const runId = Number(env.GITHUB_RUN_ID)
   const attempt = Number(env.GITHUB_RUN_ATTEMPT)
   if (env.GITHUB_REPOSITORY !== "ISSEI51/flow-design" || !Number.isSafeInteger(runId) || runId < 1 ||
@@ -460,7 +480,7 @@ export async function artifactHeadForCheckout({ env, checkout, get }) {
   }
   if (env.GITHUB_EVENT_NAME === "push") {
     if (env.GITHUB_REF !== "refs/heads/main" || run.head_sha !== env.GITHUB_SHA) throw new Error("main run HEAD differs from checkout")
-    return run.head_sha
+    return { metadataSha: run.head_sha, pullRequestMerge: null }
   }
   const number = /^refs\/pull\/([1-9][0-9]*)\/merge$/.exec(env.GITHUB_REF ?? "")?.[1]
   if (env.GITHUB_EVENT_NAME !== "pull_request" || !number) throw new Error("unsupported PR run ref")
@@ -470,13 +490,20 @@ export async function artifactHeadForCheckout({ env, checkout, get }) {
       linked[0]?.base?.repo?.url !== `https://api.github.com/repos/${env.GITHUB_REPOSITORY}` ||
       !fullSha.test(linked[0]?.base?.sha ?? "")) throw new Error("GitHub run does not identify this PR head and base")
   const [pull, merge] = await Promise.all([get(`/pulls/${number}`), get(`/commits/${env.GITHUB_SHA}`)])
-  if (pull?.number !== Number(number) || pull?.state !== "open" || pull?.head?.sha !== run.head_sha || pull?.base?.sha !== linked[0].base.sha ||
-      pull.head.repo?.full_name !== env.GITHUB_REPOSITORY || pull.base.repo?.full_name !== env.GITHUB_REPOSITORY ||
-      pull.merge_commit_sha !== env.GITHUB_SHA || merge?.sha !== env.GITHUB_SHA || merge.commit?.tree?.sha !== checkout.tree ||
-      !Array.isArray(merge.parents) || merge.parents.length !== 2 || !fullSha.test(merge.parents[0]?.sha ?? "") ||
-      merge.parents[1]?.sha !== pull.head.sha) throw new Error("PR merge checkout differs from the GitHub head, base or tree")
-  await requireBaseBranchParent({ get, ref: pull.base.ref, prBase: pull.base.sha, parent: merge.parents[0].sha })
-  return run.head_sha
+  if (pull?.number !== Number(number) || pull?.state !== "open" || pull?.base?.sha !== linked[0].base.sha ||
+      pull.head?.repo?.full_name !== env.GITHUB_REPOSITORY || pull.base.repo?.full_name !== env.GITHUB_REPOSITORY)
+    throw new Error(`PR #${number} is not open in this repository with the run's base ${linked[0].base.sha}`)
+  if (pull.head?.sha !== run.head_sha) throw new Error(`PR head ${pull.head?.sha ?? null} is not the run's head ${run.head_sha}: the PR head moved after the run started`)
+  const parents = Array.isArray(merge?.parents) ? merge.parents.map((parent) => parent?.sha) : []
+  if (merge?.sha !== env.GITHUB_SHA || parents.length !== 2 || !fullSha.test(parents[0] ?? ""))
+    throw new Error(`github.sha ${env.GITHUB_SHA} is not a merge commit with two parents on GitHub`)
+  if (parents[1] !== pull.head.sha) throw new Error(`PR merge commit ${env.GITHUB_SHA} second parent ${parents[1] ?? null} is not the PR head ${pull.head.sha}`)
+  if (merge.commit?.tree?.sha !== checkout.tree)
+    throw new Error(`PR merge commit ${env.GITHUB_SHA} tree ${merge.commit?.tree?.sha ?? null} differs from the checkout tree ${checkout.tree}`)
+  await requireBaseBranchParent({ get, ref: pull.base.ref, prBase: pull.base.sha, parent: parents[0] })
+  const current = fullSha.test(pull.merge_commit_sha ?? "") ? pull.merge_commit_sha : null
+  return { metadataSha: run.head_sha, pullRequestMerge: { mergeCommit: env.GITHUB_SHA, tree: checkout.tree, testedBase: parents[0],
+    head: parents[1], prBase: pull.base.sha, currentMergeCommit: current, superseded: current !== env.GITHUB_SHA } }
 }
 
 // A branch name whose /-separated parts are safe to place in an API path; other names are rejected.

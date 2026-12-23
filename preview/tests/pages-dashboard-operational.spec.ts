@@ -583,6 +583,14 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("ops-focus-missing")).toBeVisible()
   })
 
+  test("the received time of an application does not repeat the status word", async ({ page }) => {
+    await open(page)
+    // 状態の「受付」と、日時の語を重ねない（v0.1.1 は「受付・2026/11/25 09:00 受付・…」。独立レビュー F3）
+    const caption = page.getByTestId("ops-queue-list").locator("[data-application-id]").first().locator("p").nth(1)
+    await expect(caption).toHaveText(/^(受付|確認中)・\d{4}\/\d{1,2}\/\d{1,2} \d{2}:\d{2} 申込・.+$/)
+    await expect(page.getByTestId("ops-queue-list")).not.toContainText(/受付・[^・]*受付/)
+  })
+
   test("fits the width on narrow screens (no horizontal page scroll)", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 800 })
     await open(page)
@@ -605,6 +613,8 @@ test.describe("Operational Dashboard in English", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("ops-processed").locator('[data-slot="metric-target"]')).toContainText("Daily target 12")
     await expect(page.getByTestId("ops-business-hours")).not.toContainText("as of")
     await expect(page.getByTestId("ops-business-hours")).toHaveText(/^Business hours \(.+\) elapsed: \d+%$/)
+    // 英語の時刻の範囲は en ダッシュ（「09:00〜18:00」の「〜」を使わない）
+    await expect(page.getByTestId("ops-business-hours")).toHaveText(/\(\d{1,2}:\d{2}–\d{1,2}:\d{2}\)/)
     await expect(page.getByTestId("ops-pace")).toHaveCount(0)
     const daily = page.getByTestId("ops-daily")
     await expect(daily.locator('[data-slot="daily-bars-title"]')).toHaveText("Applications in the last 7 days")
@@ -615,6 +625,73 @@ test.describe("Operational Dashboard in English", { tag: "@webkit" }, () => {
     await expect(unknown).toContainText("Cannot confirm the result of")
     await expect(unknown).toContainText("Check its status before trying again.")
     await expect(unknown).not.toContainText("It is unknown whether the job finished.")
+  })
+
+  test("separators are English; the submitted time does not repeat the status word", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto(`/?locale=en${BASE}`)
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    // 日本語の「・」「：」を英語の文に混ぜない（v0.1.1 は "Critical・…"、"Received・Received 11/25/2026 09:00・…"。独立レビュー S1、F3）
+    const issues = page.getByTestId("ops-issue-list")
+    await expect(issues.locator("li").first()).toBeVisible()
+    await expect(issues.locator("li").first().locator("span[aria-hidden=true]")).toHaveText("·")
+    await expect(issues).not.toContainText(/[・：]/)
+    const queue = page.getByTestId("ops-queue-list")
+    const caption = queue.locator("[data-application-id]").first().locator("p").nth(1)
+    await expect(caption).toHaveText(/^(Received|In review) · Submitted \d{1,2}\/\d{1,2}\/\d{4} \d{2}:\d{2} · .+$/)
+    await expect(queue).not.toContainText("・")
+    await expect(queue).not.toContainText(/Received\s*[·・]\s*Received/)
+  })
+
+  test("the assignee's name in an application line stays on one line on narrow screens (ja, en)", async ({ page }) => {
+    // 行の説明は、部分（状態、日時、プラン、担当者）の間で折り返す。PR #96 の 646351f は、英語の 390px で
+    // "… · Assigned to 伊" / "藤 大輔" と名前の途中で改行した（独立したレビューの N4）。日本語も 320px で、名前「伊藤 大輔」が 2 行になった。
+    // すべての言語と幅を確かめてから、名前の途中で改行した行をまとめて示す
+    const broken: string[] = []
+    for (const [locale, prefix] of [["ja", "担当 "], ["en", "Assigned to "]] as const) {
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 900 })
+        await page.goto("about:blank")
+        await page.goto(`/${locale === "en" ? "?locale=en" : ""}${BASE}`)
+        await page.waitForFunction(() => window.__fdReference !== undefined)
+        // 行の説明は、行の 2 つ目の段落（1 つ目は会社名。separators の検品と同じ選び方）
+        const captions = page.getByTestId("ops-queue-list").locator("[data-application-id] > div > p:nth-of-type(2)")
+        await expect(captions.first()).toBeVisible()
+        // 名前の文字ごとの矩形を、上端でまとめる（上端の差が文字の高さの半分より小さい矩形は同じ行）
+        const names = await captions.evaluateAll((els, prefix) => els.flatMap((el) => {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const text = node.textContent ?? ""
+            const at = text.indexOf(prefix)
+            if (at < 0) continue
+            const start = at + prefix.length
+            const name = text.slice(start).replace(/\s*[·・]$/, "")
+            const tops: { top: number; height: number }[] = []
+            for (let i = start; i < start + name.length; i++) {
+              if (text[i] === " ") continue
+              const range = document.createRange()
+              range.setStart(node, i)
+              range.setEnd(node, i + 1)
+              const rect = range.getBoundingClientRect()
+              tops.push({ top: rect.top, height: rect.height })
+            }
+            tops.sort((a, b) => a.top - b.top)
+            let lines = 0
+            let last = -Infinity
+            for (const t of tops) {
+              if (t.top - last >= t.height / 2) lines += 1
+              last = t.top
+            }
+            return [{ name, lines }]
+          }
+          return []
+        }), prefix)
+        expect(names.length, `${locale} ${width}px: captions with an assignee`).toBeGreaterThan(0)
+        for (const n of names) if (n.lines !== 1) broken.push(`${locale} ${width}px: ${n.name} on ${n.lines} lines`)
+        expect(await noHorizontalScroll(page), `${locale} ${width}px: no horizontal page scroll`).toBe(true)
+      }
+    }
+    expect(broken, "names broken across lines").toEqual([])
   })
 
   test("a region that could not be fetched offers retry with an English name", async ({ page }) => {
