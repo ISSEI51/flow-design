@@ -650,6 +650,7 @@ function StrategicContent({
     <div ref={root} className="min-w-0">
       <StrategicDashboard
         locale={locale}
+        accessChecking={!verified}
         // 模擬のデータであることは、ほかの Pages と同じく、画面の下の「検証用の操作（模擬のデータ。製品の画面ではありません）」で示す
         description={en ? "Amounts exclude tax." : "金額は税抜き。"}
         asOfLabel={o ? en ? `Data as of ${dateTime(o.meta.asOf, tz, locale)}` : `${dateTime(o.meta.asOf, tz)} 時点の集計` : null}

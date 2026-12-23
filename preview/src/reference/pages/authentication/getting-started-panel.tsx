@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type Ref } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react"
 import { ListChecks } from "lucide-react"
 
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert"
@@ -199,6 +199,16 @@ export function GettingStartedPanel({
     observer.observe(el)
     return () => observer.disconnect()
   }, [reloading, shown])
+  // Skeleton から Checklist に置き換える描画では、外側の高さを Skeleton と同じ値のままにし、次の描画で外す。Checklist は container query の
+  // コンテナを含む。WebKit は、置き換えの途中の高さ（コンテナの幅が決まる前の高さ）でスクロールの位置を合わせることがあり、下のページを
+  // 見ていた利用者の位置が、390px で 52px、1440px で 40px 動いたまま残る場合があった（item 76）
+  const [replacing, setReplacing] = useState(false)
+  if (reloading && !replacing) setReplacing(true)
+  useEffect(() => {
+    if (reloading || !replacing) return
+    const frame = requestAnimationFrame(() => setReplacing(false))
+    return () => cancelAnimationFrame(frame)
+  }, [reloading, replacing])
   const displayedChecklist = checklist && locale === "en" ? {
     ...checklist,
     items: checklist.items.map((item) => ({ ...item, title: englishTasks[item.id].title, description: englishTasks[item.id].description })),
@@ -220,7 +230,7 @@ export function GettingStartedPanel({
   }
   if (!visible && !message) return null
   return (
-    <div ref={box} className={className} data-testid="getting-started">
+    <div ref={box} className={className} style={replacing && lastHeight > 0 ? { height: lastHeight } : undefined} data-testid="getting-started">
       {visible && (
         <GettingStartedChecklist
           checklist={displayedChecklist!}

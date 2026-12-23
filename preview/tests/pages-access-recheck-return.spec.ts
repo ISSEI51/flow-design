@@ -17,6 +17,8 @@ const screens = {
   "Analysis Overview": { route: "analytics.overview&dimension=owner", control: "[data-testid=overview-details-all]" },
   "Comparison Report": { route: "analytics.comparison&period=this-month&comparison=previous-month&dimension=owner", control: "[data-testid=comparison-breakdown] button" },
   "Drill-down Detail": { route: "analytics.drill-down&metric=churned-customers&from=2026-07-01&to=2026-09-30", control: "[data-testid=drill-results] [data-drill-origin]" },
+  "Strategic Dashboard": { route: "dashboard.strategic", control: "[data-testid=strategic-breakdowns] li button" },
+  "Operational Dashboard": { route: "dashboard.operational", control: "[data-testid=ops-queue] li button" },
 } as const
 const h1 = (page: Page) => page.locator("main h1")
 const frames = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
@@ -60,7 +62,7 @@ async function startCheck(page: Page, role = "rol_hq_viewer") {
     c.hold("access.get")
     c.setRolePermissions(role, ["analytics.view"])
   }, role)
-  await expect(page.locator("main [data-slot=analysis-region]").first()).toHaveAttribute("data-status", "loading")
+  await expect(page.locator("main [data-slot=analysis-region]").first()).toHaveAttribute("data-status", /^(loading|idle)$/)
   await frames(page)
   // 確認の間は、値と明細へのリンクを示さない
   await expect(page.locator("main [data-drill-origin]:visible")).toHaveCount(0)
