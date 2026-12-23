@@ -4,6 +4,7 @@ import { ListChecks } from "lucide-react"
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import { useAccess } from "@/patterns/access"
 import { useBrowseData } from "@/patterns/browse-data"
@@ -269,8 +270,11 @@ export function GettingStartedPanel({
  */
 export function GettingStartedReopen({ gettingStarted, buttonRef, compact = false, locale = "ja" }: { gettingStarted: GettingStarted; buttonRef?: Ref<HTMLButtonElement>; compact?: boolean; locale?: "ja" | "en" }) {
   const { checklist, setVisibility, visibilityLocked, message } = gettingStarted
+  const label = useRef<HTMLSpanElement>(null)
+  const [open, setOpen] = useState(false)
   if (!checklist || checklist.presentation !== "hidden") return null
-  return (
+  const name = locale === "en" ? "Getting started" : "利用開始の準備"
+  const button = (
     <Button
       ref={buttonRef}
       variant="ghost"
@@ -284,10 +288,18 @@ export function GettingStartedReopen({ gettingStarted, buttonRef, compact = fals
       data-testid="getting-started-reopen"
     >
       {compact && <ListChecks aria-hidden="true" className="md:@min-[32rem]/app-header:hidden" />}
-      <span className={compact ? "sr-only md:@min-[32rem]/app-header:not-sr-only" : undefined}>{locale === "en" ? "Getting started" : "利用開始の準備"}</span>
+      <span ref={label} className={compact ? "sr-only md:@min-[32rem]/app-header:not-sr-only" : undefined}>{name}</span>
       <span className={cn("text-muted-foreground tabular-nums", compact && "sr-only md:@min-[32rem]/app-header:not-sr-only")}>
         {checklist.doneCount}/{checklist.total}
       </span>
     </Button>
+  )
+  if (!compact) return button
+  // アイコンだけを示しているとき（文字が sr-only で、幅が 1px）だけ、名前を Tooltip で示す。文字が見える幅では、同じ文を重ねない
+  return (
+    <Tooltip open={open} onOpenChange={(next) => setOpen(next && (label.current?.getBoundingClientRect().width ?? 0) <= 1)}>
+      <TooltipTrigger render={button} />
+      <TooltipContent>{name}</TooltipContent>
+    </Tooltip>
   )
 }

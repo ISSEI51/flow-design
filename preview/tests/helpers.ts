@@ -160,13 +160,13 @@ export const HEADER_CASES = [
 
 /**
  * ページを開く前に呼ぶ。画面の幅と文字の大きさを決め、ヘッダーのメニューとお知らせのボタンの位置と大きさを、最初に見えたフレームから
- * 毎フレーム記録する。後から届く内容（未読の件数、Banner、ほかの操作）で一度でも動いた場合は、記録が 2 つ以上になる
+ * 毎フレーム記録する。ページの内容（main）の上端も記録する（ヘッダーの高さが変わると、内容が動く）。後から届く内容（未読の件数、Banner、ほかの操作）で一度でも動いた場合は、記録が 2 つ以上になる
  */
 export async function recordHeaderButtons(page: Page, { width, text }: { width: number | null; text: string }) {
   await page.goto("about:blank")
   if (width) await page.setViewportSize({ width, height: 844 })
   await page.addInitScript((size) => {
-    const places: Record<string, string[]> = { menu: [], bell: [] }
+    const places: Record<string, string[]> = { menu: [], bell: [], main: [] }
     ;(window as unknown as { __places: typeof places }).__places = places
     const sample = () => {
       if (document.documentElement) document.documentElement.style.fontSize = size
@@ -176,6 +176,9 @@ export async function recordHeaderButtons(page: Page, { width, text }: { width: 
         const place = [box.x, box.y, box.width, box.height].map((n) => Math.round(n * 10) / 10).join(",")
         if (!places[key].includes(place)) places[key].push(place)
       }
+      const main = document.querySelector("[data-slot=app-shell-main]")?.getBoundingClientRect()
+      const top = main?.width ? String(Math.round(main.top * 10) / 10) : null
+      if (top !== null && !places.main.includes(top)) places.main.push(top)
       requestAnimationFrame(sample)
     }
     sample()
@@ -190,6 +193,7 @@ export async function expectHeaderButtonsFixed(page: Page, message: string) {
   expect(places.bell, `${message}：お知らせのボタンの位置（x,y,幅,高さ）`).toHaveLength(1)
   expect(places.menu.length, `${message}：メニューのボタンの位置 ${JSON.stringify(places.menu)}`).toBeLessThanOrEqual(1)
   if (width < 768) expect(places.menu, message).toHaveLength(1)
+  expect(places.main, `${message}：ページの内容（main）の上端`).toHaveLength(1)
   for (const [x, , w] of [...places.bell, ...places.menu].map((p) => p.split(",").map(Number))) {
     expect(x, message).toBeGreaterThanOrEqual(0)
     expect(x + w, message).toBeLessThanOrEqual(width)

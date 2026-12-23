@@ -210,7 +210,7 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
             <SystemBanner placement="header" issues={status.issues} settlingIds={status.settlingIds} locale={locale} data-testid="app-banner" />
             {/* 再表示の入口は取得の後に現れるため、狭い画面では、ホームになりうる画面で場所を先に確保する（組織の名前と Banner を動かさない） */}
             {homeRoutes.has(shown.route) && (
-              <span className="flex shrink-0 justify-end empty:md:hidden max-md:w-12 @max-[17rem]/app-header:order-last">
+              <span className="flex shrink-0 justify-end max-md:min-h-10 max-md:w-12 @max-[17rem]/app-header:order-last @max-[17rem]/app-header:min-h-10 @max-[17rem]/app-header:w-12 empty:md:@min-[17rem]/app-header:hidden">
                 {onHome && <GettingStartedReopen compact gettingStarted={gettingStarted} buttonRef={reopenRef} locale={locale} />}
               </span>
             )}
