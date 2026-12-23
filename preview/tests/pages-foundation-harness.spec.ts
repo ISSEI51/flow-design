@@ -244,7 +244,10 @@ test.describe("list records and arrival", () => {
   test("an operation in the verification panel does not scroll the page away from the panel", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 480 })
     await open(page)
+    // 画面の内容が加わると summary が下へ動く（840px）。押してから離すまでの間に動くと、click が届かないため、内容を待ってから 1 回だけ押す
+    await expect(page.getByTestId("harness-list")).toBeVisible()
     await page.getByTestId("reference-verify").locator("summary").click()
+    await expect(page.getByTestId("reference-verify")).toHaveAttribute("open", "")
     const select = page.getByTestId("reference-verify-workspace")
     await select.scrollIntoViewIfNeeded()
     await select.focus()
