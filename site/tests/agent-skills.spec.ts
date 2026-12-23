@@ -17,9 +17,9 @@ test("Agent Skills Docs retain locale, installation guidance, and Get Started li
       await expect(blocks.nth(1)).not.toContainText("~/" + root)
       await expect(blocks.nth(2)).toContainText(`~/${root}/flow-design`)
     }
-    await expect(page.getByRole("link", { name: "Registry v0.1.0", exact: true })).toHaveAttribute(
+    await expect(page.getByRole("link", { name: "Registry v0.1.2", exact: true })).toHaveAttribute(
       "href",
-      "https://issei51.github.io/flow-design/r/v0.1.0/catalog.json",
+      "https://issei51.github.io/flow-design/r/v0.1.2/catalog.json",
     )
     await page.getByRole("combobox", { name: locale === "ja" ? "言語" : "Language" }).selectOption(locale === "ja" ? "en" : "ja")
     await expect(page).toHaveURL(new RegExp(`/${locale === "ja" ? "en" : "ja"}/docs/agent-skills/$`))

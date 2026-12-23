@@ -4,16 +4,16 @@ Flow Design Agent Skills applies the published design philosophy and Registry to
 
 The decision sequence is purpose, users, structure, sequence, interactions, visual design, implementation, verification. A review-only request returns findings without editing files. UI work remains within the user's authorization; authentication, authorization, backend logic, database schema, and business rules remain product decisions. The released Registry is read-only for skill users.
 
-The fixed foundation is `ISSEI51/flow-design` commit `48d9cdaaa0dd567de38aa4855a76e673c882f67d` and published Registry `v0.1.0`. The Skill's release tag is `agent-skills-v0.1.0`, created at publication on the `main` commit that merges it; it is separate from the Registry tags `v0.1.0` and `v0.1.1`. This change creates no tag or GitHub Release. Source documents and release manifest remain authoritative. The skill includes enough guidance to choose an ordinary component without downloading the repository. Complete implementation detail requires the fixed source documents or locally available copies.
+The fixed foundation is `ISSEI51/flow-design` commit `825ce4427ea4ca5b928672f6bac0c7926ec516eb` (the Registry `v0.1.2` release commit) and published Registry `v0.1.2`. The Skill's release tag is `agent-skills-v0.1.0`, created at publication on the `main` commit that merges it; it is separate from the Registry tags `v0.1.0`, `v0.1.1`, and `v0.1.2`. This change creates no tag or GitHub Release. Source documents and release manifest remain authoritative. The skill includes enough guidance to choose an ordinary component without downloading the repository. Complete implementation detail requires the fixed source documents or locally available copies.
 
 ## Source hierarchy
 
 | Need | Authoritative source |
 | --- | --- |
-| Philosophy, principles, eight steps | [README at fixed commit](https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/README.md) |
-| Component decision and API | [Components source documents](https://github.com/ISSEI51/flow-design/tree/48d9cdaaa0dd567de38aa4855a76e673c882f67d/docs/web/components) |
-| Pattern decision | [Patterns source documents](https://github.com/ISSEI51/flow-design/tree/48d9cdaaa0dd567de38aa4855a76e673c882f67d/docs/web/patterns) |
-| Complete reference screens | [Pages source documents](https://github.com/ISSEI51/flow-design/tree/48d9cdaaa0dd567de38aa4855a76e673c882f67d/docs/web/pages) |
-| Installable Registry inventory and bytes | [v0.1.0 files](https://github.com/ISSEI51/flow-design/tree/48d9cdaaa0dd567de38aa4855a76e673c882f67d/registry/releases/v0.1.0) and [manifest SHA-256 values](https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/registry/releases/manifest.json) |
+| Philosophy, principles, eight steps | [README at fixed commit](https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/README.md) |
+| Component decision and API | [Components source documents](https://github.com/ISSEI51/flow-design/tree/825ce4427ea4ca5b928672f6bac0c7926ec516eb/docs/web/components) |
+| Pattern decision | [Patterns source documents](https://github.com/ISSEI51/flow-design/tree/825ce4427ea4ca5b928672f6bac0c7926ec516eb/docs/web/patterns) |
+| Complete reference screens | [Pages source documents](https://github.com/ISSEI51/flow-design/tree/825ce4427ea4ca5b928672f6bac0c7926ec516eb/docs/web/pages) |
+| Installable Registry inventory and bytes | [v0.1.2 files](https://github.com/ISSEI51/flow-design/tree/825ce4427ea4ca5b928672f6bac0c7926ec516eb/registry/releases/v0.1.2) and [manifest SHA-256 values](https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/registry/releases/manifest.json) |
 
 See [architecture](architecture.md) for loading and ownership, [installation](installation.md) for distribution and removal, and [compatibility](compatibility.md) for tested clients and evidence. The Japanese and English site page is `/docs/agent-skills/`, linked from the Docs index and Get Started. Merging this change publishes that page at the next Pages deployment of `main`.

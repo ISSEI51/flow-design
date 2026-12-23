@@ -86,18 +86,18 @@
     },
     {
       "id": "registry",
-      "title": "固定 Registry v0.1.0",
+      "title": "固定 Registry v0.1.2",
       "paragraphs": [
-        "Skill は Registry v0.1.0 に固定しています。2026-12-14 に公開した Registry v0.1.1 では検証していません。Agent Skill の tag と Registry の tag は別です。",
-        "新しいプロジェクトでは、shadcn の components.json の registries に固定版の @flow-design を加えます。ソースの確認には固定 commit 48d9cdaaa0dd567de38aa4855a76e673c882f67d の資料を、配布物のハッシュには manifest を使います。"
+        "Skill は 2026-12-23 に公開した Registry v0.1.2 に固定しています。設計資料のリンクも同じ公開 commit に固定しています。Agent Skill の tag と Registry の tag は別です。",
+        "新しいプロジェクトでは、shadcn の components.json の registries に固定版の @flow-design を加えます。ソースの確認には固定 commit 825ce4427ea4ca5b928672f6bac0c7926ec516eb の資料を、配布物のハッシュには manifest を使います。"
       ],
       "links": [
-        { "label": "Registry v0.1.0", "href": "https://issei51.github.io/flow-design/r/v0.1.0/catalog.json" },
-        { "label": "固定 commit の設計資料", "href": "https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/README.md" },
-        { "label": "Registry manifest", "href": "https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/registry/releases/manifest.json" },
+        { "label": "Registry v0.1.2", "href": "https://issei51.github.io/flow-design/r/v0.1.2/catalog.json" },
+        { "label": "固定 commit の設計資料", "href": "https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/README.md" },
+        { "label": "Registry manifest", "href": "https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/registry/releases/manifest.json" },
         { "label": "Registry Docs", "target": "docs-registry" }
       ],
-      "code": "{\n  \"registries\": {\n    \"@flow-design\": \"https://issei51.github.io/flow-design/r/v0.1.0/{name}.json\"\n  }\n}"
+      "code": "{\n  \"registries\": {\n    \"@flow-design\": \"https://issei51.github.io/flow-design/r/v0.1.2/{name}.json\"\n  }\n}"
     },
     {
       "id": "existing-products",
@@ -216,18 +216,18 @@
     },
     {
       "id": "registry",
-      "title": "Pinned Registry v0.1.0",
+      "title": "Pinned Registry v0.1.2",
       "paragraphs": [
-        "The Skill is pinned to Registry v0.1.0. It has not been validated with Registry v0.1.1, published on 2026-12-14. The Agent Skill tag and the Registry tags are separate.",
-        "In a new project, add the pinned @flow-design entry to registries in shadcn's components.json. Use the documents at fixed commit 48d9cdaaa0dd567de38aa4855a76e673c882f67d for sources and the manifest for artifact hashes."
+        "The Skill is pinned to Registry v0.1.2, published on 2026-12-23. The design-source links use the same release commit. The Agent Skill tag and the Registry tags are separate.",
+        "In a new project, add the pinned @flow-design entry to registries in shadcn's components.json. Use the documents at fixed commit 825ce4427ea4ca5b928672f6bac0c7926ec516eb for sources and the manifest for artifact hashes."
       ],
       "links": [
-        { "label": "Registry v0.1.0", "href": "https://issei51.github.io/flow-design/r/v0.1.0/catalog.json" },
-        { "label": "Design source at pinned commit", "href": "https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/README.md" },
-        { "label": "Registry manifest", "href": "https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/registry/releases/manifest.json" },
+        { "label": "Registry v0.1.2", "href": "https://issei51.github.io/flow-design/r/v0.1.2/catalog.json" },
+        { "label": "Design source at pinned commit", "href": "https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/README.md" },
+        { "label": "Registry manifest", "href": "https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/registry/releases/manifest.json" },
         { "label": "Registry Docs", "target": "docs-registry" }
       ],
-      "code": "{\n  \"registries\": {\n    \"@flow-design\": \"https://issei51.github.io/flow-design/r/v0.1.0/{name}.json\"\n  }\n}"
+      "code": "{\n  \"registries\": {\n    \"@flow-design\": \"https://issei51.github.io/flow-design/r/v0.1.2/{name}.json\"\n  }\n}"
     },
     {
       "id": "existing-products",

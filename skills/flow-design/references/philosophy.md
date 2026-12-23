@@ -1,6 +1,6 @@
 # Philosophy / 設計思想
 
-Use this reference when deciding *why* a layout, label, control, or visual treatment belongs in a product. It applies to Japanese and English requests. The [fixed README](https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/README.md) is the authoritative statement of the eight principles, eight aesthetic criteria, eight steps, and eleven patterns to avoid. This file gives decision prompts, not a replacement copy.
+Use this reference when deciding *why* a layout, label, control, or visual treatment belongs in a product. It applies to Japanese and English requests. The [fixed README](https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/README.md) is the authoritative statement of the eight principles, eight aesthetic criteria, eight steps, and eleven patterns to avoid. This file gives decision prompts, not a replacement copy.
 
 ## Strength of guidance
 
@@ -34,7 +34,7 @@ Better: a month comparison shows the selected and compared months, the unit, and
 
 ## Eight aesthetic criteria / 8つの美的基準
 
-Apply these as **SHOULD**, except that accessibility and safety remain **MUST**. They do not require one brand palette or one density for every product. See the [fixed token specification](https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/docs/web/tokens.md) for actual values.
+Apply these as **SHOULD**, except that accessibility and safety remain **MUST**. They do not require one brand palette or one density for every product. See the [fixed token specification](https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/docs/web/tokens.md) for actual values.
 
 | Criterion | Check in the rendered screen |
 | --- | --- |
@@ -49,7 +49,7 @@ Apply these as **SHOULD**, except that accessibility and safety remain **MUST**.
 
 ## Eleven patterns to avoid / 11の避けるべきパターン
 
-These are warning signs, not universal bans. **SHOULD** revise a use when its reason is absent; **MAY** retain it when the reason is explicit and the rendered screen supports it. The numbers match the [fixed README](https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/README.md#11の避けるべきパターン).
+These are warning signs, not universal bans. **SHOULD** revise a use when its reason is absent; **MAY** retain it when the reason is explicit and the rendered screen supports it. The numbers match the [fixed README](https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/README.md#11の避けるべきパターン).
 
 | No. | Warning sign | Review question and legitimate exception |
 | --- | --- | --- |

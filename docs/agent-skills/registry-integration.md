@@ -1,28 +1,28 @@
 # Agent Skill と固定 Registry の接続
 
-この資料は Agent Skill `flow-design` の [registry](../../skills/flow-design/references/registry.md) と [implementation](../../skills/flow-design/references/implementation.md) の根拠と検証範囲を記録する。基点は `48d9cdaaa0dd567de38aa4855a76e673c882f67d`、Registry は `v0.1.0`。Skill の公開名案 `agent-skills-v0.1.0` は Registry の tag と別に扱う。
+この資料は Agent Skill `flow-design` の [registry](../../skills/flow-design/references/registry.md) と [implementation](../../skills/flow-design/references/implementation.md) の根拠と検証範囲を記録する。基点は `825ce4427ea4ca5b928672f6bac0c7926ec516eb`（Registry `v0.1.2` の公開 commit）、Registry は `v0.1.2`。Skill の公開名案 `agent-skills-v0.1.0` は Registry の tag と別に扱う。
 
 ## 正本と導入先
 
 | 情報 | 正本 | Skill の扱い |
 | --- | --- | --- |
 | 用途、使わない場面、代替 | `docs/web/components/`、`docs/web/patterns/`、`docs/web/pages/` | よくある判断だけを参照に要約。詳細は選択した項目の資料を読む。 |
-| 検索、層、文書、ファイル、依存 | `registry/metadata/catalog.json` と固定 `registry/releases/v0.1.0/catalog.json` | inventory を手動で複製しない。`auxiliary` は直接の候補から外す。 |
-| 配布 bytes と固定 URL | `registry/releases/v0.1.0/` と `registry/releases/manifest.json` | SHA-256 を確認。`/r/v0.1.0/{name}.json` を使う。 |
+| 検索、層、文書、ファイル、依存 | `registry/metadata/catalog.json` と固定 `registry/releases/v0.1.2/catalog.json` | inventory を手動で複製しない。`auxiliary` は直接の候補から外す。 |
+| 配布 bytes と固定 URL | `registry/releases/v0.1.2/` と `registry/releases/manifest.json` | SHA-256 を確認。`/r/v0.1.2/{name}.json` を使う。 |
 | CLI の版 | `registry/releases/manifest.json` の `cli: "4.23.1"` | 公開版の検証値として維持する。現行 CLI の試験結果を別記する。 |
 
-固定ソースのリンクは `https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/<path>`、機械取得が必要な場合は同 SHA の `raw.githubusercontent.com`。配信 URL は `https://issei51.github.io/flow-design/r/v0.1.0/`。最新版 alias は固定版の証拠にしない。既存製品では導入済みの Flow Design と `components.json` を先に確認し、Registry のコードが置く `src/flow-design/` と製品の既存ファイルの差分を確かめる。
+固定ソースのリンクは `https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/<path>`、機械取得が必要な場合は同 SHA の `raw.githubusercontent.com`。配信 URL は `https://issei51.github.io/flow-design/r/v0.1.2/`。最新版 alias は固定版の証拠にしない。既存製品では導入済みの Flow Design と `components.json` を先に確認し、Registry のコードが置く `src/flow-design/` と製品の既存ファイルの差分を確かめる。
 
 導入の例（React、TypeScript、Tailwind CSS v4 と有効な shadcn `components.json` がある製品）：
 
 ```sh
-npx shadcn@4.23.1 add https://issei51.github.io/flow-design/r/v0.1.0/button.json --dry-run
-npx shadcn@4.23.1 add https://issei51.github.io/flow-design/r/v0.1.0/button.json --dry-run --diff
+npx shadcn@4.23.1 add https://issei51.github.io/flow-design/r/v0.1.2/button.json --dry-run
+npx shadcn@4.23.1 add https://issei51.github.io/flow-design/r/v0.1.2/button.json --dry-run --diff
 # 差分と追加依存を承認した後だけ、依頼された導入を実行する
-npx shadcn@4.23.1 add https://issei51.github.io/flow-design/r/v0.1.0/button.json
+npx shadcn@4.23.1 add https://issei51.github.io/flow-design/r/v0.1.2/button.json
 ```
 
-既存 `components.json` に `@flow-design` を設定する場合は、`registries` の `"@flow-design": "https://issei51.github.io/flow-design/r/v0.1.0/{name}.json"` を追加する。既存の同名 namespace を上書きする前に用途を確認する。設定後は `@flow-design/button` を指定できる。導入時に `--overwrite` を付けない。更新では既存の製品側の修正、変更履歴、ブランド変数、各ファイルの diff を確認し、必要な差分だけ適用する。Foundation CSS は製品の global CSS に自動 import されない。
+既存 `components.json` に `@flow-design` を設定する場合は、`registries` の `"@flow-design": "https://issei51.github.io/flow-design/r/v0.1.2/{name}.json"` を追加する。既存の同名 namespace を上書きする前に用途を確認する。設定後は `@flow-design/button` を指定できる。導入時に `--overwrite` を付けない。更新では既存の製品側の修正、変更履歴、ブランド変数、各ファイルの diff を確認し、必要な差分だけ適用する。Foundation CSS は製品の global CSS に自動 import されない。
 
 ## この担当の公開 URL 実測
 

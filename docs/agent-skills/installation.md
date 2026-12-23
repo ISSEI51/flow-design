@@ -1,6 +1,6 @@
 # Install, update, pin, and remove the Flow Design skill
 
-The skill is a normal directory. Obtain it from the Skill tag `agent-skills-v0.1.0` and place it under a client's skill root. There is no custom installer. The tag is created on the `main` commit that publishes the Skill; it is separate from the Registry tags `v0.1.0` and `v0.1.1`. Commit `48d9cdaaa0dd567de38aa4855a76e673c882f67d` fixes the existing Flow Design documents and Registry `v0.1.0` that the Skill links to; it predates the Skill and cannot be used to install it.
+The skill is a normal directory. Obtain it from the Skill tag `agent-skills-v0.1.0` and place it under a client's skill root. There is no custom installer. The tag is created on the `main` commit that publishes the Skill; it is separate from the Registry tags `v0.1.0`, `v0.1.1`, and `v0.1.2`. Commit `825ce4427ea4ca5b928672f6bac0c7926ec516eb`, the Registry `v0.1.2` release commit, fixes the existing Flow Design documents and Registry `v0.1.2` that the Skill links to; it predates the Skill and cannot be used to install it.
 
 ## Obtain the ordinary directory
 
@@ -35,18 +35,18 @@ To remain pinned, keep the installed directory and its recorded commit; do not p
 
 ## Install a published Registry item
 
-This is separate from installing the Skill. The Skill is pinned to Registry `v0.1.0`. Registry `v0.1.1` was published on 2026-12-14; the Skill has not been validated with it. The [published Registry distribution](../web/registry-gallery/distribution.md) records shadcn CLI `4.23.1` as the version tested with Registry `v0.1.0`. The fixed `catalog.json` can describe an item as `status: verified` while its `install` field is `null`; this is the case for `button`. Therefore, do not claim the catalog supplies a verified install command. Confirm that the requested item exists in the fixed catalog and that `/r/v0.1.0/<item>.json` returns a JSON item. Compare the downloaded catalog and item SHA-256 values with `versions.v0.1.0.files["catalog.json"]` and `versions.v0.1.0.files["<item>.json"]` in the [repository manifest](https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/registry/releases/manifest.json). A missing item, failed request, or hash mismatch stops the installation.
+This is separate from installing the Skill. The Skill is pinned to Registry `v0.1.2`, published on 2026-12-23. Its release manifest records shadcn CLI `4.23.1` (`cli`) as the tested version ([published Registry distribution](../web/registry-gallery/distribution.md)). The fixed `catalog.json` can describe an item as `status: verified` while its `install` field is `null`; this is the case for `button`. Therefore, do not claim the catalog supplies a verified install command. Confirm that the requested item exists in the fixed catalog and that `/r/v0.1.2/<item>.json` returns a JSON item. Compare the downloaded catalog and item SHA-256 values with `versions.v0.1.2.files["catalog.json"]` and `versions.v0.1.2.files["<item>.json"]` in the [repository manifest](https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/registry/releases/manifest.json). A missing item, failed request, or hash mismatch stops the installation.
 
-For Button, request the two files from `https://issei51.github.io/flow-design/r/v0.1.0/`, require HTTP 200 and JSON, inspect the catalog entry's `name` and `status`, and calculate both files' SHA-256 values with `shasum -a 256`. Compare the results with the manifest at the fixed source SHA above. In the 2026-12-08 public check, `button.install` was `null`; the catalog and item both matched the manifest. Record the HTTP results and hashes with the consuming project's installation evidence.
+For Button, request the two files from `https://issei51.github.io/flow-design/r/v0.1.2/`, require HTTP 200 and JSON, inspect the catalog entry's `name` and `status`, and calculate both files' SHA-256 values with `shasum -a 256`. Compare the results with the manifest at the release commit above. In the 2026-12-23 public check of `v0.1.2`, `button.install` was `null`; the catalog and item both matched the manifest. Record the HTTP results and hashes with the consuming project's installation evidence.
 
 The consumer project needs React, Tailwind CSS v4, and a valid shadcn `components.json`. Configure the fixed namespace without changing unrelated registry settings:
 
 ```json
 {
   "registries": {
-    "@flow-design": "https://issei51.github.io/flow-design/r/v0.1.0/{name}.json"
+    "@flow-design": "https://issei51.github.io/flow-design/r/v0.1.2/{name}.json"
   }
 }
 ```
 
-With the exact item verified, the installation shape for Button is `npx shadcn@4.23.1 add @flow-design/button`. A direct fixed URL is also an address accepted by the CLI: `npx shadcn@4.23.1 add https://issei51.github.io/flow-design/r/v0.1.0/button.json`. Inspect proposed changes with `--dry-run --diff` and the item's dependencies before applying either command; do not silently overwrite existing files. These examples describe a configuration using the fixed item address and tested CLI version, not a command read from `catalog.json.install`. A newer shadcn CLI is a separate compatibility check.
+With the exact item verified, the installation shape for Button is `npx shadcn@4.23.1 add @flow-design/button`. A direct fixed URL is also an address accepted by the CLI: `npx shadcn@4.23.1 add https://issei51.github.io/flow-design/r/v0.1.2/button.json`. Inspect proposed changes with `--dry-run --diff` and the item's dependencies before applying either command; do not silently overwrite existing files. These examples describe a configuration using the fixed item address and tested CLI version, not a command read from `catalog.json.install`. A newer shadcn CLI is a separate compatibility check.

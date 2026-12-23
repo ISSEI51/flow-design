@@ -4,7 +4,7 @@ description: Apply Flow Design to plan, build, or review a user interface, inclu
 license: MIT
 metadata:
   version: "0.1.0"
-  registry-version: "0.1.0"
+  registry-version: "0.1.2"
 ---
 
 # Flow Design
@@ -55,10 +55,10 @@ Then **MUST** list every visible sentence, subtitle, caption, note, tooltip, and
 
 Flow Design has four layers: Foundation tokens, Components, Patterns, and reference Pages. Choose the smallest layer that satisfies the goal. A Button runs an action; use a link for navigation. Choose its `default` variant for the main action in a group, `secondary` for a usual supporting action, `outline` when a visible boundary matters, `ghost` for quiet repeated actions, `link` in text, and `destructive` for a dangerous action. Label an action by its result. For a form or workflow, account for loading, empty, error, confirmation, and permission states as applicable. Reference Pages demonstrate composition; they do not provide a product's backend, authentication, router, or business rules.
 
-When choosing an item or install command, prefer available local copies of the source documents and Registry. For complete specifications, use the [fixed source tree](https://github.com/ISSEI51/flow-design/tree/48d9cdaaa0dd567de38aa4855a76e673c882f67d/docs) and [fixed Button specification](https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/docs/web/components/button.md). Machine retrieval uses the same SHA at `https://raw.githubusercontent.com/ISSEI51/flow-design/48d9cdaaa0dd567de38aa4855a76e673c882f67d/<path>`. A failed network request or absent local source means that source remains unverified; proceed only with decisions supported by available material and report the limit.
+When choosing an item or install command, prefer available local copies of the source documents and Registry. For complete specifications, use the [fixed source tree](https://github.com/ISSEI51/flow-design/tree/825ce4427ea4ca5b928672f6bac0c7926ec516eb/docs) and [fixed Button specification](https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/docs/web/components/button.md). Machine retrieval uses the same SHA at `https://raw.githubusercontent.com/ISSEI51/flow-design/825ce4427ea4ca5b928672f6bac0c7926ec516eb/<path>`. A failed network request or absent local source means that source remains unverified; proceed only with decisions supported by available material and report the limit.
 
 For full installation, confirm the item exists in `<registry>/catalog.json` and `<registry>/<item>.json`, then compare both downloaded files' SHA-256 values with the release manifest ([Registry pin](#registry-pin)). A catalog `install: null` is not a verified command. Run the tested CLI with its version in the command, as in `npx shadcn@4.23.1 add --dry-run @flow-design/<item>`, with the fixed namespace in the host project's `components.json` or the direct fixed item URL, after checking the host project's package and alias setup. An unversioned or project-local `shadcn` command can run a different version. Inspect proposed files and dependency changes before applying them, and do not silently overwrite existing components. Read [Registry](references/registry.md) for the complete decision path.
 
 ## Registry pin
 
-This Skill version uses Flow Design Registry `v0.1.0`; later Registry versions are not validated with it. `<registry>` in this Skill means `https://issei51.github.io/flow-design/r/v0.1.0`. The authoritative SHA-256 list is [the release manifest](https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/registry/releases/manifest.json). The tested shadcn CLI version is `4.23.1`; a newer CLI version requires a separate check.
+This Skill version uses Flow Design Registry `v0.1.2`; later Registry versions are not validated with it. `<registry>` in this Skill means `https://issei51.github.io/flow-design/r/v0.1.2`. The authoritative SHA-256 list is [the release manifest](https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/registry/releases/manifest.json). The tested shadcn CLI version is `4.23.1`; a newer CLI version requires a separate check.
