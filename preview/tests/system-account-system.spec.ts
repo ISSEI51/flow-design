@@ -1,6 +1,7 @@
 import { appendFileSync } from "node:fs"
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
+import { openedOverlay, visibleText } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { saveSystemRetryFailure, systemRetryRecordApplies, systemRetryRecorderInitScript } from "./system-retry-failure-record"
 
@@ -156,6 +157,13 @@ async function openWithPausedClock(page: Page, init: Init = {}) {
 const app = (page: Page) => page.getByTestId("sys-app")
 const banner = (page: Page) => app(page).getByTestId("sys-banner")
 const live = (l: Locator) => l.locator("[data-slot=system-banner-live]")
+/** 問題の全文、ほかの問題、操作は、ヘッダーの Banner を押して開く Popover に示す */
+async function openBannerDetails(page: Page) {
+  await banner(page).locator("[data-slot=system-banner-item]").click()
+  const details = page.locator("[data-slot=system-banner-details]")
+  await openedOverlay(details)
+  return details
+}
 const rows = (page: Page) => app(page).getByTestId("sys-customers-list").locator("li")
 const exportButton = (page: Page) => app(page).getByRole("button", { name: "顧客を書き出す" })
 const jobsDemo = (page: Page) => page.getByTestId("sys-jobs")
@@ -188,10 +196,13 @@ test.describe("System States page", { tag: "@webkit" }, () => {
     await call(page, "applyScenario", "multiple")
     await call(page, "setBrowserOnline", false)
     await expect(banner(page)).toContainText("オフラインです")
+    await expect.poll(() => visibleText(banner(page))).toContain("オフライン")
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-    // Banner は内容に合わせた高さで、文が切れない
-    const item = banner(page).locator("[data-slot=system-banner-item]")
-    expect(await item.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    // Popover に示す全文は切れず、横にスクロールしない
+    const details = await openBannerDetails(page)
+    await expect(details).toContainText("保存、削除、新しい登録はできません。")
+    expect(await details.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   })
 })
 
@@ -249,6 +260,7 @@ test.describe("System States: conditions and placement", () => {
     await expect(banner(page)).not.toContainText("オフラインです")
     await advance(page, 100)
     await expect(banner(page)).toContainText("オフラインです")
+    await expect.poll(() => visibleText(banner(page))).toContain("オフライン")
     await expect(banner(page)).toContainText("表示中の内容は、最後に取得した時点のものです。")
     await advance(page, 1000)
     await expect(live(banner(page))).toContainText("オフラインです")
@@ -258,8 +270,8 @@ test.describe("System States: conditions and placement", () => {
     await expect(app(page).getByTestId("sys-jobs-reason")).toHaveText("オフラインのため、書き出しを開始できません。")
     await expect(exportButton(page)).toHaveAttribute("aria-describedby", /.+/)
     await expect(search).toBeFocused()
-    // Banner は流れの中に置く（固定の Toast や Bottom Navigation に重ならない）
-    expect(await banner(page).evaluate((el) => getComputedStyle(el).position)).toBe("static")
+    // Banner はヘッダーの流れの中に置く（内容にも、固定の Toast や Bottom Navigation にも重ならない）
+    expect(await banner(page).evaluate((el) => getComputedStyle(el).position)).toBe("relative")
     await exportButton(page).click({ force: true })
     expect(await requests(page, "job-start")).toBe(before)
   })
@@ -323,7 +335,7 @@ test.describe("System States: conditions and placement", () => {
     await expect(banner(page)).toContainText("サービスに接続できません")
     // 回復：利用者の操作で確認し、接続できたら知らせる（表示した問題が解消したため）
     await call(page, "setReachable", true)
-    await banner(page).getByRole("button", { name: "再接続を試す" }).click()
+    await (await openBannerDetails(page)).getByRole("button", { name: "再接続を試す" }).click()
     await expect(page.getByTestId("sys-retry-status")).toHaveAttribute("data-status", "online")
     await expect(banner(page).locator("[data-slot=system-banner-notice]")).toContainText("接続が回復しました", { timeout: 6000 })
   })
@@ -357,18 +369,20 @@ test.describe("System States: conditions and placement", () => {
     await call(page, "setBrowserOnline", false)
     const b = banner(page)
     await expect(b.locator("[data-slot=system-banner-item]")).toHaveCount(1)
-    await expect(b.locator("[data-slot=system-banner-item]").locator("p").first()).toHaveText("オフラインです")
-    const more = b.getByRole("button", { name: "ほか 2 件の問題" })
-    await expect(more).toHaveAttribute("aria-expanded", "false")
-    await expect(b.locator("[data-slot=system-banner-list]")).toBeHidden()
-    await more.focus()
+    const item = b.locator("[data-slot=system-banner-item]")
+    await expect(item).toHaveAccessibleName(/オフラインです.*ほか 2 件の問題/)
+    await expect(item).toHaveAttribute("aria-expanded", "false")
+    await expect(page.locator("[data-slot=system-banner-details]")).toHaveCount(0)
+    await item.focus()
     await page.keyboard.press("Enter")
-    await expect(more).toHaveAttribute("aria-expanded", "true")
-    const list = b.locator("[data-slot=system-banner-list]")
+    await expect(item).toHaveAttribute("aria-expanded", "true")
+    const list = page.locator("[data-slot=system-banner-details]").locator("[data-slot=system-banner-list]")
     await expect(list).toBeVisible()
+    await expect(list.locator("li")).toHaveCount(3)
+    await expect(list.locator("li").nth(0)).toContainText("オフラインです")
     // 現在の問題（性能の低下）を、予定（メンテナンス）より前に並べる
-    await expect(list.locator("li").nth(0)).toContainText("顧客の閲覧と編集の動作が遅くなっています")
-    await expect(list.locator("li").nth(1)).toContainText("メンテナンスを行います")
+    await expect(list.locator("li").nth(1)).toContainText("顧客の閲覧と編集の動作が遅くなっています")
+    await expect(list.locator("li").nth(2)).toContainText("メンテナンスを行います")
     await expect(live(b)).toContainText("ほかに 2 件の問題があります。")
     for (const text of ["検索の一部", "通知を利用できません", "契約と請求のページ"]) await expect(b).not.toContainText(text)
     await expect(app(page).getByTestId("sys-search-error")).toBeVisible()
@@ -413,6 +427,7 @@ test.describe("System States: recovery and notifications", () => {
     await open(page, { maintenance: [] })
     await call(page, "setBrowserOnline", false)
     await expect(banner(page)).toContainText("オフラインです")
+    await expect.poll(() => visibleText(banner(page))).toContain("オフライン")
     const lists = await requests(page, "list")
     // 回復の後の取得し直しを保留する（取得が終わるまで「確認しています」を保つことを、応答の時間に頼らずに確かめる）
     await call(page, "set", { hold: { list: true } })
@@ -470,7 +485,7 @@ test.describe("System States: recovery and notifications", () => {
     const b = banner(page)
     await expect(b).toContainText("12月3日(木) 2:00〜4:00（日本時間）に、書き出しと契約の管理のメンテナンスを行います")
     await expect(b).toContainText("書き出しが必要な場合は、開始の前に済ませてください。")
-    await b.getByRole("button", { name: "お知らせを閉じる" }).click()
+    await (await openBannerDetails(page)).getByRole("button", { name: "お知らせを閉じる" }).click()
     await expect(b).toHaveAttribute("data-empty", "true", { timeout: 4000 })
     await expect(b).toBeFocused()
     await expect(app(page).getByTestId("sys-export-maintenance")).toHaveText("12月3日(木) 2:00〜4:00（日本時間）は、メンテナンスのため書き出しを利用できません。")
@@ -1076,6 +1091,7 @@ test.describe("System States: review fixes", () => {
     await open(page, { maintenance: [], latency: { list: 600 } })
     await call(page, "setBrowserOnline", false)
     await expect(banner(page)).toContainText("オフラインです")
+    await expect.poll(() => visibleText(banner(page))).toContain("オフライン")
     await call(page, "set", { listFailures: 1 })
     await call(page, "setBrowserOnline", true)
     const notice = banner(page).locator("[data-slot=system-banner-notice]")
@@ -1104,6 +1120,7 @@ test.describe("System States: connectivity confirmation", () => {
     await expect(app(page).getByTestId("sys-jobs-reason")).toHaveText("オフラインのため、書き出しを開始できません。")
     await expect(indicator(page)).toHaveText("接続していません")
     await expect(banner(page)).toContainText("オフラインです")
+    await expect.poll(() => visibleText(banner(page))).toContain("オフライン")
     // ブラウザが offline の間は疎通を確認しない
     expect(await requests(page, "probe")).toBe(0)
     await call(page, "setBrowserOnline", true)
@@ -1377,5 +1394,347 @@ test.describe("System States: connectivity confirmation", () => {
     await expect(item).toHaveAttribute("data-state", "unknown", { timeout: 6000 })
     await expect(jobsDemo(page).locator("[data-slot=job-status-live]")).toHaveText("顧客の書き出し（処理 2）の結果を確認できません")
     await expect(page.locator("[data-slot=toast]").filter({ hasText: "完了しました" })).toHaveCount(0)
+  })
+})
+
+// ------------------------------------------------------------------ 押している間の表示と、配置（Item 64）
+// main の run 50812504496 で、保存のボタンを押してから離すまでの間に Banner が現れ、ボタンが下へ動いて保存が始まらなかった。
+// 検品の画面（preview/src/ssr/system-banner-harness.tsx）で、押したまま Banner を変え、離した後の結果を確かめる（時間の長さに頼らない）。
+test.describe("System Banner: presses and layout", { tag: "@webkit" }, () => {
+  const offline = { id: "offline", condition: "offline", scope: "product", title: "オフラインです", impact: "保存はできません。" } as const
+  const slow = { id: "slow", condition: "degraded", scope: "pages", title: "顧客の閲覧と編集の動作が遅くなっています" } as const
+  const planned = { id: "planned", condition: "maintenance", scope: "pages", timing: "upcoming", dismissible: true, title: "12月3日(木) 2:00〜4:00（日本時間）に、書き出しと契約の管理のメンテナンスを行います", impact: "この間、書き出しと契約の管理を利用できません。ほかの機能は利用できます。", action: "書き出しが必要な場合は、開始の前に済ませてください。" } as const
+  type Next = Parameters<Window["__sb"]["set"]>[0]
+  const set = (page: Page, next: Next) => page.evaluate((n) => window.__sb.set(n), next)
+  const item = (page: Page) => page.locator("[data-slot=system-banner-item]")
+  const details = (page: Page) => page.locator("[data-slot=system-banner-details]")
+  const region = (page: Page) => page.locator("[data-slot=system-banner]")
+  const top = async (l: Locator) => (await l.boundingBox())!.y
+
+  async function openHarness(page: Page, placement: "header" | "flow", query = "") {
+    await page.route("**/ssr.html*", async (route) => {
+      const res = await route.fetch()
+      await route.fulfill({ response: res, body: (await res.text()).replace("/src/ssr/client.tsx", "/src/ssr/system-banner-harness.tsx") })
+    })
+    await page.goto(`/ssr.html?placement=${placement}${query}`)
+    await expect(page.getByTestId("sb-save")).toBeVisible()
+  }
+
+  /** target の中央を押したまま change を実行してから離す。タッチは Chromium だけ（Playwright は WebKit に、分けたタッチを送れない） */
+  async function pressDuring(page: Page, target: Locator, input: "mouse" | "touch", change: () => Promise<void>) {
+    const box = (await target.boundingBox())!
+    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    if (input === "touch") {
+      const cdp = await page.context().newCDPSession(page)
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] })
+      await change()
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+      await cdp.detach()
+      return
+    }
+    await page.mouse.move(point.x, point.y)
+    await page.mouse.down()
+    await change()
+    await page.mouse.up()
+  }
+
+  for (const placement of ["header", "flow"] as const) {
+    test(`${placement}: a banner that appears or disappears during a press does not lose the press`, async ({ page, browserName, hasTouch }) => {
+      await openHarness(page, placement)
+      const save = page.getByTestId("sb-save")
+      const inputs = browserName === "chromium" && hasTouch ? (["mouse", "touch"] as const) : (["mouse"] as const)
+      let presses = 0
+      await page.evaluate(() => {
+        const w = window as unknown as { __clicks: string[] }
+        w.__clicks = []
+        document.addEventListener("click", (e) => w.__clicks.push((e.target as Element).getAttribute("data-testid") ?? (e.target as Element).tagName), true)
+      })
+      for (const input of inputs)
+        for (const next of [[offline], []]) {
+          const before = await top(save)
+          await pressDuring(page, save, input, async () => {
+            await set(page, { issues: next })
+            // 読み上げは、押している間も待たせない。更新したことを確かめてから離す
+            await expect(live(page.locator("body"))).toHaveText(next.length > 0 ? /オフラインです/ : "")
+            expect(await top(save)).toBe(before)
+          })
+          presses++
+          await expect.poll(() => page.evaluate(() => (window as unknown as { __clicks: string[] }).__clicks)).toEqual(Array(presses).fill("sb-save"))
+          // 離した後に表示へ反映する
+          await expect(item(page)).toHaveCount(next.length)
+        }
+    })
+  }
+
+  test("header: the header and the content do not move for any number of issues or length of text", async ({ page }) => {
+    await openHarness(page, "header")
+    const sizes = [page.viewportSize()!, { width: 390, height: 800 }, { width: 320, height: 800 }, { width: 1440, height: 900 }]
+    const geometry = () =>
+      page.evaluate(() =>
+        ["[data-testid=sb-header]", "[data-testid=sb-menu]", "[data-testid=sb-name]", "[data-slot=system-banner]", "[data-testid=sb-bell]", "h1", "[data-testid=sb-save]"].map((q) => {
+          const r = document.querySelector(q)!.getBoundingClientRect()
+          return [q, r.x, r.y, r.width, r.height]
+        })
+      )
+    for (const size of sizes) {
+      await page.setViewportSize(size)
+      await set(page, { issues: [], notice: null })
+      await expect(region(page)).toHaveAttribute("data-empty", "true")
+      const empty = await geometry()
+      const states: Next[] = [
+        { issues: [offline] },
+        { issues: [planned] },
+        { issues: [offline, slow, planned] },
+        { issues: [], notice: { id: "ok", title: "接続が回復しました", description: "最新の内容を表示しています。" } },
+      ]
+      for (const state of states) {
+        await set(page, { notice: null, ...state })
+        const trigger = region(page).getByRole("button")
+        await expect(trigger).toHaveCount(1)
+        expect(await geometry()).toEqual(empty)
+        // 表示は確保した場所に収まり、44px 以上の大きさで押せる
+        const [slot, box] = [(await region(page).boundingBox())!, (await trigger.boundingBox())!]
+        expect(box.width).toBeGreaterThanOrEqual(44)
+        expect(box.height).toBeGreaterThanOrEqual(44)
+        expect(box.x + box.width).toBeLessThanOrEqual(slot.x + slot.width + 0.5)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+        // 狭くて題名を示せない場合も、題名を読み上げの名前に残す
+        await expect(trigger).toHaveAccessibleName(new RegExp(state.notice ? "接続が回復しました" : state.issues![0].title.replace(/[()]/g, "\\$&")))
+      }
+    }
+  })
+
+  test("header: the details show the full text of every issue; focus stays in the banner when a focused action goes away", async ({ page }) => {
+    await openHarness(page, "header")
+    await set(page, { issues: [planned, { ...offline, action2: "再接続を試す" }] })
+    await item(page).focus()
+    await page.keyboard.press("Enter")
+    await openedOverlay(details(page))
+    for (const text of [offline.title, offline.impact, planned.title, planned.impact, planned.action]) await expect(details(page)).toContainText(text)
+    // 操作の後に問題が解消し、フォーカスのあるボタンが消える：残りの問題を示す Popover の中に残す
+    await details(page).getByRole("button", { name: "再接続を試す" }).focus()
+    await page.keyboard.press("Enter")
+    await expect(details(page).locator("li")).toHaveCount(1)
+    await expect(details(page)).toBeFocused()
+    // 最後の問題を閉じる：Banner の領域へ移す
+    await details(page).getByRole("button", { name: "お知らせを閉じる" }).focus()
+    await page.keyboard.press("Enter")
+    await expect(details(page)).toHaveCount(0)
+    await expect(region(page)).toBeFocused()
+  })
+
+  test("header: the details close when focus moves to the page, and Escape returns focus to the banner", async ({ page }) => {
+    await openHarness(page, "header")
+    await set(page, { issues: [offline] })
+    await item(page).click()
+    await openedOverlay(details(page))
+    await page.keyboard.press("Escape")
+    await expect(details(page)).toHaveCount(0)
+    await expect(item(page)).toBeFocused()
+    await page.keyboard.press("Enter")
+    await openedOverlay(details(page))
+    await page.locator("h1").evaluate((el) => (el as HTMLElement).focus())
+    await expect(details(page)).toHaveCount(0)
+    await expect(page.locator("h1")).toBeFocused()
+  })
+
+  test("a press that ends without pointerup does not keep an old banner", async ({ page }) => {
+    await openHarness(page, "header")
+    for (const type of ["pointercancel", "contextmenu", "blur", "keydown"]) {
+      await set(page, { issues: [] })
+      await expect(item(page)).toHaveCount(0)
+      await page.evaluate(() => document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" })))
+      await set(page, { issues: [offline] })
+      await expect(live(page.locator("body"))).toHaveText(/オフラインです/)
+      await expect(item(page)).toHaveCount(0)
+      await page.evaluate((t) => (t === "blur" ? window.dispatchEvent(new Event("blur")) : t === "keydown" ? document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true })) : document.body.dispatchEvent(new PointerEvent(t, { bubbles: true }))), type)
+      await expect(item(page)).toHaveCount(1)
+    }
+  })
+
+  test("a modifier key does not end a press, and a pen keeps the banner until the click like a touch", async ({ page }) => {
+    await openHarness(page, "flow")
+    const save = page.getByTestId("sb-save")
+    const before = await top(save)
+    const fire = (type: string, init: { pointerType: string }) => page.evaluate(([t, i]) => document.querySelector("[data-testid=sb-save]")!.dispatchEvent(new PointerEvent(t, { bubbles: true, button: 0, ...i })), [type, init] as const)
+    /** 次の描画と setTimeout(0) が終わるまで待つ */
+    const settled = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(() => requestAnimationFrame(() => done()), 20))))
+    await fire("pointerdown", { pointerType: "pen" })
+    await set(page, { issues: [offline] })
+    await page.keyboard.press("Shift")
+    await settled()
+    await expect(item(page)).toHaveCount(0)
+    // ペンの click は、離した後に遅れて届く場合がある。届くまで操作を動かさない（時計に頼らず、離した後の描画の位置を確かめる）
+    const afterUp = await page.evaluate(
+      () =>
+        new Promise<number>((done) => {
+          const button = document.querySelector("[data-testid=sb-save]")!
+          button.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0, pointerType: "pen" }))
+          setTimeout(() => done(button.getBoundingClientRect().y), 60)
+        })
+    )
+    expect(afterUp).toBe(before)
+    await save.dispatchEvent("click")
+    await expect(item(page)).toHaveCount(1)
+  })
+
+  for (const [name, action] of [["with an action", "再接続を試す"], ["without an action", undefined]] as const)
+    test(`header: Tab and Shift+Tab out of the details do not lose the focus (${name})`, async ({ page, browserName }) => {
+      await openHarness(page, "header")
+      await set(page, { issues: [{ ...offline, action2: action }] })
+      // Safari の既定では、Tab はボタンに止まらない。Option+Tab で止まる
+      const tab = browserName === "webkit" ? "Alt+Tab" : "Tab"
+      const back = browserName === "webkit" ? "Alt+Shift+Tab" : "Shift+Tab"
+      const open = async () => {
+        await item(page).focus()
+        await page.keyboard.press("Enter")
+        await openedOverlay(details(page))
+        if (action) await expect(details(page).getByRole("button", { name: action })).toBeFocused()
+        else await expect(details(page)).toBeFocused()
+      }
+      await open()
+      await page.keyboard.press(tab)
+      await expect(page.getByTestId("sb-bell")).toBeFocused()
+      await expect(details(page)).toHaveCount(0)
+      await open()
+      await page.keyboard.press(back)
+      await expect(item(page)).toBeFocused()
+    })
+
+  for (const [kind, trigger, role] of [["dialog", "確認を開く", "alertdialog"], ["menu", "メニューを開く", "menu"]] as const)
+    test(`header: a ${kind} opened from an action stays open, and the focus returns to the action`, async ({ page }) => {
+      await openHarness(page, "header")
+      await set(page, { issues: [{ ...offline, action2: kind }] })
+      await item(page).click()
+      await openedOverlay(details(page))
+      const button = details(page).getByRole("button", { name: trigger, includeHidden: true })
+      await button.click()
+      const overlay = page.getByRole(role)
+      await openedOverlay(overlay)
+      await expect.poll(() => overlay.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+      await expect(details(page)).toHaveCount(1)
+      await page.keyboard.press("Escape")
+      await expect(overlay).toHaveCount(0)
+      await expect(details(page)).toHaveCount(1)
+      await expect(button).toBeFocused()
+      // 開いたまま問題が解消した場合は、フォーカスを Banner の領域に移す
+      await page.keyboard.press("Enter")
+      await openedOverlay(overlay)
+      await set(page, { issues: [] })
+      await expect(overlay).toHaveCount(0)
+      await expect(region(page)).toBeFocused()
+    })
+
+  for (const locale of ["ja", "en"] as const)
+    test(`header: the word for the state and the count of other issues are visible on narrow screens (${locale})`, async ({ page }) => {
+      const name = "東日本エンタープライズ営業本部 首都圏第一営業部"
+      const words = locale === "en" ? { offline: "Offline", outage: "Outage", planned: "Maintenanceplanned", unknown: "Unknown" } : { offline: "オフライン", outage: "停止中", planned: "メンテナンス予定", unknown: "状態不明" }
+      const outage = { id: "outage", condition: "outage", scope: "pages", title: "顧客の閲覧と編集を利用できません" } as const
+      const unknown = { id: "unknown", condition: "unknown", scope: "pages", title: "サービスの状態を確認できません" } as const
+      await openHarness(page, "header", `&locale=${locale}&name=${encodeURIComponent(name)}`)
+      const label = () => visibleText(item(page))
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 800 })
+        for (const [issues, text] of [[[offline], words.offline], [[outage], words.outage], [[unknown], words.unknown], [[planned], words.planned], [[offline, slow], `${words.offline}+1`], [[outage, offline, slow], `${words.outage}+2`]] as const) {
+          await set(page, { issues: [...issues] })
+          await expect.poll(label, `${width}px`).toBe(text)
+        }
+        // 組織の名前を先に省略し、ヘッダーの高さと、ほかの操作の大きさを変えない
+        expect((await page.getByTestId("sb-header").boundingBox())!.height).toBe(64)
+        expect((await page.getByTestId("sb-menu").boundingBox())!.width).toBe(40)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+      }
+      // 文字を 200% に拡大した場合（390px）
+      await page.setViewportSize({ width: 390, height: 800 })
+      await page.evaluate(() => (document.documentElement.style.fontSize = "200%"))
+      for (const [issue, text] of [[offline, words.offline], [outage, words.outage]] as const) {
+        await set(page, { issues: [issue] })
+        await expect.poll(label, "200%").toBe(text)
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    })
+
+  test("header: a press on the page while the details are open gives the focus to the pressed control", async ({ page, browserName }) => {
+    await openHarness(page, "header")
+    await set(page, { issues: [{ ...offline, action2: "再接続を試す" }] })
+    const input = page.getByTestId("sb-input")
+    // 狭い画面でも Popover に隠れない位置のボタン
+    const button = page.getByTestId("sb-delete")
+    const press = async (target: Locator) => {
+      const box = (await target.boundingBox())!
+      expect(await target.evaluate((el, [x, y]) => document.elementFromPoint(x, y) === el, [box.x + box.width / 2, box.y + box.height / 2])).toBe(true)
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await page.mouse.down()
+      await page.mouse.up()
+      await expect(details(page)).toHaveCount(0)
+    }
+    for (const by of ["mouse", "keyboard"] as const) {
+      const open = async () => {
+        if (by === "mouse") await item(page).click()
+        else {
+          await item(page).focus()
+          await page.keyboard.press("Enter")
+        }
+        await openedOverlay(details(page))
+      }
+      await input.fill("")
+      await open()
+      await press(input)
+      await page.keyboard.type("abc")
+      await expect(input).toHaveValue("abc")
+      await expect(input).toBeFocused()
+      const before = await page.evaluate(() => window.__sb.pressed)
+      await open()
+      await press(button)
+      await expect.poll(() => page.evaluate(() => window.__sb.pressed)).toBe(before + 1)
+      // macOS の WebKit は、押したボタンにフォーカスを移さない
+      if (browserName === "chromium") await expect(button).toBeFocused()
+    }
+  })
+
+  for (const mode of ["disable", "hide"] as const)
+    test(`header: a focused action that changes itself keeps the focus in the details (${mode})`, async ({ page, browserName }) => {
+      await openHarness(page, "header")
+      await set(page, { issues: [{ ...offline, action2: mode }] })
+      await item(page).focus()
+      await page.keyboard.press("Enter")
+      await openedOverlay(details(page))
+      const action = details(page).getByRole("button", { name: "再接続を試す", includeHidden: true })
+      await expect(action).toBeFocused()
+      await page.keyboard.press("Enter")
+      if (mode === "disable") await expect(action).toBeDisabled()
+      else await expect(action).toBeHidden()
+      await expect(details(page)).toBeFocused()
+      // 文の変化で描画し直しても、終わって元に戻っても、フォーカスを動かさない
+      await set(page, { issues: [{ ...offline, impact: "再接続しています。", action2: mode }] })
+      await expect(details(page)).toContainText("再接続しています。")
+      await expect(details(page)).toBeFocused()
+      await page.evaluate(() => window.__sbIdle!())
+      await expect(details(page)).toBeFocused()
+      await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab")
+      await expect(action).toBeFocused()
+    })
+
+  test("header: a control that becomes disabled in a dialog opened from an action does not move the focus behind the dialog", async ({ page }) => {
+    await openHarness(page, "header")
+    await set(page, { issues: [{ ...offline, action2: "dialog" }] })
+    await item(page).click()
+    await openedOverlay(details(page))
+    await details(page).getByRole("button", { name: "確認を開く" }).click()
+    const dialog = page.getByRole("alertdialog")
+    await openedOverlay(dialog)
+    const run = dialog.getByRole("button", { name: "再接続を試す" })
+    await run.focus()
+    await page.keyboard.press("Enter")
+    await expect(run).toBeDisabled()
+    await set(page, { issues: [{ ...offline, impact: "再接続しています。", action2: "dialog" }] })
+    await expect(details(page)).toContainText("再接続しています。")
+    expect(await details(page).evaluate((el) => el.contains(document.activeElement))).toBe(false)
+    await expect(dialog).toBeVisible()
+  })
+
+  test("visibleText returns only the text that is shown", async ({ page }) => {
+    await page.setContent(`<div id="t">a<span style="display:none">b</span><span style="visibility:hidden">c<i style="visibility:visible">d</i></span><span style="opacity:0"><i>e</i></span><span style="display:inline-block;width:0;overflow:hidden">f</span> g</div>`)
+    expect(await visibleText(page.locator("#t"))).toBe("adg")
   })
 })

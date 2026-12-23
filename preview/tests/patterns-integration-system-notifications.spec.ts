@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
-import { openedOverlay } from "./helpers"
+import { expectOfflineWordInHeader, openedOverlay, visibleText } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { hold, listReady, openApp, pi, release, requests, setConfig, sidebarGo, users } from "./patterns-integration-helpers"
 
@@ -24,7 +24,7 @@ test.describe("Patterns integration: system states, settings and notifications",
     await openApp(page, { route: "page=customer-edit&id=c01&from=detail" })
     await editForm(page).getByLabel("社内のメモ").fill("オフラインの入力")
     await context.setOffline(true)
-    await expect(banner(page)).toContainText("オフラインです")
+    await expect.poll(() => visibleText(banner(page))).toContain("オフライン")
     await expect(page.getByTestId("edit-blocked")).toHaveText("オフラインのため利用できません。接続が戻ると利用できます")
     const submit = page.getByTestId("edit-submit")
     await expect(submit).toHaveAttribute("aria-disabled", "true")
@@ -35,8 +35,22 @@ test.describe("Patterns integration: system states, settings and notifications",
     await expect(editForm(page).getByLabel("社内のメモ")).toHaveValue("オフラインの入力")
     expect(await requests(page, "save")).toHaveLength(0)
     await context.setOffline(false)
-    await expect(banner(page)).toBeHidden()
+    await expect(banner(page)).toHaveAttribute("data-empty", "true")
     await expect(submit).not.toHaveAttribute("aria-disabled", "true")
+  })
+
+  test("the header shows the word for offline on narrow screens, with a long workspace name and with 200% text @webkit", async ({ page, context }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await openApp(page, { route: "page=customers" })
+    await listReady(page)
+    await context.setOffline(true)
+    await expect(banner(page).locator("[data-slot=system-banner-item]")).toHaveAttribute("data-condition", "offline")
+    const workspace = page.getByTestId("workspace-switcher").locator("[data-slot=select-value]")
+    await expectOfflineWordInHeader(page, banner(page), workspace)
+    // 文字を 200% に拡大した場合も、ワークスペースの名前と、通知のボタンが見える
+    expect((await visibleText(workspace)).length).toBeGreaterThanOrEqual(5)
+    const bell = (await page.getByTestId("notifications-trigger").boundingBox())!
+    expect(bell.x + bell.width).toBeLessThanOrEqual(390)
   })
 
   test("S28 after reconnecting, the list is fetched again but no update is re-run", async ({ page, context }) => {
@@ -44,11 +58,11 @@ test.describe("Patterns integration: system states, settings and notifications",
     await listReady(page)
     const before = (await requests(page, "list")).length
     await context.setOffline(true)
-    await expect(banner(page)).toContainText("オフラインです")
+    await expect.poll(() => visibleText(banner(page))).toContain("オフライン")
     await expect(page.getByTestId("customers-export")).toHaveAttribute("aria-disabled", "true")
     await context.setOffline(false)
     await expect.poll(async () => (await requests(page, "list")).length).toBe(before + 1)
-    await expect(banner(page)).toBeHidden()
+    await expect(banner(page)).toHaveAttribute("data-empty", "true")
     await expect(page.getByTestId("customers-export")).not.toHaveAttribute("aria-disabled", "true")
     expect(await requests(page, "save")).toHaveLength(0)
     expect(await requests(page, "bulk")).toHaveLength(0)
@@ -63,9 +77,9 @@ test.describe("Patterns integration: system states, settings and notifications",
     await expect(error).toContainText("保存されたかを確かめられていません")
     await expect(page.getByTestId("edit-submit")).toHaveAttribute("aria-disabled", "true")
     await context.setOffline(true)
-    await expect(banner(page)).toContainText("オフラインです")
+    await expect.poll(() => visibleText(banner(page))).toContain("オフライン")
     await context.setOffline(false)
-    await expect(banner(page)).toBeHidden()
+    await expect(banner(page)).toHaveAttribute("data-empty", "true")
     expect(await requests(page, "save")).toHaveLength(1)
     await error.getByRole("button", { name: "保存されたかを確認" }).click()
     await expect(page.locator("[data-slot=toast]").filter({ hasText: "保存されていたことを確かめました" })).toBeVisible()

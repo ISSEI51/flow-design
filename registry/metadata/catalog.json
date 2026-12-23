@@ -4091,6 +4091,7 @@
       "registryDependencies": [
         "button",
         "foundation",
+        "popover",
         "progress",
         "support-lib-utils",
         "support-patterns-scope-guard"

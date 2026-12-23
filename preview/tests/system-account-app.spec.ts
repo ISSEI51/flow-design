@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
-import { openedOverlay } from "./helpers"
+import { expectOfflineWordInHeader, openedOverlay, visibleText } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // System & Account の統合の検証画面（#/account-app）の検品。6 種類を組み合わせた画面で、
@@ -240,6 +240,36 @@ test.describe("Account app: everyday use", () => {
     await expect(page.getByTestId("set-profile")).toContainText("保存できたかを確認できませんでした")
     await expect(page.getByTestId("set-profile-title")).toHaveValue("営業部 部長")
     await expect(page.getByTestId("set-profile").getByRole("button", { name: "保存されたかを確認" })).toBeVisible()
+  })
+
+  // main の run 50812504496 の失敗の順序：保存のボタンを押した後に Banner が現れ、離す前にボタンが動くと、保存が始まらない。
+  // 押したまま Banner の変化を待ってから離し、保存が始まることと、ボタンが動かないことを、現れる場合と消える場合で確かめる
+  test("a system banner that appears or disappears while Save is pressed neither moves Save nor loses the press", { tag: "@webkit" }, async ({ page }) => {
+    await page.addInitScript(() => {
+      window.__fdSaSystemServerInit = { maintenance: [], statusPollInterval: 300, latency: { probe: 50, status: 50 } }
+    })
+    await signInAs(page, sato)
+    await go(page, "page=settings&ws=hq&cat=profile")
+    const save = page.getByTestId("set-profile-save")
+    const banner = page.locator("[data-slot=system-banner]")
+    const live = banner.locator("[data-slot=system-banner-live]")
+    for (const [scenario, title] of [["degraded", "営業部 部長"], ["operational", "営業部 次長"]] as const) {
+      await page.getByTestId("set-profile-title").fill(title)
+      await save.scrollIntoViewIfNeeded()
+      await settle(page)
+      const before = (await save.boundingBox())!
+      await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2)
+      await page.mouse.down()
+      await page.evaluate((s) => window.__fdSaSystemServer!.applyScenario(s), scenario)
+      // 状態の変化が Banner に届いたことを、読み上げの文で確かめる
+      await expect(live).toHaveText(scenario === "degraded" ? /動作が遅くなっています/ : "", { timeout: 10_000 })
+      expect((await save.boundingBox())!.y).toBe(before.y)
+      await page.mouse.up()
+      await expect(banner.locator("[data-slot=system-banner-item]")).toHaveCount(scenario === "degraded" ? 1 : 0, { timeout: 10_000 })
+      await expect(page.getByTestId("set-profile")).not.toContainText("保存していない変更があります")
+      await expect(page.getByTestId("set-profile-title")).toHaveValue(title)
+      expect(await setServer(page, (s) => s.requests.filter((r) => r.kind === "form").length)).toBe(scenario === "degraded" ? 1 : 2)
+    }
   })
 
   test("notification -> target with unsaved changes asks first; keep editing cancels the move", async ({ page }) => {
@@ -745,13 +775,24 @@ test.describe("Account app: abnormal conditions", () => {
     await openVerify(page)
     await page.getByTestId("acct-verify").getByRole("radio", { name: "切断した" }).check()
     const banner = page.locator("[data-slot=system-banner]")
-    await expect(banner).toContainText("オフラインです", { timeout: 8000 })
+    await expect.poll(() => visibleText(banner), { timeout: 8000 }).toContain("オフライン")
     // 表示中のデータを消さない
     await expect(page.getByTestId("acct-customers")).toBeVisible()
     // Banner は main の外（上部）にあり、main のスクロールで隠れない
     expect(await banner.evaluate((el) => !document.querySelector("[data-testid=acct-main]")!.contains(el))).toBe(true)
     await page.getByTestId("acct-verify").getByRole("radio", { name: "接続している" }).check()
     await expect(banner).not.toContainText("オフラインです", { timeout: 15000 })
+  })
+
+  test("offline: the header shows the word on narrow screens, with a long product name and with 200% text", { tag: "@webkit" }, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await signInAs(page, sato)
+    await go(page, "page=customers&ws=hq")
+    await expect(page.getByTestId("acct-customers")).toBeVisible()
+    await page.evaluate(() => window.__fdSaSystemServer!.setBrowserOnline(false))
+    const banner = page.locator("[data-slot=system-banner]")
+    await expect(banner.locator("[data-slot=system-banner-item]")).toHaveAttribute("data-condition", "offline", { timeout: 8000 })
+    await expectOfflineWordInHeader(page, banner, page.locator("[data-slot=app-shell-header] > span .truncate").first())
   })
 
   test("product-wide outage replaces the product screen; recovery brings it back with the session", async ({ page }) => {
@@ -1301,7 +1342,7 @@ test.describe("Account app: settings, permissions and navigation (integration re
     await expect(page.getByTestId("set-display")).toBeVisible()
     await openVerify(page)
     await page.getByTestId("acct-verify").getByRole("radio", { name: "切断した" }).check()
-    await expect(page.locator("[data-slot=system-banner]")).toContainText("オフラインです", { timeout: 8000 })
+    await expect.poll(() => visibleText(page.locator("[data-slot=system-banner]")), { timeout: 8000 }).toContain("オフライン")
     const before = await setServer(page, (s) => s.requests.filter((r) => r.kind === "instant").length)
     // 送らずに元の設定に戻すため、選んだ直後に選択が戻る（check() は状態の変化を待つため click を使う）
     await page.getByTestId("set-theme").getByRole("radio", { name: "ダーク" }).click()

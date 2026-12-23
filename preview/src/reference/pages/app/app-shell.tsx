@@ -201,12 +201,12 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
         <AppShellHeader className="gap-2">
           <SidebarTrigger className="-ml-2" aria-label={locale === "en" ? "Menu" : undefined} data-testid="app-sidebar-trigger" />
           <span className="min-w-0 truncate text-ui text-muted-foreground md:hidden">{workspaceName}</span>
+          <SystemBanner placement="header" issues={status.issues} settlingIds={status.settlingIds} locale={locale} data-testid="app-banner" />
           <div className="ms-auto flex items-center gap-1">
             {onHome && <GettingStartedReopen gettingStarted={gettingStarted} buttonRef={reopenRef} locale={locale} />}
             <AppNotifications feed={feed} open={centerOpen} onOpenChange={setCenterOpen} router={router} scope={scope} workspaceName={workspaceName} locale={locale} canViewContent={(item) => appNotificationContent(item, { verified, grants, targetSignal })} />
           </div>
         </AppShellHeader>
-        {status.issues.length > 0 && <SystemBanner issues={status.issues} settlingIds={status.settlingIds} locale={locale} data-testid="app-banner" />}
         <AppShellMain pageKey={pageKey} scrollOnNavigate={router.entry.arrival === "pop" ? false : "top"} focusOnNavigate={router.entry.arrival === "pop" ? false : "heading"} aria-busy={layoutPending || undefined} data-testid="app-main">
           {onHome && (
             <GettingStartedPanel

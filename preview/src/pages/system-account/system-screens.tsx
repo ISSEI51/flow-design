@@ -427,6 +427,7 @@ export function buildSystemIssues(
  * - 表示した接続の問題が解消し、ほかの問題も残っていない場合だけ、復旧の知らせを示す（短時間で解消した失敗には示さない）。
  */
 export function SystemBannerArea({
+  placement,
   monitor,
   onShowDetails,
   dismissed: dismissedProp,
@@ -437,6 +438,8 @@ export function SystemBannerArea({
   scopeKey,
   className,
 }: {
+  /** header：ヘッダーの中の、大きさの変わらない場所（SystemBanner の placement） */
+  placement?: "header" | "flow"
   monitor: SystemMonitor
   /** 問題のスコープ（アカウント、ワークスペース）。変わったら、前のスコープの問題を同じ描画から示さない */
   scopeKey?: string
@@ -495,6 +498,7 @@ export function SystemBannerArea({
 
   return (
     <SystemBanner
+      placement={placement}
       data-testid="sys-banner"
       locale={locale}
       className={className}
@@ -716,14 +720,12 @@ export function SystemAppExample({
       <div className="flex min-h-12 flex-wrap items-center gap-x-3 border-b border-border px-4 sm:px-6">
         <span className="text-ui font-medium"><T>営業管理</T></span>
         <span className="text-ui text-muted-foreground"><T>{workspaces[workspace].name}</T></span>
+        {!screen && <SystemBannerArea placement="header" monitor={monitor} onShowDetails={onShowDetails} />}
       </div>
       {screen ? (
         <ServiceUnavailableScreen monitor={monitor} embedded onOpenStatusPage={onOpenStatusPage} />
       ) : (
-        <>
-          <SystemBannerArea monitor={monitor} onShowDetails={onShowDetails} />
-          <AppBody monitor={monitor} workspace={workspace} />
-        </>
+        <AppBody monitor={monitor} workspace={workspace} />
       )}
     </div>
   )

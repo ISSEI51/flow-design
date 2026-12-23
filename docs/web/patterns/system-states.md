@@ -102,10 +102,18 @@
 
 ### System Banner
 
-- App Shell の上部を基本とする。常に認識する必要がある問題（オフライン、操作の制限）は、スクロールの領域（`AppShellMain`）の外に置いて固定する。任意のお知らせ（メンテナンスの事前のお知らせ）は main の先頭に置き、内容と一緒にスクロールさせる。部品は位置を持たず、置く場所で決める。
+- App Shell のヘッダー（`AppShellHeader`）の中に、`placement="header"` で置く。スクロールの領域（`AppShellMain`）の外にあるため、スクロールで隠れない。問題の有無、件数、文の長さに関係なく、同じ幅と高さの場所を取り、現れるときも消えるときも、ヘッダーと画面の内容を動かさない。
+  - 幅はヘッダーの残り（最小は 8rem と画面の幅の 30% の小さい方）、高さは 3rem。広い場所では題名と影響の範囲を 1 行ずつ、中間の場所では題名、狭い場所（14rem 未満）では分類の語（「オフライン」など）を示す。6.5rem 未満ではアイコンを省き、語を残す。題名は、どの幅でもボタンの名前に含める。
+  - オフライン、停止、閲覧だけの状態では、アイコンだけの表示は不十分とする。目で見る利用者が、押さなければ問題を見分けられないため。狭い画面では、組織や製品の名前を先に省略し（`min-w-0 truncate`）、ヘッダーのほかの選択の幅を狭めて、語の幅を確保する。幅 390px と 320px、長い名前、390px で文字を 200% に拡大した場合に、語が見えることを確かめる。語が見えない幅（3.5rem 未満）に置かない。
+  - ほかの問題がある場合は、狭い場所でも件数を「+1」の形で示す（読み上げは「ほか N 件の問題」）。10rem 以上の場所では、開けることを示す矢印も示す。
+  - 押すと、すべての問題の全文、操作、閉じるボタンを Popover に示す。
+  - デスクトップでもヘッダーを表示する（`md:hidden` のヘッダーの中に置くと、デスクトップで問題が見えない）。
+- `placement="flow"`（既定）は、置いた位置に全文を示す。高さが内容で決まるため、現れるときと消えるときに、後に続く内容が動く。ページを最初に表示する時点で問題がわかっていて、表示中に変わらない場合だけに使う。
+- この部品を常に描画しておく（`issues.length > 0 &&` などで囲まない）。読み上げの領域を常に置くためと、押している間に表示を変えない処理のため。
+- 主ポインター（左ボタン、タッチ、ペン）を押している間は、表示を変えない（タッチとペンでは、離した後の `click` まで。離したことが届かない場合は、次のポインターの移動か、修飾キー以外のキーの操作で終える）。押してから離すまでの間に操作が動くか入れ替わると、ブラウザは押した操作の `click` を発生させず、タッチでは移動した先の別の操作を押す。読み上げと操作の制限は待たせない。
 - Neutral の背景（`bg-muted`）と、意味のあるアイコン、文。問題（`title`）、影響の範囲（`impact`）、必要な行動（`action`）を示す。行動が不要なら書かない。
-- 高さは内容に合わせる（固定の高さにしない）。
-- 複数の問題は、最も重大な 1 つを示し、ほかは「ほか N 件の問題」にまとめる（`aria-expanded` で開閉）。並びは `compareIssues`（現在の問題を予定より前にし、停止、メンテナンス、オフライン、一部の障害、再接続、性能の低下、復旧の確認、不明の順）。
+- `placement="flow"` の高さは内容に合わせる（固定の高さにしない）。
+- 複数の問題は、最も重大な 1 つを示し、ほかは「ほか N 件の問題」にまとめる（`placement="header"` では Popover の一覧、`placement="flow"` では `aria-expanded` で開閉する一覧に示す）。並びは `compareIssues`（現在の問題を予定より前にし、停止、メンテナンス、オフライン、一部の障害、再接続、性能の低下、復旧の確認、不明の順）。
 - 同じ問題を Banner、Toast、Alert で重ねて示さない。領域や操作の近くに示す問題は、Banner に出さない（`summarizeIssues`）。
 - Destructive の赤は、サービスの停止のアイコンだけに使う。背景を赤にしない。
 
@@ -374,14 +382,15 @@
 | 用途 | 指定 |
 | --- | --- |
 | Banner の読み上げ | 常に置いた `role="status"`（`aria-live="polite"`、`aria-atomic`）の中身を変える。問題の集合と分類が `announceDelay`（1 秒）変わらなかったときだけ更新する。自動の再試行の回数の変化、表示を残している問題では更新しない。新たに加わった `immediate` の問題は遅らせずに更新する |
-| Banner の領域 | `<section aria-label="システムの状態" tabIndex={-1}>`。お知らせを閉じたときは、この領域にフォーカスを移す（`<body>` に落とさない） |
-| まとめた問題 | 「ほか N 件の問題」の `aria-expanded`、`aria-controls` |
+| Banner の領域 | `<section aria-label="システムの状態" tabIndex={-1}>`。お知らせを閉じたときは、この領域にフォーカスを移す（`<body>` に落とさない）。フォーカスのある操作（「再接続を試す」など）が問題の解消で消えた場合と、実行中に無効か非表示になった場合も同じ。Popover にほかの問題が残る場合は、Popover の中に残す |
+| 問題を開くボタン（`placement="header"`） | 名前は題名と「ほか N 件の問題」。`aria-expanded` で Popover の開閉を示す。Escape で閉じ、ボタンにフォーカスを戻す。Popover の最後の操作から Tab を押すと閉じ、ヘッダーの次の操作に移る。中の操作で開いた Dialog や Menu にフォーカスがある間は閉じない |
+| まとめた問題（`placement="flow"`） | 「ほか N 件の問題」の `aria-expanded`、`aria-controls` |
 | 状態の画面 | 見出し（製品の画面では h1）、確認の結果は常に置いた `role="status"` |
 | ジョブ | 終わった状態とキャンセルの完了を、常に置いた `role="status"` で 1 回だけ伝える（最初の表示で既にある処理は伝えない）。進捗は Progress の値で伝える。製品が Toast で一部の状態を伝える場合は、`announce` にその状態を除く関数を渡す（失敗、部分的な失敗、結果不明は除かない） |
 | 操作の制限 | 理由の文を `aria-describedby` で関連付ける |
 
 - 通知と状態の変化で、フォーカスを奪わない。
-- 重要な操作の領域を覆わない。Banner は上部の流れの中に置き（`position: static`）、Toast（下部）、Bottom Navigation、Drawer と重ならない。画面の下に固定の操作がある場合は、Toast を `--toast-offset-bottom` で上げる（`toast.md`）。
+- 重要な操作の領域を覆わない。Banner はヘッダーの流れの中に置き、Toast（下部）、Bottom Navigation、Drawer と重ならない。画面の下に固定の操作がある場合は、Toast を `--toast-offset-bottom` で上げる（`toast.md`）。
 - 狭い画面では、障害の通知を「ほか N 件」に集約する。
 - 色だけで状態を伝えない（アイコンと文）。
 - 動きを減らす設定では、再接続と処理中のアイコンの回転を止める（`motion-safe:animate-spin`）。
@@ -407,7 +416,7 @@
 - 保存の結果の確認の API（要求の ID の照会）。
 - ジョブの実行と管理の基盤、状態の取得（ポーリングや通知）、キャンセルの処理、実際の進捗の取得。進捗、件数、版を正しい値で返すこと（正しくない値は、この部品が不明として示す）。
 - オフライン同期を提供する場合の、同期の認証・認可、競合、重複の防止、保存の期間、端末上の機密データの保護。
-- 閉じたお知らせの保持、Banner を固定するかの判断（置く位置）。
+- 閉じたお知らせの保持、Banner の配置（`placement`）と、ヘッダーに Banner のための幅を残すこと。
 
 ## 実装例
 
@@ -429,8 +438,11 @@ if (screen) return (
 
 <AppShell>
   <AppShellBody>
-    {/* 常に認識する必要がある問題は、main の外（固定） */}
-    <SystemBanner issues={stable.issues} settlingIds={stable.settlingIds} notice={recoveredNotice} onDismiss={dismiss} />
+    <AppShellHeader>
+      <SidebarTrigger className="md:hidden" />
+      {/* 常に描画する。問題がない間も同じ場所を取り、現れても内容を動かさない */}
+      <SystemBanner placement="header" issues={stable.issues} settlingIds={stable.settlingIds} notice={recoveredNotice} onDismiss={dismiss} />
+    </AppShellHeader>
     <AppShellMain>…</AppShellMain>
   </AppShellBody>
 </AppShell>
@@ -458,7 +470,7 @@ setJobs((jobs) => mergeJobUpdates(jobs, await api.listJobs({ signal })))
 | --- | --- |
 | Registry のコード | `system-status.ts`（型、分類、表示の位置、操作の制限、再試行、ジョブの照合）、`system-status-hooks.ts`（`useConnectivity`、`useStableIssues`）、`system-banner.tsx`（`SystemBanner`）、`service-state.tsx`（`ConditionIcon`、`ServiceHealthLabel`、`SystemStatusIndicator`、`ServiceUnavailable`）、`job-status.tsx`（`JobStatusList`、`JobStatusItem`、`JobStateLabel`、`useJobAnnouncement`） |
 | 組み合わせの例（プレビュー） | 影響の範囲ごとの表示（`DataRegionError` の再利用）、オフラインの登録の 3 方式と同期の状態、結果が不明な保存の確認、ジョブの一覧のポーリング、Status Page の構成、復旧の知らせ、接続と切断の繰り返し |
-| 設計の資料だけ | Banner を固定するかの判断（置く位置）、メンテナンスの事前通知の内容、Status Page の障害の境界、オフライン同期の方式の選択 |
+| 設計の資料だけ | Banner の配置、メンテナンスの事前通知の内容、Status Page の障害の境界、オフライン同期の方式の選択 |
 | 製品の責務 | 「製品側の責務」の節 |
 
 領域とページの問題は、Data States の `DataRegionError` で足りるため、新しい部品にしていない。Status Page は製品ごとに構成が大きく異なり、運用の基盤が対象外（14 章）のため、構成の例（プレビュー）にとどめた。
@@ -483,6 +495,7 @@ setJobs((jobs) => mergeJobUpdates(jobs, await api.listJobs({ signal })))
 | `getMutationAvailability` は `degraded`、`partial-outage`、`unknown` では止めない | 状態の取得の失敗や一部の障害だけで、利用できる機能を止めないため。拒否はサーバーが返す |
 | 表示の遅延（1 秒）、表示を残す時間（2 秒）、読み上げの遅延（1 秒） | Data States の 200ms は読み込みのちらつき、こちらは切断の連続を対象にするため長くした。数値は初期値で、レビューで確定する |
 | 復旧の知らせは、表示した接続の問題が解消し、ほかの問題がない場合だけ | 「短時間の失敗に不要な成功通知を出さない」「別の障害が残っている場合はすべてを解除しない」を同時に満たすため |
+| Banner をヘッダーの中の大きさの変わらない場所に置き、全文を Popover に示す（`placement="header"`） | 本文の上に挿入する配置では、現れるときと消えるときに画面の内容が 70〜91px 動き、押している途中の保存が始まらなかった。本文の上に常に空けておく配置は、問題がない間の空きになり、文の長さで高さも決まらない。本文に重ねる配置は、見出しと上部の操作を覆う。押し終わるまで待つだけの配置は、押下は失わないが、内容は動く |
 | 復旧の知らせは Toast ではなく Banner の位置で示す | 同じ問題（接続）を Banner と Toast で重ねないため |
 | ジョブの開始の要求に、スコープの AbortSignal を渡さない | 中止しても、サーバーでは処理が始まっている場合があるため。古いスコープの結果は `useScopeGuard` で反映せず、要求中の状態だけを解除する |
 | 結果不明の応答を受け取っただけでは `reportFailure` を呼ばない | 1 回の応答の欠落では切断と判断しない。接続の確認は、次の失敗と定期的な取得に任せる |
@@ -494,7 +507,7 @@ setJobs((jobs) => mergeJobUpdates(jobs, await api.listJobs({ signal })))
 - Forms & Workflows（Unsaved Changes、Create & Edit）：結果が不明な保存の確認と入力の保持を、Unsaved Changes の部品と照合する。この資料のページの例は、既存の Textarea、Button と画面のメモリで模擬している（Patterns Integration Review でも変更していない）。統合の検証画面の設定は、Unsaved Changes の部品に接続した（system-and-account.md）。
 - Forms & Workflows（Import & Export）：ジョブの一覧（`JobStatusList`）と、取り込みと書き出しの進捗・結果の表示を照合する。部分的な失敗の行の確認の操作は、Import & Export の部品に置き換える。
 - Data Analysis：集計の取得の失敗とデータの鮮度の表示を、Data States と合わせて確認する。
-- 統合の検証画面（`account-app.tsx`）：`ServiceUnavailableScreen` を `embedded` なしで使い、Minimal Shell の画面全体で表示する。`SystemBannerArea` は `AppShellMain` の外に置く。
+- 統合の検証画面（`account-app.tsx`）：`ServiceUnavailableScreen` を `embedded` なしで使い、Minimal Shell の画面全体で表示する。`SystemBannerArea` は `AppShellHeader` の中に置く。
 - 統合の検証画面（`account-signed-in.tsx`）：顧客の編集と制限の例には、接続（`connectivityOf`）とサービスの状態を分けて渡す（v0.1 で `offline={!monitor.mutation("customers").allowed}` から変更した）。接続の `unknown` と `connecting` は `unconfirmed`（「接続を確認しています」）、`offline` だけを「オフライン」とする（Patterns Integration Review の SYS-1 で `connecting` を `unconfirmed` に変えた）。設定の保存とお知らせの既読の更新は、接続を確認できない間は送らない（`useConnectedApi`。SYS-3）。
 - `SystemBannerArea` の `scopeKey`：統合の検証画面では渡していない（障害の情報はワークスペースに依存しない模擬のため）。ワークスペースごとの障害を示す製品では渡す。
 - 通知センター（Notifications）との関係：通知の取得の失敗は Notifications の領域に示し、System Banner に重ねない。
@@ -512,7 +525,7 @@ setJobs((jobs) => mergeJobUpdates(jobs, await api.listJobs({ signal })))
 | 性能低下、部分障害 | 性能の低下は Banner、検索の障害は検索の領域だけ。一覧、書き出し、通知は使える |
 | 製品全体の停止、メンテナンス | 状態の画面に置き換わり、時刻と問い合わせ先を作らない。再確認の結果を示す |
 | 復旧確認 | 回復の後に一覧を再取得し、終わるまで「復旧を確認中」、その後に復旧の知らせ |
-| 複数の障害通知の集約 | 1 つの項目と「ほか 2 件の問題」（キーボードで開閉）。領域とページの問題は Banner に出さない |
+| 複数の障害通知の集約 | 1 つの項目と「ほか 2 件の問題」（キーボードで Popover を開閉）。領域とページの問題は Banner に出さない |
 | 新規登録・編集・削除の制限、入力内容の保持 | 3 方式の動作、オフラインの間の保存の制限と入力の保持 |
 | 端末保存と正式登録の区別 | 端末への保存の後もサーバーの登録は 0 件、回復後に 1 回だけ同期。結果不明は確かめてから送り直す。競合 |
 | 安全な再試行 | 疎通の確認が 4 回で止まり、その後は送らない。失敗した保存を自動で送り直さない |
@@ -523,7 +536,8 @@ setJobs((jobs) => mergeJobUpdates(jobs, await api.listJobs({ signal })))
 | 状態取得失敗時に正常表示しないこと | Status Page が「状態を取得できません」。最後の問題を時点つきで残す |
 | 横断的 | ワークスペースの A → B → A と AbortSignal を無視する保存、別のワークスペースのジョブの Toast、ページを離れた後の処理の継続、順序が入れ替わったジョブの応答 |
 | 独立レビューの指摘 | 開始の要求中にワークスペースを切り替えた場合の要求中の状態とエラー、直接の登録と端末への保存の二重の実行（結果不明を含む）、Toast を使う設定での失敗・部分的な失敗・結果不明の読み上げ、メモの取得の失敗とオフラインの表示と回復後の再取得、回復後の再取得の失敗の知らせ |
-| 共通 | h1、操作の名前、inert の見本、320px、Reduced Motion、Banner の位置（static） |
+| 押している間の Banner | 押したまま Banner を表示し、消す。マウス（Chromium、WebKit）とタッチ（Chromium）で、押した操作の `click` が発生し、内容が動かない。問題の件数と文の長さ、320 / 390 / 1440px で、ヘッダーと内容の位置が同じ |
+| 共通 | h1、操作の名前、inert の見本、320px、Reduced Motion、Banner の位置（ヘッダーの流れの中） |
 | 接続の確認（v0.1 の最終調整） | 最初の状態が未確認（通話の例：確認するまで「接続を確認しています」、通話を開始できない）、最初の表示でブラウザが offline（疎通の確認を送らず、回復の後に一覧を取得）、最初の表示でサービスに届かない（書き出しが一度も有効にならず、確認の後に取得）、疎通の確認のタイムアウトと `AbortSignal` に従わない応答、利用者の再確認より古い応答、接続先の A → B → A、疎通の確認の API がない場合（業務の要求の応答だけで確認、通信の失敗で未確認に戻る、古い接続先の応答を反映しない）、アンマウントの後の確認とタイマー、機能の停止の即時の表示と読み上げ（性能の低下は遅延）、正しくないジョブの進捗と件数 |
 | 接続先の変更の後の offline → online（独立レビュー H1） | 通話の例で、東京 → 大阪（A → B）と、東京 → 大阪 → 東京（A → B → A）の後に、ブラウザを offline → online にする。疎通の確認の結果が反映されて `online` になり、通話を開始でき、「接続を確認」が `aria-disabled` でない。確認の失敗の後の自動の確認（タイマー）も、変更の後の接続先で始まり、成功が反映される。修正の前の `system-status-hooks.ts` で、この検品が失敗する（`connecting` のまま）ことを確かめた |
 | 純粋な関数（表） | 確認していない接続の操作の制限、再試行の設定の正規化（負、0、`NaN`、`Infinity`、小数）と下限・上限（0.001ms、99.9ms、100ms、1e12ms、2^31ms、1 時間、1e9 回、100 回、101 回、`Number.MAX_SAFE_INTEGER`、不正な `fallback`）、表示の安定の 6 つの場合と `immediate`、ジョブの進捗・件数・状態の表、版が有限でない応答、オフライン登録の状態 |

@@ -4,25 +4,34 @@ import * as React from "react"
 import { ChevronDown, CircleCheck, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
 
 import { ConditionIcon } from "@/patterns/service-state"
-import { compareIssues, type SystemIssue } from "@/patterns/system-status"
+import { compareIssues, conditionLabels, type SystemCondition, type SystemIssue } from "@/patterns/system-status"
 
 // Flow Design System Banner（Patterns / System & Account / System States）
 // 複数のページに影響する問題（オフライン、複数の機能の障害、メンテナンスの事前のお知らせなど）を、App Shell の上部に示す。
 // 定義と判断基準は docs/web/patterns/system-states.md を参照。
 //
 // この部品が守ること
-// - Neutral の背景（bg-muted）に、意味のあるアイコンと文で、問題、影響の範囲、必要な行動を示す。高さは内容に合わせる。
+// - Neutral の背景（bg-muted）に、意味のあるアイコンと文で、問題、影響の範囲、必要な行動を示す。
 // - 複数の問題は、最も重大な 1 つを示し、ほかは「ほか N 件」にまとめる（開いて確かめられる）。
 // - 読み上げは、常に置いた領域（role="status"）の中身を変えて伝える。問題の集合と分類が announceDelay の間変わらなかったときだけ
 //   更新し、接続と切断を短時間に繰り返す場合や、自動の再試行のたびに読み上げを繰り返さない。フォーカスを動かさない。
 //   immediate の問題（即時の認識が必要な重大な障害、操作を止める必要がある問題）が新たに加わった場合は、遅らせずに更新する。
-// - 閉じられるのは dismissible の問題と知らせだけ。閉じた後は、フォーカスを Banner の領域に移す（<body> に落とさない）。
+// - 閉じられるのは dismissible の問題と知らせだけ。閉じた後と、フォーカスのある操作が消えるか、無効か非表示になった後は、フォーカスを
+//   Banner の領域か、開いている Popover に移す（<body> に落とさない）。
+// - placement="header"：AppShellHeader の中に置く。問題の有無と文の長さに関係なく、同じ幅と高さの場所を取り、ほかの内容を動かさない。
+//   題名と影響の範囲を収まる分だけ示し、全文、ほかの問題、操作は、押して開く Popover に示す。狭い場所では、分類の語（「オフライン」
+//   など）を示す。アイコンだけでは、オフライン、停止、閲覧だけの状態を見分けられないため、語を示せる幅を確保する。
+// - placement="flow"（既定）：置いた位置に全文を示す。高さが内容で決まるため、現れるときと消えるときに、後に続く内容が動く。
+// - 主ポインターを押している間は、表示を変えない（押してから離すまでの間に、押した操作が動くか、別の操作に入れ替わると、押下が失われる）。
+//   読み上げは待たせない。この部品を常に描画しておく（問題がある間だけ描画すると、現れるときに押下を確かめられず、読み上げの領域も
+//   常に置いたことにならない）。
 //
 // この部品が持たないもの（製品の責務）
-// - 問題の判断と文、表示の安定（useStableIssues）、閉じた状態の保持、Banner を固定するかの判断（置く位置で決める）。
+// - 問題の判断と文、表示の安定（useStableIssues）、閉じた状態の保持、配置（placement）の判断。
 // - 同じ問題を Toast や Alert で重ねて示さないこと。
 
 type SystemBannerIssue = SystemIssue & {
@@ -44,7 +53,92 @@ const announcementOf = (issues: readonly SystemBannerIssue[], notice: SystemBann
   return rest.length > 0 ? `${head}${locale === "en" ? ` There ${rest.length === 1 ? "is" : "are"} ${rest.length} other ${rest.length === 1 ? "issue" : "issues"}.` : `ほかに ${rest.length} 件の問題があります。`}` : head
 }
 
+// 狭い場所（placement="header"）で題名の代わりに示す、問題の分類
+const shortLabelsEn: Record<SystemCondition, string> = {
+  operational: "Operational",
+  connecting: "Connecting",
+  offline: "Offline",
+  degraded: "Slow",
+  "partial-outage": "Partial outage",
+  outage: "Outage",
+  maintenance: "Maintenance",
+  recovering: "Recovering",
+  unknown: "Unknown",
+}
+const shortLabelOf = (issue: SystemBannerIssue, locale: "ja" | "en") =>
+  // 予定のメンテナンスを「メンテナンス中」と示さない
+  issue.condition === "maintenance" && issue.timing === "upcoming"
+    ? locale === "en" ? "Maintenance planned" : "メンテナンス予定"
+    : locale === "en"
+      ? shortLabelsEn[issue.condition]
+      : // conditionLabels の「状態を確認できません」は、狭い場所の 2 行に収まらない
+        issue.condition === "unknown" ? "状態不明" : conditionLabels[issue.condition]
+
+/**
+ * 主ポインター（左ボタン、タッチ、ペン）を押してから、離した後の click が終わるまで、押した時点の値を返す。
+ * 離したことが届かない場合（ほかのウィンドウで離した、コンテキストメニューを開いた、タッチがスクロールになった）も、
+ * 次のポインターの移動かキーの操作で終える。
+ */
+function useHeldWhilePressed<T>(value: T): T {
+  const [held, setHeld] = React.useState<{ value: T } | null>(null)
+  const latest = React.useRef(value)
+  React.useLayoutEffect(() => {
+    latest.current = value
+  })
+  React.useEffect(() => {
+    let pressing = false
+    let timer = 0
+    const down = (event: PointerEvent) => {
+      if (event.button !== 0) return
+      window.clearTimeout(timer)
+      if (pressing) return
+      pressing = true
+      setHeld({ value: latest.current })
+    }
+    const end = (delay: number) => {
+      if (!pressing) return
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        pressing = false
+        setHeld(null)
+      }, delay)
+    }
+    // click は pointerup の後に届く。タッチとペンでは、ブラウザが離した後に改めて mousedown と click を作る場合があるため、click を待つ
+    // （届かなければ 300ms）
+    const up = (event: PointerEvent) => end(event.pointerType === "mouse" ? 0 : 300)
+    const release = () => end(0)
+    const move = (event: PointerEvent) => {
+      if (event.pointerType === "mouse" && event.buttons === 0) end(0)
+    }
+    // 修飾キーは、押しながらポインターを使うため除く（Shift を押しながらのクリックなど）
+    const key = (event: KeyboardEvent) => {
+      if (!event.repeat && !["Shift", "Control", "Alt", "Meta"].includes(event.key)) end(0)
+    }
+    document.addEventListener("pointerdown", down, true)
+    window.addEventListener("pointerup", up, true)
+    window.addEventListener("click", release, true)
+    window.addEventListener("pointercancel", release, true)
+    window.addEventListener("contextmenu", release, true)
+    window.addEventListener("pointermove", move, true)
+    window.addEventListener("keydown", key, true)
+    window.addEventListener("blur", release)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener("pointerdown", down, true)
+      window.removeEventListener("pointerup", up, true)
+      window.removeEventListener("click", release, true)
+      window.removeEventListener("pointercancel", release, true)
+      window.removeEventListener("contextmenu", release, true)
+      window.removeEventListener("pointermove", move, true)
+      window.removeEventListener("keydown", key, true)
+      window.removeEventListener("blur", release)
+    }
+  }, [])
+  return held ? held.value : value
+}
+
 function SystemBanner({
+  placement = "flow",
   issues: issuesProp,
   notice,
   onDismiss,
@@ -56,6 +150,8 @@ function SystemBanner({
   className,
   ...props
 }: Omit<React.ComponentProps<"section">, "children"> & {
+  /** header：AppShellHeader の中の、大きさの変わらない場所。flow：置いた位置に全文（後に続く内容が動く） */
+  placement?: "header" | "flow"
   /** 示す問題。現在の問題、予定の順に、重大な順に並べ直す */
   issues: readonly SystemBannerIssue[]
   /** 復旧の知らせなど。問題がない間だけ示す */
@@ -81,17 +177,20 @@ function SystemBanner({
   const [expanded, setExpanded] = React.useState(false)
   const sectionRef = React.useRef<HTMLElement>(null)
   const listId = React.useId()
-  const [first, ...rest] = issues
-  const shownNotice = first ? null : (notice ?? null)
+  const currentNotice = issues.length > 0 ? null : (notice ?? null)
+  // 画面に示す値。押している間は変えない（読み上げは、下の announced で現在の値を使う）
+  const shown = useHeldWhilePressed({ issues, notice: currentNotice })
+  const [first, ...rest] = shown.issues
+  const shownNotice = shown.notice
 
   // 読み上げ：問題の集合と分類（と知らせ）が announceDelay の間変わらなかったときだけ更新する。
   // 文の細部（再試行の回数など）の変化と、解消した後に表示を残している問題では更新しない。
   const announced = issues.filter((i) => !settlingIds.includes(i.id))
   const announceKey =
-    announced.map((i) => `${i.immediate ? "!" : ""}${i.id}:${i.condition}`).join("|") + (shownNotice ? `#${shownNotice.id}` : "")
-  const latest = React.useRef({ issues: announced, notice: shownNotice })
+    announced.map((i) => `${i.immediate ? "!" : ""}${i.id}:${i.condition}`).join("|") + (currentNotice ? `#${currentNotice.id}` : "")
+  const latest = React.useRef({ issues: announced, notice: currentNotice })
   React.useEffect(() => {
-    latest.current = { issues: announced, notice: shownNotice }
+    latest.current = { issues: announced, notice: currentNotice }
   })
   const [announcement, setAnnouncement] = React.useState("")
   // 読み上げた immediate の問題（同じ問題を、遅らせずに繰り返し読み上げない）
@@ -113,10 +212,170 @@ function SystemBanner({
   // 問題が 1 件以下になったら、まとめた一覧を閉じる
   if (expanded && rest.length === 0) setExpanded(false)
 
+  // Popover（placement="header"）。示すものがなくなったら閉じる
+  const [open, setOpen] = React.useState(false)
+  const popupRef = React.useRef<HTMLDivElement>(null)
+  const empty = !first && !shownNotice
+  if (open && empty) setOpen(false)
+
+  // フォーカスのある操作（閉じるボタン、再接続など）が消えるか、無効か非表示になったら、開いている Popover か、Banner の領域に移す。
+  // React は、描画で取り除いた要素の blur を知らせないため、focusInside は true のまま残る。
+  // 外の入力欄を押したときも、blur の途中で document.activeElement が <body> になる。フォーカスを受けられる操作が残っている間は
+  // 移さない（移すと、押した入力欄がフォーカスを受けない）
+  const focusInside = React.useRef(false)
+  const lastFocused = React.useRef<Element | null>(null)
+  /** 中の操作で開いた Dialog や Menu の Portal。残っている間のフォーカスは、その部品に任せる */
+  const nestedPortal = React.useRef<Element | null>(null)
+  const observer = React.useRef<MutationObserver | null>(null)
+  const keepFocus = () => {
+    const element = lastFocused.current
+    const active = document.activeElement
+    if (!focusInside.current || !element || nestedPortal.current?.isConnected || (active && active !== document.body && active !== element)) return
+    if (element.isConnected && !element.matches(":disabled") && element.checkVisibility({ visibilityProperty: true })) return
+    ;(popupRef.current ?? sectionRef.current)?.focus({ preventScroll: true })
+  }
+  React.useLayoutEffect(keepFocus)
+  React.useEffect(() => () => observer.current?.disconnect(), [])
+  const focusProps = {
+    onFocus: (event: React.FocusEvent) => {
+      const element = event.target
+      const root = [popupRef.current, sectionRef.current].find((r) => r?.contains(element))
+      focusInside.current = true
+      lastFocused.current = element
+      nestedPortal.current = root ? null : element.closest("[data-base-ui-portal]")
+      // 操作が自分の状態だけで変わる場合（実行中に無効にするボタンなど）は、この部品は描画されないため、DOM の変化で確かめる
+      observer.current?.disconnect()
+      if (!root) return
+      observer.current = new MutationObserver(keepFocus)
+      observer.current.observe(root, { subtree: true, childList: true, attributeFilter: ["disabled", "hidden", "class", "style"] })
+    },
+    onBlur: () => {
+      focusInside.current = false
+      observer.current?.disconnect()
+    },
+  }
+
+  // 中の操作で画面を移動し、移動先の見出しなどへフォーカスが移った場合は、Popover を閉じる。
+  // focusInside は React の木で判定するため、中の操作で開いた Dialog や Menu（別の Portal）は、外として扱わない。React の onFocus は
+  // Portal の要素か描画の起点で処理されるため、window に届く時点で更新が済んでいる。
+  // Tab で出るときは、Base UI の focus guard が先にフォーカスを受け、閉じる処理と次の操作への移動を行うため、ここでは閉じない
+  React.useEffect(() => {
+    if (!open) return
+    const onFocusIn = (event: FocusEvent) => {
+      if (focusInside.current || (event.target instanceof Element && event.target.hasAttribute("data-base-ui-focus-guard"))) return
+      setOpen(false)
+    }
+    window.addEventListener("focusin", onFocusIn)
+    return () => window.removeEventListener("focusin", onFocusIn)
+  }, [open])
+
   const dismiss = (id: string) => {
     onDismiss?.(id)
-    // 閉じるボタンが消えるため、フォーカスを Banner の領域に移す
-    sectionRef.current?.focus({ preventScroll: true })
+    // 閉じるボタンが消えるため、フォーカスを移す（ほかの問題が残る Popover では、Popover の中に残す）
+    const target = placement === "header" && rest.length > 0 ? popupRef.current : sectionRef.current
+    target?.focus({ preventScroll: true })
+  }
+
+  if (placement === "header") {
+    const detailText = first ? [first.impact, first.action].filter(Boolean).join(locale === "en" ? " " : "") : shownNotice?.description
+    const more = rest.length > 0 ? (locale === "en" ? `${rest.length} other ${rest.length === 1 ? "issue" : "issues"}` : `ほか ${rest.length} 件の問題`) : null
+    const title = first?.title ?? shownNotice?.title
+    const details = first
+      ? shown.issues.map((i) => ({ id: i.id, icon: <ConditionIcon condition={i.condition} />, condition: i.condition, title: i.title, text: [i.impact, i.action].filter(Boolean).join(locale === "en" ? " " : ""), actions: i.actions, dismissible: i.dismissible }))
+      : shownNotice
+        ? [{ id: shownNotice.id, icon: <CircleCheck aria-hidden="true" className="size-5 shrink-0 text-success" />, condition: undefined, title: shownNotice.title, text: shownNotice.description, actions: undefined, dismissible: true }]
+        : []
+    const triggerIcon = "size-4 @[3.5rem]/system-banner:hidden @[6.5rem]/system-banner:block @[10rem]/system-banner:size-5"
+    return (
+      <section
+        ref={sectionRef}
+        aria-label={label}
+        tabIndex={-1}
+        data-slot="system-banner"
+        data-placement="header"
+        data-empty={empty || undefined}
+        // 幅はヘッダーの残り、高さは 3rem。示すものがない間も同じ場所を取り、現れても消えても、ヘッダーと後の内容を動かさない。
+        // 最小の幅は、分類の語を 2 行までで示せる幅（文字を拡大した場合も、画面の幅の 30% までにして、ヘッダーからはみ出させない）
+        className={cn("@container/system-banner relative flex h-12 min-w-[min(8rem,30vw)] flex-1 items-center outline-none", className)}
+        {...props}
+      >
+        <p role="status" aria-live="polite" aria-atomic="true" data-slot="system-banner-live" className="sr-only">
+          {announcement}
+        </p>
+        {!empty && (
+          <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger
+              data-slot={first ? "system-banner-item" : "system-banner-notice"}
+              data-condition={first?.condition}
+              data-issue={first?.id}
+              {...focusProps}
+              className="flex h-12 min-w-11 max-w-full items-center justify-center gap-1 rounded-md bg-muted px-px text-start text-ui text-foreground outline-none hover:bg-accent focus-visible:focus-ring @[4.5rem]/system-banner:px-1 @[6.5rem]/system-banner:px-1.5 @[10rem]/system-banner:gap-2 @[10rem]/system-banner:px-3"
+            >
+              {/* 語とアイコンの両方を示せない幅（6.5rem 未満）では、語を残す */}
+              {first ? <ConditionIcon condition={first.condition} className={triggerIcon} /> : <CircleCheck aria-hidden="true" className={cn("shrink-0 text-success", triggerIcon)} />}
+              {/* 狭い場所：分類の語と、ほかの問題の件数（+1）。題名は読み上げの名前に残す */}
+              <span
+                data-slot="system-banner-label"
+                className="hidden min-w-0 font-medium wrap-anywhere hyphens-auto @[3.5rem]/system-banner:line-clamp-2 @[14rem]/system-banner:hidden"
+              >
+                {first ? shortLabelOf(first, locale) : title}
+                {rest.length > 0 && (
+                  <>
+                    {" "}
+                    <span aria-hidden="true" className="whitespace-nowrap text-muted-foreground">+{rest.length}</span>
+                  </>
+                )}
+              </span>
+              <span className="sr-only min-w-0 @[14rem]/system-banner:not-sr-only @[14rem]/system-banner:flex @[14rem]/system-banner:flex-col">
+                <span className="line-clamp-2 font-medium @[32rem]/system-banner:line-clamp-1">{title}</span>
+                {detailText && (
+                  <span aria-hidden="true" className="hidden truncate text-muted-foreground @[32rem]/system-banner:block">
+                    {detailText}
+                  </span>
+                )}
+              </span>
+              {more && (
+                <span aria-hidden="true" className="hidden shrink-0 text-muted-foreground @[14rem]/system-banner:inline @[20rem]/system-banner:hidden">
+                  +{rest.length}
+                </span>
+              )}
+              {more && (
+                <span data-slot="system-banner-more" className="sr-only shrink-0 text-muted-foreground @[20rem]/system-banner:not-sr-only">
+                  {more}
+                </span>
+              )}
+              <ChevronDown aria-hidden="true" className="hidden size-4 shrink-0 @[10rem]/system-banner:block" />
+            </PopoverTrigger>
+            <PopoverContent
+              ref={popupRef}
+              aria-label={label}
+              data-slot="system-banner-details"
+              align="start"
+              className="w-[22.5rem]"
+              {...focusProps}
+            >
+              <ul data-slot="system-banner-list" className="flex flex-col gap-4">
+                {details.map((d) => (
+                  <li key={d.id} data-issue={d.id} data-condition={d.condition} className="flex items-start gap-3">
+                    {d.icon}
+                    <div className="flex min-w-0 flex-1 flex-col gap-1">
+                      <p className="font-medium [word-break:auto-phrase]">{d.title}</p>
+                      {d.text && <p className="text-muted-foreground [word-break:auto-phrase]">{d.text}</p>}
+                      {d.actions && <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2">{d.actions}</div>}
+                    </div>
+                    {d.dismissible && onDismiss && (
+                      <Button variant="ghost" size="icon-sm" aria-label={dismissLabel} className="-my-1" onClick={() => dismiss(d.id)}>
+                        <X />
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </PopoverContent>
+          </Popover>
+        )}
+      </section>
+    )
   }
 
   return (
@@ -125,7 +384,9 @@ function SystemBanner({
       aria-label={label}
       tabIndex={-1}
       data-slot="system-banner"
-      data-empty={(!first && !shownNotice) || undefined}
+      data-placement="flow"
+      data-empty={empty || undefined}
+      {...focusProps}
       className={cn("min-w-0 outline-none", className)}
       {...props}
     >
