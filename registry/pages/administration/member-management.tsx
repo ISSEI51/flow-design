@@ -1400,7 +1400,7 @@ function RowMenu({ item }: { item: MemberItem }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {/* 止めた項目の理由は、項目ごとに繰り返さず、1 つだけ示す */}
-        <MenuBlockedReason id={reasonId} prefix={locale === "en" ? "All except “Show details”: " : "「詳細を表示」以外："}>{blockedReason}</MenuBlockedReason>
+        <MenuBlockedReason id={reasonId} locale={locale} prefix={locale === "en" ? "All except “Show details”: " : "「詳細を表示」以外："}>{blockedReason}</MenuBlockedReason>
         <DropdownMenuItem onClick={() => handlers.open(item.id)}>{t("詳細を表示")}</DropdownMenuItem>
         <DropdownMenuSeparator />
         {t(item.kind === "member" ? (

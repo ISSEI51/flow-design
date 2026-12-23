@@ -39,25 +39,33 @@ function BlockedReason({ kind, className, ...props }: React.ComponentProps<"p"> 
  * メニューの項目を止めた理由。メニューの内容（DropdownMenuContent）の先頭に 1 つだけ置き、止めた項目の aria-describedby で id を参照する
  * （項目が、同じ文のほかの要素をすでに参照している場合は、id を省略する）。
  * 項目は押しても反応を示さず、Popover はメニューに重なるため、メニューの中に 1 行で示す。
- * 行を置くかは、メニューを開いたときに決める（開いている間に項目を動かさない）。開いた後に現れた理由は、配置に加わらない文にし、
+ * 行を置くかと、行の高さは、メニューを開いたときに決める（開いている間に項目を動かさない）。開いた後に現れた理由は、配置に加わらない文にする。
+ * 開いている間に理由が変わったときは、開いたときの文の高さに収まる文を示す：新しい理由、収まらない場合は「いまは操作できません」、それも
+ * 収まらない場合は何も示さない。前の理由は残さない（終わった状態を示すことになる）。項目の説明は、常に新しい理由の全文にする。
  * 開いている間に解けた理由は、場所だけを残す。
  * 止まっている間に押し始めた項目を、離すまで実行しない処理（useBlockedPress と同じ規則）も、この部品が、自分を含むメニューに加える。
  * そのため、理由がないときも描画したままにする（条件で外さず、children に null を渡す）。
  * 押せる項目が残る場合は、止めた操作の名前を prefix に渡す（「アーカイブ：」）。名前がないと、すべての項目が止まっているように読める。
- * 項目の説明には、名前を含めない
+ * 項目の説明には、名前を含めない。locale は、部品が持つ短い文の言語
  */
-function MenuBlockedReason({ id, prefix, children, className }: { id?: string; prefix?: string; children: string | null | undefined; className?: string }) {
-  const [placed] = React.useState(Boolean(children))
-  const [last, setLast] = React.useState({ prefix, children })
-  if (children && (children !== last.children || prefix !== last.prefix)) setLast({ prefix, children })
-  const shown = children ? { prefix, children } : last
-  const text = (
-    <>
-      {shown.prefix}
-      <span id={id} data-blocked-reason="">
-        {shown.children}
-      </span>
-    </>
+function MenuBlockedReason({ id, prefix = "", locale = "ja", children, className }: { id?: string; prefix?: string; locale?: "ja" | "en"; children: string | null | undefined; className?: string }) {
+  const [opening] = React.useState({ prefix, children })
+  const placed = Boolean(opening.children)
+  const changed = placed && (children !== opening.children || prefix !== opening.prefix)
+  // 示す文の候補：0 は理由、1 は短い文、2 は示さない。文が変わるたびに 0 から選び直す
+  const key = `${prefix}\n${children ?? ""}`
+  const [fallback, setFallback] = React.useState({ key, level: 0 })
+  const level = changed && fallback.key === key ? fallback.level : 0
+  const openingRef = React.useRef<HTMLSpanElement>(null)
+  const shownRef = React.useRef<HTMLSpanElement>(null)
+  // 描画の前に、開いたときの文の高さと比べる
+  React.useLayoutEffect(() => {
+    if (openingRef.current && shownRef.current && shownRef.current.offsetHeight > openingRef.current.offsetHeight) setFallback({ key, level: level + 1 })
+  }, [key, level])
+  const reason = (
+    <span id={id} data-blocked-reason="" className={level > 0 ? "sr-only" : undefined}>
+      {children}
+    </span>
   )
   const ref = React.useRef<HTMLDivElement>(null)
   React.useEffect(() => {
@@ -93,11 +101,36 @@ function MenuBlockedReason({ id, prefix, children, className }: { id?: string; p
       menu.removeEventListener("click", cancelStoppedClick, true)
     }
   }, [])
-  if (!placed) return <div ref={ref} role="none" data-slot="menu-blocked-reason" hidden={!children} className="sr-only">{children && text}</div>
+  if (!placed) {
+    return (
+      <div ref={ref} role="none" data-slot="menu-blocked-reason" hidden={!children} className="sr-only">
+        {prefix}
+        {reason}
+      </div>
+    )
+  }
   return (
     // 幅は項目で決め、理由の文で広げない
-    <div ref={ref} role="none" data-slot="menu-blocked-reason" className={cn("w-0 min-w-full px-3 pt-2 pb-1 text-caption text-muted-foreground [word-break:auto-phrase]", !children && "invisible", className)}>
-      {text}
+    <div
+      ref={ref}
+      role="none"
+      data-slot="menu-blocked-reason"
+      className={cn("relative grid w-0 min-w-full grid-cols-[minmax(0,1fr)] items-start px-3 pt-2 pb-1 text-caption text-muted-foreground [word-break:auto-phrase]", !children && "invisible", className)}
+    >
+      {/* 開いたときの文を、見えないまま残し、行の高さを保つ（画面の幅や文字の大きさが変わっても、高さは文に合う） */}
+      {changed && (
+        <span ref={openingRef} aria-hidden="true" className="invisible col-start-1 row-start-1">
+          {opening.prefix}
+          {opening.children}
+        </span>
+      )}
+      {children && level < 2 && (
+        <span ref={shownRef} className="col-start-1 row-start-1">
+          {prefix}
+          {level === 0 ? reason : locale === "en" ? "Unavailable now" : "いまは操作できません"}
+        </span>
+      )}
+      {children && level > 0 && reason}
     </div>
   )
 }

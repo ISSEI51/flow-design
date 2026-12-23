@@ -1416,7 +1416,7 @@ function RowMenu({ record }: { record: CustomerRecord }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {/* 項目の説明（aria-describedby）は、画面の BlockedReason を参照している。見える文だけを、メニューの中に 1 つ置く */}
-        <MenuBlockedReason id={menuReasonId} prefix={stopped.length > 0 ? `${stopped.join(locale === "en" ? ", " : "、")}${locale === "en" ? ": " : "："}` : undefined}>{menuReasonOf(edit, archiving) ?? reloading}</MenuBlockedReason>
+        <MenuBlockedReason id={menuReasonId} locale={locale} prefix={stopped.length > 0 ? `${stopped.join(locale === "en" ? ", " : "、")}${locale === "en" ? ": " : "："}` : undefined}>{menuReasonOf(edit, archiving) ?? reloading}</MenuBlockedReason>
         <DropdownMenuGroup>
           <DropdownMenuItem onClick={() => context.open(record)}>{t("詳細を開く")}</DropdownMenuItem>
           {edit.presentation.mode !== "hidden" && (
