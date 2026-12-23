@@ -1,21 +1,47 @@
 # Agent Skills v0.1 compatibility and verification
 
-## Supported test targets
+The Skill follows the [Agent Skills specification](https://agentskills.io/specification), and its text names no agent. This document separates what was run, what was only listed, and what is only documented. An agent that appears only in the table of the [installer](https://github.com/vercel-labs/skills/blob/main/docs/agents.md) is not counted.
 
-| Target | Directory | Client version tested | Measured status (2026-12-08, 2026-12-14, and 2026-12-23) |
+## Tasks run
+
+| Agent | Version | Folder | Result |
 | --- | --- | --- | --- |
-| Claude Code project skill | `.claude/skills/flow-design/` | `2.1.334`, `2.1.354` | Listed, explicit and automatic invocation observed. With the final Skill (`03c63d6`, tree `21e9b19de88e9797b828f8916ac57acaa069002f`, Registry `v0.1.2`), tasks A to H ran once each in `2.1.354` on 2026-12-23: every task criterion was met; in G (review only), Claude Code reviewed from the source without the rendered inspection that `review.md` asks for (finding CC-G1, Medium; the independent reviewer rates it Low) ([validation record](validation.md#final-skill-runs-2026-12-23-registry-v012)). Known limit: in a review-only task, Claude Code did not open a browser because it could not see where the browser tool writes; naming the tool's output directory (outside the project) in the request made it inspect the rendered page (one extra run, [CC-G1](validation.md#cc-g1-review-without-a-rendered-page)). With the earlier candidate `ac563f6`, tasks A to H ran once each in `2.1.334` on 2026-12-14, and the client checked each implementation in a browser: every task passed ([validation record](validation.md#final-tree-runs-ac563f6)). Install, update, pin record, coexistence, and removal pass (2026-12-08). |
-| Claude Code user skill | `~/.claude/skills/flow-design/` | `2.1.334` | Install, explicit and automatic invocation, update, coexistence, and removal pass in a profile that reads `$CLAUDE_CONFIG_DIR/skills/` (a link to `~/.claude/skills/`). In print mode, `references/` reads needed `--add-dir`. With both scopes present, the user copy was loaded. |
-| Codex CLI project skill | `.agents/skills/flow-design/` | `0.173.0`, `0.179.0` | Listed, explicit (`$flow-design`) and automatic invocation observed (automatic only with an English prompt without the Skill name). With the same final Skill, tasks A to H ran once each in `0.179.0` on 2026-12-23 with the same settings: H failed the width criterion (with the amount note open, the page is 409 px in Japanese and 429 px in English at 320 and 390 px; the unchanged fixture already had this overflow, and the run kept it; finding CX-8, Medium); the reports of A, C, E, and H do not list every contrast pair with its ratio (finding CX-9, Low); the other criteria were met ([validation record](validation.md#final-skill-runs-2026-12-23-registry-v012)). On the earlier tree `1c2a86e` of the same day, Codex B and D installed no Registry item (finding CX-7, High, resolved by `11389bb`). With the earlier candidate `ac563f6`, tasks A to G ran once each and H three times in `0.173.0` on 2026-12-14, with the permission profile and browser tool settings in the [validation record](validation.md#verification-environment), so the client checked its own results in a browser: every task passed except E, which failed one criterion (two placeholders below 4.5:1 at 1280 px; finding CX-6, Medium, addressed in `0e1cbc1` and `47e446f`), and H met every text criterion in 3 of 3 runs (finding CX-4 resolved). Up to `c3d60a3`, no Codex session could open a browser (approval policy `never` and the sandbox), so its own checks were source checks. A fixed-commit placement was recognized by `skills/list`. Update and removal verified by file hash and listing; pinning not tested. |
-| Codex CLI user skill | `~/.agents/skills/flow-design/` | `0.173.0` | Install and explicit invocation pass; update and removal verified by file hash and listing; automatic selection and pinning not tested. With both scopes present, both copies were listed, `$flow-design` injected neither body, and the model read the project copy. |
+| Claude Code | `2.1.354` | `.claude/skills/` | Tasks A to H ran once each on 2026-12-23, and every task criterion was met. In the review-only task it reviewed from the source without a rendered page ([CC-G1](validation.md#cc-g1-review-without-a-rendered-page)). |
+| Codex CLI | `0.179.0` | `.agents/skills/` | Tasks A to H ran once each on 2026-12-23. H did not meet the width criterion (finding CX-8, Medium). The reports of A, C, E, and H do not list every contrast pair (finding CX-9, Low). |
 
-These statuses apply to the client versions, placements, and runs recorded in the validation record. A run of a task is one observation, not a rate. No compatibility guarantee is made for other agents, IDEs, versions, or placements, and the items in [Not verified](validation.md#not-verified) remain open. The [Agent Skills specification](https://agentskills.io/specification) defines the directory, required frontmatter, and progressive disclosure. [Claude Code's skill guide](https://code.claude.com/docs/en/skills) documents project and user discovery. [Codex's current host roots source](https://github.com/openai/codex/blob/main/codex-rs/ext/skills/src/host_roots.rs) identifies repository `.agents/skills` and user `~/.agents/skills`. The cited Codex source follows `main` for explaining current behavior; release validation must use the actual client version named above.
+One run of a task is one observation, not a rate. The [validation record](validation.md#final-skill-runs-2026-12-23-registry-v012) has the settings, the results, and the runs of earlier candidates with Claude Code `2.1.334` and Codex CLI `0.173.0`, including user scope, update, removal, and coexistence. Its section [Not verified](validation.md#not-verified) lists what remains open.
+
+## Listed by the agent, no tasks run
+
+Checked on 2026-12-23 on macOS with the Skill of the tag `agent-skills-v0.1.0`. Each agent ran with a temporary home directory, without signing in, and no request was sent to a model. "Listed" means that the agent's own list of Skills contains `flow-design`.
+
+| Agent | Version | How | Project `.agents/skills/` | Project `.claude/skills/` | User `~/.agents/skills/` |
+| --- | --- | --- | --- | --- | --- |
+| Gemini CLI | `0.74.1` | `gemini skills list` | Listed in a trusted folder; not listed in an untrusted one | Not listed | Listed |
+| GitHub Copilot CLI | `1.0.129` | `copilot skill list` | Listed | Listed | Listed |
+| OpenCode | `1.19.6` | `opencode debug skill` | Listed | Listed | Listed |
+| Qwen Code | `0.31.0` | command list of an ACP session (`qwen --acp`) | Listed | Not listed | Listed |
+
+With both project folders present, as the install command creates them, each of the four listed one `flow-design`.
+
+**Cursor CLI** `2026.12.15-99da7c2` was not checked: it opens no session without signing in.
+
+## Documented by the agent, not tried
+
+| Agent | Its documentation |
+| --- | --- |
+| Cursor | [Agent skills](https://cursor.com/docs/skills): project `.agents/skills/` in the Agents Window, `~/.agents/skills/` in the Agents Window and the terminal UI. On 2026-12-23 this address opened the Grok Build documentation at `docs.grok.com`. |
+| Goose | [Using skills](https://goose-docs.ai/docs/guides/context-engineering/using-skills/): `.agents/skills/` and `~/.agents/skills/` |
+| Kiro CLI `3.7.1` or later | [Agent Skills](https://kiro.dev/docs/skills/): `.agents/skills/` and `~/.agents/skills/` |
+| Zed | [Skills](https://zed.dev/docs/ai/skills): `.agents/skills/` and `~/.agents/skills/` |
+
+The documentation of [Codex](https://developers.openai.com/codex/skills), [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/skills.md), [GitHub Copilot](https://docs.github.com/en/copilot/concepts/agents/about-agent-skills), [OpenCode](https://opencode.ai/docs/skills/), and [Qwen Code](https://github.com/QwenLM/qwen-code/blob/main/docs/users/features/skills.md) names `.agents/skills/`, and that of [Claude Code](https://code.claude.com/docs/en/skills) names `.claude/skills/`. The page of [Cline](https://docs.cline.bot/customization/skills) did not name `.agents/skills/` on 2026-12-23, although the installer lists Cline for that folder.
 
 ## Registry compatibility
 
 The Skill is pinned to Registry `v0.1.2`, published on 2026-12-23, and links the Flow Design documents at its release commit `825ce4427ea4ca5b928672f6bac0c7926ec516eb`. The Registry's released `v0.1.2` manifest records shadcn CLI `4.23.1`, and that version is the installation baseline. The Skill states the command with its version, `npx shadcn@4.23.1 add …`, because an unversioned or project-local `shadcn` command runs whatever version the host has installed. The public npm version observed on 2026-12-08 is `4.24.1`; its behavior must be tested separately before claiming it works with this Registry. [shadcn CLI](https://ui.shadcn.com/docs/cli) and [namespace configuration](https://ui.shadcn.com/docs/registry/namespace) are the official behavioral references. A fixed namespace uses `/r/v0.1.2/{name}.json`. The manifest, not a copied hash in this document, supplies each published artifact's SHA-256.
 
-## Required evidence before a compatibility claim
+## Required evidence before a claim that tasks run
 
 Run Button, customer management, CSV Import, Dashboard, existing UI improvement, existing SaaS addition, and review-only independently in **both** clients. Use natural Japanese and English requests across the matrix. Record the exact request, client version, skill scope and package commit, the loaded entry and reference file names and bytes, artifact or diff, tests, network requests, exit codes, and whether an unauthorized file changed. Review-only must leave the worktree unchanged. Button selection must not load Pages. Test explicit and automatic invocation, installation recognition in all four roots, update, pin, removal, and coexistence with another skill. A failed or missing run remains unverified; do not substitute package validation for behavior.
 

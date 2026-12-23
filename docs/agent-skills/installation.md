@@ -1,37 +1,61 @@
-# Install, update, pin, and remove the Flow Design skill
+# Install, update, and remove the Flow Design Skill
 
-The skill is a normal directory. Obtain it from the Skill tag `agent-skills-v0.1.0` and place it under a client's skill root. There is no custom installer. The tag is created on the `main` commit that publishes the Skill; it is separate from the Registry tags `v0.1.0`, `v0.1.1`, and `v0.1.2`. Commit `825ce4427ea4ca5b928672f6bac0c7926ec516eb`, the Registry `v0.1.2` release commit, fixes the existing Flow Design documents and Registry `v0.1.2` that the Skill links to; it predates the Skill and cannot be used to install it.
+The Skill is one ordinary folder, `skills/flow-design/`, published with the tag `agent-skills-v0.1.0` (commit `73691421e3c480f9c0fa2efb2d95821762b19936`). It is separate from the Registry tags `v0.1.0`, `v0.1.1`, and `v0.1.2`. Commit `825ce4427ea4ca5b928672f6bac0c7926ec516eb`, the Registry `v0.1.2` release commit, holds the documents and the Registry version that the Skill links to; it is older than the Skill and cannot be used to install it.
 
-## Obtain the ordinary directory
+| Scope | Shared folder | Claude Code |
+| --- | --- | --- |
+| Project | `.agents/skills/flow-design/` | `.claude/skills/flow-design/` |
+| User | `~/.agents/skills/flow-design/` | `~/.claude/skills/flow-design/` |
+
+[compatibility.md](compatibility.md) lists what was checked for each agent. Put the Skill into one scope only. With a copy in both scopes, Claude Code `2.1.334` loaded the user copy, and Codex CLI `0.173.0` listed both copies, injected neither body for `$flow-design`, and read the project copy.
+
+## Install with the skills installer
+
+In the root of the project:
 
 ```sh
-git clone https://github.com/ISSEI51/flow-design.git flow-design-skill-source
-cd flow-design-skill-source
-git checkout --detach agent-skills-v0.1.0
-test -f skills/flow-design/SKILL.md
-node skills/flow-design/scripts/check-package.mjs
+npx skills@1.12.2 add https://github.com/ISSEI51/flow-design/tree/agent-skills-v0.1.0/skills/flow-design --agent universal claude-code --copy
 ```
 
-Record `git rev-parse HEAD` and the command's output. A failed checkout, missing file, or failed package check stops installation. The GitHub checkout obtains the regular directory, including its references and license. GitHub's `gh skill install` is not used here because the tested local `gh` does not expose that command.
+The installer is [vercel-labs/skills](https://github.com/vercel-labs/skills); version `1.12.2` needs Node.js 22.20 or later, and it uses Git. `universal` is its name for the shared folder. Leave out `claude-code` if Claude Code is not used.
 
-| Client | Project root | User root |
-| --- | --- | --- |
-| Claude Code | `<project>/.claude/skills/flow-design/` | `~/.claude/skills/flow-design/` |
-| Codex CLI | `<project>/.agents/skills/flow-design/` | `~/.agents/skills/flow-design/` |
+The following was observed with `1.12.2` on 2026-12-23, on macOS, in empty projects and with a temporary home directory:
 
-For a new installation, verify that the destination does not already contain a `flow-design` directory. Choose one intended scope and copy the checked `skills/flow-design` directory there. For example, enter the project root, create `.claude/skills`, then run `test ! -e .claude/skills/flow-design && cp -R /path/to/flow-design/skills/flow-design .claude/skills/flow-design` with the actual source path. Use the Codex project root for Codex. Do not copy just `SKILL.md`; the five references and license are part of the package. Restart or refresh the client according to its documented discovery behavior, then confirm that the skill is listed and can be explicitly invoked (Claude Code: begin the request with `/flow-design`; Codex CLI: include `$flow-design` in the request). Test automatic selection separately with a natural UI request. A file copy alone does not prove client recognition.
+- **Questions.** The command asks for the scope (Project or Global) and shows a summary to confirm. After the installation it can offer its own Skill `find-skills` once; Flow Design does not use it. A script or an agent has no terminal to answer in: add `-y` for the project, or `-g -y` for the user scope. `-y` also accepts the replacement of an existing folder.
+- **Result.** Both folders are equal to `skills/flow-design` at the tag. A project gets `skills-lock.json` with the tag and its commit; the user scope records them in `~/.agents/.skill-lock.json`.
+- **An existing `flow-design` folder.** The summary names it with `overwrites:`. After Yes, or with `-y`, the whole folder is replaced, including files that the Skill does not have. After No, nothing changes.
+- **`--copy`.** Without it, `.claude/skills/flow-design` is a symbolic link to `.agents/skills/flow-design`. With it, both are real folders.
+- **Without `--agent`.** The installer asks for the agents. With `-y` in an empty project, it reported "Installing to all 78 agents", and wrote `.agents/skills/flow-design` and a link in `.claude/skills/`; it skipped 20 agents that have no folder in the project. The command above names the two folders, so the result does not depend on the project.
+- **Telemetry.** The installer sends usage data, which its [documentation](https://github.com/vercel-labs/skills/blob/main/docs/troubleshooting.md#telemetry) describes as anonymous, with the repository and Skill name of a public GitHub source, and asks a service for a security audit of the source. `DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1` turns off both.
 
-For a user-scope test on a shared machine, first check that no same-named skill already occupies the target. Serialize the placement with other tests, avoid changing authentication or global client settings, and remove only files created by that test. Do not alter `HOME` or `CODEX_HOME` to simulate user scope. Keep the original source and installation evidence outside the product repository if they are test artifacts.
+## Copy it manually
 
-Observed in the 2026-12-08 validation with Claude Code `2.1.334` (see [validation record](validation.md#claude-code)): the validation profile sets `CLAUDE_CONFIG_DIR`, and the client read user Skills from `$CLAUDE_CONFIG_DIR/skills/`. In print-mode sessions, the client loaded the user-scope `SKILL.md` but denied `Read` of its `references/` files because they were outside the session's working directories. The reads succeeded when the session was started with `--add-dir <user skill directory>`. Give the session read access to the installed Skill directory, or approve the reads when the client asks, so that the references are available. Approval at an interactive prompt was not tested.
+This needs Git, and Node.js for the check. Set `dest` to one of the four folders in the table above:
 
-Observed with Codex CLI `0.173.0`: the client listed a user Skill from `~/.agents/skills/` in the actual profile, and `$flow-design` injected its body. In the Codex sandbox, `~/.npm` was not writable, so a Registry install with the CLI needed a package cache in a writable directory.
+```sh
+src=$(mktemp -d)
+dest=.agents/skills/flow-design
+git clone --depth 1 --branch agent-skills-v0.1.0 https://github.com/ISSEI51/flow-design.git "$src"
+if [ -e "$dest" ]; then echo "Already exists: $dest"; else mkdir -p "$dest" && cp -R "$src/skills/flow-design/." "$dest" && node "$dest/scripts/check-package.mjs"; fi
+```
 
-## Update, pin, remove, and coexist
+The check must report `"status": "pass"`. Run it on the copy, as above: in the shallow clone it also looks for the files of the Registry commit, which a shallow clone does not have, and reports `fail`. Copy the whole folder, not only `SKILL.md`; the five references and the license belong to the Skill.
 
-Record the selected skill commit or tag in the consuming project's change history. To update, obtain the new fixed identifier in a separate checkout, run the package check, compare the `skills/flow-design` directory against the installed one, back up any local customization, and replace only this skill directory after approval under the host project's normal change process. Re-run explicit recognition, one relevant natural-language selection, and product checks. A Registry update is separate and may require a different item version and CLI validation.
+## Use it
 
-To remain pinned, keep the installed directory and its recorded commit; do not point it at a branch or a moving `latest` URL. To remove, delete only the `flow-design` directory at the scope where this installation was made after confirming its location and any local edits. Do not remove the entire `.claude/skills` or `.agents/skills` root. Other skills may coexist in adjacent directories. If multiple `flow-design` copies exist at different scopes, the client's own precedence rules apply; confirm which one the client loads before making a version claim. In the 2026-12-08 validation, Claude Code `2.1.334` listed one `flow-design` entry and loaded the user copy when a project copy and a user copy existed at the same time. Codex CLI `0.173.0` listed both copies, injected neither body for `$flow-design`, and the model read the project copy; keep one copy per name for Codex.
+Start a new session. Then name the Skill (`/flow-design` at the start of the request in Claude Code, `$flow-design` in the request in Codex), or ask in ordinary words, such as "Use Flow Design to review this screen". A copied folder does not prove that the agent found the Skill; look at the agent's own list of Skills.
+
+- **Gemini CLI** reads the Skills of a project only after the project folder is trusted.
+- **Claude Code, user scope, print mode:** `2.1.334` loaded `SKILL.md` but denied reads of `references/`, because they are outside the working directories. Start it with `--add-dir <Skill folder>`. The interactive prompt was not tested. If `CLAUDE_CONFIG_DIR` is set, the client reads user Skills from `$CLAUDE_CONFIG_DIR/skills/`.
+- **Codex:** in the sandbox of `0.173.0`, `~/.npm` was not writable, so a Registry install needed a package cache in a writable directory.
+
+## Update and remove
+
+- **Update:** run the install command with the new tag. In the check, a second `add` with another ref replaced both folders completely and changed the ref and commit in `skills-lock.json`. `skills update` stays on the recorded tag. Save your own changes first, then check that the agent still lists the Skill.
+- **Keep a version:** the installed folder does not change by itself. Do not install from a branch.
+- **Remove:** `npx skills@1.12.2 remove flow-design`, with `-g` for the user scope. It removed both folders and the entry in the lock file, and left another Skill in `.claude/skills/` in place. For a manual copy, delete only the `flow-design` folder, not the `skills` folder around it.
+
+An update of the Registry is separate and can need another item version.
 
 ## Install a published Registry item
 
