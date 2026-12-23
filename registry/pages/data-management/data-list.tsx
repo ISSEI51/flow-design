@@ -1479,7 +1479,7 @@ function FilterSelect({ label, value, options, onChange, testId, loading = false
   const plain = (v: string) => (v === ALL ? t("すべて") : v === MANY ? value.map(name).join(separator) : name(v))
   return (
     <Select items={items} value={current} onValueChange={(v) => (v === MANY ? undefined : onChange(v === ALL || v == null ? [] : [String(v)]))}>
-      <SelectTrigger aria-label={label} className="w-auto min-w-40 max-w-72" data-testid={testId}>
+      <SelectTrigger aria-label={label} className="w-auto max-w-[min(18rem,100%)] min-w-[min(10rem,100%)]" data-testid={testId}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

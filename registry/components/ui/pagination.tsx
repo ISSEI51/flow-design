@@ -23,7 +23,7 @@ function Pagination({ className, "aria-label": ariaLabel = "ページ送り", ..
 }
 
 function PaginationContent({ className, ...props }: React.ComponentProps<"ul">) {
-  return <ul data-slot="pagination-content" className={cn("flex items-center gap-1", className)} {...props} />
+  return <ul data-slot="pagination-content" className={cn("flex min-w-0 flex-wrap items-center gap-1", className)} {...props} />
 }
 
 function PaginationItem(props: React.ComponentProps<"li">) {
@@ -238,7 +238,7 @@ function PageSizeSelect({
   const id = React.useId()
   const items = pageSizeOptions.map((n) => ({ value: n, label: `${formatCount(n)}${unit}` }))
   return (
-    <div data-slot="pagination-page-size" className="flex items-center gap-2">
+    <div data-slot="pagination-page-size" className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
       <span id={id} className="text-ui whitespace-nowrap text-muted-foreground">
         {label}
       </span>
@@ -255,7 +255,7 @@ function PageSizeSelect({
           aria-labelledby={id}
           aria-disabled={disabled || undefined}
           data-disabled={disabled ? "" : undefined}
-          className="w-auto min-w-28 text-ui pointer-coarse:min-h-12"
+          className="w-auto max-w-full min-w-28 text-ui pointer-coarse:min-h-12"
         >
           <SelectValue />
         </SelectTrigger>
@@ -383,7 +383,7 @@ function PaginationControls({
         <span aria-hidden="true">{rangeText}</span>
         <span className="sr-only">{rangeLabel}</span>
       </p>
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-3">
         {onPageSizeChange && (
           <PageSizeSelect
             pageSize={pageSize}
@@ -498,7 +498,7 @@ function CursorPagination({
       <p data-slot="pagination-range" aria-live="polite" className="text-ui tabular-nums whitespace-nowrap">
         {shownCount !== undefined ? labels?.shownCount?.(shownCount) ?? `${formatCount(shownCount)}${unit}を表示中` : null}
       </p>
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-3">
         {onPageSizeChange && pageSize !== undefined && (
           <PageSizeSelect
             pageSize={pageSize}

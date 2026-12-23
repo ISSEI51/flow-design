@@ -281,7 +281,7 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
             <FieldRequiredMark />
           </FieldLabel>
           <Select items={regionItems} value={form.values.region || null} onValueChange={(v) => form.setValue("region", String(v ?? ""), { commit: true })}>
-            <SelectTrigger id={id("region")} aria-required="true" className="w-full sm:w-72" data-testid={`${idPrefix}-region`}>
+            <SelectTrigger id={id("region")} aria-required="true" className="w-full max-w-full sm:w-72" data-testid={`${idPrefix}-region`}>
               <SelectValue placeholder={t("地域を選ぶ")} />
             </SelectTrigger>
             <SelectContent>
@@ -308,7 +308,7 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
             {t("担当者")}
           </FieldLabel>
           <Select items={ownerItems} value={ownerValue} disabled={ownerOptions === null} onValueChange={(v) => form.setValue("ownerId", v === NO_OWNER || v == null ? null : String(v), { commit: true })}>
-            <SelectTrigger id={id("ownerId")} className="w-full sm:w-72" data-testid={`${idPrefix}-owner`}>
+            <SelectTrigger id={id("ownerId")} className="w-full max-w-full sm:w-72" data-testid={`${idPrefix}-owner`}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

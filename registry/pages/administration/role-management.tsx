@@ -295,7 +295,9 @@ function RoleManagementContent<P extends string, F extends string, R extends str
           {t(fetchFailed && editingMode && (
             <DataRegionError variant="warning" title={t("最新のロールを取得できませんでした")} description={t("編集中の内容は残っています。")} onRetry={roles.reload} retryLabel={t("再試行")} data-testid={`${idPrefix}-refresh-error`} />
           ))}
-          <div ref={content} hidden={concealed} className="grid min-w-0 gap-x-12 gap-y-8 md:grid-cols-[16rem_minmax(0,1fr)]">
+          <div ref={content} hidden={concealed} className="@container min-w-0">
+            {/* 文字を拡大して 2 列に収まらない場合は、一覧の下に詳細を置く */}
+            <div className="grid min-w-0 gap-x-12 gap-y-8 @[26rem]:md:grid-cols-[16rem_minmax(0,1fr)]">
             {t(showList && (
               <RoleList
                 roles={list}
@@ -395,6 +397,7 @@ function RoleManagementContent<P extends string, F extends string, R extends str
                 ))}
               </div>
             ))}
+            </div>
           </div>
         </div>
       ))}

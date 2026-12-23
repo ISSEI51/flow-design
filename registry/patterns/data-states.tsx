@@ -119,7 +119,7 @@ function DataRegionError({
               aria-disabled={blocked || undefined}
               aria-describedby={blocked ? reasonId : undefined}
               data-retry-blocked={blocked || undefined}
-              className="aria-disabled:not-data-loading:cursor-not-allowed aria-disabled:not-data-loading:opacity-50"
+              className="[overflow-wrap:anywhere] aria-disabled:not-data-loading:cursor-not-allowed aria-disabled:not-data-loading:opacity-50"
               onClick={() => (blocked ? setReasonShown(true) : onRetry())}
             >
               {retryLabel}

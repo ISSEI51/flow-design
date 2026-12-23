@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils"
 
 const buttonCva = cva(
   [
-    "group/button relative inline-flex shrink-0 items-center justify-center",
+    "group/button relative inline-flex max-w-full shrink-0 items-center justify-center",
     "border border-transparent text-center text-ui font-medium select-none [word-break:auto-phrase]",
     "transition-[color,background-color,border-color,opacity] duration-(--duration-fast) ease-standard",
     "outline-none focus-visible:focus-ring",

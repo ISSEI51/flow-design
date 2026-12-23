@@ -280,3 +280,45 @@ test.describe("確認の間のフォーカス", { tag: "@webkit" }, () => {
     await expect(h1(page)).toBeFocused()
   })
 })
+
+// 文字の大きさ 200%（スマートフォンの幅）で、ページが横にスクロールしない。広い表は、自分の範囲の中で横にスクロールする。
+// 修正の前：再確認のボタン（DataRegionError）が 43〜201px、ページ送りと表示件数が 81〜190px、main の右の外に出た
+test.describe("200% の文字", { tag: "@webkit" }, () => {
+  const routes = {
+    ...Object.fromEntries(Object.entries(screens).map(([name, s]) => [name, s.route])),
+    "Record Create": "data.create",
+    "Analysis Overview": "analytics.overview&period=this-month&comparison=previous-month",
+    "Comparison Report": "analytics.comparison&period=this-month&comparison=previous-month",
+    "Drill-down Detail": "analytics.drill-down&metric=churned-customers&from=2026-07-01&to=2026-09-30",
+  }
+  for (const [name, route] of Object.entries(routes))
+    test(`${name}: with 200 % text the page does not scroll sideways, also while access cannot be verified`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await open(page, route, "en")
+      await expect(page.locator("[data-testid=app-main] [data-slot=skeleton]")).toHaveCount(0)
+      await page.evaluate(() => { document.documentElement.style.fontSize = "200%" })
+      const main = page.getByTestId("app-main")
+      // 幅を変えた後、部品が置き方を測り直して落ち着いた値を読む（直後の 0 を合格にしない）
+      const overflow = () =>
+        main.evaluate(async (e) => {
+          let last = -1
+          for (let same = 0; same < 10; ) {
+            const now = e.scrollWidth - e.clientWidth
+            same = now === last ? same + 1 : 0
+            last = now
+            await new Promise((r) => setTimeout(r, 30))
+          }
+          return last
+        })
+      for (const state of ["verified", "failed"]) {
+        if (state === "failed") {
+          await failAccess(page)
+          await expect(name === "Record Create" ? page.getByTestId("record-create-access-unconfirmed") : main.getByRole("button", { name: retryName })).toBeVisible()
+        }
+        for (const width of [390, 320]) {
+          await page.setViewportSize({ width, height: 844 })
+          expect(await overflow(), `${state}, ${width}px`).toBe(0)
+        }
+      }
+    })
+})
