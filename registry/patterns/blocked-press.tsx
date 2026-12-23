@@ -42,6 +42,7 @@ function BlockedReason({ kind, className, ...props }: React.ComponentProps<"p"> 
  * 行を置くかと、行の高さは、メニューを開いたときに決める（開いている間に項目を動かさない）。開いた後に現れた理由は、配置に加わらない文にする。
  * 開いている間に理由が変わったときは、開いたときの文の高さに収まる文を示す：新しい理由、収まらない場合は「いまは操作できません」、それも
  * 収まらない場合は何も示さない。前の理由は残さない（終わった状態を示すことになる）。項目の説明は、常に新しい理由の全文にする。
+ * 文字の大きさかメニューの幅が変わったときは、収まる文を選び直す。
  * 開いている間に解けた理由は、場所だけを残す。
  * 止まっている間に押し始めた項目を、離すまで実行しない処理（useBlockedPress と同じ規則）も、この部品が、自分を含むメニューに加える。
  * そのため、理由がないときも描画したままにする（条件で外さず、children に null を渡す）。
@@ -52,8 +53,10 @@ function MenuBlockedReason({ id, prefix = "", locale = "ja", children, className
   const [opening] = React.useState({ prefix, children })
   const placed = Boolean(opening.children)
   const changed = placed && (children !== opening.children || prefix !== opening.prefix)
-  // 示す文の候補：0 は理由、1 は短い文、2 は示さない。文が変わるたびに 0 から選び直す
-  const key = `${prefix}\n${children ?? ""}`
+  // 開いたときの文の大きさ。文字の大きさかメニューの幅が変わったことを知るために使う
+  const [size, setSize] = React.useState("")
+  // 示す文の候補：0 は理由、1 は短い文、2 は示さない。文か大きさが変わるたびに 0 から選び直す
+  const key = `${size}\n${prefix}\n${children ?? ""}`
   const [fallback, setFallback] = React.useState({ key, level: 0 })
   const level = changed && fallback.key === key ? fallback.level : 0
   const openingRef = React.useRef<HTMLSpanElement>(null)
@@ -62,6 +65,20 @@ function MenuBlockedReason({ id, prefix = "", locale = "ja", children, className
   React.useLayoutEffect(() => {
     if (openingRef.current && shownRef.current && shownRef.current.offsetHeight > openingRef.current.offsetHeight) setFallback({ key, level: level + 1 })
   }, [key, level])
+  React.useLayoutEffect(() => {
+    const element = openingRef.current
+    if (!element) return
+    const read = () => `${element.offsetWidth}x${element.offsetHeight}`
+    // 監視の開始の通知では選び直さない（上の比較と同じ大きさのため）
+    let last = read()
+    const observer = new ResizeObserver(() => {
+      if (read() === last) return
+      last = read()
+      setSize(last)
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [changed])
   const reason = (
     <span id={id} data-blocked-reason="" className={level > 0 ? "sr-only" : undefined}>
       {children}

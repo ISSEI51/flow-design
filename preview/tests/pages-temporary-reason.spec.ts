@@ -724,6 +724,65 @@ test.describe("開いているメニューの理由が変わる", { tag: "@webki
       expect(lines.at(-1)).toMatch(reload)
     })
 
+    test(`Data List（${locale}）：開いている間にメニューの幅か文字の大きさが変わると、収まる文を選び直す`, async ({ page }) => {
+      const stoppedNames = locale === "en" ? "Edit, Archive: " : "編集、アーカイブ："
+      const full = `${stoppedNames}${text[locale].listOffline}`
+      const short = `${stoppedNames}${locale === "en" ? "Unavailable now" : "いまは操作できません"}`
+      await openScreen(page, locale, { route: "data.list", control: "[data-testid=data-list-create]" })
+      const trigger = page.getByTestId("data-list-row-menu").first()
+      const archive = page.getByTestId("data-list-row-archive")
+      await expect(trigger).toBeVisible()
+      await page.evaluate(() => window.__fdReference!.control.hold("customers.list"))
+      await page.getByRole("columnheader").getByRole("button").first().click()
+      await trigger.click()
+      await openedOverlay(page.getByRole("menu"))
+      await stopped(archive)
+      await setState(page, "connection", true)
+      await expect(archive).toHaveAccessibleDescription(text[locale].listOffline)
+      // 書体によって必要な行の数が違うため、期待する文は、同じ幅で測って決める。width を渡すと、メニューの幅を変えてから測る
+      const measure = (widths: (number | null)[]) =>
+        page.evaluate(
+          ({ widths, full, short }) => {
+            const menu = document.querySelector<HTMLElement>("[role=menu]")!
+            const line = menu.querySelector<HTMLElement>("[data-slot=menu-blocked-reason]")!
+            const opening = line.querySelector<HTMLElement>(":scope > [aria-hidden=true]")!
+            return widths.map((width) => {
+              if (width) for (const name of ["width", "min-width", "max-width"]) menu.style.setProperty(name, `${width}px`)
+              const height = (text: string) => {
+                const probe = document.createElement("span")
+                probe.style.cssText = `position:absolute;visibility:hidden;width:${opening.getBoundingClientRect().width}px`
+                probe.textContent = text
+                line.append(probe)
+                const { offsetHeight } = probe
+                probe.remove()
+                return offsetHeight
+              }
+              return { width, expected: [full, short].find((text) => height(text) <= opening.offsetHeight) ?? "" }
+            })
+          },
+          { widths, full, short },
+        )
+      const shown = () =>
+        page.locator("[data-slot=menu-blocked-reason]").evaluate((line) => {
+          const text = [...line.children].find((e) => e.getAttribute("aria-hidden") !== "true" && !e.classList.contains("sr-only"))
+          return text?.textContent ?? ""
+        })
+      const all = await measure(Array.from({ length: 60 }, (_, i) => 160 + i * 8))
+      const fitting = all.find((e) => e.expected === full)!.width
+      const narrow = all.find((e) => e.expected !== full)!.width
+      for (const width of [fitting, narrow, fitting]) {
+        const [{ expected }] = await measure([width])
+        await expect.poll(shown, `メニューの幅 ${width}px`).toBe(expected)
+        await expect(archive).toHaveAccessibleDescription(text[locale].listOffline)
+      }
+      await page.locator("[role=menu]").evaluate((menu) => ["width", "min-width", "max-width"].forEach((name) => (menu as HTMLElement).style.removeProperty(name)))
+      for (const size of [100, 150, 200, 100]) {
+        await page.evaluate((size) => (document.documentElement.style.fontSize = `${size}%`), size)
+        await expect.poll(async () => (await shown()) === (await measure([null]))[0].expected, `文字の大きさ ${size}%`).toBe(true)
+        await expect(archive).toHaveAccessibleDescription(text[locale].listOffline)
+      }
+    })
+
     test(`Member Management（${locale}）：接続の確認中に開き、機能が停止しても、項目は動かず、説明は新しい理由の全文になる`, async ({ page }) => {
       const { route, guard, item, trigger } = menus["Member Management"]
       const except = locale === "en" ? "All except “Show details”: " : "「詳細を表示」以外："

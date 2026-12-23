@@ -295,9 +295,9 @@ const english: Record<string, string> = {
   "確認できません": "Unable to confirm",
   "円": "yen",
   "オフラインのため操作できません。接続が戻ると操作できます": "Unavailable offline. Available again when the connection returns.",
-  "接続を確認しています。確認できるまで操作できません": "Checking connection. Cannot be operated until confirmed",
-  "障害のため、いまは操作できません": "Due to a problem, it cannot be operated at this time.",
-  "メンテナンス中のため、いまは操作できません": "Due to maintenance, it is currently unavailable.",
+  "接続を確認しています。確認できるまで操作できません": "Checking the connection. Unavailable until the check succeeds.",
+  "障害のため、いまは操作できません": "Temporarily unavailable because of a service issue.",
+  "メンテナンス中のため、いまは操作できません": "Temporarily unavailable because of maintenance.",
   "結果を受け取れませんでした。処理されている場合があります。": "I did not receive my results. It may be processed."
 }
 
