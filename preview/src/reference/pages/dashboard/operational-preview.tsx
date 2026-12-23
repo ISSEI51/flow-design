@@ -116,7 +116,12 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
   const scopeKey = referenceScopeKey(scope)
   const accessSignal = useAccessSignal(scope.workspaceId)
   const access = useAccess<string, string, ReferenceGrants>({ scopeKey, revision: accessSignal, fetcher: ({ signal }) => api.access.get(scope, { signal }) })
-  const content = resolveContentAccess(access, { view: ["analytics.view", "applications.view"] })
+  // 接続が回復した後の、認可の取得し直しの間：権限の変更の知らせがない限り、前の権限で表示を続ける（whileUnverified: "keep"）。
+  // 表示を読み込み中に替えると、切断の間も見えていた操作がなくなり、押下が失われるため。変更の操作は、確認が終わるまで止める
+  const [rechecking, setRechecking] = useState<{ signal: number } | null>(null)
+  if (rechecking && access.verified) setRechecking(null)
+  const keeping = rechecking !== null && rechecking.signal === accessSignal && access.status === "refreshing"
+  const content = resolveContentAccess(access, { view: ["analytics.view", "applications.view"], whileUnverified: keeping ? "keep" : "hide" })
   const verified = content.mode === "edit" || content.mode === "read-only"
   const dataScope = referenceDataScopeKey({ ...scope, authzRevision: verified && access.grants ? access.grants.revision : "unverified" })
   const timeZone = access.grants?.workspace.timeZone ?? "Asia/Tokyo"
@@ -214,6 +219,7 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
   })
   useEffect(() => {
     if (recovered === 0) return
+    setRechecking({ signal: accessSignal })
     accessReload.current()
     reloadAll()
   }, [recovered]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -598,7 +604,7 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
   const attentionItems = (jobs.data?.attention ?? []).filter((j) => !pinnedIds.has(j.id)).map(toItem)
 
   const processPresentation = presentAction(decideAccess(access, { permissions: ["applications.process"] }), { relevance: "task" })
-  const processReason = processPresentation.mode === "disabled" ? (en ? "You do not have permission to process applications." : restrictionText(processPresentation.reason, { permission: (p) => permissionById.get(p as PermissionId)?.label ?? p })) : null
+  const processReason = processPresentation.mode === "disabled" ? (en ? (processPresentation.reason.kind === "authorization" ? "You do not have permission to process applications." : "Checking your permissions. Actions are unavailable until they are confirmed.") : restrictionText(processPresentation.reason, { permission: (p) => permissionById.get(p as PermissionId)?.label ?? p })) : null
 
   const focusStatus = !params.jobId || !jobs.data ? null : listedFocus ? "found" : extraJob?.id === params.jobId ? (extraJob.job ? "found" : "missing") : null
   const focusJob = params.jobId && focusStatus ? { id: params.jobId, status: focusStatus as "found" | "missing" } : null
@@ -635,7 +641,8 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
         // 説明を置かない：模擬のデータであることは、ほかの Pages と同じく画面の下の「検証用の操作（模擬のデータ。製品の画面ではありません）」で示し、
         // 画面の目的（申込とシステムの処理の状況）は、各領域の見出しで示す
         connection={{
-          status: connectivity.status,
+          // 認可を確かめ直している間は、操作を止めたままにする
+          status: online && keeping ? "connecting" : connectivity.status,
           checking: connectivity.checking,
           onCheck: () => void connectivity.check(),
           lastConfirmedLabel: connectivity.confirmedAt ? clockTime(connectivity.confirmedAt, timeZone) : null,

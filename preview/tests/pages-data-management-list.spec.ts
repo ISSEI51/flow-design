@@ -245,9 +245,12 @@ test.describe("Data List: states", () => {
   test("offline keeps the list readable and stops changes and export with the reason", async ({ page }) => {
     await open(page)
     await page.evaluate(() => window.__fdReference!.control.setConnection(false))
-    await expect(page.getByTestId("data-list-restrictions")).toContainText("オフライン")
-    await expect(page.getByTestId("data-list-create")).toHaveAttribute("aria-disabled", "true")
-    await expect(page.getByTestId("data-list-export")).toHaveAttribute("aria-disabled", "true")
+    // 理由は、表の上に行を加えず、止めた操作の説明にする（押したときの表示は pages-temporary-reason.spec.ts で確かめる）
+    for (const id of ["data-list-create", "data-list-export"]) {
+      await expect(page.getByTestId(id)).toHaveAttribute("aria-disabled", "true")
+      await expect(page.getByTestId(id)).toHaveAccessibleDescription(/オフラインのため操作できません/)
+    }
+    await expect(page.getByTestId("data-list-restrictions")).toHaveCount(0)
     await expect(rowNames(page)).toHaveCount(25)
     await page.evaluate(() => window.__fdReference!.control.setConnection(true))
     await expect(page.getByTestId("data-list-create")).not.toHaveAttribute("aria-disabled", "true")

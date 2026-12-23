@@ -298,6 +298,15 @@ function diffPermissions<P extends string>(before: readonly P[], after: readonly
   }
 }
 
+/**
+ * 一時的な理由か（状態が変わると、利用者が何もしなくても現れるか消える理由：認可の確認中と確認の失敗、機能の停止、接続、処理中）。
+ * 一時的な理由は、現れるときと消えるときに操作を動かさないよう、見える行にせず、操作の説明（aria-describedby）と、
+ * 押したときの Popover で示す（blocked-press.tsx。定義は permission-states.md の「一時的な理由」）。権限、契約プラン、前提の設定は、常に見える文で示す
+ */
+function isTemporaryRestriction(reason: Pick<Restriction, "kind"> | null | undefined): boolean {
+  return reason?.kind === "unresolved" || reason?.kind === "service" || reason?.kind === "connectivity" || reason?.kind === "pending"
+}
+
 /** 理由の既定の文。製品は labels で権限、機能、前提の設定の名前を渡す。文そのものを製品の文に置き換えてもよい */
 function restrictionText<P extends string, F extends string>(
   reason: Restriction<P, F>,
@@ -332,7 +341,7 @@ function restrictionText<P extends string, F extends string>(
   }
 }
 
-export { decideAccess, diffPermissions, isAccessVerified, pageAccessFromStatus, presentAction, resolveContentAccess, restrictionText, unverifiedStatus }
+export { decideAccess, diffPermissions, isAccessVerified, isTemporaryRestriction, pageAccessFromStatus, presentAction, resolveContentAccess, restrictionText, unverifiedStatus }
 export type {
   AccessDecision,
   AccessGrants,

@@ -14,7 +14,8 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { cn } from "@/lib/utils"
-import { decideAccess, presentAction, resolveContentAccess, type AccessResult } from "@/patterns/access"
+import { decideAccess, isTemporaryRestriction, presentAction, resolveContentAccess, type AccessResult } from "@/patterns/access"
+import { TemporaryReason, useBlockedPress } from "@/patterns/blocked-press"
 import { AccessState } from "@/patterns/access-state"
 import { useBrowseData } from "@/patterns/browse-data"
 import { ConfirmActionDialog } from "@/patterns/confirm-action"
@@ -310,6 +311,7 @@ function RoleManagementContent<P extends string, F extends string, R extends str
                     roles={list}
                     canSave={manageDecision.allowed}
                     blockedReason={reasonText(manageDecision)}
+                    blockedTemporary={!manageDecision.allowed && isTemporaryRestriction(manageDecision.reason)}
                     operations={operations}
                     concealed={concealed}
                     onDone={(id) => select({ roleId: id, mode: "view" })}
@@ -347,6 +349,7 @@ function RoleManagementContent<P extends string, F extends string, R extends str
                     canManage={structure.mode === "edit"}
                     manageDecision={manageDecision}
                     blockedReason={reasonText(manageDecision)}
+                    blockedTemporary={!manageDecision.allowed && isTemporaryRestriction(manageDecision.reason)}
                     operations={operations}
                     onEdit={() => change({ roleId: selected.id, mode: "edit" })}
                     onCancelEdit={() => change({ roleId: selected.id, mode: "view" })}
@@ -477,6 +480,8 @@ type DetailProps<P extends string, F extends string, R extends string> = RoleMan
   canManage: boolean
   manageDecision: ReturnType<typeof decideAccess<P, F>>
   blockedReason: string | null
+  /** blockedReason が一時的な理由（接続、機能の停止など）か。見える行にせず、押したときに示す（blocked-press.tsx） */
+  blockedTemporary: boolean
   operations: ReturnType<typeof useAdminOperations>
   onEdit: () => void
   onCancelEdit: () => void
@@ -490,7 +495,8 @@ type DetailProps<P extends string, F extends string, R extends string> = RoleMan
 function RoleDetail<P extends string, F extends string, R extends string>(props: DetailProps<P, F, R>) {
   const t = usePageText()
   const locale = usePageLocale()
-  const { role, roles, catalog, canManage, manageDecision, blockedReason, operations, onOpenMembers, idPrefix } = props
+  const { role, roles, catalog, canManage, manageDecision, blockedReason, blockedTemporary, operations, onOpenMembers, idPrefix } = props
+  const { pressProps, pressReason } = useBlockedPress()
   const [deletingFrom, setDeletingFrom] = React.useState<ScopeSnapshot | null>(null)
   const deleting = deletingFrom !== null && operations.isCurrent(deletingFrom)
   const setDeleting = (open: boolean) => setDeletingFrom(open ? operations.capture() : null)
@@ -525,14 +531,18 @@ function RoleDetail<P extends string, F extends string, R extends string>(props:
             </p>
           </div>
           {t(canManage && role.kind === "custom" && (
-            <div className="flex flex-wrap items-start gap-2">
+            <div className="flex flex-wrap items-start gap-2" {...pressProps}>
               <Button variant="secondary" disabled={!editable || !manageDecision.allowed} focusableWhenDisabled aria-describedby={fixedReason ?? blockedReason ? `${idPrefix}-role-reason` : undefined} onClick={props.onEdit} data-testid={`${idPrefix}-edit`}>{t("編集")}</Button>
               <Button variant="ghost" className="text-destructive" disabled={!editable || !manageDecision.allowed} focusableWhenDisabled aria-describedby={fixedReason ?? blockedReason ? `${idPrefix}-role-reason` : undefined} onClick={() => setDeleting(true)} data-testid={`${idPrefix}-delete`}>{t("削除")}</Button>
             </div>
           ))}
         </div>
         {t(role.description && <p className="max-w-[40rem] text-body [word-break:auto-phrase]">{roleDescription(role, locale)}</p>)}
-        {t(canManage && role.kind === "custom" && (fixedReason ?? blockedReason) && (
+        {pressReason}
+        {t(canManage && role.kind === "custom" && !fixedReason && blockedReason && blockedTemporary && (
+          <TemporaryReason id={`${idPrefix}-role-reason`} data-testid={`${idPrefix}-role-reason`}>{t(blockedReason)}</TemporaryReason>
+        ))}
+        {t(canManage && role.kind === "custom" && (fixedReason ?? (blockedTemporary ? null : blockedReason)) && (
           <p id={`${idPrefix}-role-reason`} className="text-ui text-muted-foreground" data-testid={`${idPrefix}-role-reason`}>
             {t(fixedReason ?? blockedReason)}
           </p>
@@ -578,6 +588,7 @@ function RoleDetail<P extends string, F extends string, R extends string>(props:
           catalog={catalog}
           inUse={inUse}
           blockedReason={blockedReason}
+          blockedTemporary={blockedTemporary}
           canAssign={props.canAssign}
           onClose={() => setDeleting(false)}
           onConfirm={async (reassignTo) => {
@@ -634,6 +645,7 @@ function DeleteRoleDialog<P extends string, R extends string>({
   catalog,
   inUse,
   blockedReason,
+  blockedTemporary,
   canAssign,
   onClose,
   onConfirm,
@@ -645,6 +657,8 @@ function DeleteRoleDialog<P extends string, R extends string>({
   catalog: PermissionCatalog<P>
   inUse: number
   blockedReason: string | null
+  /** blockedReason が一時的な理由（接続、機能の停止など）か。見える行にせず、押したときに示す（blocked-press.tsx） */
+  blockedTemporary: boolean
   onClose: () => void
   onConfirm: (reassignTo: R | null) => Promise<{ error: string } | { unknown: string } | void>
   idPrefix: string
@@ -681,6 +695,7 @@ function DeleteRoleDialog<P extends string, R extends string>({
       confirmLabel={needsTarget && next ? locale === "en" ? `Migrate to ${roleName(next, locale)} and remove role` : `${next.name}に移行してロールを削除` : t("ロールを削除")}
       // 移行先の選択は、対象の変更ではない（実行のボタンの名前に示す）。対象のロール、版、使用している人数が変われば確かめ直す
       targetKey={JSON.stringify([role.id, role.version, role.memberCount, role.pendingInvitations])}
+      blockedReasonTemporary={blockedReason !== null && blockedTemporary}
       blockedReason={t(blocked ?? undefined)}
       onConfirm={() => onConfirm(needsTarget ? target : null)}
       data-testid={`${idPrefix}-delete-dialog`}
@@ -719,6 +734,8 @@ type EditorProps<P extends string, F extends string, R extends string> = RoleMan
   roles: readonly RoleItem<P, R>[]
   canSave: boolean
   blockedReason: string | null
+  /** blockedReason が一時的な理由（接続、機能の停止など）か。見える行にせず、押したときに示す（blocked-press.tsx） */
+  blockedTemporary: boolean
   operations: ReturnType<typeof useAdminOperations>
   onDone: (id: R) => void
   onCancel: () => void
@@ -739,11 +756,13 @@ function RoleEditor<P extends string, F extends string, R extends string>({
   actions,
   canSave,
   blockedReason,
+  blockedTemporary,
   operations,
   onDone,
   onCancel,
   idPrefix,
 }: EditorProps<P, F, R>) {
+  const { pressProps, pressReason } = useBlockedPress()
   const t = usePageText()
   const locale = usePageLocale()
   // 編集の基準：編集を始めた時点のロール（版、権限、継承）。一覧を取得し直しても、基準と送る版を変えない
@@ -1056,11 +1075,14 @@ function RoleEditor<P extends string, F extends string, R extends string>({
         {t(checkText)}
       </p>
 
+      {pressReason}
       <FormActions
+        {...pressProps}
         notice={
           t(<>
             <SaveBlockerNotice locale={locale} id={`${idPrefix}-editor-notice`} blockers={form.blockers} hidden={form.submitting || form.composing} unchanged={form.unchanged} />
-            {t(blockedReason && (
+            {t(blockedReason && blockedTemporary && <TemporaryReason id={`${idPrefix}-editor-blocked`}>{t(blockedReason)}</TemporaryReason>)}
+            {t(blockedReason && !blockedTemporary && (
               <p id={`${idPrefix}-editor-blocked`} className="text-ui text-muted-foreground">
                 {t(blockedReason)}
               </p>
@@ -1102,6 +1124,7 @@ function RoleEditor<P extends string, F extends string, R extends string>({
           }
           confirmLabel={t("保存する")}
           targetKey={impactShown ? JSON.stringify([impactShown.impactKey, granted]) : undefined}
+          blockedReasonTemporary={impactReady && blockedTemporary}
           blockedReason={t(!impactReady ? (impact.status === "error" || impact.refreshFailed ? "影響を確認できませんでした" : "影響を確認しています") : (blockedReason ?? undefined))}
           onConfirm={async () => {
             if (!impactShown || !impactReady) return { error: "影響を確認できていません。" }

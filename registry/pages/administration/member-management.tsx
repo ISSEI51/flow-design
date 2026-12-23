@@ -49,6 +49,7 @@ import { SaveBlockerNotice, focusFormControl } from "@/patterns/form-layout"
 import { captureListPosition, useListPositionRestore, type ListPosition } from "@/patterns/list-detail"
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
 import { PageLayout } from "@/patterns/page-layout"
+import { TemporaryReason, useBlockedPress } from "@/patterns/blocked-press"
 import { RestrictedAction } from "@/patterns/restricted-action"
 import { TableScrollArea } from "@/patterns/table-scroll-area"
 import { DiscardChangesAlert, useUnsavedChanges } from "@/patterns/unsaved-changes"
@@ -415,6 +416,10 @@ function MemberList<P extends string, F extends string, R extends string>({
   const manageReason = !manage.allowed ? (operations.blockedReason && manage.reason.kind === "pending"
     ? t(operations.blockedReason)
     : administrationRestrictionText(manage.reason, locale, locale === "en" ? { permission: permissionLabelOf(catalog) } : undefined)) : null
+  // 変更の操作は、変更の権限がある利用者だけに示す。示している間に止める理由（接続、機能の停止、結果の確認の前、権限の確認中）は、
+  // どれも一時的なため、見える行にしない（blocked-press.tsx）
+  const { pressProps, pressReason } = useBlockedPress()
+  const bulkReasonId = `${idPrefix}-bulk-reason`
   /** 実行の直前に、最新の認可で判断し直す。許可されない場合は、理由を示して送らない */
   const allowedNow = (target: string | null = null) => {
     const d = decideAccess(access.latest(), requirement)
@@ -868,8 +873,8 @@ function MemberList<P extends string, F extends string, R extends string>({
       labels={locale === "en" ? englishSelectionLabels : undefined}
       className="min-w-0"
       // 結果が不明の一括の変更を照会している間は、新しい一括の変更を始めない（照会の結果を、別の実行の結果に反映しないため）
-      disabled={locked || !manage.allowed || checkingBulk}
-      disabledReason={t(manageReason ?? (checkingBulk ? "状態を確認しています" : members.refreshFailed ? "再取得するまで操作できません" : undefined))}
+      disabled={locked || checkingBulk}
+      disabledReason={t((checkingBulk ? "状態を確認しています" : members.refreshFailed ? "再取得するまで操作できません" : undefined))}
       selectedCount={selection.mode === "ids" ? (selection.count ?? 0) : 0}
       hiddenCount={selection.hiddenCount ?? 0}
       onClearSelection={selection.clear}
@@ -878,9 +883,16 @@ function MemberList<P extends string, F extends string, R extends string>({
         <BulkRunStatus locale={locale} action={action.running!.action} count={action.running!.target.kind === "ids" ? action.running!.target.ids.length : (action.running!.target.expectedCount ?? 0)} progress={action.progress} />
       ) : (
         <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="secondary" size="sm" data-testid={`${idPrefix}-bulk-role`} />}>
-            <UserRoundCog />{t("ロールを変更")}<ChevronDown />
-          </DropdownMenuTrigger>
+          <span className="contents" {...pressProps}>
+            <DropdownMenuTrigger
+              disabled={!manage.allowed}
+              render={<Button variant="secondary" size="sm" disabled={!manage.allowed} focusableWhenDisabled aria-describedby={manageReason ? bulkReasonId : undefined} data-testid={`${idPrefix}-bulk-role`} />}
+            >
+              <UserRoundCog />{t("ロールを変更")}<ChevronDown />
+            </DropdownMenuTrigger>
+            {t(manageReason && <TemporaryReason id={bulkReasonId}>{t(manageReason)}</TemporaryReason>)}
+            {pressReason}
+          </span>
           <DropdownMenuContent align="end">
             <DropdownMenuGroup>
               <DropdownMenuLabel>{locale === "en" ? `Change roles for ${(selection.count ?? 0).toLocaleString("en-US")} members` : `${selection.count ?? 0}人のロールを変更`}</DropdownMenuLabel>
@@ -1155,6 +1167,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         // 結果が不明の後に照会で解いた場合は、同じ対象でも実行のボタンを示し直す（resolved を含める）
         targetKey={confirm ? `${scopeKey}:${confirm.kind}:${confirm.item.id}:${confirm.item.version}:${operations.resolved}` : undefined}
         blockedReason={manageReason ?? undefined}
+        blockedReasonTemporary
         onConfirm={async () => {
           if (!confirm) return
           if (!allowedNow()) return { error: t("最新の権限では、この操作はできません。") }
@@ -1205,6 +1218,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         title={bulkPending ? locale === "en" ? `Change the roles of ${selection.count ?? 0} people to ${bulkPending.name}?` : `${selection.count ?? 0}人のロールを${bulkPending.name}に変更しますか？` : ""}
         confirmLabel={bulkPending ? t(`${selection.count ?? 0}人のロールを変更`) : ""}
         targetKey={bulkTargetKey}
+        blockedReasonTemporary={manageReason !== null || locked}
         blockedReason={
           manageReason ??
           (locked ? t("一覧を取得し直すまで実行できません") : undefined) ??
@@ -1520,11 +1534,13 @@ function MemberDetailSheet({
   const self = item?.kind === "member" && item.isSelf
   const lastOwner = item?.kind === "member" && impact?.isLastOwner === true
   // 無効にした操作の理由（操作の近くに 1 つだけ示し、無効の操作から aria-describedby で関連付ける）
+  // 一時的な理由（接続、取得し直し、処理中など）は、見える行にしない。押したときに、操作の近くで示す（blocked-press.tsx）。
+  // 対象の性質による理由は、見える行に示す。一時的な理由がある間も外さない（ボタンの位置を変えない）
+  const { pressProps, pressReason } = useBlockedPress()
   const reasonId = `${idPrefix}-sheet-reason`
+  const temporaryId = `${idPrefix}-sheet-temporary-reason`
+  const blockedReason = manageReason ?? (locked ? t("一覧を取得し直すまで操作できません") : null) ?? (busy ? t("処理が終わるまで操作できません") : null)
   const reason =
-    manageReason ??
-    (locked ? t("一覧を取得し直すまで操作できません") : null) ??
-    (busy ? t("処理が終わるまで操作できません") : null) ??
     (lastOwner ? t("この組織の最後の所有者です。組織には所有者が 1 人以上必要なため、ロールの変更、利用の停止、組織からの除外はできません。先に、ほかのメンバーを所有者にしてください。") : null) ??
     (item?.kind === "member" && item.status !== "active" ? t("利用を再開すると、ロールを変更できます。") : null)
   return (
@@ -1610,29 +1626,29 @@ function MemberDetailSheet({
               ))}
             </SheetBody>
             {t(canEdit && !self && (
-              <SheetFooter className="flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-start">
+              <SheetFooter className="flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-start" {...pressProps}>
                 {t(item.kind === "member" ? (
                   <>
                     <Button
                       variant="secondary"
                       disabled={blocked || lastOwner || item.status !== "active" || !rolesReady}
                       focusableWhenDisabled
-                      aria-describedby={blocked || lastOwner || item.status !== "active" ? reasonId : undefined}
+                      aria-describedby={blocked ? temporaryId : lastOwner || item.status !== "active" ? reasonId : undefined}
                       onClick={() => handlers.changeRole(item)}
                       data-sheet-action="role"
                       data-testid={`${idPrefix}-sheet-role`}
                     >{t("ロールを変更")}</Button>
                     {t(item.status === "active" ? (
-                      <Button variant="secondary" disabled={blocked || lastOwner} focusableWhenDisabled aria-describedby={blocked || lastOwner ? reasonId : undefined} onClick={() => handlers.confirm({ kind: "deactivate", item })} data-sheet-action="deactivate" data-testid={`${idPrefix}-sheet-deactivate`}>{t("利用を停止")}</Button>
+                      <Button variant="secondary" disabled={blocked || lastOwner} focusableWhenDisabled aria-describedby={blocked ? temporaryId : lastOwner ? reasonId : undefined} onClick={() => handlers.confirm({ kind: "deactivate", item })} data-sheet-action="deactivate" data-testid={`${idPrefix}-sheet-deactivate`}>{t("利用を停止")}</Button>
                     ) : (
-                      <Button variant="secondary" disabled={blocked} focusableWhenDisabled aria-describedby={blocked ? reasonId : undefined} onClick={() => handlers.confirm({ kind: "reactivate", item })} data-sheet-action="reactivate" data-testid={`${idPrefix}-sheet-reactivate`}>{t("利用を再開")}</Button>
+                      <Button variant="secondary" disabled={blocked} focusableWhenDisabled aria-describedby={blocked ? temporaryId : undefined} onClick={() => handlers.confirm({ kind: "reactivate", item })} data-sheet-action="reactivate" data-testid={`${idPrefix}-sheet-reactivate`}>{t("利用を再開")}</Button>
                     ))}
-                    <Button variant="ghost" className="text-destructive" disabled={blocked || lastOwner} focusableWhenDisabled aria-describedby={blocked || lastOwner ? reasonId : undefined} onClick={() => handlers.confirm({ kind: "remove", item })} data-testid={`${idPrefix}-sheet-remove`}>{t("組織から除外")}</Button>
+                    <Button variant="ghost" className="text-destructive" disabled={blocked || lastOwner} focusableWhenDisabled aria-describedby={blocked ? temporaryId : lastOwner ? reasonId : undefined} onClick={() => handlers.confirm({ kind: "remove", item })} data-testid={`${idPrefix}-sheet-remove`}>{t("組織から除外")}</Button>
                   </>
                 ) : (
                   <>
-                    <Button variant="secondary" disabled={blocked} focusableWhenDisabled aria-describedby={blocked ? reasonId : undefined} onClick={() => handlers.resend(item)} data-testid={`${idPrefix}-sheet-resend`}>{t("招待を送り直す")}</Button>
-                    <Button variant="ghost" className="text-destructive" disabled={blocked} focusableWhenDisabled aria-describedby={blocked ? reasonId : undefined} onClick={() => handlers.confirm({ kind: "revoke", item })} data-testid={`${idPrefix}-sheet-revoke`}>{t("招待を取り消す")}</Button>
+                    <Button variant="secondary" disabled={blocked} focusableWhenDisabled aria-describedby={blocked ? temporaryId : undefined} onClick={() => handlers.resend(item)} data-testid={`${idPrefix}-sheet-resend`}>{t("招待を送り直す")}</Button>
+                    <Button variant="ghost" className="text-destructive" disabled={blocked} focusableWhenDisabled aria-describedby={blocked ? temporaryId : undefined} onClick={() => handlers.confirm({ kind: "revoke", item })} data-testid={`${idPrefix}-sheet-revoke`}>{t("招待を取り消す")}</Button>
                   </>
                 ))}
                 {t(reason && (
@@ -1640,6 +1656,8 @@ function MemberDetailSheet({
                     {t(reason)}
                   </p>
                 ))}
+                {t(blockedReason && <TemporaryReason id={temporaryId} data-testid={`${idPrefix}-sheet-temporary-reason`}>{t(blockedReason)}</TemporaryReason>)}
+                {pressReason}
               </SheetFooter>
             ))}
           </>
@@ -1706,6 +1724,7 @@ function ChangeRoleDialog<P extends string, R extends string>({
   const changed = next !== undefined && next.id !== item.roleId
   const { added, removed } = next && current ? diffPermissions(current.permissions, next.permissions) : { added: [], removed: [] }
   const lastOwner = impact?.isLastOwner === true
+  const { pressProps, pressReason } = useBlockedPress()
   const reasonId = `${idPrefix}-role-reason`
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -1773,12 +1792,9 @@ function ChangeRoleDialog<P extends string, R extends string>({
               </Alert>
             ))}
           </DialogBody>
-          <DialogFooter>
-            {t(blockedReason && !unknown && (
-              <p id={reasonId} className="text-ui text-muted-foreground sm:me-auto">
-                {t(blockedReason)}
-              </p>
-            ))}
+          <DialogFooter {...pressProps}>
+            {t(blockedReason && !unknown && <TemporaryReason id={reasonId}>{t(blockedReason)}</TemporaryReason>)}
+            {pressReason}
             <Button type="button" variant="secondary" onClick={onClose} disabled={busy || checking}>
               {t(unknown ? "閉じる" : "キャンセル")}
             </Button>
@@ -1846,6 +1862,7 @@ function InviteDialog<P extends string, R extends string>({
   onReauthenticateNeeded: (retry: () => void) => void
   idPrefix: string
 }) {
+  const { pressProps, pressReason } = useBlockedPress()
   const t = usePageText()
   const locale = usePageLocale()
   const fields = React.useMemo<FormFields<InviteValues>>(
@@ -2016,12 +2033,9 @@ function InviteDialog<P extends string, R extends string>({
               />
               </div>
             </DialogBody>
-            <DialogFooter>
-              {t(blockedReason && (
-                <p id={`${idPrefix}-invite-blocked`} className="text-ui text-muted-foreground sm:me-auto">
-                  {t(blockedReason)}
-                </p>
-              ))}
+            <DialogFooter {...pressProps}>
+              {t(blockedReason && <TemporaryReason id={`${idPrefix}-invite-blocked`}>{t(blockedReason)}</TemporaryReason>)}
+              {pressReason}
               <Button type="button" variant="secondary" onClick={close} disabled={form.submitting}>{t("キャンセル")}</Button>
               <Button
                 type="submit"

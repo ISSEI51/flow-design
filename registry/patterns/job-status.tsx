@@ -68,6 +68,7 @@ function JobStatusItem({
   progressLabel,
   description,
   onCancel,
+  cancelBlockedBy,
   cancelLabel,
   actions,
   className,
@@ -92,6 +93,11 @@ function JobStatusItem({
   description?: React.ReactNode
   /** キャンセルを要求する。待機中と処理中の間だけ示す */
   onCancel?: () => void
+  /**
+   * 一時的な理由（接続など）でキャンセルを止めている間の、理由の要素の id（blocked-press.tsx の TemporaryReason）。
+   * ボタンは外さず、同じ場所で止める（外すと、隣の操作が動く）
+   */
+  cancelBlockedBy?: string
   cancelLabel?: string
   /** 結果の確認の操作（ダウンロード、結果を確認など） */
   actions?: React.ReactNode
@@ -113,7 +119,7 @@ function JobStatusItem({
           <div className="flex flex-wrap items-center gap-2">
             {actions}
             {cancellable && (
-              <Button variant="ghost" size="sm" onClick={onCancel}>
+              <Button variant="ghost" size="sm" onClick={onCancel} disabled={cancelBlockedBy !== undefined} focusableWhenDisabled aria-describedby={cancelBlockedBy}>
                 {cancelLabel ?? (locale === "en" ? "Cancel" : "キャンセル")}
               </Button>
             )}

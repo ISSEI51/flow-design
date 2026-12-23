@@ -91,12 +91,14 @@
 
 | 影響の範囲（`ImpactScope`） | 表示の位置（`placementOf`） | 部品 |
 | --- | --- | --- |
-| 特定の操作（`action`） | 操作の近く（`inline`） | 操作の下の文。Button の `aria-describedby` で関連付ける |
+| 特定の操作（`action`） | 操作の近く（`inline`） | 操作の説明（`aria-describedby`）と、押したときの Popover。見える行を加えない（[一時的な理由](permission-states.md#一時的な理由)） |
 | 特定の領域（`region`） | 領域の中の Alert・Error State（`region`） | Data States の `DataRegionError` |
 | 特定のページ（`page`） | ページの中の通知（`page`） | `DataRegionError`、Alert |
 | 複数のページ（`pages`） | 共通の Banner（`banner`） | `SystemBanner` |
 | 製品全体（`product`） | 停止・メンテナンスは専用の状態の画面（`screen`）。オフラインなど、既存のデータを使えるものは Banner | `MinimalShell` と `ServiceUnavailable` |
 
+- 前に取得した結果がある領域は、障害の間も結果を残し、見出しの右の確保した場所（Dashboard Layout の `AnalysisRegion` の `error`、`variant: "warning"`）に、更新していないことと、いつの結果かを示す。結果を障害の表示に置き換えると、領域の高さが変わり、下の操作が動く。現在の値として示さない。
+- 1 度も取得できていない領域は、障害の表示を置く。回復して取得できても、利用者が押すまで内容に替えない。
 - 障害の影響を受けていない機能まで利用不能にしない（検索の障害の間も、一覧の表示と編集、書き出しは使える）。
 - 機能ごとの影響の範囲は製品が決める（プレビューの `componentScope`）。
 
@@ -212,7 +214,7 @@
 - 製品が確認済みの初期状態を持つ場合（例：サーバーで描画するときの取得が成功し、その時刻を画面と一緒に渡す）は、`initialConfirmedAt` にその時刻を渡す。最初の描画から `online`（`confirmedBy: "initial"`）になり、マウントの後の疎通の確認を行わない。サーバーとブラウザで同じ値を渡す。確認していない場合は渡さない。
 - 疎通の確認の API（`probe`）は必須ではない。省略した場合は、製品の要求に応答が届いたとき（`reportReachable()`）だけ `online` にする。通信の失敗（`reportFailure()`）の後は `unknown` に戻し（`lostAt` を記録する）、次の応答まで確認していない状態にする。`probe` がない場合、自動の確認と `check()` は行わない（`check()` は `false` を返す）。製品は「再読み込み」などの取得の操作を置く。
 - 確認していない間（`unknown`）は、`getMutationAvailability` が既定で登録・更新・削除を受け付けない（`reason: "unconfirmed"`）。確認の前に送った要求の失敗を安全に扱える製品だけが `unconfirmed: "allow"` を指定できる。プレビューは既定の `block` を使う。
-- 最初の確認の間も、Banner の表示は `useStableIssues` の遅延（1 秒）に従う（すぐに確認できた場合は何も示さない）。操作の制限はすぐに行い、操作の近くに「接続を確認しています。確認できるまで、〜できません。」と示す。この問題は切断（`connectivity`）と別の ID（`connectivity:unconfirmed`）にし、最初の確認の経過を後の切断の表示に引き継がない。最初の確認から `online` になったことは、回復ではないため復旧を知らせない。
+- 最初の確認の間も、Banner の表示は `useStableIssues` の遅延（1 秒）に従う（すぐに確認できた場合は何も示さない）。操作の制限はすぐに行い、止めた操作の説明と、押したときの Popover で「接続を確認しています。確認できるまで、〜できません。」と示す。この問題は切断（`connectivity`）と別の ID（`connectivity:unconfirmed`）にし、最初の確認の経過を後の切断の表示に引き継がない。最初の確認から `online` になったことは、回復ではないため復旧を知らせない。
 - 最初の確認の間に業務の要求が通信の失敗で終わった場合は、`lostAt` を記録する。確認できた後に `lastOutage` が変わり、再取得が行われる（プレビューでは、最初の表示でサービスに届かなかった一覧を、接続を確認した後に取得し直す）。
 - 接続先（`target`）が変わったら、前の接続先の状態、要求中の確認、予定した確認を捨て、`unknown` から確かめ直す。変わった描画から、前の接続先の状態を返さない。前の接続先の確認の応答は反映しない（`useScopeGuard` の世代で照合する。A → B → A でも最初の A の応答を反映しない）。`reportReachable` と `reportFailure` に `{ target }` を渡すと、現在の接続先と異なる場合は反映しない。
 - 確認の応答は、最新の確認のものだけを反映する。利用者の「再接続を試す」（`check()`）、ブラウザの offline、`reportReachable()` は、要求中の確認を止める（`AbortSignal` を中止し、後から届いた応答を反映しない）。`timeout` を超えたら失敗として扱い、`probe` が `AbortSignal` に従わずに後から応答しても反映しない。

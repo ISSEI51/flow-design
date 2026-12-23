@@ -34,8 +34,11 @@ function PopoverClose(props: PopoverPrimitive.Close.Props) {
 // とタッチの操作を、その向きに scroll できない場合に止める（iPhone の Safari のタッチも止まると考えられる。推測。iPhone
 // では確かめていない）。scroll の途中で端に達した操作は止められないため、overscroll-contain も残す。中の要素で scroll
 // させる場合は、その要素にも overscroll-contain を付ける（docs/web/components/popover.md）。
+// anchor：トリガーを使わずに open で開く場合に、位置の基準にする要素を渡す（押せない操作の理由を、その操作の近くに示すなど）。
+// 省略した場合は、トリガーが基準になる。
 function PopoverContent({
   className,
+  anchor,
   align = "center",
   alignOffset = 0,
   side = "bottom",
@@ -43,12 +46,13 @@ function PopoverContent({
   collisionPadding = 8,
   ...props
 }: PopoverPrimitive.Popup.Props &
-  Pick<PopoverPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset" | "collisionPadding">) {
+  Pick<PopoverPrimitive.Positioner.Props, "anchor" | "align" | "alignOffset" | "side" | "sideOffset" | "collisionPadding">) {
   const overscrollContain = useOverscrollContain<HTMLDivElement>()
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Positioner
         ref={overscrollContain}
+        anchor={anchor}
         align={align}
         alignOffset={alignOffset}
         side={side}

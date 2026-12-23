@@ -89,7 +89,7 @@ export class OperationalDashboardDiagnostics {
             const state: ConnectionState = {
               workspace: document.querySelector<HTMLSelectElement>('[data-testid="reference-verify-workspace"]')?.value ?? null,
               transportOffline: control.isOffline(),
-              connection: connectionText.includes("確認しています") ? "checking" : connectionText.includes("接続できません") ? "offline" : connectionText ? "other" : "absent",
+              connection: connectionText.includes("確認中") ? "checking" : connectionText.includes("接続できません") ? "offline" : connectionText ? "other" : "absent",
               approve: !approve ? "absent" : approve.disabled || approve.getAttribute("aria-disabled") === "true" ? "disabled" : "enabled",
               probes: control.requests("system.probe").slice(-4).map(({ seq, executed, settled, aborted, failure }) => ({ seq, executed, settled, aborted, failure })),
               heldProbes: control.held().filter(({ kind }) => kind === "system.probe").map(({ seq }) => seq),

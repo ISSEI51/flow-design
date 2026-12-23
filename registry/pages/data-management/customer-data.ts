@@ -7,7 +7,7 @@
 //   null を、0 や「契約なし」と同じ表示にしない。
 // - 地域、プラン、担当者の名前は、製品のデータ（選択肢）として受け取る。Page は、特定の製品の値を持たない。
 
-import { decideAccess, presentAction, resolveContentAccess, restrictionText, type AccessSnapshot, type ActionPresentation } from "@/patterns/access-decision"
+import { decideAccess, isTemporaryRestriction, presentAction, resolveContentAccess, restrictionText, type AccessSnapshot, type ActionPresentation } from "@/patterns/access-decision"
 import { getMutationAvailability, type ConnectivityStatus } from "@/patterns/system-status"
 
 // ---------------------------------------------------------------- データ
@@ -209,6 +209,15 @@ export function permitOf(input: AccessInput, action: ActionName, snapshot: Acces
  * 操作の aria-describedby から読める読み上げ用の文として置く（消えたときに、下の操作を動かさない）
  */
 export const transientReason = (permit: Permit) => !permit.allowed && permit.presentation.reason?.kind === "unresolved" && (permit.presentation.reason.status === "loading" || permit.presentation.reason.status === "refreshing")
+
+/**
+ * 一時的な理由か（接続、機能の停止、権限の確認中と確認の失敗）。利用者が何もしなくても現れて消えるため、見える行に置かず、
+ * 操作の説明と、押したときの Popover で示す（blocked-press.tsx。下の操作を動かさない）
+ */
+export const temporaryReason = (permit: Permit) => !permit.allowed && isTemporaryRestriction(permit.presentation.reason)
+
+/** 理由の文を画面の言語にする（permitOf と permitLatest の文は日本語）。画面に示す理由は、必ずこの関数を通す */
+export const localizePermit = (permit: Permit, text: (source: string) => string): Permit => (permit.reason ? { ...permit, reason: text(permit.reason) } : permit)
 
 /** 実行の直前に、最新の認可（access.latest()）と接続で確かめる。イベントの処理の中で呼ぶ */
 export const permitLatest = (input: AccessInput, action: ActionName) => permitOf(input, action, input.access.latest())

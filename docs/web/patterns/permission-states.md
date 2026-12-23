@@ -23,7 +23,8 @@
 | 認可の確認 | `isAccessVerified` | `ready` で、`verified` が `false` ではない場合だけ `true` |
 | 画面での扱い | `presentAction` | 判断の結果と操作の性質（業務の操作か管理の機能か、存在を知らせてよいか、申請できるか）から、`enabled`、`disabled`、`hidden` を返す |
 | 内容の扱い | `resolveContentAccess` | 閲覧と変更の権限、内容の機密性（`sensitivity`）、確認していない間のポリシー（`whileUnverified`）から、`edit`、`read-only`、`hidden`、`pending` を返す |
-| 制限された操作 | `RestrictedAction`（`restricted-action.tsx`） | `hidden` は描画しない。`disabled` は理由の文を操作のすぐ後に表示し、`aria-describedby` で関連付ける。無効の操作もフォーカスできる |
+| 制限された操作 | `RestrictedAction`（`restricted-action.tsx`） | `hidden` は描画しない。`disabled` は理由を `aria-describedby` で関連付ける。権限、契約プラン、前提の設定の理由は、操作のすぐ後に見える文で示す。一時的な理由は、押したときに示す（下の「一時的な理由」）。無効の操作もフォーカスできる |
+| 一時的な理由 | `TemporaryReason`、`useBlockedPress`（`blocked-press.tsx`）、`isTemporaryRestriction` | 接続、機能の停止、処理中、権限の確認中の理由を、配置に加わらない説明として置き、止めた操作を押したときに、操作の近くの Popover で示す |
 | セクションの説明 | `RestrictionNotice` | 複数の操作が同じ理由で制限される場合に、セクションの先頭に 1 つだけ置く（既存の Alert） |
 | ページのアクセス | `AccessState`（`access-state.tsx`）、`pageAccessFromStatus` | ログインが必要、閲覧の権限がない、存在しない。既存の Empty を使い、移動先と解決の方法を `actions` に置く |
 | フォーカスの移動 | `useFocusRecovery` | 権限の変更で、フォーカスしていた操作が描画されなくなった場合に、変更を知らせる見出しへ移す |
@@ -83,10 +84,39 @@
 
 ### 無効化の理由
 
-- 理由は、操作のすぐ後に文で表示する。Tooltip だけに入れない（Base UI の Tooltip はタッチで開かず、ポインターを重ねないと読めない）。
+- 権限、契約プラン、前提の設定の理由は、操作のすぐ後に文で表示する。Tooltip だけに入れない（Base UI の Tooltip はタッチで開かず、ポインターを重ねないと読めない）。
 - 無効にした操作も、Tab でフォーカスできる（Base UI の Button の `focusableWhenDisabled`。`aria-disabled="true"` になる）。理由は `aria-describedby` で関連付け、操作に移動したときに読み上げられる。
 - 複数の操作が同じ理由で制限される場合は、セクションの先頭に `RestrictionNotice` を置き、その `id` を各操作の `describedBy` に渡す。
 - 鍵のアイコンや色だけで状態を伝えない。理由の文を必ず置く。
+
+### 一時的な理由
+
+接続（`connectivity`）、機能の停止（`service`）、処理中（`pending`）、権限の確認中と確認の失敗（`unresolved`）は、利用者が何もしなくても現れて消える。`isTemporaryRestriction` で区別する。
+
+- 理由を見える行に加えない。行が現れるときと消えるときに、下の操作が動く。押してから離すまでの間に動くと、ブラウザは押した操作の `click` を発生させず、タッチでは移動した先の別の操作を押す。空の行を最初から確保することもしない（めったに使わない場所が常に空くため）。
+- 理由は `TemporaryReason`（配置に加わらない文）に置き、止めた操作の `aria-describedby` で参照する。支援技術は、操作に移動したときに読み上げる。
+- 目で見る利用者には、止めた操作を押したときに、操作のすぐ近くの Popover で理由を示す（`useBlockedPress`）。マウス、タッチ、Enter、Space で同じように示し、操作は実行しない。フォーカスは操作から動かさない。操作が押せるようになったとき、Escape、外側の押下、別の操作へのフォーカスの移動で閉じる。Dialog と Sheet の中では、Escape は理由だけを閉じ、Dialog は開いたままにする。Tooltip とは違い、タッチでも読める。
+- 操作は、`disabled` と `focusableWhenDisabled` で、同じ要素のまま止める。外さない（外すと、隣の操作が動く）。押している途中に止まった場合も、同じ要素への `click` として届き、理由を示す。
+- 状態そのものは、押さなくても分かる場所に示す。製品の全体に関わる状態（オフラインなど）は、ヘッダーの System Banner が示す。1 つの機能だけの停止は、その機能の領域の、最初から確保した場所に示す（[System States](system-states.md#影響範囲と表示の位置)）。
+- 一時的な理由と、利用者が何かをするまで続く理由が重なる場合は、続く理由の見える文を外さない（一時的な理由が消えたときに、文が現れて操作が動くため）。
+- メニューの項目では、Popover を出さない。項目の `aria-describedby` で伝える。
+- `RestrictedAction` は、理由の種類から、示し方を自動で選ぶ。解決の方法（`resolution`）を渡した場合は、一時的な理由も見える文で示す。Page が自分で理由を置く場合は、次のようにする。
+
+```tsx
+const { pressProps, pressReason } = useBlockedPress()
+
+<div {...pressProps}>
+  <Button disabled={reason !== null} focusableWhenDisabled aria-describedby={reason ? "save-reason" : undefined}>
+    保存する
+  </Button>
+  {reason && <TemporaryReason id="save-reason">{reason}</TemporaryReason>}
+  {pressReason}
+</div>
+```
+
+Dialog と Sheet の中の操作は、その中で `useBlockedPress` を使う（Popover を Dialog の前面に出すため）。
+
+この規則は、「無効にする場合は、常に近くの見える文字で示す」という以前の規則を変えたものである。以前の規則では、オフラインになった瞬間に、顧客の一覧で 74px（幅 390px では 116px）、メンバーの管理で 12px（同 219px）、操作が動いた。ヘッダーの System Banner が同じ状態を既に示しているため、画面の中の行は、同じ問題を 2 か所に示すことにもなっていた。
 
 ### ページへのアクセス
 
@@ -240,14 +270,14 @@
 | 用途 | 指定 |
 | --- | --- |
 | 無効の操作 | `aria-disabled="true"`、フォーカスできる（`focusableWhenDisabled`）、理由を `aria-describedby` で関連付ける |
-| 理由の文 | 常に表示する文。Tooltip だけにしない |
+| 理由の文 | 権限、契約プラン、前提の設定は、常に表示する文。一時的な理由は、操作の説明と、押したときの Popover（`role="status"` でも読み上げる）。どちらも Tooltip だけにしない |
 | 権限の変更の知らせ、申請の結果、保存の結果 | 常に置いた Live Region（`role="status"`）の中身を変える |
 | 領域のエラー | `role="alert"`（Data States の `DataRegionError`） |
 | ページのアクセスの状態 | 見出し（`role="heading"`、`aria-level`）で状態を示す。アイコンは飾り（`aria-hidden`） |
 | Permission Matrix | `th scope="col"`、`th scope="row"`。記号（✓、—）は `aria-hidden` にし、「できる」「できない」の文を読み上げる |
 | フォーカス | 権限の変更で操作が無効になっただけなら、フォーカスを動かさない。描画されなくなった場合だけ、変更を知らせる見出しへ移す |
 
-- モバイルでも、理由と解決の方法を操作のすぐ後に表示する（Tooltip やホバーに依存しない）。
+- モバイルでも、理由と解決の方法を操作のすぐ後に表示し、一時的な理由は押したときに示す（Tooltip やホバーに依存しない）。
 - 鍵のアイコンや色だけで状態を伝えない。Destructive の赤は、制限の表示に使わない（本当のエラーにだけ使う）。
 - 動きを減らす設定（Reduced Motion）では、ボタンの処理中の回転（`motion-safe:animate-spin`）を止める。
 

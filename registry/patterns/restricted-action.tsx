@@ -5,16 +5,21 @@ import * as React from "react"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { cn } from "@/lib/utils"
 
-import type { ActionPresentation } from "@/patterns/access-decision"
+import { isTemporaryRestriction, type ActionPresentation } from "@/patterns/access-decision"
+import { TemporaryReason, useBlockedPress } from "@/patterns/blocked-press"
 
 // Flow Design Restricted Action（Patterns / System & Account / Permission States）
 // 利用が制限された操作を、presentAction の結果（enabled、disabled、hidden）に従って表示し、無効の理由を操作の近くに示す。
 // 定義は docs/web/patterns/permission-states.md を参照。
 //
 // この部品が守ること
-// - hidden の操作は描画しない。disabled の操作は、理由の文を操作のすぐ後に表示し、aria-describedby で関連付ける。
+// - hidden の操作は描画しない。disabled の操作は、理由の文を操作のすぐ後に置き、aria-describedby で関連付ける。
 // - 無効にした操作もフォーカスできるようにする（focusableWhenDisabled）。キーボードの利用者が操作に移動したときに、
-//   理由が読み上げられる。理由は常に表示する文であり、Tooltip（ポインターだけで開き、タッチでは開かない）に依存しない。
+//   理由が読み上げられる。Tooltip（ポインターだけで開き、タッチでは開かない）に依存しない。
+// - 権限、契約プラン、前提の設定の理由は、常に見える文で示す。
+// - 一時的な理由（接続、機能の停止、処理中、認可の確認中）は、状態が変わるたびに現れて消える。見える行にすると、そのたびに下の操作が動き、
+//   押してから離すまでの間に動くと押下が失われる。配置に加わらない文（TemporaryReason）として置き、押したときに、操作の近くの
+//   Popover で示す（blocked-press.tsx の useBlockedPress）。押しても操作は実行しない。
 // - 理由の種類（data-restriction）を、鍵のアイコンや色だけでなく、文で伝える。
 // - 複数の操作が同じ制限を受ける場合は、RestrictionNotice（セクションの説明）の id を describedBy に渡し、操作ごとに
 //   同じ文を繰り返さない。
@@ -39,42 +44,59 @@ function RestrictedAction({
   describedBy,
   className,
   children,
+  onClick,
+  onKeyDown,
   ...props
 }: Omit<React.ComponentProps<"div">, "children"> & {
   presentation: ActionPresentation
-  /** 無効の理由。操作のすぐ後に表示する。セクションの説明で示す場合は省略し、describedBy に説明の id を渡す */
+  /**
+   * 無効の理由。操作のすぐ後に置く。権限、契約プラン、前提の設定の理由は見える文で、一時的な理由（isTemporaryRestriction）は、
+   * 操作の説明と、押したときの Popover で示す。セクションの説明で示す場合は省略し、describedBy に説明の id を渡す
+   */
   reason?: React.ReactNode
-  /** 解決の方法（権限の申請など）。実際に利用できるものだけを渡す */
+  /** 解決の方法（権限の申請など）。実際に利用できるものだけを渡す。渡した場合は、一時的な理由も見える文で示す（操作の位置は変わる） */
   resolution?: React.ReactNode
   /** 理由を示す別の要素（RestrictionNotice など）の id */
   describedBy?: string
   children: (control: RestrictedControlProps) => React.ReactNode
 }) {
   const reasonId = React.useId()
+  const { pressProps, pressReason } = useBlockedPress()
   if (presentation.mode === "hidden") return null
-  if (presentation.mode === "enabled") {
-    return (
-      <div data-slot="restricted-action" data-mode="enabled" className={cn("flex min-w-0 flex-col gap-2", className)} {...props}>
-        {children({ disabled: false, focusableWhenDisabled: false })}
-      </div>
-    )
-  }
-  const ids = [reason ? reasonId : null, describedBy].filter(Boolean).join(" ") || undefined
+  const disabled = presentation.mode === "disabled"
+  const ids = (disabled && [reason ? reasonId : null, describedBy].filter(Boolean).join(" ")) || undefined
+  const temporary = disabled && !resolution && isTemporaryRestriction(presentation.reason)
+  // 有効と無効で、同じ要素のままにする（押している間に状態が変わっても、押した要素が残る）
   return (
     <div
       data-slot="restricted-action"
-      data-mode="disabled"
-      data-restriction={presentation.reason.kind}
+      data-mode={presentation.mode}
+      data-restriction={disabled ? presentation.reason.kind : undefined}
       className={cn("flex min-w-0 flex-col gap-2", className)}
+      onClick={(event) => {
+        onClick?.(event)
+        pressProps.onClick(event)
+      }}
+      onKeyDown={(event) => {
+        onKeyDown?.(event)
+        pressProps.onKeyDown(event)
+      }}
       {...props}
     >
-      {children({ disabled: true, focusableWhenDisabled: true, "aria-describedby": ids, "data-restriction": presentation.reason.kind })}
-      {reason && (
-        <p id={reasonId} data-slot="restriction-reason" className="text-ui text-muted-foreground [word-break:auto-phrase]">
-          {reason}
-        </p>
-      )}
-      {resolution && <div className="flex flex-wrap items-center gap-2">{resolution}</div>}
+      {children(disabled ? { disabled: true, focusableWhenDisabled: true, "aria-describedby": ids, "data-restriction": presentation.reason.kind } : { disabled: false, focusableWhenDisabled: false })}
+      {disabled &&
+        reason &&
+        (temporary ? (
+          <TemporaryReason id={reasonId} data-slot="restriction-reason">
+            {reason}
+          </TemporaryReason>
+        ) : (
+          <p id={reasonId} data-slot="restriction-reason" className="text-ui text-muted-foreground [word-break:auto-phrase]">
+            {reason}
+          </p>
+        ))}
+      {disabled && resolution && <div className="flex flex-wrap items-center gap-2">{resolution}</div>}
+      {pressReason}
     </div>
   )
 }

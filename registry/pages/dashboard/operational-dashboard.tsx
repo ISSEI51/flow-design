@@ -4,10 +4,12 @@ import * as React from "react"
 import { CircleAlert, CircleHelp, TriangleAlert, WifiOff } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
-import type { ActionPresentation } from "@/patterns/access-decision"
+import { isTemporaryRestriction, type ActionPresentation } from "@/patterns/access-decision"
 import { AnalysisRegion, revealOrder } from "@/patterns/analysis-region"
+import { TemporaryReason, useBlockedPress } from "@/patterns/blocked-press"
 import { ConfirmActionDialog } from "@/patterns/confirm-action"
 import { DrillDownLink } from "@/patterns/drill-down"
 import { JobStatusItem, JobStatusList } from "@/patterns/job-status"
@@ -16,8 +18,8 @@ import { PageLayout } from "@/patterns/page-layout"
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
 import { RestrictedAction } from "@/patterns/restricted-action"
 import { SectionStack } from "@/patterns/section-layout"
-import { ServiceHealthLabel, SystemStatusIndicator } from "@/patterns/service-state"
-import { conditionLabels, type ConnectivityStatus, type JobProgress, type JobState, type ServiceHealth } from "@/patterns/system-status"
+import { ConditionIcon, ServiceHealthLabel } from "@/patterns/service-state"
+import { conditionLabels, type ConnectivityStatus, type JobProgress, type JobState, type ServiceHealth, type SystemCondition } from "@/patterns/system-status"
 import { cn } from "@/lib/utils"
 
 import { ChartDetails, DashboardDailyBars, regionErrorOf, regionLabelsOf, useFocusKeeper, type DashboardDailyCount, type DashboardLink, type DashboardRegionData } from "./dashboard-parts"
@@ -26,23 +28,28 @@ import { ChartDetails, DashboardDailyBars, regionErrorOf, regionLabelsOf, useFoc
 // 資料：docs/web/pages/operational-dashboard.md
 //
 // 考える順：対応が必要な事項（異常）→ 今日の状況（状況と進捗）→ 処理を待っている対象 → システムの処理の状況（詳細）。
-// - 重大な障害と、結果を確認できない処理（ジョブと、この画面で送った処理）を、先頭に置く。正常な機能は一覧にしない。
+// - 結果を確認できない処理（ジョブと、この画面で送った処理）を、先頭に置く。
+// - 接続と機能の障害は、一覧の行にしない（利用者が何もしなくても現れて消え、下の操作が動くため）。ページのタイトルの右に
+//   最初から確保した場所に状態の語を示し、影響と再接続の操作を、押して開く Popover に置く（SystemState）。
 // - 接続、機能の状態、システムの処理の状況のどれかを確認できていない間は、「対応が必要な事項はありません」と示さない。
 // - 接続を確認できていない間（unknown、connecting、offline）は、変更の操作（処理、キャンセル、照会）を止め、
-//   操作のある領域ごとに、操作の近くに理由を示す（system-states.md、button.md）。止めた操作は、同じ領域の理由を参照する。
+//   止めた操作の説明（aria-describedby）と、押したときの Popover で理由を示す（blocked-press.tsx、permission-states.md の「一時的な理由」）。
+//   見える行を操作の上に加えない。キャンセルも外さず、同じ場所で止める。機能の障害の間は、その機能の領域の操作だけを同じ方法で止める。
 // - 業務の実績（処理した件数）と、システムの処理（ジョブ）の件数を、別の指標として示す。ジョブの件数を実績に含めない。
 // - 目標、実際の進捗、業務時間の経過を別の文で示す。進捗と業務時間の経過は同じ単位（％）で示し、経過に比例すると仮定した目安は示さない。
 // - キャンセルの要求は、停止の確認ではない（cancel-requested）。結果が不明（unknown）は、失敗と示さず、再実行の代わりに状態の確認を置く。
 // - 新しく届いた項目は、一覧へすぐに差し込まない。件数を示し、利用者が押したときに加える（閲覧の位置、フォーカス、操作の対象を保つ）。
 //   一覧に加えていない項目も、対応が必要な事項の判定には含める（製品が held で渡す）。
-// - 機能ごとの障害は、その機能の領域だけに示す。関係のない領域は、そのまま使える。
+// - 機能ごとの障害は、その機能の領域だけに示す。関係のない領域は、そのまま使える。前に取得した結果がある領域は、結果を残し、
+//   見出しの右の確保した場所に「更新停止」を示す（押すと、何の機能が止まり、いつの結果かを示す）。現在の値として示さない。
+//   1 度も取得できていない領域は、障害の表示と「表示」のボタンを置き、回復しても、利用者が押すまで内容に替えない（下の操作を動かさない）。
 // - 押したボタンが消えたときは、同じ項目の中の結果か操作へフォーカスを移す（useFocusKeeper、却下の確認の後は finalFocus）。
 // - 読み上げ：処理の結果と新着の件数はページの 1 つの領域（ops-live）、ジョブの状態の変化は JobStatusList の領域、
 //   結果が不明と失敗は行の中の role="alert"（却下の確認の Dialog が同じ内容を示している間は、行では読み上げない）。
 //
 // この Page が持たないもの（製品の責務）：データの取得と更新の頻度、接続の確認、障害の監視、ジョブの実行、処理の API、移動。
 
-/** 領域のデータに、機能の障害を加えたもの。unavailable がある間は、その領域の内容を示さず、障害を示す */
+/** 領域のデータに、機能の障害を加えたもの。unavailable がある間は、data（前に取得した結果）があれば残し、なければ障害を示す。製品は、障害の間も data を渡し続ける */
 type OperationalRegion<T> = DashboardRegionData<T> & { unavailable?: { serviceLabel: string; health: ServiceHealth } | null }
 
 type OperationalService = {
@@ -209,11 +216,7 @@ type Issue = {
   /** 説明の要素の id（止めた操作の理由として参照する場合） */
   descriptionId?: string
   action?: React.ReactNode
-  /** 接続を確認できない間に止める操作を持つ */
-  blockable?: boolean
 }
-
-const healthSeverity = (h: ServiceHealth): Issue["severity"] | null => (h === "outage" || h === "partial-outage" ? "critical" : h === "operational" ? null : "warning")
 
 const issueIcon = { critical: CircleAlert, warning: TriangleAlert } as const
 
@@ -225,48 +228,35 @@ function connectionBlock(status: ConnectivityStatus, locale: "ja" | "en") {
     : status === "offline" ? "接続できないため、処理できません。接続を確かめてから、もう一度操作してください。" : "接続を確認しています。確認できるまで、処理できません。"
 }
 
-/** 対応が必要な事項。接続、機能の障害、結果が不明の処理、失敗した処理の順（重大な順） */
+/** 機能の障害で、その機能の領域の操作を止める理由 */
+const serviceBlock = (unavailable: { serviceLabel: string } | null | undefined, locale: "ja" | "en") =>
+  unavailable ? (locale === "en" ? `This action is unavailable because ${unavailable.serviceLabel} is not available.` : `${unavailable.serviceLabel}を利用できないため、操作できません。`) : null
+
+/** 一時的な理由で止めている領域の、理由の文と、その要素の id */
+type RegionBlock = { id: string; text: string } | null
+
+/** 対応が必要な事項。結果が不明の処理、失敗した処理の順（重大な順）。接続と機能の障害は含めない（SystemState が示す） */
 function collectIssues(
-  { connection, services, jobs, queue, queueActions, held }: Pick<OperationalDashboardProps, "connection" | "services" | "jobs" | "queue" | "queueActions" | "held">,
+  { jobs, queue, queueActions, held }: Pick<OperationalDashboardProps, "jobs" | "queue" | "queueActions" | "held">,
   labels: OperationalLabels,
-  blocked: boolean,
-  blockId: string,
+  blocks: { queue: RegionBlock; jobs: RegionBlock },
+  idBase: string,
   locale: "ja" | "en"
 ): Issue[] {
   const en = locale === "en"
-  const describedBy = blocked ? blockId : undefined
   const shownJobIds = new Set((jobs.data?.items ?? []).map((j) => j.id))
   const issues: Issue[] = []
-  if (connection.status === "offline") {
-    issues.push({
-      id: "connection",
-      // 切断の間は、この事項の説明を、止めた操作の理由として参照する（同じ領域に、同じ趣旨の文を重ねない）
-      descriptionId: blockId,
-      severity: "critical",
-      title: en ? "Cannot connect to the service" : "サービスに接続できません",
-      description: en ? `The displayed content was retrieved ${connection.lastConfirmedLabel ? `by ${connection.lastConfirmedLabel}` : "before the connection was lost"}. Actions are unavailable until the connection is confirmed.` : `表示している内容は、${connection.lastConfirmedLabel ? `${connection.lastConfirmedLabel}までに` : "接続を失う前に"}取得したものです。接続を確認するまで、処理の操作はできません。`,
-      action: (
-        <Button variant="outline" size="sm" onClick={connection.onCheck} loading={connection.checking} focusableWhenDisabled>
-          {en ? "Try reconnecting" : "再接続を試す"}
-        </Button>
-      ),
-    })
-  }
-  for (const s of services.data?.items ?? []) {
-    const severity = healthSeverity(s.health)
-    if (!severity) continue
-    issues.push({ id: `service:${s.id}`, severity, title: `${s.label}${en ? ": " : "："}${en ? s.health.replaceAll("-", " ") : conditionLabels[s.health]}`, description: s.impact ? (en ? `Impact: ${s.impact}` : `影響：${s.impact}`) : undefined })
-  }
+  // 権限がない（一時的でない）場合だけ、理由を見える説明に含める。確認中などの一時的な理由は、blocks.queue で止める
+  const { presentation } = queueActions
+  const permissionBlocked = presentation.mode !== "enabled" && !isTemporaryRestriction(presentation.reason)
   // この画面で送った処理の結果が不明（処理の対象の行の中にも示す）
   for (const [index, r] of (queue.data?.rows ?? []).entries()) {
     if (r.processedLabel || (r.operation?.state !== "unknown" && r.operation?.state !== "checking")) continue
-    const permissionBlocked = queueActions.presentation.mode !== "enabled"
     // 権限で止めた場合は、この事項の説明（理由を含む）を、止めた操作の理由として参照する。id は対象の ID から作らない（空白を含む ID で、参照が分かれないように）
-    const reasonId = `${blockId}-item-${index}`
+    const reasonId = `${idBase}-issue-item-${index}`
     issues.push({
       id: `item:${r.id}`,
-      descriptionId: permissionBlocked && !blocked ? reasonId : undefined,
-      blockable: true,
+      descriptionId: permissionBlocked ? reasonId : undefined,
       severity: "critical",
       title: en ? `Cannot confirm the result for ${r.title}` : `${r.title}の${labels.item}の処理の結果を確認できません`,
       description: en ? `Check the status before trying again.${permissionBlocked ? ` (${queueActions.reason ?? "You do not have permission for this action."})` : ""}` : `もう一度処理せずに、状態を確認してください。${permissionBlocked ? `（${queueActions.reason ?? "この操作の権限がありません"}）` : ""}`,
@@ -276,10 +266,10 @@ function collectIssues(
           size="sm"
           onClick={() => queueActions.onCheck(r.id)}
           loading={r.operation?.state === "checking"}
-          disabled={blocked || queueActions.presentation.mode !== "enabled"}
+          disabled={blocks.queue !== null || permissionBlocked}
           focusableWhenDisabled
           aria-label={en ? `Check ${r.title} status` : `${r.title}の${labels.item}の状態を確認`}
-          aria-describedby={describedBy ?? (permissionBlocked ? reasonId : undefined)}
+          aria-describedby={permissionBlocked ? reasonId : blocks.queue?.id}
           data-testid={`ops-issue-check-${r.id}`}
         >
           {en ? "Check status" : "状態を確認"}
@@ -301,7 +291,6 @@ function collectIssues(
     if (j.state === "unknown") {
       issues.push({
         id: `job:${j.id}`,
-        blockable: !(isHeld && held?.jobs) && Boolean(j.check),
         severity: "critical",
         title: en ? `Cannot confirm the result of ${j.name}` : `${j.name}の結果を確認できません`,
         // 結果が分からないことは題名で示す。説明は、もう一度実行してよいか（実行せずに状態を確認する）だけにする。
@@ -315,10 +304,10 @@ function collectIssues(
               size="sm"
               onClick={j.check.onCheck}
               loading={j.check.checking}
-              disabled={blocked}
+              disabled={blocks.jobs !== null}
               focusableWhenDisabled
               aria-label={en ? `Check ${j.name} status` : `${j.name}の状態を確認`}
-              aria-describedby={describedBy}
+              aria-describedby={blocks.jobs?.id}
               data-testid={`ops-issue-check-${j.id}`}
             >
               {en ? "Check status" : "状態を確認"}
@@ -345,20 +334,167 @@ function collectIssues(
   return issues.map((i, index) => ({ i, index })).sort((a, b) => rank(a.i) - rank(b.i) || a.index - b.index).map(({ i }) => i)
 }
 
-/** 接続を確認できない間に、操作を止めている理由（操作の近くに置く） */
-function BlockReason({ id, text }: { id: string; text: string }) {
+/**
+ * 接続と機能の障害の状態（ページのタイトルの右）。場所の大きさは、すべての状態の語で最初から確保する（現れても消えても、ほかの表示を動かさない）。
+ * 見えるのは状態の語だけにし、影響と再接続の操作は、押して開く Popover に置く。状態の変化は、常に置いた role="status" で読み上げる。
+ * 状態がなくなると、語は見えなくなりフォーカスを受けられない。語か Popover にフォーカスがあった場合は、ページのタイトルへ移す
+ */
+function SystemState({ connection, services, locale, titleRef }: { connection: OperationalDashboardProps["connection"]; services: readonly OperationalService[]; locale: "ja" | "en"; titleRef: React.RefObject<HTMLHeadingElement | null> }) {
+  const en = locale === "en"
+  const { status } = connection
+  const problems = services.filter((s) => s.health !== "operational")
+  const words = {
+    offline: en ? "Disconnected" : "接続できません",
+    connecting: en ? "Connecting" : "接続を確認中",
+    services: (n: number) => (en ? `${n} service issue${n === 1 ? "" : "s"}` : `機能の問題 ${n}件`),
+  }
+  const current: { condition: SystemCondition; label: string } | null =
+    status === "offline"
+      ? { condition: "offline", label: words.offline }
+      : status !== "online"
+        ? { condition: status === "connecting" ? "connecting" : "unknown", label: words.connecting }
+        : problems.length > 0
+          ? { condition: problems.some((s) => s.health === "outage") ? "outage" : "degraded", label: words.services(problems.length) }
+          : null
+  const visible = current !== null
+  const [open, setOpen] = React.useState(false)
+  if (open && !visible) setOpen(false)
+  // 閉じる動きの間も、直前の状態の内容を残す
+  const [last, setLast] = React.useState(current)
+  if (current && (last?.label !== current.label || last.condition !== current.condition)) setLast(current)
+  const shown = current ?? last
+  const triggerRef = React.useRef<HTMLButtonElement>(null)
+  const visibleRef = React.useRef(visible)
+  const focusTitle = React.useCallback(() => {
+    const title = titleRef.current
+    if (title && !title.hasAttribute("tabindex")) title.setAttribute("tabindex", "-1")
+    return title
+  }, [titleRef])
+  React.useLayoutEffect(() => {
+    visibleRef.current = visible
+    if (!visible && document.activeElement === triggerRef.current) focusTitle()?.focus({ preventScroll: true })
+  }, [visible, focusTitle])
+  const word = "inline-flex items-center gap-1 whitespace-nowrap text-caption tabular-nums"
   return (
-    <p id={id} className="text-ui text-muted-foreground" data-testid="ops-block-reason">
-      {text}
-    </p>
+    <div className="grid items-center justify-items-start *:col-start-1 *:row-start-1" data-part="system-state">
+      {[words.offline, words.connecting, words.services(8)].map((label) => (
+        <span key={label} aria-hidden="true" className={cn(word, "invisible")}>
+          <span className="size-4" />
+          {label}
+        </span>
+      ))}
+      <Popover open={open && visible} onOpenChange={setOpen}>
+        <PopoverTrigger
+          ref={triggerRef}
+          data-testid={status === "online" ? "ops-service-state" : "ops-connection"}
+          data-condition={current?.condition}
+          className={cn(word, "relative rounded-sm font-medium outline-none after:absolute after:-inset-2 after:content-[''] focus-visible:focus-ring", !visible && "invisible")}
+        >
+          {shown && (
+            <>
+              <ConditionIcon condition={shown.condition} className="size-4" />
+              <span className="underline decoration-dotted underline-offset-4 hover:decoration-solid">{shown.label}</span>
+            </>
+          )}
+        </PopoverTrigger>
+        <PopoverContent align="start" finalFocus={() => (visibleRef.current ? true : focusTitle())} data-testid="ops-state-detail">
+          {status !== "online" && (
+            <>
+              <PopoverHeader>
+                <PopoverTitle className="text-ui font-medium">{status === "offline" ? (en ? "Cannot connect to the service" : "サービスに接続できません") : en ? "Checking the connection" : "接続を確認しています"}</PopoverTitle>
+                <PopoverDescription>
+                  {en
+                    ? `The displayed content was retrieved ${connection.lastConfirmedLabel ? `by ${connection.lastConfirmedLabel}` : "earlier"}. Actions are unavailable until the connection is confirmed.`
+                    : `表示している内容は、${connection.lastConfirmedLabel ? `${connection.lastConfirmedLabel}までに` : "前に"}取得したものです。接続を確認するまで、処理の操作はできません。`}
+                </PopoverDescription>
+              </PopoverHeader>
+              <Button variant="outline" size="sm" className="self-start" onClick={connection.onCheck} loading={connection.checking} focusableWhenDisabled>
+                {en ? "Try reconnecting" : "再接続を試す"}
+              </Button>
+            </>
+          )}
+          {problems.length > 0 && (
+            <>
+              {status === "online" && <PopoverTitle className="text-ui font-medium">{en ? "Service issues" : "機能の問題"}</PopoverTitle>}
+              <ul className="flex flex-col gap-3" data-testid="ops-service-issues">
+                {problems.map((s) => (
+                  <li key={s.id} className="flex flex-col gap-1">
+                    <ServiceHealthLabel health={s.health} label={`${s.label}${en ? ": " : "："}${en ? s.health.replaceAll("-", " ") : conditionLabels[s.health]}`} />
+                    {s.impact && <span className="text-caption text-muted-foreground [word-break:auto-phrase]">{en ? `Impact: ${s.impact}` : `影響：${s.impact}`}</span>}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </PopoverContent>
+      </Popover>
+      <span role="status" className="sr-only">
+        {current?.label}
+      </span>
+    </div>
   )
 }
 
-function UnavailableNotice({ unavailable, what, locale = "ja" }: { unavailable: { serviceLabel: string; health: ServiceHealth }; what: string; locale?: "ja" | "en" }) {
+/**
+ * 1 度も取得できていない領域の、機能の障害の間の扱い。回復して取得できても、利用者が「表示」を押すまで、障害の表示を内容に替えない
+ * （内容の高さで、下の領域の操作が動くため）。前に取得した結果がある領域は、結果を残すため、この扱いをしない
+ */
+function useUnavailableRegion(region: OperationalRegion<unknown>) {
+  const [waiting, setWaiting] = React.useState<{ serviceLabel: string; health: ServiceHealth } | null>(null)
+  const { unavailable } = region
+  if (unavailable && (waiting || !region.data) && (waiting?.health !== unavailable.health || waiting.serviceLabel !== unavailable.serviceLabel)) setWaiting(unavailable)
+  return { waiting, show: () => setWaiting(null) }
+}
+
+/** 領域の状態。機能の障害の間は、読み込み中（aria-busy）にせず、前に取得した結果を残して「更新停止」を示す */
+function regionViewOf(region: OperationalRegion<unknown>, waiting: boolean, name: string, locale: "ja" | "en") {
+  if (waiting) return { status: "ready" as const, error: null }
+  const { unavailable } = region
+  if (!unavailable) return { status: region.status, staleLabel: region.staleLabel, error: regionErrorOf(region, name, locale) }
+  const en = locale === "en"
+  return {
+    status: "ready" as const,
+    // 英語の既定の文「Not updated」は、止まっている場合も同じ意味になる
+    ...(en ? {} : { refreshFailedLabel: "更新停止" }),
+    error: {
+      title: en ? `${name} is not being updated because ${unavailable.serviceLabel} is not available` : `${unavailable.serviceLabel}を利用できないため、${name}を更新していません`,
+      description: en ? `Previously loaded results are shown${region.staleLabel ? ` (${region.staleLabel})` : ""}.` : `${region.staleLabel ?? "前に取得した結果"}を表示しています。`,
+      variant: "warning" as const,
+    },
+  }
+}
+
+/** 1 度も取得できていない領域の、機能の障害の表示。回復の前後で、同じ部品と同じ行数にする（下の操作を動かさない） */
+function UnavailableNotice({ region, waiting, what, locale, onShow }: { region: OperationalRegion<unknown>; waiting: { serviceLabel: string; health: ServiceHealth }; what: string; locale: "ja" | "en"; onShow: () => void }) {
+  const en = locale === "en"
+  const reasonId = `ops-region-${React.useId().replace(/[^a-zA-Z0-9_-]/g, "")}`
+  const { unavailable } = region
+  const loading = !unavailable && (region.status === "loading" || region.status === "idle")
+  const health: ServiceHealth = unavailable?.health ?? "operational"
   return (
-    <div className="flex min-w-0 flex-col gap-1" data-testid="ops-region-unavailable">
-      <ServiceHealthLabel health={unavailable.health} label={locale === "en" ? `${unavailable.serviceLabel}: ${unavailable.health.replaceAll("-", " ")}` : `${unavailable.serviceLabel}：${conditionLabels[unavailable.health]}`} />
-      <p className="text-ui text-muted-foreground">{locale === "en" ? `${what} is unavailable. Other sections remain available.` : `${what}を表示できません。ほかの領域は、そのまま使えます。`}</p>
+    <div className="flex min-w-0 flex-col items-start gap-1" data-testid="ops-region-unavailable">
+      <ServiceHealthLabel health={health} label={en ? `${waiting.serviceLabel}: ${health.replaceAll("-", " ")}` : `${waiting.serviceLabel}：${conditionLabels[health]}`} />
+      <p className="text-ui text-muted-foreground">{en ? `${what} ${unavailable ? "is unavailable" : "is available"}.` : `${what}を表示${unavailable ? "できません" : "できます"}。`}</p>
+      {unavailable && <TemporaryReason id={reasonId}>{en ? `${what} cannot be shown because ${unavailable.serviceLabel} is not available.` : `${unavailable.serviceLabel}を利用できないため、表示できません。`}</TemporaryReason>}
+      <Button
+        variant="outline"
+        size="sm"
+        className="mt-2"
+        disabled={Boolean(unavailable)}
+        loading={loading}
+        focusableWhenDisabled
+        aria-describedby={unavailable ? reasonId : undefined}
+        aria-label={en ? `Show ${what}` : `${what}を表示`}
+        onClick={(event) => {
+          // 押したボタンは内容に置き換わる。領域の見出しへフォーカスを移す
+          const heading = event.currentTarget.closest("section")?.querySelector<HTMLElement>("[data-slot=section-title]")
+          onShow()
+          if (heading && !heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1")
+          heading?.focus({ preventScroll: true })
+        }}
+      >
+        {en ? "Show" : "表示"}
+      </Button>
     </div>
   )
 }
@@ -470,14 +606,20 @@ function OperationalDashboard({
   const labels = { ...defaultLabels, ...(en ? { issues: "Needs attention", workload: "Today's activity", queue: "Applications awaiting action", jobs: "System jobs", item: "application" } : {}), ...labelsProp }
   title ??= tr("業務の状況", "Operations")
   focusJobLabel ??= tr("指定された処理", "Selected job")
-  const block = connectionBlock(connection.status, locale)
-  const blocked = block !== null
-  // 操作を止める理由は、操作のある領域ごとに、操作の近くに示し、止めた操作から aria-describedby で参照する
+  // 一時的な理由（接続、機能の障害、権限の確認中）は、領域ごとに 1 つの文にし、止めた操作から aria-describedby で参照する。
+  // 接続の理由を先に示す（接続できない間は、機能の状態も確かめられない）
   const idBase = `ops-${React.useId().replace(/[^a-zA-Z0-9_-]/g, "")}`
-  const blockIds = { issues: `${idBase}-issues-block`, queue: `${idBase}-queue-block`, jobs: `${idBase}-jobs-block` }
-  const issues = collectIssues({ connection, services, jobs, queue, queueActions, held }, labels, blocked, blockIds.issues, locale)
-  const issuesHaveActions = issues.some((i) => i.blockable)
-  const jobsHaveActions = (jobs.data?.items ?? []).some((j) => j.check || j.onCancel)
+  const block = connectionBlock(connection.status, locale)
+  const { presentation } = queueActions
+  const accessPending = presentation.mode !== "enabled" && isTemporaryRestriction(presentation.reason) ? (queueActions.reason ?? tr("権限を確認しています。確認できるまで、操作できません。", "Checking your permissions. Actions are unavailable until they are confirmed.")) : null
+  const blockOf = (region: "queue" | "jobs", text: string | null): RegionBlock => (text ? { id: `${idBase}-${region}-block`, text } : null)
+  const blocks = { queue: blockOf("queue", block ?? serviceBlock(queue.unavailable, locale) ?? accessPending), jobs: blockOf("jobs", block ?? serviceBlock(jobs.unavailable, locale)) }
+  const { pressProps, pressReason } = useBlockedPress()
+  const issues = collectIssues({ jobs, queue, queueActions, held }, labels, blocks, idBase, locale)
+  const workloadHold = useUnavailableRegion(workload)
+  const queueHold = useUnavailableRegion(queue)
+  const jobsHold = useUnavailableRegion(jobs)
+  const titleRef = React.useRef<HTMLHeadingElement>(null)
   // 正常と言えるのは、接続を確認でき、機能の状態とシステムの処理の状況を取得できた場合だけ
   const settled = (r: DashboardRegionData<unknown>) => r.status === "ready" || r.status === "refreshing"
   const jobsKnown = settled(jobs) && !jobs.refreshFailed && !jobs.unavailable
@@ -570,40 +712,38 @@ function OperationalDashboard({
   const w = workload.data
   const names = workloadNames(labels, locale, w?.days.length ?? 0)
   // 対応が必要な事項は、機能の状態、処理対象、システムの処理から集める。いずれかが最初の読み込み中の間は、領域を読み込み中とする
-  const firstLoad = (r: { status: string; unavailable?: unknown }) => !r.unavailable && r.status === "loading"
-  const issuesStatus = firstLoad(services) || firstLoad(queue) || firstLoad(jobs) || services.status === "idle" ? "loading" : services.status === "error" ? "ready" : services.status
+  const firstLoad = (r: { status: string; unavailable?: unknown }, waiting: unknown = null) => !r.unavailable && !waiting && r.status === "loading"
+  const issuesStatus = firstLoad(services) || firstLoad(queue, queueHold.waiting) || firstLoad(jobs, jobsHold.waiting) || services.status === "idle" ? "loading" : services.status === "error" ? "ready" : services.status
   // 上の領域が読み込み中の間は、下の領域の操作と内容を出さない（読み込みの後に、押せる操作を動かさない）
-  const [, workloadDeferred, queueDeferred, jobsDeferred] = revealOrder([issuesStatus, workload.unavailable ? "ready" : workload.status, queue.unavailable ? "ready" : queue.status, jobs.unavailable ? "ready" : jobs.status])
+  const workloadView = regionViewOf(workload, workloadHold.waiting !== null, labels.workload, locale)
+  const queueView = regionViewOf(queue, queueHold.waiting !== null, labels.queue, locale)
+  const jobsView = regionViewOf(jobs, jobsHold.waiting !== null, labels.jobs, locale)
+  const [, workloadDeferred, queueDeferred, jobsDeferred] = revealOrder([issuesStatus, workloadView.status, queueView.status, jobsView.status])
+  const serviceProblems = (services.data?.items ?? []).some((s) => s.health !== "operational")
   return (
     <div ref={root} className="min-w-0">
-      <PageLayout width="wide" className={className} data-testid="operational-dashboard">
+      <PageLayout width="wide" className={className} data-testid="operational-dashboard" data-connection={connection.status} {...pressProps}>
         <PageHeader>
           <PageHeaderContent>
-            <PageHeaderTitle>{title}</PageHeaderTitle>
+            <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+              <PageHeaderTitle ref={titleRef}>{title}</PageHeaderTitle>
+              <SystemState connection={connection} services={services.data?.items ?? []} locale={locale} titleRef={titleRef} />
+            </div>
             {description && <PageHeaderDescription>{description}</PageHeaderDescription>}
           </PageHeaderContent>
           <PageHeaderActions className="flex-wrap items-center gap-x-4 gap-y-2">
-            {/* 接続を確認していない状態を、正常と示さない。確認できている間は、更新した時刻だけを示す（読み上げない） */}
-            {connection.status === "online" ? (
-              updates.updatedLabel ? (
-                <span className="text-caption text-muted-foreground tabular-nums" data-testid="ops-updated">
-                  {updates.updatedLabel}
-                </span>
-              ) : (
-                // 最初の取得の前は、同じ大きさの Skeleton で場所を確保する（取得の後に、右の操作を動かさない）
-                updates.updatedPlaceholder && (
-                  <Skeleton className="w-fit rounded-sm">
-                    <span className="text-caption tabular-nums">{updates.updatedPlaceholder}</span>
-                  </Skeleton>
-                )
-              )
+            {/* 更新した時刻は、接続の状態に関係なく同じ場所に示す（読み上げない）。接続の状態は、タイトルの右（SystemState）に示す */}
+            {updates.updatedLabel ? (
+              <span className="text-caption text-muted-foreground tabular-nums" data-testid="ops-updated">
+                {updates.updatedLabel}
+              </span>
             ) : (
-              <SystemStatusIndicator
-                condition={connection.status === "offline" ? "offline" : connection.status === "connecting" ? "connecting" : "unknown"}
-                label={connection.status === "offline" ? tr("接続できません", "Disconnected") : tr("接続を確認しています", "Checking connection")}
-                detail={updates.updatedLabel}
-                data-testid="ops-connection"
-              />
+              // 最初の取得の前は、同じ大きさの Skeleton で場所を確保する（取得の後に、右の操作を動かさない）
+              updates.updatedPlaceholder && (
+                <Skeleton className="w-fit rounded-sm">
+                  <span className="text-caption tabular-nums">{updates.updatedPlaceholder}</span>
+                </Skeleton>
+              )
             )}
             <label className="flex min-h-10 cursor-pointer items-center gap-2 text-ui">
               <Switch checked={updates.auto} onCheckedChange={updates.onAutoChange} data-testid="ops-auto" />
@@ -617,6 +757,9 @@ function OperationalDashboard({
         <p role="status" aria-live="polite" aria-atomic="true" className="sr-only" data-testid="ops-live">
           {announcement}
         </p>
+        {/* 止めた操作の理由（見える行にしない）。操作の説明にし、押したときに操作の近くで示す */}
+        {[blocks.queue, blocks.jobs].map((b) => b && <TemporaryReason key={b.id} id={b.id} data-testid="ops-block-reason">{b.text}</TemporaryReason>)}
+        {pressReason}
 
         <SectionStack spacing="section">
           {/* 1 異常：対応が必要な事項 */}
@@ -630,7 +773,6 @@ function OperationalDashboard({
           >
             {/* フォーカスの保持の範囲は、事項がなくなっても残る要素にする（最後の事項が解消したときに、見出しへフォーカスを移す） */}
             <div ref={issuesKeeper.ref} {...issuesKeeper.handlers} className="flex min-w-0 flex-col gap-3">
-            {block && issuesHaveActions && connection.status !== "offline" && <BlockReason id={blockIds.issues} text={block} />}
             {issues.length > 0 ? (
               <ul className="flex max-w-4xl flex-col divide-y divide-border" data-testid="ops-issue-list">
                 {issues.map((i) => {
@@ -663,12 +805,12 @@ function OperationalDashboard({
               </ul>
             ) : verified ? (
               <p className="text-ui text-muted-foreground" data-testid="ops-no-issues">
-                {tr("対応が必要な事項はありません。", "No issues need attention.")}
+                {serviceProblems ? tr("ほかに対応が必要な事項はありません。", "No other issues need attention.") : tr("対応が必要な事項はありません。", "No issues need attention.")}
               </p>
             ) : (
               <p className="flex items-center gap-2 text-ui text-muted-foreground" data-testid="ops-unverified">
                 {connection.status === "offline" ? <WifiOff aria-hidden="true" className="size-4" /> : <CircleHelp aria-hidden="true" className="size-4" />}
-                {tr("接続と処理の状況を確認するまで、対応が必要な事項があるかは分かりません。", "Issue status is unknown until the connection and jobs are checked.")}
+                {tr("対応が必要な事項は不明です。", "Issue status is unknown.")}
               </p>
             )}
             </div>
@@ -680,15 +822,12 @@ function OperationalDashboard({
             title={labels.workload}
             // 集計の時刻は、ヘッダーの更新の時刻（「10:00 に更新」）で示し、領域の説明で繰り返さない。古い結果は staleLabel で示す
             divider
-            // 機能の障害で取得しない間は、読み込み中（aria-busy）にしない
-            status={workload.unavailable ? "ready" : workload.status}
+            {...workloadView}
             deferred={workloadDeferred}
-            staleLabel={workload.staleLabel}
-            error={workload.unavailable ? null : regionErrorOf(workload, labels.workload, locale)}
             data-testid="ops-workload"
           >
-            {workload.unavailable ? (
-              <UnavailableNotice unavailable={workload.unavailable} what={labels.workload} locale={locale} />
+            {workloadHold.waiting ? (
+              <UnavailableNotice region={workload} waiting={workloadHold.waiting} what={labels.workload} locale={locale} onShow={workloadHold.show} />
             ) : w ? (
               <div className="flex min-w-0 flex-col gap-10" data-part="workload-content">
                 <MetricGroup minItemWidth="13rem">
@@ -745,16 +884,13 @@ function OperationalDashboard({
             {...regionLabelsOf(locale)}
             title={labels.queue}
             divider
-            // 機能の障害で取得しない間は、読み込み中（aria-busy）にしない
-            status={queue.unavailable ? "ready" : queue.status}
+            {...queueView}
             deferred={queueDeferred}
-            staleLabel={queue.staleLabel}
-            error={queue.unavailable ? null : regionErrorOf(queue, labels.queue, locale)}
             actions={<HeldNotice held={held?.queue} testId="ops-show-new-applications" locale={locale} />}
             data-testid="ops-queue"
           >
-            {queue.unavailable ? (
-              <UnavailableNotice unavailable={queue.unavailable} what={labels.item} locale={locale} />
+            {queueHold.waiting ? (
+              <UnavailableNotice region={queue} waiting={queueHold.waiting} what={labels.queue} locale={locale} onShow={queueHold.show} />
             ) : queue.data ? (
               queue.data.rows.length === 0 ? (
                 <p className="text-ui text-muted-foreground" data-testid="ops-queue-empty">
@@ -772,8 +908,8 @@ function OperationalDashboard({
                           item={labels.item}
                           locale={locale}
                           actions={control !== null}
-                          disabled={(control?.disabled ?? true) || blocked}
-                          describedBy={[control?.["aria-describedby"], blocked && queueActions.presentation.mode === "enabled" ? blockIds.queue : null].filter(Boolean).join(" ") || undefined}
+                          disabled={(control?.disabled ?? true) || blocks.queue !== null}
+                          describedBy={control?.["aria-describedby"] ?? blocks.queue?.id}
                           quiet={rejecting?.row.id === r.id}
                           onApprove={queueActions.onApprove}
                           onReject={() => {
@@ -789,12 +925,9 @@ function OperationalDashboard({
                   return queueActions.presentation.mode === "hidden" ? (
                     list(null)
                   ) : (
-                    <div className="flex min-w-0 flex-col gap-3">
-                      {block && queueActions.presentation.mode === "enabled" && <BlockReason id={blockIds.queue} text={block} />}
-                      <RestrictedAction presentation={queueActions.presentation} reason={queueActions.reason ?? undefined} className="gap-4">
-                        {(control) => list(control)}
-                      </RestrictedAction>
-                    </div>
+                    <RestrictedAction presentation={queueActions.presentation} reason={queueActions.reason ?? undefined} className="gap-4">
+                      {(control) => list(control)}
+                    </RestrictedAction>
                   )
                 })()
               )
@@ -808,11 +941,8 @@ function OperationalDashboard({
             {...regionLabelsOf(locale)}
             title={labels.jobs}
             divider
-            // 機能の障害で取得しない間は、読み込み中（aria-busy）にしない
-            status={jobs.unavailable ? "ready" : jobs.status}
+            {...jobsView}
             deferred={jobsDeferred}
-            staleLabel={jobs.staleLabel}
-            error={jobs.unavailable ? null : regionErrorOf(jobs, labels.jobs, locale)}
             actions={<HeldNotice held={held?.jobs} testId="ops-show-new-jobs" locale={locale} />}
             data-testid="ops-jobs"
           >
@@ -821,11 +951,10 @@ function OperationalDashboard({
                 {tr("指定された処理は見つかりません。削除されたか、この組織の処理ではありません。", "The selected job was not found. It may have been deleted or belong to another workspace.")}
               </p>
             )}
-            {jobs.unavailable ? (
-              <UnavailableNotice unavailable={jobs.unavailable} what={labels.jobs} locale={locale} />
+            {jobsHold.waiting ? (
+              <UnavailableNotice region={jobs} waiting={jobsHold.waiting} what={labels.jobs} locale={locale} onShow={jobsHold.show} />
             ) : jobs.data ? (
               <div ref={jobsKeeper.ref} {...jobsKeeper.handlers} className="flex min-w-0 flex-col gap-4">
-                {block && jobsHaveActions && <BlockReason id={blockIds.jobs} text={block} />}
                 <JobStatusList
                   jobs={jobs.data.items.map((j) => ({ id: j.id, name: j.name, state: j.state }))}
                   label={labels.jobs}
@@ -843,7 +972,8 @@ function OperationalDashboard({
                       progress={j.progress}
                       locale={locale}
                       unit={en ? "" : undefined}
-                      onCancel={blocked ? undefined : j.onCancel}
+                      onCancel={j.onCancel}
+                      cancelBlockedBy={blocks.jobs?.id}
                       className={cn(focusJob?.id === j.id && "-mx-3 rounded-md bg-accent px-3")}
                       aria-current={focusJob?.id === j.id ? "true" : undefined}
                       description={
@@ -866,10 +996,10 @@ function OperationalDashboard({
                               size="sm"
                               onClick={j.check.onCheck}
                               loading={j.check.checking}
-                              disabled={blocked}
+                              disabled={blocks.jobs !== null}
                               focusableWhenDisabled
                               aria-label={en ? `Check ${j.name} status` : `${j.name}の状態を確認`}
-                              aria-describedby={blocked ? blockIds.jobs : undefined}
+                              aria-describedby={blocks.jobs?.id}
                               data-testid={`ops-job-check-${j.id}`}
                             >
                               {tr("状態を確認", "Check status")}
@@ -900,7 +1030,8 @@ function OperationalDashboard({
           confirmLabel={tr("却下する", "Reject")}
           variant="destructive"
           targetKey={rejecting ? `${rejecting.row.id}:${rejecting.seq}` : undefined}
-          blockedReason={queueActions.presentation.mode !== "enabled" ? (queueActions.reason ?? tr("この操作の権限がありません", "You do not have permission for this action.")) : (block ?? undefined)}
+          blockedReasonTemporary={!(presentation.mode !== "enabled" && !isTemporaryRestriction(presentation.reason))}
+          blockedReason={blocks.queue === null && presentation.mode !== "enabled" ? (queueActions.reason ?? tr("この操作の権限がありません", "You do not have permission for this action.")) : blocks.queue?.text}
           onConfirm={async () => (rejecting ? queueActions.onReject(rejecting.row.id, rejecting.row.version) : undefined)}
           finalFocus={afterReject}
         />

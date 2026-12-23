@@ -645,7 +645,7 @@ test.describe("member management", () => {
     await openedOverlay(page.getByTestId("members-sheet"))
     const status = page.getByTestId("members-sheet-status")
     await expect(status).toContainText("田中 美咲の利用の停止が完了したかを確認できていません")
-    await expect(page.getByTestId("members-sheet-reason")).toContainText("田中 美咲の利用の停止の状態を確認するまで")
+    await expect(page.getByTestId("members-sheet-temporary-reason")).toContainText("田中 美咲の利用の停止の状態を確認するまで")
     await status.getByRole("button", { name: "状態を確認" }).click()
     await expect(page.getByTestId("members-notice")).toHaveText("田中 美咲の利用の停止は完了していました。")
     // 照会を押した Sheet の中にも結果を示し、なくなったボタンの代わりに、結果の文へフォーカスを移す
