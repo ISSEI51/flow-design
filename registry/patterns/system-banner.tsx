@@ -231,7 +231,8 @@ function SystemBanner({
     const element = lastFocused.current
     const active = document.activeElement
     if (!focusInside.current || !element || nestedPortal.current?.isConnected || (active && active !== document.body && active !== element)) return
-    if (element.isConnected && !element.matches(":disabled") && element.checkVisibility({ visibilityProperty: true })) return
+    // checkVisibility がない環境（17.4 より前の Safari、jsdom）では、非表示になったことだけを確かめない
+    if (element.isConnected && !element.matches(":disabled") && element.checkVisibility?.({ visibilityProperty: true }) !== false) return
     ;(popupRef.current ?? sectionRef.current)?.focus({ preventScroll: true })
   }
   React.useLayoutEffect(keepFocus)

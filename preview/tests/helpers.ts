@@ -116,6 +116,52 @@ export async function expectOfflineWordInHeader(page: Page, banner: Locator, nam
   expect(await noOverflow()).toBe(true)
 }
 
+/** ヘッダーのボタンの位置を確かめる画面の幅（null は project の幅）と、文字の拡大 */
+export const HEADER_CASES = [
+  { width: null, text: "100%" },
+  { width: 390, text: "100%" },
+  { width: 320, text: "100%" },
+  { width: 390, text: "200%" },
+] as const
+
+/**
+ * ページを開く前に呼ぶ。画面の幅と文字の大きさを決め、ヘッダーのメニューとお知らせのボタンの位置と大きさを、最初に見えたフレームから
+ * 毎フレーム記録する。後から届く内容（未読の件数、Banner、ほかの操作）で一度でも動いた場合は、記録が 2 つ以上になる
+ */
+export async function recordHeaderButtons(page: Page, { width, text }: { width: number | null; text: string }) {
+  await page.goto("about:blank")
+  if (width) await page.setViewportSize({ width, height: 844 })
+  await page.addInitScript((size) => {
+    const places: Record<string, string[]> = { menu: [], bell: [] }
+    ;(window as unknown as { __places: typeof places }).__places = places
+    const sample = () => {
+      if (document.documentElement) document.documentElement.style.fontSize = size
+      for (const [key, selector] of [["menu", "[data-slot=sidebar-trigger]"], ["bell", 'button[aria-label^="お知らせ"]']]) {
+        const box = document.querySelector(`[data-slot=app-shell-header] ${selector}`)?.getBoundingClientRect()
+        if (!box?.width) continue
+        const place = [box.x, box.y, box.width, box.height].map((n) => Math.round(n * 10) / 10).join(",")
+        if (!places[key].includes(place)) places[key].push(place)
+      }
+      requestAnimationFrame(sample)
+    }
+    sample()
+  }, text)
+}
+
+/** お知らせのボタン（と、狭い画面のメニューのボタン）が、最初のフレームから 1 つの位置にあり、画面からはみ出していない */
+export async function expectHeaderButtonsFixed(page: Page, message: string) {
+  // 直前の変化を描画したフレームも記録に含める
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  const { places, width } = await page.evaluate(() => ({ places: (window as unknown as { __places: Record<string, string[]> }).__places, width: window.innerWidth }))
+  expect(places.bell, `${message}：お知らせのボタンの位置（x,y,幅,高さ）`).toHaveLength(1)
+  expect(places.menu.length, `${message}：メニューのボタンの位置 ${JSON.stringify(places.menu)}`).toBeLessThanOrEqual(1)
+  if (width < 768) expect(places.menu, message).toHaveLength(1)
+  for (const [x, , w] of [...places.bell, ...places.menu].map((p) => p.split(",").map(Number))) {
+    expect(x, message).toBeGreaterThanOrEqual(0)
+    expect(x + w, message).toBeLessThanOrEqual(width)
+  }
+}
+
 export const css = (locator: Locator, prop: string) =>
   locator.evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), prop)
 
