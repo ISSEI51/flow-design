@@ -838,7 +838,7 @@
         "record-create.json": "57782a3f4abaae10ff12869c19c2bf4f027ecc8123348c824b7de8d07a33166e",
         "record-detail.json": "f2ff181848053ef16e75f2e98d9f0d4d33bbcea53b5321a544a0f1f2e0469753",
         "record-edit.json": "c9e97ce4f2a9494a694083ac044b0a5637cb2af454ad88e7fb41a3f4d2b25ac4",
-        "registry.json": "71c8f4a4a7d365858ae173c5d4e064dd7730b148fc680c6faf49da11b149d95e",
+        "registry.json": "5b11b6f79f2c2596ff44aba76d1c687c320629baea7ad69c0af8dbdb0347dcb5",
         "role-management.json": "e7be2d8cadccc754a10f332fab4831a930dc1b52d4323130802e27cf99bf7d32",
         "search-and-filter.json": "8aba77188b2bdb06a03eff15ee0568fd7d62b68bc85ca2cb1a913afd3aa1ab57",
         "section-layout.json": "ba8348a86319a28669afde511e88343dbb4339b128d60f0a832fad6571cb855c",
@@ -876,7 +876,7 @@
         "support-patterns-metric-format.json": "987b6c12503f24d1d2c7fac516ae8d6d8ed911d84ee4cc0c71528c6915f65ec7",
         "support-patterns-scope-guard.json": "0f1d8d3822e84418db133ca8ad818ca8eec4580f29cb013c85dd78350f93b3c9",
         "switch.json": "9e1de4491dc722c5ae51a5dd08c2f26c1199330620e389d8dda57a86cde1be8c",
-        "system-states.json": "b78699bc5aab01bc9a4001c2456ae6abb87ec8b1cb141fa84f11402819e0d966",
+        "system-states.json": "9ad547d4bce226120272fef8c22d5646f52e18fb231e00c307f50d10995499f2",
         "table.json": "0dfa1bae5a3e550cbe3c5279df04d9c374d28c03a732d2fefc4bec8ebbe0bc6e",
         "tabs.json": "327d0d4c22e324a44c0372e42fa354da9729099774be2a506150e3847b0b6458",
         "textarea.json": "8d3ce06abb2635b7b8b47174dea2858b420145077672a26e67669a9f4e3d34a1",
@@ -885,7 +885,7 @@
         "tooltip.json": "35c2a34c58676f65d324ee773939ebdbea8cc04b8d5b4bb43655617edab0b5a9",
         "unsaved-changes.json": "e7725696e64212579c26aa8c6ad06729eb25285de3371ff1cec7aee13740968c",
         "view-switching.json": "f19e4740ea40573da95b0344e7039b01700100e41296a4aa7b726f7141d80ace",
-        "catalog.json": "7d18e7e50e209f7d71d1446c878a2cee01682b32bd94744baf4e160f855aad81"
+        "catalog.json": "b09a486c9023df4f461453b1c17805d763cee875177856c1898b0e78e31e749f"
       },
       "packages": {
         "base-ui-react-1.9.0-flow.6036.1.tgz": {
@@ -904,15 +904,18 @@
           "import",
           "import-and-export",
           "operational-dashboard",
-          "support-pages-dashboard-dashboard-parts"
+          "support-pages-dashboard-dashboard-parts",
+          "system-states"
         ],
         "added": {
           "ja": [
             "Import and Export：ImportResultSummary に announce（既定は true。false では role を付けません）と、関数 importResultAnnouncement を加えました。結果の読み上げを、常に置いてある別の領域で行う場合に使います。",
+            "System States：SystemBanner に placement=\"header\" を加えました。AppShellHeader の中に置くと、問題の有無に関係なく同じ幅と高さになり、内容の位置が動きません。題名を示し、狭い画面では状態の語を示します。押すと、全文、ほかの問題、操作を示します。",
             "公式サイト：Agent Skills のページを加え、ナビゲーションから開けるようにしました。コーディングエージェントが Flow Design に沿って画面を作るための Skill の、導入方法と使い方を示します。Skill の v0.1.0 は、Registry v0.1.2 を使います。"
           ],
           "en": [
             "Import and Export: added announce to ImportResultSummary (default true; with false the element has no role) and the function importResultAnnouncement. Use them to announce the result in a separate region that is always present.",
+            "System States: added placement=\"header\" to SystemBanner. Inside AppShellHeader it keeps the same width and height with or without issues, so the content does not move. It shows the title, or on narrow screens the word for the state. Pressing it shows the full text, the other issues and the actions.",
             "Official site: added the Agent Skills page, which opens from the navigation. It shows how to install and use the Skill with which coding agents build screens that follow Flow Design. Version 0.1.0 of the Skill uses Registry v0.1.2."
           ]
         },
@@ -935,6 +938,8 @@
             "Import：権限の再確認の間に「確認」を押すと、再確認の後にフォーカスが body に残る場合がありました。次の操作か、手順の見出しへ移します。",
             "Dashboard Layout と、これを使う Dashboard と分析のページ：再取得に失敗し、AnalysisRegion が前の結果を残す場合に、知らせが内容の上に入り、下の内容が動いていました（Strategic Dashboard で 156px）。見出しの右の確保した場所に「更新失敗」を示し、内容は動きません。押すと、理由と再試行を示します。再取得の間は「更新中」だけを示します。",
             "Dashboard Layout：領域の再試行を押すと、フォーカスが body に移っていました。領域の見出しへ移します。Popover が閉じ終わる前にもう一度失敗した場合は、「更新失敗」へ移します。公式サイトの Reference Application では、最初の読み込みと権限の確認の再試行の後に、ページの h1 へ移します。",
+            "System States：ボタンを押している間に System Banner が現れるか消えると、ボタンが動き、押した操作が実行されませんでした（マウスとタッチ）。ポインターを押している間は、SystemBanner の表示を変えません。読み上げは待たせません。placement=\"flow\" では、actions の中の操作が自身を隠すか取り除くと、押している間でも内容が動く場合があります。",
+            "System States：SystemBanner の中のフォーカスのある操作が、消えるか、無効か非表示になった場合に、フォーカスを Banner か、開いている Popover に移します。",
             "公式サイト：サイトの更新の前に開いたページや、通信が切れたページで検索を開くと、ページの内容が消えていました。ページを 1 回読み込み直すか、読み込み直す操作か接続の確認を文で示します。",
             "公式サイト：Initial Setup のプレビューがサインインの画面を開いていました。設定の画面を開きます。幅の狭い画面のヘッダーで、言語の名前が切れる場合と、ページが横にスクロールする場合がありました。"
           ],
@@ -944,6 +949,8 @@
             "Import: when \"Check status\" was pressed while permissions were being checked again, focus could stay on the document body afterwards. It now moves to the next control or to the heading of the step.",
             "Dashboard Layout and the dashboard and analytics pages that use it: when a refresh failed and AnalysisRegion kept the previous result, a notice was inserted above the content and moved the content below it (156px on Strategic Dashboard). \"Not updated\" now appears in a reserved place beside the heading, and the content does not move. Pressing it shows the reason and the retry. While the region refreshes, only \"Refreshing\" is shown.",
             "Dashboard Layout: after the retry of a region, focus fell to the document body. It now moves to the heading of the region, or to \"Not updated\" if the retry fails again before the Popover has closed. In the Reference Application on the official site, focus moves to the h1 of the page after the retry of a failed first load or of the access check.",
+            "System States: when a System Banner appeared or disappeared while a button was pressed, the button moved and the press had no effect (mouse and touch). SystemBanner no longer changes its display while a pointer is pressed. Announcements do not wait. With placement=\"flow\", the content can still move during a press if an action in actions hides or removes itself.",
+            "System States: when a focused action in SystemBanner is removed, disabled or hidden, focus moves to the banner, or stays in its open Popover.",
             "Official site: opening the search removed the content of the page when the page had been opened before an update of the site, or when the network was lost. The page now reloads once, or a message offers the reload or asks to check the connection.",
             "Official site: the preview of Initial Setup opened the sign-in screen; it now opens the setup. In the header on narrow screens, the name of the language could be cut off and the page could scroll sideways."
           ]
@@ -966,7 +973,11 @@
             "Import の画面のテスト：結果の要素を role で選んでいる場合は、data-slot=\"import-result\" を使ってください。状態の確認、キャンセルの失敗、残る制限の文は、再確認の後に role がないため、data-testid（<idPrefix>-status-error、<idPrefix>-status-result、<idPrefix>-cancel-error、<idPrefix>-result-restriction）か文で選んでください。",
             "AnalysisRegion の文を翻訳している場合は、refreshFailedLabel を渡してください。渡さないと、日本語の「更新失敗」を示します。型のエラーにはなりません。",
             "AnalysisRegion の variant: \"warning\" の error を、再取得の失敗のほかの目的で使っている場合や、内容の上に示す場合は、error に placement: \"content\" を渡してください。",
-            "dashboard-layout は、Registry の button も使うようになりました。CLI で追加すると、button も追加されます。"
+            "dashboard-layout は、Registry の button も使うようになりました。CLI で追加すると、button も追加されます。",
+            "SystemBanner：既定は placement=\"flow\" のままで、Banner が現れるときと消えるときに内容が動きます。動かさないためには、AppShellHeader の中へ placement=\"header\" で移し、デスクトップでもそのヘッダーを表示してください。",
+            "SystemBanner を常に描画してください。issues.length > 0 && などの条件を外してください。条件があると、Banner が現れるときに、押した操作が実行されない場合が残ります。",
+            "製品のヘッダーで placement=\"header\" を使う場合は、Banner に min(8rem, 30vw) 以上の幅を確保し、後から現れる操作を含むほかの操作と合わせて 320px に収まることを確かめてください。組織や製品の名前を先に省略し（min-w-0 truncate）、ほかの操作で Banner の幅を狭めないでください。確保しないと、アイコンだけが見える場合があります。",
+            "system-states は、Registry の popover も使うようになりました。CLI で追加すると、popover も追加されます。"
           ],
           "en": [
             "Minimal Shell: if main contains absolutely positioned content, check its position.",
@@ -975,7 +986,11 @@
             "Tests of the Import page: if they select the result by its role, use data-slot=\"import-result\". The messages of the status check, a failed cancel and a remaining restriction have no role after a check, so select them by data-testid (<idPrefix>-status-error, <idPrefix>-status-result, <idPrefix>-cancel-error, <idPrefix>-result-restriction) or by their text.",
             "If you translate AnalysisRegion, pass refreshFailedLabel. Without it, the label is the Japanese \"更新失敗\". TypeScript does not report this.",
             "If you use an error with variant: \"warning\" on AnalysisRegion for something other than a failed refresh, or want the notice above the content, pass placement: \"content\" in error.",
-            "dashboard-layout now also needs the Registry item button. The CLI adds button with it."
+            "dashboard-layout now also needs the Registry item button. The CLI adds button with it.",
+            "SystemBanner: the default is still placement=\"flow\", and the content still moves when the banner appears or disappears. To stop this, move the banner into AppShellHeader with placement=\"header\", and show that header on desktop too.",
+            "Always render SystemBanner. Remove conditions such as issues.length > 0 &&. With such a condition, a press can still be lost when the banner appears.",
+            "With placement=\"header\" in your own header, keep at least min(8rem, 30vw) for the banner, and check that it fits at 320px together with the other controls, also those that appear later. Shorten the organization or product name first (min-w-0 truncate), and do not let other controls shrink the banner. Otherwise only an icon may be visible.",
+            "system-states now also needs the Registry item popover. The CLI adds popover with it."
           ]
         },
         "security": {

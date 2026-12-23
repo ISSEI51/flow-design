@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
-import { openedOverlay } from "./helpers"
+import { expectHeaderButtonsFixed, HEADER_CASES, openedOverlay, recordHeaderButtons, replaceText, visibleText } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { expectSamePosition } from "./refetch-layout"
 
@@ -421,6 +421,42 @@ test.describe("loading does not move pressable controls @webkit", () => {
     await expect(page.getByTestId("strategic-plan-filter")).toBeVisible()
     await expect(page.getByTestId("app-main")).not.toHaveAttribute("aria-busy", "true")
   })
+
+  // CI run 51308658462（[mobile]）の順序：未読の件数の後に、閉じた Checklist の状態が届き、再表示の入口が現れてヘッダーの幅を超え、
+  // お知らせのボタンが右へ 28px 動いて画面からはみ出した。応答の順を、保留と解放で決める
+  for (const size of HEADER_CASES)
+    test(`Reference Application, home (${size.width ?? "project"} px, text ${size.text}): the menu and notifications buttons keep one place when the unread count, the Getting Started entry and the banner arrive`, async ({ page }) => {
+      await recordHeaderButtons(page, size)
+      await page.addInitScript(controlOnCreate, { hold: ["access.get", "notifications.list", "onboarding.checklist"], hiddenChecklists: ["usr_sato@ws_hq"] })
+      await page.goto("/#/reference-app?route=dashboard.strategic")
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      await signInSato(page)
+      const bell = page.getByTestId("app-notifications-trigger")
+      const banner = page.getByTestId("app-banner")
+      await expect(bell).toHaveAttribute("aria-label", "お知らせ")
+      await releaseHeld(page, "access.get")
+      await expect(page.getByTestId("app-shell")).toHaveAttribute("data-access", "verified")
+      await releaseHeld(page, "notifications.list")
+      await expect(bell).toHaveAttribute("aria-label", "お知らせ、未読 2 件")
+      await replaceText(page.locator("[data-slot=app-shell-header]").getByText("本社営業部", { exact: true }), "東日本エンタープライズ営業本部 首都圏第一営業部")
+      const before = (await banner.boundingBox())!
+      await releaseHeld(page, "onboarding.checklist")
+      const reopen = page.getByTestId("getting-started-reopen")
+      await expect(reopen).toHaveAccessibleName(/利用開始の準備\s*4\/4/)
+      await expectHeaderButtonsFixed(page, "再表示の入口が現れた後")
+      // Banner の始まりの位置も動かない（押せる表示が左端にある）
+      const after = (await banner.boundingBox())!
+      expect([after.x, after.y]).toEqual([before.x, before.y])
+      await page.evaluate(() => window.__fdReference!.control.setConnection(false))
+      await expect(banner.locator("[data-slot=system-banner-item]")).toHaveAttribute("data-condition", "offline")
+      await expect.poll(() => visibleText(banner)).toContain("オフライン")
+      await expectHeaderButtonsFixed(page, "Banner が現れた後")
+      const box = (await reopen.boundingBox())!
+      expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+      await page.evaluate(() => window.__fdReference!.control.setConnection(true))
+      await expect(banner).toHaveAttribute("data-empty", "true", { timeout: 15_000 })
+      await expectHeaderButtonsFixed(page, "Banner が消えた後")
+    })
 
   test("Reference Application, home: while the Getting Started state is unknown, the page shows its loading state with nothing pressable", async ({ page }) => {
     await page.addInitScript(controlOnCreate, { hold: ["onboarding.checklist"] })
