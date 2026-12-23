@@ -123,7 +123,7 @@ function ApiSources({ page, locale }: { page: SitePage; locale: Locale }) {
 }
 
 // Step text marks file names and CSS identifiers with backticks; they render as code.
-function InlineCode({ text }: { text: string }) {
+export function InlineCode({ text }: { text: string }) {
   return <>{text.split(/`([^`]+)`/).map((part, index) => index % 2 ? <code key={index}>{part}</code> : part)}</>
 }
 
@@ -139,7 +139,7 @@ const installedPath = (target: string) => target.replace(/^src\//, "@/")
 const keepHyphenatedNames = (part: string) => part.split(/(\s+)/).map((piece, index) => piece.includes("-") ? <span key={index} className="docs-code-word">{piece}</span> : piece).filter((piece) => piece !== "")
 const breakAfterSeparators = (line: string) => line.split(/(?<=[/=])(?![/=])/).filter(Boolean).map((part, index) => <Fragment key={index}>{index > 0 && <wbr/>}{keepHyphenatedNames(part)}</Fragment>)
 
-function CopyBlock({ code, locale, step }: { code: string; locale: Locale; step?: number }) {
+export function CopyBlock({ code, locale, step }: { code: string; locale: Locale; step?: number }) {
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState(false)
   const copy = async () => {
@@ -254,7 +254,7 @@ function IndexPage({ page, locale }: { page: SitePage; locale: Locale }) {
     return () => { window.removeEventListener("hashchange", focusFragment); window.cancelAnimationFrame(frame) }
   }, [])
   return <div className="docs-index"><header><h1>{locale === "ja" ? "設計から実装まで。" : "From design to implementation."}</h1><p>{page[locale].body}</p></header>
-    <nav id="foundation" className="docs-entry-links" aria-label={locale === "ja" ? "導入と基礎" : "Start and foundation"}>{(["docs-get-started", "docs-design-tokens", "docs-registry", "changelog"] as const).map((id) => <a key={id} href={pageUrl(locale, id)}><span>{pages.find((page) => page.id === id)?.[locale].heading}</span><span aria-hidden="true">→</span></a>)}{hasThemeBuilderRoute && <a href={pageUrl(locale, "theme-builder")}><span>Theme Builder</span><span aria-hidden="true">→</span></a>}</nav>
+    <nav id="foundation" className="docs-entry-links" aria-label={locale === "ja" ? "導入と基礎" : "Start and foundation"}>{(["docs-get-started", "docs-design-tokens", "docs-registry", "changelog"] as const).map((id) => <a key={id} href={pageUrl(locale, id)}><span>{pages.find((page) => page.id === id)?.[locale].heading}</span><span aria-hidden="true">→</span></a>)}{hasThemeBuilderRoute && <a href={pageUrl(locale, "theme-builder")}><span>Theme Builder</span><span aria-hidden="true">→</span></a>}<a href={pageUrl(locale, "docs-agent-skills")}><span>Agent Skills</span><span aria-hidden="true">→</span></a></nav>
     {groups.map((group) => {
       const items = pages.filter((page) => page.docs?.layer === group)
       const sections = [...new Set(items.map((page) => page.docs!.group))]
@@ -305,12 +305,16 @@ function GeneralPage({ page, locale }: { page: SitePage; locale: Locale }) {
     {page.id === "docs-design-tokens" && <><h2>Foundation</h2><p>{locale === "ja" ? "Spacing、Typography、Radius、Color、Border、Elevation、Motion、Sizing の 8 分野を定義しています。ブランド変更後は文字と操作の各状態でコントラストを確かめます。" : "The Foundation defines spacing, typography, radius, color, borders, elevation, motion, and sizing. Check contrast in every interactive state after changing brand colors."}</p><DiagramFigures source={page.source} locale={locale} diagrams={diagramManifest.diagrams}/><a href={`${repo}${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "Design Tokens の仕様 ↗" : "Design Tokens specification (Japanese) ↗"}</a>{hasThemeBuilderRoute && <p><a href={pageUrl(locale, "theme-builder")}>{locale === "ja" ? "Theme Builder で試す →" : "Try Theme Builder →"}</a></p>}</>}
     {page.id === "docs-registry" && <><h2>Registry</h2><p>{locale === "ja" ? "公開版の導入コマンドは、CLI で検品済みのアイテムに表示します。利用条件と公開 API を確認してから導入してください。" : "Install commands appear for items validated with the CLI. Review the usage conditions and public API before installing."}</p><a href={`${repo}docs/web/registry-gallery/foundation.md`} target="_blank" rel="noreferrer">{locale === "ja" ? "Registry 契約 ↗" : "Registry contract ↗"}</a></>}
     {page.id === "changelog" && <><ChangelogContent locale={locale}/><a href="https://github.com/ISSEI51/flow-design/releases" target="_blank" rel="noreferrer">GitHub Releases ↗</a></>}
+    {page.id === "docs-get-started" && <section className="docs-agent-skills-link"><h2>{locale === "ja" ? "Agent Skill を使う" : "Use the Agent Skill"}</h2><p><a href={pageUrl(locale, "docs-agent-skills")}>Agent Skills →</a></p></section>}
     <p className="docs-back"><a href={pageUrl(locale, "docs")}>{locale === "ja" ? "← Docs 一覧へ" : "← All docs"}</a></p>
   </article>
 }
 
+import AgentSkillsPage from "./agent-skills"
+
 export default function Docs({ page, locale, theme }: { page: SitePage; locale: Locale; theme: SiteTheme }) {
   if (page.id === "docs") return <IndexPage page={page} locale={locale}/>
+  if (page.id === "docs-agent-skills") return <AgentSkillsPage page={page} locale={locale}/>
   if (page.docs) return <ItemPage page={page} locale={locale} theme={theme}/>
   return <GeneralPage page={page} locale={locale}/>
 }
