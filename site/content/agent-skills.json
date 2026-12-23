@@ -4,31 +4,25 @@
       "id": "overview",
       "title": "概要と用途",
       "paragraphs": [
-        "Flow Design Agent Skill は、画面設計と実装の依頼で既存の設計資料と Registry を選んで参照するための作業手順です。目的、ユーザー、構造、順序、操作、見た目、実装、確認の順に進めます。",
-        "新しい画面、既存 UI の改善、コンポーネント選定、設計レビューに使います。レビューだけの依頼ではファイルを変更しません。"
-      ],
-      "bullets": [
-        "必要な資料だけを読み、最初に読み込む量を抑えます。",
-        "Components、Patterns、Pages の選定理由と利用条件を確認できます。",
-        "実装前に目的とユーザーの状況を確認し、実装後に結果を検品します。"
+        "新しい画面、既存 UI の改善、コンポーネント選定、設計レビューの依頼に使います。目的、ユーザー、構造、順序、操作、見た目、実装、確認の順に進めます。レビューだけの依頼ではファイルを変更しません。"
       ]
     },
     {
       "id": "agents",
       "title": "対象エージェントと確認状況",
       "paragraphs": [
-        "2026-12-08 と 2026-12-14 に、Claude Code 2.1.334 と Codex CLI 0.173.0 で、project と user の配置、明示と自動の選択、課題の独立実行を確認しました。最終版の Skill では、両方のクライアントで 8 つの課題（Button、顧客管理、CSV 取り込み、ダッシュボード、既存 UI の改善、既存 SaaS への追加、レビューのみ、請求画面の文言）を実行しました。Codex の既存 UI の改善の課題では、追加した 2 つの記号（—）の文字色のコントラスト比が広い幅で 3.69:1 となり、基準の 4.5:1 を下回りました（中程度の指摘として未解決）。そのほかの課題は全て合格しました。結果、指摘と対処、未検証の範囲は、リポジトリの docs/agent-skills/validation.md にあります。記録のないクライアント、版、配置での動作は保証しません。",
-        "Skill は、完了を報告する前に、変更した画面をブラウザの狭い幅と広い幅で確認するよう求めます。ブラウザを使えない場合は、表示の確認を未実施と報告し、幅とコントラストを CSS から確かめます。最終版の Skill での実行では、両方のクライアントがブラウザを開いて自分の結果を確認しました。Codex では、ブラウザのツールの呼び出しを承認する設定と、ローカルサーバーを起動できるサンドボックスの設定を使いました（設定は validation.md にあります）。",
+        "2026-12-08 と 2026-12-14 に、Claude Code 2.1.334 と Codex CLI 0.173.0 で、project と user の配置、明示と自動の選択、課題の独立実行を確認しました。Registry v0.1.2 に固定した最終版の Skill では、2026-12-23 に Claude Code 2.1.354 と Codex CLI 0.179.0 で 8 つの課題（Button、顧客管理、CSV 取り込み、ダッシュボード、既存 UI の改善、既存 SaaS への追加、レビューのみ、請求画面の文言）を実行します。結果、指摘と対処、未検証の範囲は、リポジトリの docs/agent-skills/validation.md にあります。記録のないクライアント、版、配置での動作は保証しません。",
+        "Skill は、完了を報告する前に、変更した画面をブラウザの狭い幅と広い幅で確認するよう求めます。ブラウザを使えない場合は、表示の確認を未実施と報告し、幅とコントラストを CSS から確かめます。Codex の評価では、ブラウザのツールの呼び出しを承認する設定と、ローカルサーバーを起動できるサンドボックスの設定を使いました（設定は validation.md にあります）。",
         "Claude Code の user 配置では、print モードで references/ の読み込みが作業ディレクトリの外として拒否されました。セッションに Skill のディレクトリの読み取りを許可（--add-dir）すると読み込めました。project と user の両方に配置した場合は、user 側が読み込まれました。",
-        "Codex CLI では、同じ名前の Skill が project と user の両方にあると両方が一覧に表示され、$flow-design で本文は注入されず、モデルが project 側のファイルを読みました。Codex では同じ名前の Skill を 1 か所だけに置いてください。"
+        "Codex CLI では、同じ名前の Skill が project と user の両方にあると両方が一覧に表示され、$flow-design で本文は注入されず、モデルが project 側のファイルを読みました。"
       ]
     },
     {
       "id": "install-claude",
       "title": "Claude Code に配置する",
       "paragraphs": [
-        "Flow Design のリポジトリを取得し、Skill の tag agent-skills-v0.1.0 を checkout して、package check を実行します。結果が \"status\": \"pass\" でない場合や終了コードが 0 でない場合は、配置しません。",
-        "次に、project 配置と user 配置のどちらか一方だけを実行します。SKILL.md、LICENSE、references/ を含むディレクトリ全体をコピーします。",
+        "package check の結果が \"status\": \"pass\" でない場合や終了コードが 0 でない場合は、配置しません。",
+        "次に、project 配置と user 配置のどちらか一方だけを実行します。",
         "配置後に新しいセッションを開始します。Skill を明示して使う場合は、依頼の先頭に /flow-design を付けます。"
       ],
       "links": [
@@ -53,8 +47,8 @@
       "id": "install-codex",
       "title": "Codex CLI に配置する",
       "paragraphs": [
-        "Flow Design のリポジトリを取得し、Skill の tag agent-skills-v0.1.0 を checkout して、package check を実行します。結果が \"status\": \"pass\" でない場合や終了コードが 0 でない場合は、配置しません。",
-        "次に、project 配置と user 配置のどちらか一方だけを実行します。SKILL.md、LICENSE、references/ を含むディレクトリ全体をコピーします。Codex では、同じ名前の Skill を両方に置かないでください。",
+        "package check の結果が \"status\": \"pass\" でない場合や終了コードが 0 でない場合は、配置しません。",
+        "次に、project 配置と user 配置のどちらか一方だけを実行します。",
         "配置後に新しいセッションを開始します。Skill を明示して使う場合は、依頼の先頭に $flow-design を付けます。"
       ],
       "links": [
@@ -79,7 +73,7 @@
       "id": "examples",
       "title": "依頼の例",
       "paragraphs": [
-        "明示して使う例（Claude Code）: 「/flow-design 顧客一覧の検索と絞り込みを設計して実装してください。既存の認証と API は変更しないでください。」Codex CLI では /flow-design の代わりに $flow-design を使います。",
+        "明示して使う例（Claude Code）: 「/flow-design 顧客一覧の検索と絞り込みを設計して実装してください。既存の認証と API は変更しないでください。」",
         "通常の依頼の例: 「Flow Designに従って、この Button の利用条件と状態を確認し、既存画面の操作を改善してください。」",
         "レビューの例: 「Flow Designの観点で、画面の理解と操作の流れをレビューしてください。ファイルは変更しないでください。」"
       ]
@@ -88,8 +82,8 @@
       "id": "registry",
       "title": "固定 Registry v0.1.2",
       "paragraphs": [
-        "Skill は 2026-12-23 に公開した Registry v0.1.2 に固定しています。設計資料のリンクも同じ公開 commit に固定しています。Agent Skill の tag と Registry の tag は別です。",
-        "新しいプロジェクトでは、shadcn の components.json の registries に固定版の @flow-design を加えます。ソースの確認には固定 commit 825ce4427ea4ca5b928672f6bac0c7926ec516eb の資料を、配布物のハッシュには manifest を使います。"
+        "Skill は 2026-12-23 に公開した Registry v0.1.2 に固定しています。",
+        "新しいプロジェクトでは、shadcn の components.json の registries に固定版の @flow-design を加えます。"
       ],
       "links": [
         { "label": "Registry v0.1.2", "href": "https://issei51.github.io/flow-design/r/v0.1.2/catalog.json" },
@@ -116,16 +110,15 @@
       "title": "更新と解除",
       "paragraphs": [
         "更新するときは配布候補の版と内容を確認し、配置先の flow-design ディレクトリを置き換えます。更新前にプロジェクト固有の変更を退避し、再配置後に Skill 認識と必要な実課題を確認します。",
-        "固定して使う場合は取得元の commit と Skill の内容を記録します。解除するときは、導入した配置先の flow-design ディレクトリだけを削除します。ほかの Skill は残します。"
+        "固定して使う場合は取得元の commit と Skill の内容を記録します。解除するときは、導入した配置先の flow-design ディレクトリだけを削除します。"
       ]
     },
     {
       "id": "limitations",
       "title": "既知の制約と正本",
       "paragraphs": [
-        "次の項目は未検証です。課題ごとの複数回の実行（請求画面の文言の課題の Codex の 3 回を除く）、ブラウザのツールの出力先を作業ツリーの外に設定しない場合のレビューで作業ツリーが変わらないこと、Claude Code と Codex の対話承認モード、Claude Code の user 配置での固定の記録とネットワークを遮断した実行、Codex の固定・user 配置での自動選択・Skill 名を含まない日本語の依頼での自動選択・同じ名前の Skill の解決、評価に使ったものとは別のプロファイル、shadcn CLI 4.24.1 を使った課題、Dashboard の読み込みエラーの状態、Safari・Firefox とスクリーンリーダーでの確認。ネットワークを使えない環境では固定リンクの取得可否を確認し、取得できなければ未検証として扱います。",
-        "請求画面の文言の課題では、2026-12-14 に最終版より前の版で実行した Codex の 5 回のうち 4 回で、文言の規則が削除を求める文の一部（日数の注記など）が残りました。最終版の Skill では、Codex の 3 回すべてで残りませんでした。同じ日の Claude Code の 3 回の実行では、どの版でも残りませんでした。",
-        "設計の正本は README と docs/、実装と公開 inventory は Registry、ハッシュは release manifest です。このページは導入と参照先を案内し、仕様を複製しません。"
+        "次の項目は未検証です。課題ごとの複数回の実行、ブラウザのツールの出力先を作業ツリーの外に設定しない場合のレビューで作業ツリーが変わらないこと、Claude Code と Codex の対話承認モード、Claude Code の user 配置での固定の記録とネットワークを遮断した実行、Codex の固定・user 配置での自動選択・Skill 名を含まない日本語の依頼での自動選択・同じ名前の Skill の解決、評価に使ったものとは別のプロファイル、shadcn CLI 4.24.1 を使った課題、Dashboard の読み込みエラーの状態、Safari・Firefox とスクリーンリーダーでの確認。ネットワークを使えない環境では固定リンクの取得可否を確認し、取得できなければ未検証として扱います。",
+        "設計の正本は README と docs/、実装と公開 inventory は Registry、ハッシュは release manifest です。"
       ]
     }
   ],
@@ -134,31 +127,25 @@
       "id": "overview",
       "title": "Overview and uses",
       "paragraphs": [
-        "The Flow Design Agent Skill is a workflow for selecting existing design documentation and Registry items when designing or implementing interfaces. It follows purpose, users, structure, order, interaction, visual design, implementation, and verification.",
-        "Use it for new screens, improvements to existing UI, component selection, and design reviews. A review-only request does not modify files."
-      ],
-      "bullets": [
-        "Read only the references needed for the task to limit initial context.",
-        "Check the reasons for selecting Components, Patterns, or Pages and their usage conditions.",
-        "Establish the purpose and user context before implementation, then verify the result."
+        "Use it for requests for new screens, improvements to existing UI, component selection, and design reviews. It follows purpose, users, structure, order, interaction, visual design, implementation, and verification. A review-only request does not modify files."
       ]
     },
     {
       "id": "agents",
       "title": "Target agents and verification status",
       "paragraphs": [
-        "On 2026-12-08 and 2026-12-14, project and user placements, explicit and automatic selection, and independent task runs were checked in Claude Code 2.1.334 and Codex CLI 0.173.0. With the final Skill, both clients ran all eight tasks: Button, customer management, CSV import, Dashboard, existing-UI improvement, existing-SaaS addition, review-only, and billing screen wording. In the Codex existing-UI improvement task, two added dash placeholders had a contrast ratio of 3.69:1 at the wide width, below the 4.5:1 minimum (a Medium finding, open). Every other task passed. Results, findings and their resolution, and unverified scope are in docs/agent-skills/validation.md in the repository. Behavior in clients, versions, or placements without a record is not guaranteed.",
-        "Before reporting completion, the Skill asks the agent to open the changed screen in a browser at a narrow and a wide width. If no browser can be used, the agent reports the rendered check as not done and checks widths and contrast in the CSS. In the runs with the final Skill, both clients opened a browser and checked their own results. For Codex, this used settings that approve the browser tool's calls and let the sandbox start a local server (the settings are in validation.md).",
+        "On 2026-12-08 and 2026-12-14, project and user placements, explicit and automatic selection, and independent task runs were checked in Claude Code 2.1.334 and Codex CLI 0.173.0. With the final Skill, pinned to Registry v0.1.2, Claude Code 2.1.354 and Codex CLI 0.179.0 run all eight tasks on 2026-12-23: Button, customer management, CSV import, Dashboard, existing-UI improvement, existing-SaaS addition, review-only, and billing screen wording. Results, findings and their resolution, and unverified scope are in docs/agent-skills/validation.md in the repository. Behavior in clients, versions, or placements without a record is not guaranteed.",
+        "Before reporting completion, the Skill asks the agent to open the changed screen in a browser at a narrow and a wide width. If no browser can be used, the agent reports the rendered check as not done and checks widths and contrast in the CSS. The Codex evaluation used settings that approve the browser tool's calls and let the sandbox start a local server (the settings are in validation.md).",
         "With the Claude Code user placement in print mode, reads of references/ were denied as outside the working directories. They succeeded after the session was given read access to the Skill directory (--add-dir). When copies existed in both project and user placements, the user copy was loaded.",
-        "In Codex CLI, when Skills with the same name existed in both project and user placements, both were listed, $flow-design injected neither body, and the model read the project file. Keep one Skill per name for Codex."
+        "In Codex CLI, when Skills with the same name existed in both project and user placements, both were listed, $flow-design injected neither body, and the model read the project file."
       ]
     },
     {
       "id": "install-claude",
       "title": "Place in Claude Code",
       "paragraphs": [
-        "Clone the Flow Design repository, check out the Skill tag agent-skills-v0.1.0, and run the package check. If the result is not \"status\": \"pass\" or the exit code is not 0, do not install the Skill.",
-        "Then run either the project placement or the user placement, not both. Copy the whole directory, including SKILL.md, LICENSE, and references/.",
+        "If the package check does not report \"status\": \"pass\" or its exit code is not 0, do not install the Skill.",
+        "Then run either the project placement or the user placement, not both.",
         "Start a new session after placing it. To invoke the Skill explicitly, begin the request with /flow-design."
       ],
       "links": [
@@ -183,8 +170,8 @@
       "id": "install-codex",
       "title": "Place in Codex CLI",
       "paragraphs": [
-        "Clone the Flow Design repository, check out the Skill tag agent-skills-v0.1.0, and run the package check. If the result is not \"status\": \"pass\" or the exit code is not 0, do not install the Skill.",
-        "Then run either the project placement or the user placement, not both. Copy the whole directory, including SKILL.md, LICENSE, and references/. In Codex, do not place a Skill with the same name in both locations.",
+        "If the package check does not report \"status\": \"pass\" or its exit code is not 0, do not install the Skill.",
+        "Then run either the project placement or the user placement, not both.",
         "Start a new session after placing it. To invoke the Skill explicitly, begin the request with $flow-design."
       ],
       "links": [
@@ -209,7 +196,7 @@
       "id": "examples",
       "title": "Example requests",
       "paragraphs": [
-        "Explicit use (Claude Code): “/flow-design Design and implement search and filters for the customer list. Preserve the existing authentication and API.” In Codex CLI, use $flow-design instead of /flow-design.",
+        "Explicit use (Claude Code): “/flow-design Design and implement search and filters for the customer list. Preserve the existing authentication and API.”",
         "Ordinary request: “Use Flow Design to check this Button's usage conditions and states, then improve the interaction in the existing screen.”",
         "Review: “Review how users understand and navigate this screen using Flow Design. Do not modify files.”"
       ]
@@ -218,8 +205,8 @@
       "id": "registry",
       "title": "Pinned Registry v0.1.2",
       "paragraphs": [
-        "The Skill is pinned to Registry v0.1.2, published on 2026-12-23. The design-source links use the same release commit. The Agent Skill tag and the Registry tags are separate.",
-        "In a new project, add the pinned @flow-design entry to registries in shadcn's components.json. Use the documents at fixed commit 825ce4427ea4ca5b928672f6bac0c7926ec516eb for sources and the manifest for artifact hashes."
+        "The Skill is pinned to Registry v0.1.2, published on 2026-12-23.",
+        "In a new project, add the pinned @flow-design entry to registries in shadcn's components.json."
       ],
       "links": [
         { "label": "Registry v0.1.2", "href": "https://issei51.github.io/flow-design/r/v0.1.2/catalog.json" },
@@ -246,16 +233,15 @@
       "title": "Update and remove",
       "paragraphs": [
         "Before updating, inspect the candidate version and content and preserve any project-specific changes. Replace the installed flow-design directory, then verify client discovery and the relevant real tasks.",
-        "For a pinned installation, record the source commit and Skill content. To remove it, delete only the flow-design directory at the location where you installed it. Leave other Skills in place."
+        "For a pinned installation, record the source commit and Skill content. To remove it, delete only the flow-design directory at the location where you installed it."
       ]
     },
     {
       "id": "limitations",
       "title": "Known limits and authoritative sources",
       "paragraphs": [
-        "The following are unverified: repeated runs per task (except three Codex runs of the billing screen wording task); an unchanged working tree during a review when the browser tool's output directory is not set outside it; interactive approval mode in Claude Code and in Codex; in Claude Code, a pin record at user scope and runs without network access; in Codex, pinning, automatic selection at user scope, automatic selection for a Japanese request without the Skill name, and resolution of Skills with the same name; runs in a profile other than the one used for evaluation; tasks using shadcn CLI 4.24.1; the Dashboard load-error state; and checks in Safari, Firefox, and screen readers. In an offline environment, check whether pinned sources are available and treat failed retrieval as unverified.",
-        "In the billing screen wording task, four of the five Codex runs on 2026-12-14 with Skill versions before the final one kept some sentences that the text rules remove, such as a note on the number of days in each month. With the final Skill, none of the three Codex runs kept them. The three Claude Code runs on the same day removed them with every version.",
-        "README and docs/ are the design authority. Registry contains implementation and the published inventory; its release manifest defines hashes. This page explains installation and references without duplicating the specification."
+        "The following are unverified: repeated runs per task; an unchanged working tree during a review when the browser tool's output directory is not set outside it; interactive approval mode in Claude Code and in Codex; in Claude Code, a pin record at user scope and runs without network access; in Codex, pinning, automatic selection at user scope, automatic selection for a Japanese request without the Skill name, and resolution of Skills with the same name; runs in a profile other than the one used for evaluation; tasks using shadcn CLI 4.24.1; the Dashboard load-error state; and checks in Safari, Firefox, and screen readers. In an offline environment, check whether pinned sources are available and treat failed retrieval as unverified.",
+        "README and docs/ are the design authority. Registry contains implementation and the published inventory; its release manifest defines hashes."
       ]
     }
   ]
