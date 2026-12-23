@@ -284,7 +284,7 @@ Medium と Low は、各グループの資料の「Patterns Integration Review �
 | Data Browsing | 復元のスコープの照合、件数の行、位置の復元の取りやめ、Sidebar からの再表示、`discardOnError`、`reload` の直後の状態、一括削除の `ConfirmActionDialog`、ID の選択の復元、`loadingRowCount` | [data-browsing.md](data-browsing.md) |
 | Forms & Workflows | `useFormState` のスコープの契約、`releaseAll`、`cancelNavigation`、結果不明の破棄の確認、取り込みの件数の契約、結果不明の Dialog のフォーカス、Focusable Disabled の理由、Date Picker の Enter、簡易の Stepper の現在地、Undo の Toast のアンマウント、`blockedReason`、エクスポートの対象のキーと raw CSV の注意、`asyncFailure: "allow"` の例、結果の分類の表 | [forms-and-workflows.md](forms-and-workflows.md) |
 | Data Analysis | 比較の公平さ（日数、weekday、経過時間 0）、区間の対応付け、符号の転換、「その他」、スコープの積集合、再取得中の条件、`staleLabel` の折り返し、非表示の領域の Chart、集計値と権限の資料 | [data-analysis.md](data-analysis.md) |
-| System & Account | 再確認中の設定の表示と操作、移動の保護と beforeunload、結果不明の破棄、組織の設定の正本、復帰先の判定、確認コードの画面のフォーカス、接続の状態と更新の制限、通知の既読と再確認、組織の作成を Multi-step Workflow の部品に置き換え、Checklist の対象と結果、タイムゾーンの正本、通知の設定の保存の方針、図（offline-recovery）に `unknown` を追加 | [system-and-account.md](system-and-account.md) |
+| System & Account | 再確認中の設定の表示と操作、移動の保護と beforeunload、結果不明の破棄、組織の設定を Settings の模擬のサーバーの値だけから読むこと、復帰先の判定、確認コードの画面のフォーカス、接続の状態と更新の制限、通知の既読と再確認、組織の作成を Multi-step Workflow の部品に置き換え、Checklist の対象と結果、タイムゾーンに個人の設定の値だけを使うこと、通知の設定の保存の方針、図（offline-recovery）に `unknown` を追加 | [system-and-account.md](system-and-account.md) |
 | 共通 | 5 章の hook の描画と commit、`useBulkAction` の `capture`、`start` の `from`、`resolveUnknown` | この資料の 5 章、[bulk-actions.md](bulk-actions.md) |
 
 ### Components への変更

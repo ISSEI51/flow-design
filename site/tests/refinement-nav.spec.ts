@@ -8,13 +8,14 @@ const locations = [
   { path: "docs/components/button/", current: "Docs", state: "location" },
   { path: "gallery/", current: "Gallery", state: "page" },
   { path: "gallery/reference-application/", current: "Gallery", state: "location" },
+  { path: "docs/agent-skills/", current: "Agent Skills", state: "page" },
 ] as const
 
 for (const locale of ["ja", "en"] as const) {
   for (const width of [1440, 390]) {
     test(`${locale} navigation at ${width}px preserves destinations and section context`, async ({ page, request }) => {
       await page.setViewportSize({ width, height: 900 })
-      const mobile = width < 920
+      const mobile = width <= 960
       const navName = mobile ? locale === "ja" ? "モバイルナビゲーション" : "Mobile navigation" : locale === "ja" ? "メインナビゲーション" : "Main navigation"
       for (const item of locations) {
         const path = `${locale}/${item.path}`
@@ -25,13 +26,17 @@ for (const locale of ["ja", "en"] as const) {
         const nav = page.getByRole("navigation", { name: navName })
         await expect(nav).toBeVisible()
         const links = nav.locator(":scope > a")
-        await expect(links).toHaveCount(4)
+        await expect(links).toHaveCount(5)
         await expect(links.nth(0)).toHaveText("Philosophy")
         await expect(links.nth(1)).toHaveText("Docs")
         await expect(links.nth(2)).toHaveText("Gallery")
-        await expect(links.nth(3)).toContainText("GitHub")
+        await expect(links.nth(3)).toHaveText("Agent Skills")
+        await expect(links.nth(4)).toContainText("GitHub")
         const current = item.current === "Flow Design" ? page.getByRole("link", { name: "Flow Design", exact: true }) : nav.getByRole("link", { name: item.current })
         await expect(current).toHaveAttribute("aria-current", item.state)
+        // Agent Skills is under /docs/, but marks only its own entry.
+        await expect(page.locator(".wordmark[aria-current]").or(nav.locator("[aria-current]"))).toHaveCount(1)
+        await expect(nav.getByRole("link", { name: "Agent Skills" })).toHaveAttribute("href", `/flow-design/${locale}/docs/agent-skills/`)
         const github = nav.getByRole("link", { name: /GitHub/ })
         await expect(github).toHaveAttribute("href", "https://github.com/ISSEI51/flow-design")
         await expect(github).toHaveAttribute("target", "_blank")
@@ -48,13 +53,18 @@ test("every Docs and Gallery child route has the parent location in direct HTML"
   for (const locale of ["ja", "en"] as const) {
     for (const item of pages.filter((candidate) => candidate.id.startsWith("docs-") || candidate.id.startsWith("gallery-") || candidate.id === "changelog")) {
       const html = await (await request.get(`${locale}/${item.path}/`)).text()
+      if (item.id === "docs-agent-skills") {
+        expect(html).toContain(`href="/flow-design/${locale}/docs/agent-skills/" aria-current="page"`)
+        expect(html).not.toContain('aria-current="location"')
+        continue
+      }
       const parent = item.id.startsWith("gallery-") ? "gallery" : "docs"
       expect(html, `${locale}/${item.path}/`).toContain(`href="/flow-design/${locale}/${parent}/" aria-current="location"`)
     }
   }
 })
 
-test("static navigation has all four destinations in both locales and viewport sizes without JavaScript", async ({ browser }) => {
+test("static navigation has all five destinations in both locales and viewport sizes without JavaScript", async ({ browser }) => {
   for (const locale of ["ja", "en"] as const) {
     for (const width of [1440, 390]) {
       const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width, height: 844 } })
@@ -64,13 +74,14 @@ test("static navigation has all four destinations in both locales and viewport s
         const nav = page.getByRole("navigation", { name: width === 390 ? locale === "ja" ? "モバイルナビゲーション" : "Mobile navigation" : locale === "ja" ? "メインナビゲーション" : "Main navigation" })
         await expect(nav).toBeVisible()
         const links = nav.locator(":scope > a")
-        await expect(links).toHaveCount(4)
+        await expect(links).toHaveCount(5)
         await expect(links.nth(0)).toHaveText("Philosophy")
         await expect(links.nth(1)).toHaveText("Docs")
         await expect(links.nth(2)).toHaveText("Gallery")
-        await expect(links.nth(3)).toContainText("GitHub")
+        await expect(links.nth(3)).toHaveText("Agent Skills")
+        await expect(links.nth(4)).toContainText("GitHub")
         await expect(links.nth(1)).toHaveAttribute("aria-current", "location")
-        await expect(links.nth(3)).toHaveAttribute("href", "https://github.com/ISSEI51/flow-design")
+        await expect(links.nth(4)).toHaveAttribute("href", "https://github.com/ISSEI51/flow-design")
       } finally {
         await context.close()
       }

@@ -505,26 +505,29 @@ function SignedInApp({
           onSignOut={() => onSignOutGuarded(guard, onSignedOut)}
         />
         <AppShellBody>
-          <AppShellHeader className="gap-3">
-            <span className="flex min-w-0 items-center gap-2 md:hidden">
-              <SidebarTrigger className="-ml-2" />
-              <span className="sr-only">{i18nText("Flow 営業管理")}</span>
-            </span>
-            <Select items={wsItems} value={ws} onValueChange={(v) => switchWs(String(v))}>
-              <SelectTrigger aria-label={i18nText("ワークスペース")} className="ml-auto w-auto min-w-0 max-w-48 sm:min-w-40" data-testid="workspace-switcher">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {wsItems.map((w) => (
-                  <SelectItem key={w.value} value={w.value}>
-                    {i18nText(w.label)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <NotificationsSheet feed={feed} open={centerOpen} onOpenChange={setCenterOpen} />
+          <AppShellHeader className="@container/pi-header">
+            {/* 文字を拡大して 1 行に収まらない場合は、ワークスペースの選択を次の行に置く（問題の有無に関係なく同じ配置） */}
+            <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3 @max-[17rem]/pi-header:flex-wrap @max-[17rem]/pi-header:py-2">
+              <span className="flex shrink-0 items-center gap-2 md:hidden">
+                <SidebarTrigger className="-ml-2" />
+                <span className="sr-only">{i18nText("Flow 営業管理")}</span>
+              </span>
+              <SystemBanner placement="header" {...{ locale }} issues={stable.issues} settlingIds={stable.settlingIds} label={i18nText("システムの状態")} dismissLabel={i18nText("お知らせを閉じる")} data-testid="pi-banner" />
+              <Select items={wsItems} value={ws} onValueChange={(v) => switchWs(String(v))}>
+                <SelectTrigger aria-label={i18nText("ワークスペース")} className="ml-auto w-auto min-w-0 max-w-48 max-sm:gap-1 max-sm:px-2 sm:min-w-40 @max-[17rem]/pi-header:order-last @max-[17rem]/pi-header:max-w-none @max-[17rem]/pi-header:basis-full" data-testid="workspace-switcher">
+                  <SelectValue className="truncate" />
+                </SelectTrigger>
+                <SelectContent>
+                  {wsItems.map((w) => (
+                    <SelectItem key={w.value} value={w.value}>
+                      {i18nText(w.label)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <NotificationsSheet feed={feed} open={centerOpen} onOpenChange={setCenterOpen} />
+            </div>
           </AppShellHeader>
-          {stable.issues.length > 0 && <SystemBanner {...{ locale }} issues={stable.issues} settlingIds={stable.settlingIds} label={i18nText("システムの状態")} dismissLabel={i18nText("お知らせを閉じる")} data-testid="pi-banner" />}
           <AppShellMain
             pageKey={`${route.page}:${route.id ?? ""}:${ws}`}
             scrollOnNavigate={restore ? false : "top"}

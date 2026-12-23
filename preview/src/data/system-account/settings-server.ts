@@ -209,8 +209,8 @@ function resetStore() {
 }
 resetStore()
 
-// ---------------------------------------------------------------- 組織の設定の正本
-// 組織の名前とセキュリティのポリシーの正本は、この模擬のサーバーの orgs だけにする（model.ts の orgSettings は初期値）。
+// ---------------------------------------------------------------- 保存した組織の設定
+// 組織の名前とセキュリティのポリシーは、この模擬のサーバーの orgs だけに保存する（model.ts の orgSettings は初期値）。
 // 認証の模擬のサーバー（auth-server.ts の多要素認証、SSO、外部アカウントの判定）と、統合の検証画面の組織名の表示は、ここから読む。
 // 保存した組織の設定が、ログインの判定と Sidebar の組織名に反映されないことがあった（Patterns Integration Review の SET-3）。
 const orgListeners = new Set<() => void>()
@@ -228,9 +228,9 @@ export function subscribeOrgSettings(listener: () => void) {
 }
 /** 組織の設定の版（useSyncExternalStore の getSnapshot 用） */
 export const orgSettingsVersion = () => orgVersion
-/** 現在保存されている組織の名前（正本） */
+/** 現在保存されている組織の名前 */
 export const orgNameOf = (workspaceId: WorkspaceId) => orgs[workspaceId].info.name
-/** 現在保存されている組織のセキュリティのポリシー（正本）。認証の模擬のサーバーが読む */
+/** 現在保存されている組織のセキュリティのポリシー。認証の模擬のサーバーが読む */
 export const orgPolicyOf = (workspaceId: WorkspaceId): SecurityPolicy => ({ ...orgs[workspaceId].security })
 
 export const settingsServer: ServerConfig & {

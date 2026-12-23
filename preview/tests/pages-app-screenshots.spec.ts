@@ -20,9 +20,8 @@ async function shotFull(page: Page, path: string) {
   const height = await page.evaluate(() => {
     const main = document.querySelector<HTMLElement>("[data-slot=app-shell-main], [data-slot=minimal-shell-main]")
     const header = document.querySelector<HTMLElement>("[data-slot=app-shell-header], [data-slot=minimal-shell-header]")
-    const banner = document.querySelector<HTMLElement>("[data-slot=system-banner]")
     if (!main) return document.documentElement.scrollHeight
-    return Math.ceil(main.scrollHeight + (header?.getBoundingClientRect().height ?? 0) + (banner?.getBoundingClientRect().height ?? 0))
+    return Math.ceil(main.scrollHeight + (header?.getBoundingClientRect().height ?? 0))
   })
   await page.setViewportSize({ width: size.width, height: Math.max(size.height, height) })
   await expect.poll(() => page.evaluate(() => {
@@ -149,7 +148,7 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
     await page.keyboard.press("Escape")
     // System Banner（オフライン）
     await page.evaluate(() => window.__fdReference!.control.setConnection(false))
-    await expect(page.getByTestId("app-banner")).toBeVisible()
+    await expect(page.getByTestId("app-banner").getByRole("button")).toBeVisible()
     await page.screenshot({ path: `${dir}/pages-app-offline.png` })
     await page.evaluate(() => window.__fdReference!.control.setConnection(true))
     // 見つからない顧客、権限のない画面（閲覧者の取り込み）

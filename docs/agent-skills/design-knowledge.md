@@ -1,6 +1,6 @@
 # Agent Skills: design knowledge / 設計知識
 
-This note records how the Agent Skill's local design references map to the existing Flow Design specification. Implementation baseline: `48d9cdaaa0dd567de38aa4855a76e673c882f67d` (2026-12-08 JST). The Skill links the documents at `825ce4427ea4ca5b928672f6bac0c7926ec516eb`, the Registry `v0.1.2` release commit; the linked documents that differ between the two commits were compared with the references before the links moved. The [fixed README](https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/README.md) and its linked `docs/` remain authoritative. The Skill references are short decision aids, not a second specification or a copy of the full source.
+This note records how the Agent Skill's local design references map to the existing Flow Design specification. Implementation baseline: `48d9cdaaa0dd567de38aa4855a76e673c882f67d` (2026-12-08 JST). The Skill links the documents at `825ce4427ea4ca5b928672f6bac0c7926ec516eb`, the Registry `v0.1.2` release commit; the linked documents that differ between the two commits were compared with the references before the links moved. The [fixed README](https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/README.md) and its linked `docs/` apply when a reference differs from them. The Skill references are short decision aids, not a second specification or a copy of the full source.
 
 | Local reference | What it supplies | Fixed source to check when needed |
 | --- | --- | --- |

@@ -50,6 +50,8 @@ html[lang="en"] .docs-index h1{font-size:clamp(2.7rem,4.65vw,5.2rem);letter-spac
 .docs-general li{padding:.3rem 0}
 .docs-steps{list-style:decimal}.docs-steps li{padding:.6rem 0 .6rem .4rem}.docs-steps li::marker{color:var(--foreground);font-weight:600}.docs-steps p{margin:0 0 .7rem;color:var(--foreground)}
 .docs-general h2{margin-top:3rem}
+.docs-skills :is(nav,.docs-code,.docs-skill-table){margin:1.3rem 0}.docs-skills .docs-section>p+p{margin-top:.8rem}.docs-skills .docs-section>ul{margin:1rem 0 0;padding-left:1.3rem;list-style:disc}.docs-skills :is(p,li) code{display:inline-block}
+.docs-skill-table :is(th,td){line-height:1.7;overflow-wrap:anywhere}.docs-skill-table tbody th{width:40%}.docs-skills .docs-skill-table ul{list-style:none;margin:0;padding:0}.docs-skills .docs-skill-table li{padding:0}
 .docs-back{margin-top:4rem}
 .docs-release{border-top:1px solid var(--border);padding:2rem 0}.docs-release header{display:flex;align-items:baseline;justify-content:space-between;gap:1rem}.docs-release h2{font-size:1.8rem;letter-spacing:-.04em;margin:0}.docs-release h3{margin:1.5rem 0 .5rem}.docs-release time{color:var(--muted-foreground)}.docs-release ul{padding-left:1.5rem}.docs-release li{line-height:1.7;margin:.35rem 0}.docs-release > a{display:inline-block;margin-top:1rem}
 @media(max-width:800px){.docs-index-group{display:block}.docs-index-intro{margin-bottom:2rem}.docs-body{display:block}.docs-aside{display:none}}

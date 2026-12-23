@@ -1,10 +1,10 @@
 # CI 検品の対象、証跡、失敗時の調査
 
-この文書は Quality workflow の検品対象と証跡の読み方を定める。リポジトリ共通の[検品規約と検品失敗への対応](../web/pages/reference-contract.md#全件の検品)を適用する。正式判定の実行条件と成果物の形式は、統合された workflow と判定スクリプトが正本である。原因が不明な失敗を解消する目的で正式全件を繰り返さない。
+この文書は Quality workflow の検品対象と証跡の読み方を定める。リポジトリ共通の[検品規約と検品失敗への対応](../web/pages/reference-contract.md#全件の検品)を適用する。正式判定の実行条件と成果物の形式は、統合された workflow と判定スクリプトの内容で決まる。この文書と違う場合は、workflow と判定スクリプトに従う。原因が不明な失敗を解消する目的で正式全件を繰り返さない。
 
 ## 台帳と実行 ID
 
-`preview/test-ledger.json` は Preview の109個の spec ファイルにそれぞれ1つの所有区分を割り当てる正本である。実行 ID は Playwright が現在の checkout で列挙した **project・specファイル・完全なタイトル階層**の組で定義する。行番号は診断情報であり、IDには含めない。同じタイトルでも project またはファイルが違えば別のIDとなる。
+`preview/test-ledger.json` は Preview の109個の spec ファイルにそれぞれ1つの所有区分を割り当てる。所有区分はこのファイルだけで決める。実行 ID は Playwright が現在の checkout で列挙した **project・specファイル・完全なタイトル階層**の組で定義する。行番号は診断情報であり、IDには含めない。同じタイトルでも project またはファイルが違えば別のIDとなる。
 
 | 区分 | spec数 | `main` `ff695ff` と PR #59 の head `c42bca7` を取り込んだ tree でのID数 | 主な対象 |
 | --- | ---: | ---: | --- |

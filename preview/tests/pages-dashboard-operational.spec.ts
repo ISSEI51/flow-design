@@ -685,9 +685,15 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     await expect(page.locator('[data-job-id="job_0005"]')).toHaveAttribute("data-focused", "true")
     const panel = await openVerify(page)
     await page.evaluate(() => window.__fdReference!.control.hold("applications.list"))
-    await panel.getByTestId("reference-verify-workspace").selectOption("ws_kyushu")
-    await panel.getByTestId("reference-verify-workspace").selectOption("ws_hq")
-    await panel.getByTestId("reference-verify-workspace").selectOption("ws_kyushu")
+    // 申込の一覧は、切り替えた組織の認可を確認した後に送る。切り替えるたびに、その組織の要求が保留されるまで待つ（待たずに保留をやめると、
+    // 遅い環境では、九州支店の要求がその後に送られて保留されず、九州支店の一覧がすぐに現れる。CI run 51308658462、[webkit-mobile]）
+    const heldFor = (workspaceId: string) =>
+      page.evaluate((ws) => window.__fdReference!.control.held().filter((h) => h.kind === "applications.list" && h.workspaceId === ws).length, workspaceId)
+    for (const workspaceId of ["ws_kyushu", "ws_hq", "ws_kyushu"]) {
+      const before = await heldFor(workspaceId)
+      await panel.getByTestId("reference-verify-workspace").selectOption(workspaceId)
+      await expect.poll(() => heldFor(workspaceId)).toBeGreaterThan(before)
+    }
     // 古い本社営業部の応答だけを先に解放する。この時点では、九州支店の一覧はまだ届いていない（本社営業部の申込を表示しない）
     await page.evaluate(async () => {
       const c = window.__fdReference!.control

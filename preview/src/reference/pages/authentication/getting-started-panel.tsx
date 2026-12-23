@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState, type Ref } from "react"
+import { ListChecks } from "lucide-react"
 
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { cn } from "@/lib/utils"
 import { useAccess } from "@/patterns/access"
 import { useBrowseData } from "@/patterns/browse-data"
 import { DataRegionError } from "@/patterns/data-states"
@@ -251,8 +253,11 @@ export function GettingStartedPanel({
   )
 }
 
-/** 非表示にした Checklist の再表示の入口（画面の上部。非表示にしても場所が変わらない） */
-export function GettingStartedReopen({ gettingStarted, buttonRef, locale = "ja" }: { gettingStarted: GettingStarted; buttonRef?: Ref<HTMLButtonElement>; locale?: "ja" | "en" }) {
+/**
+ * 非表示にした Checklist の再表示の入口（画面の上部。非表示にしても場所が変わらない）。
+ * compact：System Banner と並ぶヘッダー（@container/app-header）で使う。文字を示す幅がない場合は、アイコンだけを示し、名前と件数は読み上げに残す
+ */
+export function GettingStartedReopen({ gettingStarted, buttonRef, compact = false, locale = "ja" }: { gettingStarted: GettingStarted; buttonRef?: Ref<HTMLButtonElement>; compact?: boolean; locale?: "ja" | "en" }) {
   const { checklist, setVisibility, visibilityLocked, message } = gettingStarted
   if (!checklist || checklist.presentation !== "hidden") return null
   return (
@@ -265,10 +270,12 @@ export function GettingStartedReopen({ gettingStarted, buttonRef, locale = "ja" 
       focusableWhenDisabled={visibilityLocked || undefined}
       aria-describedby={visibilityLocked && message ? messageId : undefined}
       onClick={() => setVisibility("expanded")}
+      className={compact ? "w-12 px-0 md:@min-[32rem]/app-header:w-auto md:@min-[32rem]/app-header:px-4" : undefined}
       data-testid="getting-started-reopen"
     >
-      {locale === "en" ? "Getting started" : "利用開始の準備"}
-      <span className="text-muted-foreground tabular-nums">
+      {compact && <ListChecks aria-hidden="true" className="md:@min-[32rem]/app-header:hidden" />}
+      <span className={compact ? "sr-only md:@min-[32rem]/app-header:not-sr-only" : undefined}>{locale === "en" ? "Getting started" : "利用開始の準備"}</span>
+      <span className={cn("text-muted-foreground tabular-nums", compact && "sr-only md:@min-[32rem]/app-header:not-sr-only")}>
         {checklist.doneCount}/{checklist.total}
       </span>
     </Button>
