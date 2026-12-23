@@ -687,7 +687,8 @@ type BreakdownBarItem = {
  * 内訳の横棒。棒は HTML で描き、値を文字で示す（グラフの代替の表を別に持たない）。
  * - すべての行の棒の全長を同じにする（明細へのリンクは棒の下の行に置き、棒の長さを変えない）
  * - onSelect を渡すと、行を選んで同じ画面のほかの領域を絞り込む（Cross-filtering。aria-pressed）。選択元の内訳は消さない。
- *   選べない間（再取得中、区分の切り替えの直後）は selectDisabled にする
+ *   選べない間（再取得中、区分の切り替えの直後）は selectDisabled にする。押しても何もしないが、フォーカスは残す（aria-disabled。
+ *   ネイティブの disabled にすると、ブラウザがフォーカスを外し、再取得が終わっても戻らない）
  * - 明細へ進むリンクは、選択のボタンとは別の要素にする（1 回の操作で両方を実行しない）
  * - 値がない行は「データなし」と示し、0 の棒と区別する
  */
@@ -746,11 +747,11 @@ function BreakdownBars({
                 aria-pressed={isSelected}
                 aria-label={selectLabel?.(item)}
                 aria-describedby={item.detail ? detailId : undefined}
-                disabled={selectDisabled}
-                onClick={() => onSelect(item)}
+                aria-disabled={selectDisabled || undefined}
+                onClick={() => !selectDisabled && onSelect(item)}
                 className={cn(
                   "-mx-2 flex min-w-0 cursor-pointer rounded-md px-2 py-2 text-left outline-none transition-[background-color] duration-(--duration-fast)",
-                  "hover:bg-muted focus-visible:focus-ring aria-pressed:bg-accent disabled:cursor-default disabled:hover:bg-transparent"
+                  "hover:bg-muted focus-visible:focus-ring aria-pressed:bg-accent aria-disabled:cursor-default aria-disabled:hover:bg-transparent"
                 )}
               >
                 {bar}

@@ -133,6 +133,83 @@ test.describe("成功した権限の確認の後の、読んでいた場所", { 
     expect(same).toBe(true)
   })
 
+  // 再取得は、権限の確認の直後にも、利用者が操作しなくても始まる。止めた操作をネイティブの disabled にすると、フォーカスが body へ移り、戻らない
+  const next = (page: Page) => page.getByTestId("drill-results").getByRole("button", { name: "次へ", exact: true })
+  const pageSize = (page: Page) => page.getByTestId("drill-results").getByRole("combobox", { name: "表示件数" })
+  const breakdown = (page: Page) => page.locator("[data-testid=overview-breakdown] li button").first()
+  // first：領域の再取得より前に、画面の条件の選択肢が使う、同じ種類の要求の数。先に返すと、領域の再取得が始まる
+  const stopped = {
+    "Analysis Overview: a breakdown button": { route: screens["Analysis Overview"].route, kind: "analytics.breakdown", first: 2, control: breakdown },
+    "Drill-down Detail: the button for the next page": { route: screens["Drill-down Detail"].route, kind: "analytics.details", first: 0, control: next },
+    "Drill-down Detail: the number of rows on a page": { route: screens["Drill-down Detail"].route, kind: "analytics.details", first: 0, control: pageSize },
+  } as const
+  for (const [name, s] of Object.entries(stopped)) {
+    test(`${name} keeps the focus and does nothing on a press while a refresh runs`, async ({ page }) => {
+      await open(page, s.route)
+      const control = s.control(page)
+      await control.focus()
+      await page.evaluate((kind) => {
+        const c = window.__fdReference!.control
+        c.hold(kind)
+        c.updateCustomer(c.data().customers.find((x) => x.workspaceId === "ws_hq")!.id, { note: "changed" })
+      }, s.kind)
+      if (s.first > 0) {
+        await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().length)).toBe(s.first)
+        await page.evaluate((kind) => window.__fdReference!.control.release({ kind }), s.kind)
+      }
+      await expect(control).toHaveAttribute("aria-disabled", "true")
+      // ブラウザは、無効になった要素のフォーカスを、後の描画で外す
+      await frames(page)
+      await expect(control).toBeFocused()
+      const state = () => page.evaluate(() => location.hash + document.querySelectorAll("main [aria-pressed=true], main [role=combobox][aria-expanded=true]").length)
+      const before = await state()
+      await page.keyboard.press("Enter")
+      await page.keyboard.press("Space")
+      if (s.control === pageSize) for (const key of ["ArrowDown", "5"]) await page.keyboard.press(key)
+      await frames(page)
+      expect(await state()).toBe(before)
+      await expect(control).toBeFocused()
+      const box = (await control.boundingBox())!
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+      await frames(page)
+      expect(await state()).toBe(before)
+      // WebKit は、押した button にフォーカスを移さない（使える button でも同じ）
+      await control.focus()
+      await page.evaluate(async (kind) => {
+        const c = window.__fdReference!.control
+        c.unhold(kind)
+        await c.release({ kind })
+      }, s.kind)
+      await ready(page)
+      await expect(control).not.toHaveAttribute("aria-disabled", "true")
+      await expect(control).toBeFocused()
+      expect(await state()).toBe(before)
+      // 再取得の後は、同じ操作を続けられる
+      await page.keyboard.press("Enter")
+      await expect.poll(state).not.toBe(before)
+    })
+    test(`${name} has the focus after each of five checks that succeed, with responses of 30 ms`, async ({ page }) => {
+      await open(page, s.route)
+      await page.evaluate(() => (window.__fdReference!.control.latency.default = 30))
+      const control = s.control(page)
+      await control.focus()
+      for (let i = 0; i < 5; i++) {
+        // 応答を保留しない。権限の変更の知らせは、集計の文脈の再取得も始めるため、値が戻った直後に、領域の再取得が続く
+        await page.evaluate(() => {
+          const c = window.__fdReference!.control
+          const before = c.requests().length
+          c.setRolePermissions("rol_hq_viewer", ["analytics.view"])
+          Object.assign(window, { checked: () => c.requests().slice(before).some((r) => r.kind === "access.get" && r.settled) })
+        })
+        await page.waitForFunction(() => (window as unknown as { checked: () => boolean }).checked())
+        await ready(page)
+        await page.waitForTimeout(400)
+        await ready(page)
+        await expect(control, `check ${i + 1}`).toBeFocused({ timeout: 1000 })
+      }
+    })
+  }
+
   // 1 番目の領域の見出しは、件数を含む（「対応が必要な事項 2件」）ため、読み込み中と異なる。値が戻る時点のスクロールの量は、隠す前と同じ。
   // 修正の前は、WebKit だけが、1 番目の領域が高くなった分（1440px で 102px、390px で 204px）動かした
   test("Operational Dashboard: near the top, where the title of the region has a count, the reader sees the same place as before", async ({ page }) => {
