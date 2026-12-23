@@ -335,7 +335,7 @@ test.describe("system states and session", () => {
     await page.evaluate(() => window.__fdReference!.control.setConnection(false))
     const banner = page.getByTestId("app-banner")
     await expect(banner.locator("[data-slot=system-banner-item]")).toHaveAttribute("data-condition", "offline")
-    await expectOfflineWordInHeader(page, banner, page.locator("[data-slot=app-shell-header] > span").first())
+    await expectOfflineWordInHeader(page, banner, page.getByTestId("app-header-workspace"))
   })
 
   test("signing out with unsaved changes asks first, then shows the sign-in screen without the previous page", async ({ page }) => {

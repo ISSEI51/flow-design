@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
-import { expectOfflineWordInHeader, openedOverlay, visibleText } from "./helpers"
+import { expectHeaderButtonsFixed, expectOfflineWordInHeader, HEADER_CASES, openedOverlay, recordHeaderButtons, replaceText, visibleText } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // System & Account の統合の検証画面（#/account-app）の検品。6 種類を組み合わせた画面で、
@@ -794,6 +794,34 @@ test.describe("Account app: abnormal conditions", () => {
     await expect(banner.locator("[data-slot=system-banner-item]")).toHaveAttribute("data-condition", "offline", { timeout: 8000 })
     await expectOfflineWordInHeader(page, banner, page.locator("[data-slot=app-shell-header] > span .truncate").first())
   })
+
+  for (const size of HEADER_CASES)
+    test(`the menu and notifications buttons keep one place when the unread count, a long product name and the banner arrive (${size.width ?? "project"} px, text ${size.text})`, { tag: "@webkit" }, async ({ page }) => {
+      await recordHeaderButtons(page, size)
+      await open(page)
+      await ntf(page, (s) => {
+        s.hold.list = true
+      })
+      await signIn(page, sato)
+      await expect(main(page)).toBeVisible()
+      await expect.poll(() => ntfHeld(page, "list")).toBeGreaterThan(0)
+      await expect(trigger(page)).toHaveAttribute("aria-label", "お知らせ")
+      await ntf(page, (s) => {
+        s.hold.list = false
+        s.release("list", { which: "all" })
+      })
+      await expect(trigger(page)).toHaveAttribute("aria-label", "お知らせ、未読 3 件")
+      await expectHeaderButtonsFixed(page, "未読の件数が届いた後")
+      await replaceText(page.locator("[data-slot=app-shell-header] > span .truncate").first(), "東日本エンタープライズ営業本部 首都圏第一営業部")
+      await expectHeaderButtonsFixed(page, "長い名前")
+      const banner = page.locator("[data-slot=system-banner]")
+      await page.evaluate(() => window.__fdSaSystemServer!.setBrowserOnline(false))
+      await expect(banner.locator("[data-slot=system-banner-item]")).toHaveAttribute("data-condition", "offline", { timeout: 8000 })
+      await expectHeaderButtonsFixed(page, "Banner が現れた後")
+      await page.evaluate(() => window.__fdSaSystemServer!.setBrowserOnline(true))
+      await expect(banner.locator("[data-slot=system-banner-item]")).toHaveCount(0, { timeout: 15_000 })
+      await expectHeaderButtonsFixed(page, "Banner が消えた後")
+    })
 
   test("product-wide outage replaces the product screen; recovery brings it back with the session", async ({ page }) => {
     await signInAs(page, sato)

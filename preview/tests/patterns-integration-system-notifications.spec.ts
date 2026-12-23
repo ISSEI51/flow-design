@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
-import { expectOfflineWordInHeader, openedOverlay, visibleText } from "./helpers"
+import { expectHeaderButtonsFixed, expectOfflineWordInHeader, HEADER_CASES, openedOverlay, recordHeaderButtons, replaceText, visibleText } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { hold, listReady, openApp, pi, release, requests, setConfig, sidebarGo, users } from "./patterns-integration-helpers"
 
@@ -52,6 +52,27 @@ test.describe("Patterns integration: system states, settings and notifications",
     const bell = (await page.getByTestId("notifications-trigger").boundingBox())!
     expect(bell.x + bell.width).toBeLessThanOrEqual(390)
   })
+
+  for (const size of HEADER_CASES)
+    test(`the menu and notifications buttons keep one place when the unread count, a long workspace name and the banner arrive (${size.width ?? "project"} px, text ${size.text}) @webkit`, async ({ page, context }) => {
+      await recordHeaderButtons(page, size)
+      await openApp(page, { route: "page=customers", prepare: () => hold(page, "notifications") })
+      const bell = page.getByTestId("notifications-trigger")
+      await expect(bell).toHaveAttribute("aria-label", "お知らせ")
+      await listReady(page)
+      await hold(page, "notifications", false)
+      await release(page, { kind: "notifications" })
+      await expect(bell).toHaveAttribute("aria-label", /未読/)
+      await expectHeaderButtonsFixed(page, "未読の件数が届いた後")
+      await replaceText(page.getByTestId("workspace-switcher").locator("[data-slot=select-value]"), "東日本エンタープライズ営業本部 首都圏第一営業部")
+      await expectHeaderButtonsFixed(page, "長い名前")
+      await context.setOffline(true)
+      await expect(banner(page).locator("[data-slot=system-banner-item]")).toHaveAttribute("data-condition", "offline")
+      await expectHeaderButtonsFixed(page, "Banner が現れた後")
+      await context.setOffline(false)
+      await expect(banner(page)).toHaveAttribute("data-empty", "true")
+      await expectHeaderButtonsFixed(page, "Banner が消えた後")
+    })
 
   test("S28 after reconnecting, the list is fetched again but no update is re-run", async ({ page, context }) => {
     await openApp(page, { route: "page=customers" })
