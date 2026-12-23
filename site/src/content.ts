@@ -12,6 +12,8 @@ export type SitePage = {
   id: PageId; path: string; source: string; published: boolean; ja: Translation; en: Translation
   gallery?: { previewId: string; imageEn?: string; category: GalleryCategory; patternSources: string[]; note: Record<Locale, string> }
   docs?: { layer: DocLayer; slug: string; previewId: string; group: string }
+  /** Other names of the page that a visitor may search for, such as the Japanese name of a page titled in English. */
+  searchTerms?: Partial<Record<Locale, string[]>>
 }
 export type GalleryCategory = "reference-application" | "dashboard" | "data-management" | "analytics" | "workflows" | "settings" | "authentication" | "administration"
 export const pages = rawPages as SitePage[]

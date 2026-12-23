@@ -26,8 +26,10 @@ html[lang="en"] .docs-index h1{font-size:clamp(2.7rem,4.65vw,5.2rem);letter-spac
 .docs-section pre,.docs-general pre{padding:1.3rem;overflow-x:auto;border:1px solid var(--border);background:var(--muted);border-radius:.55rem;color:var(--foreground);font-size:.85rem;line-height:1.65}
 /* The copy button sits beside the first code line, so no line scrolls under it and the block gets no extra row.
    The gap before the button is the button's margin, outside the pre: a scrolling pre clips its text at the padding edge. */
-.docs-code{display:flex;flex-wrap:wrap;align-items:flex-start;border:1px solid var(--border);background:var(--muted);border-radius:.55rem}.docs-code pre{flex:1 1 0;min-width:0;margin:0;border:0;background:transparent;padding:1.3rem 0 1.3rem 1.3rem}.docs-code button{flex:none;margin:.95rem .65rem 0 .75rem;border:1px solid var(--border);border-radius:.3rem;background:var(--background);color:var(--foreground);padding:.3rem .55rem;cursor:pointer;font-size:.75rem}
-.docs-code .docs-copy-error{flex-basis:100%;margin:0;padding:0 1.3rem .9rem;color:var(--destructive);font-size:.82rem}
+.docs-code{position:relative;display:flex;flex-wrap:wrap;align-items:flex-start;border:1px solid var(--border);background:var(--muted);border-radius:.55rem}.docs-code pre{flex:1 1 0;min-width:0;margin:0;border:0;background:transparent;padding:1.3rem 0 1.3rem 1.3rem}.docs-code button{position:relative;flex:none;margin:.95rem .65rem 0 .75rem;border:1px solid var(--border);border-radius:.3rem;background:var(--background);color:var(--foreground);padding:.3rem .55rem;cursor:pointer;font-size:.75rem}
+/* The hidden label keeps the size and the name of the button while the check mark is shown. */
+.docs-code button[data-copied]>span{opacity:0}.docs-code button>svg{position:absolute;inset:0;margin:auto}
+.docs-code .docs-copy-error{position:absolute;z-index:1;top:calc(100% + .35rem);right:0;max-width:100%;margin:0;padding:.6rem .9rem;border:1px solid var(--border-strong);border-radius:.55rem;background:var(--background);color:var(--destructive);font-size:.82rem}
 .docs-code-keyword,.docs-code-tag{font-weight:700;color:var(--foreground)}.docs-code-string{color:var(--muted-foreground)}
 /* Commands wrap instead of scrolling, so the end of a command is always in view. A wrapped part is indented under its line. */
 .docs-code-lines{display:block;white-space:normal}.docs-code-line{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding-left:2ch;text-indent:-2ch}.docs-code-word{display:inline-block;text-indent:0}

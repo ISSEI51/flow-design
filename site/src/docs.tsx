@@ -1,4 +1,5 @@
-import { Fragment, useLayoutEffect, useState, type ComponentType } from "react"
+import { Fragment, useEffect, useLayoutEffect, useState, type ComponentType } from "react"
+import { Check } from "lucide-react"
 import { pages, pageUrl, type Locale, type SitePage } from "./content"
 import { DiagramFigures } from "./diagram-figure"
 import diagramManifest from "../content/diagrams.json"
@@ -39,15 +40,30 @@ function GuidelineRows({ rows }: { rows: NonNullable<GuideSection["rows"]> }) {
   return <><div className="docs-props docs-guidelines"><table><thead><tr><th scope="col">Avoid</th><th scope="col">Why</th><th scope="col">Use instead</th></tr></thead><tbody>{rows.map((row, index) => <tr key={index}><th scope="row">{row.avoid}</th><td>{row.reason}</td><td>{row.instead}</td></tr>)}</tbody></table></div><div className="docs-guideline-cards">{rows.map((row, index) => <dl key={index}><dt>Avoid</dt><dd>{row.avoid}</dd><dt>Why</dt><dd>{row.reason}</dd><dt>Use instead</dt><dd>{row.instead}</dd></dl>)}</div></>
 }
 
-function CodeExample({ code }: { code: string }) {
-  const [copied, setCopied] = useState(false)
-  const [copyError, setCopyError] = useState(false)
-  const parts = code.split(/("(?:[^"\\]|\\.)*"|\b(?:import|from|type|export|function|return|const|boolean)\b|<\/?[A-Z][A-Za-z]*)/g)
+// Copying changes no size: a check mark covers the label for 2 seconds, and the button keeps its label and its name. A status that is
+// not shown tells a screen reader that the text was copied. The message of a failed copy lies over the content below the block until
+// the next press or key.
+function CopyButton({ code, label, name, copiedText, errorText }: { code: string; label: string; name?: string; copiedText: string; errorText: string }) {
+  const [result, setResult] = useState<"copied" | "failed">()
   const copy = async () => {
-    try { await navigator.clipboard.writeText(code); setCopied(true); setCopyError(false) }
-    catch { setCopied(false); setCopyError(true) }
+    setResult(undefined)
+    try { await navigator.clipboard.writeText(code); setResult("copied") }
+    catch { setResult("failed") }
   }
-  return <div className="docs-code"><pre><code>{parts.map((part, index) => <span key={index} className={/^"/.test(part) ? "docs-code-string" : /^(?:import|from|type|export|function|return|const|boolean)$/.test(part) ? "docs-code-keyword" : /^<\/?[A-Z]/.test(part) ? "docs-code-tag" : undefined}>{part}</span>)}</code></pre><button type="button" data-needs-js onClick={() => { void copy() }}>{copied ? "Copied" : "Copy code"}</button>{copyError && <p className="docs-copy-error" role="alert">Could not copy the code. Select it and copy manually.</p>}</div>
+  useEffect(() => {
+    if (!result) return
+    const clear = () => setResult(undefined)
+    if (result === "copied") { const timer = setTimeout(clear, 2_000); return () => clearTimeout(timer) }
+    document.addEventListener("pointerdown", clear)
+    document.addEventListener("keydown", clear)
+    return () => { document.removeEventListener("pointerdown", clear); document.removeEventListener("keydown", clear) }
+  }, [result])
+  return <><button type="button" data-needs-js data-copied={result === "copied" || undefined} aria-label={name} onClick={() => { void copy() }}><span>{label}</span>{result === "copied" && <Check size={14} aria-hidden="true"/>}</button><span className="sr-only" role="status">{result === "copied" ? copiedText : ""}</span>{result === "failed" && <p className="docs-copy-error" role="alert">{errorText}</p>}</>
+}
+
+function CodeExample({ code }: { code: string }) {
+  const parts = code.split(/("(?:[^"\\]|\\.)*"|\b(?:import|from|type|export|function|return|const|boolean)\b|<\/?[A-Z][A-Za-z]*)/g)
+  return <div className="docs-code"><pre><code>{parts.map((part, index) => <span key={index} className={/^"/.test(part) ? "docs-code-string" : /^(?:import|from|type|export|function|return|const|boolean)$/.test(part) ? "docs-code-keyword" : /^<\/?[A-Z]/.test(part) ? "docs-code-tag" : undefined}>{part}</span>)}</code></pre><CopyButton code={code} label="Copy code" copiedText="Copied" errorText="Could not copy the code. Select it and copy manually."/></div>
 }
 
 function SourceSections({ page, locale }: { page: SitePage; locale: Locale }) {
@@ -90,18 +106,11 @@ const keepHyphenatedNames = (part: string) => part.split(/(\s+)/).map((piece, in
 const breakAfterSeparators = (line: string) => line.split(/(?<=[/=])(?![/=])/).filter(Boolean).map((part, index) => <Fragment key={index}>{index > 0 && <wbr/>}{keepHyphenatedNames(part)}</Fragment>)
 
 function CopyBlock({ code, locale, step }: { code: string; locale: Locale; step?: number }) {
-  const [copied, setCopied] = useState(false)
-  const [copyError, setCopyError] = useState(false)
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(code); setCopied(true); setCopyError(false) }
-    catch { setCopied(false); setCopyError(true) }
-  }
-  const text = copied ? (locale === "ja" ? "コピーしました" : "Copied") : (locale === "ja" ? "コピー" : "Copy")
   // Get Started has one button per step, so each accessible name says which step it copies.
-  const label = step === undefined ? undefined : locale === "ja" ? `手順 ${step} を${text}` : `${text} step ${step}`
+  const name = step === undefined ? undefined : locale === "ja" ? `手順 ${step} をコピー` : `Copy step ${step}`
   // One block per command line, so that a long line wraps under its own start (docs.css). The "\n" between the lines keeps
   // the text content equal to the command, for a manual copy.
-  return <div className="docs-code"><pre><code className="docs-code-lines">{code.split("\n").map((line, index) => <Fragment key={index}>{index > 0 && "\n"}<span className="docs-code-line">{breakAfterSeparators(line)}</span></Fragment>)}</code></pre><button type="button" data-needs-js aria-label={label} onClick={() => { void copy() }}>{text}</button>{copyError && <p className="docs-copy-error" role="alert">{locale === "ja" ? "コピーできませんでした。テキストを選択して手動でコピーしてください。" : "Could not copy. Select the text and copy it manually."}</p>}</div>
+  return <div className="docs-code"><pre><code className="docs-code-lines">{code.split("\n").map((line, index) => <Fragment key={index}>{index > 0 && "\n"}<span className="docs-code-line">{breakAfterSeparators(line)}</span></Fragment>)}</code></pre><CopyButton code={code} label={locale === "ja" ? "コピー" : "Copy"} name={name} copiedText={locale === "ja" ? "コピーしました" : "Copied"} errorText={locale === "ja" ? "コピーできませんでした。テキストを選択して手動でコピーしてください。" : "Could not copy. Select the text and copy it manually."}/></div>
 }
 
 function Installation({ locale }: { locale: Locale }) {
