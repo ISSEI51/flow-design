@@ -1,5 +1,5 @@
 {
-  "latest": "v0.1.2",
+  "latest": "v0.1.3",
   "cli": "4.23.1",
   "versions": {
     "v0.1.0": {
@@ -761,6 +761,221 @@
             "Period calculation: check dates entered by users before passing them to these functions, or handle the RangeError. Add out-of-range to code that branches exhaustively on the reason of ComparisonRange.",
             "theme.css: if your product sets its own scroll-padding-bottom on html, combine its value with var(--toast-scroll-padding).",
             "Popover, Select, Combobox and Dropdown Menu import hooks/use-overscroll-contain.ts. The CLI adds this file with them. If you copy files without the CLI, copy this file too. popover.tsx now starts with use client."
+          ]
+        },
+        "security": {
+          "ja": [],
+          "en": []
+        }
+      }
+    },
+    "v0.1.3": {
+      "status": "released",
+      "files": {
+        "accordion.json": "167f989453a58435028606e877666b405ad2dfbe759fa732a2937afee172c7f0",
+        "account-recovery.json": "be3c107b0d21b2438f1e7a84b590642e7770eedae91e4dfb80cbe2d4405e8afa",
+        "alert-dialog.json": "f8d2a571934a3a69efe691e1dad7dd27729b632b39bf4ac427afd3ec376f6ea4",
+        "alert.json": "a61e48b8f77489590673e186707e2994aba1e9e39dd7bedcfcefdeaa33cde34c",
+        "analysis-filters.json": "cff2b431636ad398497edf467603397bb97732de97c997dc928055e43f070ab3",
+        "analysis-overview.json": "bc995451b25c1e7df7753a8458431c4e00322b9c2d9446b02cfe7656977515fc",
+        "app-shell.json": "5c15a4a9da4f11ba3f4c2e9f925eb1e8eb018459e2570465b99f908492a65b57",
+        "authentication.json": "2a84e7383ae43d26e53d6ce74d19c39fbd87fb4d0003826e78e1752980d698a1",
+        "avatar.json": "8aaf898075ebae436a38b9cea917499bfffed6677b5099fd0f26e3c4a59bf92e",
+        "badge.json": "1ff97cb51dc7d5218eb87a5d4c272f5c0e8a391e84c05cf898e93a6712ca4873",
+        "breadcrumb.json": "ea5bf333bba25e8f6a67c355a65f3ac0337867a266b9de8f587ffa94d1a08baa",
+        "bulk-actions.json": "9d3cdb8b3aa83ed57b78d15f1ecf97b5e9b5d3695a1690d1c705197220a7616d",
+        "button.json": "76b06581647360b80bcffa3b6d8b0aeb536b39e58fc77e4bbaae7c32bcea9f17",
+        "calendar.json": "27a12a0ff163938d0c693428741e77e21305e0fd3163173292cf4bfcbf6414a2",
+        "card.json": "b580b8ecfeb13e8199b0573ea73a15a182ce0afd21cffe4a61ef7f0e579b58ab",
+        "chart.json": "f70abe2d6c832f51a4b675b89a5205a82699fb486ead431bd5d2123283d6eea6",
+        "checkbox.json": "69c40cfa68520742ab9c5950bbb464b9de6b5781cc0c04cc9548ad6a02b5af64",
+        "combobox.json": "56ad8ea72832d9034e62b85f8d49db5631ed4d0c475f7b3c8ed45bccdffd155c",
+        "command.json": "1ecda2adbcfba83dd35121f5e9f6c12921edcf93688af0ea9aff74a8527f887c",
+        "comparison-report.json": "9e7f311f92754c6f6293e0cf1cb476c0ab86c1aba5f6589aa3dd515f077e4cb9",
+        "confirmation.json": "8d8a2562d1783ae5d1806cbd1b5245e118bd161b75b21f376a4cdad4fda5fec0",
+        "create-and-edit.json": "0cd143e0f557d8f815d32d85c6e1cfac137b78cc1bc934cc957eb5eda76552e2",
+        "dashboard-layout.json": "33b36e818be8197325b4a32d1405ea632e8f967b7320701bc42d2664cd441196",
+        "data-list.json": "113cc69c49fda754067126256c7f5c4212b679843cc3dbd98e6c623f05ce9382",
+        "data-states.json": "0daf538c303d5ce53ca83ec2fcc8bd32bc9fc39c41ff845ddd77500f66771915",
+        "data-table.json": "3df2cabb4dcc94b63620d9c91706d9d2bf449b0513f630ab3f98d4bd5c6a5a26",
+        "date-picker.json": "eb5344c0e166d854a6fdfd30bf02467ed78ca1b2370c5f2ac93b791e279b74f5",
+        "dialog.json": "22e74536b71d0d7af0828e08a50b315c9e61e6d1b42e8ae24412ddb071bcd6ce",
+        "drawer.json": "39dc80ec1dfaf48e42026e47a0a1fe0ae38cc8c767f98c512a4894905d02996a",
+        "drill-down-detail.json": "4613e4475bdbf962e46bcc0d9cf41981fc96c50a44fce2dd986ded04d2d17e41",
+        "drill-down.json": "7dd51af3a01e091070b9c0bcf0c6b0171f9e72150956bb6148d387da2e237943",
+        "dropdown-menu.json": "005d37671882614718780cea191f67852d16dea1c7473684bf7ce3ee6adf1b2b",
+        "empty.json": "fa9dbba2755d4c69cb4e3d6ec0a22f521060b12665267ad33f856a654c4899d5",
+        "field.json": "f13810ed8b146c0e12d325b6791e51235018d752915f17f9fa9c7536227ce13d",
+        "file-upload.json": "ccb8a071b4a8fb98f45531689a892a4f26b0f136c357c7471fc7bf458ee97fe3",
+        "form-layout.json": "58057aebdcc5fff97aa6f954ee8a9fac2cc05953ff588ee07727d735264b48c3",
+        "foundation.json": "ea1a726300a5fdc09ad9253c7371d6a65510cb924f24c1ef511a8a60984eb986",
+        "import-and-export.json": "331d678111f04ab91efaf32183f3b879ef17a36ad25231124914cef33e5c8270",
+        "import.json": "2854dd3a1ed708ca344fe1356f92e5d4538a25146bd3dd195f4019f91483cd10",
+        "initial-setup.json": "008475a152954b0725f7c539542f94fd3198c0b2a2370ad5ea3fe96484151b79",
+        "input.json": "fe927ec181d68552a18161d0e22c3609a6fd8eed90c3616294f6a615b62fc93d",
+        "label.json": "542ba34a8fe983b8b440fb2ae765cd71593d002ff1b40480ad0311817ca09b41",
+        "list-and-detail.json": "f3a19e6642af778a9edb8153a670e71c712cb51f05bda5e99f856aec321f6892",
+        "member-management.json": "52f6b4b82e5c81cba4d90d58e3bc9e17c5532c400d2bfdc8fffb346ded5c868f",
+        "metric-overview.json": "35c319e0d1fa5e82da71f6f2b17cf405b6c1bfa5cb5f482875132d64c2e1b5c9",
+        "multi-select.json": "775dce7a4a80d624e26c65e2f6cf176fc0a9b0f52421e7b8e762b077cf416fd6",
+        "multi-step-registration.json": "2be5834c5c6d709416ef16b2cb8c40d0c50be2134f66fa31157ac5f8b9702e6d",
+        "multi-step-workflow.json": "4a2fb7a37b51d10fea2be9325d3b8f42e418e22063e13b15dadc8a6602114d91",
+        "navigation.json": "18dc261a7ecd7d82cca7c9167a18469466c8f1e3d2ef6ade95b76fb28aa6e870",
+        "notification-settings.json": "2c378b79cc3528cc32970503a3bde5af0f98fd74c7478f5be0e3dcd2fa08072d",
+        "notifications.json": "62f30fd09676c8fab94a0140045a36cb6bf7313b80aae80f35080e98fe846e2c",
+        "onboarding.json": "6574630184ebea7e77efc3155dadd3fc59ae75154441ea8848de8481bcdab67c",
+        "operational-dashboard.json": "5cb94ad47c73df51ae86e021893e566266f4a6abf303bb78c1e85e614620da31",
+        "organization-settings.json": "d99ce756daad630857449c65357d2e850b80a8d9d0cef9de86c4e858f67a1a75",
+        "page-header.json": "962b39c98ea7019b3604b0a5d443e4074c999315a0358d35a61ee81b88a1946f",
+        "page-layout.json": "b593c7ab61a196290d1977315df0b0a1613d418be1722f6ab390a81aa89d2510",
+        "pagination.json": "2002ff62cf0cb457d591b09c5d3207f73e17b7005ed7242824975758eff77b3e",
+        "period-comparison.json": "267daf0b3b2384e77c8f1e0ab19f7663a63eeedd6dc0f6a9de65df8252368656",
+        "permission-states.json": "7b30a67e51ccc3e35fa88b00f93d1f2bbb789e3045bb73e55245918293dc46ce",
+        "popover.json": "2810d4bca5c59dd86f2bea32b5eb225d5c1d5cec378796c48ad786e6cc60abbb",
+        "profile-settings.json": "f11c4646a594daaeafc3b4d54e608ec522d0f14794fa8128614ed79efd323b74",
+        "progress.json": "0b13be5dd1efb13ed6f112b7e8afa987dfc2f3da7632823d40335e591ac2e934",
+        "radio-group.json": "4bf63b65e963fbf3d6e07f50be7b5895347d51de515a9dcc016bab2ddad9c739",
+        "record-create.json": "57782a3f4abaae10ff12869c19c2bf4f027ecc8123348c824b7de8d07a33166e",
+        "record-detail.json": "f2ff181848053ef16e75f2e98d9f0d4d33bbcea53b5321a544a0f1f2e0469753",
+        "record-edit.json": "c9e97ce4f2a9494a694083ac044b0a5637cb2af454ad88e7fb41a3f4d2b25ac4",
+        "registry.json": "71c8f4a4a7d365858ae173c5d4e064dd7730b148fc680c6faf49da11b149d95e",
+        "role-management.json": "e7be2d8cadccc754a10f332fab4831a930dc1b52d4323130802e27cf99bf7d32",
+        "search-and-filter.json": "8aba77188b2bdb06a03eff15ee0568fd7d62b68bc85ca2cb1a913afd3aa1ab57",
+        "section-layout.json": "ba8348a86319a28669afde511e88343dbb4339b128d60f0a832fad6571cb855c",
+        "select.json": "47145956a70e6cd52c65309e93c54a37b3044a42dd1f4688b00523a446929e0b",
+        "separator.json": "136d59f949d0971a833ebe1474f2bb21a3edea3cc7c9c70bf54346663d05f9a3",
+        "settings.json": "60af9eca959039cd62ce658981914ae5a65208737539dfad8e976709bd9995e5",
+        "sheet.json": "fb1ac26af41aa917a9e4b0a8dce2501a29d5dc17dcc6c8f5afe250cb97012b8c",
+        "sidebar.json": "1f3404082e1832fa9bb3bf7614abff8ec8fd314e2fc060aea5acf0f86d4ab638",
+        "sign-in.json": "fb0ad25dd5047b626e6f76a93af1fafb0f5a00abbb81a22224a44bb6edb76639",
+        "sign-up.json": "c2d22a6cfd8b24bc78b815b1f2769566bf82ee5f3e7fd45e169db80b86cd0867",
+        "skeleton.json": "4d80af41661753cb48485f4aa6884cc6925ae4808051912e44d1198abf29d7ae",
+        "strategic-dashboard.json": "2154b00d8168ba0ebdd1fb2d5ee45e9938c6b3e2c9bb32c1855e230d0a58de4b",
+        "support-components-ui-command-shortcut.json": "27af916f25686f65c6787ce15e13605130291e2703c578645f90542a30b580f7",
+        "support-hooks-use-mobile.json": "6f84fc4ec84841d30a0b0b62d018c0057b58ef93ae2d4999c1fc6a8269511e8f",
+        "support-hooks-use-overscroll-contain.json": "a382e57b9b99e4bb810838f6fc033ec2d5dad8f48f47119107f96f2e24b9e0c7",
+        "support-lib-date.json": "78046a185f1ba766e70d2dc06ee428597c665f223e2178fbea09e1988e1ae11a",
+        "support-lib-search.json": "46ea107bcfef34b2997fce719944f2f03e800596576080cd753a0bc0eb713823",
+        "support-lib-tailwind-merge.json": "c4c8ae920dbddf924580256f5220f2039ddc2bd8f410277fdc48c9aca9304e81",
+        "support-lib-utils.json": "d4dd5a0d813427ce9e3edd903ac55b4fb9ab1f051f6409d9c77eba37d11a34ad",
+        "support-pages-administration-administration-parts.json": "32a15b748eee97ecb985373b44f2ee137c09ff8c05b64bc88cdd404a075dd8cc",
+        "support-pages-analytics-analytics-format.json": "fc9677f6be1ec220ff2f24edf67b747d2b6ffa5c40523f9d8c6db2c8981bc3da",
+        "support-pages-analytics-analytics-parts.json": "727170b2a2b7a3025452b5b89e91eefd5448f02b87fe72b204499d82171409cf",
+        "support-pages-authentication-auth-page-parts.json": "543117df20ef0580a3158553679c0817008d60a44bd63d5f6763059e0d24803e",
+        "support-pages-authentication-english-copy.json": "52050ceea76f636293b64c6f930888ef061adc761954d2355a0c928bca01f106",
+        "support-pages-authentication-page-locale.json": "db0fbdfec7d0fd28c45e2832b61071672e5d69a7d5d985494cc30c27c09378f8",
+        "support-pages-dashboard-dashboard-parts.json": "d2278d3ec0463c696534b98f129c8ff6368fbeba9f6d2bea6f10c73c0be92cd3",
+        "support-pages-data-management-customer-data.json": "2c1c767ed24bd10dff608b6306c8646679d41cbb334e07be058a80a6e2e4f8c2",
+        "support-pages-data-management-customer-form.json": "028c8358ad74e3570be9285add281a5e310e58b8bd9f260dbf2a7dd8e2511904",
+        "support-pages-data-management-locale.json": "7e2660e7641d02a788f3c56f9bbe4b06e4a8e6ebd146021dbceb7d1a6790acca",
+        "support-pages-data-management-record-parts.json": "68496f0d0d374680804e7ec58aad9db5a43438c15e57d5b8ab6b840397cf5b56",
+        "support-pages-settings-notification-matrix.json": "f29e835419e5e75d6b8ec5d891c8c94e49b8c18ffa3eab046f619516c013420a",
+        "support-pages-settings-settings-frame.json": "e800be0234b998ebdeca72f545af4a6962666459ba6b9f5643619044f98dd67f",
+        "support-pages-workflows-locale.json": "0605815b1533bf7c3a65a70e3c6fac51ca16d288afd7eb310baa64f78b87cddd",
+        "support-patterns-analysis-time.json": "a00919242dffa09d05094f1861a4c960d9b3d22d53572bd93b5ebecbbfa95a4e",
+        "support-patterns-metric-format.json": "987b6c12503f24d1d2c7fac516ae8d6d8ed911d84ee4cc0c71528c6915f65ec7",
+        "support-patterns-scope-guard.json": "0f1d8d3822e84418db133ca8ad818ca8eec4580f29cb013c85dd78350f93b3c9",
+        "switch.json": "9e1de4491dc722c5ae51a5dd08c2f26c1199330620e389d8dda57a86cde1be8c",
+        "system-states.json": "b78699bc5aab01bc9a4001c2456ae6abb87ec8b1cb141fa84f11402819e0d966",
+        "table.json": "0dfa1bae5a3e550cbe3c5279df04d9c374d28c03a732d2fefc4bec8ebbe0bc6e",
+        "tabs.json": "327d0d4c22e324a44c0372e42fa354da9729099774be2a506150e3847b0b6458",
+        "textarea.json": "8d3ce06abb2635b7b8b47174dea2858b420145077672a26e67669a9f4e3d34a1",
+        "third-party-notices.json": "9b1aa082c30232e0f2a9d9b8ee898d5ed398b72ff2a34f0a91d0be2570a9238c",
+        "toast.json": "c5bdaa22c1ea397012ec771d0bf7bf091e5fcdcc81fbc71849ba68bcc28acbd4",
+        "tooltip.json": "35c2a34c58676f65d324ee773939ebdbea8cc04b8d5b4bb43655617edab0b5a9",
+        "unsaved-changes.json": "e7725696e64212579c26aa8c6ad06729eb25285de3371ff1cec7aee13740968c",
+        "view-switching.json": "f19e4740ea40573da95b0344e7039b01700100e41296a4aa7b726f7141d80ace",
+        "catalog.json": "7d18e7e50e209f7d71d1446c878a2cee01682b32bd94744baf4e160f855aad81"
+      },
+      "packages": {
+        "base-ui-react-1.9.0-flow.6036.1.tgz": {
+          "sha256": "34084f780c1b7970eb682546c4cbb16123b29e51c2ed953bffc5f4d760f720c3",
+          "integrity": "sha512-9xYfIb7f+ppoOSQoMNKOxwg22Ly80P6TzkB58JDLbY4H1ob2ZtogeTAyEYVCSJaOHFI7fhT1HZHRGm7mrxXm2Q=="
+        }
+      },
+      "release": {
+        "date": "2026-12-24",
+        "affectedItems": [
+          "analysis-overview",
+          "app-shell",
+          "comparison-report",
+          "dashboard-layout",
+          "drill-down-detail",
+          "import",
+          "import-and-export",
+          "operational-dashboard",
+          "support-pages-dashboard-dashboard-parts"
+        ],
+        "added": {
+          "ja": [
+            "Import and Export：ImportResultSummary に announce（既定は true。false では role を付けません）と、関数 importResultAnnouncement を加えました。結果の読み上げを、常に置いてある別の領域で行う場合に使います。",
+            "公式サイト：Agent Skills のページを加え、ナビゲーションから開けるようにしました。コーディングエージェントが Flow Design に沿って画面を作るための Skill の、導入方法と使い方を示します。Skill の v0.1.0 は、Registry v0.1.2 を使います。"
+          ],
+          "en": [
+            "Import and Export: added announce to ImportResultSummary (default true; with false the element has no role) and the function importResultAnnouncement. Use them to announce the result in a separate region that is always present.",
+            "Official site: added the Agent Skills page, which opens from the navigation. It shows how to install and use the Skill with which coding agents build screens that follow Flow Design. Version 0.1.0 of the Skill uses Registry v0.1.2."
+          ]
+        },
+        "improved": {
+          "ja": [
+            "Registry の内部依存と、同梱する Base UI の参照を v0.1.3 の固定 URL に更新しました。",
+            "公式サイト：最初に表示した内容を、読み込みの後に置き換えたり動かしたりしなくなりました。コードをコピーしたときも、ボタンの幅と周りの位置が変わりません。",
+            "公式サイトの検索：部品とページを、日本語と英語の名前、よく使う別の言葉、本文から探せます。名前が合うページを先に示します。"
+          ],
+          "en": [
+            "Registry internal dependencies and the vendored Base UI reference now use immutable v0.1.3 URLs.",
+            "Official site: the content shown first is no longer replaced or moved after loading. Copying code also no longer changes the width of the button or the position of the content around it.",
+            "Search on the official site: components and pages are found by their Japanese and English names, common alternative words and their text. Pages whose name matches come first."
+          ]
+        },
+        "fixed": {
+          "ja": [
+            "App Shell と Minimal Shell：Safari（WebKit）で、main をスクロールした状態で読み込みが終わって内容が置き換わると、スクロールの位置が先頭や途中まで戻っていました。戻らないようにしました。main ではなく、文書や製品の要素がスクロールする画面では、まだ戻ることがあります。",
+            "Import：権限の再確認や結果の取得し直しの後に、内容が同じ取り込みの結果を、読み上げの領域としてもう一度追加していました。同じ結果は 1 回だけ追加します。状態の確認、キャンセルの失敗、残る制限の文も、再確認の後に同じ内容で示し直すときは role を付けません。",
+            "Import：権限の再確認の間に「確認」を押すと、再確認の後にフォーカスが body に残る場合がありました。次の操作か、手順の見出しへ移します。",
+            "Dashboard Layout と、これを使う Dashboard と分析のページ：再取得に失敗し、AnalysisRegion が前の結果を残す場合に、知らせが内容の上に入り、下の内容が動いていました（Strategic Dashboard で 156px）。見出しの右の確保した場所に「更新失敗」を示し、内容は動きません。押すと、理由と再試行を示します。再取得の間は「更新中」だけを示します。",
+            "Dashboard Layout：領域の再試行を押すと、フォーカスが body に移っていました。領域の見出しへ移します。Popover が閉じ終わる前にもう一度失敗した場合は、「更新失敗」へ移します。公式サイトの Reference Application では、最初の読み込みと権限の確認の再試行の後に、ページの h1 へ移します。",
+            "公式サイト：サイトの更新の前に開いたページや、通信が切れたページで検索を開くと、ページの内容が消えていました。ページを 1 回読み込み直すか、読み込み直す操作か接続の確認を文で示します。",
+            "公式サイト：Initial Setup のプレビューがサインインの画面を開いていました。設定の画面を開きます。幅の狭い画面のヘッダーで、言語の名前が切れる場合と、ページが横にスクロールする場合がありました。"
+          ],
+          "en": [
+            "App Shell and Minimal Shell: in Safari (WebKit), the scroll position of main moved back to the top or part of the way when loading finished and the content was replaced. It no longer moves back. It can still move back on screens where the document or an element of the product scrolls instead of main.",
+            "Import: after permissions were checked again or the result was fetched again, the unchanged import result was added again as a live region. The same result is now added once. The messages of the status check, a failed cancel and a remaining restriction also have no role when they are shown again with the same content after a check.",
+            "Import: when \"Check status\" was pressed while permissions were being checked again, focus could stay on the document body afterwards. It now moves to the next control or to the heading of the step.",
+            "Dashboard Layout and the dashboard and analytics pages that use it: when a refresh failed and AnalysisRegion kept the previous result, a notice was inserted above the content and moved the content below it (156px on Strategic Dashboard). \"Not updated\" now appears in a reserved place beside the heading, and the content does not move. Pressing it shows the reason and the retry. While the region refreshes, only \"Refreshing\" is shown.",
+            "Dashboard Layout: after the retry of a region, focus fell to the document body. It now moves to the heading of the region, or to \"Not updated\" if the retry fails again before the Popover has closed. In the Reference Application on the official site, focus moves to the h1 of the page after the retry of a failed first load or of the access check.",
+            "Official site: opening the search removed the content of the page when the page had been opened before an update of the site, or when the network was lost. The page now reloads once, or a message offers the reload or asks to check the connection.",
+            "Official site: the preview of Initial Setup opened the sign-in screen; it now opens the setup. In the header on narrow screens, the name of the language could be cut off and the page could scroll sideways."
+          ]
+        },
+        "breaking": {
+          "ja": [
+            "Minimal Shell：main を position: relative にしました。中の絶対配置の内容は、main を基準に配置され、main と一緒にスクロールします。",
+            "Dashboard Layout：AnalysisRegion の error に variant: \"warning\" を渡すと、status が \"error\" の場合を除き、内容の上ではなく、見出しの右に「更新失敗」として示します。型のエラーにはなりません。"
+          ],
+          "en": [
+            "Minimal Shell: main is now position: relative. Absolutely positioned content inside it is placed against main and scrolls with it.",
+            "Dashboard Layout: an error with variant: \"warning\" passed to AnalysisRegion now appears beside the heading as \"Not updated\", not above the content, unless status is \"error\". TypeScript does not report this."
+          ]
+        },
+        "migration": {
+          "ja": [
+            "Minimal Shell：main の中に絶対配置の内容がある場合は、位置を確かめてください。",
+            "App Shell と Minimal Shell：Safari では、main の最初の子に見えない要素（data-slot=\"app-shell-scroll-range\"）が入ります。main の最初の子を選ぶスタイルやテストがある場合は、見直してください。",
+            "Import：import を更新する場合は、import-and-export も同じ版に更新してください。",
+            "Import の画面のテスト：結果の要素を role で選んでいる場合は、data-slot=\"import-result\" を使ってください。状態の確認、キャンセルの失敗、残る制限の文は、再確認の後に role がないため、data-testid（<idPrefix>-status-error、<idPrefix>-status-result、<idPrefix>-cancel-error、<idPrefix>-result-restriction）か文で選んでください。",
+            "AnalysisRegion の文を翻訳している場合は、refreshFailedLabel を渡してください。渡さないと、日本語の「更新失敗」を示します。型のエラーにはなりません。",
+            "AnalysisRegion の variant: \"warning\" の error を、再取得の失敗のほかの目的で使っている場合や、内容の上に示す場合は、error に placement: \"content\" を渡してください。",
+            "dashboard-layout は、Registry の button も使うようになりました。CLI で追加すると、button も追加されます。"
+          ],
+          "en": [
+            "Minimal Shell: if main contains absolutely positioned content, check its position.",
+            "App Shell and Minimal Shell: in Safari, the first child of main is an invisible element (data-slot=\"app-shell-scroll-range\"). Review styles and tests that select the first child of main.",
+            "Import: when you update import, update import-and-export to the same version.",
+            "Tests of the Import page: if they select the result by its role, use data-slot=\"import-result\". The messages of the status check, a failed cancel and a remaining restriction have no role after a check, so select them by data-testid (<idPrefix>-status-error, <idPrefix>-status-result, <idPrefix>-cancel-error, <idPrefix>-result-restriction) or by their text.",
+            "If you translate AnalysisRegion, pass refreshFailedLabel. Without it, the label is the Japanese \"更新失敗\". TypeScript does not report this.",
+            "If you use an error with variant: \"warning\" on AnalysisRegion for something other than a failed refresh, or want the notice above the content, pass placement: \"content\" in error.",
+            "dashboard-layout now also needs the Registry item button. The CLI adds button with it."
           ]
         },
         "security": {
