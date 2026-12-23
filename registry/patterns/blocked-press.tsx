@@ -21,7 +21,7 @@ import { isTemporaryRestriction, type RestrictionKind } from "@/patterns/access-
  * 目で見る利用者には、useBlockedPress が、止めた操作を押したときに示す
  */
 function TemporaryReason({ className, ...props }: React.ComponentProps<"p">) {
-  return <p data-slot="temporary-reason" data-temporary-reason="" className={cn("sr-only", className)} {...props} />
+  return <p data-slot="temporary-reason" data-blocked-reason="" data-temporary-reason="" className={cn("sr-only", className)} {...props} />
 }
 
 /**
@@ -30,7 +30,7 @@ function TemporaryReason({ className, ...props }: React.ComponentProps<"p">) {
  */
 function BlockedReason({ kind, className, ...props }: React.ComponentProps<"p"> & { kind: RestrictionKind | null | undefined }) {
   if (isTemporaryRestriction(kind)) return <TemporaryReason {...props} />
-  return <p data-slot="blocked-reason" className={cn("text-ui text-muted-foreground [word-break:auto-phrase]", className)} {...props} />
+  return <p data-slot="blocked-reason" data-blocked-reason="" className={cn("text-ui text-muted-foreground [word-break:auto-phrase]", className)} {...props} />
 }
 
 /**
@@ -56,7 +56,9 @@ function MenuBlockedReason({ id, children, className }: { id?: string; children:
 // 1 つの押下を、内側（Dialog、RestrictedAction）と外側（ページ）の両方で扱わない
 const handledPresses = new WeakSet<Event>()
 
-// 押し始めたときに止まっていた操作。離す前に操作が押せるようになっても、その押下では実行しない（止まっていると示した操作を実行しない）。
+// 押し始めたときに、理由を示して止めていた操作（BlockedReason か TemporaryReason を説明に持つもの）。離す前に操作が押せるように
+// なっても、その押下では実行しない（止まっていると示した操作を実行しない）。入力の確認の途中のように、止めた理由の説明がない操作は対象にしない
+// （確認の途中に押し始めた保存は、離すまでに確認が終われば実行する）。
 // 押下は同時に 1 つだけのため、内側と外側の Hook で共有する
 let stoppedPress: { control: Element } | null = null
 // タッチの click は、指を離した後に遅れて届くことがある（ダブルタップの判定）
@@ -87,18 +89,25 @@ function beginPress(control: Element | null, doc: Document, kind: "pointer" | "k
 }
 
 const stoppedControlOf = (target: EventTarget) => (target instanceof Element ? target.closest<HTMLElement>('[aria-disabled="true"]') : null)
-const isPressKey = (event: { key: string }) => event.key === "Enter" || event.key === " "
-
-/** 止めた操作の、一時的な理由の文。aria-describedby が参照する要素のうち、TemporaryReason だけを読む */
-function temporaryReasonOf(control: Element): string {
+/** 操作の説明（aria-describedby）が参照する要素のうち、attribute を持つものの文 */
+function describedReasonOf(control: Element, attribute: "data-blocked-reason" | "data-temporary-reason"): string {
   const ids = control.getAttribute("aria-describedby")?.split(/\s+/).filter(Boolean) ?? []
   return ids
     .map((id) => control.ownerDocument.getElementById(id))
-    .filter((el): el is HTMLElement => el !== null && el.hasAttribute("data-temporary-reason"))
+    .filter((el): el is HTMLElement => el !== null && el.hasAttribute(attribute))
     .map((el) => el.textContent?.trim() ?? "")
     .filter(Boolean)
     .join(" ")
 }
+/** 理由を示して止めている操作（押し始めに記録するもの） */
+const blockedControlOf = (target: EventTarget) => {
+  const control = stoppedControlOf(target)
+  return control && describedReasonOf(control, "data-blocked-reason") ? control : null
+}
+const isPressKey = (event: { key: string }) => event.key === "Enter" || event.key === " "
+
+/** 止めた操作の、一時的な理由の文 */
+const temporaryReasonOf = (control: Element) => describedReasonOf(control, "data-temporary-reason")
 
 type BlockedPressProps = {
   onPointerDownCapture: (event: React.PointerEvent) => void
@@ -113,7 +122,7 @@ type BlockedPressProps = {
  * - pressProps：止めた操作を含む要素に、すべて渡す。操作は disabled と focusableWhenDisabled にし、aria-describedby で TemporaryReason を参照する。
  * - pressReason：同じ部品の中に描画する。Dialog と Sheet の中の操作は、その中でこの Hook を使う（Popover を、その前面に出すため）。
  * - 押せる操作を押してから離すまでの間に操作が止まった場合も、同じ要素への click として届き、理由を示す。
- * - 止まっている操作を押し始めた場合は、離すまでの間に操作が押せるようになっても、実行しない（マウス、タッチ、Enter、Space で同じ）。次の押下は、すぐに実行できる。
+ * - 理由（BlockedReason、TemporaryReason）を示して止めている操作を押し始めた場合は、離すまでの間に操作が押せるようになっても、実行しない（マウス、タッチ、Enter、Space で同じ）。次の押下は、すぐに実行できる。
  * - フォーカスは、押した操作に置く。Escape、外側の押下、利用者による別の操作へのフォーカスの移動、操作が押せるようになるか
  *   なくなったときに閉じる。Dialog の中では、Escape は理由だけを閉じる。理由が変わったら、文を替える。
  *   開いている間に同じ操作をもう一度押しても、閉じず、読み上げも繰り返さない。
@@ -184,10 +193,10 @@ function useBlockedPress(): { pressProps: BlockedPressProps; pressReason: React.
   }, [control])
   return {
     pressProps: {
-      onPointerDownCapture: (event) => beginPress(stoppedControlOf(event.target), event.currentTarget.ownerDocument, "pointer"),
+      onPointerDownCapture: (event) => beginPress(blockedControlOf(event.target), event.currentTarget.ownerDocument, "pointer"),
       onKeyDownCapture: (event) => {
         // Enter を押し続けると、keydown のたびに click が届く。最初の keydown の時点の状態で決める
-        if (!event.repeat && isPressKey(event)) beginPress(stoppedControlOf(event.target), event.currentTarget.ownerDocument, "key")
+        if (!event.repeat && isPressKey(event)) beginPress(blockedControlOf(event.target), event.currentTarget.ownerDocument, "key")
       },
       onClickCapture: (event) => {
         if (!stoppedPress || !(event.target instanceof Node) || !stoppedPress.control.contains(event.target)) return

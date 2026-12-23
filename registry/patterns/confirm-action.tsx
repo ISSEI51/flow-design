@@ -286,7 +286,7 @@ function ConfirmActionDialog({
         )}
         {blocked && !unknown && !temporary && (
           <Alert variant="warning" data-slot="confirm-action-blocked">
-            <AlertDescription id={blockedId}>{blockedReason}</AlertDescription>
+            <AlertDescription id={blockedId} data-blocked-reason="">{blockedReason}</AlertDescription>
           </Alert>
         )}
         {blocked && !unknown && temporary && (
