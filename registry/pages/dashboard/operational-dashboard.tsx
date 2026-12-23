@@ -363,7 +363,7 @@ function SystemState({ connection, services, locale, titleRef }: { connection: O
   const problems = services.filter((s) => s.health !== "operational")
   const words = {
     offline: en ? "Disconnected" : "接続できません",
-    connecting: en ? "Connecting" : "接続を確認中",
+    connecting: en ? "Checking connection" : "接続を確認中",
     access: en ? "Checking access" : "権限を確認中",
     services: (n: number) => (en ? `${n} service issue${n === 1 ? "" : "s"}` : `機能の問題 ${n}件`),
   }

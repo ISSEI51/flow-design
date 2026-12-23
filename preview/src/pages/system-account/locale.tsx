@@ -98,7 +98,7 @@ Object.assign(english, {
   "メンバーが見つかりません": "Member not found",
   "ワークスペースの最後の管理者のため、ロールを変更できません": "The last workspace administrator's role cannot be changed",
   "自分自身のロールは変更できません。ほかの管理者に依頼してください": "You cannot change your own role. Ask another administrator",
-  "正常": "Operational", "接続中": "Connecting", "動作が遅い": "Degraded performance",
+  "正常": "Operational", "接続確認中": "Checking connection", "動作が遅い": "Degraded performance",
   "一部の障害": "Partial outage", "停止中": "Outage", "メンテナンス中": "Under maintenance",
   "状態を確認できません": "Status unavailable",
   "すべての機能が正常に動作しています": "All features operational",
