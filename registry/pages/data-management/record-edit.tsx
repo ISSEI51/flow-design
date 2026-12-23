@@ -14,6 +14,7 @@ import { useBrowseData } from "@/patterns/browse-data"
 import { DataRegionError } from "@/patterns/data-states"
 import { FormActions, SaveBlockerNotice, focusFormControl } from "@/patterns/form-layout"
 import { submitOnEnter, useFormState, type FormSaveResult } from "@/patterns/form-state"
+import { RecheckReturn } from "@/patterns/list-detail"
 import { PageHeader, PageHeaderContent, PageHeaderTitle } from "@/patterns/page-header"
 import { PageLayout } from "@/patterns/page-layout"
 import { useUnsavedChanges } from "@/patterns/unsaved-changes"
@@ -37,7 +38,7 @@ import {
   type UnknownResolution,
 } from "./customer-data"
 import { CustomerFormFields, customerFormFields } from "./customer-form"
-import { RecordBreadcrumb, type TrailLink } from "./record-parts"
+import { AccessPending, accessFailed, RecordBreadcrumb, type TrailLink } from "./record-parts"
 import { PageLocaleProvider } from "./locale"
 
 // Flow Design Pages / Data Management：Record Edit（顧客の編集）。資料は docs/web/pages/record-edit.md。
@@ -169,6 +170,7 @@ function RecordEditBody(props: RecordEditProps) {
     return () => cancelAnimationFrame(frame)
   }, [lost])
   // 回復した：フォームの最初の入力欄へフォーカスを戻す（フォーカスが <body> にある場合だけ）
+  const pageRef = React.useRef<HTMLDivElement>(null)
   const wasLost = React.useRef(false)
   React.useEffect(() => {
     if (lost) {
@@ -190,7 +192,14 @@ function RecordEditBody(props: RecordEditProps) {
     first === null ? "" : unsettled ? t("保存されたかを確かめられていません。閲覧できなくなったため、入力した内容と保存の結果は表示しません。") : dirtyAtLoss ? t("入力した内容は保存されていません。") : ""
 
   return (
-    <PageLayout width="focused" data-testid="record-edit">
+    <PageLayout ref={pageRef} width="focused" data-testid="record-edit">
+      <RecheckReturn
+        checking={viewAccess === "pending" && !accessFailed(props.access.status)}
+        unverified={viewAccess === "pending" && accessFailed(props.access.status)}
+        hidden={viewAccess === "pending" || (first === null && !lostKind && detail.status !== "error")}
+        conditions=""
+        root={pageRef}
+      />
       <PageHeader>
         <div className="basis-full">
           <RecordBreadcrumb items={showName ? [listLink, { ...detailLink, label: first.name }] : [listLink]} current={t("編集")} />
@@ -255,7 +264,7 @@ function RecordEditBody(props: RecordEditProps) {
         </div>
       ) : lostKind ? (
         // 閲覧できなくなった記録がある間は、認可の確認中でもフォームを作らない（最初の内容を描画しない。外した時点の文を保つ）
-        <AccessPending status={props.access.status} />
+        <AccessPending access={props.access} subject="record" testId="record-edit" />
       ) : viewing && detail.status === "error" && !first ? (
         <DataRegionError retryLabel={t("再試行")} title={t("顧客の情報を取得できませんでした")} onRetry={reload} data-testid="record-edit-error" />
       ) : first ? (
@@ -263,7 +272,7 @@ function RecordEditBody(props: RecordEditProps) {
         // 取得し直しの失敗（temporaryFailure）は、フォームの上ではなく、操作の領域（FormActions）の理由の文に示す（EditForm）
         <EditForm key={`${scopeKey}:${first.id}`} {...props} record={first} latest={viewing ? latest : null} hidden={!viewing} reloadLatest={reload} latestFailed={viewing && (detail.status === "error" || detail.refreshFailed)} refreshFailed={temporaryFailure} onStateChange={setFormState} />
       ) : viewAccess === "pending" ? (
-        <AccessPending status={props.access.status} />
+        <AccessPending access={props.access} subject="record" testId="record-edit" />
       ) : (
         <div className="flex flex-col gap-6" aria-hidden="true">
           {[0, 1, 2].map((i) => (
@@ -275,15 +284,6 @@ function RecordEditBody(props: RecordEditProps) {
         </div>
       )}
     </PageLayout>
-  )
-}
-
-function AccessPending({ status }: { status: string }) {
-  const t = usePageText()
-  return (
-    <p role="status" className="text-ui text-muted-foreground" data-testid="record-edit-access-pending">
-      {status === "stale" || status === "error" ? t("最新の権限を確かめられませんでした。確かめられるまで、顧客の情報は表示しません。") : t("最新の権限を確かめています。確かめられるまで、顧客の情報は表示しません。")}
-    </p>
   )
 }
 
@@ -464,7 +464,7 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
   }
 
   // 閲覧の権限を確かめている間は、入力欄（顧客の内容を含む）を描画しない。フォームの状態（入力と保存の処理）は保つ
-  if (hidden) return <AccessPending status={props.access.status} />
+  if (hidden) return <AccessPending access={props.access} subject="record" testId="record-edit" />
   return (
     <form
       noValidate

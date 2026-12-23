@@ -1,0 +1,277 @@
+import { expect, test, type Locator, type Page } from "@playwright/test"
+
+import { openedOverlay } from "./helpers"
+import { openAppAs } from "./pages-app-helpers"
+import { collectPageErrors } from "./page-errors"
+
+// item 75：最新の権限の確認に失敗した後の再確認、入力の保持、フォーカス。
+//
+// 方法：模擬のバックエンドで、権限の変更の知らせを送り、access.get を失敗、保留、成功させる。
+// ?registry-only で、プレビューだけが持つ補助（ContextDisplayFocus）を使わず、Registry の画面だけの動作を確かめる。
+// 修正の前（7c39977c）：顧客の 4 画面には再確認の操作がなく、サービスが戻っても回復しなかった。確認の間に外れた操作のフォーカスは body に残った
+
+collectPageErrors(test)
+
+type Locale = "ja" | "en"
+const retryName = /^(権限を再確認|Verify access again|Double check permissions)$/
+const h1 = (page: Page) => page.locator("[data-testid=app-main] h1")
+
+async function open(page: Page, route: string, locale: Locale = "ja") {
+  await page.addInitScript((en) => {
+    if (location.pathname === "/" && !location.search) history.replaceState(null, "", `/?registry-only${en ? "&locale=en" : ""}${location.hash}`)
+  }, locale === "en")
+  await openAppAs(page, "usr_sato", `?route=${route}`)
+  await expect(h1(page)).toBeVisible()
+}
+/** 権限の変更の知らせ（この利用者の権限は変わらない）を送り、最新の権限の取得を、serviceBack を呼ぶまで失敗させる */
+const failAccess = (page: Page) =>
+  page.evaluate(() => {
+    const c = window.__fdReference!.control
+    c.failAlways("access.get", "unavailable")
+    c.setRolePermissions("rol_hq_viewer", ["analytics.view"])
+  })
+/** 権限の変更の知らせを送り、最新の権限の取得を、releaseAccess を呼ぶまで保留する */
+const holdAccess = (page: Page) =>
+  page.evaluate(() => {
+    const c = window.__fdReference!.control
+    c.hold("access.get")
+    c.setRolePermissions("rol_hq_viewer", ["analytics.view"])
+  })
+const releaseAccess = (page: Page) =>
+  page.evaluate(async () => {
+    const c = window.__fdReference!.control
+    c.unhold("access.get")
+    await c.release({ kind: "access.get" })
+  })
+/** 利用者は何も押さない。次の権限の変更の知らせで、確認に成功する */
+const recoverByItself = (page: Page) =>
+  page.evaluate(() => {
+    const c = window.__fdReference!.control
+    c.failAlways("access.get", null)
+    c.setRolePermissions("rol_hq_viewer", ["analytics.view"])
+  })
+const serviceBack = (page: Page) => page.evaluate(() => window.__fdReference!.control.failAlways("access.get", null))
+const accessRequests = (page: Page) => page.evaluate(() => window.__fdReference!.control.requests("access.get").length)
+const pressWithKeyboard = async (page: Page, control: Locator) => {
+  await control.focus()
+  await expect(control).toBeFocused()
+  await page.keyboard.press("Enter")
+}
+const box = (locator: Locator) => locator.evaluate((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map((n) => Math.round(n * 10) / 10) })
+
+const customer = "&customerId=cus_0002"
+const screens = {
+  "Data List": { route: "data.list", id: "data-list", content: "[data-testid=data-list-search]" },
+  "Record Detail": { route: `data.detail${customer}`, id: "record-detail", content: "[data-testid=record-detail-edit]" },
+  "Record Edit": { route: `data.edit${customer}`, id: "record-edit", content: "#record-edit-name" },
+} as const
+
+test.describe("権限の再確認", { tag: "@webkit" }, () => {
+  // 取得は自動ではやり直さない（useAccess は、知らせか reload でだけ取得する）。画面の「権限を再確認」で回復する。
+  // 押したボタンは外れるため、フォーカスを見出しへ移す
+  for (const [name, s] of Object.entries(screens))
+    test(`${name}: the reader can verify access again after a failure, also when the retry fails, and the focus goes to the heading`, async ({ page }) => {
+      await open(page, s.route)
+      const content = page.locator(s.content).first()
+      await expect(content).toBeVisible()
+      await failAccess(page)
+      const error = page.getByTestId(`${s.id}-access-error`)
+      await expect(error).toBeVisible()
+      await expect(content).toBeHidden()
+      const retry = error.getByRole("button", { name: retryName })
+      await pressWithKeyboard(page, retry)
+      await expect(h1(page)).toBeFocused()
+      await expect(error).toBeVisible()
+      await expect(h1(page)).toBeFocused()
+      const requests = await accessRequests(page)
+      await serviceBack(page)
+      await page.waitForTimeout(1000)
+      expect(await accessRequests(page), "no request without the retry").toBe(requests)
+      await expect(error).toBeVisible()
+      // 支援技術の実行に相当する。ログインの後は main にフォーカスがあり、押したボタンはフォーカスを受けない
+      await page.locator("main").evaluate((main) => main.focus({ preventScroll: true }))
+      await retry.evaluate((button) => (button as HTMLButtonElement).click())
+      await expect(error).toHaveCount(0)
+      await expect(content).toBeVisible()
+      await expect(h1(page)).toBeFocused()
+    })
+
+  test("Record Edit: the input is kept by the failure, the failed retry and the success", async ({ page }) => {
+    await open(page, screens["Record Edit"].route)
+    const name = page.locator("#record-edit-name")
+    await name.fill("株式会社入力の保持")
+    await failAccess(page)
+    const error = page.getByTestId("record-edit-access-error")
+    await expect(name).toHaveCount(0)
+    await error.getByRole("button", { name: retryName }).click()
+    await expect(error).toBeVisible()
+    await serviceBack(page)
+    await error.getByRole("button", { name: retryName }).click()
+    await expect(name).toHaveValue("株式会社入力の保持")
+    await expect(page.getByTestId("record-edit-submit")).not.toHaveAttribute("aria-disabled", "true")
+  })
+
+  // 状態の表示は、題名と入力欄の間の余白に重ねる。幅と言語によらず、入力欄とボタンを動かさない。
+  // 修正の前は、ja の 320px と en の 320、390px で題名の次の行に折り返し、18px 下へ動いた
+  for (const locale of ["ja", "en"] as const)
+    test(`Record Create（${locale}）: the reader can verify access again beside the title; the input is kept and nothing moves`, async ({ page }) => {
+      await open(page, "data.create", locale)
+      const name = page.locator("#record-create-name")
+      const submit = page.getByTestId("record-create-submit")
+      await name.fill("株式会社入力の保持")
+      await expect(submit).toBeVisible()
+      const width = page.viewportSize()!.width
+      for (const w of width < 768 ? [320, 390] : [1024, 1440]) {
+        await page.setViewportSize({ width: w, height: 844 })
+        const places = async () => ({ h1: await box(h1(page)), name: await box(name), submit: await box(submit) })
+        let before = await places()
+        await expect.poll(async () => { const last = before; before = await places(); return JSON.stringify(before) === JSON.stringify(last) }).toBe(true)
+        await failAccess(page)
+        const state = page.getByTestId("record-create-access-unconfirmed")
+        await expect(state).toBeVisible()
+        expect(await places(), `${w}px: failed`).toEqual(before)
+        const label = await box(page.locator("[data-testid=record-create-form] label").first())
+        const place = await box(state)
+        expect(place[1] + place[3], `${w}px: above the first label`).toBeLessThanOrEqual(label[1])
+        expect(place[0] + place[2]).toBeLessThanOrEqual(w)
+        const retry = page.getByTestId("record-create-access-retry")
+        // 再確認も失敗：入力は残り、表示が戻る
+        await pressWithKeyboard(page, state)
+        await retry.press("Enter")
+        await expect(retry).toHaveCount(0)
+        await expect(h1(page)).toBeFocused()
+        await expect(state).toBeVisible()
+        await expect(name).toHaveValue("株式会社入力の保持")
+        await serviceBack(page)
+        await state.click()
+        await openedOverlay(page.locator("[data-slot=popover-content]"))
+        await retry.click()
+        await expect(state).toHaveCount(0)
+        await expect(name).toHaveValue("株式会社入力の保持")
+        expect(await places(), `${w}px: verified again`).toEqual(before)
+      }
+      // 必須の地域を選ぶと、登録できる（権限の理由で止まっていない）
+      await page.locator("#record-create-region").click()
+      await page.getByRole("listbox").getByRole("option").first().click()
+      await expect(submit).not.toHaveAttribute("aria-disabled", "true")
+    })
+
+  test("Record Create in a Sheet: the reader can verify access again; the input is kept, nothing moves and the focus goes to the title of the Sheet", async ({ page }) => {
+    await page.goto("/#/pages-record-create-sheet")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await page.getByTestId("data-list-create").click()
+    const sheet = page.getByTestId("record-create-sheet")
+    await openedOverlay(sheet)
+    const name = page.locator("#record-create-sheet-name")
+    await name.fill("株式会社入力の保持")
+    let before = await box(name)
+    await expect.poll(async () => { const last = before; before = await box(name); return JSON.stringify(before) === JSON.stringify(last) }).toBe(true)
+    await failAccess(page)
+    const state = page.getByTestId("record-create-access-unconfirmed")
+    await expect(state).toBeVisible()
+    expect(await box(name)).toEqual(before)
+    await serviceBack(page)
+    await pressWithKeyboard(page, state)
+    await page.getByTestId("record-create-access-retry").press("Enter")
+    await expect(state).toHaveCount(0)
+    await expect(sheet.locator("[data-slot=sheet-title]")).toBeFocused()
+    await expect(name).toHaveValue("株式会社入力の保持")
+    expect(await box(name)).toEqual(before)
+  })
+})
+
+// 短い確認に成功した場合：確認の間はフォーカスを見出しに置き（body に落とさない）、内容が戻ったら、同じ操作へ戻す
+const controls = {
+  "Data List": { ...screens["Data List"], control: "[data-testid=data-list-search]" },
+  "Record Detail": { ...screens["Record Detail"], control: "[data-testid=record-detail-edit]" },
+  "Record Edit": { ...screens["Record Edit"], control: "#record-edit-name" },
+  "Data List, row": { ...screens["Data List"], control: "[data-testid=app-main] tbody tr a, [data-testid=app-main] tbody tr button" },
+} as const
+
+test.describe("確認の間のフォーカス", { tag: "@webkit" }, () => {
+  for (const [name, s] of Object.entries(controls))
+    test(`${name}: a short check that succeeds gives the focus back to the same control`, async ({ page }) => {
+      await open(page, s.route)
+      const control = page.locator(s.control).last()
+      await expect(control).toBeVisible()
+      await expect(page.locator("[data-testid=app-main] [data-slot=skeleton]")).toHaveCount(0)
+      const text = await control.evaluate((e) => e.getAttribute("aria-label") ?? e.textContent)
+      await control.focus()
+      await expect(control).toBeFocused()
+      await holdAccess(page)
+      await expect(h1(page)).toBeFocused()
+      await releaseAccess(page)
+      await expect(control).toBeFocused({ timeout: 10_000 })
+      // 確認の後の取得し直しの間に無効になり、フォーカスを失うことがない
+      await expect.poll(() => page.evaluate(() => window.__fdReference!.control.requests().every((r) => r.settled))).toBe(true)
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+      await expect(control).toBeFocused()
+      expect(await page.evaluate(() => document.activeElement!.getAttribute("aria-label") ?? document.activeElement!.textContent)).toBe(text)
+      await expect(control).toBeInViewport()
+    })
+
+  // 操作にフォーカスがない場合（読んでいるだけ）も、縦と、表の横の位置が戻る。
+  // 修正の前の Record Detail は、内容が外れると自分で見出しへフォーカスを移し、利用者の操作と区別できず、位置が先頭に戻った
+  for (const name of ["Data List", "Record Detail"] as const)
+    test(`${name}: a short check that succeeds gives back the place in the page and in its table when no control has the focus`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 600 })
+      await open(page, screens[name].route)
+      const table = page.locator("[data-testid=app-main] [data-slot=table-container]").first()
+      await expect(table.locator("tbody tr").first()).toBeVisible()
+      await expect(page.locator("[data-testid=app-main] [data-slot=skeleton]")).toHaveCount(0)
+      const place = () => page.evaluate(() => ["[data-testid=app-main]", "[data-testid=app-main] [data-slot=table-container]"].map((s) => { const e = document.querySelector(s)!; return [Math.round(e.scrollTop), Math.round(e.scrollLeft)] }))
+      await page.evaluate(() => {
+        ;(document.activeElement as HTMLElement | null)?.blur()
+        document.querySelector("[data-testid=app-main]")!.scrollTop = 150
+        document.querySelector("[data-testid=app-main] [data-slot=table-container]")!.scrollLeft = 40
+      })
+      const before = await place()
+      expect(before).toEqual([[150, 0], [0, 40]])
+      await holdAccess(page)
+      await expect(page.locator(screens[name].content).first()).toBeHidden()
+      await releaseAccess(page)
+      await expect(table.locator("tbody tr").first()).toBeVisible()
+      await expect.poll(() => page.evaluate(() => window.__fdReference!.control.requests().every((r) => r.settled))).toBe(true)
+      await expect(page.locator("[data-testid=app-main] [data-slot=skeleton]")).toHaveCount(0)
+      await expect.poll(place).toEqual(before)
+    })
+
+  test("Record Edit: the cursor returns to its place in the input", async ({ page }) => {
+    await open(page, screens["Record Edit"].route)
+    const name = page.locator("#record-edit-name")
+    await name.fill("株式会社入力の保持")
+    await name.evaluate((e) => (e as HTMLInputElement).setSelectionRange(3, 5))
+    await holdAccess(page)
+    await expect(h1(page)).toBeFocused()
+    await releaseAccess(page)
+    await expect(name).toBeFocused()
+    expect(await name.evaluate((e) => [(e as HTMLInputElement).selectionStart, (e as HTMLInputElement).selectionEnd])).toEqual([3, 5])
+  })
+
+  test("Data List: a control that the reader chose during the check keeps the focus", async ({ page }) => {
+    await open(page, "data.list")
+    const search = page.getByTestId("data-list-search")
+    await search.focus()
+    await holdAccess(page)
+    await expect(h1(page)).toBeFocused()
+    const bell = page.locator('[data-slot=app-shell-header] button[aria-label^="お知らせ"]')
+    await bell.focus()
+    await releaseAccess(page)
+    await expect(search).toBeVisible()
+    await page.waitForTimeout(300)
+    await expect(bell).toBeFocused()
+  })
+
+  test("Data List: after a failed check the focus stays on the heading when the content returns by itself", async ({ page }) => {
+    await open(page, "data.list")
+    const search = page.getByTestId("data-list-search")
+    await search.focus()
+    await failAccess(page)
+    await expect(page.getByTestId("data-list-access-error")).toBeVisible()
+    await expect(h1(page)).toBeFocused()
+    await recoverByItself(page)
+    await expect(search).toBeVisible()
+    await page.waitForTimeout(300)
+    await expect(h1(page)).toBeFocused()
+  })
+})
