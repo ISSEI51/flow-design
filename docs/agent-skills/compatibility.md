@@ -24,13 +24,12 @@ Checked on 2026-12-23 on macOS with the Skill of the tag `agent-skills-v0.1.0`. 
 
 With both project folders present, as the install command creates them, each of the four listed one `flow-design`.
 
-**Cursor CLI** `2026.12.15-99da7c2` was not checked: it opens no session without signing in.
+**Cursor CLI** `2026.12.15-99da7c2` was not checked: it opens no session without signing in. No documentation of Cursor for this folder was found either: on 2026-12-23, `https://cursor.com/docs/skills` redirected to a page of the Grok Build documentation (`https://docs.grok.com/build/agents-window/skills`). That page names `.agents/skills/`, but describes Grok Build and not Cursor. The installer lists Cursor for `.agents/skills/`.
 
 ## Documented by the agent, not tried
 
 | Agent | Its documentation |
 | --- | --- |
-| Cursor | [Agent skills](https://cursor.com/docs/skills): project `.agents/skills/` in the Agents Window, `~/.agents/skills/` in the Agents Window and the terminal UI. On 2026-12-23 this address opened the Grok Build documentation at `docs.grok.com`. |
 | Goose | [Using skills](https://goose-docs.ai/docs/guides/context-engineering/using-skills/): `.agents/skills/` and `~/.agents/skills/` |
 | Kiro CLI `3.7.1` or later | [Agent Skills](https://kiro.dev/docs/skills/): `.agents/skills/` and `~/.agents/skills/` |
 | Zed | [Skills](https://zed.dev/docs/ai/skills): `.agents/skills/` and `~/.agents/skills/` |

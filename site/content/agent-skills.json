@@ -1,13 +1,6 @@
 {
   "ja": [
     {
-      "id": "overview",
-      "title": "概要",
-      "paragraphs": [
-        "Flow Design の手順で画面を設計、実装、レビューするための Skill です。1 つのフォルダーで、内容は特定のエージェントに依存しません。レビューだけの依頼ではファイルを変更しません。"
-      ]
-    },
-    {
       "id": "install",
       "title": "インストール",
       "paragraphs": [
@@ -70,7 +63,7 @@
         "Claude Code: 依頼の先頭に `/flow-design` を付けます。",
         "Codex: 依頼に `$flow-design` を含めます。",
         "どのエージェントでも: 通常の文で依頼します。例: 「Flow Design に従って、顧客一覧の検索と絞り込みを設計して実装してください。既存の認証と API は変更しないでください。」",
-        "レビューだけの例: 「Flow Design の観点で、この画面をレビューしてください。ファイルは変更しないでください。」"
+        "レビューだけの例: 「Flow Design の観点で、この画面をレビューしてください。ファイルは変更しないでください。」レビューだけの依頼ではファイルを変更しません。"
       ]
     },
     {
@@ -96,10 +89,6 @@
           [
             "公式の文書に `.agents/skills/` を読むと書かれている（動作は確認していない）",
             [
-              {
-                "label": "Cursor（Agents Window）",
-                "href": "https://cursor.com/docs/skills"
-              },
               {
                 "label": "Goose",
                 "href": "https://goose-docs.ai/docs/guides/context-engineering/using-skills/"
@@ -179,13 +168,6 @@
   ],
   "en": [
     {
-      "id": "overview",
-      "title": "Overview",
-      "paragraphs": [
-        "A Skill for designing, building, and reviewing screens with the Flow Design steps. It is one folder, and its content does not depend on a particular agent. A review-only request does not change files."
-      ]
-    },
-    {
       "id": "install",
       "title": "Install",
       "paragraphs": [
@@ -248,7 +230,7 @@
         "Claude Code: begin the request with `/flow-design`.",
         "Codex: include `$flow-design` in the request.",
         "Every agent: ask in ordinary words. Example: “Use Flow Design to design and build search and filters for the customer list. Do not change the existing authentication and API.”",
-        "Review only: “Review this screen with Flow Design. Do not change files.”"
+        "Review only: “Review this screen with Flow Design. Do not change files.” A review-only request does not change files."
       ]
     },
     {
@@ -274,10 +256,6 @@
           [
             "Its own documentation says that it reads `.agents/skills/` (not tried)",
             [
-              {
-                "label": "Cursor (Agents Window)",
-                "href": "https://cursor.com/docs/skills"
-              },
               {
                 "label": "Goose",
                 "href": "https://goose-docs.ai/docs/guides/context-engineering/using-skills/"

@@ -10,6 +10,8 @@ test("Agent Skills Docs retain locale, installation guidance, and Get Started li
     await page.getByRole("main").getByRole("link", { name: "Agent Skills" }).click()
     await expect(page).toHaveURL(new RegExp(`/${locale}/docs/agent-skills/$`))
     await expect(page.getByRole("heading", { name: "Agent Skills", level: 1 })).toBeVisible()
+    // The page starts with the installation.
+    await expect(page.locator("article h2").first()).toHaveText(locale === "ja" ? "インストール" : "Install")
     // One command for every agent, pinned to the tag, then the manual copy with the folders.
     await expect(page.locator("#install pre code")).toHaveText(install)
     await expect(page.locator("#manual pre code")).toContainText("--branch agent-skills-v0.1.0 https://github.com/ISSEI51/flow-design.git")
@@ -20,7 +22,7 @@ test("Agent Skills Docs retain locale, installation guidance, and Get Started li
     await expect(status).toHaveCount(3)
     await expect(status.nth(0).locator("td")).toHaveText(/^Claude Code 2\.1\.354(、|, )Codex CLI 0\.179\.0$/)
     await expect(status.nth(1).locator("td")).toContainText("Gemini CLI 0.74.1")
-    await expect(status.nth(2).getByRole("link")).toHaveCount(4)
+    await expect(status.nth(2).getByRole("link")).toHaveText([/^Goose/, /^Kiro CLI/, /^Zed/])
     await expect(page.getByRole("link", { name: "Registry v0.1.2", exact: true })).toHaveAttribute(
       "href",
       "https://issei51.github.io/flow-design/r/v0.1.2/catalog.json",
