@@ -26,8 +26,8 @@
 
 1. 製品の `components.json`、React/TypeScript、Tailwind CSS v4、既存コンポーネント、import alias、テーマ、テストを調べる。Flow Design の配布先は `src/flow-design/`。既存の `src/components/ui/` や `src/lib/` を自動で置換しない。[配布仕様](https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/docs/web/registry-gallery/distribution.md)を参照する。
 2. 固定 JSON と manifest の SHA-256 を比較し、対象の `registryDependencies`、`dependencies`、`files[].target` を確認する。依存は CLI が解決するが、追加ファイルと npm パッケージを導入前に確認する。特に Base UI の固定 tarball と第三者通知を含む項目がある。
-3. `components.json` が有効な製品で、まず固定 URL の `add --dry-run` と `--diff` を実行する。既存の `@flow-design` namespace を使う場合、URL が固定 `<registry>/{name}.json` か確かめる。既存 namespace を無断で変更しない。衝突する `registries`、配布先、CSS 変数、npm 依存があれば差分を検討してから導入する。
-4. 導入を依頼された範囲でのみ `add` を実行する。`--overwrite` を付けず、変更済みの配布ファイルを自動上書きしない。`foundation/theme.css` は自動で製品の CSS に import されない。ブランドの変数と dark theme を確認し、製品が意図して import と上書きを決める。
-5. 更新時は製品に記録した導入版と固定版の変更履歴を調べ、`--dry-run --diff` で製品側の修正を確認する。必要な差分だけ取り込み、型検査、ビルド、操作、フォーカス、ブランド色を検証する。shadcn CLI は導入済み項目の版を追跡しない。
+3. `components.json` が有効な製品で、まず `add <項目> --dry-run` で追加と変更のファイルを確かめ、既存ファイルとの差分は `--diff <計画されたファイルのパス>` で確かめる。`--diff` の直後に項目を書くと、項目がファイルのパスとして読まれ、何も計画されない。既存の `@flow-design` namespace を使う場合、URL が固定 `<registry>/{name}.json` か確かめる。既存 namespace を無断で変更しない。衝突する `registries`、配布先、CSS 変数、npm 依存があれば差分を検討してから導入する。
+4. 依頼された画面に必要な項目だけを `add` する。`--overwrite` を付けず、変更済みの配布ファイルを自動上書きしない。`foundation/theme.css` は自動で製品の CSS に import されない。ブランドの変数と dark theme を確認し、製品が意図して import と上書きを決める。
+5. 更新時は製品に記録した導入版と固定版の変更履歴を調べ、`add <項目> --dry-run --diff <計画されたファイルのパス>` で製品側の修正を確認する。必要な差分だけ取り込み、型検査、ビルド、操作、フォーカス、ブランド色を検証する。shadcn CLI は導入済み項目の版を追跡しない。
 
 公開 Registry の manifest は CLI `4.23.1` を検証済み版として記録する。現行 CLI `4.24.1` の確認は別の実測であり、`4.23.1` の記録を書き換えない。CLI の `--dry-run`、`--diff`、namespace は [公式 CLI](https://ui.shadcn.com/docs/cli) と [公式 namespace](https://ui.shadcn.com/docs/registry/namespace) に従う。MCP、API、独自 CLI は必須ではない。
