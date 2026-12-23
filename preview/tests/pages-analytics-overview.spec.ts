@@ -1124,4 +1124,176 @@ test.describe("Reference Application: the analysis context of the analytics scre
     await settle(page)
     expect(await contextOnly(page)).toEqual(["analytics.context"])
   })
+
+  // ---------------------------------------------------------------- item 62：再試行の後のフォーカスと、PR #139 の差分のレビューの D-L1〜D-L3
+  /** 要求を 1 回だけ失敗させて画面を開く（ログインする前に設定する） */
+  /** kind の取得を、recover を呼ぶまで失敗させる（1 回だけの失敗は、アプリの枠の認可の取得や、置き換えられた最初の要求で使われることがある） */
+  const failUntilRecovered = (page: Page, kind: string) =>
+    page.evaluate((kind) => window.__fdReference!.control.failAlways(kind, "network-before"), kind)
+  const recover = (page: Page, kind: string) => page.evaluate((kind) => window.__fdReference!.control.failAlways(kind, null), kind)
+  const openFailing = async (page: Page, route: string, kind: string) => {
+    await stopRealTime(page)
+    await openApp(page, route, () => failUntilRecovered(page, kind))
+  }
+  const release = (page: Page, kind: string) =>
+    page.evaluate(async (kind) => {
+      const c = window.__fdReference!.control
+      c.unhold(kind)
+      await c.release({ kind })
+    }, kind)
+  const pressRetry = async (page: Page, within: Locator, name = "再試行") => {
+    const retry = within.getByRole("button", { name })
+    await retry.focus()
+    await expect(retry).toBeFocused()
+    await page.keyboard.press("Enter")
+  }
+
+  // 最初の読み込みの失敗の再試行。修正の前は、押したボタンが読み込み中の表示で外れ、フォーカスは body に残った
+  test("Analysis Overview: after a retry of the failed first load, focus moves to the heading, also when the retry fails and when the page is loaded", async ({ page }) => {
+    await openFailing(page, OVERVIEW, "analytics.context")
+    const failure = page.getByTestId("analytics-base-error")
+    await expect(failure).toBeVisible({ timeout: 10_000 })
+    await recover(page, "analytics.context")
+    await retryWithKeyboard(page, failure, true)
+    await expect(page.locator("main h1")).toBeFocused()
+    await releaseContext(page)
+    await expect(failure).toBeVisible({ timeout: 10_000 })
+    await frames(page)
+    await expect(page.locator("main h1")).toBeFocused()
+    await retryWithKeyboard(page, failure, false)
+    await releaseContext(page)
+    await expect(page.getByTestId("analysis-overview")).toBeVisible({ timeout: 10_000 })
+    await settle(page)
+    await frames(page)
+    await expect(page.getByTestId("analysis-overview").locator("h1")).toBeFocused()
+  })
+
+  // D-L1：認可を確かめられない表示にも、戻るリンクと h1 を、内容と同じ位置に置く。再試行の後のフォーカスは、h1 に移す
+  test("Drill-down Detail: when access cannot be verified, the link back and the heading are where the loaded page shows them, and a retry moves focus to the heading", async ({ page }) => {
+    await openFailing(page, DRILL, "access.get")
+    const failure = page.getByTestId("analytics-access-error")
+    await expect(failure).toBeVisible({ timeout: 10_000 })
+    const back = page.locator("main").getByTestId("drill-back")
+    await expect(back).toHaveText("解約の分析")
+    const failed = { h1: await h1Box(page), back: await boxOf(back), href: await back.getAttribute("href") }
+    await recover(page, "access.get")
+    await pressRetry(page, failure)
+    await expect(page.getByTestId("drill-down-detail")).toBeVisible({ timeout: 10_000 })
+    await settle(page)
+    await frames(page)
+    await expect(page.locator("main h1")).toBeFocused()
+    expect({ h1: await h1Box(page), back: await boxOf(back), href: await back.getAttribute("href") }).toEqual(failed)
+  })
+
+  // 内容の上の「最新の権限を確認できませんでした」の「権限を再確認」。押すと知らせが外れる
+  test("Analysis Overview: after access is verified again from the notice above the content, focus moves to the heading", async ({ page }) => {
+    await stopRealTime(page)
+    await openApp(page, OVERVIEW)
+    await expect(page.getByTestId("analysis-overview")).toBeVisible()
+    await settle(page)
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.failNext("access.get", "unavailable")
+      c.setRolePermissions("rol_hq_viewer", ["analytics.view"])
+    })
+    const notice = page.getByTestId("analytics-access-stale")
+    await expect(notice).toBeVisible()
+    await pressRetry(page, notice, "権限を再確認")
+    await expect(notice).toHaveCount(0)
+    await frames(page)
+    await expect(page.locator("main h1")).toBeFocused()
+  })
+
+  // 1 つの領域の再試行。押したボタンは、領域の読み込み中の表示で外れる。フォーカスを領域の見出しへ移し、もう一度失敗しても、読み込んだ後も、見出しに残す。
+  // 修正の前は、body に残った
+  test("Analysis Overview: after a retry of one failed region, focus moves to the heading of that region", async ({ page }) => {
+    await openFailing(page, OVERVIEW, "analytics.series")
+    const trend = page.getByTestId("overview-trend")
+    const heading = trend.locator("[data-slot=section-title]")
+    await expect(trend.getByRole("alert")).toContainText("推移を取得できませんでした", { timeout: 10_000 })
+    await settle(page)
+    await page.evaluate(() => window.__fdReference!.control.hold("analytics.series"))
+    await pressRetry(page, trend)
+    await expect(trend).toHaveAttribute("data-status", "loading")
+    await expect(heading).toBeFocused()
+    await release(page, "analytics.series")
+    await expect(trend.getByRole("alert")).toBeVisible()
+    await frames(page)
+    await expect(heading).toBeFocused()
+    await recover(page, "analytics.series")
+    await pressRetry(page, trend)
+    await expect(trend).toHaveAttribute("data-status", "ready")
+    await frames(page)
+    await expect(heading).toBeFocused()
+    // 見出しから次の操作へ進める（ページの先頭に戻らない）
+    await page.keyboard.press("Tab")
+    expect(await trend.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  })
+
+  // 再試行を押した後に、利用者がフォーカスをほかへ移した。領域の読み込みが終わっても、取り戻さない
+  test("Analysis Overview: when the user moves focus elsewhere while the retried region loads, focus stays there", async ({ page }) => {
+    await openFailing(page, OVERVIEW, "analytics.series")
+    const trend = page.getByTestId("overview-trend")
+    await expect(trend.getByRole("alert")).toBeVisible({ timeout: 10_000 })
+    await settle(page)
+    await recover(page, "analytics.series")
+    await page.evaluate(() => window.__fdReference!.control.hold("analytics.series"))
+    await pressRetry(page, trend)
+    await expect(trend).toHaveAttribute("data-status", "loading")
+    const outside = page.getByTestId("app-sidebar-trigger")
+    await outside.focus()
+    await release(page, "analytics.series")
+    await expect(trend).toHaveAttribute("data-status", "ready")
+    await frames(page)
+    await expect(outside).toBeFocused()
+  })
+
+  // D-L2：フォーカスのあった要素が先に取り除かれ、ブラウザがフォーカスを body に移した後に、取得し直しに失敗した。body のままにする。
+  // 修正の前は、WebKit だけが h1 に移した（要素を取り除いても focusout を送らないため、外れた要素を記録したままだった）
+  test("Analysis Overview: when the focused element was removed before the refresh fails, focus stays on body", async ({ page }) => {
+    await stopRealTime(page)
+    await openApp(page, OVERVIEW)
+    await expect(page.getByTestId("analysis-overview")).toBeVisible()
+    await settle(page)
+    await page.evaluate(() => {
+      const button = document.createElement("button")
+      button.textContent = "removed"
+      document.body.append(button)
+      button.focus()
+      if (document.activeElement !== button) throw new Error("the button did not take focus")
+      button.remove()
+    })
+    await frames(page)
+    expect(await bodyFocused(page)).toBe(true)
+    await changeData(page, 1, true)
+    await expect(page.getByTestId("analytics-base-error")).toBeVisible({ timeout: 10_000 })
+    await frames(page)
+    expect(await bodyFocused(page)).toBe(true)
+  })
+
+  // D-L3：h1 へフォーカスを移すときにスクロールしないことを、WebKit でも確かめる（上の検品は、WebKit が内容の置き換えでスクロールの位置を 0 にするため使えない）。
+  // 画面の高さを 260px にし、失敗の表示を下端までスクロールしてから、再試行を押す。読み込み中の表示も main より高く、位置は 0 にならない。
+  // スクロールする実装（preventScroll なし）では、位置が 0 になる
+  test("Drill-down Detail: moving focus to the heading after a retry does not scroll the page", async ({ page }) => {
+    await page.setViewportSize({ width: page.viewportSize()!.width, height: 260 })
+    await stopRealTime(page)
+    await openApp(page, DRILL)
+    await expect(page.getByTestId("drill-down-detail")).toBeVisible()
+    await settle(page)
+    await changeData(page, 1, true)
+    const failure = page.getByTestId("analytics-base-error")
+    await expect(failure).toBeAttached({ timeout: 10_000 })
+    await page.evaluate(() => window.__fdReference!.control.hold("analytics.context"))
+    const retry = failure.getByRole("button", { name: "再試行" })
+    await retry.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+    const main = page.locator("main")
+    await main.evaluate((el) => (el.scrollTop = el.scrollHeight))
+    await frames(page)
+    expect(await main.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+    await page.keyboard.press("Enter")
+    await expect(page.getByTestId("analytics-pending")).toBeAttached()
+    await frames(page)
+    await expect(page.locator("main h1")).toBeFocused()
+    expect(await main.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+  })
 })

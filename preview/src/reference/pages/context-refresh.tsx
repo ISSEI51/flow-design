@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef } from "react"
+import { Component, useEffect, useRef, type ReactNode, type RefObject } from "react"
 
 import { dateStringIn, type AnalysisContext, type WorkspaceId } from ".."
 import { useReferenceSignal } from "../adapter"
 
-// 集計の文脈（今日、タイムゾーン、週の始まり、会計年度）を取得し直す時期と、取得し直しに失敗したときのフォーカス（プレビュー専用）。
-// Analytics の 3 つの画面（analytics-base.tsx）と Strategic Dashboard（strategic-preview.tsx）が使う。
+// 集計の文脈（今日、タイムゾーン、週の始まり、会計年度）を取得し直す時期と、画面の入口の表示を置き換えたときのフォーカス（プレビュー専用）。
+// Analytics の 3 つの画面（analytics-base.tsx）と Strategic Dashboard（strategic-preview.tsx）が使う。フォーカスは、Operational Dashboard
+// （operational-preview.tsx）も使う。
 
 /**
  * 組織の設定（タイムゾーン、週の始まり、会計年度など）が変わるたびに増える番号（業務データの変更の知らせのうち、組織の記録の変更）。
@@ -38,69 +39,53 @@ export function useReloadOnWorkspaceDay(result: { status: string; reload: () => 
 
 /**
  * 画面の入口の表示。hidden：権限がない。access-error：認可を確かめられない。failure：集計の文脈の取得の失敗。
- * pending：認可の確認と、文脈の取得の間。content：画面の内容
+ * pending：認可の確認と、文脈の取得の間。content：画面の内容。
+ * access-stale：画面の内容と、その上の「最新の権限を確認できませんでした」（分析の画面だけ）
  */
-export type ContextDisplay = "hidden" | "access-error" | "failure" | "pending" | "content"
+export type ContextDisplay = "hidden" | "access-error" | "failure" | "pending" | "content" | "access-stale"
+
+type ContextDisplayFocusProps = { display: ContextDisplay; heading: RefObject<HTMLHeadingElement | null>; children: ReactNode }
 
 /**
- * 集計の文脈の取得し直しに失敗してから、画面の内容を再び表示するまでの、表示の置き換えでのフォーカス。
- * 表示を置き換えて、フォーカスしていた要素が文書から外れた（フォーカスが body に移った）場合だけ、次の表示の h1 へ移す。
- * - 対象：内容から失敗の表示への置き換えと、その後、内容を再び表示するまでの置き換え（再試行の後の読み込み中の表示、再試行の失敗、
- *   業務データや組織の設定の変更の知らせで取得し直した後の内容）。PR #139 のレビューの M2
- * - 最初の読み込みの失敗の再試行と、各領域の再試行は、対象にしない（別に扱う）
- * - 利用者がフォーカスをほかへ移した場合（内容の外の Sidebar、Header など）と、フォーカスがどこにもなかった（body）場合は、動かさない。
- *   フォーカスのある要素を document の focusin で記録する。フォーカスが要素から離れて、移る先がない（body）ままになった場合は、
- *   body を記録する（利用者がフォーカスを受けない場所を押した。ウィンドウからフォーカスが離れただけの場合は、要素がフォーカスを持ったまま）
+ * 画面の入口の表示を置き換えて、フォーカスのあった要素が文書から外れた（フォーカスが body に移った）場合だけ、次の表示の h1 へ移す。
+ * すべての表示を、この部品で囲む（同じ位置に置き、表示を置き換えても作り直されないようにする）。
+ * - 対象：すべての置き換え（最初の読み込みの失敗の再試行と、認可の確認の再試行を含む）。領域ごとの再試行は、AnalysisRegion が領域の見出しへ移す
+ * - フォーカスのあった要素は、置き換えの直前（DOM を変える前。getSnapshotBeforeUpdate）の document.activeElement で求める。
+ *   利用者がフォーカスをほかへ移した場合（Sidebar、Header など）と、フォーカスがどこにもなかった（body）場合は、動かさない。
+ *   フォーカスのあった要素が、置き換えより前に外れて body に移っていた場合も、body にあったとして動かさない。以前の focusin と focusout の
+ *   記録では、要素を取り除いても focusout を送らない WebKit だけが、外れた要素を記録したままになり、h1 へ移した（PR #139 の差分のレビューの D-L2）
  * - 移すときは、スクロールしない（preventScroll。内容を表示していた位置のまま、読み上げとキーボードの位置だけを h1 に置く）
  * heading を、内容以外の表示の h1 に渡す。内容の表示の h1 は、同じ親の中から探す（App Shell の main の h1 と同じ規則）
  */
-export function useFocusAcrossContextDisplays(display: ContextDisplay) {
-  const heading = useRef<HTMLHeadingElement>(null)
-  const container = useRef<Element | null>(null)
-  const focused = useRef<Element | null>(null)
-  const previous = useRef(display)
-  const recovering = useRef(false)
-  useEffect(() => {
-    focused.current = document.activeElement
-    let timer = 0
-    const onFocusIn = (event: FocusEvent) => {
-      focused.current = event.target as Element
-    }
-    const onFocusOut = (event: FocusEvent) => {
-      if (event.relatedTarget) return
-      const target = event.target
-      window.clearTimeout(timer)
-      timer = window.setTimeout(() => {
-        const active = document.activeElement
-        if (focused.current === target && (!active || active === document.body)) focused.current = document.body
-      })
-    }
-    document.addEventListener("focusin", onFocusIn)
-    document.addEventListener("focusout", onFocusOut)
-    return () => {
-      window.clearTimeout(timer)
-      document.removeEventListener("focusin", onFocusIn)
-      document.removeEventListener("focusout", onFocusOut)
-    }
-  }, [])
-  useLayoutEffect(() => {
-    const h1 = heading.current
-    // 内容の表示の h1 を探す親（内容以外の表示と、内容の表示は、同じ親の子になる）
-    if (h1) container.current = h1.closest('[data-slot="page-layout"]')?.parentElement ?? null
-    const from = previous.current
-    previous.current = display
-    if (from === display) return
-    if (from === "content" && display === "failure") recovering.current = true
-    if (!recovering.current) return
-    if (display === "content" || display === "hidden") recovering.current = false
-    const removed = focused.current
-    if (!removed || removed === document.body || removed.isConnected) return
+export class ContextDisplayFocus extends Component<ContextDisplayFocusProps> {
+  private container: Element | null = null
+
+  componentDidMount() {
+    this.rememberContainer()
+  }
+
+  getSnapshotBeforeUpdate(previous: ContextDisplayFocusProps): Element | null {
+    return previous.display === this.props.display ? null : document.activeElement
+  }
+
+  componentDidUpdate(_props: ContextDisplayFocusProps, _state: unknown, focused: Element | null) {
+    this.rememberContainer()
+    if (!focused || focused === document.body || focused.isConnected) return
     const active = document.activeElement
     if (active && active !== document.body) return
-    const next = display === "content" ? container.current?.querySelector<HTMLElement>("h1") : h1
+    const next = this.props.heading.current ?? this.container?.querySelector<HTMLElement>("h1")
     if (!next) return
     if (!next.hasAttribute("tabindex")) next.setAttribute("tabindex", "-1")
     next.focus({ preventScroll: true })
-  })
-  return heading
+  }
+
+  /** 内容の表示の h1 を探す親（内容以外の表示と、内容の表示は、同じ親の子になる） */
+  private rememberContainer() {
+    const h1 = this.props.heading.current
+    if (h1) this.container = h1.closest('[data-slot="page-layout"]')?.parentElement ?? null
+  }
+
+  render() {
+    return this.props.children
+  }
 }

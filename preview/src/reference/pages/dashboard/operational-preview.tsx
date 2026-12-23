@@ -31,6 +31,7 @@ import {
   type ServiceComponent,
 } from "../.."
 import { ReferencePreview, useAccessSignal, useDataSignal, useReferenceSignal, type ReferencePageContext } from "../../adapter"
+import { ContextDisplayFocus, type ContextDisplay } from "../context-refresh"
 import { clockTime, dateTime, fullDay, monthDay, planDisplayName } from "./dashboard-preview-shared"
 import { decisionTracker, observeDecisionResets, type Decision } from "./decision-tracker"
 
@@ -180,6 +181,7 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
   const dataSignal = useDataSignal(scope.workspaceId)
   const jobSignal = useReferenceSignal((e) => e.type === "job" && e.workspaceId === scope.workspaceId)
   const [auto, setAuto] = useState(true)
+  const heading = useRef<HTMLHeadingElement>(null)
   const latest = useRef({ workload, queue, jobs, services, organization })
   useEffect(() => {
     latest.current = { workload, queue, jobs, services, organization }
@@ -602,88 +604,97 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
   const focusJob = params.jobId && focusStatus ? { id: params.jobId, status: focusStatus as "found" | "missing" } : null
   const updatedAt = Math.max(w?.meta.fetchedAt ?? 0, jobs.data?.fetchedAt ?? 0, queue.data?.fetchedAt ?? 0)
 
+  // 認可の確認の失敗から再試行したときに、フォーカスを次の表示の h1 へ移す（context-refresh.tsx）
+  const accessFailed = content.mode === "pending" && (content.status === "error" || content.status === "stale")
+  const display: ContextDisplay = content.mode === "hidden" ? "hidden" : accessFailed ? "access-error" : "content"
   if (content.mode === "hidden") {
     return (
-      <PageLayout width="wide">
-        <AccessState kind="forbidden" title={tr("業務の状況を表示する権限がありません", "You do not have permission to view operations")} description={tr("必要な場合は、組織の管理者に閲覧の権限を依頼してください。", "Ask a workspace administrator for access if needed.")} data-testid="ops-forbidden" />
-      </PageLayout>
+      <ContextDisplayFocus display={display} heading={heading}>
+        <PageLayout width="wide">
+          <AccessState kind="forbidden" title={tr("業務の状況を表示する権限がありません", "You do not have permission to view operations")} description={tr("必要な場合は、組織の管理者に閲覧の権限を依頼してください。", "Ask a workspace administrator for access if needed.")} data-testid="ops-forbidden" />
+        </PageLayout>
+      </ContextDisplayFocus>
     )
   }
   // 認可を確かめられない（通信の失敗。前の権限の再確認に失敗した stale を含む）：読み込み中のまま止めず、理由と取得し直す操作を示す
-  if (content.mode === "pending" && (content.status === "error" || content.status === "stale")) {
+  if (accessFailed) {
     return (
-      <PageLayout width="wide" data-testid="ops-access-error">
-        <h1 className="text-page-title">{tr("業務の状況", "Operations")}</h1>
-        <DataRegionError title={tr("権限を確認できませんでした", "Could not verify permission")} description={tr("接続を確かめてから、もう一度確認してください。権限を確認するまで、業務の情報は表示しません。", "Check the connection and try again. Operations data is hidden until permission is verified.")} onRetry={access.reload} retryLabel={tr("もう一度確認", "Check again")} />
-      </PageLayout>
+      <ContextDisplayFocus display={display} heading={heading}>
+        <PageLayout width="wide" data-testid="ops-access-error">
+          <h1 ref={heading} className="text-page-title">{tr("業務の状況", "Operations")}</h1>
+          <DataRegionError title={tr("権限を確認できませんでした", "Could not verify permission")} description={tr("接続を確かめてから、もう一度確認してください。権限を確認するまで、業務の情報は表示しません。", "Check the connection and try again. Operations data is hidden until permission is verified.")} onRetry={access.reload} retryLabel={tr("もう一度確認", "Check again")} />
+        </PageLayout>
+      </ContextDisplayFocus>
     )
   }
 
   return (
-    <OperationalDashboard
-      locale={locale}
-      // 説明を置かない：模擬のデータであることは、ほかの Pages と同じく画面の下の「検証用の操作（模擬のデータ。製品の画面ではありません）」で示し、
-      // 画面の目的（申込とシステムの処理の状況）は、各領域の見出しで示す
-      connection={{
-        status: connectivity.status,
-        checking: connectivity.checking,
-        onCheck: () => void connectivity.check(),
-        lastConfirmedLabel: connectivity.confirmedAt ? clockTime(connectivity.confirmedAt, timeZone) : null,
-      }}
-      updates={{
-        auto,
-        onAutoChange: (next) => {
-          setAuto(next)
-          // 止めている間に届いた知らせの分を、再開した時点で取得し直す
-          if (next) reloadAll()
-        },
-        onRefresh: reloadAll,
-        updatedLabel: updatedAt > 0 ? (en ? `Updated ${clockTime(updatedAt, timeZone)}` : `${clockTime(updatedAt, timeZone)} に更新`) : null,
-        // 最初の取得を待っている間（権限の確認中を含む。確認が終わるまで取得を始めない）は、現在の時刻で同じ形の文を作り、同じ大きさの場所を確保する。
-        // 3 つの領域がすべて取得しない状態（機能の停止）では置かない（更新の時刻は示されないため）
-        updatedPlaceholder: updatedAt === 0 && (content.mode === "pending" || [workload, jobs, queue].some((r) => r.status === "loading")) ? (en ? `Updated ${clockTime(backend.clock.now(), timeZone)}` : `${clockTime(backend.clock.now(), timeZone)} に更新`) : null,
-        refreshing: workload.status === "refreshing" || jobs.status === "refreshing" || queue.status === "refreshing",
-      }}
-      services={{
-        status: services.status,
-        data: health ? { items: (Object.keys(health) as ServiceComponent[]).map((c) => ({ id: c, label: en ? c.replaceAll("-", " ") : serviceComponentLabels[c], health: health[c] as ServiceHealth, impact: en ? ({ analytics: "today's activity and trends", applications: "application list and processing", imports: "import and system jobs" } as Partial<Record<ServiceComponent, string>>)[c] : impact[c] })) } : undefined,
-        refreshFailed: services.refreshFailed,
-        onRetry: services.reload,
-      }}
-      workload={regionOf(workload, workloadView, w ? (en ? `Results as of ${clockTime(w.meta.asOf, timeZone)}` : `${clockTime(w.meta.asOf, timeZone)}時点の結果`) : null, unavailableOf(regionService.workload))}
-      queue={regionOf(queue, queue.data ? { rows: queueRows, total: queue.data.total } : undefined, queue.data ? (en ? `Results as of ${clockTime(queue.data.fetchedAt, timeZone)}` : `${clockTime(queue.data.fetchedAt, timeZone)}時点の結果`) : null, unavailableOf(regionService.queue))}
-      queueActions={{
-        presentation: processPresentation,
-        reason: processReason,
-        onApprove: (id) => void decide(id, "approved"),
-        onReject: async (id, version) => {
-          const r = await decide(id, "rejected", version)
-          return r === "done" ? undefined : r
-        },
-        onCheck: (id) => void checkApplication(id),
-      }}
-      jobs={regionOf(jobs, jobs.data ? { items: jobItems, held: heldItems, attention: attentionItems } : undefined, jobs.data ? (en ? `Results as of ${clockTime(jobs.data.fetchedAt, timeZone)}` : `${clockTime(jobs.data.fetchedAt, timeZone)}時点の結果`) : null, unavailableOf(regionService.jobs))}
-      held={{
-        queue: heldApps.length
-          ? {
-              count: heldApps.length,
-              onShow: () => {
-                focusAfterShow.current = `[data-application-id="${heldApps[0]}"]`
-                setShownApps((s) => [...(s ?? []), ...heldApps])
-              },
-            }
-          : null,
-        jobs: heldJobs.length
-          ? {
-              count: heldJobs.length,
-              onShow: () => {
-                focusAfterShow.current = `[data-job-id="${heldJobs[0].id}"]`
-                setShownJobs((s) => [...heldJobs.map((j) => j.id), ...(s ?? [])])
-              },
-            }
-          : null,
-      }}
-      focusJob={focusJob}
-    />
+    <ContextDisplayFocus display={display} heading={heading}>
+      <OperationalDashboard
+        locale={locale}
+        // 説明を置かない：模擬のデータであることは、ほかの Pages と同じく画面の下の「検証用の操作（模擬のデータ。製品の画面ではありません）」で示し、
+        // 画面の目的（申込とシステムの処理の状況）は、各領域の見出しで示す
+        connection={{
+          status: connectivity.status,
+          checking: connectivity.checking,
+          onCheck: () => void connectivity.check(),
+          lastConfirmedLabel: connectivity.confirmedAt ? clockTime(connectivity.confirmedAt, timeZone) : null,
+        }}
+        updates={{
+          auto,
+          onAutoChange: (next) => {
+            setAuto(next)
+            // 止めている間に届いた知らせの分を、再開した時点で取得し直す
+            if (next) reloadAll()
+          },
+          onRefresh: reloadAll,
+          updatedLabel: updatedAt > 0 ? (en ? `Updated ${clockTime(updatedAt, timeZone)}` : `${clockTime(updatedAt, timeZone)} に更新`) : null,
+          // 最初の取得を待っている間（権限の確認中を含む。確認が終わるまで取得を始めない）は、現在の時刻で同じ形の文を作り、同じ大きさの場所を確保する。
+          // 3 つの領域がすべて取得しない状態（機能の停止）では置かない（更新の時刻は示されないため）
+          updatedPlaceholder: updatedAt === 0 && (content.mode === "pending" || [workload, jobs, queue].some((r) => r.status === "loading")) ? (en ? `Updated ${clockTime(backend.clock.now(), timeZone)}` : `${clockTime(backend.clock.now(), timeZone)} に更新`) : null,
+          refreshing: workload.status === "refreshing" || jobs.status === "refreshing" || queue.status === "refreshing",
+        }}
+        services={{
+          status: services.status,
+          data: health ? { items: (Object.keys(health) as ServiceComponent[]).map((c) => ({ id: c, label: en ? c.replaceAll("-", " ") : serviceComponentLabels[c], health: health[c] as ServiceHealth, impact: en ? ({ analytics: "today's activity and trends", applications: "application list and processing", imports: "import and system jobs" } as Partial<Record<ServiceComponent, string>>)[c] : impact[c] })) } : undefined,
+          refreshFailed: services.refreshFailed,
+          onRetry: services.reload,
+        }}
+        workload={regionOf(workload, workloadView, w ? (en ? `Results as of ${clockTime(w.meta.asOf, timeZone)}` : `${clockTime(w.meta.asOf, timeZone)}時点の結果`) : null, unavailableOf(regionService.workload))}
+        queue={regionOf(queue, queue.data ? { rows: queueRows, total: queue.data.total } : undefined, queue.data ? (en ? `Results as of ${clockTime(queue.data.fetchedAt, timeZone)}` : `${clockTime(queue.data.fetchedAt, timeZone)}時点の結果`) : null, unavailableOf(regionService.queue))}
+        queueActions={{
+          presentation: processPresentation,
+          reason: processReason,
+          onApprove: (id) => void decide(id, "approved"),
+          onReject: async (id, version) => {
+            const r = await decide(id, "rejected", version)
+            return r === "done" ? undefined : r
+          },
+          onCheck: (id) => void checkApplication(id),
+        }}
+        jobs={regionOf(jobs, jobs.data ? { items: jobItems, held: heldItems, attention: attentionItems } : undefined, jobs.data ? (en ? `Results as of ${clockTime(jobs.data.fetchedAt, timeZone)}` : `${clockTime(jobs.data.fetchedAt, timeZone)}時点の結果`) : null, unavailableOf(regionService.jobs))}
+        held={{
+          queue: heldApps.length
+            ? {
+                count: heldApps.length,
+                onShow: () => {
+                  focusAfterShow.current = `[data-application-id="${heldApps[0]}"]`
+                  setShownApps((s) => [...(s ?? []), ...heldApps])
+                },
+              }
+            : null,
+          jobs: heldJobs.length
+            ? {
+                count: heldJobs.length,
+                onShow: () => {
+                  focusAfterShow.current = `[data-job-id="${heldJobs[0].id}"]`
+                  setShownJobs((s) => [...heldJobs.map((j) => j.id), ...(s ?? [])])
+                },
+              }
+            : null,
+        }}
+        focusJob={focusJob}
+      />
+    </ContextDisplayFocus>
   )
 }
