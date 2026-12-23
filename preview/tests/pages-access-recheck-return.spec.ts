@@ -22,13 +22,13 @@ const h1 = (page: Page) => page.locator("main h1")
 const frames = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
 
 /** 画面を開き、すべての領域の読み込みが終わるまで待つ。desktop は 1440px、mobile は 390px */
-async function open(page: Page, route: string) {
+async function open(page: Page, route: string, user = "usr_sato") {
   await page.clock.setFixedTime(new Date("2026-11-25T10:00:00+09:00"))
   await page.setViewportSize({ width: page.viewportSize()!.width < 768 ? 390 : 1440, height: 800 })
   await page.addInitScript(() => {
     if (location.pathname === "/" && !location.search) history.replaceState(null, "", `/?registry-only${location.hash}`)
   })
-  await openAppAs(page, "usr_sato", `?route=${route}`)
+  await openAppAs(page, user, `?route=${route}`)
   await expect(h1(page)).toBeVisible()
   await ready(page)
 }
@@ -54,12 +54,12 @@ async function ready(page: Page) {
     .toBe(true)
 }
 /** 権限の変更の知らせ（この利用者の権限は変わらない）を送り、確認の間の表示で止める */
-async function startCheck(page: Page) {
-  await page.evaluate(() => {
+async function startCheck(page: Page, role = "rol_hq_viewer") {
+  await page.evaluate((role) => {
     const c = window.__fdReference!.control
     c.hold("access.get")
-    c.setRolePermissions("rol_hq_viewer", ["analytics.view"])
-  })
+    c.setRolePermissions(role, ["analytics.view"])
+  }, role)
   await expect(page.locator("main [data-slot=analysis-region]").first()).toHaveAttribute("data-status", "loading")
   await frames(page)
   // 確認の間は、値と明細へのリンクを示さない
@@ -135,6 +135,42 @@ test.describe("成功した権限の確認の後の、読んでいた場所", { 
       expect(Math.abs((await mainTop(page)) - top)).toBeLessThanOrEqual(1)
       if (action === "moves the focus") await expect(period).toBeFocused()
     })
+})
+
+// 指標から明細へのリンクは、確認の間は見えず押せないが、場所は確保する。修正の前は、確認の間だけリンクの場所がなく、主要な指標が
+// 390px で 150px、1440px で 38px 低くなり、下の領域が動いた。明細の権限がない利用者には、場所を作らない
+test.describe("確認の間の、主要な指標の高さ", { tag: "@webkit" }, () => {
+  const summary = (page: Page) => page.getByTestId("overview-summary")
+  const height = async (page: Page) => (await summary(page).boundingBox())!.height
+
+  test("Analysis Overview: the key metrics keep their height during a check, and their links cannot be used", async ({ page }) => {
+    await open(page, screens["Analysis Overview"].route)
+    const before = await height(page)
+    expect(await summary(page).getByRole("link").count()).toBeGreaterThan(0)
+    await startCheck(page)
+    expect(Math.abs((await height(page)) - before)).toBeLessThanOrEqual(1)
+    await expect(summary(page).getByRole("link")).toHaveCount(0)
+    await finishCheck(page)
+    expect(Math.abs((await height(page)) - before)).toBeLessThanOrEqual(1)
+  })
+
+  test("Analysis Overview: a reader who loses the permission for the links gets no empty place, also during the next check", async ({ page }) => {
+    await open(page, screens["Analysis Overview"].route, "usr_tanaka")
+    const withLinks = await height(page)
+    expect(await summary(page).locator("[data-drill-origin]").count()).toBeGreaterThan(1)
+    // 閲覧者のロールから customers.view を外す
+    await startCheck(page)
+    await finishCheck(page)
+    // 残るのは、分析の権限だけで使える「比較」へのリンク
+    await expect(summary(page).locator("[data-drill-origin]")).toHaveCount(1)
+    const without = await height(page)
+    expect(without).toBeLessThan(withLinks - 20)
+    // ほかのロールの変更（この利用者の権限は変わらない）
+    await startCheck(page, "rol_hq_member")
+    expect(Math.abs((await height(page)) - without)).toBeLessThanOrEqual(1)
+    await finishCheck(page)
+    expect(Math.abs((await height(page)) - without)).toBeLessThanOrEqual(1)
+  })
 })
 
 test.describe("確認の間のフォーカス", { tag: "@webkit" }, () => {
