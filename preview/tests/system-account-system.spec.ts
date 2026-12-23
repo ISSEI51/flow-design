@@ -1143,7 +1143,7 @@ test.describe("System States: connectivity confirmation", () => {
     await open(page, { reachable: false, maintenance: [] }, { waitRows: false })
     await expect(page.getByTestId("sys-retry-status")).toHaveAttribute("data-status", "connecting")
     // 一度も接続を確認していないため「再接続」としない
-    await expect(banner(page)).toContainText("サービスに接続しています")
+    await expect(banner(page)).toContainText("サービスへの接続を確認しています")
     await expect(exportButton(page)).toBeDisabled()
     await expect(page.getByTestId("sys-retry-attempt")).toHaveText(/^[1-9] 回/)
     expect(await page.evaluate(() => (window as unknown as { __exportEverEnabled: boolean }).__exportEverEnabled)).toBe(false)
@@ -1628,7 +1628,7 @@ test.describe("System Banner: presses and layout", { tag: "@webkit" }, () => {
   for (const locale of ["ja", "en"] as const)
     test(`header: the word for the state and the count of other issues are visible on narrow screens (${locale})`, async ({ page }) => {
       const name = "東日本エンタープライズ営業本部 首都圏第一営業部"
-      const words = locale === "en" ? { offline: "Offline", outage: "Outage", planned: "Upkeepplanned", unknown: "Unknown" } : { offline: "オフライン", outage: "停止中", planned: "メンテナンス予定", unknown: "状態不明" }
+      const words = locale === "en" ? { offline: "Offline", outage: "Outage", planned: "Maintenanceplanned", unknown: "Unknown" } : { offline: "オフライン", outage: "停止中", planned: "メンテナンス予定", unknown: "状態不明" }
       const outage = { id: "outage", condition: "outage", scope: "pages", title: "顧客の閲覧と編集を利用できません" } as const
       const unknown = { id: "unknown", condition: "unknown", scope: "pages", title: "サービスの状態を確認できません" } as const
       await openHarness(page, "header", `&locale=${locale}&name=${encodeURIComponent(name)}`)
@@ -1654,21 +1654,28 @@ test.describe("System Banner: presses and layout", { tag: "@webkit" }, () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     })
 
+  const fullWords = {
+    ja: { connecting: /^接続確認中$/, offline: /^オフライン$/, degraded: /^動作が遅い$/, "partial-outage": /^一部の障害$/, outage: /^停止中$/, maintenance: /^(メンテナンス中|保守中)$/, recovering: /^復旧を確認中$/, unknown: /^状態不明$/, planned: /^メンテナンス予定$/ },
+    en: { connecting: /^Checkingconnection$/, offline: /^Offline$/, degraded: /^Slow$/, "partial-outage": /^Partialoutage$/, outage: /^Outage$/, maintenance: /^Maintenance$/, recovering: /^Recovering$/, unknown: /^Unknown$/, planned: /^Maintenanceplanned$/ },
+  } as const
   // 「接続中」と "Connecting" は、接続できている状態とも読めるため使わない。語の途中で改行しない（"Connectin / g"、「オフライ / ン」）
   for (const locale of ["ja", "en"] as const)
     test(`header: no word for a state is broken or cut at 320 and 390 px and with 200% text, and checking the connection does not read as connected (${locale})`, async ({ page }) => {
       const name = "東日本エンタープライズ営業本部 首都圏第一営業部"
       await openHarness(page, "header", `&locale=${locale}&name=${encodeURIComponent(name)}`)
       const label = page.locator("[data-slot=system-banner-label]")
-      for (const [width, size] of [[390, "100%"], [320, "100%"], [390, "200%"]] as const) {
+      // 書体によって文字の幅が違う（CI の Linux の和文は 1 文字 1.024em）。字間を 2% 広げても、語が切れない余白があることを確かめる
+      for (const [width, size, spacing] of [[390, "100%", "0"], [320, "100%", "0"], [390, "200%", "0"], [390, "100%", "0.02em"], [320, "100%", "0.02em"], [390, "200%", "0.02em"]] as const) {
         await page.setViewportSize({ width, height: 800 })
-        await page.evaluate((size) => (document.documentElement.style.fontSize = size), size)
+        await page.evaluate(([size, spacing]) => { document.documentElement.style.fontSize = size; document.documentElement.style.setProperty("letter-spacing", spacing) }, [size, spacing])
         for (const condition of ["connecting", "offline", "degraded", "partial-outage", "outage", "maintenance", "recovering", "unknown", "planned"] as const) {
           const issue = { id: condition, condition: condition === "planned" ? "maintenance" : condition, timing: condition === "planned" ? "upcoming" : "current", scope: "product", title: "問題の題名" } as const
           await set(page, { issues: [issue] })
           await expect(item(page)).toHaveAttribute("data-issue", condition)
           await expect(label).toBeVisible()
-          expect(await brokenWords(region(page)), `${condition}, ${width}px, ${size}`).toEqual([])
+          expect(await brokenWords(region(page)), `${condition}, ${width}px, ${size}, ${spacing}`).toEqual([])
+          // 元の語が収まる幅では、短い語に替えない（文字が 100% の 320px と 390px）
+          if (size === "100%") expect(await visibleText(item(page)), `${condition}, ${width}px`).toMatch(fullWords[locale][condition])
           if (condition === "connecting") {
             const text = await visibleText(item(page))
             expect(text).toMatch(locale === "en" ? /^(Checkingconnection|Onlinecheck)$/ : /^接続確認中$/)

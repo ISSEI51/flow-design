@@ -56,8 +56,9 @@ const announcementOf = (issues: readonly SystemBannerIssue[], notice: SystemBann
 // 狭い場所（placement="header"）で題名の代わりに示す、問題の分類の語。「|」は、2 行にするときに改行できる位置（語の途中で改行しない）。
 // tight：語が収まらない幅で使う、短い語。文字を 200% に拡大した 390px のヘッダー（語の幅は約 115px。1 行に日本語 4 文字）に、2 行で収まる長さにする。
 //   ない場合は word を使う
-// long：語が長く、幅が 8.5rem になるまで tight を使う（既定は 5rem）
-type ShortLabel = { word: string; tight?: string; long?: true }
+// long：7 文字分に近い長い語。語を残すため、アイコンと余白を省く幅を広げる（値は、word が収まる Banner の最小の幅。既定は 5.625rem）。
+//   幅は、文字の幅の広い書体（欧文は DejaVu Sans、和文は 1 文字 1.024em の WenQuanYi Zen Hei）でも、3px ほど余るように決めた
+type ShortLabel = { word: string; tight?: string; long?: "5.95rem" | "7.25rem" }
 const shortLabels: Record<"ja" | "en", Record<SystemCondition | "planned", ShortLabel>> = {
   ja: {
     operational: { word: "正常" },
@@ -66,11 +67,11 @@ const shortLabels: Record<"ja" | "en", Record<SystemCondition | "planned", Short
     degraded: { word: "動作が|遅い" },
     "partial-outage": { word: "一部の|障害" },
     outage: { word: "停止中" },
-    maintenance: { word: "メンテナンス中", tight: "保守中", long: true },
+    maintenance: { word: "メンテナンス中", tight: "保守中", long: "7.25rem" },
     recovering: { word: "復旧を|確認中" },
     // conditionLabels の「状態を確認できません」は、狭い場所の 2 行に収まらない
     unknown: { word: "状態|不明" },
-    planned: { word: "メンテナンス|予定", tight: "保守|予定" },
+    planned: { word: "メンテナンス|予定", tight: "保守|予定", long: "5.95rem" },
   },
   en: {
     operational: { word: "Operational" },
@@ -79,10 +80,10 @@ const shortLabels: Record<"ja" | "en", Record<SystemCondition | "planned", Short
     degraded: { word: "Slow" },
     "partial-outage": { word: "Partial outage" },
     outage: { word: "Outage" },
-    maintenance: { word: "Maintenance", tight: "Upkeep", long: true },
-    recovering: { word: "Recovering", tight: "Restore check", long: true },
+    maintenance: { word: "Maintenance", tight: "Service paused", long: "5.95rem" },
+    recovering: { word: "Recovering", tight: "Coming back" },
     unknown: { word: "Unknown", tight: "Status unclear" },
-    planned: { word: "Maintenance planned", tight: "Upkeep planned", long: true },
+    planned: { word: "Maintenance planned", tight: "Pause ahead", long: "5.95rem" },
   },
 }
 const shortLabelOf = (issue: SystemBannerIssue, locale: "ja" | "en") =>
@@ -96,15 +97,22 @@ const breakable = (word: string) =>
     </React.Fragment>
   ))
 
+const wordClasses = {
+  "5.625rem": ["@[5.625rem]/system-banner:hidden", "hidden @[5.625rem]/system-banner:inline"],
+  "5.95rem": ["@[5.95rem]/system-banner:hidden", "hidden @[5.95rem]/system-banner:inline"],
+  "7.25rem": ["@[7.25rem]/system-banner:hidden", "hidden @[7.25rem]/system-banner:inline"],
+  "8.5rem": ["@[8.5rem]/system-banner:hidden", "hidden @[8.5rem]/system-banner:inline"],
+} as const
+
 /** 分類の語。幅に収まらない語は、短い語に替える（語の途中で改行しない） */
 function ShortLabelText({ label, more }: { label: ShortLabel; more: boolean }) {
   if (!label.tight) return breakable(label.word)
   // ほかの問題の件数（+1）を添える場合は、2 行になる語も短い語にして、件数の場所を残す
-  const wide = label.long || (more && label.word.includes(" "))
+  const [tight, word] = wordClasses[more && label.word.includes(" ") ? "8.5rem" : (label.long ?? "5.625rem")]
   return (
     <>
-      <span className={wide ? "@[8.5rem]/system-banner:hidden" : "@[5rem]/system-banner:hidden"}>{breakable(label.tight)}</span>
-      <span className={wide ? "hidden @[8.5rem]/system-banner:inline" : "hidden @[5rem]/system-banner:inline"}>{breakable(label.word)}</span>
+      <span className={tight}>{breakable(label.tight)}</span>
+      <span className={word}>{breakable(label.word)}</span>
     </>
   )
 }
@@ -321,7 +329,9 @@ function SystemBanner({
       : shownNotice
         ? [{ id: shownNotice.id, icon: <CircleCheck aria-hidden="true" className="size-5 shrink-0 text-success" />, condition: undefined, title: shownNotice.title, text: shownNotice.description, actions: undefined, dismissible: true }]
         : []
-    const triggerIcon = "size-4 @[3.5rem]/system-banner:hidden @[7rem]/system-banner:block @[10rem]/system-banner:size-5"
+    const shortLabel = first ? shortLabelOf(first, locale) : null
+    // 語とアイコンの両方を示せない幅（7.125rem 未満。長い語は 8.5rem 未満）では、語を残す
+    const triggerIcon = cn("size-4 @[3.5rem]/system-banner:hidden @[10rem]/system-banner:size-5", shortLabel?.long ? "@[8.5rem]/system-banner:block" : "@[7.125rem]/system-banner:block")
     return (
       <section
         ref={sectionRef}
@@ -345,16 +355,15 @@ function SystemBanner({
               data-condition={first?.condition}
               data-issue={first?.id}
               {...focusProps}
-              className="flex h-12 min-w-11 max-w-full items-center justify-center gap-1 rounded-md bg-muted px-px text-start text-ui text-foreground outline-none hover:bg-accent focus-visible:focus-ring @[4.5rem]/system-banner:px-1 @[6.5rem]/system-banner:px-1.5 @[10rem]/system-banner:gap-2 @[10rem]/system-banner:px-3"
+              className={cn("flex h-12 min-w-11 max-w-full items-center justify-center gap-1 rounded-md bg-muted px-px text-start text-ui text-foreground outline-none hover:bg-accent focus-visible:focus-ring", shortLabel?.long ? "@[7rem]/system-banner:px-1.5" : "@[4.5rem]/system-banner:px-1 @[6.5rem]/system-banner:px-1.5", "@[10rem]/system-banner:gap-2 @[10rem]/system-banner:px-3")}
             >
-              {/* 語とアイコンの両方を示せない幅（7rem 未満）では、語を残す */}
               {first ? <ConditionIcon condition={first.condition} className={triggerIcon} /> : <CircleCheck aria-hidden="true" className={cn("shrink-0 text-success", triggerIcon)} />}
               {/* 狭い場所：分類の語と、ほかの問題の件数（+1）。3 行目になる件数は「…」になる。題名は読み上げの名前に残す */}
               <span
                 data-slot="system-banner-label"
                 className="hidden min-w-0 font-medium wrap-anywhere [word-break:keep-all] @[3.5rem]/system-banner:line-clamp-2 @[14rem]/system-banner:hidden"
               >
-                {first ? <ShortLabelText label={shortLabelOf(first, locale)} more={rest.length > 0} /> : title}
+                {shortLabel ? <ShortLabelText label={shortLabel} more={rest.length > 0} /> : title}
                 {rest.length > 0 && (
                   <>
                     {" "}

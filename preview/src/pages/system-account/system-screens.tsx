@@ -342,7 +342,7 @@ export function buildSystemIssues(
       condition: "connecting",
       scope: "product",
       // 一度も接続を確認していない場合は「再接続」としない
-      title: c.confirmedAt === null ? "サービスに接続しています" : "再接続しています",
+      title: c.confirmedAt === null ? "サービスへの接続を確認しています" : "再接続しています",
       impact: "接続を確認できるまで、保存と削除はできません。",
       // 回数は画面にだけ示す。読み上げは問題の分類が変わったときだけ（SystemBanner）
       action: c.attempt > 0 ? `自動で確認しています（${c.attempt} 回失敗しました）。` : undefined,
@@ -2049,20 +2049,15 @@ function CallConnectionPanel({ api, target, mode }: { api: SystemApi; target: Ca
     c.status === "offline" ? "offline" : c.status === "connecting" ? "connecting" : c.status === "unknown" ? "unknown" : "operational"
   const label = locale === "en"
     ? condition === "operational" ? `Connected to ${systemAccountText(callTargets[target], locale)}`
-      : condition === "connecting" ? c.confirmedAt === null ? "Connecting" : "Reconnecting"
-      : condition === "offline" ? "Disconnected" : c.checking ? "Checking connection" : "Connection not checked"
+      : condition === "offline" ? "Disconnected" : condition === "connecting" || c.checking ? "Checking connection" : "Connection not checked"
     :
     condition === "operational"
       ? `${callTargets[target]}に接続しています`
-      : condition === "connecting"
-        ? c.confirmedAt === null
-          ? "接続しています"
-          : "再接続しています"
-        : condition === "offline"
-          ? "接続していません"
-          : c.checking
-            ? "接続を確認しています"
-            : "接続を確認していません"
+      : condition === "offline"
+        ? "接続していません"
+        : condition === "connecting" || c.checking
+          ? "接続を確認しています"
+          : "接続を確認していません"
   // 通話の開始は、接続を確認できた間だけ（確認していない接続を確認済みとして扱わない）
   const call = getMutationAvailability({ connectivity: c.status })
   // 業務の要求（疎通の確認の API がない製品）。始めたときの接続先を渡し、変わった後の応答を反映しない

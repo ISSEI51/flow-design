@@ -46,6 +46,7 @@ const english: Record<string, string> = {
   "連絡先の氏名": "Contact name",
   "メールアドレス": "email address",
   "更新日時": "Update date and time",
+  "一覧を取得し直すまで操作できません": "Operations are unavailable until the list has been retrieved again.",
   "一覧を取得し終えるまで、エクスポートできません": "You cannot export until you have finished retrieving the list.",
   "エクスポートする顧客がありません": "No customers to export",
   "書き出していません": "Not exported",
