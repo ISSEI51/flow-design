@@ -4,6 +4,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { JOB_STEP_MS, type ReferenceBackend } from "../src/reference"
 import { OperationalDashboardDiagnostics } from "./operational-dashboard-diagnostics"
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Operational Dashboard（#/pages-operational-dashboard）の検品。
@@ -11,6 +12,12 @@ import { collectPageErrors } from "./page-errors"
 // 応答の順序は control.hold と release、時間は clock.advance で決める（固定の時間の待機を書かない）。
 
 collectPageErrors(test)
+
+/** 「更新失敗」の Popover が開き終わるまで待って返す */
+const openedDialog = async (dialog: Locator) => {
+  await openedOverlay(dialog)
+  return dialog
+}
 
 declare global {
   interface Window {
@@ -541,6 +548,125 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     })
     await expect(page.getByTestId("ops-workload").getByRole("alert")).toContainText("今日の状況を更新できませんでした")
     await expect(metricValue(page, "ops-pending")).toHaveAttribute("value", pending!)
+  })
+
+  // item 62：前の結果を残す再取得の失敗は、どの領域でも、見出しの右の確保した場所に示す。修正の前は、知らせが内容の上に入り、下のすべてが動いた
+  test("a failed refresh of the regions moves nothing; a retry moves focus to the heading of the region", async ({ page }) => {
+    await open(page)
+    await page.getByTestId("ops-auto").focus()
+    await page.keyboard.press("Space")
+    const regions = ["ops-issues", "ops-workload", "ops-queue", "ops-jobs"]
+    for (const id of regions) await expect(page.getByTestId(id)).toHaveAttribute("data-status", "ready")
+    const boxes = () =>
+      page.getByTestId("operational-dashboard").evaluate((root) =>
+        [...root.querySelectorAll("section h2, section h3, section button, section a[href], section li, [data-region-content]")]
+          .filter((el) => !el.closest("[data-slot=analysis-region-refresh], [role=alert]"))
+          .map((el) => {
+            const r = el.getBoundingClientRect()
+            return `${el.tagName} ${el.textContent!.trim().slice(0, 20)} ${[r.x, r.y + window.scrollY, r.width, r.height].map(Math.round).join(",")}`
+          })
+      )
+    await expect.poll(async () => JSON.stringify(await boxes()) === JSON.stringify(await boxes())).toBe(true)
+    const before = await boxes()
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      for (const kind of ["analytics.operations", "applications.list", "jobs.list", "system.status"]) c.failAlways(kind, "unavailable")
+    })
+    await activate(page, page.getByTestId("ops-refresh"))
+    for (const id of regions) await expect(page.getByTestId(id).getByRole("alert")).toHaveCount(1)
+    await expect(page.getByTestId("ops-issues").getByRole("alert")).toContainText("機能の状態とシステムの処理の状況を取得できませんでした")
+    // 位置を先に比べる（修正の前の実装でも、ここまで進み、動いた位置で失敗する）
+    expect(await boxes()).toEqual(before)
+    for (const id of regions) await expect(page.getByTestId(id).getByRole("button", { name: "更新失敗" })).toBeVisible()
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      for (const kind of ["analytics.operations", "applications.list", "jobs.list", "system.status"]) c.failAlways(kind, null)
+    })
+    await activate(page, page.getByTestId("ops-queue").getByRole("button", { name: "更新失敗" }))
+    await activate(page, (await openedDialog(page.getByRole("dialog"))).getByRole("button", { name: "再試行" }))
+    await expect(page.getByTestId("ops-queue").getByRole("alert")).toHaveCount(0)
+    await expect(page.getByTestId("ops-queue").locator("[data-slot=section-title]")).toBeFocused()
+  })
+
+  /** 「対応が必要な事項」の見出しの右の 2 つの表示（重なる場所にあるため、同時に見せない） */
+  const issuesRefresh = (page: Page) => {
+    const region = page.getByTestId("ops-issues")
+    return {
+      region,
+      refreshing: region.locator("[data-slot=analysis-region-stale] [data-slot=data-refresh-indicator]"),
+      failed: region.locator("[data-slot=analysis-region-refresh-failed-trigger]"),
+      alert: region.getByRole("alert"),
+    }
+  }
+  const releaseStatus = (page: Page) =>
+    page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("system.status")
+      await c.release({ kind: "system.status" })
+    })
+
+  // 領域の状態は機能の状態の取得から、失敗はシステムの処理の取得からも決まる。片方が失敗し、もう片方がまだ取得中の場合に、2 つの表示を重ねない
+  test("while the service status is still loading, a failed job request shows only the refresh; the failure appears when the refresh ends", async ({ page }) => {
+    await open(page)
+    await page.getByTestId("ops-auto").focus()
+    await page.keyboard.press("Space")
+    const { region, refreshing, failed, alert } = issuesRefresh(page)
+    await expect(region).toHaveAttribute("data-status", "ready")
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.failAlways("jobs.list", "unavailable")
+      c.hold("system.status")
+    })
+    await activate(page, page.getByTestId("ops-refresh"))
+    await expect(page.getByTestId("ops-jobs").getByRole("button", { name: "更新失敗" })).toBeVisible()
+    await expect(region).toHaveAttribute("data-status", "refreshing")
+    await expect(refreshing).toBeVisible()
+    await expect(failed).toBeHidden()
+    await expect(alert).toHaveCount(0)
+    await releaseStatus(page)
+    await expect(failed).toBeVisible()
+    await expect(refreshing).toBeHidden()
+    await expect(alert).toHaveCount(1)
+  })
+
+  // 失敗を残したまま再取得が始まる（機能の状態だけを取得し直す知らせ）。失敗の Popover を閉じ、「更新中」だけを示す。同じ失敗の文は置き直さない（もう一度読み上げない）
+  test("when a refresh starts while the failure remains, the popover closes, only the refresh is shown and the same failure is not announced again", async ({ page }) => {
+    await open(page)
+    await page.getByTestId("ops-auto").focus()
+    await page.keyboard.press("Space")
+    const { region, refreshing, failed, alert } = issuesRefresh(page)
+    await expect(region).toHaveAttribute("data-status", "ready")
+    await page.evaluate(() => window.__fdReference!.control.failAlways("jobs.list", "unavailable"))
+    await activate(page, page.getByTestId("ops-refresh"))
+    await expect(failed).toBeVisible()
+    await activate(page, failed)
+    await openedDialog(page.getByRole("dialog"))
+    const text = await alert.textContent()
+    // 文の要素が置き直されず、中身も書き換わらないことを確かめる
+    await alert.evaluate((el) => {
+      const w = window as unknown as { __alert: Element; __changes: number }
+      w.__alert = el
+      w.__changes = 0
+      new MutationObserver((records) => (w.__changes += records.length)).observe(el, { childList: true, characterData: true, subtree: true })
+    })
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.hold("system.status")
+      c.setServiceHealth("imports", "operational")
+    })
+    await expect(region).toHaveAttribute("data-status", "refreshing")
+    await expect(page.getByRole("dialog")).toHaveCount(0)
+    await expect(refreshing).toBeVisible()
+    await expect(failed).toBeHidden()
+    await expect(region.locator("[data-slot=section-title]")).toBeFocused()
+    await releaseStatus(page)
+    await expect(failed).toBeVisible()
+    await expect(refreshing).toBeHidden()
+    await expect(alert).toHaveText(text!)
+    expect(await alert.evaluate((el) => {
+      const w = window as unknown as { __alert: Element; __changes: number }
+      return { same: w.__alert === el, changes: w.__changes }
+    })).toEqual({ same: true, changes: 0 })
   })
 
   test("a viewer cannot process applications; the reason is shown next to the actions", async ({ page }) => {
