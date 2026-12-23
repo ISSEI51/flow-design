@@ -7,9 +7,13 @@ import { fileURLToPath } from "node:url"
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const repository = "ISSEI51/flow-design"
 const initialVersion = "v0.1.0"
-const nextVersion = "v0.1.1"
+const previousVersion = "v0.1.1"
+const supportedVersions = [initialVersion, previousVersion, "v0.1.2"]
 export const releaseCommit = "48d9cdaaa0dd567de38aa4855a76e673c882f67d"
 export const releaseId = 473146679
+// Published v0.1.1 identity. It is required once a later version is the published selection.
+export const previousReleaseCommit = "71450a721da79e70b43154c321a6428b0f9d9eb3"
+export const previousReleaseId = 481067558
 const requiredJobs = ["plan", "static", "site-browser"]
 const shaPattern = /^[0-9a-f]{40}$/
 
@@ -18,7 +22,7 @@ function requireCondition(value, reason) {
 }
 
 export async function verifySiteUpdate({ env, head, tagCommit, initialTagCommit,
-  historicalUnchanged, registryUnchanged, lockUnchanged, manifest, taggedManifest, get }) {
+  historicalUnchanged, previousTagCommit, previousUnchanged, registryUnchanged, lockUnchanged, manifest, taggedManifest, get }) {
   const approved = env.APPROVED_SHA
   requireCondition(env.GITHUB_EVENT_NAME === "workflow_dispatch", "Site update requires a manual dispatch")
   requireCondition(env.GITHUB_REPOSITORY === repository, `Site update requires ${repository}`)
@@ -27,14 +31,21 @@ export async function verifySiteUpdate({ env, head, tagCommit, initialTagCommit,
   requireCondition(env.GITHUB_SHA === approved && head === approved, "Dispatch, checkout, and approved commit differ")
   const release = JSON.parse(manifest)
   const version = release.latest
-  requireCondition((version === initialVersion || version === nextVersion) && release.cli === "4.23.1" &&
-    Object.keys(release.versions ?? {}).length === (version === initialVersion ? 1 : 2) &&
-    release.versions[initialVersion]?.status === "released" && release.versions[version]?.status === "released",
-  "Site update requires the published v0.1.0 or v0.1.1 selection")
+  // The manifest must contain exactly the selected version and every version published before it, all released.
+  const publishedVersions = supportedVersions.slice(0, supportedVersions.indexOf(version) + 1)
+  requireCondition(publishedVersions.length > 0 && release.cli === "4.23.1" &&
+    Object.keys(release.versions ?? {}).length === publishedVersions.length &&
+    publishedVersions.every((name) => release.versions[name]?.status === "released"),
+  "Site update requires the published v0.1.0, v0.1.1, or v0.1.2 selection")
+  const previousPreserved = publishedVersions.slice(0, -1).includes(previousVersion)
   requireCondition(initialTagCommit === releaseCommit, "Local v0.1.0 tag does not resolve to the published commit")
   requireCondition(version === initialVersion ? tagCommit === releaseCommit : shaPattern.test(tagCommit ?? ""),
     `Local ${version} tag does not resolve to a commit`)
   requireCondition(historicalUnchanged, "Published v0.1.0 archive or release record changed")
+  if (previousPreserved) {
+    requireCondition(previousTagCommit === previousReleaseCommit, "Local v0.1.1 tag does not resolve to the published commit")
+    requireCondition(previousUnchanged, "Published v0.1.1 archive or release record changed")
+  }
   requireCondition(registryUnchanged, `Registry differs from published ${version}; a site-only update cannot change Registry`)
   requireCondition(lockUnchanged, `package-lock.json differs from published ${version}`)
   requireCondition(manifest === taggedManifest, `Release manifest differs from published ${version}`)
@@ -44,11 +55,19 @@ export async function verifySiteUpdate({ env, head, tagCommit, initialTagCommit,
   const initialPublished = await get(`/releases/tags/${initialVersion}`)
   requireCondition(initialPublished?.id === releaseId && initialPublished.tag_name === initialVersion && initialPublished.draft === false &&
     initialPublished.prerelease === false && Boolean(initialPublished.published_at), "Published v0.1.0 GitHub Release changed or is unavailable")
+  if (previousPreserved) {
+    const previousPublished = await get(`/releases/tags/${previousVersion}`)
+    requireCondition(previousPublished?.id === previousReleaseId && previousPublished.tag_name === previousVersion &&
+      previousPublished.draft === false && previousPublished.prerelease === false && Boolean(previousPublished.published_at),
+    "Published v0.1.1 GitHub Release changed or is unavailable")
+  }
   const published = version === initialVersion ? initialPublished : await get(`/releases/tags/${version}`)
   requireCondition((version === initialVersion ? published?.id === releaseId : Number.isSafeInteger(published?.id) && published.id > 0) &&
     published.tag_name === version && published.draft === false &&
     published.prerelease === false && Boolean(published.published_at), `Published ${version} GitHub Release changed or is unavailable`)
-  for (const [name, commit] of [[initialVersion, releaseCommit], ...(version === nextVersion ? [[nextVersion, tagCommit]] : [])]) {
+  for (const [name, commit] of [[initialVersion, releaseCommit],
+    ...(previousPreserved ? [[previousVersion, previousReleaseCommit]] : []),
+    ...(version === initialVersion ? [] : [[version, tagCommit]])]) {
     const ref = await get(`/git/ref/tags/${name}`)
     requireCondition(ref.ref === `refs/tags/${name}`, `${name} tag ref is missing`)
     let object = ref.object
@@ -105,14 +124,19 @@ async function run() {
   }
   const manifest = await readFile(resolve(root, "registry/releases/manifest.json"), "utf8")
   const version = JSON.parse(manifest).latest
-  requireCondition(version === initialVersion || version === nextVersion, "Unsupported site update release")
+  requireCondition(supportedVersions.includes(version), "Unsupported site update release")
   const tagCommit = git("rev-parse", `${version}^{commit}`)
+  // The archive directory at HEAD and the manifest record are those of the version's published commit.
+  const versionUnchanged = (name, commit) => unchanged(commit, `registry/releases/${name}`) &&
+    JSON.stringify(JSON.parse(manifest).versions[name]) ===
+      JSON.stringify(JSON.parse(git("show", `${commit}:registry/releases/manifest.json`)).versions[name])
+  const previousPreserved = supportedVersions.indexOf(version) > supportedVersions.indexOf(previousVersion)
   const result = await verifySiteUpdate({
     env: process.env, head: git("rev-parse", "HEAD"), tagCommit,
     initialTagCommit: git("rev-parse", `${initialVersion}^{commit}`),
-    historicalUnchanged: unchanged(releaseCommit, "registry/releases/v0.1.0") &&
-      JSON.stringify(JSON.parse(manifest).versions[initialVersion]) ===
-        JSON.stringify(JSON.parse(git("show", `${releaseCommit}:registry/releases/manifest.json`)).versions[initialVersion]),
+    historicalUnchanged: versionUnchanged(initialVersion, releaseCommit),
+    ...(previousPreserved ? { previousTagCommit: git("rev-parse", `${previousVersion}^{commit}`),
+      previousUnchanged: versionUnchanged(previousVersion, previousReleaseCommit) } : {}),
     registryUnchanged: unchanged(tagCommit, "registry"), lockUnchanged: unchanged(tagCommit, "package-lock.json"),
     manifest,
     taggedManifest: execFileSync("git", ["show", `${tagCommit}:registry/releases/manifest.json`], { cwd: root, encoding: "utf8" }),
