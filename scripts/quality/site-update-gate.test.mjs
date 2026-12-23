@@ -40,6 +40,14 @@ const verify = (changed = {}, api = {}) => verifySiteUpdate({
   get: async (path) => ({ ...responses, ...api })[path],
 })
 
+// The other tests take these values from the gate itself, so a wrong ID or commit is found only here.
+test("the published v0.1.1 and v0.1.2 Releases have fixed IDs and commits", () => {
+  assert.deepEqual(previousReleases, {
+    "v0.1.1": { id: 481067558, commit: "71450a721da79e70b43154c321a6428b0f9d9eb3" },
+    "v0.1.2": { id: 493772690, commit: "825ce4427ea4ca5b928672f6bac0c7926ec516eb" },
+  })
+})
+
 test("site update accepts a newer main commit while the release tag stays fixed", async () => {
   assert.deepEqual(await verify(), { approved: sha, releaseCommit, releaseId, qualityRunId: 19, qualityAttempt: 2 })
   assert.deepEqual(await verify({}, {
