@@ -325,3 +325,43 @@ test.describe("Sheet の中の RecheckReturn", { tag: "@webkit" }, () => {
     expect(Math.abs((await input.boundingBox())!.y - top)).toBeLessThanOrEqual(1)
   })
 })
+
+// 検品用の画面（#/pages-foundation-recheck-return-dialog）：root はページ全体。再確認の操作だけが、h1 を含まない Dialog の中にある。
+// 押す操作は、入力のイベントを送らずに実行する（WebKit のポインターの操作と同じく、押したボタンはフォーカスを受けない）
+test.describe("知らせを示している間に押した要素", { tag: "@webkit" }, () => {
+  const openFailed = async (page: Page) => {
+    await page.goto("/#/pages-foundation-recheck-return-dialog")
+    await expect(h1(page)).toBeVisible()
+    await page.evaluate(() => window.__fdRecheckReturn!("failed"))
+    const retry = page.getByRole("button", { name: "権限を再確認" })
+    await expect(retry).toBeVisible()
+    return retry
+  }
+
+  test("a control that removed itself before the notice went away does not move the focus from the element around it", async ({ page }) => {
+    const retry = await openFailed(page)
+    const main = page.locator("main")
+    await main.focus()
+    const filter = page.getByRole("button", { name: "条件を外す" })
+    await filter.evaluate((e) => (e as HTMLElement).click())
+    await expect(filter).toHaveCount(0)
+    await expect(main).toBeFocused()
+    // 利用者が再確認の操作を押さずに、確認に成功する
+    await page.evaluate(() => window.__fdRecheckReturn!("ready"))
+    await expect(retry).toHaveCount(0)
+    await frames(page)
+    await expect(main).toBeFocused()
+  })
+
+  for (const focused of ["the dialog", "the retry"] as const)
+    test(`a retry in a dialog that does not contain the page, with the focus on ${focused}, does not move the focus to the heading behind it`, async ({ page }) => {
+      const retry = await openFailed(page)
+      const dialog = page.getByRole("dialog")
+      await (focused === "the dialog" ? dialog : retry).focus()
+      await retry.evaluate((e) => (e as HTMLElement).click())
+      await expect(retry).toHaveCount(0)
+      await frames(page)
+      await expect(h1(page)).not.toBeFocused()
+      if (focused === "the dialog") await expect(dialog).toBeFocused()
+    })
+})

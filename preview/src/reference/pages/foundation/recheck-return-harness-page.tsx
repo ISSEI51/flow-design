@@ -17,15 +17,20 @@ declare global {
   }
 }
 
-export function RecheckReturnHarness() {
+function useHarnessState() {
   const [state, setState] = useState<State>("ready")
-  const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
     window.__fdRecheckReturn = setState
     return () => {
       delete window.__fdRecheckReturn
     }
   }, [])
+  return [state, setState] as const
+}
+
+export function RecheckReturnHarness() {
+  const [state] = useHarnessState()
+  const root = useRef<HTMLDivElement>(null)
   return (
     <main className="px-4 py-8">
       <h1 className="text-section">検品用の画面（権限の再確認）</h1>
@@ -56,6 +61,36 @@ export function RecheckReturnHarness() {
           </SheetBody>
         </SheetContent>
       </Sheet>
+    </main>
+  )
+}
+
+/**
+ * 検品用の画面（#/pages-foundation-recheck-return-dialog）。root はページ全体で、h1 を含む。
+ * - 再確認の操作は、h1 を含まない Dialog の中にある。フォーカスを自分で扱わない、role="dialog" だけの要素にする
+ * - 「条件を外す」は、押すと自分で外れる。知らせは変わらない
+ */
+export function RecheckReturnDialogHarness() {
+  const [state, setState] = useHarnessState()
+  const [filtered, setFiltered] = useState(true)
+  const root = useRef<HTMLElement>(null)
+  const button = "h-10 self-start rounded-md border border-border px-3 outline-none focus-visible:focus-ring"
+  return (
+    <main ref={root} tabIndex={-1} className="flex flex-col gap-4 px-4 py-8 outline-none">
+      <RecheckReturn unverified={state === "failed"} checking={state === "checking"} hidden={state !== "ready"} conditions="" root={root} />
+      <h1 className="text-section">検品用の画面（Dialog の中の再確認）</h1>
+      {filtered && (
+        <button type="button" className={button} onClick={() => setFiltered(false)}>
+          条件を外す
+        </button>
+      )}
+      <div role="dialog" aria-label="権限の確認" tabIndex={-1} className="flex min-h-24 flex-col rounded-md border border-border p-4">
+        {state === "failed" && (
+          <button type="button" className={button} onClick={() => setState("ready")}>
+            権限を再確認
+          </button>
+        )}
+      </div>
     </main>
   )
 }

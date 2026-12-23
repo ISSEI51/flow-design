@@ -1,7 +1,7 @@
 import type { PagesCatalogEntry } from "../catalog-types"
 import { FoundationPage } from "./foundation-page"
 import { FoundationHarness } from "./harness-page"
-import { RecheckReturnHarness } from "./recheck-return-harness-page"
+import { RecheckReturnDialogHarness, RecheckReturnHarness } from "./recheck-return-harness-page"
 import { FoundationShellHarness } from "./shell-harness-page"
 
 // Pages の共通の基盤の検証画面（担当：00-common-foundation）。
@@ -13,4 +13,6 @@ export const foundationPages: PagesCatalogEntry[] = [
   { id: "pages-foundation-shell", name: "共通の基盤の検品（App Shell）", page: FoundationShellHarness, fullscreen: true, hidden: true },
   // 権限の再確認の間の位置とフォーカス（RecheckReturn）を、h1 のない Sheet の中で確かめる検品用の画面
   { id: "pages-foundation-recheck-return", name: "共通の基盤の検品（RecheckReturn）", page: RecheckReturnHarness, fullscreen: true, hidden: true },
+  // 同じく、再確認の操作だけが Dialog の中にあり、h1 がその外にある画面で確かめる検品用の画面
+  { id: "pages-foundation-recheck-return-dialog", name: "共通の基盤の検品（RecheckReturn、Dialog の中の再確認）", page: RecheckReturnDialogHarness, fullscreen: true, hidden: true },
 ]
