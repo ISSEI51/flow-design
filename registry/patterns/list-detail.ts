@@ -351,15 +351,16 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
   private checked = false
   private origin: FocusOrigin | null = null
   private frame = 0
+  private returning = 0
   private stopWatching: (() => void) | null = null
   private pressed: Element | null = null
   /** 押した時点で、フォーカスのあった要素。押した後に利用者が移したフォーカスと区別する */
   private focusAtPress: Element | null = null
   /** 内容を表示していない間の押下。ポインターやキーのイベントを送らない実行（支援技術など）でも、利用者の操作として扱う */
   private onClick = (event: MouseEvent) => {
+    this.origin = null
     if (!this.props.hidden) return
     this.place = null
-    this.origin = null
     // 知らせを示している間は、押した要素（再確認の操作など）を記録する。知らせの文の押下は、操作の実行ではないため、含めない
     if (!this.props.unverified) return
     this.pressed = event.target instanceof Element ? event.target.closest("button, a, [role=button]") : null
@@ -406,7 +407,7 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     const back = (covered && !unverified && !checking) || (prev.hidden && !hidden)
     if (back && this.checked && this.place?.conditions === conditions) this.show(this.place)
     if (!hidden) {
-      if (this.origin && document.activeElement === this.heading()) this.returnFocus(this.origin)
+      if (!this.returning) this.returnFocus()
       this.end()
     }
     // 監視は、次の描画から始める（内容が外れたことによる、画面からのフォーカスの移動を、利用者の操作として扱わない）
@@ -423,6 +424,7 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
 
   componentWillUnmount() {
     this.end()
+    cancelAnimationFrame(this.returning)
     document.removeEventListener("click", this.onClick, true)
   }
 
@@ -432,7 +434,6 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     this.stopWatching?.()
     this.stopWatching = null
     this.place = null
-    this.origin = null
     this.checked = false
   }
 
@@ -441,10 +442,20 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     return root?.querySelector<HTMLElement>("h1") ?? root?.closest("[data-slot=sheet-content]")?.querySelector<HTMLElement>("[data-slot=sheet-title]") ?? null
   }
 
-  private returnFocus(origin: FocusOrigin) {
-    const target = origin.find()
+  /**
+   * h1 に置いたフォーカスを、元の操作へ戻す。見つからない場合は、続く描画でも数回だけ探す。作り直した入力欄は、名前（aria-labelledby）を、
+   * 文書に入った後の effect で付けることがある（Base UI の Field）。どの effect で付けるかには依存しない。
+   * フォーカスが h1 を離れたか、利用者が押したか（onClick）、内容をまた隠した場合は、やめる
+   */
+  private returnFocus(tries = 5) {
+    this.returning = 0
+    const { origin } = this
+    if (!origin || this.props.hidden) return
+    const target = document.activeElement === this.heading() ? origin.find() : null
     target?.focus({ preventScroll: true })
     if (origin.selection && target && target === document.activeElement) (target as HTMLInputElement).setSelectionRange(...origin.selection)
+    if (!target && tries && document.activeElement === this.heading()) this.returning = requestAnimationFrame(() => this.returnFocus(tries - 1))
+    else this.origin = null
   }
 
   /** 縦にスクロールする要素。横だけにスクロールする要素も overflow-y は auto になるため、内容が縦にはみ出していることも確かめる */

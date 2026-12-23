@@ -478,6 +478,60 @@ test.describe("同じ名前の操作がある行の、フォーカス", { tag: "
   })
 })
 
+// 検品用の画面（#/pages-foundation-recheck-return-fields）：Base UI の Field は、入力欄の名前と id を、文書に入った後の effect で付ける。
+// 修正の前（188f1690）：内容が戻った時点では名前がなく、同じ操作と確かめられないため、フォーカスが h1 に残った
+test.describe("作り直した入力欄のフォーカス", { tag: "@webkit" }, () => {
+  const set = async (page: Page, state: "ready" | "checking") => {
+    await page.evaluate((state) => window.__fdRecheckReturn!(state), state)
+    await frames(page)
+  }
+  const openFields = async (page: Page) => {
+    await page.goto("/#/pages-foundation-recheck-return-fields")
+    await expect(h1(page)).toBeVisible()
+  }
+
+  test("focus and the cursor return to an input in a Field", async ({ page }) => {
+    await openFields(page)
+    const input = page.getByRole("textbox", { name: "会社名" })
+    await input.focus()
+    await input.evaluate((e) => (e as HTMLInputElement).setSelectionRange(2, 4))
+    await set(page, "checking")
+    await expect(input).toHaveCount(0)
+    await expect(h1(page)).toBeFocused()
+    await set(page, "ready")
+    await expect(input).toBeFocused()
+    expect(await input.evaluate((e) => [(e as HTMLInputElement).selectionStart, (e as HTMLInputElement).selectionEnd])).toEqual([2, 4])
+  })
+
+  test("focus returns to the Select of the same name when another one has the same value", async ({ page }) => {
+    await openFields(page)
+    const select = page.getByRole("combobox", { name: "状態" })
+    await select.focus()
+    await set(page, "checking")
+    await expect(h1(page)).toBeFocused()
+    await set(page, "ready")
+    await expect(select).toBeFocused()
+  })
+
+  test("a press right after the content returns keeps the focus on the heading", async ({ page }) => {
+    await openFields(page)
+    await page.getByRole("combobox", { name: "状態" }).focus()
+    await set(page, "checking")
+    await expect(h1(page)).toBeFocused()
+    // 内容が文書に入った直後（次の描画の前）に、入力のイベントを送らずに押す
+    await page.evaluate(() => {
+      new MutationObserver((_, observer) => {
+        if (!document.querySelector("main [role=combobox]")) return
+        observer.disconnect()
+        if (document.activeElement === document.querySelector("main h1")) document.querySelector<HTMLElement>("main h1")!.click()
+      }).observe(document.querySelector("main")!, { childList: true, subtree: true })
+    })
+    await set(page, "ready")
+    await page.waitForTimeout(200)
+    await expect(h1(page)).toBeFocused()
+  })
+})
+
 // 横にスクロールする表の、横の位置。確認の間に表を作り直すか、読み込み中の表の範囲が狭いと、ブラウザは横の位置を保てない。
 // 修正の前（5e822de1）：0px に戻り、フォーカスのある操作が、表の見える範囲の外にあった
 test.describe("表の横の位置", { tag: "@webkit" }, () => {
