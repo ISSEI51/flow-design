@@ -26,11 +26,15 @@ The shared shell and global navigation belong to Website. Gallery is a separate 
 
 A deployment removes the scripts and CSS of the previous version, because their names contain a hash. A page that is older than the deployment then asks for files that answer 404. `recoverFiles` in `site/src/site-files.ts` handles each file that the page loads: its scripts and CSS, the search and its index, the previews and the images. It runs in the head of the first HTML, because the missing file can be the script of the page. After a failure it asks the server for the HTML of the page:
 
-- The HTML names other files: there is a new version. The page reloads once, keeps the address and the scroll position, and repeats what the reader pressed. It does not reload after the reader has entered or chosen something on the page; the control then offers the reload.
+- The HTML names other files: there is a new version. The page reloads by itself, or the control offers the reload and says that entries may be lost. After the reload the address and the scroll position are the same, and Search opens if the reader pressed it.
 - No answer: the network is lost. The control says so and works when it is pressed again. Images and CSS are requested again when the network is back.
 - The HTML names the same files: the file is missing on the server. The control says so, and the page does not reload.
 
-When the scripts of the page itself cannot be loaded, `data-scripts="failed"` hides every `data-needs-js` control and keeps its space, a Gallery item shows its screenshot, and the menu works without the scripts. The page starts, with one reload, when its files can be loaded again. `history.state` remembers a reload, so that no server answer causes a loop, also when storage is blocked. `site/tests/stale-page.spec.ts` covers these cases. A new dynamic import or data file must report its failure with `fileFailed`.
+Two rules limit the automatic reload. A tab does it at most once in 10 minutes, and writes the time to `sessionStorage` before the reload, so no server answer causes a loop; when storage is blocked, there is no automatic reload. The page also does not reload by itself after the reader has done anything on it: pressed a control other than Search, entered, chosen or selected something, moved the keyboard focus, or scrolled an area inside the page.
+
+A preview that fails is loaded again in its place by "Reload preview" and "Reset". Only when there is a new version does its message offer to reload the page, with the warning.
+
+When the scripts of the page itself cannot be loaded, `data-scripts="failed"` hides every `data-needs-js` control and keeps its space, a Gallery item shows its screenshot, and the menu works without the scripts. When the files can be loaded again, the page reloads by the same two rules, or shows a message with Reload. `site/tests/stale-page.spec.ts` covers these cases. A new dynamic import or data file must report its failure with `fileFailed`.
 
 ## Update and integration
 

@@ -7,31 +7,28 @@ import type { Locale } from "./content"
  * recoverFiles runs in the head of the first HTML (postbuild.mjs), because the script of the page can be the missing file. After a
  * failure it asks the server for the HTML of this page:
  * - No answer: the network is lost ("offline"). The page stays, and the control that needed the file says so and can be pressed again.
- * - The HTML names files that this page does not have: there is a new version ("updated"). The page reloads, which keeps the address and
- *   the scroll position, and then repeats what the reader pressed. It does not reload when the reader would lose something; the control
- *   then offers the reload.
+ * - The HTML names files that this page does not have: there is a new version ("updated"). The page reloads by itself, or the control
+ *   offers the reload.
  * - Otherwise the file is missing on the server ("missing"), and a reload would not help.
  *
- * history.state remembers a reload, because it stays with the page also when storage is blocked. A press can reload again after a
- * minute. A script or CSS that fails while the page loads can do it again only if the page has started since. An image or a preview,
- * which loads without a press, can do it once. So no server answer can cause a loop.
+ * Two rules limit the automatic reload:
+ * - One in 10 minutes in a tab, the time that GitHub Pages lets a browser keep a file. The time is written to sessionStorage before the
+ *   reload, so no server answer can cause a loop. When storage is blocked, there is no automatic reload.
+ * - None after the reader has done anything on the page. Only the scroll position comes back, and a press on Search, which then opens it.
  */
 export type FileFailure = "offline" | "updated" | "missing"
-/** press: a control needed the file. start: a script of the page. style: its CSS. file: an image or a preview. */
-type FailedFile = "press" | "start" | "style" | "file"
-type SavedAction = { name: string; value?: string; checked?: boolean }
-type SavedReload = { at: number; started?: boolean; actions?: SavedAction[]; hash?: string; top?: number }
+/** press: Search needed the file. start: a script of the page. file: its CSS, an image or a preview. */
+type FailedFile = "press" | "start" | "file"
+type SavedReload = { search: boolean; hash: string; top: number }
 declare global {
   interface Window {
     flowFiles?: {
       /** Reloads the page, and then never settles, or tells why the file failed. */
       failed: (file: FailedFile) => Promise<FileFailure>
-      /** The reload that the reader chose. */
-      reload: () => void
+      /** The reload that the reader chose. search: opens the search afterwards. */
+      reload: (search: boolean) => void
       startFailed: () => Promise<void>
       started: () => void
-      /** The reader has chosen something that a reload would lose. */
-      keep: () => void
       /** The files of the search, which is loaded when the reader opens it. */
       search: string[]
     }
@@ -41,32 +38,41 @@ declare global {
 /** Self-contained: postbuild.mjs writes the source of this function into every page. */
 export function recoverFiles(search: string[]) {
   const root = document.documentElement
-  const saved = () => (history.state as { flowReload?: SavedReload } | null)?.flowReload
-  const save = (reload: SavedReload, url = "") => history.replaceState({ ...history.state, flowReload: reload }, "", url)
-  const controls = () => [...document.querySelectorAll<HTMLElement>("#root :is(button:not(.copy-button), input, select)")]
-  const nameOf = (control: HTMLElement) => [control.tagName, control.id, control.getAttribute("aria-label") ?? (control.tagName === "BUTTON" ? control : control.parentElement!).textContent].join()
+  const trigger = () => document.querySelector<HTMLElement>(".search-trigger")
 
-  let kept = false
-  addEventListener("input", (event) => { if ((event.target as Element).closest?.("#main")) kept = true }, true)
-  addEventListener("click", (event) => { if ((event.target as Element).closest?.("#main :is(button:not(.copy-button), summary)")) kept = true }, true)
+  let used: "" | "search" | "other" = ""
+  const use = () => { used = "other" }
+  addEventListener("input", use, true)
+  addEventListener("click", (event) => {
+    const control = (event.target as Element).closest?.("button, summary")
+    if (control) used = control === trigger() && used !== "other" ? "search" : "other"
+  }, true)
+  // Only the position of the page itself comes back after a reload.
+  addEventListener("scroll", (event) => { if (event.target !== document) use() }, true)
   // What the reader does inside a preview stays in its frame; the page only loses the focus to it.
-  addEventListener("blur", () => { if (document.activeElement?.tagName === "IFRAME") kept = true })
-  const canLeave = (file: FailedFile) => file === "start" ? !document.querySelector("#root details[open]")
-    : !kept && ![...document.querySelectorAll<HTMLInputElement>("[role=dialog] input")].some((input) => input.value) && (file === "press" || getSelection()?.isCollapsed !== false)
-  const canReload = (file: FailedFile) => {
-    const last = saved()
-    return !last || (file === "press" ? Date.now() - last.at > 60_000 : file !== "file" && last.started === true)
+  addEventListener("blur", () => { if (document.activeElement?.tagName === "IFRAME") use() })
+  /** search: the reader has pressed Search, and it has not opened. */
+  const canLeave = (search: boolean) => {
+    const active = document.activeElement
+    return (!used || (search && used === "search")) && getSelection()?.isCollapsed !== false
+      && (!active || active === document.body || (search && active === trigger()))
+  }
+  const isFirstReload = () => {
+    const recent = () => Math.abs(Date.now() - Number(sessionStorage.getItem("flow-design-reload"))) < 600_000
+    try {
+      if (recent()) return false
+      sessionStorage.setItem("flow-design-reload", String(Date.now()))
+      return recent()
+    } catch { return false }
   }
 
   let leaving = false
-  const reload = (file: FailedFile) => {
-    // Empty after React has started.
-    const early = file === "start" || file === "style" ? [...window.flowEarlyActions?.values() ?? []].filter(({ element }) => controls().includes(element))
-      : file === "press" || document.querySelector(".site-search") ? [{ element: document.querySelector<HTMLElement>(".search-trigger")!, value: undefined, checked: undefined }] : []
+  const reload = (search: boolean) => {
     // The browser would restore the position too late: the search that opens again stops it. Released Safari would also go to the
-    // fragment instead, so the address has none during the reload.
+    // fragment instead, so the address has none during the reload. history.state stays with the page also when storage is blocked.
     history.scrollRestoration = "manual"
-    save({ at: Date.now(), hash: location.hash, top: scrollY, actions: early.map(({ element, value, checked }) => ({ name: nameOf(element), value, checked })) }, location.pathname + location.search)
+    const flowReload: SavedReload = { search, hash: location.hash, top: scrollY }
+    history.replaceState({ ...history.state, flowReload }, "", location.pathname + location.search)
     leaving = true
     location.reload()
   }
@@ -79,15 +85,13 @@ export function recoverFiles(search: string[]) {
     placed = scrollY
   }
   document.addEventListener("DOMContentLoaded", () => {
-    const last = saved()
-    if (!last?.actions) return
+    const last = (history.state as { flowReload?: SavedReload } | null)?.flowReload
+    if (!last) return
+    history.replaceState({ ...history.state, flowReload: undefined }, "")
     top = last.top
     place()
-    for (const { name, value, checked } of last.actions) {
-      const element = controls().find((control) => nameOf(control) === name)
-      if (element) window.flowEarlyActions?.set(element, { element, value, checked })
-    }
-    save({ at: last.at })
+    const search = trigger()
+    if (last.search && search) window.flowEarlyActions?.set(search, { element: search })
     // Until its load event, Safari would still go to a fragment that comes back.
     addEventListener("load", () => setTimeout(() => {
       history.scrollRestoration = "auto"
@@ -114,8 +118,10 @@ export function recoverFiles(search: string[]) {
   const failed = async (file: FailedFile) => {
     const failure = leaving ? "updated" : await ask(file)
     if (!leaving) {
-      if (failure !== "updated" || !canLeave(file) || !canReload(file)) return failure
-      try { reload(file) } catch { return failure }
+      // The first HTML records a press on Search until React starts.
+      const search = file === "press" || window.flowEarlyActions?.has(trigger()!) === true
+      if (failure !== "updated" || !canLeave(search) || !isFirstReload()) return failure
+      try { reload(search) } catch { return failure }
     }
     return new Promise<never>(() => {})
   }
@@ -140,6 +146,7 @@ export function recoverFiles(search: string[]) {
     const early = window.flowEarlyActions
     // The controls are hidden, so a press must not take effect much later. What the reader typed stays.
     for (const [element, { value, checked }] of early ?? []) if (value === undefined && checked === undefined) early!.delete(element)
+    if (used === "search") used = ""
     for (const image of document.querySelectorAll("#root .gallery-stage noscript")) image.insertAdjacentHTML("afterend", image.textContent!)
     const menu = document.querySelector<HTMLElement>(".mobile-menu-button")
     const links = document.getElementById("mobile-nav")
@@ -149,36 +156,50 @@ export function recoverFiles(search: string[]) {
       if (links!.hidden) early?.delete(menu)
     })
   }
+  // The same place and look as the message of the search. It closes with Escape or a click elsewhere, and does not come back.
+  let offered = false
+  const offerReload = () => {
+    if (offered) return
+    offered = true
+    const ja = root.lang === "ja"
+    const box = document.createElement("div")
+    box.className = "search-failure"
+    box.role = "alert"
+    box.textContent = ja ? "操作するにはページを再読み込みしてください。入力や選択は失われる場合があります。" : "Reload the page to use its controls. What you entered here may be lost."
+    const button = document.createElement("button")
+    button.textContent = ja ? "再読み込み" : "Reload"
+    button.onclick = () => reload(false)
+    box.append(button)
+    document.querySelector(".site-header")!.after(box)
+    addEventListener("click", ({ target }) => { if (!box.contains(target as Node)) box.remove() })
+    addEventListener("keydown", ({ key }) => { if (key === "Escape") box.remove() })
+  }
   const startFailed = async () => {
-    await failed("start")
+    const failure = await failed("start")
     if (document.readyState === "loading") await new Promise((done) => document.addEventListener("DOMContentLoaded", done, { once: true }))
     showWithoutScripts()
+    if (failure === "updated") offerReload()
     later(startFailed)
   }
 
-  let styled = true
   addEventListener("error", (event) => {
     const file = event.target
     // Browser extensions add files of their own.
     if (!(file instanceof Element) || !(file.getAttribute("src") ?? file.getAttribute("href"))?.startsWith("/flow-design/")) return
     if (file instanceof HTMLScriptElement) void startFailed()
     else if (file instanceof HTMLLinkElement && file.rel === "stylesheet") {
-      styled = false
-      void failed("style").then(() => later(() => file.replaceWith(file.cloneNode())))
+      void failed("file").then(() => later(() => file.replaceWith(file.cloneNode())))
     } else if (file instanceof HTMLImageElement) void failed("file").then(() => later(() => { file.src = file.src }))
   }, true)
 
-  window.flowFiles = {
-    failed, reload: () => reload("press"), startFailed, search,
-    started: () => { place(); const last = saved(); if (last && styled) save({ ...last, started: true }) },
-    keep: () => { kept = true },
-  }
+  window.flowFiles = { failed, reload, startFailed, search, started: place }
 }
 
 /** The development server has no first HTML, and its files have no hash. */
 export const fileFailed = (file: FailedFile): Promise<FileFailure> => window.flowFiles?.failed(file) ?? Promise.resolve("missing")
 
-/** Released Safari never loads a module again after a failure. So the files come into the cache first, and import() then finds them. */
+/** Released Safari never loads a module again after a failure, so fetch() tries the files first. import() then takes them from the cache;
+ * a browser that keeps no cache loads them twice. */
 export async function loadSearch() {
   await Promise.all((window.flowFiles?.search ?? []).map(async (file) => {
     const response = await fetch(file)

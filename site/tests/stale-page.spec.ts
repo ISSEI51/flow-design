@@ -9,7 +9,7 @@ const views = [
 ]
 const script = /\/flow-design\/assets\/[^/]+\.js$/
 const names = readdirSync(fileURLToPath(new URL("../dist/assets", import.meta.url)))
-const renamed = (text: string) => names.reduce((result, name) => result.replaceAll(name, `new-${name}`), text)
+const renamed = (text: string, prefix = "new-") => names.reduce((result, name) => result.replaceAll(name, `${prefix}${name}`), text)
 
 /** A site with two versions that differ in the names of their files. deploy() replaces the first by the second. */
 async function twoVersions(page: Page, { cachedHtml = false } = {}) {
@@ -43,6 +43,7 @@ const ready = (page: Page) => page.waitForFunction(() => {
   return button !== null && Object.keys(button).some((key) => key.startsWith("__reactProps")) && !window.flowEarlyActions
 })
 const searchField = (page: Page) => page.getByRole("combobox", { name: "Search documentation" })
+const previewField = (page: Page) => page.frameLocator(".managed-preview iframe").getByRole("textbox").or(page.frameLocator(".managed-preview iframe").getByRole("searchbox")).first()
 const message = (page: Page) => page.locator(".search-failure")
 /** The position of every element that is shown. */
 const layout = (page: Page) => page.evaluate(() => JSON.stringify([...document.querySelectorAll("#root *:not(.search-failure, .search-failure *, .gallery-stage *, #mobile-nav *)")].filter((element) => element.checkVisibility()).map((element) => {
@@ -56,8 +57,7 @@ const blockStorage = (page: Page) => page.addInitScript(() => {
 for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@webkit" }, () => {
   test.use({ viewport: view.viewport, isMobile: view.isMobile, hasTouch: view.hasTouch })
 
-  for (const storage of ["allowed", "blocked"]) test(`Search after a deployment reloads the page once and opens, storage ${storage}`, async ({ page }) => {
-    if (storage === "blocked") await blockStorage(page)
+  test("Search after a deployment reloads the page once and opens", async ({ page }) => {
     const deploy = await twoVersions(page)
     const loads = countLoads(page)
     await page.goto("en/docs/components/button/#docs-api")
@@ -86,6 +86,21 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
     await expect(searchField(page)).toHaveCount(0)
   })
 
+  test("with storage blocked the page is not reloaded by itself, and Reload opens the search", async ({ page }) => {
+    await blockStorage(page)
+    const deploy = await twoVersions(page)
+    const loads = countLoads(page)
+    await page.goto("en/docs/components/button/")
+    await ready(page)
+    deploy()
+    await page.getByRole("button", { name: "Search", exact: true }).click()
+    await expect(message(page)).toContainText("Reload the page to search.")
+    expect(loads).toHaveLength(1)
+    await page.getByRole("button", { name: "Reload", exact: true }).click()
+    await expect(searchField(page)).toBeFocused()
+    expect(loads).toHaveLength(2)
+  })
+
   test("a page with a choice of the reader is not reloaded, and offers it", async ({ page }) => {
     const deploy = await twoVersions(page)
     const loads = countLoads(page)
@@ -105,35 +120,49 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
     expect(loads).toHaveLength(2)
   })
 
-  test("text in a preview, and a theme that cannot be saved, also stop the reload", async ({ page }) => {
+  const uses: Array<[string, (page: Page) => Promise<unknown>, (page: Page) => Promise<unknown>]> = [
+    ["text in a preview", (page) => previewField(page).click().then(() => previewField(page).pressSequentially("Aoba")), (page) => expect(previewField(page)).toHaveValue("Aoba")],
+    ["the theme", (page) => page.getByRole("button", { name: "Dark mode" }).click(), (page) => expect(page.locator("html")).toHaveClass(/dark/)],
+    ["selected text", (page) => page.evaluate(() => getSelection()!.selectAllChildren(document.querySelector("h1")!)), (page) => expect.poll(() => page.evaluate(() => getSelection()!.toString())).toBe("Data List")],
+    ["the keyboard focus", (page) => page.locator(".footer").evaluate((footer) => { footer.tabIndex = -1; footer.focus({ preventScroll: true }) }), (page) => expect(page.locator(".footer")).toBeFocused()],
+  ]
+  for (const [name, use, isKept] of uses) test(`${name} stops the automatic reload`, async ({ page }) => {
     const deploy = await twoVersions(page)
     const loads = countLoads(page)
     await page.goto("en/gallery/data-list/")
     await ready(page)
-    const field = page.frameLocator(".managed-preview iframe").getByRole("textbox").or(page.frameLocator(".managed-preview iframe").getByRole("searchbox")).first()
-    await field.click()
-    await field.pressSequentially("Aoba")
+    await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+    await use(page)
     deploy()
-    await page.getByRole("button", { name: "Search", exact: true }).click()
+    // The shortcut keeps the focus and the selection. A key press in the preview does not reach the page.
+    if (name === "text in a preview" || name === "the theme") await page.getByRole("button", { name: "Search", exact: true }).click()
+    else await page.keyboard.press("ControlOrMeta+k")
     await expect(message(page)).toContainText("Reload the page to search.")
-    await expect(field).toHaveValue("Aoba")
-    await page.keyboard.press("Escape")
-    await expect(message(page)).toHaveCount(0)
+    await isKept(page)
     expect(loads).toHaveLength(1)
-
-    const other = await page.context().newPage()
-    await blockStorage(other)
-    const deployOther = await twoVersions(other)
-    await other.goto("en/")
-    await ready(other)
-    await other.getByRole("button", { name: "Dark mode" }).click()
-    deployOther()
-    await other.getByRole("button", { name: "Search", exact: true }).click()
-    await expect(message(other)).toContainText("Reload the page to search.")
-    await expect(other.locator("html")).toHaveClass(/dark/)
+    await page.locator("h1").click()
+    await expect(message(page)).toHaveCount(0)
   })
 
-  test("a cached old page loads the new version once and applies what the reader pressed", async ({ page }) => {
+  test("the message is near the Search button for the keyboard, and below the open menu", async ({ page }) => {
+    const deploy = await twoVersions(page)
+    await page.goto("en/theme-builder/")
+    await ready(page)
+    if (view.isMobile) await page.locator(".mobile-menu-button").click()
+    else await page.getByRole("combobox", { name: "Font" }).selectOption("serif")
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }))
+    deploy()
+    await page.getByRole("button", { name: "Search", exact: true }).click()
+    await expect(message(page)).toBeVisible()
+    if (view.isMobile) {
+      const menu = (await page.locator("#mobile-nav").boundingBox())!
+      expect((await message(page).boundingBox())!.y).toBeGreaterThanOrEqual(menu.y + menu.height)
+    }
+    // After the button in the order of the page come only the rest of the header and then the message.
+    expect(await message(page).evaluate((element) => element.previousElementSibling!.className)).toBe("site-header")
+  })
+
+  for (const action of ["Search", "a colour"]) test(`a cached old page while the reader uses it: ${action}`, async ({ page }) => {
     await twoVersions(page, { cachedHtml: true })
     const loads = countLoads(page)
     // The CSS is still in the cache. The missing scripts answer late, so the reader uses the page before.
@@ -142,12 +171,21 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
     const held = new Promise<void>((done) => { answer = done })
     await page.route(/\/assets\/(?!new-)[^/]+\.js$/, async (route) => { await held; await route.fulfill({ status: 404 }) })
     await page.goto("en/theme-builder/", { waitUntil: "commit" })
-    await page.getByLabel("primary", { exact: true }).fill("#154ea0")
-    await page.getByRole("button", { name: "Search", exact: true }).click()
+    if (action === "Search") await page.getByRole("button", { name: "Search", exact: true }).click()
+    else await page.getByLabel("primary", { exact: true }).fill("#154ea0")
     answer()
-    await expect(searchField(page)).toBeFocused()
-    expect(await isNewVersion(page)).toBe(true)
-    await expect(page.locator("#tb-primary")).toHaveValue("#154ea0")
+    if (action === "Search") {
+      await expect(searchField(page)).toBeFocused()
+      expect(await isNewVersion(page)).toBe(true)
+    } else {
+      await expect(message(page)).toHaveText("Reload the page to use its controls. What you entered here may be lost.Reload")
+      await expect(page.locator("#tb-primary")).toHaveValue("#154ea0")
+      expect(loads).toHaveLength(1)
+      await page.getByRole("button", { name: "Reload", exact: true }).click()
+      await ready(page)
+      expect(await isNewVersion(page)).toBe(true)
+      await expect(searchField(page)).toHaveCount(0)
+    }
     expect(loads).toHaveLength(2)
   })
 
@@ -159,6 +197,60 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
     await ready(page)
     await page.waitForTimeout(500)
     await expect(page.locator(".header-inner")).toHaveCSS("display", "flex")
+    expect(loads).toHaveLength(2)
+  })
+
+  // The CSS fails after the page has stopped waiting for it, and the server names other files in every answer.
+  for (const oldHtml of [false, true]) test(`CSS that fails after more than 10 seconds reloads the page at most once, ${oldHtml ? "the address keeps the old HTML" : "HTML that always differs"}`, async ({ page }) => {
+    test.setTimeout(90_000)
+    const loads = countLoads(page)
+    let version = 0
+    await page.route(/\/en\/docs\/components\/button\/$/, async (route) => {
+      const response = await route.fetch()
+      const keep = oldHtml && route.request().isNavigationRequest()
+      version++
+      await route.fulfill({ response, body: keep ? await response.text() : renamed(await response.text(), `v${version}-`) })
+    })
+    await page.route(/\/assets\//, async (route) => {
+      const url = route.request().url()
+      if (url.endsWith(".css")) {
+        await new Promise((done) => setTimeout(done, 11_500))
+        return route.fulfill({ status: 404 }).catch(() => {})
+      }
+      const prefix = /\/assets\/(v\d+-)/.exec(url)?.[1] ?? ""
+      const response = await route.fetch({ url: url.replace(`/${prefix}`, "/") })
+      await route.fulfill({ response, body: renamed(await response.text(), prefix) })
+    })
+    await page.goto("en/docs/components/button/", { waitUntil: "commit" })
+    await page.waitForTimeout(40_000)
+    expect(loads.length).toBeLessThanOrEqual(2)
+  })
+
+  test("a preview that fails after a deployment: Reset does not reload the page, and Reload warns and does not open the search", async ({ page }) => {
+    const deploy = await twoVersions(page)
+    const loads = countLoads(page)
+    let answer = () => {}
+    const held = new Promise<void>((done) => { answer = done })
+    await page.route("**/preview-frame/**", async (route) => { await held; await route.fulfill({ status: 404 }) })
+    await page.goto("en/gallery/data-list/", { waitUntil: "commit" })
+    await ready(page)
+    await page.getByRole("combobox", { name: "Theme" }).selectOption("dark")
+    deploy()
+    answer()
+    const preview = page.locator(".managed-preview")
+    await expect(preview).toHaveAttribute("data-status", "error")
+    await page.waitForTimeout(500)
+    await page.getByRole("button", { name: "Reset", exact: true }).first().click()
+    await expect(preview).toHaveAttribute("data-status", "loading")
+    await expect(preview).toHaveAttribute("data-status", "error")
+    expect(loads).toHaveLength(1)
+    await expect(page.getByRole("combobox", { name: "Theme" })).toHaveValue("dark")
+    await expect(preview).toContainText("Reload the page to show the preview. What you entered here may be lost.")
+    await page.unroute("**/preview-frame/**")
+    await preview.getByRole("button", { name: "Reload", exact: true }).click()
+    await expect.poll(() => isNewVersion(page).catch(() => false)).toBe(true)
+    await expect(preview).toHaveAttribute("data-status", "ready")
+    await expect(searchField(page)).toHaveCount(0)
     expect(loads).toHaveLength(2)
   })
 
@@ -255,7 +347,8 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
       } else await expect(menu).toBeHidden()
       expect(await page.locator("h1").boundingBox()).toEqual(position)
     }
-    for (let minute = 0; minute < 10; minute++) {
+    // After 10 minutes the tab may reload once more, when the network or the reader comes back.
+    for (let minute = 0; minute < 9; minute++) {
       await page.clock.runFor(60_000)
       await page.evaluate(() => { window.dispatchEvent(new Event("online")) })
       await page.waitForTimeout(100)
@@ -264,7 +357,7 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
   })
 
   test("without the scripts nothing moves, and the page starts when the network is back", async ({ page }) => {
-    for (const path of ["en/docs/patterns/list-detail/", "ja/theme-builder/", "en/gallery/reference-application/"]) {
+    for (const path of ["en/docs/patterns/list-and-detail/", "ja/theme-builder/", "en/gallery/reference-application/"]) {
       let answer = () => {}
       const held = new Promise<void>((done) => { answer = done })
       await page.route(script, async (route) => { await held; await route.abort() })
@@ -279,16 +372,38 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
       expect(await boxes(), path).toBe(before)
       await expect(page.locator(".search-trigger"), path).toBeHidden()
       const missing = page.locator("[data-missing]")
+      await expect(missing, path).toHaveCount(path.includes("/gallery/") ? 0 : 1)
       if (await missing.count()) expect(await missing.evaluate((element) => getComputedStyle(element, "::before").visibility)).toBe("visible")
 
       await page.unrouteAll()
       const loads = countLoads(page)
-      await page.evaluate(() => { window.dispatchEvent(new Event("online")) })
+      // The three pages stand for three tabs: one tab would reload by itself only once.
+      await page.evaluate(() => { sessionStorage.clear(); window.dispatchEvent(new Event("online")) })
       await ready(page)
       await expect(page.locator(".search-trigger"), path).toBeVisible()
       expect(loads.length, path).toBe(1)
       page.removeAllListeners("request")
     }
+  })
+
+  for (const use of ["selected text", "the keyboard focus"]) test(`without the scripts, ${use} stops the reload when the network is back`, async ({ page }) => {
+    await page.route(script, (route) => route.abort())
+    await page.goto("en/docs/get-started/")
+    await expect(page.locator("html")).toHaveAttribute("data-scripts", "failed")
+    const heading = page.locator("h1")
+    const link = page.locator("#main a").first()
+    if (use === "selected text") await heading.evaluate((element) => getSelection()!.selectAllChildren(element))
+    else await link.focus()
+    const loads = countLoads(page)
+    await page.unrouteAll()
+    await page.evaluate(() => { window.dispatchEvent(new Event("online")) })
+    await expect(message(page)).toContainText("Reload the page to use its controls.")
+    if (use === "selected text") expect(await page.evaluate(() => getSelection()!.toString())).toBe(await heading.textContent())
+    else await expect(link).toBeFocused()
+    expect(loads).toHaveLength(0)
+    await page.getByRole("button", { name: "Reload", exact: true }).click()
+    await ready(page)
+    expect(loads).toHaveLength(1)
   })
 
   test("CSS and images of a lost network come back", async ({ page }) => {
@@ -315,7 +430,7 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
       await ready(page)
       const preview = page.locator(".managed-preview")
       if (await preview.count()) { await preview.scrollIntoViewIfNeeded(); await expect(preview).toHaveAttribute("data-status", "ready") }
-      expect(await page.evaluate(() => [history.state, document.documentElement.dataset.scripts ?? null])).toEqual([null, null])
+      expect(await page.evaluate(() => [history.state, sessionStorage.length, document.documentElement.dataset.scripts ?? null])).toEqual([null, 0, null])
     }
     await page.getByRole("button", { name: "検索" }).click()
     await expect(page.getByRole("combobox", { name: "資料を検索" })).toBeFocused()

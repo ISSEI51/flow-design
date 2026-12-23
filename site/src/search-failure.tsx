@@ -12,7 +12,7 @@ export function SearchFailure({ failure, locale, className, onClose }: { failure
     document.addEventListener("click", onClick)
     return () => { document.removeEventListener("keydown", onKeyDown); document.removeEventListener("click", onClick) }
   }, [onClose])
-  return <div className={className} role={onClose ? "alert" : undefined}>{searchFailureText(failure, locale)}{failure === "updated" && <button type="button" onClick={() => window.flowFiles?.reload()}>{locale === "ja" ? "再読み込み" : "Reload"}</button>}</div>
+  return <div className={className} role={onClose ? "alert" : undefined}>{searchFailureText(failure, locale)}{failure === "updated" && <button type="button" onClick={() => window.flowFiles?.reload(true)}>{locale === "ja" ? "再読み込み" : "Reload"}</button>}</div>
 }
 
 /** A file of another version can also fail while it renders. Without a boundary, React would then remove the whole page. */
