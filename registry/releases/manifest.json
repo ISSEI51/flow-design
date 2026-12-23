@@ -777,7 +777,7 @@
         "alert-dialog.json": "f8d2a571934a3a69efe691e1dad7dd27729b632b39bf4ac427afd3ec376f6ea4",
         "alert.json": "a61e48b8f77489590673e186707e2994aba1e9e39dd7bedcfcefdeaa33cde34c",
         "analysis-filters.json": "cff2b431636ad398497edf467603397bb97732de97c997dc928055e43f070ab3",
-        "analysis-overview.json": "bc995451b25c1e7df7753a8458431c4e00322b9c2d9446b02cfe7656977515fc",
+        "analysis-overview.json": "70875fe2e81ea1cee7025bceee7351bbe5b47de7e512dc6dc171f0e7fda6f4b9",
         "app-shell.json": "5c15a4a9da4f11ba3f4c2e9f925eb1e8eb018459e2570465b99f908492a65b57",
         "authentication.json": "2a84e7383ae43d26e53d6ce74d19c39fbd87fb4d0003826e78e1752980d698a1",
         "avatar.json": "8aaf898075ebae436a38b9cea917499bfffed6677b5099fd0f26e3c4a59bf92e",
@@ -791,7 +791,7 @@
         "checkbox.json": "69c40cfa68520742ab9c5950bbb464b9de6b5781cc0c04cc9548ad6a02b5af64",
         "combobox.json": "56ad8ea72832d9034e62b85f8d49db5631ed4d0c475f7b3c8ed45bccdffd155c",
         "command.json": "1ecda2adbcfba83dd35121f5e9f6c12921edcf93688af0ea9aff74a8527f887c",
-        "comparison-report.json": "9e7f311f92754c6f6293e0cf1cb476c0ab86c1aba5f6589aa3dd515f077e4cb9",
+        "comparison-report.json": "674ee45a92ae37691a30af2c6d1d4c7af8a44f3b65e8ad25991bd89f294e85f5",
         "confirmation.json": "8d8a2562d1783ae5d1806cbd1b5245e118bd161b75b21f376a4cdad4fda5fec0",
         "create-and-edit.json": "0cd143e0f557d8f815d32d85c6e1cfac137b78cc1bc934cc957eb5eda76552e2",
         "dashboard-layout.json": "33b36e818be8197325b4a32d1405ea632e8f967b7320701bc42d2664cd441196",
@@ -801,7 +801,7 @@
         "date-picker.json": "eb5344c0e166d854a6fdfd30bf02467ed78ca1b2370c5f2ac93b791e279b74f5",
         "dialog.json": "22e74536b71d0d7af0828e08a50b315c9e61e6d1b42e8ae24412ddb071bcd6ce",
         "drawer.json": "39dc80ec1dfaf48e42026e47a0a1fe0ae38cc8c767f98c512a4894905d02996a",
-        "drill-down-detail.json": "4613e4475bdbf962e46bcc0d9cf41981fc96c50a44fce2dd986ded04d2d17e41",
+        "drill-down-detail.json": "9126f55b588daa3367d99a6063ccb7477afc95f03a4be11e8506e89bbbd4aca3",
         "drill-down.json": "7dd51af3a01e091070b9c0bcf0c6b0171f9e72150956bb6148d387da2e237943",
         "dropdown-menu.json": "005d37671882614718780cea191f67852d16dea1c7473684bf7ce3ee6adf1b2b",
         "empty.json": "fa9dbba2755d4c69cb4e3d6ec0a22f521060b12665267ad33f856a654c4899d5",
@@ -814,7 +814,7 @@
         "initial-setup.json": "008475a152954b0725f7c539542f94fd3198c0b2a2370ad5ea3fe96484151b79",
         "input.json": "fe927ec181d68552a18161d0e22c3609a6fd8eed90c3616294f6a615b62fc93d",
         "label.json": "542ba34a8fe983b8b440fb2ae765cd71593d002ff1b40480ad0311817ca09b41",
-        "list-and-detail.json": "f3a19e6642af778a9edb8153a670e71c712cb51f05bda5e99f856aec321f6892",
+        "list-and-detail.json": "7040fc09f82da03daaa553f6d8c7d089f702fd7e1d04ece0b73dcc5560f9269a",
         "member-management.json": "52f6b4b82e5c81cba4d90d58e3bc9e17c5532c400d2bfdc8fffb346ded5c868f",
         "metric-overview.json": "35c319e0d1fa5e82da71f6f2b17cf405b6c1bfa5cb5f482875132d64c2e1b5c9",
         "multi-select.json": "775dce7a4a80d624e26c65e2f6cf176fc0a9b0f52421e7b8e762b077cf416fd6",
@@ -838,7 +838,7 @@
         "record-create.json": "57782a3f4abaae10ff12869c19c2bf4f027ecc8123348c824b7de8d07a33166e",
         "record-detail.json": "f2ff181848053ef16e75f2e98d9f0d4d33bbcea53b5321a544a0f1f2e0469753",
         "record-edit.json": "c9e97ce4f2a9494a694083ac044b0a5637cb2af454ad88e7fb41a3f4d2b25ac4",
-        "registry.json": "5b11b6f79f2c2596ff44aba76d1c687c320629baea7ad69c0af8dbdb0347dcb5",
+        "registry.json": "b7c4281dab99d048786f5b25336141060f37a0523867a8a62fe28b339663d73c",
         "role-management.json": "e7be2d8cadccc754a10f332fab4831a930dc1b52d4323130802e27cf99bf7d32",
         "search-and-filter.json": "8aba77188b2bdb06a03eff15ee0568fd7d62b68bc85ca2cb1a913afd3aa1ab57",
         "section-layout.json": "ba8348a86319a28669afde511e88343dbb4339b128d60f0a832fad6571cb855c",
@@ -859,8 +859,8 @@
         "support-lib-tailwind-merge.json": "c4c8ae920dbddf924580256f5220f2039ddc2bd8f410277fdc48c9aca9304e81",
         "support-lib-utils.json": "d4dd5a0d813427ce9e3edd903ac55b4fb9ab1f051f6409d9c77eba37d11a34ad",
         "support-pages-administration-administration-parts.json": "32a15b748eee97ecb985373b44f2ee137c09ff8c05b64bc88cdd404a075dd8cc",
-        "support-pages-analytics-analytics-format.json": "fc9677f6be1ec220ff2f24edf67b747d2b6ffa5c40523f9d8c6db2c8981bc3da",
-        "support-pages-analytics-analytics-parts.json": "727170b2a2b7a3025452b5b89e91eefd5448f02b87fe72b204499d82171409cf",
+        "support-pages-analytics-analytics-format.json": "9a3d83857b60881826ae46e552636e57f2eefb84aaabc44aa294fbd2a0aed8ed",
+        "support-pages-analytics-analytics-parts.json": "6c9d8ff614e2eab3c5aeaf40f28c2a4e6c7a29ed386e14770372d29bc5b9f171",
         "support-pages-authentication-auth-page-parts.json": "543117df20ef0580a3158553679c0817008d60a44bd63d5f6763059e0d24803e",
         "support-pages-authentication-english-copy.json": "52050ceea76f636293b64c6f930888ef061adc761954d2355a0c928bca01f106",
         "support-pages-authentication-page-locale.json": "db0fbdfec7d0fd28c45e2832b61071672e5d69a7d5d985494cc30c27c09378f8",
@@ -885,7 +885,7 @@
         "tooltip.json": "35c2a34c58676f65d324ee773939ebdbea8cc04b8d5b4bb43655617edab0b5a9",
         "unsaved-changes.json": "e7725696e64212579c26aa8c6ad06729eb25285de3371ff1cec7aee13740968c",
         "view-switching.json": "f19e4740ea40573da95b0344e7039b01700100e41296a4aa7b726f7141d80ace",
-        "catalog.json": "b09a486c9023df4f461453b1c17805d763cee875177856c1898b0e78e31e749f"
+        "catalog.json": "cfb3e06332c4916c115af417ad7e751651b4c513170844195c6eece3c4c658d1"
       },
       "packages": {
         "base-ui-react-1.9.0-flow.6036.1.tgz": {
@@ -903,7 +903,10 @@
           "drill-down-detail",
           "import",
           "import-and-export",
+          "list-and-detail",
           "operational-dashboard",
+          "support-pages-analytics-analytics-format",
+          "support-pages-analytics-analytics-parts",
           "support-pages-dashboard-dashboard-parts",
           "system-states"
         ],
@@ -911,11 +914,15 @@
           "ja": [
             "Import and Export：ImportResultSummary に announce（既定は true。false では role を付けません）と、関数 importResultAnnouncement を加えました。結果の読み上げを、常に置いてある別の領域で行う場合に使います。",
             "System States：SystemBanner に placement=\"header\" を加えました。AppShellHeader の中に置くと、問題の有無に関係なく同じ幅と高さになり、内容の位置が動きません。題名を示し、狭い画面では状態の語を示します。押すと、全文、ほかの問題、操作を示します。",
+            "Analysis Overview、Comparison Report、Drill-down Detail に accessUnverified を加えました。最新の権限を確認できなかった間に渡すと、領域の代わりに、理由と「権限を再確認」を 1 つだけ示します。見出しと条件は動きません。利用者が操作せずに値が戻った場合は、前に見ていた場所へ戻します。ただし、見えている範囲の上端が 2 つの領域の間にあった場合は、上の領域の見出しを示します。",
+            "List & Detail：RecheckReturn を加えました。最新の権限を確認できない間に内容を知らせへ置き換える画面で、利用者が操作せずに内容が戻った場合は、前に見ていた場所へ戻します（領域の間にあった場合の例外は、分析のページと同じです）。失われたフォーカスは h1 へ移します。",
             "公式サイト：Agent Skills のページを加え、ナビゲーションから開けるようにしました。コーディングエージェントが Flow Design に沿って画面を作るための Skill の、導入方法と使い方を示します。Skill の v0.1.0 は、Registry v0.1.2 を使います。"
           ],
           "en": [
             "Import and Export: added announce to ImportResultSummary (default true; with false the element has no role) and the function importResultAnnouncement. Use them to announce the result in a separate region that is always present.",
             "System States: added placement=\"header\" to SystemBanner. Inside AppShellHeader it keeps the same width and height with or without issues, so the content does not move. It shows the title, or on narrow screens the word for the state. Pressing it shows the full text, the other issues and the actions.",
+            "Analysis Overview, Comparison Report and Drill-down Detail: added accessUnverified. When it is passed because access could not be verified again, one notice with the reason and \"Verify access again\" replaces the regions. The heading and the conditions do not move. If the values return without an action of the reader, the page goes back to the place that the reader saw. One exception: if the top edge of the view was between two sections, the page shows the heading of the section above.",
+            "List & Detail: added RecheckReturn for pages that replace their content with a notice while access cannot be verified. If the content returns without an action of the reader, it goes back to the place that the reader saw, with the same exception between two sections as the analytics pages. It moves a lost focus to the h1.",
             "Official site: added the Agent Skills page, which opens from the navigation. It shows how to install and use the Skill with which coding agents build screens that follow Flow Design. Version 0.1.0 of the Skill uses Registry v0.1.2."
           ]
         },
@@ -978,7 +985,11 @@
             "SystemBanner：既定は placement=\"flow\" のままで、Banner が現れるときと消えるときに内容が動きます。動かさないためには、AppShellHeader の中へ placement=\"header\" で移し、デスクトップでもそのヘッダーを表示してください。",
             "SystemBanner を常に描画してください。issues.length > 0 && などの条件を外してください。条件があると、Banner が現れるときに、押した操作が実行されない場合が残ります。",
             "製品のヘッダーで placement=\"header\" を使う場合は、Banner に min(8rem, 30vw) 以上の幅を確保し、後から現れる操作を含むほかの操作と合わせて 320px に収まることを確かめてください。組織や製品の名前を先に省略し（min-w-0 truncate）、ほかの操作で Banner の幅を狭めないでください。確保しないと、アイコンだけが見える場合があります。",
-            "system-states は、Registry の popover も使うようになりました。CLI で追加すると、popover も追加されます。"
+            "system-states は、Registry の popover も使うようになりました。CLI で追加すると、popover も追加されます。",
+            "分析の 3 つのページ：accessUnverified は省略できます。渡さない場合の表示は変わりません。画面の上に独自の知らせを置いている場合は、それを外し、再確認に失敗している間だけ accessUnverified={{ onRetry }} を渡してください。",
+            "分析の 3 つのページ：権限を確認できない間は、これまでどおり、製品が値と、絞り込みの選択肢の氏名を渡さないでください。画面は accessUnverified の間、result や summary などの値を使いませんが、渡した値はブラウザに届いています。",
+            "分析の 3 つのページ：知らせとの置き換えで、フォーカスのあった要素か、押した再確認の操作が外れると、画面が h1 へフォーカスを移します。利用者が操作せずに値が戻った場合は、位置も戻します。製品に同じ処理がある場合は外してください。文書ではなく要素がスクロールする画面では、scrollElement を渡してください。",
+            "分析の 3 つのページを更新する場合は、list-and-detail、support-pages-analytics-analytics-parts、support-pages-analytics-analytics-format も同じ版に更新してください。"
           ],
           "en": [
             "Minimal Shell: if main contains absolutely positioned content, check its position.",
@@ -992,7 +1003,11 @@
             "SystemBanner: the default is still placement=\"flow\", and the content still moves when the banner appears or disappears. To stop this, move the banner into AppShellHeader with placement=\"header\", and show that header on desktop too.",
             "Always render SystemBanner. Remove conditions such as issues.length > 0 &&. With such a condition, a press can still be lost when the banner appears.",
             "With placement=\"header\" in your own header, keep at least min(8rem, 30vw) for the banner, and check that it fits at 320px together with the other controls, also those that appear later. Shorten the organization or product name first (min-w-0 truncate), and do not let other controls shrink the banner. Otherwise only an icon may be visible.",
-            "system-states now also needs the Registry item popover. The CLI adds popover with it."
+            "system-states now also needs the Registry item popover. The CLI adds popover with it.",
+            "The three analytics pages: accessUnverified is optional. Without it, the pages are the same as before. If you show your own notice above the page, remove it and pass accessUnverified={{ onRetry }} while the last check has failed.",
+            "The three analytics pages: keep withholding the values, and the names in the filter options, in your product while access is not verified. The pages do not use result, summary and the other region data while accessUnverified is set, but the data has then already reached the browser.",
+            "The three analytics pages: they move the focus to the h1 when the focused element or the pressed retry button is removed because the notice appears or goes away. If the values return without an action of the reader, they also restore the position. If your product does the same, remove your code. If the page scrolls in an element and not in the document, pass scrollElement.",
+            "When you update one of the three analytics pages, update list-and-detail, support-pages-analytics-analytics-parts and support-pages-analytics-analytics-format to the same version."
           ]
         },
         "security": {
