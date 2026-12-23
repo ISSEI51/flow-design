@@ -192,6 +192,35 @@ test.describe("import: focus across the authorization check", { tag: "@webkit" }
     })
   }
 
+  // 取り込みの開始の照会（上は再処理）。移動先は、granted の間に押した場合と同じ：始まっていた場合は、結果の手順の見出し。始まっていなかった場合は、実行のボタン
+  for (const before of ["確認", "an element outside the page"] as const)
+    for (const [answer, target] of [["started", "import-heading"], ["not-started", "import-run"]] as const)
+      test(`確認 of an import start is pressed while access is checking (focus was on ${before} when the check started, the answer is ${answer}): focus moves to ${target} when access is granted`, async ({ page }) => {
+        await page.addInitScript(() => void (window.__importRecheckInitial = "wizard"))
+        await page.reload()
+        await page.waitForFunction(() => window.__importRecheck !== undefined)
+        await page.getByTestId("import-sample").click()
+        for (const heading of ["項目の対応付け", "データの検証", "内容の確認"]) {
+          await page.getByTestId("import-next").click()
+          await expect(page.getByTestId("import-heading")).toHaveText(heading)
+        }
+        await page.getByTestId("import-run").click()
+        await expect(page.getByTestId("import-check-start")).toBeEnabled()
+        await page.getByTestId("import-check-start").focus()
+        await page.evaluate((start) => void (window.__importRecheck!.answers.start = start), answer)
+        if (before !== "確認") await page.getByTestId("recheck-outside").focus()
+        await set(page, "checking")
+        await expect(page.getByTestId("import-heading")).toBeHidden()
+        if (before !== "確認") await page.getByTestId("import-check-start").focus()
+        await expect(page.getByTestId("import-check-start")).toBeFocused()
+        await page.keyboard.press("Enter")
+        await expect(page.getByTestId("import-check-start")).toHaveCount(0)
+        expect(await focusedAfterFrames(page)).toBe("body")
+        await set(page, "granted")
+        await expect(page.getByTestId("import-heading")).toHaveText(answer === "started" ? "処理の結果" : "内容の確認")
+        await expect(page.getByTestId(target)).toBeFocused()
+      })
+
   test("確認 is pressed while access is checking: focus the user moved after the answer is not taken when access is granted", async ({ page }) => {
     await set(page, "checking")
     await expect(page.getByTestId("import-heading")).toBeHidden()

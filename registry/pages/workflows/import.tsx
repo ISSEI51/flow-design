@@ -595,6 +595,8 @@ function ImportWizard({
     if (advanceTo.current && advanceTo.current === current && isComplete(current)) {
       advanceTo.current = null
       flow.next()
+      // flow.next は、見出しへフォーカスを移す。認可の確認中（checking）は見出しを隠しているため、手順を再び示した時に移す
+      focusAfter(`${idPrefix}-heading`)
     }
   })
 

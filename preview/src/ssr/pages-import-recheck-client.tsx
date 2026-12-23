@@ -2,6 +2,9 @@
 // (the Page hides the steps until access is granted again). The reference service never does this
 // (its re-check keeps the grants and only sets verified to false), so the Registry boundary is exercised directly.
 // window.__importRecheck.set(status) switches the access prop, and job(status) switches the job prop, without moving the keyboard focus.
+// locale(value) switches the locale prop, and restriction(text) replaces the text of the "restricted" status.
+// answers: what the next requests return. A test sets window.__importRecheckInitial before the page loads to start in the wizard
+// (no job yet) or to mount with another job.
 import { useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { ImportPage, type ImportAccess, type ImportJobLoad } from "@/pages/workflows/import"
@@ -9,11 +12,19 @@ import { UnsavedChangesProvider } from "@/patterns/unsaved-changes"
 import { TooltipProvider } from "@/components/ui/tooltip"
 
 type AccessStatus = "checking" | "granted" | "refreshing" | "restricted" | "error" | "forbidden"
-type JobStatus = "ready" | "running" | "loading" | "error"
+type JobStatus = "ready" | "succeeded" | "unknown" | "running" | "loading" | "error"
 
 declare global {
   interface Window {
-    __importRecheck?: { set: (status: AccessStatus) => void; job: (status: JobStatus) => void; checks: number }
+    __importRecheck?: {
+      set: (status: AccessStatus) => void
+      job: (status: JobStatus) => void
+      locale: (locale: "ja" | "en") => void
+      restriction: (text: string) => void
+      checks: number
+      answers: { start: "not-started" | "started"; status: "done" | "unknown-row" | "fails"; cancel: "requested" | "rejected" }
+    }
+    __importRecheckInitial?: "wizard" | JobStatus
   }
 }
 
@@ -30,35 +41,58 @@ const states: Record<AccessStatus, ImportAccess> = {
 const ready: ImportJobLoad = { status: "ready", job: { id: "recheck-job", name: "検品の取り込み", state: "failed", progress: null, total: 1, done: 1, counts: { created: 0, updated: 0, skipped: 0, failed: 1 }, rows: [{ row: 1, outcome: "failed", reason: "一時的な失敗", retryable: true }], retryableRows: 1, mode: "partial" } }
 // 実行中のジョブ：JobStatusItem の「取り込みをキャンセル」を示す（data-testid がなく、data-slot と表示名で見分ける操作）
 const running: ImportJobLoad = { status: "ready", job: { id: "recheck-job", name: "検品の取り込み", state: "running", progress: null, total: 1, done: 0, counts: null, rows: null, retryableRows: 0, mode: "partial" } }
-const jobs: Record<JobStatus, ImportJobLoad> = { ready, running, loading: { status: "loading" }, error: { status: "error", onRetry: () => undefined } }
+const succeeded: ImportJobLoad = { status: "ready", job: { id: "recheck-job", name: "検品の取り込み", state: "succeeded", progress: null, total: 1, done: 1, counts: { created: 1, updated: 0, skipped: 0, failed: 0 }, rows: [{ row: 1, outcome: "created" }], retryableRows: 0, mode: "partial" } }
+// 結果が不明な行：「状態を確認」を示す
+const unknown: ImportJobLoad = { status: "ready", job: { id: "recheck-job", name: "検品の取り込み", state: "unknown", progress: null, total: 1, done: 1, counts: { created: 0, updated: 0, skipped: 0, failed: 0, unknown: 1 }, rows: [{ row: 1, outcome: "unknown" }], retryableRows: 0, mode: "partial" } }
+const jobs: Record<JobStatus, ImportJobLoad> = { ready, succeeded, unknown, running, loading: { status: "loading" }, error: { status: "error", onRetry: () => undefined } }
 
 function Fixture() {
   const [access, setAccess] = useState<ImportAccess>(granted)
-  const [job, setJob] = useState<ImportJobLoad>(ready)
+  const initial = window.__importRecheckInitial ?? "ready"
+  const [job, setJob] = useState<ImportJobLoad | null>(initial === "wizard" ? null : jobs[initial])
+  const [jobId, setJobId] = useState(initial === "wizard" ? null : "recheck-job")
+  const [locale, setLocale] = useState<"ja" | "en">("ja")
   useEffect(() => {
-    window.__importRecheck = { set: (status) => setAccess(states[status]), job: (status) => setJob(jobs[status]), checks: 0 }
+    window.__importRecheck = {
+      set: (status) => setAccess(states[status]),
+      job: (status) => setJob(jobs[status]),
+      locale: setLocale,
+      restriction: (text) => setAccess({ ...states.granted, restriction: text } as ImportAccess),
+      checks: 0,
+      answers: { start: "not-started", status: "done", cancel: "requested" },
+    }
   }, [])
   return <TooltipProvider><UnsavedChangesProvider>
     {/* 画面の外の操作（確認の間に利用者がフォーカスを移す先） */}
     <button type="button" data-testid="recheck-outside">画面の外の操作</button>
     <ImportPage
+      locale={locale}
       access={access}
-      jobId="recheck-job"
+      jobId={jobId}
       job={job}
       fields={[{ id: "name", label: "会社名", required: true }]}
       accept=".csv" maxBytes={1024} fileDescription="CSV"
-      readFile={async () => { throw new Error("unexpected read") }}
-      validate={async () => []}
-      onStart={async () => { throw new Error("unexpected start") }}
+      sample={{ label: "見本のファイル", create: () => new File([""], "sample.csv") }}
+      readFile={async () => ({ headers: ["会社名"], rows: [{ row: 1, cells: ["株式会社みなと"] }] })}
+      validate={async (rows) => rows.map((r) => ({ row: r.row, state: "valid", issues: [] }))}
+      // 応答が届かない開始
+      onStart={async () => { throw new TypeError("network") }}
       // 応答が届かない再処理：結果が不明になり、「確認」を示す
       onRetryFailed={async () => { throw new TypeError("network") }}
       onCheckStart={async () => {
         window.__importRecheck!.checks++
-        return { state: "not-started" }
+        return window.__importRecheck!.answers.start === "started" ? { state: "started", jobId: "recheck-job" } : { state: "not-started" }
       }}
-      onStarted={() => undefined}
-      onCheckStatus={async () => ({ unknownRows: [] })}
-      onCancelJob={async () => ({ status: "requested" })}
+      onStarted={(id) => {
+        setJobId(id)
+        setJob(running)
+      }}
+      onCheckStatus={async () => {
+        const { status } = window.__importRecheck!.answers
+        if (status === "fails") throw new TypeError("network")
+        return { unknownRows: status === "unknown-row" ? [1] : [] }
+      }}
+      onCancelJob={async () => (window.__importRecheck!.answers.cancel === "rejected" ? { status: "rejected", message: "この取り込みはキャンセルできません" } : { status: "requested" })}
       onDownload={() => undefined} now={() => new Date("2026-11-25T00:00:00Z")}
       onCancel={() => undefined} onStartOver={() => undefined} onOpenList={() => undefined}
     />
