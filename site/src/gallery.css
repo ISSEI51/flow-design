@@ -77,8 +77,8 @@
 .gallery-detail-notes ul { list-style: none; margin: 0; padding: 0; }
 .gallery-fullscreen-open { overflow: hidden; }
 body.gallery-fullscreen-open .site-header, body.gallery-fullscreen-open .footer { display: none; }
-/* Full screen gives the stage every row that the top line, toolbar, and status do not use. */
-.gallery-fullscreen { position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; overflow: auto; padding: 0; background: var(--background); }
+/* Below the search and its message. Full screen gives the stage every row that the top line, toolbar, and status do not use. */
+.gallery-fullscreen { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; overflow: auto; padding: 0; background: var(--background); }
 .gallery-fullscreen .gallery-detail-top { flex: none; padding: .75rem clamp(1rem, 2vw, 2rem) 0; }
 .gallery-fullscreen .gallery-toolbar { flex: none; padding: .6rem clamp(1rem, 2vw, 2rem); border-top: 0; }
 .gallery-fullscreen .gallery-stage { flex: 1 1 0; height: auto; min-height: 12rem; margin-inline: 0; }
