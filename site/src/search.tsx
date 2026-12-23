@@ -3,7 +3,7 @@ import { Command, CommandCollection, CommandDialog, CommandEmpty, CommandGroup, 
 import { matchesSearch, normalizeSearchText } from "@/lib/search"
 import type { Locale } from "./content"
 
-type Entry = { value: string; label: string; title?: string; keywords: string[]; searchTerms?: string[]; text?: string[]; href: string; locale: Locale }
+type Entry = { value: string; label: string; title?: string; keywords: string[]; names?: string[]; searchTerms?: string[]; text?: string[]; href: string; locale: Locale }
 function resultTitle(entry: Entry): string {
   return entry.title ?? entry.label.replace(/ \| (?:Gallery \| Flow Design|Flow Design Docs|Flow Design)$/, "")
 }
@@ -14,14 +14,18 @@ function resultContext(entry: Entry): string | null {
   if (entry.href === `/flow-design/${entry.locale}/theme-builder/`) return entry.locale === "ja" ? "ツール" : "Tool"
   return null
 }
-// A page whose name is the query comes first, then names that start with it, then names that contain it, then pages that only mention it.
+// Pages whose name matches come first: the same as the query, then starting with it, then containing it; the shown title counts before
+// the other names. Then follow pages with a matching search term, in the same order, and then pages that only mention the query.
+// The heading of a section can be a whole sentence, so a section that only contains the query counts as a mention.
 function nameRank(entry: Entry, query: string): number {
-  const names = [resultTitle(entry), entry.label, ...(entry.searchTerms ?? [])]
   const text = normalizeSearchText(query)
-  const normalized = names.map(normalizeSearchText)
-  if (normalized.includes(text)) return 0
-  if (normalized.some((name) => name.startsWith(text))) return 1
-  return matchesSearch(names, query) ? 2 : 3
+  const match = (names: string[]) => {
+    const normalized = names.map(normalizeSearchText)
+    return normalized.includes(text) ? 0 : normalized.some((name) => name.startsWith(text)) ? 1 : matchesSearch(names, query) ? 2 : 3
+  }
+  const name = Math.min(match([resultTitle(entry), entry.label]) * 2, match(entry.names ?? []) * 2 + 1)
+  if (name >= 4 && entry.href.includes("#")) return 9
+  return name < 6 ? name : 6 + match(entry.searchTerms ?? [])
 }
 // Pressing the icon, padding, group heading or empty list area would move DOM focus to the dialog or the listbox, and typed text would be lost.
 // Options already keep focus in the input; this does the same for the rest of the dialog, so the input stays the only focused element.
@@ -40,7 +44,7 @@ export function SearchDialog({ open, onOpenChange, locale }: { open: boolean; on
     setQuery("")
     fetch(`${import.meta.env.BASE_URL}search-index.json`)
       .then((response) => { if (!response.ok) throw new Error("Index unavailable"); return response.json() as Promise<Entry[]> })
-      .then((items) => { if (active) setEntries(items.map((entry) => ({ ...entry, keywords: [...entry.keywords, ...(entry.searchTerms ?? []), ...(entry.text ?? [])] }))) })
+      .then((items) => { if (active) setEntries(items.map((entry) => ({ ...entry, keywords: [...entry.keywords, ...(entry.names ?? []), ...(entry.searchTerms ?? []), ...(entry.text ?? [])] }))) })
       .catch(() => { if (active) setError(true) })
     return () => { active = false }
   }, [open])

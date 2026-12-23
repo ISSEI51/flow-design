@@ -5,13 +5,13 @@ import rawPages from "../content/pages.json" with { type: "json" }
 type Copy = { heading: string }
 type Page = { path: string; source: string; ja: Copy; en: Copy; docs?: object; gallery?: object; searchTerms?: { ja?: string[] } }
 const pages = rawPages as unknown as Page[]
-type Entry = { label: string; title?: string; keywords: string[]; searchTerms?: string[]; href: string; locale: string }
+type Entry = { label: string; title?: string; keywords: string[]; names?: string[]; searchTerms?: string[]; href: string; locale: string }
 
 test("the search index has every page under its visible title, and the Japanese names of the Docs pages", async ({ request }) => {
   const index = await (await request.get("search-index.json")).json() as Entry[]
   for (const page of pages) for (const locale of ["ja", "en"] as const) {
     const href = `/flow-design/${locale}/${page.path ? `${page.path}/` : ""}`
-    const names = index.filter((entry) => entry.href === href).flatMap((entry) => [entry.label, entry.title ?? "", ...entry.keywords, ...(entry.searchTerms ?? [])])
+    const names = index.filter((entry) => entry.href === href).flatMap((entry) => [entry.label, entry.title ?? "", ...entry.keywords, ...(entry.names ?? []), ...(entry.searchTerms ?? [])])
     expect(names.some((name) => name.includes(page[locale].heading)), `${href}: ${page[locale].heading}`).toBe(true)
     if (locale === "ja" && page.docs) {
       const gallery = pages.find((candidate) => candidate.gallery && candidate.source === page.source)
@@ -35,6 +35,8 @@ for (const view of [{ name: "desktop", width: 1440, height: 900 }, { name: "mobi
       ["設定", "Settings", "docs/patterns/settings"], ["初期設定", "初期設定", "gallery/initial-setup"], ["変更履歴", "Changelog", "changelog"], ["テーマ", "Theme Builder", "theme-builder"],
       ["サインアップ", "アカウント登録", "gallery/sign-up"], ["パスワード再設定", "アカウントの復旧", "gallery/account-recovery"], ["はじめに", "はじめる", "docs/get-started"], ["インストール", "はじめる", "docs/get-started"],
       ["プルダウン", "Select", "docs/components/select"], ["セレクトボックス", "Select", "docs/components/select"], ["トグル", "Switch", "docs/components/switch"],
+      // A page with the word in its name comes before a page that has it only as a search term.
+      ["権限", "Permission States", "docs/patterns/permission-states"], ["表", "Table", "docs/components/table"], ["メニュー", "Dropdown Menu", "docs/components/dropdown-menu"], ["Import", "Import", "docs/pages/import"],
     ]) {
       await input.fill(query)
       await expect(first.locator("span").first(), query).toHaveText(title)
@@ -52,7 +54,9 @@ for (const view of [{ name: "desktop", width: 1440, height: 900 }, { name: "mobi
     await page.goto("en/")
     await page.getByRole("button", { name: "Search" }).click()
     const input = page.getByRole("combobox", { name: "Search documentation" })
-    for (const [query, title] of [["login", "Sign In"], ["password", "Account Recovery"], ["register", "Sign Up"], ["toggle", "Switch"], ["modal", "Dialog"], ["install", "Get Started"], ["getting started", "Get Started"]]) {
+    for (const [query, title] of [["login", "Sign In"], ["password", "Account Recovery"], ["register", "Sign Up"], ["toggle", "Switch"], ["modal", "Dialog"], ["install", "Get Started"], ["getting started", "Get Started"],
+      // A page with the word in its name comes before a page that has it only as a search term.
+      ["upload", "File Upload"], ["permission", "Permission States"], ["dropdown", "Dropdown Menu"], ["confirm", "Confirmation"], ["create", "Create & Edit"], ["setup", "Initial Setup"], ["menu", "Dropdown Menu"]]) {
       await input.fill(query)
       await expect(page.getByRole("option").first().locator("span").first(), query).toHaveText(title)
     }

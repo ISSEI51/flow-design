@@ -45,9 +45,16 @@ function assetLinks(page) {
   return [...[...styles].map((file) => `<link rel="stylesheet" crossorigin href="${base}${file}">`), ...[...scripts].map((file) => `<link rel="modulepreload" crossorigin href="${base}${file}">`)].join("")
 }
 const entries = []
-// The names that find a page: its heading and searchTerms, and those of the other page of the same screen (Docs and Gallery).
+// The names of a page: its heading and that of the other page of the same screen (Docs and Gallery). In Japanese, the
+// searchTerms of a page that has only an English name are its names. Other searchTerms find the page too, but after pages with the name.
 const sameScreen = (page, other) => page.source === other.source && Boolean(page.docs && other.gallery || page.gallery && other.docs)
-const pageNames = (page, locale) => [...new Set(pages.filter((other) => other === page || sameScreen(page, other)).flatMap((other) => [other[locale].heading, ...(other.searchTerms?.[locale] ?? [])]))]
+const searchNames = (page, locale) => {
+  const screen = pages.filter((other) => other === page || sameScreen(page, other))
+  const names = screen.map((other) => other[locale].heading)
+  const terms = screen.flatMap((other) => other.searchTerms?.[locale] ?? [])
+  if (locale === "ja" && !names.some((name) => /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(name))) names.push(...terms)
+  return { names: [...new Set(names)], searchTerms: [...new Set(terms.filter((term) => !names.includes(term)))] }
+}
 const sitemap = []
 let markdownHeadingCount = 0
 const pageData = await createPageData(pages)
@@ -75,7 +82,7 @@ for (const page of pages) {
         ...[...section.text.matchAll(/\b[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*\b/g)].map((match) => match[0]),
         ...(section.searchTerms ?? []),
       ])
-      entries.push({ value: `${locale}:${page.id}`, label: copy.title, keywords: [copy.description, copy.heading, copy.body, ...(copy.usage ? [copy.usage] : []), ...new Set(guideKeywords)], href: url(locale, page), searchTerms: pageNames(page, locale), locale })
+      entries.push({ value: `${locale}:${page.id}`, label: copy.title, keywords: [copy.description, copy.heading, copy.body, ...(copy.usage ? [copy.usage] : []), ...new Set(guideKeywords)], href: url(locale, page), ...searchNames(page, locale), locale })
     }
     entries.push(...websiteStatic.searchEntries(page.id, locale).map((entry) => ({ value: entry.value, label: entry.label, keywords: entry.keywords, href: `${url(locale, page)}#${entry.anchor}`, locale })))
   }
@@ -98,7 +105,7 @@ async function scan(dir) {
       markdownHeadingCount += headings.length
       const document = `docs/${relative}`
       const routed = pages.find((candidate) => candidate.source === document && (candidate.docs || candidate.id === "changelog" || candidate.id === "docs-get-started" || candidate.id === "docs-design-tokens" || candidate.id === "docs-registry"))
-      entries.push({ value: `source:${relative}`, label: headings[0], keywords: headings.slice(1), ...(routed ? { title: routed.ja.heading, searchTerms: pageNames(routed, "ja"), text: [...new Set([routed.ja.description, routed.ja.body, ...(routed.ja.usage ? [routed.ja.usage] : [])])] } : {}), href: routed ? url("ja", routed) : `https://github.com/ISSEI51/flow-design/blob/main/docs/${relative}`, locale: "ja" })
+      entries.push({ value: `source:${relative}`, label: headings[0], keywords: headings.slice(1), ...(routed ? { title: routed.ja.heading, ...searchNames(routed, "ja"), text: [...new Set([routed.ja.description, routed.ja.body, ...(routed.ja.usage ? [routed.ja.usage] : [])])] } : {}), href: routed ? url("ja", routed) : `https://github.com/ISSEI51/flow-design/blob/main/docs/${relative}`, locale: "ja" })
     }
   }
 }

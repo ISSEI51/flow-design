@@ -138,6 +138,14 @@ for (const [locale, copyLabel] of [["ja", "コードをコピー"], ["en", "Copy
       const message = block.getByRole("alert")
       await expect(message).toBeVisible()
       const line = (await block.locator(".docs-code-line").first().boundingBox())!
+      for (const clickCount of [2, 3]) {
+        await page.mouse.click(line.x + 30, line.y + 8, { clickCount })
+        expect(await page.evaluate(() => getSelection()!.toString().length)).toBeGreaterThan(0)
+        await expect(message).toBeVisible()
+        // A press on selected text would drag that text. The wait is longer than the time between the clicks of a double click.
+        await page.evaluate(() => getSelection()!.removeAllRanges())
+        await page.waitForTimeout(600)
+      }
       await page.mouse.move(line.x + 4, line.y + 8)
       await page.mouse.down()
       await page.mouse.move(line.x + 120, line.y + 8, { steps: 5 })
