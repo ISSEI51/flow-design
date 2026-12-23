@@ -887,6 +887,7 @@
       },
       "document": "docs/web/patterns/dashboard-layout.md",
       "registryDependencies": [
+        "button",
         "data-states",
         "foundation",
         "popover",

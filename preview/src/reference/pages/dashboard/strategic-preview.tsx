@@ -57,7 +57,7 @@ import {
   type TargetMetric,
 } from "../.."
 import { contentScrollElement, ReferencePreview, useAccessSignal, useDataSignal, useMockNow, type ReferencePageContext } from "../../adapter"
-import { useFocusAcrossContextDisplays, useReloadOnWorkspaceDay, useWorkspaceSettingsSignal, type ContextDisplay } from "../context-refresh"
+import { ContextDisplayFocus, useReloadOnWorkspaceDay, useWorkspaceSettingsSignal, type ContextDisplay } from "../context-refresh"
 import { baselineShort, comparisonShort, dateTime, describeFilters, filterParams, formatOf, monthDay, planDisplayName, regionName, unfairReason, yenFormat } from "./dashboard-preview-shared"
 import { unfairReasonShort } from "@/pages/analytics/analytics-format"
 
@@ -108,44 +108,52 @@ export function StrategicScreen(props: Ctx & { locale?: "ja" | "en" }) {
   useReloadOnWorkspaceDay(context, context.data, now)
   const accessFailed = content.mode === "pending" && (content.status === "error" || content.status === "stale")
   const display: ContextDisplay = content.mode === "hidden" ? "hidden" : accessFailed ? "access-error" : context.data ? "content" : context.status === "error" ? "failure" : "pending"
-  // 取得し直しの失敗で画面の内容を外したとき、その後に表示を置き換えたときに、外れた要素にあったフォーカスを、次の表示の h1 へ移す
-  const heading = useFocusAcrossContextDisplays(display)
+  // 表示を置き換えて、フォーカスのあった要素が外れたときに、フォーカスを次の表示の h1 へ移す（ContextDisplayFocus）
+  const heading = useRef<HTMLHeadingElement>(null)
   if (content.mode === "hidden") {
     return (
-      <PageLayout width="wide">
-        <AccessState kind="forbidden" title={locale === "en" ? "You cannot view this dashboard" : "ダッシュボードを表示する権限がありません"} description={locale === "en" ? "Ask a workspace administrator for access." : "必要な場合は、組織の管理者に閲覧の権限を依頼してください。"} data-testid="strategic-forbidden" />
-      </PageLayout>
+      <ContextDisplayFocus display={display} heading={heading}>
+        <PageLayout width="wide">
+          <AccessState kind="forbidden" title={locale === "en" ? "You cannot view this dashboard" : "ダッシュボードを表示する権限がありません"} description={locale === "en" ? "Ask a workspace administrator for access." : "必要な場合は、組織の管理者に閲覧の権限を依頼してください。"} data-testid="strategic-forbidden" />
+        </PageLayout>
+      </ContextDisplayFocus>
     )
   }
   // 認可を確かめられない（通信の失敗など）：読み込み中のまま止めず、理由と取得し直す操作を示す
   if (accessFailed) {
     return (
-      <PageLayout width="wide" data-testid="strategic-access-error">
-        <h1 ref={heading} className="text-page-title">{locale === "en" ? "Business overview" : "事業の状況"}</h1>
-        <DataRegionError title={locale === "en" ? "Could not verify access" : "権限を確認できませんでした"} description={locale === "en" ? "Check your connection and try again. Metrics stay hidden until access is verified." : "接続を確かめてから、もう一度確認してください。権限を確認するまで、集計の値は表示しません。"} onRetry={access.reload} retryLabel={locale === "en" ? "Try again" : "もう一度確認"} />
-      </PageLayout>
+      <ContextDisplayFocus display={display} heading={heading}>
+        <PageLayout width="wide" data-testid="strategic-access-error">
+          <h1 ref={heading} className="text-page-title">{locale === "en" ? "Business overview" : "事業の状況"}</h1>
+          <DataRegionError title={locale === "en" ? "Could not verify access" : "権限を確認できませんでした"} description={locale === "en" ? "Check your connection and try again. Metrics stay hidden until access is verified." : "接続を確かめてから、もう一度確認してください。権限を確認するまで、集計の値は表示しません。"} onRetry={access.reload} retryLabel={locale === "en" ? "Try again" : "もう一度確認"} />
+        </PageLayout>
+      </ContextDisplayFocus>
     )
   }
   if (!context.data) {
     const failed = context.status === "error"
     return (
-      <PageLayout width="wide" data-testid="strategic-loading" aria-busy={failed ? undefined : "true"}>
-        <h1 ref={heading} className="text-page-title">
-          {locale === "en" ? "Business overview" : "事業の状況"}
-        </h1>
-        {failed ? (
-          <DataRegionError title={locale === "en" ? "Could not load analytics" : "集計の情報を取得できませんでした"} description={locale === "en" ? "Check your connection and try again." : "接続を確かめてから、もう一度取得してください。"} onRetry={context.reload} retryLabel={locale === "en" ? "Try again" : undefined} />
-        ) : (
-          <div aria-hidden="true" className="flex flex-col gap-8">
-            <Skeleton className="h-10 w-full max-w-xl" />
-            <Skeleton className="h-24 w-full max-w-md" />
-          </div>
-        )}
-      </PageLayout>
+      <ContextDisplayFocus display={display} heading={heading}>
+        <PageLayout width="wide" data-testid="strategic-loading" aria-busy={failed ? undefined : "true"}>
+          <h1 ref={heading} className="text-page-title">
+            {locale === "en" ? "Business overview" : "事業の状況"}
+          </h1>
+          {failed ? (
+            <DataRegionError title={locale === "en" ? "Could not load analytics" : "集計の情報を取得できませんでした"} description={locale === "en" ? "Check your connection and try again." : "接続を確かめてから、もう一度取得してください。"} onRetry={context.reload} retryLabel={locale === "en" ? "Try again" : undefined} />
+          ) : (
+            <div aria-hidden="true" className="flex flex-col gap-8">
+              <Skeleton className="h-10 w-full max-w-xl" />
+              <Skeleton className="h-24 w-full max-w-md" />
+            </div>
+          )}
+        </PageLayout>
+      </ContextDisplayFocus>
     )
   }
   return (
-    <StrategicContent {...props} locale={locale} context={context.data} access={access} verified={content.mode !== "pending"} dataSignal={dataSignal} />
+    <ContextDisplayFocus display={display} heading={heading}>
+      <StrategicContent {...props} locale={locale} context={context.data} access={access} verified={content.mode !== "pending"} dataSignal={dataSignal} />
+    </ContextDisplayFocus>
   )
 }
 

@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from "react"
+import { useRef, type ReactNode, type RefObject } from "react"
 
 import { Skeleton } from "@/components/ui/skeleton"
 import { fromDateString } from "@/lib/date"
@@ -13,7 +13,7 @@ import type { RegionState } from "@/pages/analytics/analytics-format"
 
 import { referenceDataScopeKey, referenceScopeKey, toPeriodContext, type AnalysisContext, type PermissionId, type ReferenceBackend, type ReferenceGrants, type RequestScope } from "../.."
 import { useAccessSignal, useDataSignal, useMockNow } from "../../adapter"
-import { useFocusAcrossContextDisplays, useReloadOnWorkspaceDay, type ContextDisplay } from "../context-refresh"
+import { ContextDisplayFocus, useReloadOnWorkspaceDay, type ContextDisplay } from "../context-refresh"
 import { failureOf, type DimensionChoices } from "./analytics-data"
 
 // Analytics の個別のプレビューの、3 つの画面が共有する接続（プレビュー専用）。
@@ -114,73 +114,83 @@ export function AnalyticsGate({
   const verifying: Verifying = access.status === "stale" ? "stale" : content.mode === "pending" ? "pending" : false
   const base = useAnalyticsBase(backend, scope, access, allowed || Boolean(verifying))
   const baseFailed = content.mode !== "hidden" && access.status !== "error" && base.status === "error"
-  const display: ContextDisplay = content.mode === "hidden" ? "hidden" : access.status === "error" ? "access-error" : baseFailed ? "failure" : !base.data ? "pending" : "content"
-  // 取得し直しの失敗で画面の内容を外したとき、その後に表示を置き換えたときに、外れた要素にあったフォーカスを、次の表示の h1 へ移す
-  const heading = useFocusAcrossContextDisplays(display)
+  const display: ContextDisplay = content.mode === "hidden" ? "hidden" : access.status === "error" ? "access-error" : baseFailed ? "failure" : !base.data ? "pending" : access.status === "stale" ? "access-stale" : "content"
+  // 表示を置き換えて、フォーカスのあった要素が外れたときに、フォーカスを次の表示の h1 へ移す（ContextDisplayFocus）
+  const heading = useRef<HTMLHeadingElement>(null)
   if (content.mode === "hidden") {
     return (
-      <PageLayout width="wide">
-        <AccessState kind="forbidden" title={forbiddenTitle ?? (locale === "en" ? "You cannot view analytics" : "分析を表示する権限がありません")} data-testid="analytics-forbidden" />
-      </PageLayout>
+      <ContextDisplayFocus display={display} heading={heading}>
+        <PageLayout width="wide">
+          <AccessState kind="forbidden" title={forbiddenTitle ?? (locale === "en" ? "You cannot view analytics" : "分析を表示する権限がありません")} data-testid="analytics-forbidden" />
+        </PageLayout>
+      </ContextDisplayFocus>
     )
   }
   if (access.status === "error") {
     return (
-      <PageLayout width="wide">
-        <GateHeading title={title} breadcrumb={breadcrumb} heading={heading} />
-        <DataRegionError title={locale === "en" ? "Could not verify access" : "権限を確認できませんでした"} onRetry={access.reload} retryLabel={locale === "en" ? "Try again" : undefined} data-testid="analytics-access-error" />
-      </PageLayout>
+      <ContextDisplayFocus display={display} heading={heading}>
+        <PageLayout width="wide">
+          <GateHeading title={title} breadcrumb={breadcrumb} heading={heading} />
+          <DataRegionError title={locale === "en" ? "Could not verify access" : "権限を確認できませんでした"} onRetry={access.reload} retryLabel={locale === "en" ? "Try again" : undefined} data-testid="analytics-access-error" />
+        </PageLayout>
+      </ContextDisplayFocus>
     )
   }
   // 最初の取得の失敗と、取得し直しの失敗（前の文脈は破棄している）。見出し（と Breadcrumb）は、内容を表示していたときと同じ位置に置く
   if (baseFailed) {
     const f = failureOf(base.error, locale === "en" ? "Could not load analysis conditions" : "集計の条件を取得できませんでした", locale)
     return (
-      <PageLayout width="wide">
-        <GateHeading title={title} breadcrumb={breadcrumb} heading={heading} />
-        <DataRegionError
-          title={f.title}
-          // 画面の入口の失敗では、ほかの領域も表示していない（領域の失敗の既定の文を使わない）
-          description={f.kind === "restricted" ? f.description : locale === "en" ? "Please try again later." : "時間をおいて、もう一度お試しください。"}
-          onRetry={f.retry ? base.reload : undefined}
-          retryLabel={locale === "en" ? "Try again" : undefined}
-          variant={f.kind === "restricted" ? "warning" : "destructive"}
-          data-testid="analytics-base-error"
-        />
-      </PageLayout>
+      <ContextDisplayFocus display={display} heading={heading}>
+        <PageLayout width="wide">
+          <GateHeading title={title} breadcrumb={breadcrumb} heading={heading} />
+          <DataRegionError
+            title={f.title}
+            // 画面の入口の失敗では、ほかの領域も表示していない（領域の失敗の既定の文を使わない）
+            description={f.kind === "restricted" ? f.description : locale === "en" ? "Please try again later." : "時間をおいて、もう一度お試しください。"}
+            onRetry={f.retry ? base.reload : undefined}
+            retryLabel={locale === "en" ? "Try again" : undefined}
+            variant={f.kind === "restricted" ? "warning" : "destructive"}
+            data-testid="analytics-base-error"
+          />
+        </PageLayout>
+      </ContextDisplayFocus>
     )
   }
   // 最初の認可の確認と、文脈の最初の取得の間は、見出しだけを示す
   if (!base.data) {
     return (
-      <PageLayout width="wide" aria-busy="true" data-testid="analytics-pending">
-        <GateHeading title={title} breadcrumb={breadcrumb} heading={heading} />
-        <div className="flex flex-col gap-4" aria-hidden="true">
-          <Skeleton className="h-10 w-full max-w-xl" />
-          <Skeleton className="h-32 w-full" />
-        </div>
-        <span className="sr-only" role="status">
-          {locale === "en" ? "Loading" : "読み込み中"}
-        </span>
-      </PageLayout>
+      <ContextDisplayFocus display={display} heading={heading}>
+        <PageLayout width="wide" aria-busy="true" data-testid="analytics-pending">
+          <GateHeading title={title} breadcrumb={breadcrumb} heading={heading} />
+          <div className="flex flex-col gap-4" aria-hidden="true">
+            <Skeleton className="h-10 w-full max-w-xl" />
+            <Skeleton className="h-32 w-full" />
+          </div>
+          <span className="sr-only" role="status">
+            {locale === "en" ? "Loading" : "読み込み中"}
+          </span>
+        </PageLayout>
+      </ContextDisplayFocus>
     )
   }
   return (
-    <>
-      {/* 権限の再確認に失敗した（stale）：画面の構造は残し、各領域の値は表示しない。再確認の操作を示す */}
-      {access.status === "stale" && (
-        <div className="mx-auto w-full max-w-(--page-width-wide,90rem) px-4 pt-4 md:px-6" data-testid="analytics-access-stale">
-          <DataRegionError
-            variant="warning"
-            title={locale === "en" ? "Could not verify current access" : "最新の権限を確認できませんでした"}
-            description={locale === "en" ? "Metrics and details remain hidden until access is verified." : "確認できるまで、集計の値と明細を表示しません。"}
-            onRetry={access.reload}
-            retryLabel={locale === "en" ? "Verify access again" : "権限を再確認"}
-          />
-        </div>
-      )}
-      {children({ base: base.data, access, scopeKey, dataScope, verifying })}
-    </>
+    <ContextDisplayFocus display={display} heading={heading}>
+      <>
+        {/* 権限の再確認に失敗した（stale）：画面の構造は残し、各領域の値は表示しない。再確認の操作を示す */}
+        {access.status === "stale" && (
+          <div className="mx-auto w-full max-w-(--page-width-wide,90rem) px-4 pt-4 md:px-6" data-testid="analytics-access-stale">
+            <DataRegionError
+              variant="warning"
+              title={locale === "en" ? "Could not verify current access" : "最新の権限を確認できませんでした"}
+              description={locale === "en" ? "Metrics and details remain hidden until access is verified." : "確認できるまで、集計の値と明細を表示しません。"}
+              onRetry={access.reload}
+              retryLabel={locale === "en" ? "Verify access again" : "権限を再確認"}
+            />
+          </div>
+        )}
+        {children({ base: base.data, access, scopeKey, dataScope, verifying })}
+      </>
+    </ContextDisplayFocus>
   )
 }
 
