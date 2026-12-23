@@ -214,7 +214,7 @@ export const transientReason = (permit: Permit) => !permit.allowed && permit.pre
  * 一時的な理由か（接続、機能の停止、権限の確認中と確認の失敗）。利用者が何もしなくても現れて消えるため、見える行に置かず、
  * 操作の説明と、押したときの Popover で示す（blocked-press.tsx。下の操作を動かさない）
  */
-export const temporaryReason = (permit: Permit) => !permit.allowed && isTemporaryRestriction(permit.presentation.reason)
+export const temporaryReason = (permit: Permit) => !permit.allowed && isTemporaryRestriction(permit.presentation.reason?.kind)
 
 /** 止めた理由の種類（許可されている場合は null）。BlockedReason と ConfirmActionDialog の blockedReasonKind に渡す */
 export const restrictionKindOf = (permit: Permit): RestrictionKind | null => (permit.allowed ? null : (permit.presentation.reason?.kind ?? null))

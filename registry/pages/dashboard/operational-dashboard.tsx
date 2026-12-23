@@ -7,9 +7,9 @@ import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
-import { isTemporaryRestriction, type ActionPresentation } from "@/patterns/access-decision"
+import { isTemporaryRestriction, type ActionPresentation, type RestrictionKind } from "@/patterns/access-decision"
 import { AnalysisRegion, revealOrder } from "@/patterns/analysis-region"
-import { TemporaryReason, useBlockedPress } from "@/patterns/blocked-press"
+import { BlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 import { ConfirmActionDialog } from "@/patterns/confirm-action"
 import { DrillDownLink } from "@/patterns/drill-down"
 import { JobStatusItem, JobStatusList } from "@/patterns/job-status"
@@ -177,15 +177,15 @@ type OperationalDashboardProps = {
     checking: boolean
     onCheck: () => void
     lastConfirmedLabel?: string | null
-    /**
-     * 製品のヘッダー（System Banner）が、同じ接続の状態と「再接続を試す」を示しているか。true の場合は、タイトルの右に接続の状態を
-     * 繰り返さない（機能の問題と権限の確認は示す）。省略すると、タイトルの右に示す。ヘッダーに示していないのに true にすると、
-     * 操作を止めた理由が、押すまで見えなくなる
-     */
-    shownInHeader?: boolean
     /** 権限を確かめ直しているか（接続が回復した後と、権限の変更の知らせの後）。確認が終わるまで、処理の操作を止め、タイトルの右に示す */
     checkingAccess?: boolean
   }
+  /**
+   * 製品のヘッダー（System Banner）が、接続の状態と「再接続を試す」、機能の問題とその影響を示しているか。true の場合は、タイトルの右に
+   * 接続と機能の問題を繰り返さない（権限の確認中だけを示す。停止した領域の「更新停止」は残る）。省略すると、タイトルの右に示す。
+   * ヘッダーに示していないのに true にすると、操作を止めた理由が、押すまで見えなくなる
+   */
+  systemStateInHeader?: boolean
   /** 更新の方式。更新の頻度と取得は製品が決める */
   updates: {
     auto: boolean
@@ -249,7 +249,7 @@ const serviceBlock = (unavailable: { serviceLabel: string } | null | undefined, 
   unavailable ? (locale === "en" ? `This action is unavailable because ${unavailable.serviceLabel} is not available.` : `${unavailable.serviceLabel}を利用できないため、操作できません。`) : null
 
 /** 一時的な理由で止めている領域の、理由の文と、その要素の id */
-type RegionBlock = { id: string; text: string } | null
+type RegionBlock = { id: string; text: string; kind: RestrictionKind } | null
 
 /** 対応が必要な事項。結果が不明の処理、失敗した処理の順（重大な順）。接続と機能の障害は含めない（SystemState が示す） */
 function collectIssues(
@@ -264,7 +264,7 @@ function collectIssues(
   const issues: Issue[] = []
   // 権限がない（一時的でない）場合だけ、理由を見える説明に含める。確認中などの一時的な理由は、blocks.queue で止める
   const { presentation } = queueActions
-  const permissionBlocked = presentation.mode !== "enabled" && !isTemporaryRestriction(presentation.reason)
+  const permissionBlocked = presentation.mode !== "enabled" && !isTemporaryRestriction(presentation.reason.kind)
   // この画面で送った処理の結果が不明（処理の対象の行の中にも示す）
   for (const [index, r] of (queue.data?.rows ?? []).entries()) {
     if (r.processedLabel || (r.operation?.state !== "unknown" && r.operation?.state !== "checking")) continue
@@ -355,12 +355,12 @@ function collectIssues(
  * 見えるのは状態の語だけにし、影響と再接続の操作は、押して開く Popover に置く。状態の変化は、常に置いた role="status" で読み上げる。
  * 状態がなくなると、語は見えなくなりフォーカスを受けられない。語か Popover にフォーカスがあった場合は、ページのタイトルへ移す
  */
-function SystemState({ connection, services, locale, titleRef }: { connection: OperationalDashboardProps["connection"]; services: readonly OperationalService[]; locale: "ja" | "en"; titleRef: React.RefObject<HTMLHeadingElement | null> }) {
+function SystemState({ connection, inHeader, services, locale, titleRef }: { connection: OperationalDashboardProps["connection"]; inHeader: boolean; services: readonly OperationalService[]; locale: "ja" | "en"; titleRef: React.RefObject<HTMLHeadingElement | null> }) {
   const en = locale === "en"
-  // ヘッダーが接続の状態を示している場合は、ここでは接続を扱わない
-  const status = connection.shownInHeader ? "online" : connection.status
+  // ヘッダーが接続と機能の問題を示している場合は、ここでは権限の確認中だけを扱う
+  const status = inHeader ? "online" : connection.status
   const checkingAccess = connection.status === "online" && connection.checkingAccess === true
-  const problems = services.filter((s) => s.health !== "operational")
+  const problems = inHeader ? [] : services.filter((s) => s.health !== "operational")
   const words = {
     offline: en ? "Disconnected" : "接続できません",
     connecting: en ? "Checking connection" : "接続を確認中",
@@ -398,7 +398,7 @@ function SystemState({ connection, services, locale, titleRef }: { connection: O
   const word = "inline-flex items-center gap-1 whitespace-nowrap text-caption tabular-nums"
   return (
     <div className="grid items-center justify-items-start *:col-start-1 *:row-start-1" data-part="system-state">
-      {[...(connection.shownInHeader ? [] : [words.offline, words.connecting]), words.access, words.services(8)].map((label) => (
+      {(inHeader ? [words.access] : [words.offline, words.connecting, words.access, words.services(8)]).map((label) => (
         <span key={label} aria-hidden="true" className={cn(word, "invisible")}>
           <span className="size-4" />
           {label}
@@ -502,7 +502,7 @@ function UnavailableNotice({ region, waiting, what, locale, onShow }: { region: 
     <div className="flex min-w-0 flex-col items-start gap-1" data-testid="ops-region-unavailable">
       <ServiceHealthLabel health={health} label={en ? `${waiting.serviceLabel}: ${health.replaceAll("-", " ")}` : `${waiting.serviceLabel}：${conditionLabels[health]}`} />
       <p className="text-ui text-muted-foreground">{en ? `${what} ${unavailable ? "is unavailable" : "is available"}.` : `${what}を表示${unavailable ? "できません" : "できます"}。`}</p>
-      {unavailable && <TemporaryReason id={reasonId}>{en ? `${what} cannot be shown because ${unavailable.serviceLabel} is not available.` : `${unavailable.serviceLabel}を利用できないため、表示できません。`}</TemporaryReason>}
+      {unavailable && <BlockedReason kind="service" id={reasonId}>{en ? `${what} cannot be shown because ${unavailable.serviceLabel} is not available.` : `${unavailable.serviceLabel}を利用できないため、表示できません。`}</BlockedReason>}
       <Button
         variant="outline"
         size="sm"
@@ -617,6 +617,7 @@ function OperationalDashboard({
   description,
   labels: labelsProp,
   connection,
+  systemStateInHeader = false,
   updates,
   services,
   workload,
@@ -638,9 +639,12 @@ function OperationalDashboard({
   const idBase = `ops-${React.useId().replace(/[^a-zA-Z0-9_-]/g, "")}`
   const block = connectionBlock(connection, locale)
   const { presentation } = queueActions
-  const accessPending = presentation.mode !== "enabled" && isTemporaryRestriction(presentation.reason) ? (queueActions.reason ?? tr("権限を確認しています。確認できるまで、操作できません。", "Checking your permissions. Actions are unavailable until they are confirmed.")) : null
-  const blockOf = (region: "queue" | "jobs", text: string | null): RegionBlock => (text ? { id: `${idBase}-${region}-block`, text } : null)
-  const blocks = { queue: blockOf("queue", block ?? serviceBlock(queue.unavailable, locale) ?? accessPending), jobs: blockOf("jobs", block ?? serviceBlock(jobs.unavailable, locale)) }
+  const accessPending = presentation.mode !== "enabled" && isTemporaryRestriction(presentation.reason.kind) ? (queueActions.reason ?? tr("権限を確認しています。確認できるまで、操作できません。", "Checking your permissions. Actions are unavailable until they are confirmed.")) : null
+  const blockOf = (region: "queue" | "jobs", unavailable: { serviceLabel: string } | null | undefined, access: string | null): RegionBlock => {
+    const text = block ?? serviceBlock(unavailable, locale) ?? access
+    return text ? { id: `${idBase}-${region}-block`, text, kind: block ? (connection.status === "online" ? "unresolved" : "connectivity") : unavailable ? "service" : "unresolved" } : null
+  }
+  const blocks = { queue: blockOf("queue", queue.unavailable, accessPending), jobs: blockOf("jobs", jobs.unavailable, null) }
   const { pressProps, pressReason } = useBlockedPress()
   const issues = collectIssues({ jobs, queue, queueActions, held }, labels, blocks, idBase, locale)
   const workloadHold = useUnavailableRegion(workload)
@@ -754,7 +758,7 @@ function OperationalDashboard({
           <PageHeaderContent>
             <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
               <PageHeaderTitle ref={titleRef}>{title}</PageHeaderTitle>
-              <SystemState connection={connection} services={services.data?.items ?? []} locale={locale} titleRef={titleRef} />
+              <SystemState connection={connection} inHeader={systemStateInHeader} services={services.data?.items ?? []} locale={locale} titleRef={titleRef} />
             </div>
             {description && <PageHeaderDescription>{description}</PageHeaderDescription>}
           </PageHeaderContent>
@@ -785,7 +789,7 @@ function OperationalDashboard({
           {announcement}
         </p>
         {/* 止めた操作の理由（見える行にしない）。操作の説明にし、押したときに操作の近くで示す */}
-        {[blocks.queue, blocks.jobs].map((b) => b && <TemporaryReason key={b.id} id={b.id} data-testid="ops-block-reason">{b.text}</TemporaryReason>)}
+        {[blocks.queue, blocks.jobs].map((b) => b && <BlockedReason kind={b.kind} key={b.id} id={b.id} data-testid="ops-block-reason">{b.text}</BlockedReason>)}
         {pressReason}
 
         <SectionStack spacing="section">
@@ -1058,7 +1062,7 @@ function OperationalDashboard({
           variant="destructive"
           targetKey={rejecting ? `${rejecting.row.id}:${rejecting.seq}` : undefined}
           // 領域を止めている理由（接続、機能の停止、権限の確認中）がある間は、その種類。ない場合は、権限の理由の種類
-          blockedReasonKind={blocks.queue ? (block ? "connectivity" : queue.unavailable ? "service" : "unresolved") : presentation.mode !== "enabled" ? presentation.reason.kind : null}
+          blockedReasonKind={blocks.queue ? blocks.queue.kind : presentation.mode !== "enabled" ? presentation.reason.kind : null}
           blockedReason={blocks.queue === null && presentation.mode !== "enabled" ? (queueActions.reason ?? tr("この操作の権限がありません", "You do not have permission for this action.")) : blocks.queue?.text}
           onConfirm={async () => (rejecting ? queueActions.onReject(rejecting.row.id, rejecting.row.version) : undefined)}
           finalFocus={afterReject}

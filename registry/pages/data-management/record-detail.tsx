@@ -12,7 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useToast } from "@/components/ui/toast"
 import { AccessState } from "@/patterns/access-state"
-import { BlockedReason, MenuBlockedReason, TemporaryReason, useBlockedPress } from "@/patterns/blocked-press"
+import { BlockedReason, MenuBlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 import { useBrowseData } from "@/patterns/browse-data"
 import { ConfirmActionDialog, useUndoableAction } from "@/patterns/confirm-action"
 import { DataRegionError, LoadingReveal } from "@/patterns/data-states"
@@ -263,6 +263,7 @@ function RecordDetailBody(props: RecordDetailProps) {
   const temporaryReasons = new Set([edit, archiving].filter(temporaryReason).map((p) => p.reason))
   const shownReasons = reasons.filter((r) => !temporaryReasons.has(r))
   const reasonId = (r: string | null) => (r ? `record-detail-reason-${reasons.indexOf(r)}` : undefined)
+  const reasonKind = (r: string) => restrictionKindOf([edit, archiving].find((p) => p.reason === r) ?? edit)
   const title = record ? record.name : t("顧客の詳細")
 
   const header = (
@@ -310,16 +311,16 @@ function RecordDetailBody(props: RecordDetailProps) {
         </PageHeaderActions>
       )}
       {record && reasons.filter((r) => temporaryReasons.has(r)).map((r) => (
-        <TemporaryReason key={r} id={reasonId(r)}>
+        <BlockedReason key={r} id={reasonId(r)} kind={reasonKind(r)}>
           {r}
-        </TemporaryReason>
+        </BlockedReason>
       ))}
       {record && shownReasons.length > 0 && (
         <div className="basis-full flex flex-col gap-1 text-ui text-muted-foreground" data-testid="record-detail-restrictions">
           {shownReasons.map((r) => (
-            <p key={r} id={reasonId(r)}>
+            <BlockedReason key={r} id={reasonId(r)} kind={reasonKind(r)}>
               {r}
-            </p>
+            </BlockedReason>
           ))}
         </div>
       )}

@@ -231,7 +231,7 @@ function PrerequisiteForm({ id, onResolve }: { id: string; onResolve: (id: strin
 
 /** 解決の方法（Resolution）がある理由か */
 const hasResolution = (reason: Restriction<Permission, Feature>) =>
-  !isTemporaryRestriction(reason) || (reason.kind === "unresolved" && (reason.status === "error" || reason.status === "stale" || Boolean(reason.missing?.length && reason.status === "refreshing")))
+  !isTemporaryRestriction(reason.kind) || (reason.kind === "unresolved" && (reason.status === "error" || reason.status === "stale" || Boolean(reason.missing?.length && reason.status === "refreshing")))
 
 /** 理由に対応する、実際に利用できる解決の方法。利用できる方法がない理由（障害、接続、処理中）には何も置かない */
 export function Resolution({

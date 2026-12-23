@@ -135,7 +135,6 @@ const text = {
     opsJobs: "取り込みと長時間の処理を利用できないため、操作できません。",
     listOffline: "オフラインのため操作できません。接続が戻ると操作できます",
     adminService: "障害のため、この機能は一時的に利用できません",
-    issues: "機能の問題 1件",
   },
   en: {
     opsOffline: "Actions are unavailable while disconnected. Check the connection and try again.",
@@ -143,7 +142,6 @@ const text = {
     opsJobs: "This action is unavailable because imports is not available.",
     listOffline: "This action is unavailable offline. It will be available when the connection returns.",
     adminService: "This feature is temporarily unavailable because of a service issue",
-    issues: "1 service issue",
   },
 } as const
 
@@ -214,16 +212,11 @@ for (const locale of ["ja", "en"] as const) {
       await expect(page.locator("[data-slot=analysis-region-refresh-failed-detail]")).toContainText(locale === "en" ? "Previously loaded results are shown (Results as of" : "時点の結果を表示しています。")
       await page.keyboard.press("Escape")
       await expect(page.locator("[data-slot=analysis-region-refresh-failed-detail]")).toHaveCount(0)
-      // 機能の問題は、ページのタイトルの右の確保した場所で示し、影響を Popover に置く
-      const state = page.getByTestId("ops-service-state")
-      await expect(state).toHaveText(T.issues)
-      await state.click()
-      await expect(page.getByTestId("ops-service-issues").getByRole("listitem")).toHaveCount(1)
-      // 開いたまま回復したら、閉じて、フォーカスをページのタイトルへ移す
-      await setState(page, "analytics", false)
-      await expect(page.getByTestId("ops-state-detail")).toHaveCount(0)
-      await expect(page.locator(`${MAIN} h1`)).toBeFocused()
-      await expect(state).toBeHidden()
+      // 機能の問題と影響は、ヘッダーが示す。タイトルの右に、同じ問題を繰り返さない
+      await expect(banner(page)).toHaveAttribute("data-condition", "partial-outage")
+      await expect(page.locator("[data-part=system-state]")).toHaveCount(1)
+      await expect(page.getByTestId("ops-service-state")).toBeHidden()
+      expect(await page.locator("[data-part=system-state]").innerText()).not.toMatch(/機能の問題|service issue/)
     })
 
     test("Operational Dashboard：申込と取り込みの停止は、その領域の操作だけを同じ位置で止め、押すと理由を示す", async ({ page }, info) => {
@@ -477,6 +470,82 @@ test.describe("止まっている操作の押下", { tag: "@webkit" }, () => {
   })
 })
 
+// メニューの項目は keydown で実行する（押し続けた場合の繰り返しも同じ）。pressProps を渡していない Portal の中のメニューでも、
+// MenuBlockedReason を置いたメニューは、止まっている間に押し始めた項目を実行しない
+test.describe("止まっているメニューの項目の押下", { tag: "@webkit" }, () => {
+  const menus = {
+    "Member Management（招待を送り直す）": {
+      route: "admin.members",
+      guard: "members-invite",
+      item: "members-menu-resend",
+      kind: "members.resend-invitation",
+      trigger: async (page: Page) => {
+        const id = await page.evaluate(() => (window.__fdReference!.control.data() as unknown as { invitations: { id: string; workspaceId: string; status?: string; state?: string }[] }).invitations.find((i) => i.workspaceId === "ws_hq" && !/revoked|accepted/.test(i.state ?? i.status ?? ""))!.id)
+        return page.getByTestId(`members-row-menu-${id}`)
+      },
+    },
+    "Data List（アーカイブ）": { route: "data.list", guard: "data-list-create", item: "data-list-row-archive", kind: "customers.archive", trigger: async (page: Page) => page.getByTestId("data-list-row-menu").first() },
+    "Record Detail（アーカイブ）": { route: "data.detail", guard: "record-detail-edit", item: "record-detail-archive", kind: "customers.archive", trigger: async (page: Page) => page.getByTestId("record-detail-more") },
+  } as const
+  for (const [name, { route, guard, item: itemId, kind, trigger: find }] of Object.entries(menus)) {
+    test(`${name}：押している間に回復しても、実行しない（Enter と Space の押し続け、マウス）。次の押下は実行する`, async ({ page }) => {
+      await openScreen(page, "ja", { route, control: `[data-testid=${guard}]` })
+      const trigger = await find(page)
+      const item = page.getByTestId(itemId)
+      const sent = () => requests(page, kind)
+      const openMenu = async () => {
+        await trigger.scrollIntoViewIfNeeded()
+        await trigger.click()
+        await openedOverlay(page.getByRole("menu"))
+      }
+      const press = async (how: "Enter" | "Space" | "mouse") => {
+        const recover = async () => {
+          await setState(page, "connection", false)
+          await usable(item)
+        }
+        if (how === "mouse") {
+          const box = (await item.boundingBox())!
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+          await page.mouse.down()
+          await recover()
+          await page.mouse.up()
+          return
+        }
+        await item.focus()
+        await expect(item).toBeFocused()
+        await page.keyboard.down(how)
+        await recover()
+        // 押し続けた場合の繰り返しの keydown
+        for (let i = 0; i < 3; i++) await page.keyboard.down(how)
+        await page.keyboard.up(how)
+      }
+      for (const how of ["Enter", "Space", "mouse"] as const) {
+        // 開く前に止まった場合と、開いている間に止まった場合
+        for (const when of ["before", "after"] as const) {
+          if (when === "after") await openMenu()
+          await setState(page, "connection", true)
+          if (when === "before") {
+            await stopped(page.getByTestId(guard))
+            await openMenu()
+          }
+          await stopped(item)
+          await expect(item).toHaveAccessibleDescription(/オフライン/)
+          await press(how)
+          expect(await sent(), `${how}, stopped ${when} opening`).toBe(0)
+          // 実行していれば、メニューは閉じている
+          await expect(item).toBeVisible()
+          await page.keyboard.press("Escape")
+          await expect(page.getByRole("menu")).toHaveCount(0)
+        }
+      }
+      await openMenu()
+      await item.focus()
+      await page.keyboard.press("Enter")
+      await expect.poll(sent).toBe(1)
+    })
+  }
+})
+
 // ---------------------------------------------------------------- 理由の Popover（検品の指摘 3 と 6）
 test.describe("理由の Popover", { tag: "@webkit" }, () => {
   test("別の Popover を開いたまま、止めた操作を押しても、1 回目の押下で理由を示し、フォーカスは押した操作にある", async ({ page }) => {
@@ -488,7 +557,6 @@ test.describe("理由の Popover", { tag: "@webkit" }, () => {
     const other = page.locator("[data-slot=system-banner-details]")
     for (const [trigger, detail] of [
       [page.getByTestId("app-banner").getByRole("button"), other],
-      [page.getByTestId("ops-service-state"), page.getByTestId("ops-state-detail")],
       [page.getByTestId("ops-queue").locator("[data-slot=analysis-region-refresh-failed]").getByRole("button"), page.locator("[data-slot=analysis-region-refresh-failed-detail]")],
     ] as const) {
       await trigger.click()
@@ -767,7 +835,7 @@ const seen = async (page: Page, selector: string, when: string) => {
 }
 const header = "[data-testid=app-banner] [data-slot=system-banner-item]"
 
-async function openScreen(page: Page, locale: Locale, screen: Screen) {
+async function openScreen(page: Page, locale: Locale, screen: Pick<Screen, "route" | "control">) {
   await open(page, locale, "data.list")
   await expect(page.getByTestId("data-list-create")).toBeVisible()
   // 契約のない顧客（削除できる）

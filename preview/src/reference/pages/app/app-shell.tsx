@@ -460,6 +460,10 @@ function useSystemIssues(backend: ReferenceLayoutContext["backend"], connectivit
         issues.push({ id: `service:${component}`, condition: "degraded", scope: "pages", title: en ? `${label} is responding slowly` : `${label}の応答が遅くなっています` })
       else if (health === "maintenance")
         issues.push({ id: `service:${component}`, condition: "maintenance", scope: "pages", title: en ? `${label} is under maintenance` : `${label}はメンテナンス中です`, impact: impact ? (en ? `${impact} are unavailable until maintenance ends.` : `${impact}は、メンテナンスが終わるまで利用できません。`) : undefined })
+      else if (health === "partial-outage")
+        issues.push({ id: `service:${component}`, condition: "partial-outage", scope: "pages", title: en ? `Part of ${label} is unavailable` : `${label}の一部を利用できません` })
+      else if (health === "recovering")
+        issues.push({ id: `service:${component}`, condition: "recovering", scope: "pages", title: en ? `Confirming the recovery of ${label}` : `${label}の復旧を確認しています` })
     }
   }
   const { banner } = summarizeIssues(issues)

@@ -43,7 +43,7 @@ import { ConfirmActionDialog, useUndoableAction } from "@/patterns/confirm-actio
 import { DataRegionError } from "@/patterns/data-states"
 import { escapeCsvCell, exportFileName, exportScopeLabel, type ExportScope } from "@/patterns/export"
 import { decideAccess } from "@/patterns/access-decision"
-import { BlockedReason, MenuBlockedReason, TemporaryReason, useBlockedPress } from "@/patterns/blocked-press"
+import { BlockedReason, MenuBlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 import { useScopeGuard } from "@/patterns/scope-guard"
 import { captureListPosition, useListPositionRestore, type ListPosition } from "@/patterns/list-detail"
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderTitle } from "@/patterns/page-header"
@@ -709,6 +709,8 @@ function DataListBody(props: DataListProps) {
   const deniedLabels = ([[t("登録"), create], [t("エクスポート"), exporting], [t("編集"), edit], [t("アーカイブと削除"), archiving]] as const).filter(([, p]) => byAuthorization(p)).map(([label]) => label)
   const authorizationReasons = new Set([create, exporting, edit, archiving].filter(byAuthorization).map((p) => p.reason))
   const reasonId = (r: string | null | undefined) => (r ? `data-list-reason-${reasons.indexOf(r)}` : undefined)
+  // 権限の判定によらない理由（一覧の取得の失敗など）には、種類がない（見える文で示す）
+  const reasonKind = (r: string) => { const permit = [create, exporting, edit, archiving].find((p) => p.reason === r); return permit ? restrictionKindOf(permit) : null }
   const showArchive = q.filters.status !== "archived"
   const showRestore = q.filters.status !== "active"
 
@@ -1048,16 +1050,16 @@ function DataListBody(props: DataListProps) {
             <div className="flex flex-col gap-1 text-ui text-muted-foreground" data-testid="data-list-restrictions">
               {deniedLabels.length > 0 && <p aria-hidden="true">{locale === "en" ? `Your permissions in this organization do not allow these customer actions: ${deniedLabels.join(", ")}.` : <>{t("この組織でのあなたの権限では、顧客の")}{deniedLabels.join("、")}{t("はできません。")}</>}</p>}
               {shownReasons.map((r) => (
-                <p key={r} id={reasonId(r)} className={authorizationReasons.has(r) ? "sr-only" : undefined}>
+                <BlockedReason key={r} id={reasonId(r)} kind={reasonKind(r)} className={authorizationReasons.has(r) ? "sr-only" : undefined}>
                   {r}
-                </p>
+                </BlockedReason>
               ))}
             </div>
           )}
           {reasons.filter((r) => temporaryReasons.has(r)).map((r) => (
-            <TemporaryReason key={r} id={reasonId(r)}>
+            <BlockedReason key={r} id={reasonId(r)} kind={reasonKind(r)}>
               {r}
-            </TemporaryReason>
+            </BlockedReason>
           ))}
           {pendingReason && (
             <p id={reasonId(pendingReason)} className="sr-only" data-testid="data-list-pending-reason">
@@ -1406,7 +1408,7 @@ function RowMenu({ record }: { record: CustomerRecord }) {
         <Ellipsis />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {/* 項目の説明（aria-describedby）は、画面の TemporaryReason を参照している。見える文だけを、メニューの中に 1 つ置く */}
+        {/* 項目の説明（aria-describedby）は、画面の BlockedReason を参照している。見える文だけを、メニューの中に 1 つ置く */}
         <MenuBlockedReason>{menuReasonOf(edit, archiving)}</MenuBlockedReason>
         <DropdownMenuGroup>
           <DropdownMenuItem onClick={() => context.open(record)}>{t("詳細を開く")}</DropdownMenuItem>

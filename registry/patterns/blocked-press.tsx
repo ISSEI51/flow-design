@@ -11,14 +11,16 @@ import { isTemporaryRestriction, type RestrictionKind } from "@/patterns/access-
 // 定義は docs/web/patterns/permission-states.md を参照。
 //
 // - 見える行にすると、状態が変わるたびに下の操作が動き、押してから離すまでの間に動くと押下が失われる。
-//   配置に加わらない文（TemporaryReason）として置き、操作の説明（aria-describedby）にする。
+//   配置に加わらない文（BlockedReason に、一時的な種類を渡したもの）として置き、操作の説明（aria-describedby）にする。
+// - 止めた理由は、必ず BlockedReason（メニューでは MenuBlockedReason）に置く。ほかの要素に置いた理由は、Popover に示されず、
+//   止まっている間に押し始めた押下も防がない。
 // - 目で見る利用者には、止めた操作を押したときに、操作の近くの Popover で示す（useBlockedPress）。
 // - 状態そのもの（オフラインなど）は、押さなくても見える場所に、製品が必ず示す（ヘッダーの System Banner か、領域の中）。
 //   この部品は示さない。状態ごとの場所は、permission-states.md の表を参照。
 
 /**
  * 一時的な理由の文。配置に加わらず（下の操作を動かさない）、支援技術は、止めた操作の説明（aria-describedby）として読む。
- * 目で見る利用者には、useBlockedPress が、止めた操作を押したときに示す
+ * 目で見る利用者には、useBlockedPress が、止めた操作を押したときに示す。画面は BlockedReason を使う（種類から、示し方を選ぶ）
  */
 function TemporaryReason({ className, ...props }: React.ComponentProps<"p">) {
   return <p data-slot="temporary-reason" data-blocked-reason="" data-temporary-reason="" className={cn("sr-only", className)} {...props} />
@@ -38,16 +40,34 @@ function BlockedReason({ kind, className, ...props }: React.ComponentProps<"p"> 
  * （項目が、同じ文のほかの要素をすでに参照している場合は、id を省略する）。
  * 項目は押しても反応を示さず、Popover はメニューに重なるため、メニューの中に 1 行で示す。
  * 行を置くかは、メニューを開いたときに決める（開いている間に項目を動かさない）。開いた後に現れた理由は、配置に加わらない文にし、
- * 開いている間に解けた理由は、場所だけを残す
+ * 開いている間に解けた理由は、場所だけを残す。
+ * 止まっている間に押し始めた項目を、離すまで実行しない処理（useBlockedPress と同じ規則）も、この部品が、自分を含むメニューに加える。
+ * そのため、理由がないときも描画したままにする（条件で外さず、children に null を渡す）
  */
 function MenuBlockedReason({ id, children, className }: { id?: string; children: string | null | undefined; className?: string }) {
   const [placed] = React.useState(Boolean(children))
   const [last, setLast] = React.useState(children)
   if (children && children !== last) setLast(children)
-  if (!placed) return children ? <div role="none" id={id} data-slot="menu-blocked-reason" className="sr-only">{children}</div> : null
+  const ref = React.useRef<HTMLDivElement>(null)
+  React.useEffect(() => {
+    const menu = ref.current?.closest<HTMLElement>("[role=menu]")
+    if (!menu) return
+    // キーだけを扱う。止まった項目はポインターを受け取らない（pointer-events: none）ため、マウスとタッチでは、
+    // 押している間に項目が押せるようになっても、項目に click が届かない
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!event.repeat && isPressKey(event) && event.target) beginPress(blockedControlOf(event.target), menu.ownerDocument, "key")
+    }
+    menu.addEventListener("keydown", onKeyDown, true)
+    menu.addEventListener("click", cancelStoppedClick, true)
+    return () => {
+      menu.removeEventListener("keydown", onKeyDown, true)
+      menu.removeEventListener("click", cancelStoppedClick, true)
+    }
+  }, [])
+  if (!placed) return <div ref={ref} role="none" id={id} data-slot="menu-blocked-reason" data-blocked-reason="" hidden={!children} className="sr-only">{children}</div>
   return (
     // 幅は項目で決め、理由の文で広げない
-    <div role="none" id={id} data-slot="menu-blocked-reason" className={cn("w-0 min-w-full px-3 pt-2 pb-1 text-caption text-muted-foreground [word-break:auto-phrase]", !children && "invisible", className)}>
+    <div ref={ref} role="none" id={id} data-slot="menu-blocked-reason" data-blocked-reason="" className={cn("w-0 min-w-full px-3 pt-2 pb-1 text-caption text-muted-foreground [word-break:auto-phrase]", !children && "invisible", className)}>
       {children || last}
     </div>
   )
@@ -56,7 +76,7 @@ function MenuBlockedReason({ id, children, className }: { id?: string; children:
 // 1 つの押下を、内側（Dialog、RestrictedAction）と外側（ページ）の両方で扱わない
 const handledPresses = new WeakSet<Event>()
 
-// 押し始めたときに、理由を示して止めていた操作（BlockedReason か TemporaryReason を説明に持つもの）。離す前に操作が押せるように
+// 押し始めたときに、理由を示して止めていた操作（BlockedReason か MenuBlockedReason を説明に持つもの）。離す前に操作が押せるように
 // なっても、その押下では実行しない（止まっていると示した操作を実行しない）。入力の確認の途中のように、止めた理由の説明がない操作は対象にしない
 // （確認の途中に押し始めた保存は、離すまでに確認が終われば実行する）。
 // 押下は同時に 1 つだけのため、内側と外側の Hook で共有する
@@ -104,6 +124,13 @@ const blockedControlOf = (target: EventTarget) => {
   const control = stoppedControlOf(target)
   return control && describedReasonOf(control, "data-blocked-reason") ? control : null
 }
+/** 止まっている間に押し始めた操作の click を、実行の前に止める。まだ止まっている場合は実行されないため、そのまま通す（理由を示す） */
+function cancelStoppedClick(event: Pick<Event, "target" | "preventDefault" | "stopPropagation">) {
+  if (!stoppedPress || !(event.target instanceof Node) || !stoppedPress.control.contains(event.target)) return
+  if (stoppedPress.control.getAttribute("aria-disabled") === "true") return
+  event.preventDefault()
+  event.stopPropagation()
+}
 const isPressKey = (event: { key: string }) => event.key === "Enter" || event.key === " "
 
 /** 止めた操作の、一時的な理由の文 */
@@ -119,14 +146,14 @@ type BlockedPressProps = {
 
 /**
  * 一時的な理由で止めた操作を押したときに、実行せずに、操作の近くの Popover で理由を示す（マウス、タッチ、Enter、Space）。
- * - pressProps：止めた操作を含む要素に、すべて渡す。操作は disabled と focusableWhenDisabled にし、aria-describedby で TemporaryReason を参照する。
+ * - pressProps：止めた操作を含む要素に、すべて渡す。操作は disabled と focusableWhenDisabled にし、aria-describedby で BlockedReason を参照する。
  * - pressReason：同じ部品の中に描画する。Dialog と Sheet の中の操作は、その中でこの Hook を使う（Popover を、その前面に出すため）。
  * - 押せる操作を押してから離すまでの間に操作が止まった場合も、同じ要素への click として届き、理由を示す。
- * - 理由（BlockedReason、TemporaryReason）を示して止めている操作を押し始めた場合は、離すまでの間に操作が押せるようになっても、実行しない（マウス、タッチ、Enter、Space で同じ）。次の押下は、すぐに実行できる。
+ * - 理由（BlockedReason）を示して止めている操作を押し始めた場合は、離すまでの間に操作が押せるようになっても、実行しない（マウス、タッチ、Enter、Space で同じ）。次の押下は、すぐに実行できる。
  * - フォーカスは、押した操作に置く。Escape、外側の押下、利用者による別の操作へのフォーカスの移動、操作が押せるようになるか
  *   なくなったときに閉じる。Dialog の中では、Escape は理由だけを閉じる。理由が変わったら、文を替える。
  *   開いている間に同じ操作をもう一度押しても、閉じず、読み上げも繰り返さない。
- * - メニューの項目は対象にしない（Popover がメニューの上に重なるため。MenuBlockedReason を使う）
+ * - メニューの項目は対象にしない（Popover がメニューの上に重なるため。MenuBlockedReason を置くと、理由を示し、押し始めの規則も適用する。pressProps は要らない）
  */
 function useBlockedPress(): { pressProps: BlockedPressProps; pressReason: React.ReactNode } {
   const [shown, setShown] = React.useState<{ control: HTMLElement; text: string } | null>(null)
@@ -198,13 +225,7 @@ function useBlockedPress(): { pressProps: BlockedPressProps; pressReason: React.
         // Enter を押し続けると、keydown のたびに click が届く。最初の keydown の時点の状態で決める
         if (!event.repeat && isPressKey(event)) beginPress(blockedControlOf(event.target), event.currentTarget.ownerDocument, "key")
       },
-      onClickCapture: (event) => {
-        if (!stoppedPress || !(event.target instanceof Node) || !stoppedPress.control.contains(event.target)) return
-        // まだ止まっている場合は、実行されない。下の onClick で理由を示す
-        if (stoppedPress.control.getAttribute("aria-disabled") === "true") return
-        event.preventDefault()
-        event.stopPropagation()
-      },
+      onClickCapture: cancelStoppedClick,
       onClick: press,
       onKeyDown: (event) => {
         // 止めたボタンは、Enter と Space で click を出さない
@@ -236,5 +257,5 @@ function useBlockedPress(): { pressProps: BlockedPressProps; pressReason: React.
   }
 }
 
-export { BlockedReason, MenuBlockedReason, TemporaryReason, useBlockedPress }
+export { BlockedReason, MenuBlockedReason, useBlockedPress }
 export type { BlockedPressProps }

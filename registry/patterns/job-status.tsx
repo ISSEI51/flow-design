@@ -94,7 +94,7 @@ function JobStatusItem({
   /** キャンセルを要求する。待機中と処理中の間だけ示す */
   onCancel?: () => void
   /**
-   * 一時的な理由（接続など）でキャンセルを止めている間の、理由の要素の id（blocked-press.tsx の TemporaryReason）。
+   * 一時的な理由（接続など）でキャンセルを止めている間の、理由の要素の id（blocked-press.tsx の BlockedReason）。
    * ボタンは外さず、同じ場所で止める（外すと、隣の操作が動く）
    */
   cancelBlockedBy?: string

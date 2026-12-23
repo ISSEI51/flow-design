@@ -18,7 +18,7 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { useToast } from "@/components/ui/toast"
 import { isTemporaryRestriction, type RestrictionKind } from "@/patterns/access-decision"
-import { TemporaryReason, useBlockedPress } from "@/patterns/blocked-press"
+import { BlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 import { FormSaveError } from "@/patterns/form-state"
 import { useScopeGuard } from "@/patterns/scope-guard"
 
@@ -290,9 +290,9 @@ function ConfirmActionDialog({
           </Alert>
         )}
         {blocked && !unknown && temporary && (
-          <TemporaryReason id={blockedId} data-slot="confirm-action-blocked">
+          <BlockedReason kind={blockedReasonKind} id={blockedId} data-slot="confirm-action-blocked">
             {blockedReason}
-          </TemporaryReason>
+          </BlockedReason>
         )}
         <AlertDialogFooter {...pressProps}>
           <AlertDialogCancel disabled={pending}>{unknown ? closeLabel : cancelLabel}</AlertDialogCancel>

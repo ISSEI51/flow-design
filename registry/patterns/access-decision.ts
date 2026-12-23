@@ -302,10 +302,9 @@ function diffPermissions<P extends string>(before: readonly P[], after: readonly
  * 一時的な理由か（状態が変わると、利用者が何もしなくても現れるか消える理由：認可の確認中と確認の失敗、機能の停止、接続、処理中）。
  * 一時的な理由は、現れるときと消えるときに操作を動かさないよう、見える行にせず、操作の説明（aria-describedby）と、
  * 押したときの Popover で示す（blocked-press.tsx。定義は permission-states.md の「一時的な理由」）。権限、契約プラン、前提の設定は、常に見える文で示す。
- * 判定はこの関数だけで行う。画面と部品（BlockedReason、ConfirmActionDialog の blockedReasonKind）には、判定の結果ではなく、理由の種類を渡す
+ * 判定はこの関数だけで行う。引数は理由の種類（reason.kind）。画面と部品（BlockedReason、ConfirmActionDialog の blockedReasonKind）には、判定の結果ではなく、理由の種類を渡す
  */
-function isTemporaryRestriction(reason: Pick<Restriction, "kind"> | RestrictionKind | null | undefined): boolean {
-  const kind = typeof reason === "string" ? reason : reason?.kind
+function isTemporaryRestriction(kind: RestrictionKind | null | undefined): boolean {
   return kind === "unresolved" || kind === "service" || kind === "connectivity" || kind === "pending"
 }
 

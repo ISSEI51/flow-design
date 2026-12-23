@@ -207,7 +207,13 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("ops-job-list")).toBeVisible()
     await expect(page.getByTestId("ops-job-check-job_0005")).toBeEnabled()
     await expect(page.getByTestId("ops-workload").getByTestId("ops-pending")).toBeVisible()
+    // 影響を開いたまま回復したら、閉じて、フォーカスをページのタイトルへ移す
+    await page.getByTestId("ops-service-state").click()
+    await expect(page.getByTestId("ops-service-issues").getByRole("listitem")).toHaveCount(1)
     await page.evaluate(() => window.__fdReference!.control.setServiceHealth("applications", "operational"))
+    await expect(page.getByTestId("ops-state-detail")).toHaveCount(0)
+    await expect(page.getByTestId("operational-dashboard").locator("h1")).toBeFocused()
+    await expect(page.getByTestId("ops-service-state")).toBeHidden()
     await expect(approve).toBeEnabled()
     await expect(queue.locator("[data-slot=analysis-region-refresh-failed]")).toBeHidden()
   })

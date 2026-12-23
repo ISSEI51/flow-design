@@ -649,12 +649,12 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
           status: connectivity.status,
           // 認可を確かめ直している間は、操作を止めたままにする
           checkingAccess: online && access.status === "refreshing",
-          // 接続の状態は、ヘッダーが示していれば、タイトルの右に繰り返さない
-          shownInHeader: shared,
           checking: connectivity.checking,
           onCheck: () => void connectivity.check(),
           lastConfirmedLabel: connectivity.confirmedAt ? clockTime(connectivity.confirmedAt, timeZone) : null,
         }}
+        // 接続と機能の問題は、ヘッダーが示していれば、タイトルの右に繰り返さない
+        systemStateInHeader={shared}
         updates={{
           auto,
           onAutoChange: (next) => {

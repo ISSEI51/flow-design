@@ -19,7 +19,7 @@ import { BlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 //   理由が読み上げられる。Tooltip（ポインターだけで開き、タッチでは開かない）に依存しない。
 // - 権限、契約プラン、前提の設定の理由は、常に見える文で示す。
 // - 一時的な理由（接続、機能の停止、処理中、認可の確認中）は、状態が変わるたびに現れて消える。見える行にすると、そのたびに下の操作が動き、
-//   押してから離すまでの間に動くと押下が失われる。配置に加わらない文（TemporaryReason）として置き、押したときに、操作の近くの
+//   押してから離すまでの間に動くと押下が失われる。配置に加わらない文（BlockedReason）として置き、押したときに、操作の近くの
 //   Popover で示す（blocked-press.tsx の useBlockedPress）。押しても操作は実行しない。
 // - 理由の種類（data-restriction）を、鍵のアイコンや色だけでなく、文で伝える。
 // - 複数の操作が同じ制限を受ける場合は、RestrictionNotice（セクションの説明）の id を describedBy に渡し、操作ごとに
