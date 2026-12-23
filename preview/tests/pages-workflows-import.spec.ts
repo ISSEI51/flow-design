@@ -1677,6 +1677,30 @@ test.describe("import: announcements at the page boundary", { tag: "@webkit" }, 
     await expect(page.getByTestId("import-result-restriction")).toHaveText("制限 C")
     expect(await announced()).toEqual(["制限 A", "制限 B", "制限 C"])
   })
+
+  test("a remaining restriction whose text changes while it is shown keeps its live region, and only the text changes; without a role (after a re-check) the new text gets a new live region", async ({ page }) => {
+    await openLogged(page, "ready")
+    const announced = () => page.evaluate(() => window.__importLiveLog!.filter((x) => x.text.includes("制限")).map((x) => `${x.how} ${x.role} ${x.text}`))
+    const restriction = (text: string) => page.evaluate((value) => window.__importRecheck!.restriction(value), text)
+    const notice = page.getByTestId("import-result-restriction")
+    await restriction("制限 A")
+    await expect(notice).toHaveAttribute("role", "status")
+    const element = await notice.elementHandle()
+    await restriction("制限 B")
+    await expect(notice).toHaveText("制限 B")
+    expect(await notice.evaluate((node, before) => node === before, element)).toBe(true)
+    await restriction("制限 A")
+    await expect.poll(announced).toEqual(["inserted status 制限 A", "changed status 制限 B", "changed status 制限 A"])
+    // 同じ文を示し直した要素には role がない。別の文に変わったら、role の付いた要素を入れる
+    await set(page, "refreshing")
+    await expect(notice).toHaveCount(0)
+    await restriction("制限 A")
+    await expect(notice).toHaveText("制限 A")
+    await expect(notice).not.toHaveAttribute("role")
+    await restriction("制限 C")
+    await expect(notice).toHaveAttribute("role", "status")
+    await expect.poll(announced).toEqual(["inserted status 制限 A", "changed status 制限 B", "changed status 制限 A", "inserted status 制限 C"])
+  })
 })
 
 // ---------------------------------------------------------------- 選んだファイルの読み込みと中断

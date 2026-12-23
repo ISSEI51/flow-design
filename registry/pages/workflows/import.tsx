@@ -356,24 +356,28 @@ let noticeSeq = 0
 /**
  * 読み上げさせる短い文。role は、DOM に入れる時に 1 回だけ決める：内容（signature）が、同じ種類で最後に読み上げさせた文と異なる場合だけ付ける。
  * 認可の再確認（verified）の後に同じ文を示し直した場合と、表示言語だけが変わった場合は、付けない。
- * 内容か表示言語が変わったら、要素を作り直す（既にある要素の role と文は変えない）。
+ * 内容か表示言語が変わったら、要素を作り直す（既にある要素の role は変えない）。
+ * ただし、role の付いた制限の文が、示したまま別の制限に変わった場合は、同じ要素の文だけを変える（既にある live region の文の変化として読み上げさせる）。
  * 結果（ResultAnnouncer）と異なり、中に操作がないため、作り直してもフォーカスは外れない
  */
 function Notice({ slot, signature, ...props }: { slot: NoticeSlot; signature: string; role: "status" | "alert" } & React.ComponentProps<"p">) {
   const locale = usePageLocale()
-  return <NoticeText key={`${locale}:${signature}`} slot={slot} signature={signature} locale={locale} {...props} />
+  return <NoticeText key={locale} slot={slot} signature={signature} locale={locale} {...props} />
 }
 function NoticeText({ slot, signature, locale, role, ...props }: { slot: NoticeSlot; role: "status" | "alert" } & NoticeRecord & Omit<React.ComponentProps<"p">, "slot">) {
   const memory = React.useContext(NoticeMemoryContext)
-  const [announce] = React.useState(() => {
+  // element：要素の key。値が変わると、要素を作り直す
+  const [shown, setShown] = React.useState(() => {
     const last = memory?.current.get(slot)
     // 制限の文だけは、内容を文で比べる。表示言語が変わった時は、文の違いから内容の違いを判断できないため、同じ内容として扱う
-    return !last || (last.signature !== signature && (slot !== "restriction" || last.locale === locale))
+    return { signature, element: 0, announce: !last || (last.signature !== signature && (slot !== "restriction" || last.locale === locale)) }
   })
+  // 示したまま内容が変わった
+  if (shown.signature !== signature) setShown({ signature, element: slot === "restriction" && shown.announce ? shown.element : shown.element + 1, announce: true })
   React.useLayoutEffect(() => {
     memory?.current.set(slot, { signature, locale })
   }, [memory, slot, signature, locale])
-  return <p role={announce ? role : undefined} {...props} />
+  return <p key={shown.element} role={shown.announce ? role : undefined} {...props} />
 }
 
 /** 結果を示している間だけ、その内容を ResultAnnouncer に伝える（示していない間は null） */
