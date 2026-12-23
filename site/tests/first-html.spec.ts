@@ -13,6 +13,7 @@ const pages = [
   { name: "Philosophy", path: "ja/philosophy/" },
   { name: "Docs index", path: "en/docs/" },
   { name: "Get Started", path: "en/docs/get-started/" },
+  { name: "Agent Skills", path: "en/docs/agent-skills/" },
   { name: "Design Tokens", path: "en/docs/design-tokens/" },
   { name: "Registry", path: "en/docs/registry/" },
   { name: "Component with a direct preview", path: "en/docs/components/button/" },
@@ -218,7 +219,7 @@ for (const view of views) {
       for (const heading of ["When to use", "Installation", "Design specification", "API Reference", "Related"]) await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible()
       await expect(page.getByRole("heading", { name: "Preview", exact: true })).toBeHidden()
 
-      for (const path of ["en/", "ja/changelog/", "ja/gallery/", "en/gallery/data-list/", "en/docs/components/button/", "ja/docs/get-started/", "en/theme-builder/"]) {
+      for (const path of ["en/", "ja/changelog/", "ja/gallery/", "en/gallery/data-list/", "en/docs/components/button/", "ja/docs/get-started/", "ja/docs/agent-skills/", "en/theme-builder/"]) {
         await page.goto(path)
         await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
         await expect(page.locator("button:visible, select:visible, input:visible"), path).toHaveCount(0)
