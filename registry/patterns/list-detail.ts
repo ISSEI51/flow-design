@@ -272,8 +272,8 @@ const sectionTitle = (section: Element) => section.querySelector("[data-slot=sec
  * - 見ていた領域がない場合（権限が狭くなったなど）は、動かさない。領域が短くなり、見ていた場所がない場合は、その領域の見出しを見せる
  * - 知らせを示さずに確認が終わった場合は、何もしない
  *
- * フォーカス：知らせに置き換えたとき、または知らせを外したときに、フォーカスのあった要素が文書から外れて body に移った場合だけ、
- * h1 へ移す（スクロールしない）。ほかへ移したフォーカスは動かさない。
+ * フォーカス：知らせに置き換えたとき、または知らせを外したときに、フォーカスのあった要素か、知らせの中で押した要素（再確認の操作）が
+ * 文書から外れて、フォーカスが body にある場合だけ、h1 へ移す（スクロールしない）。ほかへ移したフォーカスは動かさない。
  *
  * 位置とフォーカスは、DOM を変える前（getSnapshotBeforeUpdate）にしか読めないため、class の部品にする。
  */
@@ -282,6 +282,16 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
   private failed = false
   private frame = 0
   private stopWatching: (() => void) | null = null
+  private pressed: Element | null = null
+  /** 知らせを示している間に押した要素（再確認の操作など）。ポインターやキーのイベントを送らない実行でも、利用者の操作として扱う */
+  private onClick = (event: MouseEvent) => {
+    this.pressed = event.target instanceof Element ? event.target : null
+    this.place = null
+  }
+
+  componentDidMount() {
+    if (this.props.unverified) document.addEventListener("click", this.onClick, true)
+  }
 
   getSnapshotBeforeUpdate(prev: RecheckReturnProps): Element | null {
     const { hidden, unverified } = this.props
@@ -293,7 +303,17 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
   componentDidUpdate(prev: RecheckReturnProps, _state: unknown, focused: Element | null) {
     const { hidden, unverified, conditions, root } = this.props
     if (unverified) this.failed = true
-    if (focused && focused !== document.body && !focused.isConnected && (document.activeElement ?? document.body) === document.body) {
+    const pressed = unverified === prev.unverified ? null : this.pressed
+    if (unverified !== prev.unverified) {
+      this.pressed = null
+      if (unverified) document.addEventListener("click", this.onClick, true)
+      else document.removeEventListener("click", this.onClick, true)
+    }
+    const removed = (focused && focused !== document.body && !focused.isConnected) || (pressed && !pressed.isConnected)
+    if (removed && (document.activeElement ?? document.body) === document.body) {
+      // 自分で移すフォーカスを、利用者の操作として扱わない（監視は、下で次の描画から始め直す）
+      this.stopWatching?.()
+      this.stopWatching = null
       const heading = root.current?.querySelector<HTMLElement>("h1")
       if (heading && !heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1")
       heading?.focus({ preventScroll: true })
@@ -316,6 +336,7 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
 
   componentWillUnmount() {
     this.end()
+    document.removeEventListener("click", this.onClick, true)
   }
 
   private end() {
