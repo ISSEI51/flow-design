@@ -26,7 +26,7 @@ Measure discovery metadata and initial body separately from conditional referenc
 
 ## Package size
 
-The final Skill (`ac563f6`, `skills/flow-design` tree `4b1d0a5f46ed85aa4a6c0353c571d6d605b3c884`) contains 519 UTF-8 bytes of frontmatter and 8,490 bytes of instruction body. Clients may expose only part of the frontmatter during discovery.
+The final Skill (`11389bb`, `skills/flow-design` tree `3fb57f8dbc0585d04bbfd65aa1f11046cbad78eb`) contains 519 UTF-8 bytes of frontmatter and 9,777 bytes of instruction body. Clients may expose only part of the frontmatter during discovery.
 
 | On-demand reference | UTF-8 bytes |
 | --- | ---: |
