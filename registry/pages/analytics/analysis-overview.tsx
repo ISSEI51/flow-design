@@ -228,6 +228,7 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
                 title={en ? `${spec.label} trend` : `${spec.label}の推移`}
                 stalePrefix={en ? "Showing: " : undefined}
                 refreshLabel={en ? "Refreshing" : undefined}
+                refreshFailedLabel={en ? "Not updated" : undefined}
                 retryLabel={en ? "Try again" : undefined}
                 retryWaitLabel={en ? "You can retry after the sections above load" : undefined}
                 divider
@@ -280,6 +281,7 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
                 title={en ? `${spec.label} breakdown` : `${spec.label}の内訳`}
                 stalePrefix={en ? "Showing: " : undefined}
                 refreshLabel={en ? "Refreshing" : undefined}
+                refreshFailedLabel={en ? "Not updated" : undefined}
                 retryLabel={en ? "Try again" : undefined}
                 retryWaitLabel={en ? "You can retry after the sections above load" : undefined}
                 divider
@@ -310,6 +312,7 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
                 title={en ? `${spec.label} details` : `${spec.label}の明細`}
                 stalePrefix={en ? "Showing: " : undefined}
                 refreshLabel={en ? "Refreshing" : undefined}
+                refreshFailedLabel={en ? "Not updated" : undefined}
                 retryLabel={en ? "Try again" : undefined}
                 retryWaitLabel={en ? "You can retry after the sections above load" : undefined}
                 divider
@@ -375,6 +378,7 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
       staleLabel={summary.staleLabel && staleNote ? <>{summary.staleLabel}{en ? " · " : " ・ "}{staleNote}</> : summary.staleLabel}
       stalePrefix={en ? "Showing: " : undefined}
       refreshLabel={en ? "Refreshing" : undefined}
+      refreshFailedLabel={en ? "Not updated" : undefined}
       retryLabel={en ? "Try again" : undefined}
       retryWaitLabel={en ? "You can retry after the sections above load" : undefined}
       error={regionError(summary, en ? "Could not load key metrics" : "主要な指標を取得できませんでした", locale)}

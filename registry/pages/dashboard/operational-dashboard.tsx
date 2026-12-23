@@ -547,6 +547,9 @@ function OperationalDashboard({
             if (jobsFailed) jobs.onRetry?.()
           },
           variant: "warning" as const,
+          // 1 度も取得できていない場合は、分からないことを内容と一緒に最初から示す。前に取得した状態を示している間の再取得の失敗だけは、
+          // ほかの領域と同じく、見出しの右の確保した場所に示す（一覧を動かさない）
+          placement: services.status === "error" || jobs.status === "error" ? ("content" as const) : ("header" as const),
         }
       : null
   // 却下の確認を閉じた後のフォーカス：押した却下のボタンは、結果の文に置き換わっている場合がある。同じ行の結果、操作、領域の見出しの順に探す
