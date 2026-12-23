@@ -19,6 +19,52 @@ export function isTarballMediaType(value) {
   return typeof value === "string" && new RegExp(`^${token}/${token}$`).test(value) && tarballMediaTypes.includes(value.toLowerCase())
 }
 
+// The published host sometimes answers one of about 450 requests with a temporary failure (2026-12-23: HTTP 503 for one file in 2 of 5
+// deployments, and HTTP 200 with the right bytes seconds later). Only these answers and a connection that breaks are repeated. Every other
+// answer (404, 403, a redirect, a wrong type, wrong bytes) goes to the checks at once, and the answer to a repeat passes the same checks.
+const temporaryStatuses = new Set([502, 503, 504])
+const brokenConnection = new Set(["ECONNRESET", "EPIPE", "ETIMEDOUT", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"])
+export const repeatPauses = Object.freeze([2_000, 5_000, 15_000])
+// At the rate above (1 request in about 2,000), a check expects 0.2 files that need a repeat, and 4 or more in less than 1 of 10,000 checks.
+// So a fourth file means that the site is not reliably available.
+export const maxRepeatedFiles = 3
+
+/** A request function for the published host that repeats temporary failures. summary() is the last line of the log. */
+export function repeatingRequest({ request = fetch, pauses = repeatPauses, maxFiles = maxRepeatedFiles, log = console.log } = {}) {
+  const files = new Set()
+  let repeats = 0
+  const once = async (url, options) => {
+    try {
+      const response = await request(url, options)
+      if (temporaryStatuses.has(response.status)) { await response.body?.cancel(); return { response, failure: `HTTP ${response.status}` } }
+      // The connection can also break in the body, so the body is read here.
+      const bytes = await response.arrayBuffer()
+      return { response: { status: response.status, headers: response.headers, url: response.url, arrayBuffer: async () => bytes } }
+    } catch (error) {
+      const code = error?.cause?.code ?? error?.code
+      if (!brokenConnection.has(code)) throw error
+      return { error, failure: `connection failed (${code})` }
+    }
+  }
+  const repeating = async (url, options) => {
+    const path = new URL(url).pathname
+    for (let attempt = 1; ; attempt++) {
+      const { response, error, failure } = await once(url, options)
+      if (!failure) return response
+      log(`temporary failure: ${path}: ${failure}, attempt ${attempt} of ${pauses.length + 1}`)
+      if (attempt > pauses.length) {
+        if (error) throw error
+        return response
+      }
+      files.add(path)
+      if (files.size > maxFiles) throw new Error(`${path}: ${failure}; more than ${maxFiles} files needed a repeated request, so the site is not reliably available`)
+      repeats++
+      await new Promise((done) => setTimeout(done, pauses[attempt - 1]))
+    }
+  }
+  return { request: repeating, summary: () => `repeated requests: ${repeats} for ${files.size} files` }
+}
+
 export function verifyDependencies(files, names, version = "v0.1.0") {
   const prefix = `${official}/r/${version}/`
   for (const [filename, item] of files) {
@@ -138,8 +184,13 @@ async function run() {
   try {
     if (mode === "isolated") server = await isolatedServer(publicRoot)
     const baseUrl = mode === "isolated" ? `http://127.0.0.1:${server.address().port}/flow-design` : official
-    const result = await verifyReleaseHttp({ baseUrl, publicRoot, manifest })
-    console.log(`${mode} release HTTP passed: ${JSON.stringify(result)} at ${baseUrl}`)
+    const repeating = mode === "published" ? repeatingRequest() : undefined
+    try {
+      const result = await verifyReleaseHttp({ baseUrl, publicRoot, manifest, request: repeating?.request })
+      console.log(`${mode} release HTTP passed: ${JSON.stringify(result)} at ${baseUrl}`)
+    } finally {
+      if (repeating) console.log(repeating.summary())
+    }
   } finally {
     if (server) await new Promise((done) => server.close(done))
   }
