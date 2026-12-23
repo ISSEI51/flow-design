@@ -462,3 +462,95 @@ test.describe("同じ名前の操作がある行の、フォーカス", { tag: "
     expect(await check(page, { names: all, identity: "none", kept: false }, { names: all, identity: "none", kept: false })).toBe("h1")
   })
 })
+
+// 横にスクロールする表の、横の位置。確認の間に表を作り直すか、読み込み中の表の範囲が狭いと、ブラウザは横の位置を保てない。
+// 修正の前（5e822de1）：0px に戻り、フォーカスのある操作が、表の見える範囲の外にあった
+test.describe("表の横の位置", { tag: "@webkit" }, () => {
+  const set = async (page: Page, state: "ready" | "checking" | "loading" | "failed" | "fewer") => {
+    await page.evaluate((state) => window.__fdRecheckReturn!(state), state)
+    await frames(page)
+  }
+  const tables = (page: Page) => page.locator("main [data-slot=table-container]")
+  const lefts = (page: Page) => tables(page).evaluateAll((all) => all.map((e) => Math.round(e.scrollLeft)))
+  /** 2 番目の表と、領域の外の 3 番目の表（確認の間は hidden で隠す）を、横にスクロールする */
+  const openTables = async (page: Page) => {
+    await page.goto("/#/pages-foundation-recheck-return-table")
+    await expect(tables(page)).toHaveCount(3)
+    await tables(page).nth(1).evaluate((e) => (e.scrollLeft = 500))
+    await tables(page).nth(2).evaluate((e) => (e.scrollLeft = 300))
+    await frames(page)
+    expect(await lefts(page)).toEqual([0, 500, 300])
+  }
+
+  test("after a check that succeeds, each table shows the same columns as before, also when nothing is focused", async ({ page }) => {
+    await openTables(page)
+    await set(page, "checking")
+    await expect(tables(page).filter({ visible: true })).toHaveCount(0)
+    await set(page, "loading")
+    expect(await tables(page).nth(1).evaluate((e) => e.scrollWidth - e.clientWidth), "the range is small while the rows load").toBeLessThan(100)
+    await set(page, "ready")
+    expect(await lefts(page)).toEqual([0, 500, 300])
+  })
+
+  test("after a check that succeeds, the focused control in a table is in view again", async ({ page }) => {
+    await openTables(page)
+    const control = page.getByRole("button", { name: "担当を開く" })
+    await tables(page).nth(1).evaluate((e) => (e.scrollLeft = e.scrollWidth))
+    await control.evaluate((e) => (e as HTMLElement).focus({ preventScroll: true }))
+    await frames(page)
+    const before = (await control.boundingBox())!.x
+    await set(page, "checking")
+    await expect(h1(page)).toBeFocused()
+    await set(page, "loading")
+    await set(page, "ready")
+    await expect(control).toBeFocused()
+    expect(Math.abs((await control.boundingBox())!.x - before)).toBeLessThanOrEqual(1)
+  })
+
+  test("after a notice, each table shows the same columns as before", async ({ page }) => {
+    await openTables(page)
+    for (const state of ["checking", "failed", "loading", "ready"] as const) await set(page, state)
+    expect(await lefts(page)).toEqual([0, 500, 300])
+  })
+
+  test("a table does not move when the reader acts during the check", async ({ page }) => {
+    await openTables(page)
+    await set(page, "checking")
+    await page.keyboard.press("Shift")
+    await set(page, "loading")
+    await set(page, "ready")
+    // 3 番目の表は外していないため、ブラウザが自分で位置を保つ
+    expect((await lefts(page)).slice(0, 2)).toEqual([0, 0])
+  })
+
+  // 3 番目の表は、領域の表の数が変わっても、自分の位置へ戻る
+  test("another table does not take the position of a table that no longer exists", async ({ page }) => {
+    await openTables(page)
+    await set(page, "checking")
+    await set(page, "loading")
+    await set(page, "fewer")
+    expect(await lefts(page)).toEqual([0, 300])
+  })
+
+  // 390px で、横にスクロールできる領域（表とグラフ）を、すべて端までスクロールする
+  for (const [name, s] of Object.entries(screens))
+    test(`${name}: on a phone, the areas that scroll sideways show the same columns after a check that succeeds`, async ({ page }) => {
+      await open(page, s.route)
+      await page.setViewportSize({ width: 390, height: 800 })
+      await ready(page)
+      const positions = () =>
+        page.locator("main").evaluate((main) =>
+          [...main.querySelectorAll("section *")].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowX) && e.scrollWidth - e.clientWidth > 1).map((e) => Math.round(e.scrollLeft))
+        )
+      await page.locator("main").evaluate((main) => {
+        for (const e of main.querySelectorAll("section *")) if (/auto|scroll/.test(getComputedStyle(e).overflowX)) e.scrollLeft = e.scrollWidth
+      })
+      await frames(page)
+      const before = await positions()
+      // 5 つの画面のどれにも、390px で横にスクロールする領域がある
+      expect(Math.max(...before)).toBeGreaterThan(0)
+      await startCheck(page)
+      await finishCheck(page)
+      expect(await positions()).toEqual(before)
+    })
+})

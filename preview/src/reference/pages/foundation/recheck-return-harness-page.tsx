@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 
 import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { RecheckReturn } from "@/patterns/list-detail"
 
 // Pages の共通の基盤の、検品用の画面（#/pages-foundation-recheck-return）。製品の画面ではない。
@@ -9,8 +10,8 @@ import { RecheckReturn } from "@/patterns/list-detail"
 // - scrollElement を渡さない。内容は、横だけにスクロールする要素（overflow-x: auto）の中に置く。縦にスクロールするのは、その外側の SheetBody
 // 状態は、検品のコードが window.__fdRecheckReturn で変える
 
-/** loading：確認に成功し、内容を取得している */
-type State = "ready" | "checking" | "loading" | "failed"
+/** loading：確認に成功し、内容を取得している。fewer：内容を表示しているが、2 番目の表がなくなった（表の画面だけで使う） */
+type State = "ready" | "checking" | "loading" | "failed" | "fewer"
 declare global {
   interface Window {
     __fdRecheckReturn?: (state: State) => void
@@ -135,6 +136,54 @@ export function RecheckReturnRowsHarness() {
             ))}
         </ul>
       </section>
+    </main>
+  )
+}
+
+function WideTable({ title, loading }: { title: string; loading: boolean }) {
+  return (
+    <Table style={{ minWidth: loading ? 360 : 960 }}>
+      <TableHeader>
+        <TableRow>
+          {[`${title}の名前`, "地域", "担当", "操作"].map((name) => (
+            <TableHead key={name}>{name}</TableHead>
+          ))}
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        <TableRow>
+          <TableCell>株式会社検品</TableCell>
+          <TableCell>東京都</TableCell>
+          <TableCell>検品担当</TableCell>
+          <TableCell>{!loading && <button type="button">{title}を開く</button>}</TableCell>
+        </TableRow>
+      </TableBody>
+    </Table>
+  )
+}
+
+/**
+ * 検品用の画面（#/pages-foundation-recheck-return-table）。横にスクロールする表が 3 つある。
+ * - 1 番目と 2 番目は、同じ領域（section）にある。確認の間と、確認に失敗した間は外す。読み込み中は列の幅が狭く、横のスクロールの範囲が狭い
+ * - 3 番目は、領域の外にある。内容を表示しない間は、外さずに hidden で隠す
+ */
+export function RecheckReturnTableHarness() {
+  const [state] = useHarnessState()
+  const root = useRef<HTMLElement>(null)
+  const hidden = state !== "ready" && state !== "fewer"
+  const loading = state === "loading"
+  return (
+    <main ref={root} className="flex flex-col gap-4 px-4 py-8">
+      <RecheckReturn unverified={state === "failed"} checking={state === "checking"} hidden={hidden} conditions="" root={root} />
+      <h1 className="text-section">検品用の画面（横にスクロールする表）</h1>
+      <section className="flex w-80 flex-col gap-4">
+        <h2 className="text-heading">一覧</h2>
+        {(!hidden || loading) && <WideTable title="契約" loading={loading} />}
+        {(state === "ready" || loading) && <WideTable title="担当" loading={loading} />}
+      </section>
+      <div className="w-80" hidden={hidden}>
+        <WideTable title="メンバー" loading={false} />
+      </div>
     </main>
   )
 }

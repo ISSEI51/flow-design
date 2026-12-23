@@ -294,6 +294,16 @@ const controlKey = (el: HTMLElement) => {
   ])
 }
 
+/** 横にスクロールする領域（表など）の key：種類、名前、表の列の見出し、領域（section）の見出し。列が変わった表は、同じ横の位置に意味がないため、別の表とする */
+const areaKey = (el: HTMLElement) => {
+  const section = el.closest("section")
+  return JSON.stringify([el.dataset.slot, el.getAttribute("aria-label"), el.querySelector("thead")?.textContent, section && sectionTitle(section)])
+}
+const readSideways = (root: React.RefObject<HTMLElement | null>) =>
+  Array.from(root.current?.querySelectorAll<HTMLElement>("*") ?? [])
+    .filter((el) => el.scrollLeft !== 0 && /auto|scroll/.test(getComputedStyle(el).overflowX))
+    .map((el) => ({ find: identify(root, el, areaKey), left: el.scrollLeft }))
+
 /** フォーカスのあった操作と、入力欄のカーソルの位置の記録。内容を作り直した後に、同じ操作へ戻すために使う */
 type FocusOrigin = { find: () => HTMLElement | null; selection: [number, number] | null }
 function readOrigin(root: React.RefObject<HTMLElement | null>, element: Element | null): FocusOrigin | null {
@@ -316,7 +326,7 @@ type Focused = { element: Element | null; dialog: Element | null; around: boolea
  *
  * 位置：知らせと読み込み中の表示は内容より短いため、ブラウザは、スクロールの位置を短い文書の範囲まで戻す。確認に成功して内容が
  * 戻ったら、隠す前に見ていた領域の、同じ場所を見せる。スクロールの量ではなく、領域の見出しからの距離で戻す（上の領域の高さが
- * 変わっても、同じ領域を見せる）。
+ * 変わっても、同じ領域を見せる）。画面の中の、横にスクロールする領域（表など）の横の位置も、同じ条件で戻す。
  * - 隠した後に利用者が操作した場合（スクロール、フォーカスの移動、条件の変更、再確認の操作）と、条件が変わった場合は、動かさない。
  *   確認の間（知らせの前）の操作では、知らせに置き換える時点の位置を使う
  * - 見ていた領域がない場合（権限が狭くなったなど）は、動かさない。領域が短くなり、見ていた場所がない場合は、その領域の見出しを見せる
@@ -337,7 +347,7 @@ type Focused = { element: Element | null; dialog: Element | null; around: boolea
  * 位置とフォーカスは、DOM を変える前（getSnapshotBeforeUpdate）にしか読めないため、class の部品にする。
  */
 class RecheckReturn extends React.Component<RecheckReturnProps> {
-  private place: { conditions: string; element: HTMLElement | null; top: number; section: { find: () => HTMLElement | null; offset: number; past: number } | null } | null = null
+  private place: { conditions: string; element: HTMLElement | null; top: number; section: { find: () => HTMLElement | null; offset: number; past: number } | null; sideways: ReturnType<typeof readSideways> } | null = null
   private checked = false
   private origin: FocusOrigin | null = null
   private frame = 0
@@ -461,10 +471,15 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
       const box = above[i].getBoundingClientRect()
       if (find) section = { find, offset: box.top - edge, past: edge - box.bottom }
     }
-    return { conditions: this.props.conditions, element, top: element?.scrollTop ?? 0, section }
+    return { conditions: this.props.conditions, element, top: element?.scrollTop ?? 0, section, sideways: readSideways(this.props.root) }
   }
 
   private show(place: NonNullable<RecheckReturn["place"]>) {
+    // 読み込み中の表は、列の幅も範囲も狭い。読み込みが終わった後の呼び出しで、元の位置になる（範囲が狭くなった場合は、ブラウザが端までにする）
+    for (const { find, left } of place.sideways) {
+      const area = find?.()
+      if (area) area.scrollLeft = left
+    }
     // 読み込み中の表示は短く、同じ要素を選び直せないことがあるため、位置を読んだ要素を使う
     const { element } = place
     if (!element) return
