@@ -9,7 +9,7 @@
       "code": "npx skills@1.12.2 add https://github.com/ISSEI51/flow-design/tree/agent-skills-v0.1.0/skills/flow-design --agent universal claude-code --copy",
       "bullets": [
         "範囲を聞かれたら、このプロジェクトだけで使う場合は Project、すべてのプロジェクトで使う場合は Global を選びます。",
-        "確認の表示に `overwrites` があれば、配置済みの `flow-design` を置き換えます。自分で変更した内容は失われるため、残す場合は No を選んで先に退避します。",
+        "確認の表示に `overwrites` があれば、配置済みの `flow-design` を置き換えます。自分で変更した内容は失われるため、残す場合は No を選んで先に退避します。エージェントに実行させた場合は、確認なしで置き換えます。",
         "最後に別の Skill `find-skills` の追加を提案された場合は、No で構いません。Flow Design では使いません。",
         "インストーラーは匿名の利用情報を送信します。送信を止める場合は、環境変数 `DISABLE_TELEMETRY=1` を設定します。"
       ],
@@ -51,7 +51,7 @@
           ]
         ]
       },
-      "code": "src=$(mktemp -d)\ndest=.agents/skills/flow-design\ngit clone --depth 1 --branch agent-skills-v0.1.0 https://github.com/ISSEI51/flow-design.git \"$src\"\nif [ -e \"$dest\" ]; then echo \"Already exists: $dest\"; else mkdir -p \"$dest\" && cp -R \"$src/skills/flow-design/.\" \"$dest\" && node \"$dest/scripts/check-package.mjs\"; fi"
+      "code": "src=$(mktemp -d)\ndest=.agents/skills/flow-design\ngit clone --depth 1 --branch agent-skills-v0.1.0 https://github.com/ISSEI51/flow-design.git \"$src\" &&\nif [ -e \"$dest\" ]; then echo \"Already exists: $dest\"; else mkdir -p \"$dest\" && cp -R \"$src/skills/flow-design/.\" \"$dest\" && node \"$dest/scripts/check-package.mjs\"; fi"
     },
     {
       "id": "use",
@@ -106,7 +106,7 @@
         ]
       },
       "bullets": [
-        "Gemini CLI は、信頼済みに設定していないプロジェクトの Skill を読みません。"
+        "Gemini CLI は、信頼済みに設定していないプロジェクトの Skill を読みません。Zed も、公式の文書によると同じです。"
       ],
       "links": [
         {
@@ -150,7 +150,7 @@
       "paragraphs": [],
       "bullets": [
         "Skill を入れても、バックエンド、認証、データベース、業務方針を変更する許可にはなりません。",
-        "Skill は、完了の前に、変更した画面をブラウザの狭い幅と広い幅で確認するよう求めます。ブラウザを使えないエージェントは、表示を確認していないと報告します。",
+        "Skill は、完了の前に、変更した画面をブラウザの狭い幅と広い幅で確認するよう求めます。ブラウザを使えない場合は、表示を確認していないと報告するよう求めます。",
         "Claude Code と Codex で 8 つの課題を 1 回ずつ実行し、16 回のうち 1 回は、狭い画面で横にスクロールしないという基準を満たしませんでした。",
         "プロジェクトとユーザーのどちらか一方だけに配置します。両方にあると、どちらを読むかはエージェントによって異なります。",
         "Claude Code の print モードでユーザーの範囲の Skill を使う場合は、`--add-dir` で Skill のフォルダーの読み取りを許可します。"
@@ -176,7 +176,7 @@
       "code": "npx skills@1.12.2 add https://github.com/ISSEI51/flow-design/tree/agent-skills-v0.1.0/skills/flow-design --agent universal claude-code --copy",
       "bullets": [
         "When it asks for the scope, choose Project to use the Skill in this project only, or Global to use it in all your projects.",
-        "If the summary shows `overwrites`, it replaces a `flow-design` that is already there, and your own changes in it are lost. To keep them, answer No and save them first.",
+        "If the summary shows `overwrites`, it replaces a `flow-design` that is already there, and your own changes in it are lost. To keep them, answer No and save them first. If you let your agent run the command, it replaces the folder without a question.",
         "If it finally offers another Skill, `find-skills`, you can answer No. Flow Design does not use it.",
         "The installer sends anonymous usage data. To turn this off, set the environment variable `DISABLE_TELEMETRY=1`."
       ],
@@ -218,7 +218,7 @@
           ]
         ]
       },
-      "code": "src=$(mktemp -d)\ndest=.agents/skills/flow-design\ngit clone --depth 1 --branch agent-skills-v0.1.0 https://github.com/ISSEI51/flow-design.git \"$src\"\nif [ -e \"$dest\" ]; then echo \"Already exists: $dest\"; else mkdir -p \"$dest\" && cp -R \"$src/skills/flow-design/.\" \"$dest\" && node \"$dest/scripts/check-package.mjs\"; fi"
+      "code": "src=$(mktemp -d)\ndest=.agents/skills/flow-design\ngit clone --depth 1 --branch agent-skills-v0.1.0 https://github.com/ISSEI51/flow-design.git \"$src\" &&\nif [ -e \"$dest\" ]; then echo \"Already exists: $dest\"; else mkdir -p \"$dest\" && cp -R \"$src/skills/flow-design/.\" \"$dest\" && node \"$dest/scripts/check-package.mjs\"; fi"
     },
     {
       "id": "use",
@@ -273,7 +273,7 @@
         ]
       },
       "bullets": [
-        "Gemini CLI does not read the Skills of a project that you have not marked as trusted."
+        "Gemini CLI does not read the Skills of a project that you have not marked as trusted. According to its documentation, neither does Zed."
       ],
       "links": [
         {
@@ -317,7 +317,7 @@
       "paragraphs": [],
       "bullets": [
         "Installing the Skill does not permit changes to your backend, authentication, database, or business rules.",
-        "Before it finishes, the Skill asks the agent to check the changed screen in a browser at a narrow and a wide width. An agent without a browser reports that it did not check the display.",
+        "Before it finishes, the Skill asks the agent to check the changed screen in a browser at a narrow and a wide width. It asks an agent without a browser to report that it did not check the display.",
         "Claude Code and Codex each ran eight tasks once. One of the 16 runs did not meet the criterion that a narrow screen does not scroll sideways.",
         "Install it for the project or for the user, not both. With both, the copy that is read depends on the agent.",
         "In the print mode of Claude Code, allow reading a user-scope Skill folder with `--add-dir`."

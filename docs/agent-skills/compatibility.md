@@ -32,7 +32,7 @@ With both project folders present, as the install command creates them, each of 
 | --- | --- |
 | Goose | [Using skills](https://goose-docs.ai/docs/guides/context-engineering/using-skills/): `.agents/skills/` and `~/.agents/skills/` |
 | Kiro CLI `3.7.1` or later | [Agent Skills](https://kiro.dev/docs/skills/): `.agents/skills/` and `~/.agents/skills/` |
-| Zed | [Skills](https://zed.dev/docs/ai/skills): `.agents/skills/` and `~/.agents/skills/` |
+| Zed | [Skills](https://zed.dev/docs/ai/skills): `.agents/skills/`, only in a trusted project, and `~/.agents/skills/` |
 
 The documentation of [Codex](https://developers.openai.com/codex/skills), [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/skills.md), [GitHub Copilot](https://docs.github.com/en/copilot/concepts/agents/about-agent-skills), [OpenCode](https://opencode.ai/docs/skills/), and [Qwen Code](https://github.com/QwenLM/qwen-code/blob/main/docs/users/features/skills.md) names `.agents/skills/`, and that of [Claude Code](https://code.claude.com/docs/en/skills) names `.claude/skills/`. The page of [Cline](https://docs.cline.bot/customization/skills) did not name `.agents/skills/` on 2026-12-23, although the installer lists Cline for that folder.
 

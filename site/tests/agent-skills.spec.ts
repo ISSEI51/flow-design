@@ -16,6 +16,8 @@ test("Agent Skills Docs retain locale, installation guidance, and Get Started li
     await expect(page.locator("#install pre code")).toHaveText(install)
     await expect(page.locator("#manual pre code")).toContainText("--branch agent-skills-v0.1.0 https://github.com/ISSEI51/flow-design.git")
     await expect(page.locator("#manual pre code")).toContainText("scripts/check-package.mjs")
+    // A failed clone ends the command, so that it leaves no empty folder.
+    await expect(page.locator("#manual pre code")).toContainText('flow-design.git "$src" &&\nif')
     await expect(page.locator("#manual td code")).toHaveText([".agents/skills/flow-design", ".claude/skills/flow-design", "~/.agents/skills/flow-design", "~/.claude/skills/flow-design"])
     // What was run, what was only listed, and what is only documented are separate rows; a documented agent links to its own page.
     const status = page.locator("#agents tbody tr")

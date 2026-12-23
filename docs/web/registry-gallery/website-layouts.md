@@ -31,7 +31,7 @@ Get Started                                  installation status and Docs link
 GitHub / documentation                       closing actions
 ```
 
-Up to 960 px wide, the menu button replaces the links and lists them in the same order. Agent Skills keeps its address `/docs/agent-skills/`; on that page only its own entry is current, not Docs.
+Up to 60em wide (960 px at the normal font size of the browser), the menu button replaces the links and lists them in the same order. Agent Skills keeps its address `/docs/agent-skills/`; on that page only its own entry is current, not Docs.
 
 The image is captured from the repository's `#/reference-app` preview. It is labeled as a reference application, with no implication that it is live customer data. The image must be reviewed before inclusion and must not be replaced by generated screen art.
 

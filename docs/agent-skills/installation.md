@@ -21,9 +21,10 @@ The installer is [vercel-labs/skills](https://github.com/vercel-labs/skills); ve
 
 The following was observed with `1.12.2` on 2026-12-23, on macOS, in empty projects and with a temporary home directory:
 
-- **Questions.** The command asks for the scope (Project or Global) and shows a summary to confirm. After the installation it can offer its own Skill `find-skills` once; Flow Design does not use it. A script or an agent has no terminal to answer in: add `-y` for the project, or `-g -y` for the user scope. `-y` also accepts the replacement of an existing folder.
+- **Questions.** The command asks for the scope (Project or Global) and shows a summary to confirm. After the installation it can offer its own Skill `find-skills` once; Flow Design does not use it. A script has no terminal to answer in: add `-y` for the project, or `-g -y` for the user scope. `-y` also accepts the replacement of an existing folder.
+- **Inside a coding agent.** When the installer finds the environment variable of an agent (seen with `CLAUDECODE=1` and `AI_AGENT`), it prints "Agent detected - installing non-interactively", asks nothing, and uses the project scope. It then also replaces an existing `flow-design` folder without a question. Save your own changes before you let an agent run the command.
 - **Result.** Both folders are equal to `skills/flow-design` at the tag. A project gets `skills-lock.json` with the tag and its commit; the user scope records them in `~/.agents/.skill-lock.json`.
-- **An existing `flow-design` folder.** The summary names it with `overwrites:`. After Yes, or with `-y`, the whole folder is replaced, including files that the Skill does not have. After No, nothing changes.
+- **An existing `flow-design` folder.** The summary names it with `overwrites:`. After Yes, with `-y`, or inside a coding agent, the whole folder is replaced, including files that the Skill does not have. After No, nothing changes.
 - **`--copy`.** Without it, `.claude/skills/flow-design` is a symbolic link to `.agents/skills/flow-design`. With it, both are real folders.
 - **Without `--agent`.** The installer asks for the agents. With `-y` in an empty project, it reported "Installing to all 78 agents", and wrote `.agents/skills/flow-design` and a link in `.claude/skills/`; it skipped 20 agents that have no folder in the project. The command above names the two folders, so the result does not depend on the project.
 - **Telemetry.** The installer sends usage data, which its [documentation](https://github.com/vercel-labs/skills/blob/main/docs/troubleshooting.md#telemetry) describes as anonymous, with the repository and Skill name of a public GitHub source, and asks a service for a security audit of the source. `DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1` turns off both.
@@ -35,17 +36,17 @@ This needs Git, and Node.js for the check. Set `dest` to one of the four folders
 ```sh
 src=$(mktemp -d)
 dest=.agents/skills/flow-design
-git clone --depth 1 --branch agent-skills-v0.1.0 https://github.com/ISSEI51/flow-design.git "$src"
+git clone --depth 1 --branch agent-skills-v0.1.0 https://github.com/ISSEI51/flow-design.git "$src" &&
 if [ -e "$dest" ]; then echo "Already exists: $dest"; else mkdir -p "$dest" && cp -R "$src/skills/flow-design/." "$dest" && node "$dest/scripts/check-package.mjs"; fi
 ```
 
-The check must report `"status": "pass"`. Run it on the copy, as above: in the shallow clone it also looks for the files of the Registry commit, which a shallow clone does not have, and reports `fail`. Copy the whole folder, not only `SKILL.md`; the five references and the license belong to the Skill.
+The check must report `"status": "pass"`. Run it on the copy, as above: in the shallow clone it also looks for the files of the Registry commit, which a shallow clone does not have, and reports `fail`. The `&&` after `git clone` matters: without it, a failed clone leaves an empty folder, and the next run ends with `Already exists`. Copy the whole folder, not only `SKILL.md`; the five references and the license belong to the Skill.
 
 ## Use it
 
 Start a new session. Then name the Skill (`/flow-design` at the start of the request in Claude Code, `$flow-design` in the request in Codex), or ask in ordinary words, such as "Use Flow Design to review this screen". A copied folder does not prove that the agent found the Skill; look at the agent's own list of Skills.
 
-- **Gemini CLI** reads the Skills of a project only after the project folder is trusted.
+- **Gemini CLI** reads the Skills of a project only after the project folder is trusted. The [documentation of Zed](https://zed.dev/docs/ai/skills) states the same for Zed (not tried).
 - **Claude Code, user scope, print mode:** `2.1.334` loaded `SKILL.md` but denied reads of `references/`, because they are outside the working directories. Start it with `--add-dir <Skill folder>`. The interactive prompt was not tested. If `CLAUDE_CONFIG_DIR` is set, the client reads user Skills from `$CLAUDE_CONFIG_DIR/skills/`.
 - **Codex:** in the sandbox of `0.173.0`, `~/.npm` was not writable, so a Registry install needed a package cache in a writable directory.
 
