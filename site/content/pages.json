@@ -44,6 +44,7 @@
     "published": true,
     "path": "philosophy",
     "source": "README.md",
+    "searchTerms": { "ja": ["設計原則"], "en": ["principles"] },
     "ja": {
       "title": "デザイン思想 | Flow Design",
       "description": "考えなくても理解できる体験のための設計思想。",
@@ -86,6 +87,10 @@
         {
           "label": "技術構成を読む",
           "external": "https://github.com/ISSEI51/flow-design/blob/main/docs/web/stack.md"
+        },
+        {
+          "label": "Agent Skills",
+          "target": "docs-agent-skills"
         }
       ]
     },
@@ -99,6 +104,10 @@
         {
           "label": "Read the architecture",
           "external": "https://github.com/ISSEI51/flow-design/blob/main/docs/web/stack.md"
+        },
+        {
+          "label": "Agent Skills",
+          "target": "docs-agent-skills"
         }
       ]
     }
@@ -108,6 +117,7 @@
     "published": true,
     "path": "gallery",
     "source": "docs/web/pages/overview.md",
+    "searchTerms": { "ja": ["ギャラリー"] },
     "ja": {
       "title": "Gallery | Flow Design",
       "description": "Reference Application と確定済みの Reference Pages。",
@@ -140,6 +150,7 @@
     "published": true,
     "path": "gallery/reference-application",
     "source": "docs/web/pages/overview.md",
+    "searchTerms": { "ja": ["リファレンスアプリケーション"] },
     "gallery": {
       "previewId": "reference-app",
       "imageEn": "images/reference-application-dashboard-en.png",
@@ -1080,6 +1091,7 @@
     "published": false,
     "path": "docs/components/button",
     "source": "docs/web/components/button.md",
+    "searchTerms": { "ja": ["ボタン"] },
     "docs": {
       "layer": "component",
       "slug": "button",
@@ -1120,6 +1132,7 @@
     "published": false,
     "path": "docs/components/field",
     "source": "docs/web/components/field.md",
+    "searchTerms": { "ja": ["フィールド", "入力項目"] },
     "docs": {
       "layer": "component",
       "slug": "field",
@@ -1160,6 +1173,7 @@
     "published": false,
     "path": "docs/components/label",
     "source": "docs/web/components/label.md",
+    "searchTerms": { "ja": ["ラベル"] },
     "docs": {
       "layer": "component",
       "slug": "label",
@@ -1200,6 +1214,7 @@
     "published": false,
     "path": "docs/components/input",
     "source": "docs/web/components/input.md",
+    "searchTerms": { "ja": ["入力欄", "テキスト入力", "インプット", "テキストボックス"], "en": ["text field", "text box"] },
     "docs": {
       "layer": "component",
       "slug": "input",
@@ -1240,6 +1255,7 @@
     "published": false,
     "path": "docs/components/textarea",
     "source": "docs/web/components/textarea.md",
+    "searchTerms": { "ja": ["テキストエリア", "複数行入力"], "en": ["multiline input"] },
     "docs": {
       "layer": "component",
       "slug": "textarea",
@@ -1280,6 +1296,7 @@
     "published": false,
     "path": "docs/components/select",
     "source": "docs/web/components/select.md",
+    "searchTerms": { "ja": ["セレクト", "選択欄", "プルダウン", "セレクトボックス", "ドロップダウンリスト"], "en": ["select box", "dropdown list"] },
     "docs": {
       "layer": "component",
       "slug": "select",
@@ -1320,6 +1337,7 @@
     "published": false,
     "path": "docs/components/checkbox",
     "source": "docs/web/components/checkbox.md",
+    "searchTerms": { "ja": ["チェックボックス"] },
     "docs": {
       "layer": "component",
       "slug": "checkbox",
@@ -1360,6 +1378,7 @@
     "published": false,
     "path": "docs/components/radio-group",
     "source": "docs/web/components/radio-group.md",
+    "searchTerms": { "ja": ["ラジオボタン", "ラジオグループ"], "en": ["radio button"] },
     "docs": {
       "layer": "component",
       "slug": "radio-group",
@@ -1400,6 +1419,7 @@
     "published": false,
     "path": "docs/components/switch",
     "source": "docs/web/components/switch.md",
+    "searchTerms": { "ja": ["スイッチ", "切り替え", "トグル"], "en": ["toggle"] },
     "docs": {
       "layer": "component",
       "slug": "switch",
@@ -1440,6 +1460,7 @@
     "published": false,
     "path": "docs/components/badge",
     "source": "docs/web/components/badge.md",
+    "searchTerms": { "ja": ["バッジ", "タグ"], "en": ["tag", "chip"] },
     "docs": {
       "layer": "component",
       "slug": "badge",
@@ -1480,6 +1501,7 @@
     "published": false,
     "path": "docs/components/avatar",
     "source": "docs/web/components/avatar.md",
+    "searchTerms": { "ja": ["アバター", "プロフィール画像"], "en": ["profile picture"] },
     "docs": {
       "layer": "component",
       "slug": "avatar",
@@ -1520,6 +1542,7 @@
     "published": false,
     "path": "docs/components/tooltip",
     "source": "docs/web/components/tooltip.md",
+    "searchTerms": { "ja": ["ツールチップ", "ヒント"], "en": ["hint"] },
     "docs": {
       "layer": "component",
       "slug": "tooltip",
@@ -1560,6 +1583,7 @@
     "published": false,
     "path": "docs/components/alert",
     "source": "docs/web/components/alert.md",
+    "searchTerms": { "ja": ["アラート", "警告", "バナー"], "en": ["banner", "warning"] },
     "docs": {
       "layer": "component",
       "slug": "alert",
@@ -1600,6 +1624,7 @@
     "published": false,
     "path": "docs/components/toast",
     "source": "docs/web/components/toast.md",
+    "searchTerms": { "ja": ["トースト", "スナックバー"], "en": ["snackbar", "notification message"] },
     "docs": {
       "layer": "component",
       "slug": "toast",
@@ -1640,6 +1665,7 @@
     "published": false,
     "path": "docs/components/skeleton",
     "source": "docs/web/components/skeleton.md",
+    "searchTerms": { "ja": ["スケルトン", "読み込み中"], "en": ["loading placeholder"] },
     "docs": {
       "layer": "component",
       "slug": "skeleton",
@@ -1680,6 +1706,7 @@
     "published": false,
     "path": "docs/components/progress",
     "source": "docs/web/components/progress.md",
+    "searchTerms": { "ja": ["プログレス", "進捗", "プログレスバー", "進捗バー"], "en": ["progress bar", "loading bar"] },
     "docs": {
       "layer": "component",
       "slug": "progress",
@@ -1720,6 +1747,7 @@
     "published": false,
     "path": "docs/components/dialog",
     "source": "docs/web/components/dialog.md",
+    "searchTerms": { "ja": ["ダイアログ", "モーダル", "ポップアップ"], "en": ["modal", "popup"] },
     "docs": {
       "layer": "component",
       "slug": "dialog",
@@ -1760,6 +1788,7 @@
     "published": false,
     "path": "docs/components/alert-dialog",
     "source": "docs/web/components/alert-dialog.md",
+    "searchTerms": { "ja": ["アラートダイアログ", "確認ダイアログ"], "en": ["confirm dialog"] },
     "docs": {
       "layer": "component",
       "slug": "alert-dialog",
@@ -1800,6 +1829,7 @@
     "published": false,
     "path": "docs/components/popover",
     "source": "docs/web/components/popover.md",
+    "searchTerms": { "ja": ["ポップオーバー"] },
     "docs": {
       "layer": "component",
       "slug": "popover",
@@ -1840,6 +1870,7 @@
     "published": false,
     "path": "docs/components/dropdown-menu",
     "source": "docs/web/components/dropdown-menu.md",
+    "searchTerms": { "ja": ["ドロップダウンメニュー", "メニュー"], "en": ["menu"] },
     "docs": {
       "layer": "component",
       "slug": "dropdown-menu",
@@ -1880,6 +1911,7 @@
     "published": false,
     "path": "docs/components/sheet",
     "source": "docs/web/components/sheet.md",
+    "searchTerms": { "ja": ["シート", "サイドパネル"], "en": ["side panel"] },
     "docs": {
       "layer": "component",
       "slug": "sheet",
@@ -1920,6 +1952,7 @@
     "published": false,
     "path": "docs/components/drawer",
     "source": "docs/web/components/drawer.md",
+    "searchTerms": { "ja": ["ドロワー"], "en": ["bottom sheet"] },
     "docs": {
       "layer": "component",
       "slug": "drawer",
@@ -1960,6 +1993,7 @@
     "published": false,
     "path": "docs/components/sidebar",
     "source": "docs/web/components/sidebar.md",
+    "searchTerms": { "ja": ["サイドバー", "サイドメニュー"], "en": ["side navigation", "side menu"] },
     "docs": {
       "layer": "component",
       "slug": "sidebar",
@@ -2000,6 +2034,7 @@
     "published": false,
     "path": "docs/components/tabs",
     "source": "docs/web/components/tabs.md",
+    "searchTerms": { "ja": ["タブ"] },
     "docs": {
       "layer": "component",
       "slug": "tabs",
@@ -2040,6 +2075,7 @@
     "published": false,
     "path": "docs/components/breadcrumb",
     "source": "docs/web/components/breadcrumb.md",
+    "searchTerms": { "ja": ["パンくずリスト"] },
     "docs": {
       "layer": "component",
       "slug": "breadcrumb",
@@ -2080,6 +2116,7 @@
     "published": false,
     "path": "docs/components/card",
     "source": "docs/web/components/card.md",
+    "searchTerms": { "ja": ["カード"] },
     "docs": {
       "layer": "component",
       "slug": "card",
@@ -2120,6 +2157,7 @@
     "published": false,
     "path": "docs/components/accordion",
     "source": "docs/web/components/accordion.md",
+    "searchTerms": { "ja": ["アコーディオン"] },
     "docs": {
       "layer": "component",
       "slug": "accordion",
@@ -2160,6 +2198,7 @@
     "published": false,
     "path": "docs/components/separator",
     "source": "docs/web/components/separator.md",
+    "searchTerms": { "ja": ["セパレーター", "区切り線", "仕切り線"], "en": ["divider"] },
     "docs": {
       "layer": "component",
       "slug": "separator",
@@ -2200,6 +2239,7 @@
     "published": false,
     "path": "docs/components/combobox",
     "source": "docs/web/components/combobox.md",
+    "searchTerms": { "ja": ["コンボボックス", "オートコンプリート"], "en": ["autocomplete", "typeahead"] },
     "docs": {
       "layer": "component",
       "slug": "combobox",
@@ -2240,6 +2280,7 @@
     "published": false,
     "path": "docs/components/multi-select",
     "source": "docs/web/components/multi-select.md",
+    "searchTerms": { "ja": ["マルチセレクト", "複数選択"], "en": ["multiselect", "multiple select"] },
     "docs": {
       "layer": "component",
       "slug": "multi-select",
@@ -2280,6 +2321,7 @@
     "published": false,
     "path": "docs/components/command",
     "source": "docs/web/components/command.md",
+    "searchTerms": { "ja": ["コマンド", "コマンドパレット"], "en": ["command palette"] },
     "docs": {
       "layer": "component",
       "slug": "command",
@@ -2320,6 +2362,7 @@
     "published": false,
     "path": "docs/components/calendar",
     "source": "docs/web/components/calendar.md",
+    "searchTerms": { "ja": ["カレンダー"] },
     "docs": {
       "layer": "component",
       "slug": "calendar",
@@ -2360,6 +2403,7 @@
     "published": false,
     "path": "docs/components/date-picker",
     "source": "docs/web/components/date-picker.md",
+    "searchTerms": { "ja": ["デートピッカー", "日付入力", "日付選択"], "en": ["datepicker", "date input"] },
     "docs": {
       "layer": "component",
       "slug": "date-picker",
@@ -2400,6 +2444,7 @@
     "published": false,
     "path": "docs/components/file-upload",
     "source": "docs/web/components/file-upload.md",
+    "searchTerms": { "ja": ["ファイルアップロード", "ファイル選択"], "en": ["file input", "dropzone"] },
     "docs": {
       "layer": "component",
       "slug": "file-upload",
@@ -2440,6 +2485,7 @@
     "published": false,
     "path": "docs/components/empty",
     "source": "docs/web/components/empty.md",
+    "searchTerms": { "ja": ["空の状態", "空状態"], "en": ["empty state", "no results"] },
     "docs": {
       "layer": "component",
       "slug": "empty",
@@ -2480,6 +2526,7 @@
     "published": false,
     "path": "docs/components/table",
     "source": "docs/web/components/table.md",
+    "searchTerms": { "ja": ["テーブル", "表"] },
     "docs": {
       "layer": "component",
       "slug": "table",
@@ -2520,6 +2567,7 @@
     "published": false,
     "path": "docs/components/data-table",
     "source": "docs/web/components/data-table.md",
+    "searchTerms": { "ja": ["データテーブル", "データグリッド"], "en": ["data grid"] },
     "docs": {
       "layer": "component",
       "slug": "data-table",
@@ -2560,6 +2608,7 @@
     "published": false,
     "path": "docs/components/pagination",
     "source": "docs/web/components/pagination.md",
+    "searchTerms": { "ja": ["ページネーション", "ページ送り", "ページャー"], "en": ["pager", "paging"] },
     "docs": {
       "layer": "component",
       "slug": "pagination",
@@ -2600,6 +2649,7 @@
     "published": false,
     "path": "docs/components/chart",
     "source": "docs/web/components/chart.md",
+    "searchTerms": { "ja": ["チャート", "グラフ"], "en": ["graph"] },
     "docs": {
       "layer": "component",
       "slug": "chart",
@@ -2640,6 +2690,7 @@
     "published": false,
     "path": "docs/patterns/app-shell",
     "source": "docs/web/patterns/app-shell.md",
+    "searchTerms": { "ja": ["アプリシェル"] },
     "docs": {
       "layer": "pattern",
       "slug": "app-shell",
@@ -2680,6 +2731,7 @@
     "published": false,
     "path": "docs/patterns/navigation",
     "source": "docs/web/patterns/navigation.md",
+    "searchTerms": { "ja": ["ナビゲーション", "メニュー"], "en": ["menu"] },
     "docs": {
       "layer": "pattern",
       "slug": "navigation",
@@ -2720,6 +2772,7 @@
     "published": false,
     "path": "docs/patterns/page-header",
     "source": "docs/web/patterns/page-header.md",
+    "searchTerms": { "ja": ["ページヘッダー"] },
     "docs": {
       "layer": "pattern",
       "slug": "page-header",
@@ -2760,6 +2813,7 @@
     "published": false,
     "path": "docs/patterns/page-layout",
     "source": "docs/web/patterns/page-layout.md",
+    "searchTerms": { "ja": ["ページレイアウト"] },
     "docs": {
       "layer": "pattern",
       "slug": "page-layout",
@@ -2800,6 +2854,7 @@
     "published": false,
     "path": "docs/patterns/section-layout",
     "source": "docs/web/patterns/section-layout.md",
+    "searchTerms": { "ja": ["セクションレイアウト"] },
     "docs": {
       "layer": "pattern",
       "slug": "section-layout",
@@ -2840,6 +2895,7 @@
     "published": false,
     "path": "docs/patterns/search-and-filter",
     "source": "docs/web/patterns/search-and-filter.md",
+    "searchTerms": { "ja": ["検索と絞り込み", "フィルター"] },
     "docs": {
       "layer": "pattern",
       "slug": "search-and-filter",
@@ -2880,6 +2936,7 @@
     "published": false,
     "path": "docs/patterns/list-and-detail",
     "source": "docs/web/patterns/list-and-detail.md",
+    "searchTerms": { "ja": ["一覧と詳細"] },
     "docs": {
       "layer": "pattern",
       "slug": "list-and-detail",
@@ -2920,6 +2977,7 @@
     "published": false,
     "path": "docs/patterns/bulk-actions",
     "source": "docs/web/patterns/bulk-actions.md",
+    "searchTerms": { "ja": ["一括操作"] },
     "docs": {
       "layer": "pattern",
       "slug": "bulk-actions",
@@ -2960,6 +3018,7 @@
     "published": false,
     "path": "docs/patterns/view-switching",
     "source": "docs/web/patterns/view-switching.md",
+    "searchTerms": { "ja": ["表示の切り替え"] },
     "docs": {
       "layer": "pattern",
       "slug": "view-switching",
@@ -3000,6 +3059,7 @@
     "published": false,
     "path": "docs/patterns/data-states",
     "source": "docs/web/patterns/data-states.md",
+    "searchTerms": { "ja": ["データの状態"] },
     "docs": {
       "layer": "pattern",
       "slug": "data-states",
@@ -3040,6 +3100,7 @@
     "published": false,
     "path": "docs/patterns/form-layout",
     "source": "docs/web/patterns/form-layout.md",
+    "searchTerms": { "ja": ["フォームレイアウト", "入力フォーム"] },
     "docs": {
       "layer": "pattern",
       "slug": "form-layout",
@@ -3080,6 +3141,7 @@
     "published": false,
     "path": "docs/patterns/create-and-edit",
     "source": "docs/web/patterns/create-and-edit.md",
+    "searchTerms": { "ja": ["作成と編集"] },
     "docs": {
       "layer": "pattern",
       "slug": "create-and-edit",
@@ -3120,6 +3182,7 @@
     "published": false,
     "path": "docs/patterns/unsaved-changes",
     "source": "docs/web/patterns/unsaved-changes.md",
+    "searchTerms": { "ja": ["未保存の変更"] },
     "docs": {
       "layer": "pattern",
       "slug": "unsaved-changes",
@@ -3160,6 +3223,7 @@
     "published": false,
     "path": "docs/patterns/confirmation",
     "source": "docs/web/patterns/confirmation.md",
+    "searchTerms": { "ja": ["確認"] },
     "docs": {
       "layer": "pattern",
       "slug": "confirmation",
@@ -3200,6 +3264,7 @@
     "published": false,
     "path": "docs/patterns/multi-step-workflow",
     "source": "docs/web/patterns/multi-step-workflow.md",
+    "searchTerms": { "ja": ["複数ステップ", "段階的な手順", "ウィザード", "ステッパー"], "en": ["wizard", "stepper"] },
     "docs": {
       "layer": "pattern",
       "slug": "multi-step-workflow",
@@ -3240,6 +3305,7 @@
     "published": false,
     "path": "docs/patterns/import-and-export",
     "source": "docs/web/patterns/import-and-export.md",
+    "searchTerms": { "ja": ["インポートとエクスポート", "取り込みと書き出し", "CSV"], "en": ["CSV"] },
     "docs": {
       "layer": "pattern",
       "slug": "import-and-export",
@@ -3280,6 +3346,7 @@
     "published": false,
     "path": "docs/patterns/metric-overview",
     "source": "docs/web/patterns/metric-overview.md",
+    "searchTerms": { "ja": ["指標の概要"] },
     "docs": {
       "layer": "pattern",
       "slug": "metric-overview",
@@ -3320,6 +3387,7 @@
     "published": false,
     "path": "docs/patterns/dashboard-layout",
     "source": "docs/web/patterns/dashboard-layout.md",
+    "searchTerms": { "ja": ["ダッシュボードレイアウト"] },
     "docs": {
       "layer": "pattern",
       "slug": "dashboard-layout",
@@ -3360,6 +3428,7 @@
     "published": false,
     "path": "docs/patterns/analysis-filters",
     "source": "docs/web/patterns/analysis-filters.md",
+    "searchTerms": { "ja": ["分析フィルター", "分析の条件"] },
     "docs": {
       "layer": "pattern",
       "slug": "analysis-filters",
@@ -3441,6 +3510,7 @@
     "published": false,
     "path": "docs/patterns/drill-down",
     "source": "docs/web/patterns/drill-down.md",
+    "searchTerms": { "ja": ["ドリルダウン"] },
     "docs": {
       "layer": "pattern",
       "slug": "drill-down",
@@ -3481,6 +3551,7 @@
     "published": false,
     "path": "docs/patterns/authentication",
     "source": "docs/web/patterns/authentication.md",
+    "searchTerms": { "ja": ["認証", "ログイン", "サインイン"], "en": ["login", "log in"] },
     "docs": {
       "layer": "pattern",
       "slug": "authentication",
@@ -3521,6 +3592,7 @@
     "published": false,
     "path": "docs/patterns/settings",
     "source": "docs/web/patterns/settings.md",
+    "searchTerms": { "ja": ["設定"], "en": ["preferences"] },
     "docs": {
       "layer": "pattern",
       "slug": "settings",
@@ -3561,6 +3633,7 @@
     "published": false,
     "path": "docs/patterns/onboarding",
     "source": "docs/web/patterns/onboarding.md",
+    "searchTerms": { "ja": ["オンボーディング", "利用開始"] },
     "docs": {
       "layer": "pattern",
       "slug": "onboarding",
@@ -3601,6 +3674,7 @@
     "published": false,
     "path": "docs/patterns/permission-states",
     "source": "docs/web/patterns/permission-states.md",
+    "searchTerms": { "ja": ["権限の状態"] },
     "docs": {
       "layer": "pattern",
       "slug": "permission-states",
@@ -3641,6 +3715,7 @@
     "published": false,
     "path": "docs/patterns/system-states",
     "source": "docs/web/patterns/system-states.md",
+    "searchTerms": { "ja": ["システムの状態", "オフライン"], "en": ["offline"] },
     "docs": {
       "layer": "pattern",
       "slug": "system-states",
@@ -3681,6 +3756,7 @@
     "published": false,
     "path": "docs/patterns/notifications",
     "source": "docs/web/patterns/notifications.md",
+    "searchTerms": { "ja": ["通知"] },
     "docs": {
       "layer": "pattern",
       "slug": "notifications",
@@ -4121,6 +4197,7 @@
     "published": false,
     "path": "docs/pages/import",
     "source": "docs/web/pages/import.md",
+    "searchTerms": { "ja": ["インポート", "CSV"], "en": ["CSV", "upload"] },
     "docs": {
       "layer": "page",
       "slug": "import",
@@ -4281,6 +4358,7 @@
     "published": false,
     "path": "docs/pages/sign-in",
     "source": "docs/web/pages/sign-in.md",
+    "searchTerms": { "ja": ["サインイン"], "en": ["login", "log in"] },
     "docs": {
       "layer": "page",
       "slug": "sign-in",
@@ -4321,6 +4399,7 @@
     "published": false,
     "path": "docs/pages/sign-up",
     "source": "docs/web/pages/sign-up.md",
+    "searchTerms": { "ja": ["サインアップ", "新規登録", "会員登録"], "en": ["register", "registration", "create account"] },
     "docs": {
       "layer": "page",
       "slug": "sign-up",
@@ -4361,6 +4440,7 @@
     "published": false,
     "path": "docs/pages/account-recovery",
     "source": "docs/web/pages/account-recovery.md",
+    "searchTerms": { "ja": ["パスワード再設定", "パスワードリセット", "パスワードを忘れた"], "en": ["password reset", "reset password", "forgot password"] },
     "docs": {
       "layer": "page",
       "slug": "account-recovery",
@@ -4441,6 +4521,7 @@
     "published": false,
     "path": "docs/pages/member-management",
     "source": "docs/web/pages/member-management.md",
+    "searchTerms": { "ja": ["ユーザー管理"], "en": ["user management", "team"] },
     "docs": {
       "layer": "page",
       "slug": "member-management",
@@ -4481,6 +4562,7 @@
     "published": false,
     "path": "docs/pages/role-management",
     "source": "docs/web/pages/role-management.md",
+    "searchTerms": { "ja": ["権限管理"], "en": ["permissions"] },
     "docs": {
       "layer": "page",
       "slug": "role-management",
@@ -4517,10 +4599,44 @@
     }
   },
   {
+    "id": "docs-agent-skills",
+    "published": true,
+    "path": "docs/agent-skills",
+    "source": "docs/agent-skills/overview.md",
+    "searchTerms": { "ja": ["エージェントスキル"] },
+    "ja": {
+      "title": "Agent Skills | Flow Design",
+      "description": "Flow Design Agent Skill の用途、Claude Code と Codex CLI への配置、固定 Registry と確認状況。",
+      "eyebrow": "DOCUMENTATION",
+      "heading": "Agent Skills",
+      "body": "設計資料と Registry を必要に応じて参照する、エージェント向けの作業手順。",
+      "links": [
+        {
+          "label": "Get Started",
+          "target": "docs-get-started"
+        }
+      ]
+    },
+    "en": {
+      "title": "Agent Skills | Flow Design",
+      "description": "Uses, placement in Claude Code and Codex CLI, pinned Registry, and verification status for the Flow Design Agent Skill.",
+      "eyebrow": "DOCUMENTATION",
+      "heading": "Agent Skills",
+      "body": "An agent workflow for selecting design documentation and Registry items as needed.",
+      "links": [
+        {
+          "label": "Get Started",
+          "target": "docs-get-started"
+        }
+      ]
+    }
+  },
+  {
     "id": "docs-get-started",
     "published": false,
     "path": "docs/get-started",
     "source": "docs/web/registry-gallery/get-started.md",
+    "searchTerms": { "ja": ["導入手順", "はじめに", "インストール", "セットアップ"], "en": ["getting started", "install", "installation", "setup", "quick start"] },
     "ja": {
       "title": "はじめる | Flow Design",
       "description": "shadcn CLI で、必要なアイテムをプロジェクトに追加します。",
@@ -4589,6 +4705,7 @@
     "published": false,
     "path": "docs/design-tokens",
     "source": "docs/web/tokens.md",
+    "searchTerms": { "ja": ["デザイントークン", "カラー", "CSS 変数"], "en": ["CSS variables"] },
     "ja": {
       "title": "Design Tokens | Flow Design",
       "description": "Spacing、Typography、Radius、Color、Border、Elevation、Motion、Sizing の利用判断と変更方法。",
@@ -4621,6 +4738,7 @@
     "published": false,
     "path": "docs/registry",
     "source": "docs/web/registry-gallery/foundation.md",
+    "searchTerms": { "ja": ["レジストリ"] },
     "ja": {
       "title": "Registry | Flow Design",
       "description": "Registry のファイル、依存関係、導入先とプレビューの責務を確認します。検品済みのコマンドだけを表示します。",
@@ -4653,6 +4771,7 @@
     "published": false,
     "path": "changelog",
     "source": "docs/web/registry-gallery/changelog.md",
+    "searchTerms": { "ja": ["変更履歴", "リリースノート"], "en": ["release notes", "version history"] },
     "ja": {
       "title": "Changelog | Flow Design",
       "description": "Registry & Gallery の正式なリリース履歴。",
@@ -4685,6 +4804,7 @@
     "published": false,
     "path": "theme-builder",
     "source": "docs/web/registry-gallery/theme-builder.md",
+    "searchTerms": { "ja": ["テーマビルダー", "テーマ", "ダークモード"], "en": ["dark mode"] },
     "ja": {
       "title": "Theme Builder | Flow Design",
       "description": "Flow Design のトークンを調整し、プレビューとコントラストを確認して CSS を出力します。",

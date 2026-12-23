@@ -42,3 +42,25 @@ test("v0.1.1 latest catalog and changelog select the released archive", () => {
     latestCatalog: { ...latest, items: [{ ...latest.items[0], install: {
       ...latest.items[0].install, version: "v0.1.0" } }, latest.items[1]] }, changelog: history }), /install URLs/)
 })
+
+test("v0.1.2 latest catalog and changelog select the released archive after v0.1.0 and v0.1.1", () => {
+  const versions = { ...manifest.versions, "v0.1.1": { status: "released", release: { date: "2026-12-14" } },
+    "v0.1.2": { status: "released", release: { date: "2026-12-23" } } }
+  const selected = { ...manifest, latest: "v0.1.2", versions }
+  const catalog = { ...fixedCatalog, version: "v0.1.2" }
+  const latest = { ...latestCatalog, version: "v0.1.2", items: [
+    { ...latestCatalog.items[0], install: { ...latestCatalog.items[0].install, version: "v0.1.2" } },
+    latestCatalog.items[1],
+  ] }
+  const history = { ...changelog, releases: [
+    { version: "v0.1.2", date: "2026-12-23" }, { version: "v0.1.1", date: "2026-12-14" }, changelog.releases[0],
+  ] }
+  const input = { manifest: selected, fixedCatalog: catalog, latestCatalog: latest, changelog: history }
+  verify(input)
+  assert.throws(() => verify({ ...input, changelog: { ...history, releases: history.releases.filter(({ version }) => version !== "v0.1.1") } }), /changelog/)
+  const { "v0.1.1": _omitted, ...withoutPrevious } = versions
+  assert.throws(() => verify({ ...input, manifest: { ...selected, versions: withoutPrevious } }))
+  assert.throws(() => verify({ ...input, manifest: { ...selected, versions: { ...versions, "v0.1.1": { ...versions["v0.1.1"], status: "candidate" } } } }))
+  assert.throws(() => verify({ ...input, manifest: { ...selected, versions: { ...versions, "v0.1.3": versions["v0.1.2"] } } }))
+  assert.throws(() => verify({ ...input, manifest: { ...selected, latest: "v0.1.3" } }))
+})

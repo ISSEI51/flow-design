@@ -119,7 +119,7 @@ for (const theme of ["light", "dark"] as const) test(`Search keeps DOM focus, th
   await page.keyboard.press("ArrowDown")
   // The third result is a Japanese entry, so its language label is measured on the current row as well.
   const current = options.nth(2)
-  await expect(current.locator("small")).toHaveText("日本語")
+  await expect(current.locator(".site-search-language")).toHaveText("日本語")
   await expect(current).toHaveAttribute("aria-selected", "true")
   await expect(page.locator('[aria-selected="true"]')).toHaveCount(1)
   await expect(input).toHaveAttribute("aria-activedescendant", (await current.getAttribute("id"))!)

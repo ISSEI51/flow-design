@@ -7,10 +7,14 @@ import { fileURLToPath } from "node:url"
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const repository = "ISSEI51/flow-design"
-const supportedVersions = new Set(["v0.1.0", "v0.1.1"])
-// Published v0.1.0 identity, read from the canonical repository before this extension.
-const previousRelease = { id: 473146679, commit: "48d9cdaaa0dd567de38aa4855a76e673c882f67d" }
-// v0.1.0 and v0.1.1 publication is gated by the short, independently completed jobs.
+// The published versions that must stay unchanged when each supported version is published.
+export const preservedVersions = new Map([["v0.1.0", []], ["v0.1.1", ["v0.1.0"]], ["v0.1.2", ["v0.1.0", "v0.1.1"]]])
+// Published Release IDs and commits, read from the canonical repository after each publication.
+const publishedIdentities = {
+  "v0.1.0": { id: 473146679, commit: "48d9cdaaa0dd567de38aa4855a76e673c882f67d" },
+  "v0.1.1": { id: 481067558, commit: "71450a721da79e70b43154c321a6428b0f9d9eb3" },
+}
+// Every supported version is gated by the short, independently completed jobs.
 // The formal Linux preview run and its original artifacts continue in Quality.
 // Its result is not a publication condition; failures are disclosed in the Release supplement.
 const requiredJobs = ["plan", "static", "registry-install", "site-browser"]
@@ -35,14 +39,14 @@ async function publishedRelease(get, version) {
   return release
 }
 
-async function verifyPreviousVersion({ get, manifest, approvedTree }) {
-  const previous = "v0.1.0"
+async function verifyPreviousVersion({ get, manifest, approvedTree, previous }) {
+  const identity = publishedIdentities[previous]
   requireCondition(manifest.versions?.[previous]?.status === "released", `${previous} must remain released in the manifest`)
   const release = await publishedRelease(get, previous)
-  requireCondition(release.id === previousRelease.id && release.target_commitish === previousRelease.commit,
+  requireCondition(release.id === identity.id && release.target_commitish === identity.commit,
     `${previous} GitHub Release identity changed`)
   const previousCommit = await peeledCommit(get, previous)
-  requireCondition(previousCommit === previousRelease.commit, `${previous} official tag moved`)
+  requireCondition(previousCommit === identity.commit, `${previous} official tag moved`)
   const taggedCommit = await get(`/git/commits/${previousCommit}`)
   requireCondition(shaPattern.test(taggedCommit.tree?.sha ?? ""), "Previous release commit tree is missing")
   const [oldTree, newTree, oldManifestFile] = await Promise.all([
@@ -66,7 +70,7 @@ async function verifyPreviousVersion({ get, manifest, approvedTree }) {
 export async function verifyPublication({ env, head, manifest, get }) {
   const version = env.RELEASE_VERSION ?? "v0.1.0"
   const approved = env.APPROVED_SHA
-  requireCondition(supportedVersions.has(version), "Only v0.1.0 and v0.1.1 are supported")
+  requireCondition(preservedVersions.has(version), "Only v0.1.0, v0.1.1, and v0.1.2 are supported")
   requireCondition(env.GITHUB_EVENT_NAME === "workflow_dispatch", "Pages requires a manual dispatch")
   requireCondition(env.GITHUB_REPOSITORY === repository, `Pages requires ${repository}`)
   requireCondition(env.GITHUB_REF === "refs/heads/main", "Pages requires the main branch ref")
@@ -82,7 +86,9 @@ export async function verifyPublication({ env, head, manifest, get }) {
   requireCondition(shaPattern.test(approvedCommit.tree?.sha ?? ""), "Approved commit tree is missing")
   await publishedRelease(get, version)
   requireCondition(await peeledCommit(get, version) === approved, `${version} tag does not resolve to approved commit`)
-  if (version === "v0.1.1") await verifyPreviousVersion({ get, manifest, approvedTree: approvedCommit.tree.sha })
+  for (const previous of preservedVersions.get(version)) {
+    await verifyPreviousVersion({ get, manifest, approvedTree: approvedCommit.tree.sha, previous })
+  }
 
   // Do not filter by completed status: the Linux full job may still be running.
   const runs = await get(`/actions/workflows/quality.yml/runs?head_sha=${approved}&event=push&branch=main&per_page=100`)
@@ -116,7 +122,7 @@ export async function verifyPublication({ env, head, manifest, get }) {
     `The latest Quality attempt requires successful ${name}`)
   }
   for (const name of requiredJobs) successfulJob(name)
-  // Both versions use the v0.1.0 short-check condition (owner decision of 2026-12-11 for v0.1.1).
+  // Every version uses the v0.1.0 short-check condition (owner decisions of 2026-12-11 for v0.1.1 and 2026-12-21 for v0.1.2).
   // preview-full-run1, preview-full-review, and preview-full are not read here.
   return { approved, version, qualityRunId: qualityRun.id, qualityAttempt: qualityRun.run_attempt,
     qualityDecision: "v0.1.0-short-checks", cli: manifest.cli }

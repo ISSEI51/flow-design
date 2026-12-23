@@ -3,8 +3,8 @@
 // documented steps is checked by the job without a copy of the steps in the job's code.
 import { posix } from "node:path"
 
-const entities = { "&quot;": '"', "&#39;": "'", "&gt;": ">", "&lt;": "<", "&amp;": "&" }
-const unescapeHtml = (value) => value.replace(/&(?:quot|#39|gt|lt|amp);/g, (entity) => entities[entity])
+const entities = { "&quot;": '"', "&#39;": "'", "&#x27;": "'", "&gt;": ">", "&lt;": "<", "&amp;": "&" }
+const unescapeHtml = (value) => value.replace(/&(?:quot|#39|#x27|gt|lt|amp);/g, (entity) => entities[entity])
 
 function stepList(html) {
   const lists = [...html.matchAll(/<ol class="docs-steps">([\s\S]*?)<\/ol>/g)]
@@ -12,9 +12,12 @@ function stepList(html) {
   return lists[0][1]
 }
 
-/** The code blocks of the numbered install steps (`<ol class="docs-steps">`), in order, as the reader copies them. */
+/**
+ * The code blocks of the numbered install steps (`<ol class="docs-steps">`), in order, as the reader copies them. The elements
+ * inside a block (site/src/docs.tsx, CopyBlock) only control where a line wraps; they add no text.
+ */
 export function stepBlocks(html) {
-  return [...stepList(html).matchAll(/<pre><code>([\s\S]*?)<\/code><\/pre>/g)].map((match) => unescapeHtml(match[1]))
+  return [...stepList(html).matchAll(/<pre><code(?: [^>]*)?>([\s\S]*?)<\/code><\/pre>/g)].map((match) => unescapeHtml(match[1].replace(/<[^>]+>/g, "")))
 }
 
 /** The text of each numbered step (its paragraph), with each `<code>` span written as `code`, as in the source document. */

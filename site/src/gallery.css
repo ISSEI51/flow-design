@@ -10,6 +10,7 @@
 .gallery-feature h2 span { display: inline-block; white-space: nowrap; }
 .gallery-feature strong { display: inline-flex; align-items: center; gap: 1rem; margin-top: 3rem; padding-bottom: .5rem; border-bottom: 1px solid currentColor; font-size: .95rem; font-weight: 600; }
 .gallery-feature img { display: block; width: 100%; height: 100%; min-height: 520px; object-fit: cover; object-position: left top; align-self: stretch; }
+.dark .gallery-feature .gallery-feature-light, :root:not(.dark) .gallery-feature .gallery-feature-dark { display: none; }
 .gallery-collection { padding: clamp(5rem, 8vw, 9rem) 0 9rem; }
 .gallery-collection-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--border); padding-bottom: 1.2rem; }
 .gallery-collection-heading h2 { margin: 0; font-size: clamp(2rem, 3vw, 3.5rem); letter-spacing: -.05em; font-weight: 600; }
@@ -41,7 +42,7 @@
 .gallery-segment button { min-height: 38px; padding: .3rem .8rem; border: 0; border-radius: .35rem; background: transparent; color: var(--foreground); cursor: pointer; font-size: .8rem; white-space: nowrap; }
 .gallery-segment button[aria-pressed="true"] { background: var(--foreground); color: var(--background); }
 .gallery-viewport, .gallery-toolbar-selects, .gallery-toolbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .7rem; }
-.gallery-viewport-size { min-width: 9.5em; color: var(--muted-foreground); font-size: .8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gallery-viewport-size { color: var(--muted-foreground); font-size: .8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .gallery-toolbar-selects label { display: flex; align-items: center; gap: .4rem; color: var(--muted-foreground); font-size: .8rem; }
 .gallery-toolbar-selects select { min-height: 38px; max-width: 130px; padding: 0 .4rem; border: 1px solid var(--border); border-radius: .3rem; background: var(--background); color: var(--foreground); }
 .gallery-toolbar-actions button { display: inline-flex; align-items: center; gap: .4rem; min-height: 38px; padding: .25rem .45rem; border: 0; border-radius: .35rem; background: transparent; color: var(--foreground); cursor: pointer; font-size: .8rem; }
@@ -56,8 +57,18 @@
 .gallery-stage .managed-preview { height: 100%; border: 0; border-radius: 0; overflow: clip; background: var(--background); }
 .gallery-stage .managed-preview-actions { display: none; }
 .gallery-stage .managed-preview-viewport { height: 100%; min-height: 0; overflow: clip; }
-.gallery-stage .managed-preview iframe { min-width: 0; height: var(--gallery-frame-height); min-height: 0; max-height: none; margin: 0; background: var(--background); transform: scale(var(--gallery-frame-scale)); transform-origin: 0 0; }
-.gallery-loading { margin: 0; padding: 2rem; }
+.gallery-stage .managed-preview :is(iframe, .managed-preview-space) { min-width: 0; height: var(--gallery-frame-height); min-height: 0; max-height: none; margin: 0; background: var(--background); transform: scale(var(--gallery-frame-scale)); transform-origin: 0 0; }
+/* Before React measures the stage (the first HTML), the preview area is the whole stage. */
+.gallery-stage-inner[data-unmeasured] { width: 100%; height: 100%; }
+.gallery-stage-image { display: block; width: 100%; height: auto; }
+/* The text is empty until the script measures the preview. ::before has as many digits as that first text (the digits have equal
+   widths), and the zero-width space keeps the line. The preview is 146px less high than the window, so its height has four digits from
+   1146px. A scaled Desktop has a longer height but a shorter percentage. */
+.gallery-viewport-size::before { content: "1440 × 000 px · 100%"; display: block; height: 0; visibility: hidden; }
+@media (min-width: 1440px) and (min-height: 1146px) { .gallery-viewport-size::before { content: "1440 × 0000 px · 100%"; } }
+@media (max-width: 600px) { .gallery-viewport-size::before { content: "390 × 000 px · 100%"; } }
+@media (max-width: 600px) and (min-height: 1146px) { .gallery-viewport-size::before { content: "390 × 0000 px · 100%"; } }
+.gallery-viewport-size::after { content: "\200b"; }
 .gallery-status { min-height: 1.5em; margin: .6rem 0 0; color: var(--muted-foreground); font-size: .8rem; font-variant-numeric: tabular-nums; }
 .gallery-detail-notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4rem; padding-top: 4rem; }
 .gallery-detail-notes h2 { font-size: 1.6rem; letter-spacing: -.04em; }

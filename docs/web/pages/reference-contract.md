@@ -698,6 +698,8 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
 
 2026-12-11 の所有者判断により、v0.1.1 の Pages gate も v0.1.0 と同じく、同一SHA・最新attemptの `plan`、`static`、`site-browser`、`registry-install` の成功を判定し、`preview-full-run1`、`preview-full-review`、`preview-full` の結果を要求しない。正式 Linux 全件検品は承認SHAで起動し、生の失敗を成功に書き換えずに保全し、v0.1.1 GitHub Release の補足で既知事項として開示する。Pages の deploy より前に、最終の全件検品で、製品・安全・セキュリティ・データ完全性・アクセシビリティ・権利に関する重大な不具合、または原因が不明な失敗が示された場合は、まだ行っていない公開の手順を行わず、所有者が判断する。Pages の deploy の後に示された場合は、Release の補足に追記し、対応を所有者が判断する。macOS の `full-pair.sh` の2連続合格も、v0.1.0 と同じく v0.1.1 公開の必須条件としない。v0.1.0 の Release・tag・archive・manifest の記録が変わっていないことも確認する（[手順](../registry-gallery/release-preparation.md#v011-publication-condition)）。
 
+2026-12-21 の所有者判断により、v0.1.2 の Pages gate も v0.1.1 と同じ条件を使用する。正式 Linux 全件検品の扱いも v0.1.1 と同じで、失敗は v0.1.2 GitHub Release の補足で既知事項として開示する。v0.1.0 と v0.1.1 の両方の Release・tag・archive・manifest の記録が変わっていないことを確認する（[手順](../registry-gallery/release-preparation.md#v012-publication-condition)）。
+
 ## 14. 担当ごとのファイル
 
 並行する担当が同じファイルを編集しないよう、次のように分ける。

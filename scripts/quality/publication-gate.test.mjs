@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { verifyPublication } from "./publication-gate.mjs"
+import { readFile } from "node:fs/promises"
+import { preservedVersions, verifyPublication } from "./publication-gate.mjs"
 
 const sha = "a".repeat(40)
 const tree = "b".repeat(40)
@@ -238,7 +239,7 @@ test("v0.1.1 keeps the Release, tag, manifest, and v0.1.0 preservation guards", 
     [{ manifest: { ...nextManifest, versions: { ...nextManifest.versions, "v0.1.0": { ...oldRecord, status: "deprecated" } } } }, /v0\.1\.0 must remain released in the manifest/],
   ]) await assert.rejects(verifyNext({}, changes), reason)
   await assert.rejects(verifyNext({}, { env: { ...nextOptions.env, APPROVED_SHA: "d".repeat(40) } }), /approved commit differ/)
-  await assert.rejects(verifyNext({}, { env: { RELEASE_VERSION: "v0.1.2" } }), /Only v0\.1\.0 and v0\.1\.1/)
+  await assert.rejects(verifyNext({}, { env: { RELEASE_VERSION: "v0.1.3" } }), /Only v0\.1\.0, v0\.1\.1, and v0\.1\.2 are supported/)
   await assert.rejects(verifyNext({}, { manifest: { ...nextManifest, latest: "v0.1.0" } }), /Registry latest must be v0\.1\.1/)
 })
 
@@ -276,4 +277,96 @@ test("v0.1.1 does not require preview-full, preview-full-run1, or preview-full-r
   for (const [label, full] of Object.entries(cases)) {
     assert.deepEqual(await verifyNext(withJobs([...jobs, ...full])), nextExpected, label)
   }
+})
+
+// v0.1.2 fixture: the v0.1.0 and v0.1.1 Releases, tags, archive trees, and manifest records are unchanged.
+const publishedCommit = "71450a721da79e70b43154c321a6428b0f9d9eb3"
+const publishedTree = "9".repeat(40)
+const publishedArchive = [{ path: "registry/releases/v0.1.1/catalog.json", mode: "100644", type: "blob", sha: "8".repeat(40) }]
+const publishedRecord = { status: "released", files: { "catalog.json": "2".repeat(64) } }
+const candidateManifest = { ...manifest, latest: "v0.1.2",
+  versions: { "v0.1.0": oldRecord, "v0.1.1": publishedRecord, "v0.1.2": { status: "released" } } }
+const encodedManifest = (versions) => ({ encoding: "base64", content: Buffer.from(JSON.stringify({ versions })).toString("base64") })
+const candidate = { ...next,
+  "/releases/tags/v0.1.2": { tag_name: "v0.1.2", draft: false, prerelease: false, published_at: "2026-12-23T00:00:00Z" },
+  "/git/ref/tags/v0.1.2": { ref: "refs/tags/v0.1.2", object: { type: "commit", sha } },
+  "/releases/tags/v0.1.1": { ...next["/releases/tags/v0.1.1"], id: 481067558, target_commitish: publishedCommit },
+  "/git/ref/tags/v0.1.1": { ref: "refs/tags/v0.1.1", object: { type: "commit", sha: publishedCommit } },
+  [`/git/commits/${publishedCommit}`]: { tree: { sha: publishedTree } },
+  [`/git/trees/${publishedTree}?recursive=1`]: { truncated: false, tree: [...archive, ...publishedArchive] },
+  [`/git/trees/${tree}?recursive=1`]: { truncated: false, tree: [...archive, ...publishedArchive] },
+  [`/contents/registry/releases/manifest.json?ref=${publishedCommit}`]: encodedManifest({ "v0.1.0": oldRecord, "v0.1.1": publishedRecord }),
+}
+const candidateOptions = { env: { RELEASE_VERSION: "v0.1.2" }, manifest: candidateManifest }
+const candidateExpected = { ...nextExpected, version: "v0.1.2" }
+const verifyCandidate = (apiChanges = {}, changes = {}) => verify({ ...candidateOptions, ...changes }, { ...candidate, ...apiChanges })
+
+test("v0.1.2 uses the same short-check condition and does not read the Linux full run", async () => {
+  assert.deepEqual(await verifyCandidate(), candidateExpected)
+  for (const full of [
+    [fullJob("preview-full-run1", 0, "in_progress", null)],
+    [fullJob("preview-full-run1", 0, "completed", "failure"), fullJob("preview-full", 2, "completed", "failure")],
+    [fullJob("preview-full-run1", 0, "completed", "success"), fullJob("preview-full", 2, "completed", "success")],
+  ]) assert.deepEqual(await verifyCandidate(withJobs([...jobs, ...full])), candidateExpected)
+  for (const name of required) {
+    for (const change of [
+      { conclusion: "failure" }, { conclusion: "skipped" }, { conclusion: "cancelled" },
+      { status: "in_progress", conclusion: null }, { run_attempt: 2 }, { head_sha: "d".repeat(40) },
+    ]) await assert.rejects(verifyCandidate(withJobs(jobs.map((job) => job.name === name ? { ...job, ...change } : job))),
+      new RegExp(`requires successful ${name}`))
+    await assert.rejects(verifyCandidate(withJobs(jobs.filter((job) => job.name !== name))), new RegExp(`requires successful ${name}`))
+  }
+})
+
+test("v0.1.2 keeps its own dispatch, Release, tag, and manifest guards", async () => {
+  for (const [changed, reason] of [
+    [{ "/releases/tags/v0.1.2": { ...candidate["/releases/tags/v0.1.2"], draft: true } }, /v0\.1\.2 GitHub Release must be published/],
+    [{ "/releases/tags/v0.1.2": { ...candidate["/releases/tags/v0.1.2"], prerelease: true } }, /v0\.1\.2 GitHub Release must be published/],
+    [{ "/git/ref/tags/v0.1.2": { ref: "refs/tags/v0.1.2", object: { type: "commit", sha: publishedCommit } } }, /v0\.1\.2 tag does not resolve to approved commit/],
+    [{ "/git/ref/heads/main": { ref: "refs/heads/main", object: { sha: "d".repeat(40) } } }, /Remote main differs from approved commit/],
+  ]) await assert.rejects(verifyCandidate(changed), reason)
+  for (const [changes, reason] of [
+    [{ env: { ...candidateOptions.env, GITHUB_EVENT_NAME: "push" } }, /Pages requires a manual dispatch/],
+    [{ env: { ...candidateOptions.env, GITHUB_REF: "refs/heads/feature" } }, /Pages requires the main branch ref/],
+    [{ head: "d".repeat(40) }, /approved commit differ/],
+    [{ manifest: { ...candidateManifest, latest: "v0.1.1" } }, /Registry latest must be v0\.1\.2/],
+    [{ manifest: { ...candidateManifest, versions: { ...candidateManifest.versions, "v0.1.2": { status: "candidate" } } } }, /v0\.1\.2 must be released in the manifest/],
+  ]) await assert.rejects(verifyCandidate({}, changes), reason)
+  // v0.1.1 can no longer be selected after latest moves to v0.1.2.
+  await assert.rejects(verifyCandidate({}, { env: { RELEASE_VERSION: "v0.1.1" } }), /Registry latest must be v0\.1\.1/)
+})
+
+test("v0.1.2 requires both v0.1.0 and v0.1.1 to be preserved", async () => {
+  const entries = { "v0.1.0": archive, "v0.1.1": publishedArchive }
+  for (const [version, commit, versionTree] of [["v0.1.0", oldCommit, oldTree], ["v0.1.1", publishedCommit, publishedTree]]) {
+    const name = version.replaceAll(".", "\\.")
+    const release = candidate[`/releases/tags/${version}`]
+    const other = version === "v0.1.0" ? "v0.1.1" : "v0.1.0"
+    const approvedTree = (changed) => ({ [`/git/trees/${tree}?recursive=1`]: { truncated: false, tree: [...entries[other], ...changed] } })
+    for (const [changed, reason] of [
+      [{ [`/releases/tags/${version}`]: { ...release, id: 1 } }, `${name} GitHub Release identity changed`],
+      [{ [`/releases/tags/${version}`]: { ...release, target_commitish: sha } }, `${name} GitHub Release identity changed`],
+      [{ [`/releases/tags/${version}`]: { ...release, draft: true } }, `${name} GitHub Release must be published`],
+      [{ [`/git/ref/tags/${version}`]: { ref: `refs/tags/${version}`, object: { type: "commit", sha } } }, `${name} official tag moved`],
+      [{ [`/git/commits/${commit}`]: { tree: { sha: "invalid" } } }, "Previous release commit tree is missing"],
+      [{ [`/git/trees/${versionTree}?recursive=1`]: { truncated: true, tree: entries[version] } }, "Complete Git tree is required"],
+      [approvedTree([{ ...entries[version][0], sha: "d".repeat(40) }]), `${name} archive differs from official tag`],
+      [approvedTree([{ ...entries[version][0], mode: "100755" }]), `${name} archive differs from official tag`],
+      [approvedTree([...entries[version], { ...entries[version][0], path: `registry/releases/${version}/extra.json` }]), `${name} archive differs from official tag`],
+      [approvedTree([]), "Previous release archive is absent or invalid"],
+      [{ [`/contents/registry/releases/manifest.json?ref=${commit}`]: encodedManifest({ [version]: { status: "changed" } }) }, `${name} manifest record differs`],
+      [{ [`/contents/registry/releases/manifest.json?ref=${commit}`]: { encoding: "none", content: "" } }, "Official previous manifest is unavailable"],
+    ]) await assert.rejects(verifyCandidate(changed), new RegExp(reason), `${version}: ${reason}`)
+    const versions = { ...candidateManifest.versions }
+    delete versions[version]
+    await assert.rejects(verifyCandidate({}, { manifest: { ...candidateManifest, versions } }), new RegExp(`${name} must remain released`))
+    await assert.rejects(verifyCandidate({}, { manifest: { ...candidateManifest, versions: { ...candidateManifest.versions,
+      [version]: { ...candidateManifest.versions[version], files: {} } } } }), new RegExp(`${name} manifest record differs`))
+  }
+})
+
+test("the manual Pages workflow offers exactly the versions that the gate supports", async () => {
+  const workflow = await readFile(new URL("../../.github/workflows/pages-manual.yml", import.meta.url), "utf8")
+  const options = workflow.match(/^ {8}options:\n((?: {10}- .+\n)+)/m)?.[1]
+  assert.deepEqual(options?.trim().split(/\n\s*/).map((line) => line.slice(2)), [...preservedVersions.keys()])
 })

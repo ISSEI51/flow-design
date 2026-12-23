@@ -1,10 +1,10 @@
 # Changelog
 
-Flow Design の公式サイトおよび Registry 配信の公開履歴を示すページ。現行のリリースマニフェストには、2026-12-08 公開の v0.1.0 と 2026-12-14 公開の v0.1.1 が正式リリースとして記録されている。
+Flow Design の公式サイトおよび Registry 配信の公開履歴を示すページ。現行のリリースマニフェストには、2026-12-08 公開の v0.1.0、2026-12-14 公開の v0.1.1、最新の v0.1.2 が正式リリースとして、公開日とともに記録されている。
 
 ## 情報源
 
-Registry 担当の `registry/releases/manifest.json` をリリース情報の正本とする。配信成果物 `/flow-design/r/changelog.json` は `status=released` のリリースだけを取り出し、サイトはこの成果物からバージョン、公開日、追加機能、改善、不具合修正、影響する Registry アイテム、互換性のない変更、移行方法、安全性の修正を日英で表示する。[GitHub Releases](https://github.com/ISSEI51/flow-design/releases) の本文は同じマニフェストから生成する。未公開の候補を正式なリリースとして表示しない。
+Registry 担当の `registry/releases/manifest.json` をリリース情報の正本とする。配信成果物 `/flow-design/r/changelog.json` は `status=released` のリリースだけを取り出し、サイトは同じリリース情報（`site:verify` がこの成果物との一致を確かめる）からバージョン、公開日、追加機能、改善、不具合修正、影響する Registry アイテム、互換性のない変更、移行方法、安全性の修正を日英で表示する。[GitHub Releases](https://github.com/ISSEI51/flow-design/releases) の本文は同じマニフェストから生成する。未公開の候補を正式なリリースとして表示しない。
 
 ## 現在の状態
 

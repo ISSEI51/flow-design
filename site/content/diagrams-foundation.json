@@ -4,6 +4,7 @@
     "altEn": "A user starts with a purpose, then moves through understanding the situation, deciding what to do, and taking action before reaching the goal. The sequence shows that the experience extends beyond a single interface.",
     "titleEn": "The Journey from Purpose to Goal",
     "width": 949,
+    "widthEn": 949,
     "height": 202,
     "textCellsJa": 10,
     "sources": [
@@ -30,6 +31,7 @@
     "altEn": "The avoid example arranges identical icon-and-badge cards in a uniform three-column, two-row grid. The use example separates two content groups beneath a large heading through spacing and type hierarchy, with one thin divider between them.",
     "titleEn": "Layout: Avoid and Use",
     "width": 950,
+    "widthEn": 950,
     "height": 448,
     "textCellsJa": 4,
     "sources": [
@@ -51,6 +53,7 @@
     "altEn": "Make understanding effortless is the goal. Principles 02–07 support it by giving decisions a reason and following the order people think to create structure, removing purposeless elements and using familiar words to refine communication, and using familiar forms and reducing effort to make interactions easier. Keep what people need prevents those supporting principles from removing too much.",
     "titleEn": "Eight Design Principles",
     "width": 951,
+    "widthEn": 966,
     "height": 652,
     "textCellsJa": 13,
     "sources": [
@@ -72,6 +75,7 @@
     "altEn": "The process moves from understanding Purpose and People to designing Structure, Sequence, Interaction, and Visual design, then to Implementation and Verification. Verification results send the team back to whichever earlier step needs improvement.",
     "titleEn": "Eight Design Steps",
     "width": 981,
+    "widthEn": 981,
     "height": 288,
     "textCellsJa": 13,
     "sources": [
@@ -93,6 +97,7 @@
     "altEn": "Eight principles guide the visual language: quiet elegance, generous space, using space before borders, clear typographic contrast, soft geometry, intentional color, rhythm and balance, and natural motion.",
     "titleEn": "Eight Visual Design Principles",
     "width": 949,
+    "widthEn": 991,
     "height": 525,
     "textCellsJa": 8,
     "sources": [
@@ -114,6 +119,7 @@
     "altEn": "Avoid a sentence that repeats a heading's meaning: use Customer management alone instead of adding that customers can be managed. Replace complex phrases with familiar wording, such as Business status, Reset filters, and No data available.",
     "titleEn": "Clear Wording Without Repetition",
     "width": 949,
+    "widthEn": 949,
     "height": 493,
     "textCellsJa": 13,
     "sources": [
