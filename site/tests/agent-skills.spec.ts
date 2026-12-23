@@ -34,11 +34,10 @@ test("Agent Skills commands have copy buttons that copy the shown text, and lite
     // Three blocks in each install section and the components.json block in the Registry section.
     await expect(blocks).toHaveCount(7)
     for (const block of await blocks.all()) {
-      // The button's name changes from "Copy" to "Copied", so it is found as the block's only button, not by name.
       const button = block.getByRole("button")
       await expect(button).toHaveAccessibleName(copy)
       await button.click()
-      await expect(button).toHaveText(copied)
+      await expect(block.getByRole("status")).toHaveText(copied)
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await block.locator("pre code").textContent())
     }
     // Each install block is a group named by its section and block headings, so the "Copy" buttons can be told apart.

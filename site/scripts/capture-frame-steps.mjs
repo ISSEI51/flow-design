@@ -3,7 +3,7 @@
 // the same steps against the built site. `frame` is a Playwright Frame of the managed preview iframe.
 
 export const demoPassword = "flow-demo-2026"
-export const demoAccounts = { flowBusiness: "hanako.sato@example.com", initialSetup: "aoi.nakamura@example.com" }
+export const demoAccounts = { flowBusiness: "hanako.sato@example.com" }
 // The Gallery capture's browser. A native date field draws its value in the browser's interface language. The headless shell
 // draws it in en-US with every locale setting that the PR #101 review tried, so the Japanese image showed 11/25/2026. The Japanese
 // run uses the full Chromium build with --lang=ja-JP, which draws 2026/11/25. On macOS the full build takes its language from the
@@ -15,7 +15,7 @@ export const captureBrowserOptions = (locale) => locale === "ja" ? { channel: "c
 // (the Reference Application's customer detail links to the same route).
 export const contractRegistrationFromCustomer = "#/pages-contract-registration?route=workflow.contract-registration&customerId=cus_0002"
 
-// The published preview starts signed out. The capture signs in through its normal form.
+// The published Reference Application starts signed out. The capture signs in through its normal form.
 async function signIn(frame, email) {
   await frame.waitForFunction(() => window.__fdReference !== undefined)
   await frame.getByTestId("sign-in-email").fill(email)
@@ -31,8 +31,7 @@ export async function prepareGalleryItem(frame, id) {
     await frame.getByTestId("strategic-metric-mrr").locator("data").waitFor({ state: "visible", timeout: 10_000 })
   }
   if (id === "pages-initial-setup") {
-    // The existing no-workspace account.
-    await signIn(frame, demoAccounts.initialSetup)
+    // The site opens the setup signed in as the existing no-workspace account (site/src/initial-setup-demo.tsx).
     await frame.getByTestId("initial-setup").waitFor({ state: "visible", timeout: 10_000 })
     await frame.getByTestId("initial-setup-name").waitFor({ state: "visible", timeout: 10_000 })
   }
