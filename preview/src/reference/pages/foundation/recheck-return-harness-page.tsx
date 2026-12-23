@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react"
 
+import { Field, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { RecheckReturn } from "@/patterns/list-detail"
@@ -136,6 +139,43 @@ export function RecheckReturnRowsHarness() {
             ))}
         </ul>
       </section>
+    </main>
+  )
+}
+
+/**
+ * 検品用の画面（#/pages-foundation-recheck-return-fields）。確認の間に外す入力欄。Field は、名前（aria-labelledby）と id を、文書に入った後に付ける。
+ * 2 つの Select は、値が同じで、名前だけが異なる
+ */
+export function RecheckReturnFieldsHarness() {
+  const [state] = useHarnessState()
+  const root = useRef<HTMLElement>(null)
+  const items = [{ value: "all", label: "すべて" }]
+  return (
+    <main ref={root} className="flex max-w-sm flex-col gap-4 px-4 py-8">
+      <RecheckReturn unverified={state === "failed"} checking={state === "checking"} hidden={state !== "ready"} conditions="" root={root} />
+      <h1 className="text-section">検品用の画面（入力欄）</h1>
+      {state === "ready" && (
+        <>
+          <Field>
+            <FieldLabel>会社名</FieldLabel>
+            <Input defaultValue="株式会社検品" />
+          </Field>
+          {["地域", "状態"].map((name) => (
+            <Field key={name}>
+              <FieldLabel>{name}</FieldLabel>
+              <Select items={items} defaultValue="all">
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">すべて</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+          ))}
+        </>
+      )}
     </main>
   )
 }
