@@ -12,6 +12,7 @@ import { AnalysisRegion, revealOrder } from "@/patterns/analysis-region"
 import { compareValues, type ComparisonResult } from "@/patterns/comparison"
 import { DataRegionError } from "@/patterns/data-states"
 import { DrillDownLink, type AnalysisPosition } from "@/patterns/drill-down"
+import { RecheckReturn } from "@/patterns/list-detail"
 import { ComparisonValue, Metric, MetricGroup } from "@/patterns/metric"
 import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
 import { PageLayout } from "@/patterns/page-layout"
@@ -19,8 +20,8 @@ import { SectionStack } from "@/patterns/section-layout"
 import { TableScrollArea } from "@/patterns/table-scroll-area"
 import { ViewSwitcher } from "@/patterns/view-switcher"
 
-import { AnalyticsConditions, AppliedConditionsText, ComparisonPlaceholder, Incomparable, RegionSelect, TrendChart, ValueText, useLeaveLink, usePageRestore } from "./analytics-parts"
-import { baselineName, comparisonFor, comparisonShort, dateText, fmt, includesToday, pairFormat, pendingFreshness, rangeText, regionError, shownComparisonPlacement, staleUnfairNote, unfairNote, unfairReason, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
+import { AccessUnverified, AnalyticsConditions, AppliedConditionsText, ComparisonPlaceholder, Incomparable, RegionSelect, TrendChart, ValueText, useLeaveLink, usePageRestore } from "./analytics-parts"
+import { baselineName, comparisonFor, comparisonShort, dateText, fmt, includesToday, pairFormat, pendingFreshness, rangeText, regionError, shownComparisonPlacement, staleUnfairNote, unfairNote, unfairReason, withheld, type AccessUnverifiedState, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
 
 // Flow Design Pages / Analytics / Comparison Report（期間の比較）
 // 実際の現在の期間と比較期間を先に示し、主要な差 → 時系列 → 分類別の差 → 詳細表の順に並べる。
@@ -109,6 +110,8 @@ type ComparisonReportProps<M extends string, F extends AnalyticsFilterValues, D 
   notice?: string | null
   restore?: AnalysisPosition | null
   onRestored?: () => void
+  /** 最新の権限の再確認に失敗した間に渡す。領域の代わりに、理由と再確認の操作を 1 つだけ示す（見出しと条件は動かさない） */
+  accessUnverified?: AccessUnverifiedState | null
   onLeave?: (position: AnalysisPosition) => void
   scrollElement?: () => HTMLElement | null
 }
@@ -139,13 +142,14 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
   view,
   onViewChange,
   target,
-  summary,
-  series,
-  breakdown,
-  bridge,
-  freshness,
+  summary: summaryState,
+  series: seriesState,
+  breakdown: breakdownState,
+  bridge: bridgeState,
+  freshness: resultFreshness,
   drillLink,
   overviewLink,
+  accessUnverified,
   notice,
   restore,
   onRestored,
@@ -154,6 +158,12 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
   locale = "ja",
 }: ComparisonReportProps<M, F, D>) {
   const en = locale === "en"
+  // 最新の権限を確認できない間は、製品が値を渡していても使わない
+  const summary = withheld(summaryState, accessUnverified, locale)
+  const series = withheld(seriesState, accessUnverified, locale)
+  const breakdown = withheld(breakdownState, accessUnverified, locale)
+  const bridge = bridgeState && withheld(bridgeState, accessUnverified, locale)
+  const freshness = accessUnverified ? null : resultFreshness
   const root = React.useRef<HTMLDivElement>(null)
   const leave = useLeaveLink({ root, onLeave, scrollElement })
   const link = (request: DrillRequest<M, F, D>) => {
@@ -161,7 +171,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
     return l ? leave(l) : null
   }
   const settled = (s: RegionState<unknown> | null | undefined) => !s || s.status === "ready" || s.status === "error"
-  usePageRestore({ restore, ready: [summary, series, breakdown, bridge].every(settled), root, scrollElement, onRestored })
+  usePageRestore({ restore, ready: !accessUnverified && [summary, series, breakdown, bridge].every(settled), root, scrollElement, onRestored })
 
   const spec = metrics.find((m) => m.id === metric) ?? metrics[0]
   const noComparison = analysis.query.comparison === "none"
@@ -204,6 +214,13 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
 
   return (
     <PageLayout width="wide" data-testid="comparison-report">
+      <RecheckReturn
+        unverified={Boolean(accessUnverified)}
+        hidden={Boolean(accessUnverified) || [summary, series, breakdown, bridge].some((s) => s?.status === "loading")}
+        conditions={JSON.stringify([analysis.query, metric, dimension, view, target.enabled])}
+        root={root}
+        scrollElement={scrollElement}
+      />
       <div ref={root} className="flex min-w-0 flex-col gap-8">
         <PageHeader>
           <PageHeaderContent>
@@ -253,7 +270,9 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
           }
         />
 
-        {analysis.status === "invalid" ? (
+        {accessUnverified ? (
+          <AccessUnverified {...accessUnverified} locale={locale} />
+        ) : analysis.status === "invalid" ? (
           <DataRegionError variant="warning" title={en ? "Invalid analysis conditions" : "分析の条件が正しくありません"} description={analysis.invalidReason ?? undefined} />
         ) : (
           <SectionStack spacing="section">

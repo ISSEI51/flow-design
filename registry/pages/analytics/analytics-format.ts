@@ -69,6 +69,13 @@ type RegionState<T> = {
   staleLabel?: React.ReactNode
 }
 
+/**
+ * 最新の権限の再確認に失敗した間（値と明細を表示できない）。onRetry：権限を再確認する。
+ * 渡すと、すべての領域の代わりに、知らせを 1 つだけ示す（AccessUnverified）。見出しと条件は動かさない。
+ * 渡している間、画面は、受け取った値を使わない（withheld）。それでも、製品は値を渡さない（保護された情報を、画面に送らない）
+ */
+type AccessUnverifiedState = { onRetry: () => void }
+
 /** 実際に集計に使った期間と条件（製品の応答の値。要求した条件ではない） */
 type AppliedConditions<F extends AnalyticsFilterValues> = { range: { from: DateString; to: DateString } | null; filters: F }
 
@@ -355,6 +362,15 @@ function unfairNote(ranges: { cumulative: ComparisonRange; point: ComparisonRang
 }
 
 /**
+ * 最新の権限を確認できない間（unverified）の、領域の状態。製品が値を渡していても、値のない状態に置き換える。
+ * 画面は、受け取った状態を、最初にこの関数に通す（領域の外で値を使う場所。簡易の詳細、見出しの文、リンク、復元も、値を読めない）
+ */
+function withheld<T>(state: RegionState<T>, unverified: AccessUnverifiedState | null | undefined, locale: "ja" | "en" = "ja"): RegionState<T> {
+  if (!unverified) return state
+  return { status: "error", data: undefined, reload: state.reload, failure: { title: locale === "en" ? "Hidden until access is verified" : "権限を確認できるまで、表示しません", retry: false, kind: "restricted" } }
+}
+
+/**
  * 領域の失敗の表示（AnalysisRegion の error）。再試行できない失敗には、再試行を置かない。
  * 権限の不足、不正な条件、対象がない（restricted）は、赤の表示にしない（warning。permission-states.md）
  */
@@ -417,8 +433,10 @@ export {
   unfairNote,
   unfairReason,
   unfairReasonShort,
+  withheld,
 }
 export type {
+  AccessUnverifiedState,
   AnalysisController,
   AnalyticsFilterField,
   AnalyticsFilterValues,
