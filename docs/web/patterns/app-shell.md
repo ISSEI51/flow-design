@@ -47,6 +47,12 @@
 - `AppShell` は画面の高さを `100dvh` に固定し、`overflow: hidden` にする。document はスクロールしない。
 - `AppShellMain`（`<main>`）だけが縦にスクロールする（`overflow-y: auto`、`overscroll-behavior: contain`）。
 - Sidebar のメニューは `SidebarContent` の中で独立してスクロールする。
+- 読み込みが終わって内容が新しい要素に置き換わっても、main のスクロールの位置は先頭や途中まで戻らない。内容が短くなって元の位置まで届かない場合は、新しい末尾になる。WebKit は、Container Query の基準の要素（`PageLayout` など）の中を置き換えると、スクロールできる範囲が一時的に短くなって位置が戻るため、`AppShellMain` と `MinimalShell` が、内容と同じ高さの見えない要素を main に置いて範囲を保つ。スクロールの位置は書き換えない。Chromium と Firefox には、この要素を置かない。
+- 見えている文が動かないことは保証しない。既知の制限は次のとおり。
+  - Safari 26.3：ブラウザの位置の調整（`overflow-anchor`）がない。見ている位置より上の内容の高さが変わると、見えている文が動く。
+  - 位置の調整を持つ新しい WebKit（Playwright WebKit 27.2 で確認）：見ていた内容を置き換えると、位置が大きく先へ進むことがある。また、この要素の高さが変わった前後のスクロールでは、ブラウザの位置の調整が働かないことがある。Reference Application の 16 画面で 1000 回ずつ読み込みの完了を測ると、文がこの要素を置かない場合より大きく動いたのは、macOS で 4 回（置いた場合と置かない場合：787px と 467px、766px と 645px、156px と 121px、123px と 74px）、Linux で 6 回（788px と 468px、766px と 645px、156px と 121px、156px と 23px、123px と 74px、123px と 0px）だった。
+  - main ではなく document や製品の要素がスクロールする場合は、WebKit で位置が戻る。
+  - WebKit で、次の変化によって内容が短くなった場合は、次に main の中が変わるまで、末尾に空白の範囲が残ることがある：DOM も main の子の大きさも変えない変化（高さを固定した要素の中の内容や、絶対配置のパネルを、`:hover` やメディアクエリで消すなど）、`element.animate()` によるアニメーションの終わり。CSS の transition と animation の終わりと中止では、範囲を合わせ直す。
 - ナビゲーションとヘッダーは `position: fixed` で内容に重ねず、レイアウトの中に置く。そのため、メインの内容の操作対象を隠さない。
 
 ## 設計の判断基準
