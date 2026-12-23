@@ -305,6 +305,8 @@ const ShownResultContext = React.createContext<(result: ShownResult | null) => v
  * 処理の結果を読み上げる領域。画面を開いている間、常に DOM に置く（認可の確認中に隠す手順の外）。role は変えず、成功と、それ以外で 2 つに分ける。
  * - 内容（signature）が、最後に読み上げた結果と異なる場合だけ、文を書く。認可の再確認と取得し直しの後に、同じ結果を再び示しても書かない。
  * - 結果を示さなくなったら、文を消す（認可を確かめていない間は、結果を DOM に置かない。消しただけでは読み上げない）。
+ * - 内容が同じまま文だけが変わったら（表示言語を変えた）、文を消す。live region の文を書き換えると、もう一度読み上げられるため、新しい言語の文を書かない
+ *   （結果の表示は、新しい言語で DOM にある）。
  * - 画面を開いた直後は、領域を DOM に置いてから REGION_LEAD_MS の間、文を書かない（領域と文を同時に入れると、読み上げられない場合があるため）。
  */
 const REGION_LEAD_MS = 100
@@ -322,6 +324,8 @@ function ResultAnnouncer({ children }: { children: React.ReactNode }) {
   } else if (ready && shown.signature !== announced) {
     setAnnounced(shown.signature)
     setLive(shown)
+  } else if (live !== null && live.text !== shown.text) {
+    setLive(null)
   }
   // key：文が同じで結果が異なる場合（別のジョブ）も、文を DOM に入れ直して読み上げさせる
   const text = (tone: ShownResult["tone"]) => (live?.tone === tone ? <span key={live.signature}>{live.text}</span> : null)
@@ -346,11 +350,12 @@ function useAnnounceResult(result: ShownResult | null) {
     latest.current = result
   })
   const signature = result?.signature ?? null
+  const text = result?.text
   React.useLayoutEffect(() => {
     if (signature === null) return
     setShown(latest.current)
     return () => setShown(null)
-  }, [signature, setShown])
+  }, [signature, text, setShown])
 }
 
 /**

@@ -1578,6 +1578,20 @@ test.describe("import: announcements at the page boundary", { tag: "@webkit" }, 
       expect(await resultAnnouncements(page)).toEqual([{ role, content }])
     })
   }
+
+  test("the language changes while the announced text is in the region: no text of the previous language stays, and nothing is announced again", async ({ page }) => {
+    await openLogged(page, "ready")
+    const regions = page.locator('[data-slot="import-result-status"], [data-slot="import-result-alert"]')
+    await expect(regions.filter({ hasText: "取り込めませんでした" })).toHaveCount(1)
+    const announced = await page.evaluate(() => window.__importLiveLog!.length)
+    for (const [locale, title] of [["en", "Import failed"], ["ja", "取り込めませんでした"]] as const) {
+      await page.evaluate((value) => window.__importRecheck!.locale(value), locale)
+      await expect(recheckResult(page)).toContainText(title)
+      await focusedAfterFrames(page)
+      await expect(regions).toHaveText(["", ""])
+      expect(await page.evaluate(() => window.__importLiveLog!.length)).toBe(announced)
+    }
+  })
 })
 
 // ---------------------------------------------------------------- 選んだファイルの読み込みと中断
