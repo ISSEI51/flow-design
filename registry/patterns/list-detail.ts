@@ -353,13 +353,17 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
   private frame = 0
   private stopWatching: (() => void) | null = null
   private pressed: Element | null = null
+  /** 押した時点で、フォーカスのあった要素。押した後に利用者が移したフォーカスと区別する */
+  private focusAtPress: Element | null = null
   /** 内容を表示していない間の押下。ポインターやキーのイベントを送らない実行（支援技術など）でも、利用者の操作として扱う */
   private onClick = (event: MouseEvent) => {
     if (!this.props.hidden) return
     this.place = null
     this.origin = null
     // 知らせを示している間は、押した要素（再確認の操作など）を記録する。知らせの文の押下は、操作の実行ではないため、含めない
-    if (this.props.unverified) this.pressed = event.target instanceof Element ? event.target.closest("button, a, [role=button]") : null
+    if (!this.props.unverified) return
+    this.pressed = event.target instanceof Element ? event.target.closest("button, a, [role=button]") : null
+    this.focusAtPress = document.activeElement
   }
 
   componentDidMount() {
@@ -376,8 +380,8 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     const element = document.activeElement
     const dialogOf = (el: Element | null) => el?.closest("[role=dialog], [role=alertdialog]") ?? null
     const dialog = dialogOf(element) ?? dialogOf(this.pressed)
-    // around：押した要素を囲む要素にフォーカスがある。この更新の前に外れていた要素は、知らせを外した操作ではないため、囲まれていない
-    return { element, dialog: dialog?.contains(root.current) ? null : dialog, around: element !== null && this.pressed !== null && element.contains(this.pressed) }
+    // around：押した時点から、押した要素を囲む要素にフォーカスがある。この更新の前に外れていた要素は、知らせを外した操作ではないため、囲まれていない
+    return { element, dialog: dialog?.contains(root.current) ? null : dialog, around: this.pressed !== null && element === this.focusAtPress && Boolean(element?.contains(this.pressed)) }
   }
 
   componentDidUpdate(prev: RecheckReturnProps, _state: unknown, focused: Focused | null) {
