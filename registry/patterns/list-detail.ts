@@ -260,7 +260,7 @@ type RecheckReturnProps = {
   conditions: string
   /** 画面の範囲。h1 と、領域（section と、その見出し）を含む。Sheet の中（SheetBody の内側）に置いて h1 がない場合は、h1 の代わりに、その Sheet の SheetTitle を使う */
   root: React.RefObject<HTMLElement | null>
-  /** 縦にスクロールする要素。省略すると、root の外側の、内容が縦にはみ出している最も近いスクロールの要素（なければ文書） */
+  /** 縦にスクロールする要素。省略すると、root の外側の、スクロールしている最も近い要素（文書を含む）。どれもスクロールしていない場合は、内容が縦にはみ出している最も近い要素（なければ文書） */
   scrollElement?: () => HTMLElement | null
 }
 
@@ -288,7 +288,8 @@ const controlKey = (el: HTMLElement) => {
   const labels = Array.from((el as HTMLInputElement).labels ?? [], (label) => label.textContent)
   const labelledBy = el.getAttribute("aria-labelledby")?.split(" ").map((id) => document.getElementById(id)?.textContent)
   return JSON.stringify([
-    el.getAttribute("role"), el.getAttribute("name"), el.getAttribute("aria-label"), labels, labelledBy, el.textContent,
+    // グラフ（svg）の文字は、描き終わるまで変わるため、名前だけで見分ける
+    el.getAttribute("role"), el.getAttribute("name"), el.getAttribute("aria-label"), labels, labelledBy, el instanceof SVGElement ? null : el.textContent,
     row ? [row.dataset.rowId] : el.closest("tr, li, [role=row], [role=listitem]")?.textContent,
     section && sectionTitle(section),
   ])
@@ -307,7 +308,9 @@ const readSideways = (root: React.RefObject<HTMLElement | null>) =>
 /** フォーカスのあった操作と、入力欄のカーソルの位置の記録。内容を作り直した後に、同じ操作へ戻すために使う */
 type FocusOrigin = { find: () => HTMLElement | null; selection: [number, number] | null }
 function readOrigin(root: React.RefObject<HTMLElement | null>, element: Element | null): FocusOrigin | null {
-  const find = element instanceof HTMLElement && root.current?.contains(element) ? identify(root, element, controlKey) : null
+  // グラフの svg も、キーボードでフォーカスを受け取る（Recharts の accessibilityLayer）
+  const focusable = element instanceof HTMLElement || element instanceof SVGElement
+  const find = focusable && root.current?.contains(element) ? identify(root, element as HTMLElement, controlKey) : null
   if (!find) return null
   const text = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ? element : null
   // 種類（email など）によっては、selectionStart は null
@@ -458,12 +461,18 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     else this.origin = null
   }
 
-  /** 縦にスクロールする要素。横だけにスクロールする要素も overflow-y は auto になるため、内容が縦にはみ出していることも確かめる */
+  /**
+   * 縦にスクロールする要素。横だけにスクロールする要素も overflow-y は auto になるため、内容が縦にはみ出していることも確かめる。
+   * はみ出しているだけの要素より、利用者がスクロールした外側の要素を選ぶ（内側の要素の、わずかなはみ出しを選ばない）
+   */
   private scroller() {
-    if (this.props.scrollElement) return this.props.scrollElement() ?? (document.scrollingElement as HTMLElement | null)
+    const page = document.scrollingElement as HTMLElement | null
+    if (this.props.scrollElement) return this.props.scrollElement() ?? page
+    const areas: HTMLElement[] = []
     for (let el = this.props.root.current?.parentElement ?? null; el && el !== document.body; el = el.parentElement)
-      if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el
-    return document.scrollingElement as HTMLElement | null
+      if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) areas.push(el)
+    if (page) areas.push(page)
+    return areas.find((el) => el.scrollTop > 0) ?? areas[0] ?? null
   }
 
   /** その要素の、見える範囲の上端 */

@@ -149,7 +149,8 @@ function useKeepFocus() {
     const root = ref.current
     const active = document.activeElement as HTMLElement | null
     // 無効になったボタンは、ブラウザが後からフォーカスを外す（その時点ではまだ activeElement のことがある）。
-    if (!root || (active && root.contains(active) && !active.matches(":disabled"))) return
+    // 処理中のボタン（aria-disabled）はフォーカスを保てるが、移動した後の移り先は、処理中かどうかによらず同じにする。
+    if (!root || (active && root.contains(active) && !active.matches(":disabled, [aria-disabled=true]"))) return
     // 表示していないボタン（狭い領域の並びで隠した番号）は、フォーカスを受け取れないため除く。
     const visible = (el: HTMLElement) => el.getClientRects().length > 0
     // 狭い領域の並び（番号を隠した状態）では、現在の位置の表示へ移す。表示中の最初のボタン（最初のページ）へ移すと、
@@ -241,8 +242,21 @@ function PageSizeSelect({
       <span id={id} className="text-ui whitespace-nowrap text-muted-foreground">
         {label}
       </span>
-      <Select items={items} value={pageSize} disabled={disabled} onValueChange={(v) => v != null && onPageSizeChange(Number(v))}>
-        <SelectTrigger size="sm" aria-labelledby={id} className="w-auto min-w-28 text-ui pointer-coarse:min-h-12">
+      {/* 処理中もフォーカスを残す。Base UI の Select には focusableWhenDisabled がないため、値の変更（readOnly）と、開く操作を止める */}
+      <Select
+        items={items}
+        value={pageSize}
+        readOnly={disabled}
+        onOpenChange={(open, details) => open && disabled && details.cancel()}
+        onValueChange={(v) => v != null && onPageSizeChange(Number(v))}
+      >
+        <SelectTrigger
+          size="sm"
+          aria-labelledby={id}
+          aria-disabled={disabled || undefined}
+          data-disabled={disabled ? "" : undefined}
+          className="w-auto min-w-28 text-ui pointer-coarse:min-h-12"
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -330,8 +344,12 @@ function PaginationControls({
   const empty = known && totalCount === 0
   const from = (current - 1) * pageSize + 1
   const to = known ? Math.min(current * pageSize, totalCount) : current * pageSize
-  const canPrev = !disabled && current > 1
-  const canNext = !disabled && (pageCount !== undefined ? current < pageCount : hasNextPage)
+  // 処理中（disabled）は、押しても何もしないが、フォーカスは残す（focusableWhenDisabled）。利用者が操作していない再取得でも処理中に
+  // なるため、ネイティブの disabled にすると、フォーカスが失われる。最初と最後のページに着いた場合は、ネイティブの disabled にする。
+  const hasPrev = current > 1
+  const hasNext = pageCount !== undefined ? current < pageCount : hasNextPage
+  const prev = { disabled: disabled || !hasPrev, focusableWhenDisabled: hasPrev }
+  const next = { disabled: disabled || !hasNext, focusableWhenDisabled: hasNext }
   const items = pageCount !== undefined && !empty ? getPaginationItems(current, pageCount, narrow ? 0 : siblingCount) : []
   const firstLast = (showFirstLast ?? (pageCount ?? 0) > 7) && !narrow
 
@@ -380,11 +398,11 @@ function PaginationControls({
           <PaginationContent>
             {(firstLast || (pageCount !== undefined && !empty)) && (
               <PaginationItem className={firstLast ? undefined : compactOnly}>
-                <PaginationFirst aria-label={labels?.first ?? "最初のページ"} disabled={!canPrev} onClick={() => go(1)} />
+                <PaginationFirst aria-label={labels?.first ?? "最初のページ"} {...prev} onClick={() => go(1)} />
               </PaginationItem>
             )}
             <PaginationItem>
-              <PaginationPrevious text={labels?.previous} disabled={!canPrev} onClick={() => go(current - 1)} />
+              <PaginationPrevious text={labels?.previous} {...prev} onClick={() => go(current - 1)} />
             </PaginationItem>
             {items.map((item) =>
               typeof item === "number" ? (
@@ -392,6 +410,7 @@ function PaginationControls({
                   <PaginationLink
                     isActive={item === current}
                     disabled={disabled && item !== current}
+                    focusableWhenDisabled
                     aria-label={labels?.page?.(item) ?? `${item}ページ目`}
                     onClick={() => item !== current && go(item)}
                   >
@@ -421,11 +440,11 @@ function PaginationControls({
               </PaginationItem>
             )}
             <PaginationItem>
-              <PaginationNext text={labels?.next} disabled={!canNext} onClick={() => go(current + 1)} />
+              <PaginationNext text={labels?.next} {...next} onClick={() => go(current + 1)} />
             </PaginationItem>
             {pageCount !== undefined && (firstLast || !empty) && (
               <PaginationItem className={firstLast ? undefined : compactOnly}>
-                <PaginationLast aria-label={labels?.last ?? "最後のページ"} disabled={!canNext} onClick={() => go(pageCount)} />
+                <PaginationLast aria-label={labels?.last ?? "最後のページ"} {...next} onClick={() => go(pageCount)} />
               </PaginationItem>
             )}
           </PaginationContent>
