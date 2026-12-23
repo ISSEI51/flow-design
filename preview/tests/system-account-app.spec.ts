@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
-import { openedOverlay } from "./helpers"
+import { expectOfflineWordInHeader, openedOverlay, visibleText } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // System & Account の統合の検証画面（#/account-app）の検品。6 種類を組み合わせた画面で、
@@ -775,13 +775,24 @@ test.describe("Account app: abnormal conditions", () => {
     await openVerify(page)
     await page.getByTestId("acct-verify").getByRole("radio", { name: "切断した" }).check()
     const banner = page.locator("[data-slot=system-banner]")
-    await expect(banner).toContainText("オフラインです", { timeout: 8000 })
+    await expect.poll(() => visibleText(banner), { timeout: 8000 }).toContain("オフライン")
     // 表示中のデータを消さない
     await expect(page.getByTestId("acct-customers")).toBeVisible()
     // Banner は main の外（上部）にあり、main のスクロールで隠れない
     expect(await banner.evaluate((el) => !document.querySelector("[data-testid=acct-main]")!.contains(el))).toBe(true)
     await page.getByTestId("acct-verify").getByRole("radio", { name: "接続している" }).check()
     await expect(banner).not.toContainText("オフラインです", { timeout: 15000 })
+  })
+
+  test("offline: the header shows the word on narrow screens, with a long product name and with 200% text", { tag: "@webkit" }, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await signInAs(page, sato)
+    await go(page, "page=customers&ws=hq")
+    await expect(page.getByTestId("acct-customers")).toBeVisible()
+    await page.evaluate(() => window.__fdSaSystemServer!.setBrowserOnline(false))
+    const banner = page.locator("[data-slot=system-banner]")
+    await expect(banner.locator("[data-slot=system-banner-item]")).toHaveAttribute("data-condition", "offline", { timeout: 8000 })
+    await expectOfflineWordInHeader(page, banner, page.locator("[data-slot=app-shell-header] > span .truncate").first())
   })
 
   test("product-wide outage replaces the product screen; recovery brings it back with the session", async ({ page }) => {
@@ -1331,7 +1342,7 @@ test.describe("Account app: settings, permissions and navigation (integration re
     await expect(page.getByTestId("set-display")).toBeVisible()
     await openVerify(page)
     await page.getByTestId("acct-verify").getByRole("radio", { name: "切断した" }).check()
-    await expect(page.locator("[data-slot=system-banner]")).toContainText("オフラインです", { timeout: 8000 })
+    await expect.poll(() => visibleText(page.locator("[data-slot=system-banner]")), { timeout: 8000 }).toContain("オフライン")
     const before = await setServer(page, (s) => s.requests.filter((r) => r.kind === "instant").length)
     // 送らずに元の設定に戻すため、選んだ直後に選択が戻る（check() は状態の変化を待つため click を使う）
     await page.getByTestId("set-theme").getByRole("radio", { name: "ダーク" }).click()

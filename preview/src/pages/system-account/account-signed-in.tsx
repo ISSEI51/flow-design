@@ -392,9 +392,10 @@ function SignedInAppContent({ userId, route, monitor, onRouteChange, onSignOut, 
         onSignOut={() => void requestNavigate("sign-out")}
       />
       <AppShellBody>
-        <AppShellHeader>
+        <AppShellHeader className="@container/acct-header">
           <SidebarTrigger className="-ml-2 md:hidden" />
-          <span className="flex min-w-0 items-center gap-3 text-ui font-semibold md:hidden">
+          {/* 文字を拡大して名前を示す幅がない場合は、読み上げだけに残す */}
+          <span className="flex min-w-0 items-center gap-3 overflow-hidden text-ui font-semibold @max-[17rem]/acct-header:sr-only md:hidden">
             <ProductMark />
             <span className="truncate"><T>Flow 営業管理</T></span>
           </span>

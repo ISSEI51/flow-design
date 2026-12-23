@@ -2,11 +2,14 @@ import { StrictMode, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { flushSync } from "react-dom"
 
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { SystemBanner, type SystemBannerIssue, type SystemBannerNotice } from "@/patterns/system-banner"
 
 // SystemBanner の検品だけに使う画面（system-account-system.spec.ts が ssr.html の入口を差し替えて開く）。
 // window.__sb.set で問題と知らせを変える。?placement=flow で、置いた位置に全文を示す配置にする。
 // 問題の actions は文字列で受け取り、押すとその問題を取り除くボタンにする（フォーカスのある操作が消える場合の検品）。
+// "dialog" と "menu" は、AlertDialog と DropdownMenu を開くボタンにする。?locale=en で英語、?name= で組織の名前を変える。
 
 type State = { issues: (Omit<SystemBannerIssue, "actions"> & { action2?: string })[]; notice: SystemBannerNotice | null }
 
@@ -16,7 +19,32 @@ declare global {
   }
 }
 
-const placement = new URLSearchParams(window.location.search).get("placement") === "flow" ? "flow" : "header"
+const params = new URLSearchParams(window.location.search)
+const placement = params.get("placement") === "flow" ? "flow" : "header"
+const locale = params.get("locale") === "en" ? "en" : "ja"
+
+function Action({ label, onRemove }: { label: string; onRemove: () => void }) {
+  if (label === "dialog")
+    return (
+      <AlertDialog>
+        <AlertDialogTrigger render={<button>確認を開く</button>} />
+        <AlertDialogContent>
+          <AlertDialogTitle>再接続の確認</AlertDialogTitle>
+          <AlertDialogCancel>やめる</AlertDialogCancel>
+        </AlertDialogContent>
+      </AlertDialog>
+    )
+  if (label === "menu")
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<button>メニューを開く</button>} />
+        <DropdownMenuContent>
+          <DropdownMenuItem>詳細を見る</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    )
+  return <button onClick={onRemove}>{label}</button>
+}
 
 function Harness() {
   const [state, setState] = useState<State>({ issues: [], notice: null })
@@ -26,8 +54,9 @@ function Harness() {
   const banner = (
     <SystemBanner
       placement={placement}
+      locale={locale}
       announceDelay={50}
-      issues={state.issues.map(({ action2, ...issue }) => ({ ...issue, actions: action2 && <button onClick={() => remove(issue.id)}>{action2}</button> }))}
+      issues={state.issues.map(({ action2, ...issue }) => ({ ...issue, actions: action2 && <Action label={action2} onRemove={() => remove(issue.id)} /> }))}
       notice={state.notice}
       onDismiss={remove}
     />
@@ -36,7 +65,7 @@ function Harness() {
     <div className="min-h-dvh bg-background text-foreground">
       <header className="flex min-h-16 items-center gap-2 px-4" data-testid="sb-header">
         <button data-testid="sb-menu" className="size-10 shrink-0">≡</button>
-        <span className="min-w-0 truncate text-ui" data-testid="sb-name">本社営業部</span>
+        <span className="min-w-0 truncate text-ui" data-testid="sb-name">{params.get("name") ?? "本社営業部"}</span>
         {placement === "header" && banner}
         <button data-testid="sb-bell" className="ms-auto size-10 shrink-0">!</button>
       </header>
