@@ -50,7 +50,7 @@ function releasedCli() {
 }
 
 // As in site/src/docs.tsx, backticks in step text mark code.
-const inlineCode = (html) => html.replace(/`([^`]+)`/g, "<code>$1</code>")
+export const inlineCode = (html) => html.replace(/`([^`]+)`/g, "<code>$1</code>")
 
 function renderInstallSteps(page, locale, escape) {
   const cli = releasedCli()

@@ -26,6 +26,30 @@ test("Agent Skills Docs retain locale, installation guidance, and Get Started li
   }
 })
 
+test("Agent Skills commands have copy buttons that copy the shown text, and literal values render as code", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"])
+  for (const [locale, copy, copied] of [["ja", "コピー", "コピーしました"], ["en", "Copy", "Copied"]] as const) {
+    await page.goto(`${locale}/docs/agent-skills/`)
+    const blocks = page.locator("article .docs-code")
+    // Three blocks in each install section and the components.json block in the Registry section.
+    await expect(blocks).toHaveCount(7)
+    for (const block of await blocks.all()) {
+      // The button's name changes from "Copy" to "Copied", so it is found as the block's only button, not by name.
+      const button = block.getByRole("button")
+      await expect(button).toHaveAccessibleName(copy)
+      await button.click()
+      await expect(button).toHaveText(copied)
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await block.locator("pre code").textContent())
+    }
+    // Each install block is a group named by its section and block headings, so the "Copy" buttons can be told apart.
+    await expect(page.locator("#install-claude").getByRole("group")).toHaveCount(3)
+    await expect(page.locator("#install-codex").getByRole("group").first()).toHaveAccessibleName(locale === "ja" ? "Codex CLI に配置する 取得と package check" : "Place in Codex CLI Obtain and check the package")
+    await expect(page.locator("#install-claude p code")).toHaveText(['"status": "pass"', "/flow-design"])
+    await expect(page.locator("#install-codex p code")).toHaveText(['"status": "pass"', "$flow-design"])
+    await expect(page.locator("article")).not.toContainText("`")
+  }
+})
+
 test("Docs index lists Agent Skills with the start and foundation links", async ({ page }) => {
   for (const locale of ["ja", "en"] as const) {
     await page.goto(`${locale}/docs/`)
@@ -44,6 +68,7 @@ test("Agent Skills static HTML and search index include both locales", async () 
     const docs = await readFile(resolve(root, locale, "docs/index.html"), "utf8")
     expect(html).toContain(`id="install-claude"`)
     expect(html).toContain(`id="install-codex"`)
+    expect(html).toContain("<code>/flow-design</code>")
     expect(html).toContain(`hreflang="${locale}"`)
     expect(docs).toContain(route)
     expect(index.some((item) => item.href === route && item.locale === locale)).toBe(true)

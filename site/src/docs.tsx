@@ -123,7 +123,7 @@ function ApiSources({ page, locale }: { page: SitePage; locale: Locale }) {
 }
 
 // Step text marks file names and CSS identifiers with backticks; they render as code.
-function InlineCode({ text }: { text: string }) {
+export function InlineCode({ text }: { text: string }) {
   return <>{text.split(/`([^`]+)`/).map((part, index) => index % 2 ? <code key={index}>{part}</code> : part)}</>
 }
 
@@ -139,7 +139,7 @@ const installedPath = (target: string) => target.replace(/^src\//, "@/")
 const keepHyphenatedNames = (part: string) => part.split(/(\s+)/).map((piece, index) => piece.includes("-") ? <span key={index} className="docs-code-word">{piece}</span> : piece).filter((piece) => piece !== "")
 const breakAfterSeparators = (line: string) => line.split(/(?<=[/=])(?![/=])/).filter(Boolean).map((part, index) => <Fragment key={index}>{index > 0 && <wbr/>}{keepHyphenatedNames(part)}</Fragment>)
 
-function CopyBlock({ code, locale, step }: { code: string; locale: Locale; step?: number }) {
+export function CopyBlock({ code, locale, step }: { code: string; locale: Locale; step?: number }) {
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState(false)
   const copy = async () => {

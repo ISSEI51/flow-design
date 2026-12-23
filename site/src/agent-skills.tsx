@@ -1,5 +1,6 @@
 import agentSkillsCopy from "../content/agent-skills.json"
 import { pageUrl, type Locale, type SitePage } from "./content"
+import { CopyBlock, InlineCode } from "./docs"
 
 type AgentSkillSection = {
   id: string
@@ -30,18 +31,19 @@ export default function AgentSkillsPage({ page, locale }: { page: SitePage; loca
       </nav>
       {sections.map((section) => (
         <section key={section.id} id={section.id} className="docs-section">
-          <h2>{section.title}</h2>
-          {section.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+          <h2 id={`${section.id}-title`}>{section.title}</h2>
+          {section.paragraphs.map((paragraph) => <p key={paragraph}><InlineCode text={paragraph}/></p>)}
           {section.bullets && (
-            <ul>{section.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}</ul>
+            <ul>{section.bullets.map((bullet) => <li key={bullet}><InlineCode text={bullet}/></li>)}</ul>
           )}
-          {section.blocks?.map((block) => (
-            <div key={block.caption}>
-              <h3>{block.caption}</h3>
-              <pre><code>{block.code}</code></pre>
+          {/* Every copy button is named "Copy"; the group name (section and block heading) tells which command it copies. */}
+          {section.blocks?.map((block, index) => (
+            <div key={block.caption} role="group" aria-labelledby={`${section.id}-title ${section.id}-block-${index}`}>
+              <h3 id={`${section.id}-block-${index}`}>{block.caption}</h3>
+              <CopyBlock code={block.code} locale={locale}/>
             </div>
           ))}
-          {section.code && <pre><code>{section.code}</code></pre>}
+          {section.code && <CopyBlock code={section.code} locale={locale}/>}
           {section.links && (
             <ul>
               {section.links.map((link) => (
