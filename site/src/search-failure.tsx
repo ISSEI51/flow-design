@@ -6,11 +6,12 @@ import { searchFailureText, type FileFailure } from "./site-files"
 export function SearchFailure({ failure, locale, className, onClose }: { failure: FileFailure; locale: Locale; className?: string; onClose?: () => void }) {
   useEffect(() => {
     if (!onClose) return
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") onClose() }
+    // In the full screen view of the Gallery, the first Escape closes only the message.
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); onClose() } }
     const onClick = (event: MouseEvent) => { if (!(event.target as Element).closest(".search-failure")) onClose() }
-    document.addEventListener("keydown", onKeyDown)
+    document.addEventListener("keydown", onKeyDown, true)
     document.addEventListener("click", onClick)
-    return () => { document.removeEventListener("keydown", onKeyDown); document.removeEventListener("click", onClick) }
+    return () => { document.removeEventListener("keydown", onKeyDown, true); document.removeEventListener("click", onClick) }
   }, [onClose])
   return <div className={className} role={onClose ? "alert" : undefined}>{searchFailureText(failure, locale)}{failure === "updated" && <button type="button" onClick={() => window.flowFiles?.reload(true)}>{locale === "ja" ? "再読み込み" : "Reload"}</button>}</div>
 }
