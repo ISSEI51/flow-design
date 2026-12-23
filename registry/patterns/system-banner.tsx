@@ -8,7 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { cn } from "@/lib/utils"
 
 import { ConditionIcon } from "@/patterns/service-state"
-import { compareIssues, conditionLabels, type SystemCondition, type SystemIssue } from "@/patterns/system-status"
+import { compareIssues, type SystemCondition, type SystemIssue } from "@/patterns/system-status"
 
 // Flow Design System Banner（Patterns / System & Account / System States）
 // 複数のページに影響する問題（オフライン、複数の機能の障害、メンテナンスの事前のお知らせなど）を、App Shell の上部に示す。
@@ -53,26 +53,61 @@ const announcementOf = (issues: readonly SystemBannerIssue[], notice: SystemBann
   return rest.length > 0 ? `${head}${locale === "en" ? ` There ${rest.length === 1 ? "is" : "are"} ${rest.length} other ${rest.length === 1 ? "issue" : "issues"}.` : `ほかに ${rest.length} 件の問題があります。`}` : head
 }
 
-// 狭い場所（placement="header"）で題名の代わりに示す、問題の分類
-const shortLabelsEn: Record<SystemCondition, string> = {
-  operational: "Operational",
-  connecting: "Connecting",
-  offline: "Offline",
-  degraded: "Slow",
-  "partial-outage": "Partial outage",
-  outage: "Outage",
-  maintenance: "Maintenance",
-  recovering: "Recovering",
-  unknown: "Unknown",
+// 狭い場所（placement="header"）で題名の代わりに示す、問題の分類の語。「|」は、2 行にするときに改行できる位置（語の途中で改行しない）。
+// tight：語が収まらない幅で使う、短い語。文字を 200% に拡大した 390px のヘッダー（語の幅は約 115px。1 行に日本語 4 文字）に、2 行で収まる長さにする。
+//   ない場合は word を使う
+// long：語が長く、幅が 8.5rem になるまで tight を使う（既定は 5rem）
+type ShortLabel = { word: string; tight?: string; long?: true }
+const shortLabels: Record<"ja" | "en", Record<SystemCondition | "planned", ShortLabel>> = {
+  ja: {
+    operational: { word: "正常" },
+    connecting: { word: "接続|確認中" },
+    offline: { word: "オフライン", tight: "未接続" },
+    degraded: { word: "動作が|遅い" },
+    "partial-outage": { word: "一部の|障害" },
+    outage: { word: "停止中" },
+    maintenance: { word: "メンテナンス中", tight: "保守中", long: true },
+    recovering: { word: "復旧を|確認中" },
+    // conditionLabels の「状態を確認できません」は、狭い場所の 2 行に収まらない
+    unknown: { word: "状態|不明" },
+    planned: { word: "メンテナンス|予定", tight: "保守|予定" },
+  },
+  en: {
+    operational: { word: "Operational" },
+    connecting: { word: "Checking connection", tight: "Online check" },
+    offline: { word: "Offline" },
+    degraded: { word: "Slow" },
+    "partial-outage": { word: "Partial outage" },
+    outage: { word: "Outage" },
+    maintenance: { word: "Maintenance", tight: "Upkeep", long: true },
+    recovering: { word: "Recovering", tight: "Restore check", long: true },
+    unknown: { word: "Unknown", tight: "Status unclear" },
+    planned: { word: "Maintenance planned", tight: "Upkeep planned", long: true },
+  },
 }
 const shortLabelOf = (issue: SystemBannerIssue, locale: "ja" | "en") =>
   // 予定のメンテナンスを「メンテナンス中」と示さない
-  issue.condition === "maintenance" && issue.timing === "upcoming"
-    ? locale === "en" ? "Maintenance planned" : "メンテナンス予定"
-    : locale === "en"
-      ? shortLabelsEn[issue.condition]
-      : // conditionLabels の「状態を確認できません」は、狭い場所の 2 行に収まらない
-        issue.condition === "unknown" ? "状態不明" : conditionLabels[issue.condition]
+  shortLabels[locale][issue.condition === "maintenance" && issue.timing === "upcoming" ? "planned" : issue.condition]
+const breakable = (word: string) =>
+  word.split("|").map((part, index) => (
+    <React.Fragment key={index}>
+      {index > 0 && <wbr />}
+      {part}
+    </React.Fragment>
+  ))
+
+/** 分類の語。幅に収まらない語は、短い語に替える（語の途中で改行しない） */
+function ShortLabelText({ label, more }: { label: ShortLabel; more: boolean }) {
+  if (!label.tight) return breakable(label.word)
+  // ほかの問題の件数（+1）を添える場合は、2 行になる語も短い語にして、件数の場所を残す
+  const wide = label.long || (more && label.word.includes(" "))
+  return (
+    <>
+      <span className={wide ? "@[8.5rem]/system-banner:hidden" : "@[5rem]/system-banner:hidden"}>{breakable(label.tight)}</span>
+      <span className={wide ? "hidden @[8.5rem]/system-banner:inline" : "hidden @[5rem]/system-banner:inline"}>{breakable(label.word)}</span>
+    </>
+  )
+}
 
 /**
  * 主ポインター（左ボタン、タッチ、ペン）を押してから、離した後の click が終わるまで、押した時点の値を返す。
@@ -286,7 +321,7 @@ function SystemBanner({
       : shownNotice
         ? [{ id: shownNotice.id, icon: <CircleCheck aria-hidden="true" className="size-5 shrink-0 text-success" />, condition: undefined, title: shownNotice.title, text: shownNotice.description, actions: undefined, dismissible: true }]
         : []
-    const triggerIcon = "size-4 @[3.5rem]/system-banner:hidden @[6.5rem]/system-banner:block @[10rem]/system-banner:size-5"
+    const triggerIcon = "size-4 @[3.5rem]/system-banner:hidden @[7rem]/system-banner:block @[10rem]/system-banner:size-5"
     return (
       <section
         ref={sectionRef}
@@ -312,14 +347,14 @@ function SystemBanner({
               {...focusProps}
               className="flex h-12 min-w-11 max-w-full items-center justify-center gap-1 rounded-md bg-muted px-px text-start text-ui text-foreground outline-none hover:bg-accent focus-visible:focus-ring @[4.5rem]/system-banner:px-1 @[6.5rem]/system-banner:px-1.5 @[10rem]/system-banner:gap-2 @[10rem]/system-banner:px-3"
             >
-              {/* 語とアイコンの両方を示せない幅（6.5rem 未満）では、語を残す */}
+              {/* 語とアイコンの両方を示せない幅（7rem 未満）では、語を残す */}
               {first ? <ConditionIcon condition={first.condition} className={triggerIcon} /> : <CircleCheck aria-hidden="true" className={cn("shrink-0 text-success", triggerIcon)} />}
-              {/* 狭い場所：分類の語と、ほかの問題の件数（+1）。題名は読み上げの名前に残す */}
+              {/* 狭い場所：分類の語と、ほかの問題の件数（+1）。3 行目になる件数は「…」になる。題名は読み上げの名前に残す */}
               <span
                 data-slot="system-banner-label"
-                className="hidden min-w-0 font-medium wrap-anywhere hyphens-auto @[3.5rem]/system-banner:line-clamp-2 @[14rem]/system-banner:hidden"
+                className="hidden min-w-0 font-medium wrap-anywhere [word-break:keep-all] @[3.5rem]/system-banner:line-clamp-2 @[14rem]/system-banner:hidden"
               >
-                {first ? shortLabelOf(first, locale) : title}
+                {first ? <ShortLabelText label={shortLabelOf(first, locale)} more={rest.length > 0} /> : title}
                 {rest.length > 0 && (
                   <>
                     {" "}

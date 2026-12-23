@@ -17,6 +17,8 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { useToast } from "@/components/ui/toast"
+import { isTemporaryRestriction, type RestrictionKind } from "@/patterns/access-decision"
+import { BlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 import { FormSaveError } from "@/patterns/form-state"
 import { useScopeGuard } from "@/patterns/scope-guard"
 
@@ -40,7 +42,7 @@ import { useScopeGuard } from "@/patterns/scope-guard"
 //   もう一度実行のボタンを置かない（無条件に再実行させない）。状態を確かめる手段は製品が示す。
 //   実行のボタンを取り除くため、フォーカスを結果が不明の知らせ（Alert）に移す（body に落とさない）。
 // - blockedReason：権限の不足、接続の切断などで、いまは実行できない。実行のボタンを Focusable Disabled にし、理由を示す
-//   （aria-describedby）。クリック、Enter、Space で実行しない。
+//   （aria-describedby）。クリック、Enter、Space で実行しない。理由の種類がわかる場合は、blockedReasonKind を付ける（開いている間に現れて消える理由を、見える行にしない）。
 // - targetKey を省略すると、この部品のすべての表示を同じ対象として扱う（結果が不明の状態を共有する）。
 //   1 つの部品で複数の対象を確かめる場合は、必ず targetKey を渡す。
 // - 開いている間に対象（targetKey）が変わったら、変わったことを示し、入力をやり直させ、
@@ -74,6 +76,7 @@ function ConfirmActionDialog({
   targetKey,
   changedNotice = "表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。",
   blockedReason,
+  blockedReasonKind,
   onConfirm,
   onUnknown,
   ...props
@@ -120,6 +123,11 @@ function ConfirmActionDialog({
    */
   blockedReason?: React.ReactNode
   /**
+   * blockedReason の種類（decideAccess の reason.kind）。一時的な種類（isTemporaryRestriction。接続、機能の停止、処理中、権限の確認中）は、
+   * 開いている間に現れても操作を動かさないよう、見える行にせず、実行のボタンの説明と、押したときの Popover で示す。省略すると、見える文で示す
+   */
+  blockedReasonKind?: RestrictionKind | null
+  /**
    * 実行する。失敗した場合は { error }、結果が不明な場合は { unknown } を返す。
    * 例外は、FormSaveError の failed は失敗、それ以外は結果が不明として扱う。progress が external の場合、結果は使わない
    */
@@ -145,6 +153,8 @@ function ConfirmActionDialog({
   const focusUnknown = React.useRef(false)
   const blockedId = React.useId()
   const blocked = blockedReason !== undefined && blockedReason !== null && blockedReason !== false
+  const temporary = isTemporaryRestriction(blockedReasonKind)
+  const { pressProps, pressReason } = useBlockedPress()
 
   // 開いたとき：その時点の対象を確認済みにし、入力と前回の結果を消す。開閉のたびに世代を進める
   const [wasOpen, setWasOpen] = React.useState(open)
@@ -274,12 +284,17 @@ function ConfirmActionDialog({
             <AlertDescription>{unknown}</AlertDescription>
           </Alert>
         )}
-        {blocked && !unknown && (
+        {blocked && !unknown && !temporary && (
           <Alert variant="warning" data-slot="confirm-action-blocked">
-            <AlertDescription id={blockedId}>{blockedReason}</AlertDescription>
+            <AlertDescription id={blockedId} data-blocked-reason="">{blockedReason}</AlertDescription>
           </Alert>
         )}
-        <AlertDialogFooter>
+        {blocked && !unknown && temporary && (
+          <BlockedReason kind={blockedReasonKind} id={blockedId} data-slot="confirm-action-blocked">
+            {blockedReason}
+          </BlockedReason>
+        )}
+        <AlertDialogFooter {...pressProps}>
           <AlertDialogCancel disabled={pending}>{unknown ? closeLabel : cancelLabel}</AlertDialogCancel>
           {!unknown && (
             <AlertDialogAction
@@ -294,6 +309,7 @@ function ConfirmActionDialog({
             </AlertDialogAction>
           )}
         </AlertDialogFooter>
+        {pressReason}
       </AlertDialogContent>
     </AlertDialog>
   )

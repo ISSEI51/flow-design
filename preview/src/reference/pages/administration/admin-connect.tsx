@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 
 import { useAccess } from "@/patterns/access"
-import { useConnectivity } from "@/patterns/system-status-hooks"
 import type { AdminCheckResult, AdminResult, PermissionCatalog, ReauthenticateHandler } from "@/pages/administration/administration-parts"
 
 import {
@@ -19,7 +18,7 @@ import {
   type ReferenceGrants,
   type RequestScope,
 } from "../.."
-import { useAccessSignal, useDataSignal, useReferenceEvents } from "../../adapter"
+import { useAccessSignal, useDataSignal, useReferenceConnectivity, useReferenceEvents } from "../../adapter"
 
 // Administration の個別のプレビューの接続（プレビュー専用。Registry の Page には含めない）。
 // 模擬のバックエンド（backend.api）を、Registry の Page の props（型付きのデータとコールバック）に対応させる。
@@ -174,21 +173,19 @@ export function useAdminScope(backend: ReferenceBackend, scope: RequestScope) {
 }
 
 /**
- * 変更の操作を止める状態（接続、メンバーの機能の障害）。接続は Registry の useConnectivity（疎通の確認は system.probe）で管理し、
+ * 変更の操作を止める状態（接続、メンバーの機能の障害）。接続は、製品の枠があれば枠と同じ状態、なければ自分の確認（useReferenceConnectivity）を使い、
  * 確かめるまでは「確認していない」（unconfirmed）として扱う（変更を止める。表示中の内容は残す）。
- * サービスの状態の知らせを受けたら、疎通と機能の状態を確かめ直す
+ * サービスの状態の知らせを受けたら、機能の状態を確かめ直す
  */
 export function useAdminAvailability(backend: ReferenceBackend) {
-  const connectivity = useConnectivity({ probe: ({ signal }) => backend.api.system.probe({ signal }) })
+  const { status } = useReferenceConnectivity(backend)
   const [service, setService] = useState<"available" | "unavailable">("available")
-  const check = connectivity.check
   const [checks, setChecks] = useState(0)
   useReferenceEvents((event) => {
     if (event.type === "system" || event.type === "reset") setChecks((n) => n + 1)
   })
   useEffect(() => {
     let current = true
-    check()
     backend.api.system.status().then(
       (r) => {
         const h = r.components.members
@@ -199,7 +196,6 @@ export function useAdminAvailability(backend: ReferenceBackend) {
     return () => {
       current = false
     }
-  }, [backend, check, checks])
-  const status = connectivity.status
+  }, [backend, checks])
   return { connectivity: status === "online" ? ("online" as const) : status === "offline" ? ("offline" as const) : ("unconfirmed" as const), service }
 }

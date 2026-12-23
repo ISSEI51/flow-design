@@ -7,7 +7,6 @@ import { DataRegionError } from "@/patterns/data-states"
 import { PageLayout } from "@/patterns/page-layout"
 import { useScopeGuard, type ScopeSnapshot } from "@/patterns/scope-guard"
 import { displayJobState, jobStateLabels, type ServiceHealth } from "@/patterns/system-status"
-import { useConnectivity } from "@/patterns/system-status-hooks"
 import { OperationalDashboard, type OperationalJob, type OperationalRegion, type QueueRow } from "@/pages/dashboard/operational-dashboard"
 import type { DashboardLink } from "@/pages/dashboard/dashboard-parts"
 
@@ -30,14 +29,14 @@ import {
   type RequestScope,
   type ServiceComponent,
 } from "../.."
-import { ReferencePreview, useAccessSignal, useDataSignal, useReferenceSignal, type ReferencePageContext } from "../../adapter"
+import { ReferencePreview, useAccessSignal, useDataSignal, useReferenceConnectivity, useReferenceSignal, type ReferencePageContext } from "../../adapter"
 import { ContextDisplayFocus, type ContextDisplay } from "../context-refresh"
 import { clockTime, dateTime, fullDay, monthDay, planDisplayName } from "./dashboard-preview-shared"
 import { decisionTracker, observeDecisionResets, type Decision } from "./decision-tracker"
 
 // Operational Dashboard の個別のプレビュー（#/pages-operational-dashboard）。
 // 模擬のバックエンド（analytics.operations、applications、jobs、system）とルーターを、Registry の Page の props に対応させる。
-// - 接続：useConnectivity（疎通の確認は system.probe）。確認するまでは unknown（正常と扱わない）。確認できていない間は、変更の要求を送らない。
+// - 接続：useReferenceConnectivity（疎通の確認は system.probe）。確認するまでは unknown（正常と扱わない）。確認できていない間は、変更の要求を送らない。
 // - 更新：業務データとジョブの知らせで、同じ条件のまま取得し直す（reload。失敗しても前の結果を残す）。自動の更新を止めた間は取得しない。
 // - 新着の保留：表示している申込とジョブの ID を持ち、新しく届いたものは件数だけを示す。押したときに一覧へ加える。
 //   表示中の行の値（状態、処理済み）は、その場で書き換える（行の順序、フォーカス、操作の対象を変えない）。
@@ -116,14 +115,21 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
   const scopeKey = referenceScopeKey(scope)
   const accessSignal = useAccessSignal(scope.workspaceId)
   const access = useAccess<string, string, ReferenceGrants>({ scopeKey, revision: accessSignal, fetcher: ({ signal }) => api.access.get(scope, { signal }) })
-  const content = resolveContentAccess(access, { view: ["analytics.view", "applications.view"] })
+  // 接続が回復した後の、認可の取得し直しの間：権限の変更の知らせがない限り、前の権限で表示を続ける（whileUnverified: "keep"）。
+  // 表示を読み込み中に替えると、切断の間も見えていた操作がなくなり、押下が失われるため。変更の操作は、確認が終わるまで止める
+  const [rechecking, setRechecking] = useState<{ signal: number } | null>(null)
+  if (rechecking && access.verified) setRechecking(null)
+  const keeping = rechecking !== null && rechecking.signal === accessSignal && access.status === "refreshing"
+  const content = resolveContentAccess(access, { view: ["analytics.view", "applications.view"], whileUnverified: keeping ? "keep" : "hide" })
   const verified = content.mode === "edit" || content.mode === "read-only"
   const dataScope = referenceDataScopeKey({ ...scope, authzRevision: verified && access.grants ? access.grants.revision : "unverified" })
   const timeZone = access.grants?.workspace.timeZone ?? "Asia/Tokyo"
 
   // ---------------------------------------------------------------- 接続と機能の状態
   const systemSignal = useReferenceSignal((e) => e.type === "system")
-  const connectivity = useConnectivity({ probe: ({ signal }) => api.system.probe({ signal }), retry: { maxAttempts: 1 }, now: () => backend.clock.now(), target: scopeKey })
+  // 製品の枠（Reference Application）の中では、ヘッダーと同じ状態を使う。個別のプレビューでは、このページが自分で確かめる
+  const connectivity = useReferenceConnectivity(backend, { browserOnline: undefined, retry: { maxAttempts: 1 }, target: scopeKey })
+  const { shared } = connectivity
   const online = connectivity.status === "online"
   const onlineRef = useRef(online)
   const checkRef = useRef(connectivity.check)
@@ -133,8 +139,8 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
   })
   // 接続とサービスの状態が変わった知らせで、疎通を確かめ直す
   useEffect(() => {
-    if (systemSignal > 0) checkRef.current()
-  }, [systemSignal])
+    if (systemSignal > 0 && !shared) checkRef.current()
+  }, [systemSignal, shared])
   const services = useBrowseData({ query: "status", scopeKey: dataScope, enabled: verified, fetcher: (_q, { signal }) => api.system.status({ signal }) })
   const health = services.data?.components
   const unavailableOf = (c: ServiceComponent) => (health && blocking(health[c]) ? { serviceLabel: en ? c.replaceAll("-", " ") : serviceComponentLabels[c], health: health[c] as ServiceHealth } : null)
@@ -212,8 +218,13 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
   useEffect(() => {
     accessReload.current = access.reload
   })
+  // 枠の状態は、このページを開く前の回復の記録も持つ。開いた後の回復だけを扱う
+  const seenRecovery = useRef(recovered)
   useEffect(() => {
+    if (recovered === seenRecovery.current) return
+    seenRecovery.current = recovered
     if (recovered === 0) return
+    setRechecking({ signal: accessSignal })
     accessReload.current()
     reloadAll()
   }, [recovered]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -598,7 +609,7 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
   const attentionItems = (jobs.data?.attention ?? []).filter((j) => !pinnedIds.has(j.id)).map(toItem)
 
   const processPresentation = presentAction(decideAccess(access, { permissions: ["applications.process"] }), { relevance: "task" })
-  const processReason = processPresentation.mode === "disabled" ? (en ? "You do not have permission to process applications." : restrictionText(processPresentation.reason, { permission: (p) => permissionById.get(p as PermissionId)?.label ?? p })) : null
+  const processReason = processPresentation.mode === "disabled" ? (en ? (processPresentation.reason.kind === "authorization" ? "You do not have permission to process applications." : "Checking your permissions. Actions are unavailable until they are confirmed.") : restrictionText(processPresentation.reason, { permission: (p) => permissionById.get(p as PermissionId)?.label ?? p })) : null
 
   const focusStatus = !params.jobId || !jobs.data ? null : listedFocus ? "found" : extraJob?.id === params.jobId ? (extraJob.job ? "found" : "missing") : null
   const focusJob = params.jobId && focusStatus ? { id: params.jobId, status: focusStatus as "found" | "missing" } : null
@@ -636,10 +647,14 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
         // 画面の目的（申込とシステムの処理の状況）は、各領域の見出しで示す
         connection={{
           status: connectivity.status,
+          // 認可を確かめ直している間は、操作を止めたままにする
+          checkingAccess: online && access.status === "refreshing",
           checking: connectivity.checking,
           onCheck: () => void connectivity.check(),
           lastConfirmedLabel: connectivity.confirmedAt ? clockTime(connectivity.confirmedAt, timeZone) : null,
         }}
+        // 接続と機能の問題は、ヘッダーが示していれば、タイトルの右に繰り返さない
+        systemStateInHeader={shared}
         updates={{
           auto,
           onAutoChange: (next) => {

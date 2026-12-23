@@ -64,6 +64,7 @@
 | `align` | `center` | トリガーに対する位置。shadcn/ui と同じ既定。左端をそろえる場合は `start` |
 | `sideOffset` | 4 | トリガーとの間隔 |
 | `collisionPadding` | 8 | 画面の端から空ける距離 |
+| `anchor` | トリガー | 位置を合わせる要素。トリガーがなく、製品が `open` で開く場合に渡す（例：止めた操作を押したときに理由を示す `useBlockedPress`。[Permission States](../patterns/permission-states.md#一時的な理由)） |
 
 ## 5. Behavior
 

@@ -98,6 +98,7 @@
       "pages-settings-organization.spec.ts",
       "pages-settings-profile.spec.ts",
       "pages-settings-screenshots.spec.ts",
+      "pages-temporary-reason.spec.ts",
       "pages-workflows-import.spec.ts",
       "pages-workflows-registration.spec.ts",
       "pages-workflows-screenshots.spec.ts"

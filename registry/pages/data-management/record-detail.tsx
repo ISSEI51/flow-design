@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useToast } from "@/components/ui/toast"
 import { AccessState } from "@/patterns/access-state"
+import { BlockedReason, MenuBlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 import { useBrowseData } from "@/patterns/browse-data"
 import { ConfirmActionDialog, useUndoableAction } from "@/patterns/confirm-action"
 import { DataRegionError, LoadingReveal } from "@/patterns/data-states"
@@ -29,9 +30,13 @@ import {
   formatYen,
   labelOf,
   permitLatest,
+  localizePermit,
   permitOf,
   standingLabels,
   statusLabels,
+  menuReasonOf,
+  restrictionKindOf,
+  temporaryReason,
   uniqueReasons,
   UNAVAILABLE,
   viewAccessOf,
@@ -109,9 +114,9 @@ function RecordDetailBody(props: RecordDetailProps) {
   const { toast } = useToast()
   const viewAccess = viewAccessOf(props.access, props.permissions)
   const viewing = viewAccess === "allowed"
-  const edit = permitOf(props, "edit")
-  const archiving = permitOf(props, "archive")
-  const contracting = permitOf(props, "manageContracts")
+  const edit = localizePermit(permitOf(props, "edit"), t)
+  const archiving = localizePermit(permitOf(props, "archive"), t)
+  const contracting = localizePermit(permitOf(props, "manageContracts"), t)
 
   const detail = useBrowseData<string, CustomerDetail | null>({
     query: customerId,
@@ -165,7 +170,7 @@ function RecordDetailBody(props: RecordDetailProps) {
   const undo = useUndoableAction({ scopeKey: `${scopeKey}:${customerId}:${viewing ? "view" : "checking"}` })
   const toggleArchive = async (r: CustomerRecord) => {
     const next = r.status === "archived" ? "active" : "archived"
-    const latest = permitLatest(props, "archive")
+    const latest = localizePermit(permitLatest(props, "archive"), t)
     if (!latest.allowed) {
       toast({ variant: "destructive", title: next === "archived" ? t("アーカイブしていません") : t("アーカイブを解除していません"), description: latest.reason ?? undefined })
       return
@@ -252,8 +257,13 @@ function RecordDetailBody(props: RecordDetailProps) {
     }
   }
 
+  const { pressProps, pressReason } = useBlockedPress()
   const reasons = uniqueReasons(edit.reason, archiving.reason)
+  // 接続など、利用者が何もしなくても現れて消える理由は、見える行に置かない（下の操作を動かさない。blocked-press.tsx）
+  const temporaryReasons = new Set([edit, archiving].filter(temporaryReason).map((p) => p.reason))
+  const shownReasons = reasons.filter((r) => !temporaryReasons.has(r))
   const reasonId = (r: string | null) => (r ? `record-detail-reason-${reasons.indexOf(r)}` : undefined)
+  const reasonKind = (r: string) => restrictionKindOf([edit, archiving].find((p) => p.reason === r) ?? edit)
   const title = record ? record.name : t("顧客の詳細")
 
   const header = (
@@ -278,14 +288,15 @@ function RecordDetailBody(props: RecordDetailProps) {
                 <ChevronDown />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
+                <MenuBlockedReason>{menuReasonOf(archiving)}</MenuBlockedReason>
                 <DropdownMenuGroup>
-                  <DropdownMenuItem disabled={!archiving.allowed || deleteUnknown} onClick={() => void toggleArchive(record)} data-testid="record-detail-archive">
+                  <DropdownMenuItem disabled={!archiving.allowed || deleteUnknown} aria-describedby={reasonId(archiving.reason)} onClick={() => void toggleArchive(record)} data-testid="record-detail-archive">
                     {record.status === "archived" ? t("アーカイブを解除") : t("アーカイブ")}
                   </DropdownMenuItem>
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup>
-                  <DropdownMenuItem variant="destructive" disabled={!archiving.allowed || deleteUnknown} onClick={() => { setDeleteNotice(null); setDeleteSeq((n) => n + 1); setDeleteOpen(true) }} data-testid="record-detail-delete">
+                  <DropdownMenuItem variant="destructive" disabled={!archiving.allowed || deleteUnknown} aria-describedby={reasonId(archiving.reason)} onClick={() => { setDeleteNotice(null); setDeleteSeq((n) => n + 1); setDeleteOpen(true) }} data-testid="record-detail-delete">
                     {t("削除…")}
                   </DropdownMenuItem>
                 </DropdownMenuGroup>
@@ -299,12 +310,17 @@ function RecordDetailBody(props: RecordDetailProps) {
           )}
         </PageHeaderActions>
       )}
-      {record && reasons.length > 0 && (
+      {record && reasons.filter((r) => temporaryReasons.has(r)).map((r) => (
+        <BlockedReason key={r} id={reasonId(r)} kind={reasonKind(r)}>
+          {r}
+        </BlockedReason>
+      ))}
+      {record && shownReasons.length > 0 && (
         <div className="basis-full flex flex-col gap-1 text-ui text-muted-foreground" data-testid="record-detail-restrictions">
-          {reasons.map((r) => (
-            <p key={r} id={reasonId(r)}>
+          {shownReasons.map((r) => (
+            <BlockedReason key={r} id={reasonId(r)} kind={reasonKind(r)}>
               {r}
-            </p>
+            </BlockedReason>
           ))}
         </div>
       )}
@@ -413,9 +429,9 @@ function RecordDetailBody(props: RecordDetailProps) {
               )}
             </SectionHeader>
             {contracting.reason && record && onRegisterContract && (
-              <p id="record-detail-contract-reason" className="mb-4 text-ui text-muted-foreground">
+              <BlockedReason id="record-detail-contract-reason" kind={restrictionKindOf(contracting)} className="mb-4">
                 {contracting.reason}
-              </p>
+              </BlockedReason>
             )}
             {d ? <Contracts contracts={d.contracts} /> : <FactsSkeleton count={2} />}
           </Section>
@@ -439,7 +455,8 @@ function RecordDetailBody(props: RecordDetailProps) {
   }
 
   return (
-    <PageLayout width="standard" data-testid="record-detail">
+    <PageLayout width="standard" data-testid="record-detail" {...pressProps}>
+      {pressReason}
       {header}
       {body}
       {/* 契約の記録があり削除できない：押せない削除のボタンを並べず、代わりの操作（アーカイブ）を示す */}
@@ -480,6 +497,7 @@ function RecordDetailBody(props: RecordDetailProps) {
         description={deleteDescription(impact.data, impact.status, locale)}
         confirmLabel={t("顧客を削除")}
         targetKey={record ? `${scopeKey}:${record.id}:${record.version}` : undefined}
+        blockedReasonKind={impact.status === "ready" ? restrictionKindOf(archiving) : null}
         blockedReason={
           impact.status === "loading" || impact.status === "idle"
             ? t("削除の影響を確かめています")
@@ -490,7 +508,7 @@ function RecordDetailBody(props: RecordDetailProps) {
         data-testid="record-detail-delete-confirm"
         onConfirm={async ({ targetKey }) => {
           if (!record || targetKey !== `${scopeKey}:${record.id}:${record.version}`) return { error: t("対象が変わりました。確かめてから、もう一度実行してください。") }
-          const latest = permitLatest(props, "archive")
+          const latest = localizePermit(permitLatest(props, "archive"), t)
           if (!latest.allowed) return { error: latest.reason ?? t("削除する権限がありません。") }
           try {
             await remove({ id: record.id, version: record.version })

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useToast } from "@/components/ui/toast"
 import { AccessState } from "@/patterns/access-state"
+import { BlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 import { RestrictionNotice } from "@/patterns/restricted-action"
 import { useBrowseData } from "@/patterns/browse-data"
 import { DataRegionError } from "@/patterns/data-states"
@@ -21,7 +22,9 @@ import {
   defaultDiscardOnError,
   labelOf,
   permitLatest,
+  localizePermit,
   permitOf,
+  restrictionKindOf,
   valuesOfRecord,
   viewAccessOf,
   type AccessInput,
@@ -293,7 +296,8 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
   const locale = usePageLocale()
   const { scopeKey, record, latest, hidden, reloadLatest, latestFailed, refreshFailed, onStateChange, regionOptions, ownerOptions, ownerOptionsFailed, checkName, suggestRegion, save: saveRecord, confirmUnknown, conflictResolution = "none", onSaved, onCancel } = props
   const { toast } = useToast()
-  const edit = permitOf(props, "edit")
+  const { pressProps, pressReason } = useBlockedPress()
+  const edit = localizePermit(permitOf(props, "edit"), t)
   const fields = React.useMemo(() => customerFormFields(checkName, locale), [checkName, locale])
   const form = useFormState<CustomerValues>({ initialValues: valuesOfRecord(record), fields, scopeKey: `${scopeKey}:${record.id}`, requireChanges: true, locale })
   // 保存に使う版。保存に成功したら、サーバーが返した版に進める
@@ -344,7 +348,7 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
 
   const submit = form.handleSubmit(
     async (_submitted, { values }): Promise<FormSaveResult<CustomerValues>> => {
-      const allowed = permitLatest(props, "edit")
+      const allowed = localizePermit(permitLatest(props, "edit"), t)
       if (!allowed.allowed) return { status: "failed", formError: locale === "en" ? `${allowed.reason ? t(allowed.reason) : "Cannot edit this customer"}. Your input is still available.` : `${allowed.reason ?? "顧客を編集できません"}。入力した内容は残っています。` }
       setNotice(null)
       const result = await saveRecord({ id: record.id, expectedVersion: version.current, values })
@@ -565,6 +569,7 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
       </p>
 
       <FormActions
+        {...pressProps}
         sticky
         notice={
           <>
@@ -592,9 +597,9 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
               </p>
             )}
             {!edit.allowed && edit.reason && (
-              <p id="record-edit-blocked" className="text-ui text-muted-foreground" data-testid="record-edit-blocked">
+              <BlockedReason id="record-edit-blocked" kind={restrictionKindOf(edit)} data-testid="record-edit-blocked">
                 {edit.reason}
-              </p>
+              </BlockedReason>
             )}
           </>
         }
@@ -613,6 +618,7 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
           {t("保存する")}
         </Button>
       </FormActions>
+      {pressReason}
     </form>
   )
 }

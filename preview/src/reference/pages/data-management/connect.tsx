@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { BulkRequestError } from "@/patterns/bulk-selection"
 import { useAccess } from "@/patterns/access"
 import { useBrowseData } from "@/patterns/browse-data"
 import { FormSaveError } from "@/patterns/form-state"
-import { useConnectivity } from "@/patterns/system-status-hooks"
 import type { AccessInput, ActivityItem, ContractSummary, CustomerDetail as PageDetail, CustomerRecord, CustomerValues as PageValues, DataManagementPermissions, MutationOutcome, OwnerOption, UnknownResolution } from "@/pages/data-management/customer-data"
 import { formatYen } from "@/pages/data-management/customer-data"
 import type { DataListQuery, DataListSnapshot, ExportTarget } from "@/pages/data-management/data-list"
@@ -37,12 +36,12 @@ import {
   type ReferenceRouteParams,
   type RequestScope,
 } from "../.."
-import { useAccessSignal, useDataSignal, type ReferencePageContext, type ReferenceRouter } from "../../adapter"
+import { useAccessSignal, useDataSignal, useReferenceConnectivity, type ReferencePageContext, type ReferenceRouter } from "../../adapter"
 
 // Data Management の個別のプレビューの、模擬のバックエンドとルーターへの接続（製品側のコードの例。Registry には含めない）。
 // Registry の Page（registry/pages/data-management/）に、型付きのデータとコールバックを渡す。
 // - 認可：useAccess（認可の変更の知らせで取得し直す）。取得したデータのスコープには、認可の版を含める。
-// - 接続：useConnectivity。疎通の確認は api.system.probe。端末のオンラインの状態（navigator.onLine に当たるもの）は、
+// - 接続：useReferenceConnectivity（製品の枠があれば、枠と同じ状態を使う）。疎通の確認は api.system.probe。端末のオンラインの状態（navigator.onLine に当たるもの）は、
 //   検証用の操作の「オフライン」を写す（模擬の環境の値であり、製品の判断には使わない。サーバーへの要求は、別に確かめる）。
 // - 変更の要求の冪等キー（operationId）は、ここで持つ。内容を決めた時点で 1 回作り、結果が不明の間と、照会で「届いていない」と
 //   わかった同じ内容の再送信では、同じ値を使う。結果が確定したら捨てる（reference-contract.md の 6 章）。
@@ -78,11 +77,7 @@ export function useConnected(backend: ReferenceBackend, scope: RequestScope, loc
   const accessSignal = useAccessSignal(scope.workspaceId)
   const refreshKey = useDataSignal(scope.workspaceId)
   const access = useAccess<string, string, ReferenceGrants>({ scopeKey, revision: accessSignal, fetcher: ({ signal }) => backend.api.access.get(scope, { signal }) })
-  const browserOnline = useMemo(
-    () => ({ get: () => !backend.control.isOffline(), subscribe: (onChange: () => void) => backend.subscribe((e) => (e.type === "system" || e.type === "reset" ? onChange() : undefined)) }),
-    [backend]
-  )
-  const connectivity = useConnectivity({ probe: ({ signal }) => backend.api.system.probe({ signal }), browserOnline })
+  const connectivity = useReferenceConnectivity(backend)
   const dataScopeKey = referenceDataScopeKey({ ...scope, authzRevision: access.grants?.revision ?? "unverified" })
   const input: AccessInput = { access, permissions: dataManagementPermissions, permissionLabel: (permission) => pageText(locale, permissionLabel(permission)), connectivity: connectivity.status }
   return { scope, scopeKey, dataScopeKey, input, refreshKey, grants: access.grants ?? null }

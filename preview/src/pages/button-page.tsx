@@ -94,7 +94,7 @@ export function ButtonPage() {
           <Button variant="secondary">{i18nText("前へ")}</Button>
           <Button variant="secondary">{i18nText("次へ")}</Button>
         </Row>
-        <Row label={i18nText("無効")} note={i18nText("押せない理由を、近くの文字で示す")}>
+        <Row label={i18nText("無効")} note={i18nText("続く理由は近くの文字で示す。接続など、現れて消える理由は、押したときに示す")}>
           <Button data-testid="state-disabled" disabled onClick={() => setClicks((c) => c + 1)}>
             {i18nText("保存する")}
           </Button>

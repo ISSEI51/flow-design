@@ -1,7 +1,7 @@
 import { appendFileSync } from "node:fs"
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { openedOverlay, visibleText } from "./helpers"
+import { brokenWords, openedOverlay, visibleText } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { saveSystemRetryFailure, systemRetryRecordApplies, systemRetryRecorderInitScript } from "./system-retry-failure-record"
 
@@ -1628,7 +1628,7 @@ test.describe("System Banner: presses and layout", { tag: "@webkit" }, () => {
   for (const locale of ["ja", "en"] as const)
     test(`header: the word for the state and the count of other issues are visible on narrow screens (${locale})`, async ({ page }) => {
       const name = "東日本エンタープライズ営業本部 首都圏第一営業部"
-      const words = locale === "en" ? { offline: "Offline", outage: "Outage", planned: "Maintenanceplanned", unknown: "Unknown" } : { offline: "オフライン", outage: "停止中", planned: "メンテナンス予定", unknown: "状態不明" }
+      const words = locale === "en" ? { offline: "Offline", outage: "Outage", planned: "Upkeepplanned", unknown: "Unknown" } : { offline: "オフライン", outage: "停止中", planned: "メンテナンス予定", unknown: "状態不明" }
       const outage = { id: "outage", condition: "outage", scope: "pages", title: "顧客の閲覧と編集を利用できません" } as const
       const unknown = { id: "unknown", condition: "unknown", scope: "pages", title: "サービスの状態を確認できません" } as const
       await openHarness(page, "header", `&locale=${locale}&name=${encodeURIComponent(name)}`)
@@ -1647,11 +1647,39 @@ test.describe("System Banner: presses and layout", { tag: "@webkit" }, () => {
       // 文字を 200% に拡大した場合（390px）
       await page.setViewportSize({ width: 390, height: 800 })
       await page.evaluate(() => (document.documentElement.style.fontSize = "200%"))
-      for (const [issue, text] of [[offline, words.offline], [outage, words.outage]] as const) {
+      for (const [issue, text] of [[offline, locale === "en" ? "Offline" : "未接続"], [outage, words.outage]] as const) {
         await set(page, { issues: [issue] })
         await expect.poll(label, "200%").toBe(text)
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    })
+
+  // 「接続中」と "Connecting" は、接続できている状態とも読めるため使わない。語の途中で改行しない（"Connectin / g"、「オフライ / ン」）
+  for (const locale of ["ja", "en"] as const)
+    test(`header: no word for a state is broken or cut at 320 and 390 px and with 200% text, and checking the connection does not read as connected (${locale})`, async ({ page }) => {
+      const name = "東日本エンタープライズ営業本部 首都圏第一営業部"
+      await openHarness(page, "header", `&locale=${locale}&name=${encodeURIComponent(name)}`)
+      const label = page.locator("[data-slot=system-banner-label]")
+      for (const [width, size] of [[390, "100%"], [320, "100%"], [390, "200%"]] as const) {
+        await page.setViewportSize({ width, height: 800 })
+        await page.evaluate((size) => (document.documentElement.style.fontSize = size), size)
+        for (const condition of ["connecting", "offline", "degraded", "partial-outage", "outage", "maintenance", "recovering", "unknown", "planned"] as const) {
+          const issue = { id: condition, condition: condition === "planned" ? "maintenance" : condition, timing: condition === "planned" ? "upcoming" : "current", scope: "product", title: "問題の題名" } as const
+          await set(page, { issues: [issue] })
+          await expect(item(page)).toHaveAttribute("data-issue", condition)
+          await expect(label).toBeVisible()
+          expect(await brokenWords(region(page)), `${condition}, ${width}px, ${size}`).toEqual([])
+          if (condition === "connecting") {
+            const text = await visibleText(item(page))
+            expect(text).toMatch(locale === "en" ? /^(Checkingconnection|Onlinecheck)$/ : /^接続確認中$/)
+            // ほかの問題の件数を添えても、語は切れない。200% では件数が 3 行目になり「…」になる（件数はボタンの名前と Popover にある）
+            await set(page, { issues: [issue, slow] })
+            await expect(item(page)).toHaveAccessibleName(locale === "en" ? /1 other issue/ : /ほか 1 件の問題/)
+            if (size === "100%") await expect.poll(() => visibleText(item(page)), `${width}px`).toMatch(/\+1$/)
+            expect(await brokenWords(region(page)), `${condition} +1, ${width}px, ${size}`).toEqual([])
+          }
+        }
+      }
     })
 
   test("header: a press on the page while the details are open gives the focus to the pressed control", async ({ page, browserName }) => {

@@ -97,7 +97,8 @@ type SystemIssue = {
 
 const conditionLabels: Record<SystemCondition, string> = {
   operational: "正常",
-  connecting: "接続中",
+  // 「接続中」は、接続できている状態とも読めるため使わない
+  connecting: "接続確認中",
   offline: "オフライン",
   degraded: "動作が遅い",
   "partial-outage": "一部の障害",

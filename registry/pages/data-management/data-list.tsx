@@ -43,6 +43,7 @@ import { ConfirmActionDialog, useUndoableAction } from "@/patterns/confirm-actio
 import { DataRegionError } from "@/patterns/data-states"
 import { escapeCsvCell, exportFileName, exportScopeLabel, type ExportScope } from "@/patterns/export"
 import { decideAccess } from "@/patterns/access-decision"
+import { BlockedReason, MenuBlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 import { useScopeGuard } from "@/patterns/scope-guard"
 import { captureListPosition, useListPositionRestore, type ListPosition } from "@/patterns/list-detail"
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderTitle } from "@/patterns/page-header"
@@ -57,9 +58,13 @@ import {
   formatYen,
   labelOf,
   permitLatest,
+  localizePermit,
   permitOf,
   standingLabels,
   statusLabels,
+  menuReasonOf,
+  restrictionKindOf,
+  temporaryReason,
   uniqueReasons,
   UNASSIGNED,
   UNAVAILABLE,
@@ -221,13 +226,15 @@ function DataListBody(props: DataListProps) {
   const scroller = scrollElement ?? docScroll
 
   // ---------------------------------------------------------------- 権限
+  const { pressProps, pressReason } = useBlockedPress()
+  const sheetPress = useBlockedPress()
   const viewAccess = viewAccessOf(props.access, props.permissions)
   const viewing = viewAccess === "allowed"
   const contractsVisible = decideAccess(props.access, { permissions: [props.permissions.viewContracts] }).allowed
-  const create = permitOf(props, "create")
-  const edit = permitOf(props, "edit")
-  const archiving = permitOf(props, "archive")
-  const exporting = permitOf(props, "export")
+  const create = localizePermit(permitOf(props, "create"), t)
+  const edit = localizePermit(permitOf(props, "edit"), t)
+  const archiving = localizePermit(permitOf(props, "archive"), t)
+  const exporting = localizePermit(permitOf(props, "export"), t)
 
   // ---------------------------------------------------------------- 条件と取得
   const browse = useBrowseQuery<CustomerFilters>({ defaultFilters: defaultCustomerFilters, query, onQueryChange, debounceMs: 300, defaultPageSize: 25 })
@@ -434,7 +441,7 @@ function DataListBody(props: DataListProps) {
     const forward = next === "archived" ? archive : restoreArchived
     const backward = next === "archived" ? restoreArchived : archive
     // 実行の直前に、最新の認可と接続で確かめる
-    const latest = permitLatest(props, "archive")
+    const latest = localizePermit(permitLatest(props, "archive"), t)
     if (!latest.allowed) {
       toast({ variant: "destructive", title: next === "archived" ? t("アーカイブしていません") : t("アーカイブを解除していません"), description: latest.reason ?? undefined })
       return
@@ -520,7 +527,7 @@ function DataListBody(props: DataListProps) {
       : exporting.reason
   const exportGuard = useScopeGuard(scopeKey)
   const download = async (request: NonNullable<typeof exportRequest>) => {
-    const latest = permitLatest(props, "export")
+    const latest = localizePermit(permitLatest(props, "export"), t)
     if (!latest.allowed) {
       toast({ variant: "destructive", title: t("書き出していません"), description: latest.reason ?? undefined })
       return
@@ -693,12 +700,17 @@ function DataListBody(props: DataListProps) {
   const exportPending = locked && exporting.allowed && !data.refreshFailed && data.status !== "error"
   const pendingReason = exportPending ? exportBlocked : null
   const reasons = uniqueReasons(exportBlocked, edit.reason, archiving.reason)
-  const shownReasons = reasons.filter((r) => r !== pendingReason)
+  // 接続など、利用者が何もしなくても現れて消える理由も、見える行に置かない（下の表と操作を動かさない）。止めた操作の説明にし、
+  // 押したときに、その操作の近くで示す（useBlockedPress）。製品の全体に関わる状態は、ヘッダーの System Banner が示す
+  const temporaryReasons = new Set([create, exporting, edit, archiving].filter(temporaryReason).map((p) => p.reason))
+  const shownReasons = reasons.filter((r) => r !== pendingReason && !temporaryReasons.has(r))
   // 権限による制限は、操作ごとの文（支援技術が各操作から読む）を重ねて見せずに、1 行にまとめて見せる
   const byAuthorization = (p: ReturnType<typeof permitOf>) => !p.allowed && p.presentation.mode !== "hidden" && p.presentation.reason?.kind === "authorization"
   const deniedLabels = ([[t("登録"), create], [t("エクスポート"), exporting], [t("編集"), edit], [t("アーカイブと削除"), archiving]] as const).filter(([, p]) => byAuthorization(p)).map(([label]) => label)
   const authorizationReasons = new Set([create, exporting, edit, archiving].filter(byAuthorization).map((p) => p.reason))
   const reasonId = (r: string | null | undefined) => (r ? `data-list-reason-${reasons.indexOf(r)}` : undefined)
+  // 権限の判定によらない理由（一覧の取得の失敗など）には、種類がない（見える文で示す）
+  const reasonKind = (r: string) => { const permit = [create, exporting, edit, archiving].find((p) => p.reason === r); return permit ? restrictionKindOf(permit) : null }
   const showArchive = q.filters.status !== "archived"
   const showRestore = q.filters.status !== "active"
 
@@ -707,6 +719,7 @@ function DataListBody(props: DataListProps) {
     viewing,
     edit,
     archiving,
+    reasonId,
     open: (r) => go(r.id, () => onOpenRecord(r.id)),
     editRecord: (r) => go(r.id, () => onEditRecord(r.id)),
     archive: (r) => void archiveOne(r, r.status === "archived" ? "active" : "archived"),
@@ -846,9 +859,10 @@ function DataListBody(props: DataListProps) {
         </PageHeaderActions>
       )}
       {viewing && create.reason && (
-        <p id="data-list-create-reason" className={authorizationReasons.has(create.reason) ? "sr-only" : "basis-full text-ui text-muted-foreground"}>
+        // 権限による制限は、ほかの操作の制限とまとめて、下の 1 行に見せる
+        <BlockedReason id="data-list-create-reason" kind={restrictionKindOf(create)} className={authorizationReasons.has(create.reason) ? "sr-only" : "basis-full"}>
           {create.reason}
-        </p>
+        </BlockedReason>
       )}
     </PageHeader>
   )
@@ -857,8 +871,9 @@ function DataListBody(props: DataListProps) {
   // 絞り込みの条件による拒否（契約の権限のない条件など）は、条件をリセットできるよう、表の中の失敗として示す
   if (viewAccess !== "allowed" || refusedByServer) {
     return (
-      <PageLayout width="full" data-testid="data-list">
+      <PageLayout width="full" data-testid="data-list" {...pressProps}>
         {header}
+        {pressReason}
         {viewAccess === "pending" ? (
           <p role="status" className="text-ui text-muted-foreground" data-testid="data-list-access-pending">
             {props.access.status === "stale" || props.access.status === "error" ? t("最新の権限を確かめられませんでした。確かめられるまで、顧客の一覧は表示しません。") : t("最新の権限を確かめています。確かめられるまで、顧客の一覧は表示しません。")}
@@ -873,8 +888,9 @@ function DataListBody(props: DataListProps) {
   }
 
   return (
-    <PageLayout width="full" data-testid="data-list">
+    <PageLayout width="full" data-testid="data-list" {...pressProps}>
       {header}
+      {pressReason}
       <RowMenuContext.Provider value={rowMenuContext}>
         <div ref={root} className="@container/list flex min-w-0 flex-col gap-4" data-fetch-status={data.status} data-refresh-failed={data.refreshFailed || undefined}>
           {/* 検索と絞り込み。モバイルでは、検索欄と「条件」だけを置き、条件を Drawer にまとめる */}
@@ -946,7 +962,7 @@ function DataListBody(props: DataListProps) {
                 retrying={running || checking}
                 // 再試行は、操作の種類の権限があるときだけ置き、実行の直前に最新の認可で確かめる
                 onRetryFailed={(summary.payload.type === "assign-owner" ? edit : archiving).allowed ? () => {
-                  const latest = permitLatest(props, summary.payload.type === "assign-owner" ? "edit" : "archive")
+                  const latest = localizePermit(permitLatest(props, summary.payload.type === "assign-owner" ? "edit" : "archive"), t)
                   if (!latest.allowed) return toast({ variant: "destructive", title: t("再試行していません"), description: latest.reason ?? undefined })
                   void action.retryFailed()
                 } : undefined}
@@ -1034,12 +1050,17 @@ function DataListBody(props: DataListProps) {
             <div className="flex flex-col gap-1 text-ui text-muted-foreground" data-testid="data-list-restrictions">
               {deniedLabels.length > 0 && <p aria-hidden="true">{locale === "en" ? `Your permissions in this organization do not allow these customer actions: ${deniedLabels.join(", ")}.` : <>{t("この組織でのあなたの権限では、顧客の")}{deniedLabels.join("、")}{t("はできません。")}</>}</p>}
               {shownReasons.map((r) => (
-                <p key={r} id={reasonId(r)} className={authorizationReasons.has(r) ? "sr-only" : undefined}>
+                <BlockedReason key={r} id={reasonId(r)} kind={reasonKind(r)} className={authorizationReasons.has(r) ? "sr-only" : undefined}>
                   {r}
-                </p>
+                </BlockedReason>
               ))}
             </div>
           )}
+          {reasons.filter((r) => temporaryReasons.has(r)).map((r) => (
+            <BlockedReason key={r} id={reasonId(r)} kind={reasonKind(r)}>
+              {r}
+            </BlockedReason>
+          ))}
           {pendingReason && (
             <p id={reasonId(pendingReason)} className="sr-only" data-testid="data-list-pending-reason">
               {pendingReason}
@@ -1171,7 +1192,7 @@ function DataListBody(props: DataListProps) {
                 />
                 {!contractsVisible && <p className="mt-4 text-ui text-muted-foreground">{t("契約を閲覧する権限がないため、契約の状態と月額は表示しません。")}</p>}
               </SheetBody>
-              <SheetFooter>
+              <SheetFooter {...sheetPress.pressProps}>
                 {edit.presentation.mode !== "hidden" && (
                   <Button variant="secondary" disabled={!edit.allowed} focusableWhenDisabled aria-describedby={edit.reason ? "data-list-sheet-edit-reason" : undefined} onClick={() => go(openRow.id, () => onEditRecord(openRow.id))} data-testid="data-list-sheet-edit">
                     {t("編集")}
@@ -1181,11 +1202,12 @@ function DataListBody(props: DataListProps) {
                   {t("詳細を開く")}
                 </Button>
                 {edit.reason && (
-                  <p id="data-list-sheet-edit-reason" className="basis-full text-ui text-muted-foreground">
+                  <BlockedReason id="data-list-sheet-edit-reason" kind={restrictionKindOf(edit)} className="basis-full!">
                     {edit.reason}
-                  </p>
+                  </BlockedReason>
                 )}
               </SheetFooter>
+              {sheetPress.pressReason}
             </>
           )}
         </SheetContent>
@@ -1233,6 +1255,7 @@ function DataListBody(props: DataListProps) {
         description={confirmDescription(confirm, locale)}
         confirmLabel={confirmLabel(confirm, bulkCount, chosenOwner === undefined ? undefined : chosenOwner === null ? null : labelOf(ownerFilterOptions, chosenOwner), locale)}
         targetKey={bulkTarget ? keyOfTarget(bulkTarget, confirm) : undefined}
+        blockedReasonKind={restrictionKindOf(bulkPermit)}
         blockedReason={bulkPermit.reason ?? (confirm === "assign-owner" && chosenOwner === undefined ? (ownerChoiceLoading ? t("担当者の候補を取得しています。取得が終わるまで選べません") : t("新しい担当者を選んでください")) : undefined)}
         data-testid="data-list-bulk-confirm"
         finalFocus={() => root.current?.querySelector<HTMLElement>("[data-slot=bulk-run-status], [data-slot=bulk-result]") ?? searchRef.current ?? true}
@@ -1242,7 +1265,7 @@ function DataListBody(props: DataListProps) {
           const target = selection.snapshot()
           if (kind === "assign-owner" && chosenOwner === undefined) return
           const payload: CustomerBulkAction = kind === "assign-owner" ? { type: "assign-owner", ownerId: chosenOwner ?? null } : { type: kind }
-          const latest = permitLatest(props, kind === "assign-owner" ? "edit" : "archive")
+          const latest = localizePermit(permitLatest(props, kind === "assign-owner" ? "edit" : "archive"), t)
           // 確かめた対象と、実行の時点の対象が一致し、操作を受け付けられる場合だけ実行する
           if (keyOfTarget(target, kind) !== targetKey || locked || running || !selection.hasSelection || !latest.allowed) {
             toast({ title: t("実行していません"), description: latest.allowed ? t("一覧の状態が変わりました。選択と一覧を確かめてから、もう一度実行してください。") : (latest.reason ?? undefined) })
@@ -1297,6 +1320,7 @@ function DataListBody(props: DataListProps) {
         description={exportRequest ? locale === "en" ? `Includes ${exportRequest.columns.filter((c) => c.sensitive).map((c) => c.label).join(", ")}. Handle the downloaded file according to your organization's policy.` : `「${exportRequest.columns.filter((c) => c.sensitive).map((c) => c.label).join("」「")}」を含みます。ダウンロードしたファイルは、社内の規程に従って管理してください。` : undefined}
         confirmLabel={t("ダウンロード")}
         targetKey={exportRequest ? JSON.stringify([exportRequest.target, exportRequest.columns.map((c) => c.id)]) : undefined}
+        blockedReasonKind={restrictionKindOf(exporting)}
         blockedReason={exporting.reason ?? undefined}
         data-testid="data-list-export-confirm"
         onConfirm={async () => {
@@ -1362,6 +1386,8 @@ type RowMenuContextValue = {
   viewing: boolean
   edit: ReturnType<typeof permitOf>
   archiving: ReturnType<typeof permitOf>
+  /** 止めた項目の理由の文の id（表の上に 1 つだけ置いた文を参照する） */
+  reasonId: (reason: string | null) => string | undefined
   open: (record: CustomerRecord) => void
   editRecord: (record: CustomerRecord) => void
   archive: (record: CustomerRecord) => void
@@ -1382,10 +1408,12 @@ function RowMenu({ record }: { record: CustomerRecord }) {
         <Ellipsis />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        {/* 項目の説明（aria-describedby）は、画面の BlockedReason を参照している。見える文だけを、メニューの中に 1 つ置く */}
+        <MenuBlockedReason>{menuReasonOf(edit, archiving)}</MenuBlockedReason>
         <DropdownMenuGroup>
           <DropdownMenuItem onClick={() => context.open(record)}>{t("詳細を開く")}</DropdownMenuItem>
           {edit.presentation.mode !== "hidden" && (
-            <DropdownMenuItem disabled={!edit.allowed} onClick={() => context.editRecord(record)}>
+            <DropdownMenuItem disabled={!edit.allowed} aria-describedby={context.reasonId(edit.reason)} onClick={() => context.editRecord(record)}>
               {t("編集")}
             </DropdownMenuItem>
           )}
@@ -1394,7 +1422,7 @@ function RowMenu({ record }: { record: CustomerRecord }) {
           <>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              <DropdownMenuItem disabled={!archiving.allowed || locked} onClick={() => context.archive(record)} data-testid="data-list-row-archive">
+              <DropdownMenuItem disabled={!archiving.allowed || locked} aria-describedby={context.reasonId(archiving.reason)} onClick={() => context.archive(record)} data-testid="data-list-row-archive">
                 {archived ? t("アーカイブを解除") : t("アーカイブ")}
               </DropdownMenuItem>
             </DropdownMenuGroup>

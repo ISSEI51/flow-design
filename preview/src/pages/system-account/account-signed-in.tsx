@@ -542,6 +542,7 @@ function PageBody(props: PageBodyProps) {
             workspace={ws}
             // 接続とサービスの状態は、理由ごとの文にする（オフライン、接続の確認中、障害、メンテナンスを 1 つの文にしない。PERM-4）
             unavailableReason={!canExport ? exportBlockedText(access) : !mutation.allowed ? mutationReason(mutation.reason, "書き出しを開始") : undefined}
+            unavailableKind={!canExport ? exportBlockedKind(access) : "connectivity"}
             canStart={canStart}
           />
         </PageFrame>
@@ -592,6 +593,11 @@ function exportBlockedText(access: PermissionAccess) {
   const decision = decideAccess(access, { permissions: ["customers.export"] })
   if (!decision.allowed && decision.reason.kind === "unresolved") return "最新の権限を確認できるまで、開始できません。"
   return "顧客を書き出す権限がありません。"
+}
+
+function exportBlockedKind(access: PermissionAccess) {
+  const decision = decideAccess(access, { permissions: ["customers.export"] })
+  return decision.allowed ? null : decision.reason.kind
 }
 
 function HomePage(props: PageBodyProps) {

@@ -819,6 +819,8 @@
         "field",
         "foundation",
         "input",
+        "support-patterns-access-decision",
+        "support-patterns-blocked-press",
         "support-patterns-scope-guard",
         "toast"
       ],
@@ -950,6 +952,8 @@
         "support-pages-data-management-customer-data",
         "support-pages-data-management-locale",
         "support-pages-data-management-record-parts",
+        "support-patterns-access-decision",
+        "support-patterns-blocked-press",
         "support-patterns-scope-guard",
         "table",
         "toast"
@@ -1758,6 +1762,7 @@
         "support-lib-utils",
         "support-pages-administration-administration-parts",
         "support-pages-authentication-page-locale",
+        "support-patterns-blocked-press",
         "support-patterns-scope-guard",
         "unsaved-changes"
       ],
@@ -2154,10 +2159,13 @@
         "page-header",
         "page-layout",
         "permission-states",
+        "popover",
         "section-layout",
         "skeleton",
         "support-lib-utils",
         "support-pages-dashboard-dashboard-parts",
+        "support-patterns-access-decision",
+        "support-patterns-blocked-press",
         "switch",
         "system-states"
       ],
@@ -2381,9 +2389,12 @@
         "data-states",
         "empty",
         "foundation",
-        "support-lib-utils"
+        "support-lib-utils",
+        "support-patterns-access-decision",
+        "support-patterns-blocked-press"
       ],
       "npmDependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.2/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -2394,11 +2405,6 @@
           "path": "registry/patterns/access.ts",
           "type": "registry:file",
           "target": "src/flow-design/patterns/access.ts"
-        },
-        {
-          "path": "registry/patterns/access-decision.ts",
-          "type": "registry:file",
-          "target": "src/flow-design/patterns/access-decision.ts"
         },
         {
           "path": "registry/patterns/access-state.tsx",
@@ -2591,10 +2597,13 @@
         "support-pages-data-management-customer-form",
         "support-pages-data-management-locale",
         "support-pages-data-management-record-parts",
+        "support-patterns-blocked-press",
         "toast",
         "unsaved-changes"
       ],
-      "npmDependencies": [],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
       "status": "verified",
       "auxiliary": false,
       "install": null,
@@ -2640,6 +2649,7 @@
         "support-pages-data-management-customer-data",
         "support-pages-data-management-locale",
         "support-pages-data-management-record-parts",
+        "support-patterns-blocked-press",
         "table",
         "toast"
       ],
@@ -2688,6 +2698,7 @@
         "support-pages-data-management-customer-form",
         "support-pages-data-management-locale",
         "support-pages-data-management-record-parts",
+        "support-patterns-blocked-press",
         "toast",
         "unsaved-changes"
       ],
@@ -2738,6 +2749,7 @@
         "support-lib-utils",
         "support-pages-administration-administration-parts",
         "support-pages-authentication-page-locale",
+        "support-patterns-blocked-press",
         "support-patterns-scope-guard",
         "textarea",
         "unsaved-changes"
@@ -3709,7 +3721,7 @@
       "document": "docs/web/stack.md",
       "registryDependencies": [
         "foundation",
-        "permission-states",
+        "support-patterns-access-decision",
         "system-states"
       ],
       "npmDependencies": [],
@@ -3943,6 +3955,37 @@
       ]
     },
     {
+      "name": "support-patterns-access-decision",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-patterns-access-decision"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/access-decision.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/access-decision.ts"
+        }
+      ]
+    },
+    {
       "name": "support-patterns-analysis-time",
       "layer": "foundation",
       "title": {
@@ -3973,6 +4016,40 @@
           "path": "registry/patterns/analysis-time.ts",
           "type": "registry:file",
           "target": "src/flow-design/patterns/analysis-time.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-patterns-blocked-press",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-patterns-blocked-press"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation",
+        "popover",
+        "support-lib-utils",
+        "support-patterns-access-decision"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/blocked-press.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/blocked-press.tsx"
         }
       ]
     },

@@ -23,6 +23,7 @@ import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, Tabl
 import { Textarea } from "@/components/ui/textarea"
 import {
   decideAccess,
+  isTemporaryRestriction,
   diffPermissions,
   isAccessVerified,
   pageAccessFromStatus,
@@ -228,6 +229,10 @@ function PrerequisiteForm({ id, onResolve }: { id: string; onResolve: (id: strin
   )
 }
 
+/** 解決の方法（Resolution）がある理由か */
+const hasResolution = (reason: Restriction<Permission, Feature>) =>
+  !isTemporaryRestriction(reason.kind) || (reason.kind === "unresolved" && (reason.status === "error" || reason.status === "stale" || Boolean(reason.missing?.length && reason.status === "refreshing")))
+
 /** 理由に対応する、実際に利用できる解決の方法。利用できる方法がない理由（障害、接続、処理中）には何も置かない */
 export function Resolution({
   reason,
@@ -394,8 +399,9 @@ export function RestrictedOperations({
                 presentation={presentation}
                 data-testid={`perm-op-${op.id}`}
                 reason={presentation.reason ? t(restrictionText(presentation.reason, labels)) : undefined}
+                // 解決の方法がない一時的な理由（接続、障害、処理中、取得中と前の権限の再確認中）には渡さない（理由は、操作の説明と、押したときの Popover で示す）
                 resolution={
-                  presentation.reason ? (
+                  presentation.reason && hasResolution(presentation.reason) ? (
                     <Resolution
                       reason={presentation.reason}
                       access={access}

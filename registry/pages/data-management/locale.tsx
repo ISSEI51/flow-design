@@ -293,7 +293,7 @@ const english: Record<string, string> = {
   "有効": "Valid",
   "確認できません": "Unable to confirm",
   "円": "yen",
-  "オフラインのため操作できません。接続が戻ると操作できます": "Cannot operate because it is offline. You can operate once the connection is restored.",
+  "オフラインのため操作できません。接続が戻ると操作できます": "This action is unavailable offline. It will be available when the connection returns.",
   "接続を確認しています。確認できるまで操作できません": "Checking connection. Cannot be operated until confirmed",
   "障害のため、いまは操作できません": "Due to a problem, it cannot be operated at this time.",
   "メンテナンス中のため、いまは操作できません": "Due to maintenance, it is currently unavailable.",
