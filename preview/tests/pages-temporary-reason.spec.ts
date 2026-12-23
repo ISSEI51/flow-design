@@ -118,6 +118,7 @@ async function pressAcross(page: Page, target: Locator, change: () => Promise<vo
 const describes = (target: Locator, reason: string) => expect(target).toHaveAccessibleDescription(new RegExp(reason.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
 /** 領域や操作が、新しい状態を反映するまで待つ。止まって残る場合と、外れる場合（修正の前）のどちらでも進み、続く位置の比較で判定する */
 const reacted = (kept: () => Promise<boolean>, replaced: () => Promise<boolean>) => expect.poll(async () => (await kept()) || (await replaced())).toBe(true)
+const banner = (page: Page) => page.getByTestId("app-banner").locator("[data-slot=system-banner-item]")
 const popover = (page: Page) => page.locator("[data-slot=blocked-press-reason]")
 /** 理由の文が、見える行になっていない（読み上げ用の文と、押したときの Popover だけ） */
 const visibleLines = (page: Page, reason: string) =>
@@ -134,7 +135,6 @@ const text = {
     opsJobs: "取り込みと長時間の処理を利用できないため、操作できません。",
     listOffline: "オフラインのため操作できません。接続が戻ると操作できます",
     adminService: "障害のため、この機能は一時的に利用できません",
-    disconnected: "接続できません",
     issues: "機能の問題 1件",
   },
   en: {
@@ -143,7 +143,6 @@ const text = {
     opsJobs: "This action is unavailable because imports is not available.",
     listOffline: "This action is unavailable offline. It will be available when the connection returns.",
     adminService: "This feature is temporarily unavailable because of a service issue",
-    disconnected: "Disconnected",
     issues: "1 service issue",
   },
 } as const
@@ -153,7 +152,7 @@ for (const locale of ["ja", "en"] as const) {
   test.describe(`一時的な理由（${locale}）`, { tag: "@webkit" }, () => {
     const isTouch = (project: string) => project === "mobile"
 
-    test("Operational Dashboard：オフラインになっても、承認の位置は変わらず、押した承認の近くに理由を示す。戻った後は承認できる", async ({ page }, info) => {
+    test("Operational Dashboard：オフラインになっても、承認の位置は変わらず、押した承認の近くに理由を示す。押している間に戻っても実行せず、次の押下で承認する", async ({ page }, info) => {
       const job = await openOperational(page, locale)
       const approve = page.locator("[data-testid^=ops-approve-]").first()
       await expect(approve).toBeEnabled()
@@ -165,9 +164,10 @@ for (const locale of ["ja", "en"] as const) {
       await pressAcross(page, approve, async () => {
         await setState(page, "connection", true)
         await expect(approve).toHaveAttribute("aria-disabled", "true")
-        await expect(page.getByTestId("ops-connection")).toContainText(T.disconnected)
         await unmoved("offline (during the press)")
       }, isTouch(info.project.name))
+      // ヘッダーは、押している間は表示を変えない（System Banner）。離した後に示す
+      await expect(banner(page)).toHaveAttribute("data-condition", "offline")
       await expect(popover(page)).toHaveText(T.opsOffline)
       await unmoved("offline")
       await describes(approve, T.opsOffline)
@@ -175,7 +175,9 @@ for (const locale of ["ja", "en"] as const) {
       await expect(cancel).toHaveAttribute("aria-disabled", "true")
       await describes(cancel, T.opsOffline)
       expect(await visibleLines(page, T.opsOffline)).toBe(0)
-      // 回復：同じ要素が残り、押している途中に回復しても、押下は失われない
+      // 接続の状態はヘッダーに示し、タイトルの右に繰り返さない
+      await expect(page.locator("[data-testid=ops-connection]")).toHaveCount(0)
+      // 回復：同じ要素が残る。止まっている間に押し始めた押下では実行せず、次の押下ですぐに実行する
       await page.keyboard.press("Escape")
       await expect(popover(page)).toHaveCount(0)
       const id = (await approve.getAttribute("data-testid"))!.replace("ops-approve-", "")
@@ -185,6 +187,8 @@ for (const locale of ["ja", "en"] as const) {
         await expect(page.getByTestId("operational-dashboard")).toHaveAttribute("data-connection", "online")
         await unmoved("reconnected")
       }, isTouch(info.project.name))
+      expect(await requests(page, "applications.decide")).toBe(0)
+      await approve.click()
       await expect(page.getByTestId(`ops-application-done-${id}`)).toBeVisible()
     })
 
@@ -397,3 +401,479 @@ for (const locale of ["ja", "en"] as const) {
     })
   })
 }
+
+// ---------------------------------------------------------------- 押し始めたときに止まっていた操作（検品の指摘 2）
+/** 画面の中のフォーカスした操作で、key を押している間に change を行う */
+async function keyAcross(page: Page, target: Locator, key: "Enter" | "Space", change: () => Promise<void>) {
+  await target.focus()
+  await page.keyboard.down(key)
+  await change()
+  // 押し続けた場合の繰り返しの keydown（Enter では、そのたびに click が届く）
+  await page.keyboard.down(key)
+  await page.keyboard.up(key)
+}
+const requests = (page: Page, kind: string) => page.evaluate((kind) => window.__fdReference!.control.requests(kind).length, kind)
+const usable = (target: Locator) => expect(target).not.toHaveAttribute("aria-disabled", "true")
+const stopped = (target: Locator) => expect(target).toHaveAttribute("aria-disabled", "true")
+
+test.describe("止まっている操作の押下", { tag: "@webkit" }, () => {
+  test("押している間に操作が押せるようになっても、実行しない（マウスかタッチ、Enter、Space）。次の押下は、すぐに実行する", async ({ page }, info) => {
+    const touch = info.project.name === "mobile"
+    await openOperational(page, "ja")
+    const row = page.locator("[data-application-id]").first()
+    const approve = row.locator("[data-testid^=ops-approve-]")
+    const id = (await approve.getAttribute("data-testid"))!.replace("ops-approve-", "")
+    await usable(approve)
+    const recover = async () => {
+      await setState(page, "connection", false)
+      await usable(approve)
+    }
+    for (const press of [(change: () => Promise<void>) => pressAcross(page, approve, change, touch), (change: () => Promise<void>) => keyAcross(page, approve, "Enter", change), (change: () => Promise<void>) => keyAcross(page, approve, "Space", change)]) {
+      await setState(page, "connection", true)
+      await stopped(approve)
+      await press(recover)
+      await expect(popover(page)).toHaveCount(0)
+      // 実行していれば、要求はこの時点で記録されている（押下の処理は同期で要求を送る）
+      expect(await requests(page, "applications.decide")).toBe(0)
+      await usable(approve)
+    }
+    if (touch) await approve.tap()
+    else await approve.click()
+    await expect(page.getByTestId(`ops-application-done-${id}`)).toBeVisible()
+    expect(await requests(page, "applications.decide")).toBe(1)
+  })
+
+  test("取り消せない処理の確認でも、止まっている間に押し始めた実行は、回復しても実行しない。押せる間に押し始めて、離すときに止まっていれば、理由を示す", async ({ page }, info) => {
+    const touch = info.project.name === "mobile"
+    await openOperational(page, "ja")
+    await page.locator("[data-testid^=ops-reject-]").first().click()
+    const dialog = page.getByRole("alertdialog")
+    await openedOverlay(dialog)
+    const reject = dialog.getByRole("button", { name: "却下する" })
+    await setState(page, "connection", true)
+    await stopped(reject)
+    await pressAcross(page, reject, async () => {
+      await setState(page, "connection", false)
+      await usable(reject)
+    }, touch)
+    await expect(dialog).toBeVisible()
+    expect(await requests(page, "applications.decide")).toBe(0)
+    await pressAcross(page, reject, async () => {
+      await setState(page, "connection", true)
+      await stopped(reject)
+    }, touch)
+    await expect(popover(page)).toHaveText(text.ja.opsOffline)
+    expect(await requests(page, "applications.decide")).toBe(0)
+    await setState(page, "connection", false)
+    await usable(reject)
+    await reject.click()
+    await expect(dialog).toHaveCount(0)
+    expect(await requests(page, "applications.decide")).toBe(1)
+  })
+})
+
+// ---------------------------------------------------------------- 理由の Popover（検品の指摘 3 と 6）
+test.describe("理由の Popover", { tag: "@webkit" }, () => {
+  test("別の Popover を開いたまま、止めた操作を押しても、1 回目の押下で理由を示し、フォーカスは押した操作にある", async ({ page }) => {
+    await openOperational(page, "ja")
+    const approves = page.locator("[data-testid^=ops-approve-]")
+    await usable(approves.first())
+    await setState(page, "applications", true)
+    await stopped(approves.first())
+    const other = page.locator("[data-slot=system-banner-details]")
+    for (const [trigger, detail] of [
+      [page.getByTestId("app-banner").getByRole("button"), other],
+      [page.getByTestId("ops-service-state"), page.getByTestId("ops-state-detail")],
+      [page.getByTestId("ops-queue").locator("[data-slot=analysis-region-refresh-failed]").getByRole("button"), page.locator("[data-slot=analysis-region-refresh-failed-detail]")],
+    ] as const) {
+      await trigger.click()
+      await openedOverlay(detail)
+      // 開いた Popover が重ならない、画面の中の操作を選ぶ
+      const index = await approves.evaluateAll((all) => all.findIndex((e) => {
+        const box = e.getBoundingClientRect()
+        const at = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+        return at !== null && e.contains(at)
+      }))
+      const approve = index < 0 ? approves.last() : approves.nth(index)
+      if (index < 0) await approve.scrollIntoViewIfNeeded()
+      await approve.click({ force: true })
+      await expect(popover(page)).toHaveText(text.ja.opsApplications)
+      // 閉じた Popover がフォーカスを戻し終えた後も、理由とフォーカスが残る
+      await expect(detail).toHaveCount(0)
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50)))))
+      await expect(popover(page)).toHaveText(text.ja.opsApplications)
+      await expect(approve).toBeFocused()
+      await page.keyboard.press("Escape")
+      await expect(popover(page)).toHaveCount(0)
+    }
+  })
+
+  test("理由は、押せる要素のない短い説明として示す（Dialog にしない）。同じ操作をもう一度押しても、閉じず、読み上げを繰り返さない", async ({ page }) => {
+    await open(page, "ja", "data.list")
+    const create = page.getByTestId("data-list-create")
+    await setState(page, "connection", true)
+    await stopped(create)
+    await create.click({ force: true })
+    // 名前は、中の文。Dialog ではない
+    await expect(page.getByRole("tooltip", { name: text.ja.listOffline })).toBeVisible()
+    await expect(page.getByRole("dialog")).toHaveCount(0)
+    const live = page.locator("[role=status]", { hasText: text.ja.listOffline })
+    await expect(live).toHaveCount(1)
+    await live.evaluate((e) => {
+      const w = window as unknown as { __fdLive: string[] }
+      w.__fdLive = []
+      new MutationObserver(() => w.__fdLive.push(e.textContent ?? "")).observe(e, { childList: true, characterData: true, subtree: true })
+    })
+    await create.click({ force: true })
+    await create.dblclick({ force: true })
+    await expect(popover(page)).toBeVisible()
+    expect(await page.evaluate(() => (window as unknown as { __fdLive: string[] }).__fdLive)).toEqual([])
+    await page.keyboard.press("Escape")
+    await expect(popover(page)).toHaveCount(0)
+  })
+})
+
+// ---------------------------------------------------------------- 続く理由とメニュー（検品の指摘 4 と 5）
+/** 自分のロールから、メンバーの管理の権限を外す（ほかの管理者による変更）。閲覧の権限は残る */
+const loseManage = (page: Page) =>
+  page.evaluate(() => {
+    const { control } = window.__fdReference!
+    const data = control.data()
+    const role = data.roles.find((r) => r.id === data.members.find((m) => m.userId === "usr_sato" && m.workspaceId === "ws_hq")!.roleId)!
+    control.setRolePermissions(role.id, role.permissions.filter((p) => p !== "members.manage"))
+  })
+
+for (const locale of ["ja", "en"] as const) {
+  test.describe(`Member Management の理由（${locale}）`, { tag: "@webkit" }, () => {
+    const permission = locale === "en" ? /requires the following permission/ : /権限が必要です/
+    const openRowMenu = async (page: Page) => {
+      const trigger = page.locator("[data-testid^=members-row-menu-]").first()
+      await trigger.scrollIntoViewIfNeeded()
+      await trigger.click()
+      const menu = page.getByRole("menu")
+      await openedOverlay(menu)
+      return menu
+    }
+
+    test("確認と Dialog を開いている間に権限がなくなった場合は、理由を見える文で示す", async ({ page }) => {
+      await open(page, locale, "admin.members")
+      for (const [openIt, dialog, submit] of [
+        [async () => (await openRowMenu(page)).getByTestId("members-menu-deactivate").click(), page.getByTestId("members-confirm"), page.getByTestId("members-confirm").getByRole("button").last()],
+        [async () => (await openRowMenu(page)).getByTestId("members-menu-role").click(), page.getByTestId("members-role-dialog"), page.getByTestId("members-role-submit")],
+        [() => page.getByTestId("members-invite").click(), page.getByRole("dialog"), page.getByTestId("members-invite-submit")],
+      ] as const) {
+        const before = await page.evaluate(() => { const d = window.__fdReference!.control.data(); const role = d.roles.find((r) => r.id === d.members.find((m) => m.userId === "usr_sato" && m.workspaceId === "ws_hq")!.roleId)!; return { id: role.id, permissions: [...role.permissions] } })
+        await openIt()
+        await openedOverlay(dialog)
+        await loseManage(page)
+        await stopped(submit)
+        await expect(submit).toHaveAccessibleDescription(permission)
+        const reason = dialog.getByText(permission).last()
+        await expect(reason).toBeVisible()
+        // 読み上げ用の文（1px）ではなく、読める大きさの文
+        expect((await reason.boundingBox())!.width).toBeGreaterThan(40)
+        await expect(reason).toBeInViewport()
+        await page.evaluate(({ id, permissions }) => window.__fdReference!.control.setRolePermissions(id, permissions), before)
+        await expect(submit).not.toHaveAccessibleDescription(permission)
+        await page.keyboard.press("Escape")
+        await expect(dialog).toHaveCount(0)
+        await expect(page.locator("[data-testid^=members-row-menu-]").first()).toBeVisible()
+      }
+    })
+
+    test("行のメニューの止まった項目は、理由を説明に持ち、メニューの中に 1 回だけ見せる。開いている間に状態が変わっても、項目は動かない", async ({ page }) => {
+      await open(page, locale, "admin.members")
+      await expect(page.locator("[data-testid^=members-row-menu-]").first()).toBeVisible()
+      const reason = locale === "en" ? /offline/i : /オフライン/
+      await setState(page, "connection", true)
+      await stopped(page.getByTestId("members-invite"))
+      let menu = await openRowMenu(page)
+      const items = menu.locator("[role=menuitem][aria-disabled=true]")
+      await expect(items.first()).toBeVisible()
+      const count = await items.count()
+      expect(count).toBeGreaterThan(1)
+      for (let i = 0; i < count; i++) await expect(items.nth(i)).toHaveAccessibleDescription(reason)
+      const line = menu.getByText(reason)
+      await expect(line).toHaveCount(1)
+      await expect(line).toBeVisible()
+      expect((await line.boundingBox())!.width).toBeGreaterThan(40)
+      const places = () => menu.getByRole("menuitem").evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().y)))
+      const before = await places()
+      await setState(page, "connection", false)
+      await expect(menu.locator("[role=menuitem][aria-disabled=true]")).toHaveCount(0)
+      expect(await places()).toEqual(before)
+      await page.keyboard.press("Escape")
+      await expect(menu).toHaveCount(0)
+      // 開いた後に止まった場合：項目を動かさず、説明だけを加える（状態は、ヘッダーに見える）
+      menu = await openRowMenu(page)
+      const free = await places()
+      await setState(page, "connection", true)
+      await expect(items.first()).toHaveAccessibleDescription(reason)
+      expect(await places()).toEqual(free)
+      await expect(page.getByTestId("app-banner").locator("[data-slot=system-banner-item]")).toHaveAttribute("data-condition", "offline")
+    })
+  })
+}
+
+// ---------------------------------------------------------------- 状態と、押さなくても見える場所（検品の指摘 1）
+// docs/web/patterns/permission-states.md の「状態を示す場所」の表と同じ組み合わせ。操作を止める状態のそれぞれを、各画面で作り、
+// 何も押さずに、状態を示す文か記号が画面の中に見えることを確かめる。画面か状態を加えたら、表とここの両方に加える。
+
+type Screen = {
+  route: string
+  /** 一時的な理由で止まる操作。状態によって画面の内容ごと外れる場合がある */
+  control: string
+  component: string
+  /** 権限を確かめている間に見えるもの */
+  checking: string
+  /** 権限を確かめられなかったときに見えるもの */
+  failed: string
+  /** 時間のかかる処理：始める操作、要求の種類、処理中と結果が不明の間に見えるもの */
+  work: { start: (page: Page) => Promise<void>; kind: string; busy: string; unknown: string }
+}
+const chooseRegion = async (page: Page) => {
+  await page.locator("#record-create-region").click()
+  await page.getByRole("option", { name: "関東" }).click()
+}
+const screens: Record<string, Screen> = {
+  "Operational Dashboard": {
+    route: "dashboard.operational",
+    control: "[data-testid^=ops-approve-]",
+    component: "applications",
+    checking: "[data-testid=ops-access-state]",
+    failed: "[data-testid=ops-access-error]",
+    work: { start: (page) => page.locator("[data-testid^=ops-approve-]").first().click(), kind: "applications.decide", busy: "[data-testid^=ops-approve-][aria-busy=true]", unknown: "[data-testid^=ops-application-unknown-]" },
+  },
+  "Data List": {
+    route: "data.list",
+    control: "[data-testid=data-list-create]",
+    component: "customers",
+    checking: "[data-testid=data-list-access-pending]",
+    failed: "[data-testid=data-list-access-pending]",
+    work: {
+      start: async (page) => {
+        await page.locator("tbody [role=checkbox]").first().click()
+        await page.getByTestId("data-list-bulk-archive").click()
+        await page.getByTestId("data-list-bulk-confirm").getByRole("button").last().click()
+      },
+      kind: "customers.bulk",
+      busy: "[data-slot=bulk-run-status]",
+      unknown: "[data-testid=data-list-bulk-result]",
+    },
+  },
+  "Record Detail": {
+    route: "data.detail",
+    control: "[data-testid=record-detail-edit]",
+    component: "customers",
+    checking: "[data-testid=record-detail-access-pending]",
+    failed: "[data-testid=record-detail-access-pending]",
+    work: {
+      start: async (page) => {
+        await page.getByTestId("record-detail-more").click()
+        await page.getByTestId("record-detail-delete").click()
+        await page.getByTestId("record-detail-delete-confirm").getByRole("button", { name: "顧客を削除" }).click()
+      },
+      kind: "customers.delete",
+      busy: "[data-testid=record-detail-delete-confirm] button[aria-busy=true]",
+      unknown: "[data-testid=record-detail-delete-unknown]",
+    },
+  },
+  "Record Create": {
+    route: "data.create",
+    control: "[data-testid=record-create-submit]",
+    component: "customers",
+    checking: "[data-testid=record-create-submit][aria-busy=true]",
+    failed: "[data-testid=record-create-access-unconfirmed]",
+    work: {
+      start: async (page) => {
+        await chooseRegion(page)
+        await page.locator("#record-create-name").fill("株式会社状態の確認")
+        await page.getByTestId("record-create-submit").click()
+      },
+      kind: "customers.create",
+      busy: "[data-testid=record-create-submit][aria-busy=true]",
+      unknown: "[data-testid=record-create-error]",
+    },
+  },
+  "Record Edit": {
+    route: "data.edit",
+    control: "[data-testid=record-edit-submit]",
+    component: "customers",
+    checking: "[data-testid=record-edit-access-pending]",
+    failed: "[data-testid=record-edit-access-pending]",
+    work: {
+      start: async (page) => {
+        await page.locator("#record-edit-name").fill("株式会社状態の確認")
+        await page.getByTestId("record-edit-submit").click()
+      },
+      kind: "customers.update",
+      busy: "[data-testid=record-edit-submit][aria-busy=true]",
+      unknown: "[data-testid=record-edit-error-message]",
+    },
+  },
+  "Member Management": {
+    route: "admin.members",
+    control: "[data-testid=members-invite]",
+    component: "members",
+    checking: "[data-testid=members-access-pending]",
+    failed: "[data-testid=members-access-error]",
+    work: {
+      start: async (page) => {
+        await page.locator("[data-testid^=members-row-menu-]").first().click()
+        await page.getByTestId("members-menu-deactivate").click()
+        await page.getByTestId("members-confirm").getByRole("button", { name: "利用を停止" }).click()
+      },
+      kind: "members.deactivate",
+      busy: "[data-testid=members-confirm] button[aria-busy=true]",
+      unknown: "[data-testid=members-unknown]",
+    },
+  },
+  "Role Management": {
+    route: "admin.roles&roleId=rol_hq_lead",
+    control: "[data-testid=roles-edit]",
+    component: "members",
+    checking: "[data-testid=roles-access-pending]",
+    failed: "[data-testid=roles-access-error]",
+    work: {
+      start: async (page) => {
+        await page.getByTestId("roles-edit").click()
+        await page.getByTestId("roles-editor-perm-check-audit.view").click()
+        await page.getByTestId("roles-editor-save").click()
+        await page.getByTestId("roles-impact-dialog").getByRole("button", { name: "保存する" }).click()
+      },
+      kind: "roles.update",
+      busy: "[data-testid=roles-impact-dialog] button[aria-busy=true]",
+      unknown: "[data-testid=roles-editor-error]",
+    },
+  },
+}
+
+/** 何も押さずに、状態を示すものが画面の中に見える（読み上げ用の 1px の文と、画面の外の表示は数えない） */
+const seen = async (page: Page, selector: string, when: string) => {
+  const place = page.locator(selector).first()
+  await expect(place, when).toBeVisible()
+  await expect(place, when).toBeInViewport()
+  const box = (await place.boundingBox())!
+  expect(Math.min(box.width, box.height), when).toBeGreaterThan(8)
+}
+const header = "[data-testid=app-banner] [data-slot=system-banner-item]"
+
+async function openScreen(page: Page, locale: Locale, screen: Screen) {
+  await open(page, locale, "data.list")
+  await expect(page.getByTestId("data-list-create")).toBeVisible()
+  // 契約のない顧客（削除できる）
+  const id = await page.evaluate(() => {
+    const data = window.__fdReference!.control.data()
+    return data.customers.find((c) => c.workspaceId === "ws_hq" && c.status === "active" && !data.contracts.some((k) => k.customerId === c.id) && !data.applications.some((a) => (a as unknown as { customerId?: string }).customerId === c.id))!.id
+  })
+  if (screen.route !== "data.list") await page.evaluate((hash) => { location.hash = hash }, `#/reference-app?route=${screen.route}${/detail|edit/.test(screen.route) ? `&customerId=${id}` : ""}`)
+  await expect(page.locator(screen.control).first()).toBeVisible()
+}
+/** 認可の変更の知らせを送る（権限は変えない）。画面は、最新の権限を確かめ直す */
+const recheckAccess = (page: Page) =>
+  page.evaluate(() => {
+    const { control } = window.__fdReference!
+    const data = control.data()
+    const member = data.members.find((m) => m.userId === "usr_sato" && m.workspaceId === "ws_hq")!
+    control.setMemberRole("ws_hq", "usr_sato", member.roleId)
+  })
+
+for (const [name, screen] of Object.entries(screens)) {
+  for (const locale of ["ja", "en"] as const) {
+    test(`${name}（${locale}）：接続、機能の停止、権限の確認の状態が、何も押さなくても画面に見える`, { tag: "@webkit" }, async ({ page }) => {
+      await openScreen(page, locale, screen)
+      const control = page.locator(screen.control).first()
+      // オフライン
+      await setState(page, "connection", true)
+      await stopped(control)
+      await expect(banner(page)).toHaveAttribute("data-condition", "offline")
+      await seen(page, header, "offline")
+      // 接続の確認中：端末はつながったが、サービスの応答をまだ受け取っていない
+      await page.evaluate(() => window.__fdReference!.control.hold("system.probe"))
+      await setState(page, "connection", false)
+      await expect(banner(page)).toHaveAttribute("data-condition", "connecting")
+      await expect(banner(page)).toHaveAccessibleName(locale === "en" ? /Checking the connection/ : /接続を確認しています/)
+      await stopped(control)
+      // 表示が続く（消えた問題を残している間だけの表示ではない）
+      await page.waitForTimeout(2500)
+      await seen(page, header, "connecting")
+      await stopped(control)
+      await page.evaluate(async () => { const c = window.__fdReference!.control; c.unhold("system.probe"); await c.release({ kind: "system.probe" }) })
+      await expect(page.locator(header)).toHaveCount(0)
+      // 機能の停止
+      await setState(page, screen.component, true)
+      await expect(banner(page)).toHaveAttribute("data-condition", "partial-outage")
+      await seen(page, header, "outage")
+      await setState(page, screen.component, false)
+      await expect(page.locator(header)).toHaveCount(0)
+      // 権限の確認中と、確認の失敗
+      await page.evaluate(() => window.__fdReference!.control.hold("access.get"))
+      await recheckAccess(page)
+      await seen(page, screen.checking, "checking permissions")
+      await page.evaluate(async () => { const c = window.__fdReference!.control; c.unhold("access.get"); c.failAlways("access.get", "network-before"); await c.release({ kind: "access.get" }) })
+      await recheckAccess(page)
+      await seen(page, screen.failed, "permissions not confirmed")
+    })
+  }
+
+  test(`${name}：処理中と、結果が不明の状態が、何も押さなくても画面に見える`, { tag: "@webkit" }, async ({ page }) => {
+    await openScreen(page, "ja", screen)
+    await usable(page.locator(screen.control).first()).catch(() => undefined)
+    const { start, kind, busy, unknown } = screen.work
+    await page.evaluate((kind) => { const c = window.__fdReference!.control; c.failNext(kind, "network-before"); c.hold(kind) }, kind)
+    await start(page)
+    await seen(page, busy, "in progress")
+    await page.evaluate(async (kind) => { const c = window.__fdReference!.control; c.unhold(kind); await c.release({ kind }) }, kind)
+    // 確認の Dialog は、結果が不明であることを示して開いたまま残る。閉じた後は、画面に残る
+    const dialogUnknown = page.locator("[data-slot=confirm-action-unknown]")
+    await expect(dialogUnknown.or(page.locator(unknown)).first()).toBeVisible()
+    if (await dialogUnknown.count()) {
+      await seen(page, "[data-slot=confirm-action-unknown]", "unknown (dialog)")
+      await page.getByRole("alertdialog").getByRole("button", { name: "閉じる" }).click()
+    }
+    await seen(page, unknown, "unknown")
+  })
+}
+
+test("Operational Dashboard：接続が戻った後の権限の確認の間は、タイトルの右に示し、処理の操作を止めたままにする", { tag: "@webkit" }, async ({ page }) => {
+  await openOperational(page, "ja")
+  const approve = page.locator("[data-testid^=ops-approve-]").first()
+  await usable(approve)
+  await setState(page, "connection", true)
+  await stopped(approve)
+  await page.evaluate(() => window.__fdReference!.control.hold("access.get"))
+  await setState(page, "connection", false)
+  await expect(page.locator(header)).toHaveCount(0)
+  await seen(page, "[data-testid=ops-access-state]", "checking permissions after recovery")
+  await expect(page.getByTestId("ops-access-state")).toHaveText("権限を確認中")
+  await stopped(approve)
+  await describes(approve, "権限を確認しています")
+  await page.evaluate(async () => { const c = window.__fdReference!.control; c.unhold("access.get"); await c.release({ kind: "access.get" }) })
+  await usable(approve)
+  await expect(page.getByTestId("ops-access-state")).toHaveCount(0)
+})
+
+test("サービスに届かない場合は、ヘッダーの詳細から再接続を試せる。ページの理由は、ヘッダーと食い違わない", { tag: "@webkit" }, async ({ page }) => {
+  await open(page, "ja", "admin.members")
+  const invite = page.getByTestId("members-invite")
+  await usable(invite)
+  await setState(page, "connection", true)
+  // オフラインの間は、ページも「オフライン」と示す（「接続を確認しています」と示さない）
+  await describes(invite, "オフラインのため利用できません")
+  await expect(invite).not.toHaveAccessibleDescription(/接続を確認しています/)
+  await page.clock.install()
+  await page.evaluate(() => window.__fdReference!.control.failAlways("system.probe", "network-before"))
+  await setState(page, "connection", false)
+  // 自動の確認が上限に達するまで進める（間隔は 2、4、8、16 秒）
+  await expect(async () => {
+    await page.clock.runFor(5000)
+    await expect(banner(page)).toHaveAccessibleName(/サービスに接続できません/, { timeout: 100 })
+  }).toPass({ timeout: 20_000 })
+  await banner(page).click()
+  const retry = page.getByTestId("app-reconnect")
+  await expect(retry).toBeVisible()
+  await page.evaluate(() => window.__fdReference!.control.failAlways("system.probe", null))
+  await retry.click()
+  await page.clock.runFor(1000)
+  await usable(invite)
+})

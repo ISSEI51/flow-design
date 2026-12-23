@@ -43,7 +43,7 @@ import { ConfirmActionDialog, useUndoableAction } from "@/patterns/confirm-actio
 import { DataRegionError } from "@/patterns/data-states"
 import { escapeCsvCell, exportFileName, exportScopeLabel, type ExportScope } from "@/patterns/export"
 import { decideAccess } from "@/patterns/access-decision"
-import { TemporaryReason, useBlockedPress } from "@/patterns/blocked-press"
+import { BlockedReason, MenuBlockedReason, TemporaryReason, useBlockedPress } from "@/patterns/blocked-press"
 import { useScopeGuard } from "@/patterns/scope-guard"
 import { captureListPosition, useListPositionRestore, type ListPosition } from "@/patterns/list-detail"
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderTitle } from "@/patterns/page-header"
@@ -62,6 +62,8 @@ import {
   permitOf,
   standingLabels,
   statusLabels,
+  menuReasonOf,
+  restrictionKindOf,
   temporaryReason,
   uniqueReasons,
   UNASSIGNED,
@@ -854,11 +856,11 @@ function DataListBody(props: DataListProps) {
           )}
         </PageHeaderActions>
       )}
-      {viewing && create.reason && temporaryReason(create) && <TemporaryReason id="data-list-create-reason">{create.reason}</TemporaryReason>}
-      {viewing && create.reason && !temporaryReason(create) && (
-        <p id="data-list-create-reason" className={authorizationReasons.has(create.reason) ? "sr-only" : "basis-full text-ui text-muted-foreground"}>
+      {viewing && create.reason && (
+        // 権限による制限は、ほかの操作の制限とまとめて、下の 1 行に見せる
+        <BlockedReason id="data-list-create-reason" kind={restrictionKindOf(create)} className={authorizationReasons.has(create.reason) ? "sr-only" : "basis-full"}>
           {create.reason}
-        </p>
+        </BlockedReason>
       )}
     </PageHeader>
   )
@@ -1197,11 +1199,10 @@ function DataListBody(props: DataListProps) {
                 <Button onClick={() => go(openRow.id, () => onOpenRecord(openRow.id))} data-testid="data-list-sheet-open">
                   {t("詳細を開く")}
                 </Button>
-                {edit.reason && temporaryReason(edit) && <TemporaryReason id="data-list-sheet-edit-reason">{edit.reason}</TemporaryReason>}
-                {edit.reason && !temporaryReason(edit) && (
-                  <p id="data-list-sheet-edit-reason" className="basis-full text-ui text-muted-foreground">
+                {edit.reason && (
+                  <BlockedReason id="data-list-sheet-edit-reason" kind={restrictionKindOf(edit)} className="basis-full">
                     {edit.reason}
-                  </p>
+                  </BlockedReason>
                 )}
               </SheetFooter>
               {sheetPress.pressReason}
@@ -1252,7 +1253,7 @@ function DataListBody(props: DataListProps) {
         description={confirmDescription(confirm, locale)}
         confirmLabel={confirmLabel(confirm, bulkCount, chosenOwner === undefined ? undefined : chosenOwner === null ? null : labelOf(ownerFilterOptions, chosenOwner), locale)}
         targetKey={bulkTarget ? keyOfTarget(bulkTarget, confirm) : undefined}
-        blockedReasonTemporary={temporaryReason(bulkPermit)}
+        blockedReasonKind={restrictionKindOf(bulkPermit)}
         blockedReason={bulkPermit.reason ?? (confirm === "assign-owner" && chosenOwner === undefined ? (ownerChoiceLoading ? t("担当者の候補を取得しています。取得が終わるまで選べません") : t("新しい担当者を選んでください")) : undefined)}
         data-testid="data-list-bulk-confirm"
         finalFocus={() => root.current?.querySelector<HTMLElement>("[data-slot=bulk-run-status], [data-slot=bulk-result]") ?? searchRef.current ?? true}
@@ -1317,7 +1318,7 @@ function DataListBody(props: DataListProps) {
         description={exportRequest ? locale === "en" ? `Includes ${exportRequest.columns.filter((c) => c.sensitive).map((c) => c.label).join(", ")}. Handle the downloaded file according to your organization's policy.` : `「${exportRequest.columns.filter((c) => c.sensitive).map((c) => c.label).join("」「")}」を含みます。ダウンロードしたファイルは、社内の規程に従って管理してください。` : undefined}
         confirmLabel={t("ダウンロード")}
         targetKey={exportRequest ? JSON.stringify([exportRequest.target, exportRequest.columns.map((c) => c.id)]) : undefined}
-        blockedReasonTemporary={temporaryReason(exporting)}
+        blockedReasonKind={restrictionKindOf(exporting)}
         blockedReason={exporting.reason ?? undefined}
         data-testid="data-list-export-confirm"
         onConfirm={async () => {
@@ -1405,6 +1406,8 @@ function RowMenu({ record }: { record: CustomerRecord }) {
         <Ellipsis />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        {/* 項目の説明（aria-describedby）は、画面の TemporaryReason を参照している。見える文だけを、メニューの中に 1 つ置く */}
+        <MenuBlockedReason>{menuReasonOf(edit, archiving)}</MenuBlockedReason>
         <DropdownMenuGroup>
           <DropdownMenuItem onClick={() => context.open(record)}>{t("詳細を開く")}</DropdownMenuItem>
           {edit.presentation.mode !== "hidden" && (

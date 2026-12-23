@@ -7,7 +7,7 @@
 //   null を、0 や「契約なし」と同じ表示にしない。
 // - 地域、プラン、担当者の名前は、製品のデータ（選択肢）として受け取る。Page は、特定の製品の値を持たない。
 
-import { decideAccess, isTemporaryRestriction, presentAction, resolveContentAccess, restrictionText, type AccessSnapshot, type ActionPresentation } from "@/patterns/access-decision"
+import { decideAccess, isTemporaryRestriction, presentAction, resolveContentAccess, restrictionText, type AccessSnapshot, type ActionPresentation, type RestrictionKind } from "@/patterns/access-decision"
 import { getMutationAvailability, type ConnectivityStatus } from "@/patterns/system-status"
 
 // ---------------------------------------------------------------- データ
@@ -215,6 +215,12 @@ export const transientReason = (permit: Permit) => !permit.allowed && permit.pre
  * 操作の説明と、押したときの Popover で示す（blocked-press.tsx。下の操作を動かさない）
  */
 export const temporaryReason = (permit: Permit) => !permit.allowed && isTemporaryRestriction(permit.presentation.reason)
+
+/** 止めた理由の種類（許可されている場合は null）。BlockedReason と ConfirmActionDialog の blockedReasonKind に渡す */
+export const restrictionKindOf = (permit: Permit): RestrictionKind | null => (permit.allowed ? null : (permit.presentation.reason?.kind ?? null))
+
+/** メニューの中に 1 つだけ示す、一時的な理由の文（MenuBlockedReason）。続く理由は、画面の見える行にあるため、繰り返さない */
+export const menuReasonOf = (...permits: Permit[]): string | null => [...new Set(permits.filter((p) => p.presentation.mode !== "hidden" && temporaryReason(p)).map((p) => p.reason))].filter(Boolean).join(" ") || null
 
 /** 理由の文を画面の言語にする（permitOf と permitLatest の文は日本語）。画面に示す理由は、必ずこの関数を通す */
 export const localizePermit = (permit: Permit, text: (source: string) => string): Permit => (permit.reason ? { ...permit, reason: text(permit.reason) } : permit)

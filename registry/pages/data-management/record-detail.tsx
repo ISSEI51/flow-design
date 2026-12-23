@@ -12,7 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useToast } from "@/components/ui/toast"
 import { AccessState } from "@/patterns/access-state"
-import { TemporaryReason, useBlockedPress } from "@/patterns/blocked-press"
+import { BlockedReason, MenuBlockedReason, TemporaryReason, useBlockedPress } from "@/patterns/blocked-press"
 import { useBrowseData } from "@/patterns/browse-data"
 import { ConfirmActionDialog, useUndoableAction } from "@/patterns/confirm-action"
 import { DataRegionError, LoadingReveal } from "@/patterns/data-states"
@@ -34,6 +34,8 @@ import {
   permitOf,
   standingLabels,
   statusLabels,
+  menuReasonOf,
+  restrictionKindOf,
   temporaryReason,
   uniqueReasons,
   UNAVAILABLE,
@@ -285,6 +287,7 @@ function RecordDetailBody(props: RecordDetailProps) {
                 <ChevronDown />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
+                <MenuBlockedReason>{menuReasonOf(archiving)}</MenuBlockedReason>
                 <DropdownMenuGroup>
                   <DropdownMenuItem disabled={!archiving.allowed || deleteUnknown} aria-describedby={reasonId(archiving.reason)} onClick={() => void toggleArchive(record)} data-testid="record-detail-archive">
                     {record.status === "archived" ? t("アーカイブを解除") : t("アーカイブ")}
@@ -424,11 +427,10 @@ function RecordDetailBody(props: RecordDetailProps) {
                 </SectionActions>
               )}
             </SectionHeader>
-            {contracting.reason && record && onRegisterContract && temporaryReason(contracting) && <TemporaryReason id="record-detail-contract-reason">{contracting.reason}</TemporaryReason>}
-            {contracting.reason && record && onRegisterContract && !temporaryReason(contracting) && (
-              <p id="record-detail-contract-reason" className="mb-4 text-ui text-muted-foreground">
+            {contracting.reason && record && onRegisterContract && (
+              <BlockedReason id="record-detail-contract-reason" kind={restrictionKindOf(contracting)} className="mb-4">
                 {contracting.reason}
-              </p>
+              </BlockedReason>
             )}
             {d ? <Contracts contracts={d.contracts} /> : <FactsSkeleton count={2} />}
           </Section>
@@ -494,7 +496,7 @@ function RecordDetailBody(props: RecordDetailProps) {
         description={deleteDescription(impact.data, impact.status, locale)}
         confirmLabel={t("顧客を削除")}
         targetKey={record ? `${scopeKey}:${record.id}:${record.version}` : undefined}
-        blockedReasonTemporary={impact.status === "ready" && temporaryReason(archiving)}
+        blockedReasonKind={impact.status === "ready" ? restrictionKindOf(archiving) : null}
         blockedReason={
           impact.status === "loading" || impact.status === "idle"
             ? t("削除の影響を確かめています")

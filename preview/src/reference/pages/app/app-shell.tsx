@@ -25,15 +25,16 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar"
+import { Button } from "@/components/ui/button"
 import { useToast } from "@/components/ui/toast"
 import { cn } from "@/lib/utils"
 import { useAccess } from "@/patterns/access"
 import { AppShell, AppShellBody, AppShellHeader, AppShellMain, useAppShell } from "@/patterns/app-shell"
 import { useBrowseData } from "@/patterns/browse-data"
 import { SidebarNav, SidebarNavItem, type NavGroup, type NavLinkItem } from "@/patterns/sidebar-nav"
-import { SystemBanner } from "@/patterns/system-banner"
-import { summarizeIssues, type SystemIssue } from "@/patterns/system-status"
-import { useConnectivity, useStableIssues } from "@/patterns/system-status-hooks"
+import { SystemBanner, type SystemBannerIssue } from "@/patterns/system-banner"
+import { summarizeIssues } from "@/patterns/system-status"
+import { useStableIssues } from "@/patterns/system-status-hooks"
 
 import {
   destination,
@@ -48,7 +49,7 @@ import {
   type RequestScope,
   type ServiceComponent,
 } from "../.."
-import { useAccessSignal, useReferenceEvents, type ReferenceLayoutContext } from "../../adapter"
+import { ReferenceConnectivityProvider, useAccessSignal, useReferenceConnectivity, useReferenceEvents, type ReferenceLayoutContext } from "../../adapter"
 import { ProductLogo } from "../authentication/auth-shared"
 import { GettingStartedPanel, GettingStartedReopen, useGettingStarted } from "../authentication/getting-started-panel"
 import { AppNotifications, appNotificationContent, useAppNotificationFeed } from "./app-notifications"
@@ -176,7 +177,9 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
   // 決まるまでは、ページを描画したまま（ページの取得は並行して進める）、押せる要素のない読み込み中の状態にする
   // （Checklist が入ったときに、押せる要素を下へ動かさない）。権限の取得中はホームが決まらないため、ホームになりうる画面を同じように扱う
   const layoutPending = gettingStarted.pending && (grants === null ? homeRoutes.has(shown.route) : onHome)
-  const status = useSystemIssues(backend, scopeKey, locale)
+  // 接続は、枠で 1 つだけ確かめ、ヘッダーとページで同じ状態を使う（reference-connectivity.tsx）
+  const connectivity = useReferenceConnectivity(backend)
+  const status = useSystemIssues(backend, connectivity, scopeKey, locale)
   const workspaceName = session?.memberships.find((m) => m.workspaceId === scope.workspaceId)?.workspaceName ?? ""
 
   // Checklist の非表示と再表示で、押したボタンが消えた場合に、フォーカスを再表示の入口と Checklist へ移す
@@ -224,7 +227,9 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
               className="flex w-full max-w-[calc(40rem+3rem)] flex-col gap-3 px-4 pt-4 md:px-6 md:pt-6"
             />
           )}
-          <LayoutPending pending={layoutPending}>{children}</LayoutPending>
+          <LayoutPending pending={layoutPending}>
+            <ReferenceConnectivityProvider value={connectivity}>{children}</ReferenceConnectivityProvider>
+          </LayoutPending>
         </AppShellMain>
       </AppShellBody>
     </AppShell>
@@ -402,27 +407,47 @@ const englishServiceLabels: Record<ServiceComponent, string> = {
  * 製品の全体に関わる問題（オフライン、機能の障害、メンテナンス）を、System Banner の問題にする。
  * 領域ごとの影響は、各画面が、その領域に示す（Banner は、全体の状況を 1 か所に示す）
  */
-function useSystemIssues(backend: ReferenceLayoutContext["backend"], scopeKey: string, locale: "ja" | "en" = "ja") {
+function useSystemIssues(backend: ReferenceLayoutContext["backend"], connectivity: ReturnType<typeof useReferenceConnectivity>, scopeKey: string, locale: "ja" | "en" = "ja") {
   const en = locale === "en"
-  const browserOnline = useMemo(
-    () => ({ get: () => !backend.control.isOffline(), subscribe: (onChange: () => void) => backend.subscribe((e) => (e.type === "system" || e.type === "reset" ? onChange() : undefined)) }),
-    [backend]
-  )
-  const connectivity = useConnectivity({ probe: ({ signal }) => backend.api.system.probe({ signal }), browserOnline })
   const [revision, setRevision] = useState(0)
   useReferenceEvents((event) => {
     if (event.type === "system" || event.type === "reset") setRevision((n) => n + 1)
   })
   const services = useBrowseData({ query: revision, scopeKey, enabled: connectivity.status !== "offline", fetcher: (_q, { signal }) => backend.api.system.status({ signal }) })
-  const issues: SystemIssue[] = []
+  const issues: SystemBannerIssue[] = []
+  // 接続の問題は、同じ id で続けて示す（切断から確認へ替わるときに、表示を途切れさせず、並べもしない）。
+  // 最初の確認（まだ切断していない）は別の id にし、1 秒を超えて続いた場合だけ示す（useStableIssues の showDelay）
   if (connectivity.status === "offline")
     issues.push({
-      id: "offline",
+      id: "connectivity",
       condition: "offline",
       scope: "product",
       title: en ? "Offline" : "オフラインです",
       impact: en ? "Changes such as saving and importing are unavailable. The displayed content was loaded before the connection was lost." : "保存や取り込みなどの変更はできません。表示中の内容は、接続が切れる前に取得したものです。",
+      ...(connectivity.reason === "unreachable"
+        ? {
+            title: en ? "Cannot connect to the service" : "サービスに接続できません",
+            action: en ? "Check your network connection, then try reconnecting." : "ネットワークの接続を確かめてから、再接続を試してください。",
+            actions: (
+              <Button variant="outline" size="sm" loading={connectivity.checking} focusableWhenDisabled onClick={() => void connectivity.check()} data-testid="app-reconnect">
+                {en ? "Try reconnecting" : "再接続を試す"}
+              </Button>
+            ),
+          }
+        : { action: en ? "It reconnects automatically when the network returns." : "ネットワークに接続すると、自動で再接続します。" }),
       immediate: true,
+    })
+  else if (connectivity.status !== "online")
+    issues.push({
+      id: connectivity.status === "connecting" ? "connectivity" : "connectivity:unconfirmed",
+      condition: "connecting",
+      scope: "product",
+      title: en ? "Checking the connection" : "接続を確認しています",
+      // 最初の確認の間は、止める操作がページによって違う（顧客の操作は止めず、サーバーが要求ごとに確かめる）
+      impact:
+        connectivity.status === "connecting"
+          ? en ? "Changes such as saving and importing are unavailable until the connection is confirmed." : "確認できるまで、保存や取り込みなどの変更はできません。"
+          : en ? "Some changes are unavailable until the connection is confirmed." : "確認できるまで、一部の変更はできません。",
     })
   const components = services.data?.components
   if (components && connectivity.status !== "offline") {

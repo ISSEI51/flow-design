@@ -645,7 +645,7 @@ test.describe("member management", () => {
     await openedOverlay(page.getByTestId("members-sheet"))
     const status = page.getByTestId("members-sheet-status")
     await expect(status).toContainText("田中 美咲の利用の停止が完了したかを確認できていません")
-    await expect(page.getByTestId("members-sheet-temporary-reason")).toContainText("田中 美咲の利用の停止の状態を確認するまで")
+    await expect(page.getByTestId("members-sheet-blocked")).toContainText("田中 美咲の利用の停止の状態を確認するまで")
     await status.getByRole("button", { name: "状態を確認" }).click()
     await expect(page.getByTestId("members-notice")).toHaveText("田中 美咲の利用の停止は完了していました。")
     // 照会を押した Sheet の中にも結果を示し、なくなったボタンの代わりに、結果の文へフォーカスを移す
@@ -748,10 +748,10 @@ test.describe("member management", () => {
 
   test("offline blocks changes with a reason", async ({ page, context }) => {
     await open(page)
-    // サービスに届かない（模擬）：疎通を確かめている間は「確認していない」として、変更を止める
+    // サービスに届かない（模擬）：ヘッダーと同じ「オフライン」を理由に、変更を止める
     await page.evaluate(() => window.__fdReference!.control.setConnection(false))
     await expect(page.getByTestId("members-invite")).toHaveAttribute("aria-disabled", "true")
-    await expect(page.getByText("接続を確認しています。確認できるまで、この操作は行えません").first()).toBeVisible()
+    await expect(page.getByText("オフラインのため利用できません。接続が戻ると利用できます").first()).toBeVisible()
     await page.evaluate(() => window.__fdReference!.control.setConnection(true))
     await expect(page.getByTestId("members-invite")).not.toHaveAttribute("aria-disabled", "true")
     // ブラウザがオフライン：オフラインの理由を示す

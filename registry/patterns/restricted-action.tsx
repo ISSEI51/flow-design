@@ -1,12 +1,13 @@
 "use client"
 
 import * as React from "react"
+import { mergeProps } from "@base-ui/react/merge-props"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { cn } from "@/lib/utils"
 
-import { isTemporaryRestriction, type ActionPresentation } from "@/patterns/access-decision"
-import { TemporaryReason, useBlockedPress } from "@/patterns/blocked-press"
+import { type ActionPresentation } from "@/patterns/access-decision"
+import { BlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 
 // Flow Design Restricted Action（Patterns / System & Account / Permission States）
 // 利用が制限された操作を、presentAction の結果（enabled、disabled、hidden）に従って表示し、無効の理由を操作の近くに示す。
@@ -44,8 +45,6 @@ function RestrictedAction({
   describedBy,
   className,
   children,
-  onClick,
-  onKeyDown,
   ...props
 }: Omit<React.ComponentProps<"div">, "children"> & {
   presentation: ActionPresentation
@@ -65,7 +64,6 @@ function RestrictedAction({
   if (presentation.mode === "hidden") return null
   const disabled = presentation.mode === "disabled"
   const ids = (disabled && [reason ? reasonId : null, describedBy].filter(Boolean).join(" ")) || undefined
-  const temporary = disabled && !resolution && isTemporaryRestriction(presentation.reason)
   // 有効と無効で、同じ要素のままにする（押している間に状態が変わっても、押した要素が残る）
   return (
     <div
@@ -73,28 +71,15 @@ function RestrictedAction({
       data-mode={presentation.mode}
       data-restriction={disabled ? presentation.reason.kind : undefined}
       className={cn("flex min-w-0 flex-col gap-2", className)}
-      onClick={(event) => {
-        onClick?.(event)
-        pressProps.onClick(event)
-      }}
-      onKeyDown={(event) => {
-        onKeyDown?.(event)
-        pressProps.onKeyDown(event)
-      }}
-      {...props}
+      {...mergeProps<"div">(pressProps, props)}
     >
       {children(disabled ? { disabled: true, focusableWhenDisabled: true, "aria-describedby": ids, "data-restriction": presentation.reason.kind } : { disabled: false, focusableWhenDisabled: false })}
-      {disabled &&
-        reason &&
-        (temporary ? (
-          <TemporaryReason id={reasonId} data-slot="restriction-reason">
-            {reason}
-          </TemporaryReason>
-        ) : (
-          <p id={reasonId} data-slot="restriction-reason" className="text-ui text-muted-foreground [word-break:auto-phrase]">
-            {reason}
-          </p>
-        ))}
+      {disabled && reason && (
+        // 解決の方法を示す場合は、どの種類の理由も見える文にする
+        <BlockedReason id={reasonId} kind={resolution ? null : presentation.reason.kind} data-slot="restriction-reason">
+          {reason}
+        </BlockedReason>
+      )}
       {disabled && resolution && <div className="flex flex-wrap items-center gap-2">{resolution}</div>}
       {pressReason}
     </div>

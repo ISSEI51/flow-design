@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useToast } from "@/components/ui/toast"
 import { AccessState } from "@/patterns/access-state"
-import { TemporaryReason, useBlockedPress } from "@/patterns/blocked-press"
+import { BlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 import { RestrictionNotice } from "@/patterns/restricted-action"
 import { useBrowseData } from "@/patterns/browse-data"
 import { DataRegionError } from "@/patterns/data-states"
@@ -24,7 +24,7 @@ import {
   permitLatest,
   localizePermit,
   permitOf,
-  temporaryReason,
+  restrictionKindOf,
   valuesOfRecord,
   viewAccessOf,
   type AccessInput,
@@ -596,15 +596,10 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
                 {conflictResolution === "overwrite" || diff.length === 0 ? t("残す内容を選ぶと保存できます") : t("入力した内容では保存できません。保存されている内容にしてから、もう一度変更してください")}
               </p>
             )}
-            {edit.reason && temporaryReason(edit) && (
-              <TemporaryReason id="record-edit-blocked" data-testid="record-edit-blocked">
+            {!edit.allowed && edit.reason && (
+              <BlockedReason id="record-edit-blocked" kind={restrictionKindOf(edit)} data-testid="record-edit-blocked">
                 {edit.reason}
-              </TemporaryReason>
-            )}
-            {!edit.allowed && edit.reason && !temporaryReason(edit) && (
-              <p id="record-edit-blocked" className="text-ui text-muted-foreground" data-testid="record-edit-blocked">
-                {edit.reason}
-              </p>
+              </BlockedReason>
             )}
           </>
         }

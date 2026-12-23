@@ -5,4 +5,5 @@ export { ReferenceProvider, useAccessSignal, useDataSignal, useMockNow, useRefer
 export { clearEntryRecords, useReferenceRouter, type Arrival, type EntryRecords, type NavigateOptions, type ReferenceRouter } from "./reference-router"
 export { ReferencePreview, UnconnectedDestination, type ReferenceLayoutContext, type ReferencePageContext, type ReferencePreviewProps, type ReferenceRouteRenderers, type SessionLostContext } from "./reference-preview"
 export { VerificationPanel } from "./verification-panel"
+export { ReferenceConnectivityProvider, useReferenceConnectivity } from "./reference-connectivity"
 export { contentScrollElement, getContentScrollElement } from "./scroll-element"

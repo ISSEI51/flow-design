@@ -11,6 +11,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/components/ui/toast"
 import { MinimalShell } from "@/patterns/app-shell"
 import { useBrowseData } from "@/patterns/browse-data"
+import type { RestrictionKind } from "@/patterns/access-decision"
+import { BlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 import { JobStatusItem, JobStatusList } from "@/patterns/job-status"
 import { useScopeGuard } from "@/patterns/scope-guard"
 import { SystemBanner, type SystemBannerIssue, type SystemBannerNotice } from "@/patterns/system-banner"
@@ -950,6 +952,7 @@ function ExportAction({ monitor, workspace }: { monitor: SystemMonitor; workspac
         kinds={["export"]}
         compact
         unavailableReason={!availability.allowed ? mutationReason(availability.reason, "書き出しを開始") : undefined}
+        unavailableKind="connectivity"
       />
       {/* 閉じられるお知らせを閉じた後も、重大な制限は操作の近くで確認できるようにする */}
       <T>{maintenance.map((m) => (
@@ -1041,6 +1044,7 @@ export function BackgroundJobsPanel({
   notifyWith = "live-region",
   compact = false,
   unavailableReason,
+  unavailableKind,
   canStart,
 }: {
   monitor: SystemMonitor
@@ -1052,6 +1056,8 @@ export function BackgroundJobsPanel({
   compact?: boolean
   /** 開始できない理由（オフライン、メンテナンスなど）。渡すと開始の操作を無効にする */
   unavailableReason?: string
+  /** 理由の種類。接続とサービスの状態（現れて消える理由）は、見える行にせず、押したときに示す */
+  unavailableKind?: RestrictionKind | null
   /**
    * 開始の直前に、最新の状態（権限など）で開始してよいかを確かめる（製品の関数）。開始できない理由を返すと始めない。
    * 描画の時点の unavailableReason だけでは、権限の変更の知らせの後、画面の更新の前に押された場合を止められないため
@@ -1216,10 +1222,11 @@ export function BackgroundJobsPanel({
   }
 
   const disabled = Boolean(unavailableReason) || starting
+  const { pressProps, pressReason } = useBlockedPress()
   const reasonId = `sys-jobs-reason-${workspace}-${compact ? "c" : "f"}`
   return (
     <div data-testid={compact ? "sys-export-jobs" : "sys-jobs"} data-workspace={workspace} className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2" {...pressProps}>
         <T>{kinds.map((kind) => (
           <Button
             key={kind}
@@ -1227,6 +1234,7 @@ export function BackgroundJobsPanel({
             size="sm"
             disabled={disabled}
             loading={starting}
+            focusableWhenDisabled
             aria-describedby={unavailableReason ? reasonId : undefined}
             onClick={() => start(kind)}
           >
@@ -1240,10 +1248,11 @@ export function BackgroundJobsPanel({
         )}
       </div>
       <T>{unavailableReason && (
-        <p id={reasonId} className="text-ui text-muted-foreground" data-testid="sys-jobs-reason">
+        <BlockedReason id={reasonId} kind={unavailableKind} data-testid="sys-jobs-reason">
           <T>{unavailableReason}</T>
-        </p>
+        </BlockedReason>
       )}</T>
+      {pressReason}
       <T>{current.message && (
         <p className="text-ui text-muted-foreground" data-testid="sys-jobs-message">
           <T>{current.message}</T>

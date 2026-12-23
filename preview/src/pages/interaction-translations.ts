@@ -743,7 +743,7 @@ export const interactionTranslations: Record<string, string> = {
   "押すか、フォーカスして Enter、Space、↓ キーで開く。↑↓ で移動し、文字を入力すると先頭が一致する選択肢へ移る。": "Click to open, or focus and press Enter, Space, or ↓. Move with ↑ and ↓; typing jumps to an option with a matching prefix.",
   "押すと 2 秒間処理中になる。幅は変わらない": "Pressing shows a processing state for 2 seconds without changing the button width.",
   "押すと存在しない画像に切り替わる": "Switch to non-existent images when pressed",
-  "押せない理由を、近くの文字で示す": "Explain nearby why the button is disabled.",
+  "続く理由は近くの文字で示す。接続など、現れて消える理由は、押したときに示す": "Explain lasting reasons nearby. Show reasons that come and go, such as the connection, when the button is pressed.",
   "押せる範囲": "Pressing range",
   "押せる範囲は 48px を保つ": "Keep the clickable area at least 48px.",
   "担当": "Contact",

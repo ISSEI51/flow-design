@@ -362,7 +362,7 @@ Registry が保証する範囲と、製品が保証する範囲：
 ### 既存の資料との関係
 
 - [forms.md](../components/forms.md) の「5. 検証のタイミング」は、送信したときにすべてを検証し、エラーの概要を示す流れを示している。業務の標準のフォームでは、この資料の方針（検証が成功するまで保存ボタンを押せない）を使う。保存できない状態で明示的な送信（1 行の入力欄の Enter、`requestSubmit`）が行われた場合は、`handleSubmit` がすべての項目のエラーを表示し、`onBlocked` に理由を渡す。例のフォームは最初の問題の項目にフォーカスを移し、保存ボタンの近くの `SaveBlockerNotice` を概要として使う（フォームの上の `role="alert"` の概要は置いていない）。forms.md の 5 にも同じ内容を書いている。
-- [button.md](../components/button.md) の「無効にする場合は、押せない理由を近くの文字で示す」に従い、理由を保存ボタンの近くに示す。保存ボタンの Focusable Disabled は、button.md の「状態」に、Disabled とは別の状態として書いている（Disabled の仕様は変えていない）。
+- [button.md](../components/button.md) の、利用者が何かをするまで続く理由（入力の不足、権限がない）の規則に従い、理由を保存ボタンの近くの見える文字で示す。接続など、利用者が何もしなくても現れて消える理由は、見える行に加えない（[一時的な理由](permission-states.md#一時的な理由)）。保存ボタンの Focusable Disabled は、button.md の「状態」に、Disabled とは別の状態として書いている（Disabled の仕様は変えていない）。
 
 ## アンチパターン
 

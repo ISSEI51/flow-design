@@ -172,7 +172,20 @@ type OperationalDashboardProps = {
   description?: React.ReactNode
   labels?: Partial<OperationalLabels>
   /** 接続の状態（useConnectivity）。unknown を正常と扱わない */
-  connection: { status: ConnectivityStatus; checking: boolean; onCheck: () => void; lastConfirmedLabel?: string | null }
+  connection: {
+    status: ConnectivityStatus
+    checking: boolean
+    onCheck: () => void
+    lastConfirmedLabel?: string | null
+    /**
+     * 製品のヘッダー（System Banner）が、同じ接続の状態と「再接続を試す」を示しているか。true の場合は、タイトルの右に接続の状態を
+     * 繰り返さない（機能の問題と権限の確認は示す）。省略すると、タイトルの右に示す。ヘッダーに示していないのに true にすると、
+     * 操作を止めた理由が、押すまで見えなくなる
+     */
+    shownInHeader?: boolean
+    /** 接続が回復した後に、権限を確かめ直しているか。確認が終わるまで、処理の操作を止め、タイトルの右に示す */
+    checkingAccess?: boolean
+  }
   /** 更新の方式。更新の頻度と取得は製品が決める */
   updates: {
     auto: boolean
@@ -221,8 +234,11 @@ type Issue = {
 const issueIcon = { critical: CircleAlert, warning: TriangleAlert } as const
 
 /** 接続を確認できていない間に、変更の操作を止める理由。確認できている場合は null */
-function connectionBlock(status: ConnectivityStatus, locale: "ja" | "en") {
-  if (status === "online") return null
+function connectionBlock({ status, checkingAccess }: OperationalDashboardProps["connection"], locale: "ja" | "en") {
+  if (status === "online") {
+    if (!checkingAccess) return null
+    return locale === "en" ? "Checking your permissions. Actions are unavailable until they are confirmed." : "権限を確認しています。確認できるまで、操作できません。"
+  }
   return locale === "en"
     ? status === "offline" ? "Actions are unavailable while disconnected. Check the connection and try again." : "Checking the connection. Actions are unavailable until it is confirmed."
     : status === "offline" ? "接続できないため、処理できません。接続を確かめてから、もう一度操作してください。" : "接続を確認しています。確認できるまで、処理できません。"
@@ -341,11 +357,14 @@ function collectIssues(
  */
 function SystemState({ connection, services, locale, titleRef }: { connection: OperationalDashboardProps["connection"]; services: readonly OperationalService[]; locale: "ja" | "en"; titleRef: React.RefObject<HTMLHeadingElement | null> }) {
   const en = locale === "en"
-  const { status } = connection
+  // ヘッダーが接続の状態を示している場合は、ここでは接続を扱わない
+  const status = connection.shownInHeader ? "online" : connection.status
+  const checkingAccess = connection.status === "online" && connection.checkingAccess === true
   const problems = services.filter((s) => s.health !== "operational")
   const words = {
     offline: en ? "Disconnected" : "接続できません",
     connecting: en ? "Connecting" : "接続を確認中",
+    access: en ? "Checking access" : "権限を確認中",
     services: (n: number) => (en ? `${n} service issue${n === 1 ? "" : "s"}` : `機能の問題 ${n}件`),
   }
   const current: { condition: SystemCondition; label: string } | null =
@@ -353,7 +372,9 @@ function SystemState({ connection, services, locale, titleRef }: { connection: O
       ? { condition: "offline", label: words.offline }
       : status !== "online"
         ? { condition: status === "connecting" ? "connecting" : "unknown", label: words.connecting }
-        : problems.length > 0
+        : checkingAccess
+          ? { condition: "unknown", label: words.access }
+          : problems.length > 0
           ? { condition: problems.some((s) => s.health === "outage") ? "outage" : "degraded", label: words.services(problems.length) }
           : null
   const visible = current !== null
@@ -377,7 +398,7 @@ function SystemState({ connection, services, locale, titleRef }: { connection: O
   const word = "inline-flex items-center gap-1 whitespace-nowrap text-caption tabular-nums"
   return (
     <div className="grid items-center justify-items-start *:col-start-1 *:row-start-1" data-part="system-state">
-      {[words.offline, words.connecting, words.services(8)].map((label) => (
+      {[...(connection.shownInHeader ? [] : [words.offline, words.connecting]), words.access, words.services(8)].map((label) => (
         <span key={label} aria-hidden="true" className={cn(word, "invisible")}>
           <span className="size-4" />
           {label}
@@ -386,7 +407,7 @@ function SystemState({ connection, services, locale, titleRef }: { connection: O
       <Popover open={open && visible} onOpenChange={setOpen}>
         <PopoverTrigger
           ref={triggerRef}
-          data-testid={status === "online" ? "ops-service-state" : "ops-connection"}
+          data-testid={status !== "online" ? "ops-connection" : checkingAccess ? "ops-access-state" : "ops-service-state"}
           data-condition={current?.condition}
           className={cn(word, "relative rounded-sm font-medium outline-none after:absolute after:-inset-2 after:content-[''] focus-visible:focus-ring", !visible && "invisible")}
         >
@@ -412,6 +433,12 @@ function SystemState({ connection, services, locale, titleRef }: { connection: O
                 {en ? "Try reconnecting" : "再接続を試す"}
               </Button>
             </>
+          )}
+          {checkingAccess && (
+            <PopoverHeader>
+              <PopoverTitle className="text-ui font-medium">{en ? "Checking your permissions" : "権限を確認しています"}</PopoverTitle>
+              <PopoverDescription>{en ? "Actions are unavailable until your permissions are confirmed." : "確認できるまで、処理の操作はできません。"}</PopoverDescription>
+            </PopoverHeader>
           )}
           {problems.length > 0 && (
             <>
@@ -609,7 +636,7 @@ function OperationalDashboard({
   // 一時的な理由（接続、機能の障害、権限の確認中）は、領域ごとに 1 つの文にし、止めた操作から aria-describedby で参照する。
   // 接続の理由を先に示す（接続できない間は、機能の状態も確かめられない）
   const idBase = `ops-${React.useId().replace(/[^a-zA-Z0-9_-]/g, "")}`
-  const block = connectionBlock(connection.status, locale)
+  const block = connectionBlock(connection, locale)
   const { presentation } = queueActions
   const accessPending = presentation.mode !== "enabled" && isTemporaryRestriction(presentation.reason) ? (queueActions.reason ?? tr("権限を確認しています。確認できるまで、操作できません。", "Checking your permissions. Actions are unavailable until they are confirmed.")) : null
   const blockOf = (region: "queue" | "jobs", text: string | null): RegionBlock => (text ? { id: `${idBase}-${region}-block`, text } : null)
@@ -1030,7 +1057,8 @@ function OperationalDashboard({
           confirmLabel={tr("却下する", "Reject")}
           variant="destructive"
           targetKey={rejecting ? `${rejecting.row.id}:${rejecting.seq}` : undefined}
-          blockedReasonTemporary={!(presentation.mode !== "enabled" && !isTemporaryRestriction(presentation.reason))}
+          // 領域を止めている理由（接続、機能の停止、権限の確認中）がある間は、その種類。ない場合は、権限の理由の種類
+          blockedReasonKind={blocks.queue ? (block ? "connectivity" : queue.unavailable ? "service" : "unresolved") : presentation.mode !== "enabled" ? presentation.reason.kind : null}
           blockedReason={blocks.queue === null && presentation.mode !== "enabled" ? (queueActions.reason ?? tr("この操作の権限がありません", "You do not have permission for this action.")) : blocks.queue?.text}
           onConfirm={async () => (rejecting ? queueActions.onReject(rejecting.row.id, rejecting.row.version) : undefined)}
           finalFocus={afterReject}

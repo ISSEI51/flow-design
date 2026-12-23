@@ -53,6 +53,9 @@ async function sourceCatalog() {
   analysisFilters.paths = analysisFilters.paths.filter((path) => path !== "registry/patterns/analysis-time.ts")
   const metricOverview = items.find((item) => item.name === "metric-overview")
   metricOverview.paths = metricOverview.paths.filter((path) => path !== "registry/patterns/metric-format.ts")
+  // The kind of a restriction decides how blocked-press.tsx shows its reason, and permission-states uses blocked-press.tsx.
+  const permissionStates = items.find((item) => item.name === "permission-states")
+  permissionStates.paths = permissionStates.paths.filter((path) => path !== "registry/patterns/access-decision.ts")
   const expected = { component: 39, pattern: 27, page: 20 }
   for (const [layer, count] of Object.entries(expected)) {
     const actual = items.filter((item) => item.layer === layer).length
