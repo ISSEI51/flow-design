@@ -16,7 +16,7 @@ function resultContext(entry: Entry): string | null {
 }
 // Pages whose name matches come first: the same as the query, then starting with it, then containing it; the shown title counts before
 // the other names. Then follow pages with a matching search term, in the same order, and then pages that only mention the query.
-// The heading of a section can be a whole sentence, so a section that only contains the query counts as a mention.
+// The heading of a section can be a whole sentence, so a section that only contains the query follows the pages and precedes the mentions.
 function nameRank(entry: Entry, query: string): number {
   const text = normalizeSearchText(query)
   const match = (names: string[]) => {
@@ -24,7 +24,7 @@ function nameRank(entry: Entry, query: string): number {
     return normalized.includes(text) ? 0 : normalized.some((name) => name.startsWith(text)) ? 1 : matchesSearch(names, query) ? 2 : 3
   }
   const name = Math.min(match([resultTitle(entry), entry.label]) * 2, match(entry.names ?? []) * 2 + 1)
-  if (name >= 4 && entry.href.includes("#")) return 9
+  if (name >= 4 && entry.href.includes("#")) return name < 6 ? 8.5 : 9
   return name < 6 ? name : 6 + match(entry.searchTerms ?? [])
 }
 // Pressing the icon, padding, group heading or empty list area would move DOM focus to the dialog or the listbox, and typed text would be lost.
