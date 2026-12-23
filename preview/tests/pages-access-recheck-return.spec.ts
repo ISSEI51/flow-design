@@ -111,6 +111,28 @@ test.describe("成功した権限の確認の後の、読んでいた場所", { 
       expect(moved).toEqual({ "0.35": 0, "0.7": 0, "700": 0 })
     })
 
+  // 再取得は、権限の確認の直後にも始まる。集計の時刻の行を作り直すと、WebKit で、値が戻った約 0.1 秒後に、ページが 26px 動くことがあった
+  // （Comparison Report。毎回ではないため、原因の作り直しを確かめる）
+  test("Comparison Report: when a refresh starts, the line with the time of the data stays the same element", async ({ page }) => {
+    await open(page, screens["Comparison Report"].route)
+    const same = await page.evaluate(
+      () =>
+        new Promise<boolean>((resolve) => {
+          const line = () => document.querySelector("[data-testid=comparison-applied]")
+          const region = document.querySelector("[data-testid=comparison-summary]")!
+          const before = line()
+          if (!before) throw new Error("the line is not shown")
+          new MutationObserver(() => {
+            if (region.getAttribute("data-status") === "refreshing") resolve(line() === before)
+          }).observe(region, { attributes: true, attributeFilter: ["data-status"] })
+          const c = window.__fdReference!.control
+          const customer = c.data().customers.find((x) => x.workspaceId === "ws_hq")!
+          c.updateCustomer(customer.id, { note: "changed" })
+        })
+    )
+    expect(same).toBe(true)
+  })
+
   // 1 番目の領域の見出しは、件数を含む（「対応が必要な事項 2件」）ため、読み込み中と異なる。値が戻る時点のスクロールの量は、隠す前と同じ。
   // 修正の前は、WebKit だけが、1 番目の領域が高くなった分（1440px で 102px、390px で 204px）動かした
   test("Operational Dashboard: near the top, where the title of the region has a count, the reader sees the same place as before", async ({ page }) => {

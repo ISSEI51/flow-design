@@ -143,13 +143,18 @@ function AppliedConditionsText<F extends AnalyticsFilterValues>({
   const [lastShown, setLastShown] = React.useState<{ applied: AppliedConditions<F>; freshness: Freshness | null } | null>(null)
   if (!refreshing && applied?.range && (lastShown?.applied !== applied || lastShown?.freshness !== freshness)) setLastShown({ applied, freshness })
   const hideWhileRefreshing = useDelayedFlag(refreshing, 200)
+  // 同じ <p> を更新する。入れ子の部品として返すと、再取得が始まるたびに <p> を作り直す。WebKit は、その行の高さと間隔（26px）だけ、
+  // 読んでいた場所を動かすことがある（item 76）
+  let kept = false
   if (refreshing && !hideWhileRefreshing && lastShown && requested?.range) {
     const shape = (c: AppliedConditions<F>, time: Freshness | null) => [showRange ? rangeText(c.range!, locale).length : 0, filterText(c.filters, fields, locale), Boolean(shownFreshness(c.range, time))].join("|")
     if (shape(lastShown.applied, lastShown.freshness) === shape(requested, pendingFreshness)) {
-      return <AppliedConditionsText applied={lastShown.applied} fields={fields} freshness={lastShown.freshness} showRange={showRange} locale={locale} className={className} {...props} />
+      kept = true
+      applied = lastShown.applied
+      freshness = lastShown.freshness
     }
   }
-  if (!applied?.range || refreshing) {
+  if (!applied?.range || (refreshing && !kept)) {
     const expected = refreshing ? pendingFreshness : (freshness ?? pendingFreshness)
     // 文がない場合は、Skeleton も置かない（空の要素で、並びの間隔を増やさない）
     if (!requested?.range || !(showRange || filterText(requested.filters, fields, locale) || shownFreshness(requested.range, expected))) return null
