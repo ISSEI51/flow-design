@@ -74,7 +74,7 @@ test("English detailed guidance covers each source and its actual sections", asy
       const rows = guidance[source].find((section) => section.sourceHeading === "6. Anti-patterns")?.rows
       expect(rows?.length, `${source}: anti-pattern row count`).toBe(sourceRows.length)
       const html = await readFile(resolve(root, "site/dist/en", path, "index.html"), "utf8")
-      const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
+      const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#x27;")
       for (const row of rows ?? []) {
         for (const cell of [row.avoid, row.reason, row.instead]) expect(cell.trim(), `${source}: anti-pattern cell`).not.toBe("")
         expect(html, `${source}: static anti-pattern row`).toContain(`<tr><th scope="row">${escape(row.avoid)}</th><td>${escape(row.reason)}</td><td>${escape(row.instead)}</td></tr>`)
@@ -196,12 +196,12 @@ test("Changelog shows only released manifest versions in static and interactive 
   await expect(page.getByRole("heading", { name: "Changelog" })).toBeVisible()
   const html = await (await request.get("en/changelog/")).text()
   if (released.length) {
-    for (const version of released) { await expect(page.getByRole("heading", { name: version })).toBeVisible(); expect(html).toContain(`<h2 id="static-release-${version}">${version}</h2>`) }
+    for (const version of released) { await expect(page.getByRole("heading", { name: version })).toBeVisible(); expect(html).toContain(`<h2>${version}</h2>`) }
   } else {
     await expect(page.getByText("There are no formal Registry & Gallery releases.")).toBeVisible()
     expect(html).toContain("There are no formal Registry &amp; Gallery releases.")
   }
-  for (const version of candidate) { await expect(page.getByRole("heading", { name: version })).toHaveCount(0); expect(html).not.toContain(`static-release-${version}`) }
+  for (const version of candidate) { await expect(page.getByRole("heading", { name: version })).toHaveCount(0); expect(html).not.toContain(`<h2>${version}</h2>`) }
   await expect(page.getByRole("link", { name: "GitHub Releases" })).toHaveAttribute("href", "https://github.com/ISSEI51/flow-design/releases")
 })
 

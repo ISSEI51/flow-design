@@ -5,31 +5,27 @@ import { resolve } from "node:path"
 import react from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
 import { defineConfig, type Plugin } from "vite"
+import { createPageData } from "./scripts/page-data.mjs"
 import { createPreviewArtifacts } from "./scripts/preview-artifacts.mjs"
 import { packageNameFromModule } from "./scripts/runtime-notices.mjs"
 
-function docsDetailSources(): Plugin {
-  const manifest = fileURLToPath(new URL("./content/pages.json", import.meta.url))
-  const docsView = fileURLToPath(new URL("./src/docs.tsx", import.meta.url))
-  const repository = fileURLToPath(new URL("../", import.meta.url))
-  const marker = "const sourceModules = __DOCS_DETAIL_SOURCES__"
+// The first HTML exists only in the built site. The development server returns the page data that it would contain.
+function pageDataInDev(): Plugin {
   return {
-    name: "flow-design-docs-detail-sources",
-    enforce: "pre",
-    transform(code, id) {
-      if (id.split("?", 1)[0] !== docsView) return
-      this.addWatchFile(manifest)
-      if (!code.includes(marker)) throw new Error("Docs source glob marker is missing")
-      const pages = JSON.parse(readFileSync(manifest, "utf8")) as { docs?: unknown; source: string }[]
-      const sources = [...new Set(pages.filter((page) => page.docs).map((page) => page.source))].sort()
-      if (!sources.length) throw new Error("Docs detail sources are missing from the page manifest")
-      for (const source of sources) {
-        if (!/^docs\/web\/(?:components|patterns|pages)\/[a-z0-9-]+\.md$/.test(source) || !existsSync(resolve(repository, source))) {
-          throw new Error(`Invalid Docs detail source: ${source}`)
-        }
-      }
-      const patterns = sources.map((source) => `../../${source}`)
-      return code.replace(marker, `const sourceModules = import.meta.glob(${JSON.stringify(patterns)}, { query: "?raw", import: "default" })`)
+    name: "flow-design-page-data-dev",
+    configureServer(server) {
+      server.middlewares.use(async (request, response, next) => {
+        const match = /^\/flow-design\/page-data\/(ja|en)\/([a-z0-9-]+)\.json$/.exec((request.url ?? "").split("?", 1)[0])
+        if (!match) return next()
+        try {
+          const pages = JSON.parse(readFileSync(fileURLToPath(new URL("./content/pages.json", import.meta.url)), "utf8")) as { id: string }[]
+          const page = pages.find((candidate) => candidate.id === match[2])
+          if (!page) { response.statusCode = 404; response.end(); return }
+          response.setHeader("Content-Type", "application/json")
+          response.setHeader("Cache-Control", "no-store")
+          response.end(JSON.stringify(await (await createPageData(pages))(page, match[1])))
+        } catch (error) { next(error) }
+      })
     },
   }
 }
@@ -124,7 +120,8 @@ function runtimePackages(): Plugin {
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
   base: "/flow-design/",
-  plugins: [docsDetailSources(), diagramAssets(), react(), tailwindcss(), runtimePackages(), previewArtifactsInDev()],
+  plugins: [pageDataInDev(), diagramAssets(), react(), tailwindcss(), runtimePackages(), previewArtifactsInDev()],
+  build: { manifest: ".site-manifest.json" },
   resolve: { alias: { "@": fileURLToPath(new URL("../registry", import.meta.url)) } },
   server: { host: "127.0.0.1", port: Number(process.env.SITE_PORT ?? 5198), strictPort: true },
 })

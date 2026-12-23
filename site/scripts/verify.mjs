@@ -27,8 +27,13 @@ for (const item of galleryPages) {
   await access(resolve(dist, "gallery-images", `${item.gallery.previewId}.jpg`))
   if (item.gallery.imageEn) await access(resolve(dist, item.gallery.imageEn))
 }
+// React also writes an apostrophe in text as a reference; postbuild.mjs does not in the head.
+const reactText = (value) => escapeHtml(value).replaceAll("'", "&#x27;")
 const escapeHtml = (value) => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
 assert.equal(new Set(pages.map((page) => page.id)).size, pages.length)
+// The data in the pages is computed from the release archives; it must equal the Registry files that this site serves.
+const servedCatalog = JSON.parse(await readFile(resolve(dist, "r/catalog.json"), "utf8"))
+const servedChangelog = JSON.parse(await readFile(resolve(dist, "r/changelog.json"), "utf8"))
 let checked = 0
 for (const page of pages) {
   await access(page.source)
@@ -44,15 +49,26 @@ for (const page of pages) {
     assert.ok(html.includes('property="og:title"') && html.includes('property="og:description"'))
     const heroHeading = html.match(/<h1([^>]*)>([\s\S]*?)<\/h1>/)
     assert.ok(heroHeading, `Missing static heading: ${page.id}/${locale}`)
-    assert.equal(heroHeading[2].replace(/<[^>]*>/g, ""), escapeHtml(copy.heading), `Static heading text differs: ${page.id}/${locale}`)
+    assert.equal(heroHeading[2].replace(/<[^>]*>/g, ""), reactText(copy.heading), `Static heading text differs: ${page.id}/${locale}`)
     if (heroHeading[2].includes("<span")) {
-      assert.ok(heroHeading[1].includes(`aria-label="${escapeHtml(copy.heading)}"`), `Segmented heading needs an accessible name: ${page.id}/${locale}`)
+      assert.ok(heroHeading[1].includes(`aria-label="${reactText(copy.heading)}"`), `Segmented heading needs an accessible name: ${page.id}/${locale}`)
     }
-    if (page.id === "gallery") for (const item of galleryPages) assert.ok(html.includes(galleryImage(item, locale)), `Missing static Gallery image: ${item.gallery.previewId}`)
+    if (page.id === "gallery") {
+      for (const item of galleryPages) assert.ok(html.includes(item.gallery.previewId === "reference-app" ? `/flow-design/images/reference-application-dashboard${locale === "en" ? "-en" : ""}.png` : galleryImage(item, locale)), `Missing static Gallery image: ${item.gallery.previewId}`)
+    }
     if (page.gallery) assert.ok(html.includes(galleryImage(page, locale)), `Missing static detail image: ${page.gallery.previewId}`)
     assert.equal(sitemap.includes(`<loc>https://issei51.github.io${path}</loc>`), page.published)
     assert.equal(html.includes('<meta name="robots" content="noindex">'), !page.published)
     assert.ok(index.some((item) => item.href === path && item.locale === locale))
+    const data = JSON.parse(html.match(/<script type="application\/json" id="page-data">([\s\S]*?)<\/script>/)[1])
+    if (page.docs) {
+      const item = servedCatalog.items.find((candidate) => candidate.auxiliary === false && candidate.document === page.source)
+      assert.deepEqual(data.docs.item, item ? {
+        targets: item.files.map((file) => file.target), registryDependencies: item.registryDependencies, npmDependencies: item.npmDependencies,
+        install: item.install && { command: item.install.command, url: item.install.url, version: item.install.version },
+      } : null, `Installation data differs from the served catalog: ${page.id}`)
+    }
+    if (page.id === "changelog") assert.deepEqual(data.releases, servedChangelog.releases.map((release) => Object.fromEntries(Object.entries(release).map(([key, value]) => [key, value?.[locale] ?? value]))), "Release history differs from the served changelog")
     for (const link of copy.links) {
       assert.ok((link.target && pages.some((p) => p.id === link.target)) || (link.external && link.external.startsWith("https://")))
     }

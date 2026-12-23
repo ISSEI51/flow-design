@@ -60,23 +60,35 @@ function apiFromFile(path, source) {
   return { symbols: [...new Map(symbols.map((entry) => [entry.name, entry])).values()], props: [...new Map(props.map((entry) => [entry.signature, entry])).values()], defaults }
 }
 
+const records = new Map()
+/** The public API of the Registry files that a Docs item's source document names. */
+export function docsApi(page) {
+  if (!records.has(page.id)) records.set(page.id, readDocsApi(page))
+  return records.get(page.id)
+}
+
+async function readDocsApi(page) {
+  const markdown = await readFile(page.source, "utf8")
+  const files = itemFiles(markdown)
+  if (!files.length) throw new Error(`No Registry source in ${page.source}`)
+  const symbols = []
+  const props = []
+  const defaults = []
+  for (const path of files) {
+    const source = await readFile(path, "utf8")
+    const api = apiFromFile(path, source)
+    symbols.push(...api.symbols.map((entry) => ({ ...entry, file: path })))
+    props.push(...api.props.map((entry) => ({ ...entry, file: path })))
+    defaults.push(...api.defaults.map((entry) => ({ ...entry, file: path })))
+  }
+  return { source: page.source, files, symbols, props, defaults }
+}
+
 export async function writeDocsApi(pages, dist) {
   const result = {}
   for (const page of pages.filter((entry) => entry.docs)) {
-    const markdown = await readFile(page.source, "utf8")
-    const files = itemFiles(markdown)
-    if (!files.length) throw new Error(`No Registry source in ${page.source}`)
-    const symbols = []
-    const props = []
-    const defaults = []
-    for (const path of files) {
-      const source = await readFile(path, "utf8")
-      const api = apiFromFile(path, source)
-      symbols.push(...api.symbols.map((entry) => ({ ...entry, file: path })))
-      props.push(...api.props.map((entry) => ({ ...entry, file: path })))
-      defaults.push(...api.defaults.map((entry) => ({ ...entry, file: path })))
-    }
-    const data = { source: page.source, files, symbols, props, defaults }
+    const data = await docsApi(page)
+    const { files, symbols, props, defaults } = data
     const output = resolve(dist, "docs-api", `${page.id}.json`)
     await mkdir(dirname(output), { recursive: true })
     await writeFile(output, JSON.stringify(data))
