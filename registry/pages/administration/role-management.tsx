@@ -22,6 +22,7 @@ import { ConfirmActionDialog } from "@/patterns/confirm-action"
 import { DataRefreshIndicator, DataRegionError } from "@/patterns/data-states"
 import { FormActions, SaveBlockerNotice, focusFormControl } from "@/patterns/form-layout"
 import { FormSaveError, submitOnEnter, useFormState, type FormFields } from "@/patterns/form-state"
+import { RecheckReturn } from "@/patterns/list-detail"
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
 import { PageLayout } from "@/patterns/page-layout"
 import { RestrictedAction, RestrictionNotice } from "@/patterns/restricted-action"
@@ -211,6 +212,7 @@ function RoleManagementContent<P extends string, F extends string, R extends str
   // ---------------------------------------------------------------- 表示を切り替えた後のフォーカス
   // 押した操作（編集、キャンセル、保存、ロールの選択）が、切り替えで描画されなくなる。切り替えた先の見出しへフォーカスを移す
   // （URL の条件の変更（replaceParams）では、枠と App Shell はフォーカスを動かさない。reference-contract 11 章）
+  const pageRef = React.useRef<HTMLDivElement>(null)
   const content = React.useRef<HTMLDivElement>(null)
   const focusRequest = React.useRef(false)
   const select = (next: RoleSelection<R>) => {
@@ -244,7 +246,14 @@ function RoleManagementContent<P extends string, F extends string, R extends str
   const showDetail = !mobile || selection.roleId !== null || selection.mode === "new"
 
   return (
-    <PageLayout width="wide" data-testid={idPrefix} data-scope={scopeKey}>
+    <PageLayout ref={pageRef} width="wide" data-testid={idPrefix} data-scope={scopeKey}>
+      <RecheckReturn
+        checking={view.mode === "pending" && view.status !== "stale" && view.status !== "error"}
+        unverified={view.mode === "pending" && (view.status === "stale" || view.status === "error")}
+        hidden={concealed || reloading}
+        conditions={JSON.stringify([selection.roleId, selection.mode])}
+        root={pageRef}
+      />
       <PageHeader>
         <PageHeaderContent>
           <PageHeaderTitle>{locale === "en" ? "Roles" : "ロール"}</PageHeaderTitle>

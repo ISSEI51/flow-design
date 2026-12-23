@@ -64,6 +64,8 @@ const screens = {
   "Data List": { route: "data.list", id: "data-list", content: "[data-testid=data-list-search]" },
   "Record Detail": { route: `data.detail${customer}`, id: "record-detail", content: "[data-testid=record-detail-edit]" },
   "Record Edit": { route: `data.edit${customer}`, id: "record-edit", content: "#record-edit-name" },
+  "Member Management": { route: "admin.members", id: "members", content: "[data-testid=members-list] input" },
+  "Role Management": { route: "admin.roles", id: "roles", content: "[data-testid^=roles-item-]" },
 } as const
 
 test.describe("権限の再確認", { tag: "@webkit" }, () => {
@@ -185,7 +187,10 @@ const controls = {
   "Data List": { ...screens["Data List"], control: "[data-testid=data-list-search]" },
   "Record Detail": { ...screens["Record Detail"], control: "[data-testid=record-detail-edit]" },
   "Record Edit": { ...screens["Record Edit"], control: "#record-edit-name" },
+  "Member Management": { ...screens["Member Management"], control: "[data-testid=members-list] tbody button" },
+  "Member Management, search": { ...screens["Member Management"], control: "[data-testid=members-search]" },
   "Data List, row": { ...screens["Data List"], control: "[data-testid=app-main] tbody tr a, [data-testid=app-main] tbody tr button" },
+  "Role Management": { ...screens["Role Management"], control: "[data-testid^=roles-item-]" },
 } as const
 
 test.describe("確認の間のフォーカス", { tag: "@webkit" }, () => {
@@ -212,7 +217,7 @@ test.describe("確認の間のフォーカス", { tag: "@webkit" }, () => {
 
   // 操作にフォーカスがない場合（読んでいるだけ）も、縦と、表の横の位置が戻る。
   // 修正の前の Record Detail は、内容が外れると自分で見出しへフォーカスを移し、利用者の操作と区別できず、位置が先頭に戻った
-  for (const name of ["Data List", "Record Detail"] as const)
+  for (const name of ["Data List", "Record Detail", "Member Management"] as const)
     test(`${name}: a short check that succeeds gives back the place in the page and in its table when no control has the focus`, async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 600 })
       await open(page, screens[name].route)
