@@ -252,7 +252,7 @@ function MemberManagementContent<P extends string, F extends string, R extends s
   const invitePresentation = presentAction(inviteDecision, { relevance: "admin" })
   const inviteReason = inviteDecision.allowed ? undefined : inviteDecision.reason.kind === "pending" && operations.blockedReason
     ? t(operations.blockedReason)
-    : administrationRestrictionText(inviteDecision.reason, locale, locale === "en" ? { permission: permissionLabelOf(props.catalog) } : undefined)
+    : administrationRestrictionText(inviteDecision.reason, locale, { permission: permissionLabelOf(props.catalog) })
   // Dialog と確認の状態は、開いたときのスコープと世代（capture）と組で持つ。A → B → A で、最初の A の状態を戻さない
   const [inviteState, setInviteState] = React.useState<ScopeSnapshot | null>(null)
   const inviteOpen = inviteState !== null && operations.isCurrent(inviteState)
@@ -415,7 +415,7 @@ function MemberList<P extends string, F extends string, R extends string>({
   const manage = decideAccess(access, { ...requirement, pending: operations.blockedReason !== null })
   const manageReason = !manage.allowed ? (operations.blockedReason && manage.reason.kind === "pending"
     ? t(operations.blockedReason)
-    : administrationRestrictionText(manage.reason, locale, locale === "en" ? { permission: permissionLabelOf(catalog) } : undefined)) : null
+    : administrationRestrictionText(manage.reason, locale, { permission: permissionLabelOf(catalog) })) : null
   // 止めた理由と、その種類。一時的な理由（接続、機能の停止、結果の確認の前、権限の確認中）は見える行にせず、続く理由（確認の間に
   // 権限がなくなった場合など）は見える文にする。どちらにするかは、種類から blocked-press.tsx の BlockedReason と ConfirmActionDialog が決める
   const manageKind = manage.allowed ? null : manage.reason.kind
@@ -424,7 +424,7 @@ function MemberList<P extends string, F extends string, R extends string>({
   /** 実行の直前に、最新の認可で判断し直す。許可されない場合は、理由を示して送らない */
   const allowedNow = (target: string | null = null) => {
     const d = decideAccess(access.latest(), requirement)
-    if (!d.allowed) operations.announce("alert", `${administrationRestrictionText(d.reason, locale, locale === "en" ? { permission: permissionLabelOf(catalog) } : undefined)}${locale === "en" ? "." : "。"}`, target)
+    if (!d.allowed) operations.announce("alert", `${administrationRestrictionText(d.reason, locale, { permission: permissionLabelOf(catalog) })}${locale === "en" ? "." : "。"}`, target)
     return d.allowed && operations.blockedReason === null
   }
   const assignable = (role: MemberRoleOption<P, R>): RoleAssignability => canAssign?.(role) ?? { allowed: true }
@@ -1666,11 +1666,11 @@ function MemberDetailSheet({
                   </>
                 ))}
                 {t(reason && (
-                  <p id={reasonId} className="w-full text-ui text-muted-foreground [word-break:auto-phrase]" data-testid={`${idPrefix}-sheet-reason`}>
+                  <p id={reasonId} className="basis-full! text-ui text-muted-foreground [word-break:auto-phrase]" data-testid={`${idPrefix}-sheet-reason`}>
                     {t(reason)}
                   </p>
                 ))}
-                {t(blockedReason && <BlockedReason id={blockedId} kind={blockedKind} className="w-full" data-testid={`${idPrefix}-sheet-blocked-reason`}>{t(blockedReason)}</BlockedReason>)}
+                {t(blockedReason && <BlockedReason id={blockedId} kind={blockedKind} className="basis-full!" data-testid={`${idPrefix}-sheet-blocked-reason`}>{t(blockedReason)}</BlockedReason>)}
                 {pressReason}
               </SheetFooter>
             ))}
@@ -1810,7 +1810,7 @@ function ChangeRoleDialog<P extends string, R extends string>({
             ))}
           </DialogBody>
           <DialogFooter {...pressProps}>
-            {t(blockedReason && !unknown && <BlockedReason id={reasonId} kind={blockedKind} className="w-full">{t(blockedReason)}</BlockedReason>)}
+            {t(blockedReason && !unknown && <BlockedReason id={reasonId} kind={blockedKind} className="basis-full!">{t(blockedReason)}</BlockedReason>)}
             {pressReason}
             <Button type="button" variant="secondary" onClick={onClose} disabled={busy || checking}>
               {t(unknown ? "閉じる" : "キャンセル")}
@@ -2054,7 +2054,7 @@ function InviteDialog<P extends string, R extends string>({
               </div>
             </DialogBody>
             <DialogFooter {...pressProps}>
-              {t(blockedReason && <BlockedReason id={`${idPrefix}-invite-blocked`} kind={blockedKind} className="w-full">{t(blockedReason)}</BlockedReason>)}
+              {t(blockedReason && <BlockedReason id={`${idPrefix}-invite-blocked`} kind={blockedKind} className="basis-full!">{t(blockedReason)}</BlockedReason>)}
               {pressReason}
               <Button type="button" variant="secondary" onClick={close} disabled={form.submitting}>{t("キャンセル")}</Button>
               <Button

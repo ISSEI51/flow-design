@@ -1200,7 +1200,7 @@ function DataListBody(props: DataListProps) {
                   {t("詳細を開く")}
                 </Button>
                 {edit.reason && (
-                  <BlockedReason id="data-list-sheet-edit-reason" kind={restrictionKindOf(edit)} className="basis-full">
+                  <BlockedReason id="data-list-sheet-edit-reason" kind={restrictionKindOf(edit)} className="basis-full!">
                     {edit.reason}
                   </BlockedReason>
                 )}

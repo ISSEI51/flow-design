@@ -500,8 +500,9 @@ test.describe("理由の Popover", { tag: "@webkit" }, () => {
       await expect(popover(page)).toHaveText(text.ja.opsApplications)
       // 閉じた Popover がフォーカスを戻し終えた後も、理由とフォーカスが残る
       await expect(detail).toHaveCount(0)
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50)))))
-      await expect(popover(page)).toHaveText(text.ja.opsApplications)
+      // （閉じる動きの間は、閉じた理由もまだ DOM にある。動きが終わるまで待ってから確かめる）
+      await page.waitForTimeout(400)
+      await expect(popover(page)).toHaveText(text.ja.opsApplications, { timeout: 500 })
       await expect(approve).toBeFocused()
       await page.keyboard.press("Escape")
       await expect(popover(page)).toHaveCount(0)
@@ -573,6 +574,9 @@ for (const locale of ["ja", "en"] as const) {
         // 読み上げ用の文（1px）ではなく、読める大きさの文
         expect((await reason.boundingBox())!.width).toBeGreaterThan(40)
         await expect(reason).toBeInViewport()
+        // 操作の横に並べない（狭い幅では、文が細くなり、ボタンが縦に伸びる）
+        const [text, button] = [(await reason.boundingBox())!, (await submit.boundingBox())!]
+        expect(text.y + text.height).toBeLessThanOrEqual(button.y + 1)
         await page.evaluate(({ id, permissions }) => window.__fdReference!.control.setRolePermissions(id, permissions), before)
         await expect(submit).not.toHaveAccessibleDescription(permission)
         await page.keyboard.press("Escape")

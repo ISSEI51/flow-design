@@ -648,7 +648,7 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
         connection={{
           status: connectivity.status,
           // 認可を確かめ直している間は、操作を止めたままにする
-          checkingAccess: online && keeping,
+          checkingAccess: online && access.status === "refreshing",
           // 接続の状態は、ヘッダーが示していれば、タイトルの右に繰り返さない
           shownInHeader: shared,
           checking: connectivity.checking,
