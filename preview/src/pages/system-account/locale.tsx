@@ -884,7 +884,6 @@ Object.assign(english, {
 Object.assign(english, {
   "表示中の内容は、最後に取得した時点のものです。保存、削除、新しい登録はできません。": "Displayed content is from the last successful fetch. Saving, deleting, and creating records are unavailable.",
   "サービスに接続できません": "Cannot connect to the service",
-  "サービスに接続しています": "Connecting to the service",
   "接続を確認できるまで、保存と削除はできません。": "Saving and deleting are unavailable until the connection is confirmed.",
   "サービスへの接続を確認しています": "Checking the service connection",
   "サービスに接続できるかを確認できません": "Cannot confirm the service connection",

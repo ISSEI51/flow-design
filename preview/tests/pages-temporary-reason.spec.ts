@@ -543,7 +543,89 @@ test.describe("止まっているメニューの項目の押下", { tag: "@webki
       await page.keyboard.press("Enter")
       await expect.poll(sent).toBe(1)
     })
+
+    test(`${name}：トリガーを押したまま項目へ動かして離す操作は、動かしたときに止まっていた項目を実行しない。押せた項目は実行する`, async ({ page }) => {
+      await openScreen(page, "ja", { route, control: `[data-testid=${guard}]` })
+      const trigger = await find(page)
+      const item = page.getByTestId(itemId)
+      const center = async (target: Locator) => {
+        const box = (await target.boundingBox())!
+        return [box.x + box.width / 2, box.y + box.height / 2] as const
+      }
+      const recover = async () => {
+        await setState(page, "connection", false)
+        await usable(item)
+      }
+      for (const reached of ["stopped", "usable"] as const) {
+        await setState(page, "connection", true)
+        await stopped(page.getByTestId(guard))
+        await trigger.scrollIntoViewIfNeeded()
+        await page.mouse.move(...(await center(trigger)))
+        await page.mouse.down()
+        await openedOverlay(page.getByRole("menu"))
+        await stopped(item)
+        // Base UI は、トリガーを押してから 200ms の後に、離した位置の項目を実行する
+        await page.waitForTimeout(300)
+        if (reached === "usable") await recover()
+        await page.mouse.move(...(await center(item)), { steps: 5 })
+        if (reached === "stopped") {
+          await recover()
+          // 止まっていた項目から少し動かしても、同じ押下では実行しない
+          const [x, y] = await center(item)
+          await page.mouse.move(x + 4, y)
+        }
+        await page.mouse.up()
+        if (reached === "stopped") {
+          // 次の押下（クリック）は、すぐに実行できる
+          expect(await requests(page, kind)).toBe(0)
+          if (await item.count()) await page.keyboard.press("Escape")
+          await expect(page.getByRole("menu")).toHaveCount(0)
+        } else await expect.poll(() => requests(page, kind)).toBe(1)
+      }
+    })
+
+    test(`${name}：キーを離したことが届かなかった後も、回復した項目をマウスで押すと実行する`, async ({ page }) => {
+      await openScreen(page, "ja", { route, control: `[data-testid=${guard}]` })
+      const trigger = await find(page)
+      const item = page.getByTestId(itemId)
+      await setState(page, "connection", true)
+      await stopped(page.getByTestId(guard))
+      await trigger.scrollIntoViewIfNeeded()
+      await trigger.click()
+      await openedOverlay(page.getByRole("menu"))
+      await item.focus()
+      // キーを押したままウィンドウを替えた場合と同じように、keyup を画面に届けない
+      await page.evaluate(() => window.addEventListener("keyup", (event) => event.stopImmediatePropagation(), { capture: true, once: true }))
+      await page.keyboard.press("Enter")
+      await setState(page, "connection", false)
+      await usable(item)
+      await item.click()
+      await expect.poll(() => requests(page, kind)).toBe(1)
+    })
   }
+})
+
+test("Data List：一覧を取得し直している間に止めた行のメニューの項目は、理由を示す", { tag: "@webkit" }, async ({ page }) => {
+  await openScreen(page, "ja", { route: "data.list", control: "[data-testid=data-list-create]" })
+  const trigger = page.getByTestId("data-list-row-menu").first()
+  await expect(trigger).toBeVisible()
+  await page.evaluate(() => window.__fdReference!.control.hold("customers.list"))
+  await page.getByRole("columnheader").getByRole("button").first().click()
+  await trigger.click()
+  const menu = page.getByRole("menu")
+  await openedOverlay(menu)
+  const archive = page.getByTestId("data-list-row-archive")
+  await stopped(archive)
+  await expect(archive).toHaveAccessibleDescription("一覧を取得し直すまで操作できません")
+  await expect(menu.getByText("一覧を取得し直すまで操作できません")).toBeVisible()
+  await page.evaluate(async () => { const c = window.__fdReference!.control; c.unhold("customers.list"); await c.release({ kind: "customers.list" }) })
+  // 並べ替えで行が替わると、メニューは行と一緒に閉じる。開き直すと、理由はなく、項目を押せる
+  await expect(menu).toHaveCount(0)
+  await trigger.click()
+  await openedOverlay(menu)
+  await usable(archive)
+  await expect(menu.locator("[data-slot=menu-blocked-reason]")).toBeHidden()
+  await expect(archive).not.toHaveAccessibleDescription(/取得し直す/)
 })
 
 // ---------------------------------------------------------------- 理由の Popover（検品の指摘 3 と 6）

@@ -1399,9 +1399,12 @@ function RowMenu({ record }: { record: CustomerRecord }) {
   const t = usePageText()
   const context = React.useContext(RowMenuContext)
   const { locked } = useDataTableStatus()
+  const menuReasonId = `data-list-menu-reason-${record.id}`
   if (!context) return null
   const { edit, archiving } = context
   const archived = record.status === "archived"
+  // 一覧の取得が終わるまでの理由は、画面の文にはない（表が読み込みの状態を示す）。メニューの中の文を参照する
+  const reloading = locked && archiving.allowed && archiving.presentation.mode !== "hidden" ? t("一覧を取得し直すまで操作できません") : null
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={t(`${record.name}の操作`)} className="pointer-coarse:size-12" data-testid="data-list-row-menu" />}>
@@ -1409,7 +1412,7 @@ function RowMenu({ record }: { record: CustomerRecord }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {/* 項目の説明（aria-describedby）は、画面の BlockedReason を参照している。見える文だけを、メニューの中に 1 つ置く */}
-        <MenuBlockedReason>{menuReasonOf(edit, archiving)}</MenuBlockedReason>
+        <MenuBlockedReason id={menuReasonId}>{menuReasonOf(edit, archiving) ?? reloading}</MenuBlockedReason>
         <DropdownMenuGroup>
           <DropdownMenuItem onClick={() => context.open(record)}>{t("詳細を開く")}</DropdownMenuItem>
           {edit.presentation.mode !== "hidden" && (
@@ -1422,7 +1425,7 @@ function RowMenu({ record }: { record: CustomerRecord }) {
           <>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              <DropdownMenuItem disabled={!archiving.allowed || locked} aria-describedby={context.reasonId(archiving.reason)} onClick={() => context.archive(record)} data-testid="data-list-row-archive">
+              <DropdownMenuItem disabled={!archiving.allowed || locked} aria-describedby={reloading ? menuReasonId : context.reasonId(archiving.reason)} onClick={() => context.archive(record)} data-testid="data-list-row-archive">
                 {archived ? t("アーカイブを解除") : t("アーカイブ")}
               </DropdownMenuItem>
             </DropdownMenuGroup>

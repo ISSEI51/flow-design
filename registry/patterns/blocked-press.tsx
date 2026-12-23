@@ -52,14 +52,32 @@ function MenuBlockedReason({ id, children, className }: { id?: string; children:
   React.useEffect(() => {
     const menu = ref.current?.closest<HTMLElement>("[role=menu]")
     if (!menu) return
-    // キーだけを扱う。止まった項目はポインターを受け取らない（pointer-events: none）ため、マウスとタッチでは、
-    // 押している間に項目が押せるようになっても、項目に click が届かない
+    // メニューの中での押し始め。離したことが届かなかった前の押下（キーを押したままウィンドウを替えた場合など）の記録を消す。
+    // 止まった項目は記録しない：ポインターを受け取らない（pointer-events: none）ため、そこから始めた押下の click は、項目に届かない
+    const onPointerDown = () => beginPress(null, menu.ownerDocument, "pointer")
+    // メニューのトリガーを押したまま項目へ動かし、離して実行する操作（Base UI の Menu）。動かしたときに止まっていた項目を記録する。
+    // 止まった項目はポインターを受け取らないため、位置から探す。動かしたときに押せた項目は、そのまま実行する
+    const onPointerMove = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse" || !(event.buttons & 1)) return
+      const over = [...menu.querySelectorAll('[role^=menuitem][aria-disabled="true"]')].find((e) => {
+        const box = e.getBoundingClientRect()
+        return event.clientX >= box.left && event.clientX < box.right && event.clientY >= box.top && event.clientY < box.bottom
+      })
+      const item = over && blockedControlOf(over)
+      if (!item) return
+      if (stoppedPress?.kind === "pointer") stoppedPress.controls.add(item)
+      else beginPress(item, menu.ownerDocument, "pointer")
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       if (!event.repeat && isPressKey(event) && event.target) beginPress(blockedControlOf(event.target), menu.ownerDocument, "key")
     }
+    menu.addEventListener("pointerdown", onPointerDown, true)
+    menu.addEventListener("pointermove", onPointerMove, true)
     menu.addEventListener("keydown", onKeyDown, true)
     menu.addEventListener("click", cancelStoppedClick, true)
     return () => {
+      menu.removeEventListener("pointerdown", onPointerDown, true)
+      menu.removeEventListener("pointermove", onPointerMove, true)
       menu.removeEventListener("keydown", onKeyDown, true)
       menu.removeEventListener("click", cancelStoppedClick, true)
     }
@@ -80,13 +98,13 @@ const handledPresses = new WeakSet<Event>()
 // なっても、その押下では実行しない（止まっていると示した操作を実行しない）。入力の確認の途中のように、止めた理由の説明がない操作は対象にしない
 // （確認の途中に押し始めた保存は、離すまでに確認が終われば実行する）。
 // 押下は同時に 1 つだけのため、内側と外側の Hook で共有する
-let stoppedPress: { control: Element } | null = null
+let stoppedPress: { controls: Set<Element>; kind: "pointer" | "key" } | null = null
 // タッチの click は、指を離した後に遅れて届くことがある（ダブルタップの判定）
 const TOUCH_CLICK_DELAY = 700
 
 /** 押し始め。前の押下の記録は、ここで必ず置き換える（回復した後の次の押下は、すぐに実行できる） */
 function beginPress(control: Element | null, doc: Document, kind: "pointer" | "key") {
-  const record = control ? { control } : null
+  const record = control ? { controls: new Set([control]), kind } : null
   stoppedPress = record
   if (!record) return
   const end = (event: Event) => {
@@ -126,8 +144,9 @@ const blockedControlOf = (target: EventTarget) => {
 }
 /** 止まっている間に押し始めた操作の click を、実行の前に止める。まだ止まっている場合は実行されないため、そのまま通す（理由を示す） */
 function cancelStoppedClick(event: Pick<Event, "target" | "preventDefault" | "stopPropagation">) {
-  if (!stoppedPress || !(event.target instanceof Node) || !stoppedPress.control.contains(event.target)) return
-  if (stoppedPress.control.getAttribute("aria-disabled") === "true") return
+  const { target } = event
+  const control = target instanceof Node ? [...(stoppedPress?.controls ?? [])].find((c) => c.contains(target)) : undefined
+  if (!control || control.getAttribute("aria-disabled") === "true") return
   event.preventDefault()
   event.stopPropagation()
 }
