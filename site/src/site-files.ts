@@ -19,11 +19,11 @@ import type { Locale } from "./content"
 export type FileFailure = "offline" | "updated" | "missing"
 /** press: Search needed the file. start: a script of the page. file: its CSS, an image or a preview. */
 type FailedFile = "press" | "start" | "file"
-type SavedReload = { search: boolean; hash: string; top: number }
+type SavedReload = { at: number; search: boolean; hash: string; top: number }
 declare global {
   interface Window {
     flowFiles?: {
-      /** Reloads the page, and then never settles, or tells why the file failed. */
+      /** Reloads the page, or tells why the file failed. */
       failed: (file: FailedFile) => Promise<FileFailure>
       /** The reload that the reader chose. search: opens the search afterwards. */
       reload: (search: boolean) => void
@@ -66,15 +66,26 @@ export function recoverFiles(search: string[]) {
     } catch { return false }
   }
 
-  let leaving = false
+  let hash = ""
+  const restoreAddress = () => {
+    history.scrollRestoration = "auto"
+    if (hash && !location.hash) history.replaceState(history.state, "", hash)
+  }
+  // If the page is still here after 5 seconds, because the reader has stopped the reload or the answer is slow, Search works again.
+  // The address follows only after 30 seconds: a change of it while the reload waits would lose flowReload.
+  let leaving: Promise<void> | undefined
+  let addressTimer: ReturnType<typeof setTimeout> | undefined
   const reload = (search: boolean) => {
     // The browser would restore the position too late: the search that opens again stops it. Released Safari would also go to the
     // fragment instead, so the address has none during the reload. history.state stays with the page also when storage is blocked.
     history.scrollRestoration = "manual"
-    const flowReload: SavedReload = { search, hash: location.hash, top: scrollY }
+    hash = location.hash || hash
+    const flowReload: SavedReload = { at: Date.now(), search, hash, top: scrollY }
     history.replaceState({ ...history.state, flowReload }, "", location.pathname + location.search)
-    leaving = true
     location.reload()
+    leaving = new Promise((done) => setTimeout(() => { leaving = undefined; done() }, 5_000))
+    clearTimeout(addressTimer)
+    addressTimer = setTimeout(restoreAddress, 30_000)
   }
   // Goes to the position before the reload, first with the whole HTML and then with the CSS, unless the reader has scrolled.
   let top: number | undefined
@@ -88,15 +99,15 @@ export function recoverFiles(search: string[]) {
     const last = (history.state as { flowReload?: SavedReload } | null)?.flowReload
     if (!last) return
     history.replaceState({ ...history.state, flowReload: undefined }, "")
+    // A reload that the reader started much later is another one.
+    if (Date.now() - last.at > 60_000) return
     top = last.top
+    hash = last.hash
     place()
     const search = trigger()
     if (last.search && search) window.flowEarlyActions?.set(search, { element: search })
     // Until its load event, Safari would still go to a fragment that comes back.
-    addEventListener("load", () => setTimeout(() => {
-      history.scrollRestoration = "auto"
-      if (last.hash && !location.hash) history.replaceState(history.state, "", last.hash)
-    }), { once: true })
+    addEventListener("load", () => setTimeout(restoreAddress), { once: true })
   })
 
   // Files that fail together share the request. "" when the server has no such page.
@@ -115,15 +126,18 @@ export function recoverFiles(search: string[]) {
       return "missing"
     } catch { return "offline" }
   }
-  const failed = async (file: FailedFile) => {
-    const failure = leaving ? "updated" : await ask(file)
+  const failed = async (file: FailedFile): Promise<FileFailure> => {
     if (!leaving) {
+      const failure = await ask(file)
       // The first HTML records a press on Search until React starts.
       const search = file === "press" || window.flowEarlyActions?.has(trigger()!) === true
-      if (failure !== "updated" || !canLeave(search) || !isFirstReload()) return failure
-      try { reload(search) } catch { return failure }
+      if (!leaving) {
+        if (failure !== "updated" || !canLeave(search) || !isFirstReload()) return failure
+        try { reload(search) } catch { return failure }
+      }
     }
-    return new Promise<never>(() => {})
+    await leaving
+    return "updated"
   }
 
   // Without a press, a file is tried again when the network or the reader is back, and before that after 2, 4, 8, 16, 32 and 64 seconds.
@@ -162,6 +176,8 @@ export function recoverFiles(search: string[]) {
     if (offered) return
     offered = true
     const ja = root.lang === "ja"
+    const place = document.createElement("div")
+    place.className = "search-failure-place"
     const box = document.createElement("div")
     box.className = "search-failure"
     box.role = "alert"
@@ -170,9 +186,10 @@ export function recoverFiles(search: string[]) {
     button.textContent = ja ? "再読み込み" : "Reload"
     button.onclick = () => reload(false)
     box.append(button)
-    document.querySelector(".site-header")!.after(box)
-    addEventListener("click", ({ target }) => { if (!box.contains(target as Node)) box.remove() })
-    addEventListener("keydown", ({ key }) => { if (key === "Escape") box.remove() })
+    place.append(box)
+    document.querySelector(".site-header")!.after(place)
+    addEventListener("click", ({ target }) => { if (!box.contains(target as Node)) place.remove() })
+    addEventListener("keydown", ({ key }) => { if (key === "Escape") place.remove() })
   }
   const startFailed = async () => {
     const failure = await failed("start")

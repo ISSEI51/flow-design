@@ -46,7 +46,7 @@ const searchField = (page: Page) => page.getByRole("combobox", { name: "Search d
 const previewField = (page: Page) => page.frameLocator(".managed-preview iframe").getByRole("textbox").or(page.frameLocator(".managed-preview iframe").getByRole("searchbox")).first()
 const message = (page: Page) => page.locator(".search-failure")
 /** The position of every element that is shown. */
-const layout = (page: Page) => page.evaluate(() => JSON.stringify([...document.querySelectorAll("#root *:not(.search-failure, .search-failure *, .gallery-stage *, #mobile-nav *)")].filter((element) => element.checkVisibility()).map((element) => {
+const layout = (page: Page) => page.evaluate(() => JSON.stringify([...document.querySelectorAll("#root *:not(.search-failure-place, .search-failure-place *, .gallery-stage *, #mobile-nav *)")].filter((element) => element.checkVisibility()).map((element) => {
   const { x, y, width, height } = element.getBoundingClientRect()
   return [Math.round(x), Math.round(y + scrollY), Math.round(width), Math.round(height)]
 })))
@@ -161,7 +161,78 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
       expect((await message(page).boundingBox())!.y).toBeGreaterThanOrEqual(menu.y + menu.height)
     }
     // After the button in the order of the page come only the rest of the header and then the message.
-    expect(await message(page).evaluate((element) => element.previousElementSibling!.className)).toBe("site-header")
+    expect(await message(page).evaluate((element) => element.closest("#root > *")!.previousElementSibling!.className)).toBe("site-header")
+  })
+
+  if (view.isMobile) test("the message is in the window when the header with the open menu is further up", async ({ page }) => {
+    const deploy = await twoVersions(page)
+    await page.goto("en/docs/components/button/")
+    await ready(page)
+    await page.locator(".mobile-menu-button").click()
+    await page.evaluate(() => window.scrollTo({ top: 1500, behavior: "instant" }))
+    deploy()
+    const before = await layout(page)
+    await page.keyboard.press("ControlOrMeta+k")
+    await expect(message(page)).toBeInViewport({ ratio: 1 })
+    expect(await layout(page)).toBe(before)
+    expect(await page.evaluate(() => scrollY)).toBe(1500)
+  })
+
+  test("the full screen view of the Gallery shows the message and the search", async ({ page, context }) => {
+    const deploy = await twoVersions(page)
+    await page.goto("en/gallery/data-list/?fullscreen=1")
+    await ready(page)
+    await page.getByRole("combobox", { name: "Color" }).selectOption("violet")
+    const isOnTop = (locator: ReturnType<typeof message>) => locator.evaluate((element) => {
+      const { x, y, width, height } = element.getBoundingClientRect()
+      return element.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+    })
+    await context.setOffline(true)
+    await page.keyboard.press("ControlOrMeta+k")
+    await expect(message(page)).toHaveText("Search could not load. Check your connection.")
+    expect(await isOnTop(message(page))).toBe(true)
+    // The first Escape closes only the message.
+    await page.keyboard.press("Escape")
+    await expect(message(page)).toHaveCount(0)
+    await expect(page.locator(".gallery-fullscreen")).toHaveCount(1)
+    await context.setOffline(false)
+    deploy()
+    await page.keyboard.press("ControlOrMeta+k")
+    await expect(message(page)).toContainText("Reload the page to search.")
+    expect(await isOnTop(message(page))).toBe(true)
+    await message(page).getByRole("button", { name: "Reload" }).click()
+    await expect(searchField(page)).toBeFocused()
+    expect(await isOnTop(searchField(page))).toBe(true)
+  })
+
+  for (const answer of ["never comes", "takes 7 seconds"]) test(`a reload whose answer ${answer}`, async ({ page }) => {
+    test.setTimeout(60_000)
+    const deploy = await twoVersions(page)
+    await page.goto("en/docs/components/button/#docs-api")
+    await ready(page)
+    deploy()
+    // The browser stays on the page after 204, as when the reader stops the reload.
+    await page.route(/\/en\/docs\/components\/button\/$/, async (route) => {
+      if (!route.request().isNavigationRequest()) return route.fallback()
+      if (answer === "never comes") return route.fulfill({ status: 204 })
+      await new Promise((done) => setTimeout(done, 7_000))
+      return route.fallback()
+    })
+    const search = page.getByRole("button", { name: "Search", exact: true })
+    await search.click()
+    if (answer === "never comes") {
+      await expect(message(page)).toContainText("Reload the page to search.", { timeout: 10_000 })
+      await message(page).getByRole("button", { name: "Reload" }).click()
+      await search.click()
+      await expect(message(page)).toContainText("Reload the page to search.", { timeout: 10_000 })
+      await page.unrouteAll({ behavior: "ignoreErrors" })
+      await search.click()
+      await expect(searchField(page)).toBeFocused()
+    } else {
+      await expect.poll(() => isNewVersion(page).catch(() => false), { timeout: 15_000 }).toBe(true)
+      await expect(searchField(page)).toBeFocused()
+    }
+    await expect.poll(() => page.evaluate(() => location.hash), { timeout: 35_000 }).toBe("#docs-api")
   })
 
   for (const action of ["Search", "a colour"]) test(`a cached old page while the reader uses it: ${action}`, async ({ page }) => {
@@ -248,6 +319,8 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
     expect(loads).toHaveLength(1)
     await expect(page.getByRole("combobox", { name: "Theme" })).toHaveValue("dark")
     await expect(preview).toContainText("Reload the page to show the preview. What you entered here may be lost.")
+    // The only instruction.
+    await expect(page.locator(".gallery-status")).toHaveText("The screen could not load.")
     await page.unroute("**/preview-frame/**")
     await preview.getByRole("button", { name: "Reload", exact: true }).click()
     await expect.poll(() => isNewVersion(page).catch(() => false)).toBe(true)

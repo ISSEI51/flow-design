@@ -72,10 +72,8 @@ html.dark .theme-icon-light, html:not(.dark) .theme-icon-dark { display: none; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 .hero-builder { padding: clamp(4rem, 7vw, 7rem) 0 clamp(3rem, 5vw, 5rem); }
 .hero-builder h1 { font-size: clamp(3.4rem, 6vw, 6rem); max-width: 860px; }
-/* The search did not open. The message lies over the page below the header, also when the reader opened the search with the keyboard from
-   further down. In the dialog it is the text of the empty list. */
-.search-failure { position: fixed; z-index: 50; top: 84px; right: max(clamp(1.25rem, 4vw, 4rem), calc((100vw - 1440px) / 2 + 4rem)); max-width: min(24rem, calc(100vw - 2.5rem)); box-sizing: border-box; padding: .6rem .9rem; border: 1px solid var(--border-strong); border-radius: .55rem; background: var(--background); color: var(--foreground); font-size: .82rem; line-height: 1.65; text-wrap: balance; }
+/* The search did not open. The message lies over the page below the header and its open menu, or at the top of the window when these are
+   further up or hidden. Its place has no height, so nothing moves. In the dialog it is the text of the empty list. */
+.search-failure-place { position: sticky; z-index: 50; top: 0; height: 0; }
+.search-failure { position: absolute; top: 5px; right: max(clamp(1.25rem, 4vw, 4rem), calc((100vw - 1440px) / 2 + 4rem)); max-width: min(24rem, calc(100vw - 2.5rem)); box-sizing: border-box; padding: .6rem .9rem; border: 1px solid var(--border-strong); border-radius: .55rem; background: var(--background); color: var(--foreground); font-size: .82rem; line-height: 1.65; text-wrap: balance; }
 :is(.search-failure, .site-search [data-slot="command-empty"]) button { margin-left: .5rem; padding: 0; border: 0; background: none; color: var(--foreground); font-size: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-@media (max-width: 600px) { .search-failure { top: 71px; } }
-/* Below the open menu instead of over its first entry. */
-.site-header:has(#mobile-nav:not([hidden])) + .search-failure { position: absolute; top: auto; margin-top: 6px; }
