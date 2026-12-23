@@ -44,8 +44,8 @@ export function RecheckReturnHarness() {
               <div ref={root} className="flex min-w-0 flex-col gap-6">
                 <RecheckReturn unverified={state === "failed"} checking={state === "checking"} hidden={state !== "ready"} conditions="" root={root} />
                 {state === "ready" ? (
-                  ["連絡先", "契約", "担当"].map((title) => (
-                    <section key={title} className="flex min-h-120 flex-col gap-2">
+                  ["連絡先", "契約", "担当", "担当"].map((title, i) => (
+                    <section key={i} className="flex min-h-120 flex-col gap-2">
                       <h2 className="text-heading">{title}</h2>
                       <label className="flex flex-col gap-1">
                         {title}の名前
@@ -54,7 +54,10 @@ export function RecheckReturnHarness() {
                     </section>
                   ))
                 ) : (
-                  <p data-testid="recheck-placeholder">{state === "failed" ? "権限を確認できませんでした" : state === "checking" ? "権限を確認しています" : "読み込んでいます"}</p>
+                  <div key={state}>
+                    <p data-testid="recheck-placeholder">{state === "failed" ? "権限を確認できませんでした" : state === "checking" ? "権限を確認しています" : "読み込んでいます"}</p>
+                    {state === "loading" && <button type="button">読み込みの詳細</button>}
+                  </div>
                 )}
               </div>
             </div>
@@ -91,6 +94,47 @@ export function RecheckReturnDialogHarness() {
           </button>
         )}
       </div>
+    </main>
+  )
+}
+
+/** 行の内容。identity：id は data-row-id、text は行の文字だけ、none は見分けるものがない。kept：確認の間、行を外さずに hidden で隠し、React が同じ要素をほかの行に使う */
+type Rows = { names: string[]; identity: "id" | "text" | "none"; kept: boolean; note?: string }
+declare global {
+  interface Window {
+    __fdRecheckRows?: (rows: Rows) => void
+  }
+}
+
+/** 検品用の画面（#/pages-foundation-recheck-return-rows）。どの行にも、同じ名前の操作「詳細」がある。行は、検品のコードが window.__fdRecheckRows で変える */
+export function RecheckReturnRowsHarness() {
+  const [state] = useHarnessState()
+  const [rows, setRows] = useState<Rows>({ names: [], identity: "id", kept: false })
+  useEffect(() => {
+    window.__fdRecheckRows = setRows
+    return () => {
+      delete window.__fdRecheckRows
+    }
+  }, [])
+  const root = useRef<HTMLElement>(null)
+  const hidden = state !== "ready"
+  const Row = rows.identity === "none" ? "div" : "li"
+  return (
+    <main ref={root} className="flex flex-col gap-4 px-4 py-8">
+      <RecheckReturn unverified={state === "failed"} checking={state === "checking"} hidden={hidden} conditions="" root={root} />
+      <h1 className="text-section">検品用の画面（同じ名前の操作がある行）</h1>
+      <section>
+        <h2 className="text-heading">記録</h2>
+        <ul hidden={hidden}>
+          {(!hidden || rows.kept) &&
+            rows.names.map((name, i) => (
+              <Row key={rows.kept ? i : name} data-row-id={rows.identity === "id" ? name : undefined} data-name={name} className="flex gap-4 py-2">
+                {rows.identity !== "none" && `${name}${rows.note ?? ""}`}
+                <button type="button">詳細</button>
+              </Row>
+            ))}
+        </ul>
+      </section>
     </main>
   )
 }
