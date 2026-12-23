@@ -161,7 +161,9 @@ function FlappingDemo({ monitor }: { monitor: SystemMonitor }) {
         </span>
       </div>
       <div className="overflow-hidden rounded-lg border border-border">
-        <SystemBannerArea monitor={monitor} include={(i) => i.id === "connectivity"} />
+        <div className="flex min-h-12 items-center border-b border-border px-4 sm:px-6">
+          <SystemBannerArea placement="header" monitor={monitor} include={(i) => i.id === "connectivity"} />
+        </div>
         <p className="px-4 py-6 text-ui text-muted-foreground sm:px-6"><T>（製品の画面。この例の Banner は接続の問題だけを示す）</T></p>
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-ui" data-testid="sys-flapping-counts">

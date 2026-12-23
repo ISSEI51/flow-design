@@ -242,6 +242,36 @@ test.describe("Account app: everyday use", () => {
     await expect(page.getByTestId("set-profile").getByRole("button", { name: "保存されたかを確認" })).toBeVisible()
   })
 
+  // main の run 50812504496 の失敗の順序：保存のボタンを押した後に Banner が現れ、離す前にボタンが動くと、保存が始まらない。
+  // 押したまま Banner の変化を待ってから離し、保存が始まることと、ボタンが動かないことを、現れる場合と消える場合で確かめる
+  test("a system banner that appears or disappears while Save is pressed neither moves Save nor loses the press", { tag: "@webkit" }, async ({ page }) => {
+    await page.addInitScript(() => {
+      window.__fdSaSystemServerInit = { maintenance: [], statusPollInterval: 300, latency: { probe: 50, status: 50 } }
+    })
+    await signInAs(page, sato)
+    await go(page, "page=settings&ws=hq&cat=profile")
+    const save = page.getByTestId("set-profile-save")
+    const banner = page.locator("[data-slot=system-banner]")
+    const live = banner.locator("[data-slot=system-banner-live]")
+    for (const [scenario, title] of [["degraded", "営業部 部長"], ["operational", "営業部 次長"]] as const) {
+      await page.getByTestId("set-profile-title").fill(title)
+      await save.scrollIntoViewIfNeeded()
+      await settle(page)
+      const before = (await save.boundingBox())!
+      await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2)
+      await page.mouse.down()
+      await page.evaluate((s) => window.__fdSaSystemServer!.applyScenario(s), scenario)
+      // 状態の変化が Banner に届いたことを、読み上げの文で確かめる
+      await expect(live).toHaveText(scenario === "degraded" ? /動作が遅くなっています/ : "", { timeout: 10_000 })
+      expect((await save.boundingBox())!.y).toBe(before.y)
+      await page.mouse.up()
+      await expect(banner.locator("[data-slot=system-banner-item]")).toHaveCount(scenario === "degraded" ? 1 : 0, { timeout: 10_000 })
+      await expect(page.getByTestId("set-profile")).not.toContainText("保存していない変更があります")
+      await expect(page.getByTestId("set-profile-title")).toHaveValue(title)
+      expect(await setServer(page, (s) => s.requests.filter((r) => r.kind === "form").length)).toBe(scenario === "degraded" ? 1 : 2)
+    }
+  })
+
   test("notification -> target with unsaved changes asks first; keep editing cancels the move", async ({ page }) => {
     await signInAs(page, sato)
     await go(page, "page=settings&ws=hq&cat=profile")

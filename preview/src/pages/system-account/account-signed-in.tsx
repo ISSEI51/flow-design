@@ -401,6 +401,8 @@ function SignedInAppContent({ userId, route, monitor, onRouteChange, onSignOut, 
           <span className="hidden min-w-0 truncate text-ui text-muted-foreground md:inline" data-testid="acct-workspace">
             {orgNameOf(ws)}
           </span>
+          {/* 複数のページに関わる障害とオフラインは、main の外（ヘッダー）に示す。main のスクロールで隠れず、現れても内容を動かさない */}
+          <SystemBannerArea placement="header" monitor={monitor} onShowDetails={() => go({ page: "status" })} />
           <div className="ml-auto flex items-center">
             <NotificationHeaderCenter
               userId={userId}
@@ -421,8 +423,6 @@ function SignedInAppContent({ userId, route, monitor, onRouteChange, onSignOut, 
             />
           </div>
         </AppShellHeader>
-        {/* 複数のページに関わる障害とオフラインは、main の外（上部）に示す。main のスクロールで隠れない */}
-        <SystemBannerArea monitor={monitor} onShowDetails={() => go({ page: "status" })} className="shrink-0" />
         <p className="sr-only" role="status" aria-live="polite" data-testid="acct-permission-notice">
           <T>{notice}</T>
         </p>

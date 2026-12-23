@@ -325,7 +325,7 @@ test.describe("system states and session", () => {
       c.setConnection(true)
       c.setServiceHealth("analytics", "operational")
     })
-    await expect(banner).toHaveCount(0, { timeout: 15_000 })
+    await expect(banner).toHaveAttribute("data-empty", "true", { timeout: 15_000 })
   })
 
   test("signing out with unsaved changes asks first, then shows the sign-in screen without the previous page", async ({ page }) => {

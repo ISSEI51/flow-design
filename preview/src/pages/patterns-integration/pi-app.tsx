@@ -510,6 +510,7 @@ function SignedInApp({
               <SidebarTrigger className="-ml-2" />
               <span className="sr-only">{i18nText("Flow 営業管理")}</span>
             </span>
+            <SystemBanner placement="header" {...{ locale }} issues={stable.issues} settlingIds={stable.settlingIds} label={i18nText("システムの状態")} dismissLabel={i18nText("お知らせを閉じる")} data-testid="pi-banner" />
             <Select items={wsItems} value={ws} onValueChange={(v) => switchWs(String(v))}>
               <SelectTrigger aria-label={i18nText("ワークスペース")} className="ml-auto w-auto min-w-0 max-w-48 sm:min-w-40" data-testid="workspace-switcher">
                 <SelectValue />
@@ -524,7 +525,6 @@ function SignedInApp({
             </Select>
             <NotificationsSheet feed={feed} open={centerOpen} onOpenChange={setCenterOpen} />
           </AppShellHeader>
-          {stable.issues.length > 0 && <SystemBanner {...{ locale }} issues={stable.issues} settlingIds={stable.settlingIds} label={i18nText("システムの状態")} dismissLabel={i18nText("お知らせを閉じる")} data-testid="pi-banner" />}
           <AppShellMain
             pageKey={`${route.page}:${route.id ?? ""}:${ws}`}
             scrollOnNavigate={restore ? false : "top"}
