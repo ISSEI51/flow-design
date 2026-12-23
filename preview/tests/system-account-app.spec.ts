@@ -58,9 +58,21 @@ async function signInAs(page: Page, email: string, query = "") {
   await expect(main(page)).toBeVisible()
 }
 
+/**
+ * 検証用の操作を開く。上のページの読み込みが終わるまで待ってから、1 回だけ押す。読み込みの途中では、内容が加わるたびにボタンが下へ動く。
+ * 押してから離すまでの間に動くと、ブラウザは click を発生させない（CI の run 51402630922：y 434 → 684）。
+ * 押しても開かない場合は失敗にする（押し直さない）
+ */
 async function openVerify(page: Page) {
   const toggle = page.getByTestId("acct-verify-toggle")
-  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click()
+  if ((await toggle.getAttribute("aria-expanded")) === "true") return
+  if ((await h1(page).textContent()) === "ホーム") {
+    await expect(page.getByTestId("acct-recent-customers")).toBeVisible()
+    await expect(page.getByTestId("acct-checklist-show").or(page.getByTestId("onb-checklist"))).toBeVisible()
+  }
+  await expect(page.getByRole("main").locator("[aria-busy=true]")).toHaveCount(0)
+  await toggle.click()
+  await expect(toggle).toHaveAttribute("aria-expanded", "true")
 }
 
 /** Sidebar の中の要素を使う前に、モバイルでは Sidebar（Sheet）を開く */

@@ -83,7 +83,7 @@ const shortLabels: Record<"ja" | "en", Record<SystemCondition | "planned", Short
     maintenance: { word: "Maintenance", tight: "Service paused", long: "5.95rem" },
     recovering: { word: "Recovering", tight: "Coming back" },
     unknown: { word: "Unknown", tight: "Status unclear" },
-    planned: { word: "Maintenance planned", tight: "Pause ahead", long: "5.95rem" },
+    planned: { word: "Maintenance planned", tight: "Will pause", long: "5.95rem" },
   },
 }
 const shortLabelOf = (issue: SystemBannerIssue, locale: "ja" | "en") =>

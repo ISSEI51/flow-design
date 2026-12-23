@@ -140,7 +140,7 @@ const text = {
     opsOffline: "Actions are unavailable while disconnected. Check the connection and try again.",
     opsApplications: "This action is unavailable because applications is not available.",
     opsJobs: "This action is unavailable because imports is not available.",
-    listOffline: "This action is unavailable offline. It will be available when the connection returns.",
+    listOffline: "Unavailable offline. Available again when the connection returns.",
     adminService: "This feature is temporarily unavailable because of a service issue",
   },
 } as const
@@ -628,6 +628,124 @@ test("Data List：一覧を取得し直している間に止めた行のメニ�
   await usable(archive)
   await expect(menu.locator("[data-slot=menu-blocked-reason]")).toBeHidden()
   await expect(archive).not.toHaveAccessibleDescription(/取得し直す/)
+})
+
+// 開いている間に理由の文が変わり、必要な行の数が変わっても、項目が動かないこと。描画ごとの位置を記録し、途中だけの移動も見つける
+test.describe("開いているメニューの理由が変わる", { tag: "@webkit" }, () => {
+  /** メニューの項目の位置と、理由の行に見えている文を、描画ごとに記録する。返した関数は、それまでの結果を返す */
+  const watchMenu = async (page: Page) => {
+    await page.evaluate(() => {
+      const w = window as unknown as { __fdMenu?: { moved: number; lines: string[] } }
+      const menu = document.querySelector("[role=menu]")!
+      const items = [...menu.querySelectorAll("[role=menuitem]")]
+      const places = () => items.map((e) => e.getBoundingClientRect().y)
+      const first = places()
+      const record = (w.__fdMenu = { moved: 0, lines: [] as string[] })
+      const visibleLine = () => {
+        const walker = document.createTreeWalker(menu.querySelector("[data-slot=menu-blocked-reason]")!, NodeFilter.SHOW_TEXT)
+        let text = ""
+        while (walker.nextNode()) {
+          const parent = walker.currentNode.parentElement!
+          if (getComputedStyle(parent).visibility !== "hidden" && parent.getBoundingClientRect().width > 2) text += walker.currentNode.nodeValue
+        }
+        return text
+      }
+      const frame = () => {
+        if (!menu.isConnected) return
+        places().forEach((y, i) => (record.moved = Math.max(record.moved, Math.abs(y - first[i]))))
+        const line = visibleLine()
+        if (line !== record.lines.at(-1)) record.lines.push(line)
+        requestAnimationFrame(frame)
+      }
+      frame()
+    })
+    return () =>
+      page.evaluate(async () => {
+        for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame)
+        const { moved, lines } = (window as unknown as { __fdMenu: { moved: number; lines: string[] } }).__fdMenu
+        return { moved, lines: [...lines] }
+      })
+  }
+  const menus = {
+    "Data List": { route: "data.list", guard: "data-list-create", item: "data-list-row-archive", trigger: (page: Page) => page.getByTestId("data-list-row-menu").first() },
+    "Record Detail": { route: "data.detail", guard: "record-detail-edit", item: "record-detail-archive", trigger: (page: Page) => page.getByTestId("record-detail-more") },
+    "Member Management": { route: "admin.members", guard: "members-invite", item: "members-menu-remove", trigger: (page: Page) => page.locator("[data-testid^=members-row-menu-]").first() },
+  } as const
+  for (const locale of ["ja", "en"] as const) {
+    for (const [name, { route, guard, item: itemId, trigger: find }] of Object.entries(menus)) {
+      test(`${name}（${locale}）：オフラインから、接続の確認を経て回復するまで、項目は動かず、終わった理由を見せない`, async ({ page }) => {
+        await openScreen(page, locale, { route, control: `[data-testid=${guard}]` })
+        await setState(page, "connection", true)
+        await stopped(page.getByTestId(guard))
+        await find(page).scrollIntoViewIfNeeded()
+        await find(page).click()
+        await openedOverlay(page.getByRole("menu"))
+        await stopped(page.getByTestId(itemId))
+        const seenSoFar = await watchMenu(page)
+        await setState(page, "connection", false)
+        await usable(page.getByTestId(itemId))
+        await expect(page.locator("[data-slot=menu-blocked-reason]")).toBeHidden()
+        const { moved, lines } = await seenSoFar()
+        expect(moved).toBeLessThanOrEqual(0.5)
+        // オフライン → 接続の確認中 → なし。前の理由は、次の理由に替わった後に見えない
+        expect(lines[0]).toMatch(locale === "en" ? /offline/ : /オフライン/)
+        expect(lines.slice(1).join()).toMatch(locale === "en" ? /Checking/ : /接続を確認/)
+        expect(lines.slice(1).join()).not.toMatch(/offline|オフライン/)
+      })
+    }
+
+    test(`Data List（${locale}）：開いたときより長い理由に変わっても、項目は動かず、説明は新しい理由の全文になる`, async ({ page }) => {
+      const reload = locale === "en" ? /^Archive: .*retrieved again/ : /^アーカイブ：一覧を取得し直す/
+      const stoppedNames = locale === "en" ? "Edit, Archive: " : "編集、アーカイブ："
+      const short = `${stoppedNames}${locale === "en" ? "Unavailable now" : "いまは操作できません"}`
+      await openScreen(page, locale, { route: "data.list", control: "[data-testid=data-list-create]" })
+      const trigger = page.getByTestId("data-list-row-menu").first()
+      const archive = page.getByTestId("data-list-row-archive")
+      await expect(trigger).toBeVisible()
+      await page.evaluate(() => window.__fdReference!.control.hold("customers.list"))
+      await page.getByRole("columnheader").getByRole("button").first().click()
+      await trigger.click()
+      await openedOverlay(page.getByRole("menu"))
+      await stopped(archive)
+      const seenSoFar = await watchMenu(page)
+      await setState(page, "connection", true)
+      await expect(archive).toHaveAccessibleDescription(text[locale].listOffline)
+      await expect(page.getByRole("menuitem", { name: locale === "en" ? "Edit" : "編集" })).toHaveAccessibleDescription(text[locale].listOffline)
+      const changed = await seenSoFar()
+      expect(changed.moved).toBeLessThanOrEqual(0.5)
+      // 日本語の新しい理由は、どの書体でも開いたときより長い。英語は長さが近く、書体によっては同じ行の数に収まる
+      expect(locale === "en" ? [short, `${stoppedNames}${text.en.listOffline}`] : [short]).toContain(changed.lines.at(-1))
+      // 開いたときの理由に戻れば、その文をもう一度見せる
+      await setState(page, "connection", false)
+      await expect(archive).toHaveAccessibleDescription(locale === "en" ? /retrieved again/ : /取得し直す/)
+      const { moved, lines } = await seenSoFar()
+      expect(moved).toBeLessThanOrEqual(0.5)
+      expect(lines[0]).toMatch(reload)
+      expect(lines.at(-1)).toMatch(reload)
+    })
+
+    test(`Member Management（${locale}）：接続の確認中に開き、機能が停止しても、項目は動かず、説明は新しい理由の全文になる`, async ({ page }) => {
+      const { route, guard, item, trigger } = menus["Member Management"]
+      const except = locale === "en" ? "All except “Show details”: " : "「詳細を表示」以外："
+      const service = locale === "en" ? "This feature is temporarily unavailable because of a service issue" : text.ja.adminService
+      await openScreen(page, locale, { route, control: `[data-testid=${guard}]` })
+      await setState(page, "connection", true)
+      await stopped(page.getByTestId(guard))
+      await page.evaluate(() => window.__fdReference!.control.hold("system.probe"))
+      await setState(page, "connection", false)
+      await expect(page.getByTestId(guard)).toHaveAccessibleDescription(locale === "en" ? /Checking/ : /接続を確認/)
+      await trigger(page).scrollIntoViewIfNeeded()
+      await trigger(page).click()
+      await openedOverlay(page.getByRole("menu"))
+      const seenSoFar = await watchMenu(page)
+      await setState(page, "members", true)
+      await expect(page.getByTestId(item)).toHaveAccessibleDescription(service)
+      const { moved, lines } = await seenSoFar()
+      expect(moved).toBeLessThanOrEqual(0.5)
+      expect(lines[0]).toMatch(locale === "en" ? /Checking/ : /接続を確認/)
+      expect([`${except}${service}`, `${except}${locale === "en" ? "Unavailable now" : "いまは操作できません"}`]).toContain(lines.at(-1))
+    })
+  }
 })
 
 // ---------------------------------------------------------------- 理由の Popover（検品の指摘 3 と 6）

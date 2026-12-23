@@ -288,7 +288,7 @@ function RecordDetailBody(props: RecordDetailProps) {
                 <ChevronDown />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <MenuBlockedReason>{menuReasonOf(archiving)}</MenuBlockedReason>
+                <MenuBlockedReason locale={locale}>{menuReasonOf(archiving)}</MenuBlockedReason>
                 <DropdownMenuGroup>
                   <DropdownMenuItem disabled={!archiving.allowed || deleteUnknown} aria-describedby={reasonId(archiving.reason)} onClick={() => void toggleArchive(record)} data-testid="record-detail-archive">
                     {record.status === "archived" ? t("アーカイブを解除") : t("アーカイブ")}

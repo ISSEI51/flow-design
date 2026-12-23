@@ -107,7 +107,7 @@ for (const locale of ["ja", "en"] as const) {
     await page.evaluate(() => window.__fdReference!.control.setConnection(false))
     await expect(page.getByTestId("members-invite")).toHaveAttribute("aria-disabled", "true")
     await expect(page.getByText(english
-      ? "This action is unavailable offline. It will be available when the connection returns"
+      ? "Unavailable offline. Available again when the connection returns"
       : "オフラインのため利用できません。接続が戻ると利用できます").first()).toBeVisible()
     await page.evaluate(() => window.__fdReference!.control.setConnection(true))
     await expect(page.getByTestId("members-invite")).not.toHaveAttribute("aria-disabled", "true")
