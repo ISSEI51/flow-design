@@ -11,7 +11,7 @@ import "./website.css"
 
 type SearchDialog = Awaited<ReturnType<typeof loadSearch>>
 const github = "https://github.com/ISSEI51/flow-design"
-const labels = { ja: { philosophy: "Philosophy", docs: "Docs", gallery: "Gallery", search: "検索", theme: "ダークモード", menu: "メニュー", github: "GitHub" }, en: { philosophy: "Philosophy", docs: "Docs", gallery: "Gallery", search: "Search", theme: "Dark mode", menu: "Menu", github: "GitHub" } }
+const labels = { ja: { philosophy: "Philosophy", docs: "Docs", gallery: "Gallery", "docs-agent-skills": "Agent Skills", search: "検索", theme: "ダークモード", menu: "メニュー", github: "GitHub" }, en: { philosophy: "Philosophy", docs: "Docs", gallery: "Gallery", "docs-agent-skills": "Agent Skills", search: "Search", theme: "Dark mode", menu: "Menu", github: "GitHub" } }
 const heroLines: Partial<Record<SitePage["id"], Partial<Record<Locale, string[]>>>> = {
   home: { ja: ["画面ではなく、", "目的からゴールまでを", "デザインする。"], en: ["Design the journey, ", "not just the interface."] },
   philosophy: { ja: ["考えなくても", "わかる。"] },
@@ -19,9 +19,11 @@ const heroLines: Partial<Record<SitePage["id"], Partial<Record<Locale, string[]>
   "theme-builder": { ja: ["製品らしさを、", "確かな基準から。"] },
 }
 
-function navCurrent(pageId: SitePage["id"], id: "philosophy" | "docs" | "gallery"): "page" | "location" | undefined {
+type NavPage = "philosophy" | "docs" | "gallery" | "docs-agent-skills"
+function navCurrent(pageId: SitePage["id"], id: NavPage): "page" | "location" | undefined {
   if (pageId === id) return "page"
-  if (id === "docs" && (pageId.startsWith("docs-") || pageId === "changelog")) return "location"
+  // Agent Skills is a Docs page by its address, but has its own entry.
+  if (id === "docs" && pageId !== "docs-agent-skills" && (pageId.startsWith("docs-") || pageId === "changelog")) return "location"
   if (id === "gallery" && pageId.startsWith("gallery-")) return "location"
   return undefined
 }
@@ -80,7 +82,7 @@ export function App({ route, PageContent }: { route: ReturnType<typeof routeFrom
     setChosenTheme(next)
     saveTheme(next)
   }
-  const nav: Array<"philosophy" | "docs" | "gallery"> = ["philosophy", "docs", "gallery"]
+  const nav: NavPage[] = ["philosophy", "docs", "gallery", "docs-agent-skills"]
   const isThemeBuilder = page.id === "theme-builder"
   return <>
     <a className="skip-link" href="#main">{locale === "ja" ? "本文へ移動" : "Skip to content"}</a>

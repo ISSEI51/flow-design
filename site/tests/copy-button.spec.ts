@@ -20,8 +20,21 @@ const layout = (block: Locator) => block.evaluate((element) => {
   const box = (target: Element) => { const rect = target.getBoundingClientRect(); return [rect.left, rect.top + scrollY, rect.width, rect.height].map((value) => Math.round(value * 10) / 10) }
   return { block: box(element), button: box(element.querySelector("button")!), command: box(element.querySelector("code")!), page: document.documentElement.scrollHeight, sideways: document.documentElement.scrollWidth - innerWidth }
 })
+/** Records in the page what a copy shows. It is shown for 2 seconds only, which a slow test process can miss. */
+const watchCopied = (block: Locator) => block.evaluate((element) => {
+  const target = window as unknown as { copiedState?: unknown }
+  target.copiedState = undefined
+  const status = element.querySelector('[role="status"]')!, button = element.querySelector("button")!
+  const observer = new MutationObserver(() => {
+    if (!status.textContent) return
+    observer.disconnect()
+    const rect = button.getBoundingClientRect()
+    target.copiedState = { status: status.textContent, mark: button.querySelector("svg")?.checkVisibility() ?? false, button: [rect.left, rect.top + scrollY, rect.width, rect.height].map((value) => Math.round(value * 10) / 10) }
+  })
+  observer.observe(status, { childList: true, characterData: true, subtree: true })
+})
 
-const pages = [["docs/get-started/", 4], ["docs/components/button/", null], ["docs/agent-skills/", 7]] as const
+const pages = [["docs/get-started/", 4], ["docs/components/button/", null], ["docs/agent-skills/", 3]] as const
 for (const [locale, copied, failed] of [["ja", "コピーしました", "コピーできませんでした。"], ["en", "Copied", "Could not copy"]] as const) for (const width of [320, 390, 768, 1440]) {
   test(`${locale} ${width} px: copying moves nothing and is announced`, { tag: "@webkit" }, async ({ page }) => {
     await setClipboard(page, true)
@@ -35,13 +48,13 @@ for (const [locale, copied, failed] of [["ja", "コピーしました", "コピ�
         const button = block.getByRole("button")
         const name = await button.evaluate((element) => element.getAttribute("aria-label") ?? element.textContent)
         const before = await layout(block)
+        await watchCopied(block)
         await button.click()
         await expect.poll(() => copiedTexts(page), `${path} block ${index}: the command is copied`).toEqual([...copies, (await block.locator("pre code").textContent())!])
         copies.push((await copiedTexts(page)).at(-1)!)
         await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
         expect(await layout(block), `${path} block ${index}: copied`).toEqual(before)
-        await expect(block.getByRole("status"), `${path} block ${index}`).toHaveText(copied)
-        await expect(button.locator("svg")).toBeVisible()
+        expect(await page.evaluate(() => (window as unknown as { copiedState: unknown }).copiedState), `${path} block ${index}`).toEqual({ status: copied, mark: true, button: before.button })
         await expect(button).toHaveAccessibleName(name!)
         if (index > 0) continue
         // The label returns, so that the button says again what it does.

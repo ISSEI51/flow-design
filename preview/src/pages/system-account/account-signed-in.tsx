@@ -155,7 +155,7 @@ export function SignedInApp(props: SignedInAppProps) {
 function SignedInAppContent({ userId, route, monitor, onRouteChange, onSignOut, onExpireSession, onBlockerChange }: SignedInAppProps) {
   const t = useSystemAccountText()
   const ws = route.ws
-  // 組織名は Settings の模擬のサーバーの正本から読む。組織の設定を保存したら、Header と Sidebar の組織名を描画し直す
+  // 組織名は Settings の模擬のサーバーに保存した値を読む。組織の設定を保存したら、Header と Sidebar の組織名を描画し直す
   useOrgSettingsVersion()
   const scope = useMemo(() => ({ userId, workspaceId: ws }), [userId, ws])
   const { access, revision, notice } = usePermissionAccess({ scope, api: permissionServer.api })

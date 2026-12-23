@@ -249,7 +249,7 @@ Natural Motion
 | 5 | Patterns v0.1（27 種。複数のコンポーネントを組み合わせた画面の型） | 完了（v0.1 確定。2026-11-28） |
 | 6 | Pages（Reference Pages。Registry の第 4 層） | 完了（v0.1 確定。2026-12-02 JST。初期の 20 種類と Reference Application） |
 | 7 | Registry & Gallery | 公開済み（Registry v0.1.0: 2026-12-08、v0.1.1: 2026-12-14、v0.1.2: [リリースノート](registry/releases/v0.1.2-release-notes.md)の日付） |
-| 8 | Agent Skills | 未着手 |
+| 8 | Agent Skills | 公開済み（v0.1.0: 2026-12-23。[導入方法](docs/agent-skills/installation.md)） |
 | 9 | Benchmarks | 未着手 |
 
 Registry の版の公開前後の検品と配信手順は [Registry 公開準備](docs/web/registry-gallery/release-preparation.md)、公開済みの Registry を変更せずに公式サイトだけを更新する手順は [公式サイト単独更新](docs/web/registry-gallery/site-update.md) に記録している。
@@ -272,6 +272,6 @@ Components が個々の UI の部品であるのに対し、Patterns はユー�
 
 Web で実装するときの技術構成は [Web 技術スタック](docs/web/stack.md)、余白・文字・色などの値は [デザイントークン v0.1](docs/web/tokens.md)、コンポーネントは [コンポーネント](docs/web/components/README.md)、画面の構造の Patterns は [App Structure](docs/web/patterns/app-structure.md)、一覧の検索と閲覧の Patterns は [Data Browsing](docs/web/patterns/data-browsing.md)、登録・編集と手続きの Patterns は [Forms & Workflows](docs/web/patterns/forms-and-workflows.md)、分析とダッシュボードの Patterns は [Data Analysis](docs/web/patterns/data-analysis.md)、認証、設定、権限、障害、通知などの共通の体験の Patterns は [System & Account](docs/web/patterns/system-and-account.md) にまとめている。Pattern をまたぐ状態の管理、hook の選び方、横断の検品、Pages への引き継ぎは [Patterns Integration Review](docs/web/patterns/integration-review.md) にまとめている。
 
-図は [draw.io](https://www.drawio.com/) で作成している。正本は `docs/diagrams/*.drawio` で、そこから書き出したライト用とダーク用の SVG を掲載している。`.drawio` は `scripts/diagrams/gen.py`（Advanced Components の図は `gen_advanced.py`、Data Display の図は `gen_data_display.py`、App Structure の図は `gen_app_structure.py`、Data Browsing の図は `gen_data_browsing.py`、Forms & Workflows の図は `gen_forms_workflows.py`、Data Analysis の図は `gen_data_analysis.py`、System & Account の図は `gen_system_account.py` と `sa_*.py`、Patterns Integration Review の図は `gen_patterns_integration.py`、Pages の図は `gen_pages_<グループ>.py`（共通の基盤は `gen_pages_foundation.py`、Integration Review は `gen_pages_integration.py`））で生成し、`scripts/diagrams/build.sh` で SVG まで書き出せる。
+図は [draw.io](https://www.drawio.com/) で作成している。図を変えるときは `docs/diagrams/*.drawio` を編集し、ライト用とダーク用の SVG をそこから書き出して掲載する。`.drawio` は `scripts/diagrams/gen.py`（Advanced Components の図は `gen_advanced.py`、Data Display の図は `gen_data_display.py`、App Structure の図は `gen_app_structure.py`、Data Browsing の図は `gen_data_browsing.py`、Forms & Workflows の図は `gen_forms_workflows.py`、Data Analysis の図は `gen_data_analysis.py`、System & Account の図は `gen_system_account.py` と `sa_*.py`、Patterns Integration Review の図は `gen_patterns_integration.py`、Pages の図は `gen_pages_<グループ>.py`（共通の基盤は `gen_pages_foundation.py`、Integration Review は `gen_pages_integration.py`））で生成し、`scripts/diagrams/build.sh` で SVG まで書き出せる。
 
 Flow Design が権利を有する部分には [MIT ライセンス](LICENSE)を適用する。第三者由来の部分は [第三者通知](registry/THIRD_PARTY_NOTICES.md)を参照（Registryの導入の検品が記録した shadcn/ui の応答は [その通知](scripts/quality/shadcn-pin/THIRD_PARTY_NOTICES.md)）。Home・Gallery の掲載画像に表示される第三者要素の通知は [掲載画像の第三者通知](SOURCE_IMAGE_NOTICES.md)を参照。来歴を確認できていない素材について、MIT による利用許諾を表明するものではない。権利確認の状況は [ライセンス監査](docs/web/registry-gallery/license-audit.md)に記録している。

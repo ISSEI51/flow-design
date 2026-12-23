@@ -824,7 +824,7 @@ export function OrgSecuritySettings({ scope, access }: { scope: PermissionScope;
   const content = resolveContentAccess(access, { view: ["settings.org.view"], edit: ["settings.org.edit"] })
   if (content.mode === "hidden") return null
   if (content.mode === "pending") return <p className="text-ui text-muted-foreground"><T>{pendingText[content.status]}</T></p>
-  // 組織のポリシーの正本は Settings の模擬のサーバー（保存した値を示す）
+  // 組織のポリシーは Settings の模擬のサーバーから読む（保存した値を示す）
   const org = orgPolicyOf(scope.workspaceId)
   // 表示の判断であり、操作の判断ではない。契約プランの機能だけを確かめる。
   const ssoEntitled = access.grants!.features.includes("sso")
