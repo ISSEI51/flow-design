@@ -643,6 +643,7 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
     <ContextDisplayFocus display={display} heading={heading}>
       <OperationalDashboard
         locale={locale}
+        accessChecking={content.mode === "pending"}
         // 説明を置かない：模擬のデータであることは、ほかの Pages と同じく画面の下の「検証用の操作（模擬のデータ。製品の画面ではありません）」で示し、
         // 画面の目的（申込とシステムの処理の状況）は、各領域の見出しで示す
         connection={{

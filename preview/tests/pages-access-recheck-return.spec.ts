@@ -17,18 +17,20 @@ const screens = {
   "Analysis Overview": { route: "analytics.overview&dimension=owner", control: "[data-testid=overview-details-all]" },
   "Comparison Report": { route: "analytics.comparison&period=this-month&comparison=previous-month&dimension=owner", control: "[data-testid=comparison-breakdown] button" },
   "Drill-down Detail": { route: "analytics.drill-down&metric=churned-customers&from=2026-07-01&to=2026-09-30", control: "[data-testid=drill-results] [data-drill-origin]" },
+  "Strategic Dashboard": { route: "dashboard.strategic", control: "[data-testid=strategic-breakdowns] li button" },
+  "Operational Dashboard": { route: "dashboard.operational", control: "[data-testid=ops-queue] li button" },
 } as const
 const h1 = (page: Page) => page.locator("main h1")
 const frames = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
 
 /** 画面を開き、すべての領域の読み込みが終わるまで待つ。desktop は 1440px、mobile は 390px */
-async function open(page: Page, route: string) {
+async function open(page: Page, route: string, user = "usr_sato") {
   await page.clock.setFixedTime(new Date("2026-11-25T10:00:00+09:00"))
   await page.setViewportSize({ width: page.viewportSize()!.width < 768 ? 390 : 1440, height: 800 })
   await page.addInitScript(() => {
     if (location.pathname === "/" && !location.search) history.replaceState(null, "", `/?registry-only${location.hash}`)
   })
-  await openAppAs(page, "usr_sato", `?route=${route}`)
+  await openAppAs(page, user, `?route=${route}`)
   await expect(h1(page)).toBeVisible()
   await ready(page)
 }
@@ -54,13 +56,13 @@ async function ready(page: Page) {
     .toBe(true)
 }
 /** 権限の変更の知らせ（この利用者の権限は変わらない）を送り、確認の間の表示で止める */
-async function startCheck(page: Page) {
-  await page.evaluate(() => {
+async function startCheck(page: Page, role = "rol_hq_viewer") {
+  await page.evaluate((role) => {
     const c = window.__fdReference!.control
     c.hold("access.get")
-    c.setRolePermissions("rol_hq_viewer", ["analytics.view"])
-  })
-  await expect(page.locator("main [data-slot=analysis-region]").first()).toHaveAttribute("data-status", "loading")
+    c.setRolePermissions(role, ["analytics.view"])
+  }, role)
+  await expect(page.locator("main [data-slot=analysis-region]").first()).toHaveAttribute("data-status", /^(loading|idle)$/)
   await frames(page)
   // 確認の間は、値と明細へのリンクを示さない
   await expect(page.locator("main [data-drill-origin]:visible")).toHaveCount(0)
@@ -135,6 +137,42 @@ test.describe("成功した権限の確認の後の、読んでいた場所", { 
       expect(Math.abs((await mainTop(page)) - top)).toBeLessThanOrEqual(1)
       if (action === "moves the focus") await expect(period).toBeFocused()
     })
+})
+
+// 指標から明細へのリンクは、確認の間は見えず押せないが、場所は確保する。修正の前は、確認の間だけリンクの場所がなく、主要な指標が
+// 390px で 150px、1440px で 38px 低くなり、下の領域が動いた。明細の権限がない利用者には、場所を作らない
+test.describe("確認の間の、主要な指標の高さ", { tag: "@webkit" }, () => {
+  const summary = (page: Page) => page.getByTestId("overview-summary")
+  const height = async (page: Page) => (await summary(page).boundingBox())!.height
+
+  test("Analysis Overview: the key metrics keep their height during a check, and their links cannot be used", async ({ page }) => {
+    await open(page, screens["Analysis Overview"].route)
+    const before = await height(page)
+    expect(await summary(page).getByRole("link").count()).toBeGreaterThan(0)
+    await startCheck(page)
+    expect(Math.abs((await height(page)) - before)).toBeLessThanOrEqual(1)
+    await expect(summary(page).getByRole("link")).toHaveCount(0)
+    await finishCheck(page)
+    expect(Math.abs((await height(page)) - before)).toBeLessThanOrEqual(1)
+  })
+
+  test("Analysis Overview: a reader who loses the permission for the links gets no empty place, also during the next check", async ({ page }) => {
+    await open(page, screens["Analysis Overview"].route, "usr_tanaka")
+    const withLinks = await height(page)
+    expect(await summary(page).locator("[data-drill-origin]").count()).toBeGreaterThan(1)
+    // 閲覧者のロールから customers.view を外す
+    await startCheck(page)
+    await finishCheck(page)
+    // 残るのは、分析の権限だけで使える「比較」へのリンク
+    await expect(summary(page).locator("[data-drill-origin]")).toHaveCount(1)
+    const without = await height(page)
+    expect(without).toBeLessThan(withLinks - 20)
+    // ほかのロールの変更（この利用者の権限は変わらない）
+    await startCheck(page, "rol_hq_member")
+    expect(Math.abs((await height(page)) - without)).toBeLessThanOrEqual(1)
+    await finishCheck(page)
+    expect(Math.abs((await height(page)) - without)).toBeLessThanOrEqual(1)
+  })
 })
 
 test.describe("確認の間のフォーカス", { tag: "@webkit" }, () => {
@@ -286,4 +324,44 @@ test.describe("Sheet の中の RecheckReturn", { tag: "@webkit" }, () => {
     await expect(title).toBeFocused()
     expect(Math.abs((await input.boundingBox())!.y - top)).toBeLessThanOrEqual(1)
   })
+})
+
+// 検品用の画面（#/pages-foundation-recheck-return-dialog）：root はページ全体。再確認の操作だけが、h1 を含まない Dialog の中にある。
+// 押す操作は、入力のイベントを送らずに実行する（WebKit のポインターの操作と同じく、押したボタンはフォーカスを受けない）
+test.describe("知らせを示している間に押した要素", { tag: "@webkit" }, () => {
+  const openFailed = async (page: Page) => {
+    await page.goto("/#/pages-foundation-recheck-return-dialog")
+    await expect(h1(page)).toBeVisible()
+    await page.evaluate(() => window.__fdRecheckReturn!("failed"))
+    const retry = page.getByRole("button", { name: "権限を再確認" })
+    await expect(retry).toBeVisible()
+    return retry
+  }
+
+  test("a control that removed itself before the notice went away does not move the focus from the element around it", async ({ page }) => {
+    const retry = await openFailed(page)
+    const main = page.locator("main")
+    await main.focus()
+    const filter = page.getByRole("button", { name: "条件を外す" })
+    await filter.evaluate((e) => (e as HTMLElement).click())
+    await expect(filter).toHaveCount(0)
+    await expect(main).toBeFocused()
+    // 利用者が再確認の操作を押さずに、確認に成功する
+    await page.evaluate(() => window.__fdRecheckReturn!("ready"))
+    await expect(retry).toHaveCount(0)
+    await frames(page)
+    await expect(main).toBeFocused()
+  })
+
+  for (const focused of ["the dialog", "the retry"] as const)
+    test(`a retry in a dialog that does not contain the page, with the focus on ${focused}, does not move the focus to the heading behind it`, async ({ page }) => {
+      const retry = await openFailed(page)
+      const dialog = page.getByRole("dialog")
+      await (focused === "the dialog" ? dialog : retry).focus()
+      await retry.evaluate((e) => (e as HTMLElement).click())
+      await expect(retry).toHaveCount(0)
+      await frames(page)
+      await expect(h1(page)).not.toBeFocused()
+      if (focused === "the dialog") await expect(dialog).toBeFocused()
+    })
 })

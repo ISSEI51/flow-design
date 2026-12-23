@@ -310,6 +310,9 @@ const isGone = (el: Element | null) =>
  * フォーカス：内容を置き換えたとき、または知らせを外したときに、フォーカスのあった要素か、知らせの中で押した要素（再確認の操作）が
  * 文書から外れるか見えなくなった場合だけ、h1 へ移す（スクロールしない）。ほかへ移したフォーカスは動かさない。
  * 押した要素がフォーカスを受けず、それを囲む要素（ログインの後の <main> など）にフォーカスがある場合も、操作の位置が失われるため、h1 へ移す。
+ * 知らせが外れる前に、自分で外れていた要素（条件を外す操作など）は含めない。
+ * - 再確認の操作は、button、a、role="button" の要素にする。ほかの要素は、押したことを記録しない（フォーカスのあった要素が外れた場合だけ、h1 へ移す）
+ * - 押した要素が、画面（root）を含まない Dialog や Sheet の中にある場合は、h1 へ移さない（フォーカスは、その Dialog や Sheet が扱う）
  * - 確認の始め（checking）に h1 へ移した場合は、知らせを示さずに内容が戻ったら、元の要素（作り直した場合は、同じ領域の同じ操作）へ戻す。
  *   入力欄では、カーソルの位置も戻す。その間に利用者がフォーカスを移した場合と、同じ操作がない場合は、動かさない
  * - 確認に失敗して知らせを示した場合は、h1 に置いたままにする
@@ -345,8 +348,11 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     // 知らせの後の再確認では、元の要素へ戻さない。内容が戻る前に次の確認が始まった場合は、最初の記録を保つ
     if (checking && !prev.checking && !prev.unverified) this.origin ??= readOrigin(root.current, document.activeElement)
     if (unverified === prev.unverified && checking === prev.checking) return null
+    // 押した要素が、この更新の前に外れていた場合は、知らせを外した操作ではない
+    if (isGone(this.pressed)) this.around = null
     const element = document.activeElement
-    const dialog = element?.closest("[role=dialog], [role=alertdialog]") ?? null
+    const dialogOf = (el: Element | null) => el?.closest("[role=dialog], [role=alertdialog]") ?? null
+    const dialog = dialogOf(element) ?? dialogOf(this.pressed)
     return { element, dialog: dialog?.contains(root.current) ? null : dialog }
   }
 
@@ -364,8 +370,8 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     }
     const active = document.activeElement ?? document.body
     // 開いたままの Dialog と Sheet の中のフォーカスは、それらに任せる（後ろの h1 へ移さない）。この画面自体が Sheet の中にある場合は除く
-    const lost = isGone(focused?.element ?? null) && !focused?.dialog?.isConnected
-    if ((lost || isGone(pressed)) && (active === document.body || isGone(active) || active === around)) {
+    const lost = (isGone(focused?.element ?? null) || isGone(pressed)) && !focused?.dialog?.isConnected
+    if (lost && (active === document.body || isGone(active) || active === around)) {
       // 自分で移すフォーカスを、利用者の操作として扱わない（監視は、下で次の描画から始め直す）
       this.stopWatching?.()
       this.stopWatching = null
