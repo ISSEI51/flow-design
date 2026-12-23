@@ -274,6 +274,7 @@ const sectionTitle = (section: Element) => section.querySelector("[data-slot=sec
  *
  * フォーカス：知らせに置き換えたとき、または知らせを外したときに、フォーカスのあった要素か、知らせの中で押した要素（再確認の操作）が
  * 文書から外れて、フォーカスが body にある場合だけ、h1 へ移す（スクロールしない）。ほかへ移したフォーカスは動かさない。
+ * 押した要素がフォーカスを受けず、それを囲む要素（ログインの後の <main> など）にフォーカスがある場合も、操作の位置が失われるため、h1 へ移す。
  *
  * 位置とフォーカスは、DOM を変える前（getSnapshotBeforeUpdate）にしか読めないため、class の部品にする。
  */
@@ -283,9 +284,14 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
   private frame = 0
   private stopWatching: (() => void) | null = null
   private pressed: Element | null = null
+  /** 押した時点で、フォーカスのあった要素が、押した要素を囲んでいた場合の、その要素 */
+  private around: Element | null = null
   /** 知らせを示している間に押した要素（再確認の操作など）。ポインターやキーのイベントを送らない実行でも、利用者の操作として扱う */
   private onClick = (event: MouseEvent) => {
-    this.pressed = event.target instanceof Element ? event.target : null
+    // 知らせの文の押下は、操作の実行ではないため、含めない
+    this.pressed = event.target instanceof Element ? event.target.closest("button, a, [role=button]") : null
+    const active = document.activeElement
+    this.around = active !== this.pressed && active?.contains(this.pressed) ? active : null
     this.place = null
   }
 
@@ -304,13 +310,16 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     const { hidden, unverified, conditions, root } = this.props
     if (unverified) this.failed = true
     const pressed = unverified === prev.unverified ? null : this.pressed
+    const around = pressed && !pressed.isConnected ? this.around : null
     if (unverified !== prev.unverified) {
       this.pressed = null
+      this.around = null
       if (unverified) document.addEventListener("click", this.onClick, true)
       else document.removeEventListener("click", this.onClick, true)
     }
     const removed = (focused && focused !== document.body && !focused.isConnected) || (pressed && !pressed.isConnected)
-    if (removed && (document.activeElement ?? document.body) === document.body) {
+    const active = document.activeElement ?? document.body
+    if (removed && (active === document.body || active === around)) {
       // 自分で移すフォーカスを、利用者の操作として扱わない（監視は、下で次の描画から始め直す）
       this.stopWatching?.()
       this.stopWatching = null

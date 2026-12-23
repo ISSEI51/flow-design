@@ -1237,19 +1237,14 @@ test.describe("Reference Application: the analysis context of the analytics scre
       })
     })
   /**
-   * 画面の幅を変え、新しい幅の配置が終わるまで待つ。768px（48rem）以上では、固定の Sidebar が左に現れて main が狭くなる。CSS の
-   * 幅の条件はすぐに反映されるが、Sidebar は matchMedia の change（JavaScript）で現れるため、遅れる場合がある（CI の Linux の WebKit で、
-   * 幅を変えて 104ms 後に、Sidebar がなかった）。Sidebar の有無が幅と一致し、位置が 5 フレーム続けて同じになったことを確かめる
+   * main のスクロールの位置と、見出しと操作の位置が、5 フレーム続けて同じになるまで待つ。操作の直後に位置を読むと、動いている途中の値になる
+   * 場合がある（CI の Linux の Chromium で、矢印のキーの後に、数フレームの間スクロールが続いた）
    */
-  const resize = async (page: Page, width: number, height: number) => {
-    await page.setViewportSize({ width, height })
-    const sidebar = page.locator("[data-slot=sidebar]:not([data-mobile=true])")
-    if (width >= 768) await expect(sidebar).toBeVisible()
-    else await expect(sidebar).toHaveCount(0)
+  const still = async (page: Page) => {
     await expect
       .poll(() =>
         page.evaluate(async () => {
-          const read = () => JSON.stringify([...document.querySelectorAll("main, main h1, main button, main input, main [role=combobox]")].map((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height] }))
+          const read = () => JSON.stringify([document.querySelector("main")!.scrollTop, ...[...document.querySelectorAll("main, main h1, main button, main input, main [role=combobox]")].map((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height] })])
           const first = read()
           for (let i = 0; i < 5; i++) {
             await new Promise((r) => requestAnimationFrame(r))
@@ -1259,6 +1254,18 @@ test.describe("Reference Application: the analysis context of the analytics scre
         })
       )
       .toBe(true)
+  }
+  /**
+   * 画面の幅を変え、新しい幅の配置が終わるまで待つ。768px（48rem）以上では、固定の Sidebar が左に現れて main が狭くなる。CSS の
+   * 幅の条件はすぐに反映されるが、Sidebar は matchMedia の change（JavaScript）で現れるため、遅れる場合がある（CI の Linux の WebKit で、
+   * 幅を変えて 104ms 後に、Sidebar がなかった）。Sidebar の有無が幅と一致し、位置が動かなくなったことを確かめる
+   */
+  const resize = async (page: Page, width: number, height: number) => {
+    await page.setViewportSize({ width, height })
+    const sidebar = page.locator("[data-slot=sidebar]:not([data-mobile=true])")
+    if (width >= 768) await expect(sidebar).toBeVisible()
+    else await expect(sidebar).toHaveCount(0)
+    await still(page)
   }
   const topOf = (locator: Locator) => locator.evaluate((el) => Math.round(el.getBoundingClientRect().top * 10) / 10)
 
@@ -1272,7 +1279,7 @@ test.describe("Reference Application: the analysis context of the analytics scre
         await resize(page, width, 900)
         await settle(page)
         await expect(page.getByTestId(s.region)).toHaveAttribute("data-status", "ready")
-        await frames(page)
+        await still(page)
         const before = await outsidePositions(page)
         expect(before.length).toBeGreaterThan(2)
         const place = await topOf(page.getByTestId(s.region))
@@ -1288,7 +1295,7 @@ test.describe("Reference Application: the analysis context of the analytics scre
         })
         await failAccess(page)
         await expect(notice).toBeVisible({ timeout: 10_000 })
-        await frames(page)
+        await still(page)
         expect(await outsidePositions(page), `${width}px`).toEqual(before)
         expect(await topOf(notice), `${width}px: the notice is where the first region was`).toBe(place)
         expect(await page.evaluate(() => (window as never as { __alerts: string[] }).__alerts)).toHaveLength(1)
@@ -1299,7 +1306,7 @@ test.describe("Reference Application: the analysis context of the analytics scre
         await expect(notice).toHaveCount(0)
         await expect(page.getByTestId(s.region)).toHaveAttribute("data-status", "ready", { timeout: 10_000 })
         await settle(page)
-        await frames(page)
+        await still(page)
         expect(await outsidePositions(page), `${width}px, verified`).toEqual(before)
       }
     })
@@ -1335,18 +1342,21 @@ test.describe("Reference Application: the analysis context of the analytics scre
     const trend = page.getByTestId("overview-trend")
     await expect(trend.getByRole("alert")).toContainText("推移を取得できませんでした", { timeout: 10_000 })
     await settle(page)
+    await still(page)
     const heading = await h1Box(page)
     const alerts = page.locator("main [role=alert]")
     const notice = page.getByTestId("analytics-access-stale")
     await failAccess(page)
     await expect(notice).toBeVisible({ timeout: 10_000 })
     await expect(alerts).toHaveCount(1)
+    await still(page)
     expect(await h1Box(page)).toEqual(heading)
     await recover(page, "access.get")
     await pressRetry(page, notice, "権限を再確認")
     await expect(trend.getByRole("alert")).toContainText("推移を取得できませんでした", { timeout: 10_000 })
     await expect(alerts).toHaveCount(1)
     await expect(notice).toHaveCount(0)
+    await still(page)
     expect(await h1Box(page)).toEqual(heading)
   })
 
@@ -1380,7 +1390,7 @@ test.describe("Reference Application: the analysis context of the analytics scre
     await expect(page.getByTestId("analytics-access-stale")).toHaveCount(0)
     await expect(page.getByTestId(region)).toHaveAttribute("data-status", "ready", { timeout: 10_000 })
     await settle(page)
-    await frames(page)
+    await still(page)
   }
   const mainTop = (page: Page) => page.locator("main").evaluate((main) => main.scrollTop)
   /** 見出しを上端より past px 上に置ける（下に十分な内容がある）最後の領域まで、main をスクロールする（領域の途中を見ている）。その領域の番号を返す */
@@ -1392,7 +1402,7 @@ test.describe("Reference Application: the analysis context of the analytics scre
       main.scrollTop = wanted[index]
       return index
     }, past)
-    await frames(page)
+    await still(page)
     return index
   }
   /** 領域の、main の見える範囲の上端からの距離 */
@@ -1408,7 +1418,6 @@ test.describe("Reference Application: the analysis context of the analytics scre
       for (const [width, later] of [[390, 390], [1280, 1280], [1280, 1000]] as const) {
         await resize(page, width, 600)
         await settle(page)
-        await frames(page)
         const index = await readRegion(page, 60)
         const before = await regionTop(page, index)
         expect(before, `${width}px: the reader is inside a region`).toBeLessThan(0)
@@ -1416,7 +1425,7 @@ test.describe("Reference Application: the analysis context of the analytics scre
         expect(scrolled).toBeGreaterThan(200)
         await failAccess(page)
         await expect(page.getByTestId("analytics-access-stale")).toBeVisible({ timeout: 10_000 })
-        await frames(page)
+        await still(page)
         expect(await mainTop(page), "the page with the notice is shorter").toBeLessThan(scrolled)
         await resize(page, later, 600)
         await recoverByItself(page, s.region)
@@ -1430,7 +1439,6 @@ test.describe("Reference Application: the analysis context of the analytics scre
     await expect(page.getByTestId("drill-down-detail")).toBeVisible()
     await resize(page, 390, 360)
     await settle(page)
-    await frames(page)
     expect(await readRegion(page, 900)).toBe(0)
     await failAccess(page)
     await expect(page.getByTestId("analytics-access-stale")).toBeVisible({ timeout: 10_000 })
@@ -1456,14 +1464,15 @@ test.describe("Reference Application: the analysis context of the analytics scre
       await expect(page.getByTestId("analysis-overview")).toBeVisible()
       await resize(page, 390, 600)
       await settle(page)
-      await frames(page)
       await readRegion(page, 60)
       await failAccess(page)
       const notice = page.getByTestId("analytics-access-stale")
       await expect(notice).toBeVisible({ timeout: 10_000 })
-      await frames(page)
+      await still(page)
       const period = page.getByTestId("analytics-conditions").getByRole("combobox").first()
       if (action === "scrolls") {
+        // キーは利用者の操作として届ける。ブラウザ自身のスクロールは止める（始まる時刻と有無が環境で異なる）。位置は次の行で決める
+        await page.evaluate(() => document.addEventListener("keydown", (event) => event.preventDefault(), { once: true }))
         await page.keyboard.press("ArrowUp")
         await page.locator("main").evaluate((main) => main.scrollTo({ top: 20 }))
       }
@@ -1472,20 +1481,20 @@ test.describe("Reference Application: the analysis context of the analytics scre
         await period.click()
         await page.getByRole("listbox").getByRole("option").nth(3).click()
         await expect(page.getByRole("listbox")).toHaveCount(0)
+        await expect(period).toBeFocused()
       }
-      await frames(page)
       if (action === "verifies access again") {
         await recover(page, "access.get")
         await pressRetry(page, notice, "権限を再確認")
         await expect(notice).toHaveCount(0)
       }
+      await still(page)
       const top = await mainTop(page)
       if (action === "verifies access again") {
         await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready", { timeout: 10_000 })
         await settle(page)
-        await frames(page)
       } else await recoverByItself(page, "overview-summary")
-      await frames(page)
+      await still(page)
       expect(Math.abs((await mainTop(page)) - top)).toBeLessThanOrEqual(1)
       if (action === "moves the focus") await expect(period).toBeFocused()
       if (action === "verifies access again") await expect(page.locator("main h1")).toBeFocused()
@@ -1507,7 +1516,7 @@ test.describe("Reference Application: the analysis context of the analytics scre
       region.append(button)
       button.focus({ preventScroll: true })
     })
-    await frames(page)
+    await still(page)
     const before = await regionTop(page, index)
     await page.evaluate(() => window.__fdReference!.control.hold("access.get", "before-execute"))
     await failAccess(page)
@@ -1523,32 +1532,113 @@ test.describe("Reference Application: the analysis context of the analytics scre
     await expect(page.locator("main h1")).toBeFocused()
   })
 
-  // ポインター、キー、フォーカスのイベントを送らずに実行した再確認（支援技術や拡張機能の実行に相当する）。
-  // 修正の前は、フォーカスが body に残り、ページが前の位置へ動いた
-  test("Analysis Overview: a retry that is activated without pointer, key or focus events moves the focus to the heading and does not move the page", async ({ page }) => {
+  /** Registry だけの Analysis Overview を開き、最新の権限の再確認を失敗させて、知らせを返す */
+  const failedOverview = async (page: Page) => {
     await stopRealTime(page)
     await openApp(page, OVERVIEW, undefined, "?registry-only")
     await expect(page.getByTestId("analysis-overview")).toBeVisible()
-    // 知らせを示すと、ページ全体が収まる高さ（位置は 0px）。スクロールの範囲が残る高さでは、入力のイベントがない場合に、Chromium の
-    // スクロールアンカーが自分で前の位置へ戻す（overflow-anchor: none では動かない）ため、画面の処理を確かめられない
-    await resize(page, 390, 800)
     await settle(page)
-    await readRegion(page, 60)
     await failAccess(page)
     const notice = page.getByTestId("analytics-access-stale")
     await expect(notice).toBeVisible({ timeout: 10_000 })
-    await frames(page)
-    const top = await mainTop(page)
-    expect(top).toBe(0)
+    return notice
+  }
+
+  // ポインター、キー、フォーカスのイベントを送らずに実行した再確認（支援技術や拡張機能の実行に相当する）。
+  // 修正の前は、フォーカスが body に残り、ページが前の位置へ動いた
+  // main：ログインの画面から開くと、枠が main へフォーカスを移す（CI の WebKit では、ログインの画面が描画された後にログインした）。
+  // 修正の前は、フォーカスが main に残った
+  for (const focused of ["body", "main"] as const)
+    test(`Analysis Overview: a retry that is activated without pointer, key or focus events moves the focus from ${focused} to the heading and does not move the page`, async ({ page }) => {
+      await stopRealTime(page)
+      await openApp(page, OVERVIEW, () => expect(page.getByTestId("sign-in")).toBeVisible(), "?registry-only")
+      await expect(page.getByTestId("analysis-overview")).toBeVisible()
+      await expect(page.locator("main")).toBeFocused()
+      // 知らせを示すと、ページ全体が収まる高さ（位置は 0px）。スクロールの範囲が残る高さでは、入力のイベントがない場合に、Chromium の
+      // スクロールアンカーが自分で前の位置へ戻す（overflow-anchor: none では動かない）ため、画面の処理を確かめられない
+      await resize(page, 390, 800)
+      await settle(page)
+      if (focused === "body") await page.locator("main").evaluate((main) => main.blur())
+      await readRegion(page, 60)
+      await failAccess(page)
+      const notice = page.getByTestId("analytics-access-stale")
+      await expect(notice).toBeVisible({ timeout: 10_000 })
+      await still(page)
+      const top = await mainTop(page)
+      expect(top).toBe(0)
+      await expect(page.locator(focused)).toBeFocused()
+      await recover(page, "access.get")
+      await notice.getByRole("button", { name: "権限を再確認" }).evaluate((button) => (button as HTMLButtonElement).click())
+      await expect(notice).toHaveCount(0)
+      await expect(page.locator("main h1")).toBeFocused()
+      await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready", { timeout: 10_000 })
+      await settle(page)
+      await still(page)
+      expect(Math.abs((await mainTop(page)) - top)).toBeLessThanOrEqual(1)
+      await expect(page.locator("main h1")).toBeFocused()
+    })
+
+  test("Analysis Overview: a retry that is pressed with the pointer moves the focus to the heading", async ({ page }) => {
+    const notice = await failedOverview(page)
     await recover(page, "access.get")
-    await notice.getByRole("button", { name: "権限を再確認" }).evaluate((button) => (button as HTMLButtonElement).click())
+    await page.locator("main").evaluate((main) => main.focus({ preventScroll: true }))
+    await notice.getByRole("button", { name: "権限を再確認" }).click()
     await expect(notice).toHaveCount(0)
     await expect(page.locator("main h1")).toBeFocused()
     await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready", { timeout: 10_000 })
-    await settle(page)
-    await frames(page)
-    expect(Math.abs((await mainTop(page)) - top)).toBeLessThanOrEqual(1)
     await expect(page.locator("main h1")).toBeFocused()
+  })
+
+  // 押した後、結果の前に利用者がフォーカスを移した場合は、動かさない。before：知らせが外れる前（押した処理と同じ処理の中）、after：確認の間
+  for (const [name, when, target] of [
+    ["a condition before the notice is removed", "before", "[data-testid=analytics-conditions] [role=combobox]"],
+    ["another element around the notice before the notice is removed", "before", "[data-testid=analysis-overview]"],
+    ["a condition while access is verified", "after", "[data-testid=analytics-conditions] [role=combobox]"],
+  ] as const)
+    test(`Analysis Overview: the focus stays where the reader moves it after the retry: ${name}`, async ({ page }) => {
+      const notice = await failedOverview(page)
+      await page.locator("main").evaluate((main) => main.focus({ preventScroll: true }))
+      await page.evaluate(() => {
+        const c = window.__fdReference!.control
+        c.failAlways("access.get", null)
+        c.hold("access.get")
+      })
+      const element = page.locator(target).first()
+      await notice.getByRole("button", { name: "権限を再確認" }).evaluate((button, target) => {
+        ;(button as HTMLButtonElement).click()
+        if (!target) return
+        if (!button.isConnected) throw new Error("the notice was already removed")
+        const next = document.querySelector<HTMLElement>(target)!
+        if (!next.hasAttribute("tabindex")) next.tabIndex = -1
+        next.focus({ preventScroll: true })
+      }, when === "before" ? target : null)
+      await expect(notice).toHaveCount(0)
+      if (when === "after") {
+        await expect(page.locator("main h1")).toBeFocused()
+        await element.focus()
+      }
+      await frames(page)
+      await expect(element).toBeFocused()
+      await release(page, "access.get")
+      await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready", { timeout: 10_000 })
+      await settle(page)
+      await frames(page)
+      await expect(element).toBeFocused()
+    })
+
+  // 知らせの文を押しても、フォーカスを見出しへ移さない。次の再確認で知らせが外れ、もう一度示された後も同じ
+  test("Analysis Overview: a press on the text of the notice does not move the focus to the heading", async ({ page }) => {
+    const notice = await failedOverview(page)
+    await page.locator("main").evaluate((main) => main.focus({ preventScroll: true }))
+    await notice.getByText("確認できるまで、集計の値と明細を表示しません。").click()
+    await frames(page)
+    await expect(page.locator("main h1")).not.toBeFocused()
+    // 次の再確認も失敗する
+    await failAccess(page)
+    await settle(page)
+    await still(page)
+    await expect(notice).toBeVisible()
+    await expect(page.locator("main h1")).not.toBeFocused()
   })
 
   // プレビューの補助（ContextDisplayFocus）を使わない場合（?registry-only）。修正の前は、フォーカスが body に残った
