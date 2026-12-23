@@ -1,6 +1,7 @@
 import { readFile, writeFile, mkdir, unlink, copyFile } from "node:fs/promises"
 import { resolve, dirname } from "node:path"
 import { gzipSync } from "node:zlib"
+import { minify } from "vite"
 import { createHash } from "node:crypto"
 import { createPreviewArtifacts } from "./preview-artifacts.mjs"
 import { createWebsiteStaticRenderer } from "./website-static.mjs"
@@ -26,7 +27,7 @@ const firstHtmlModules = (page) => page.gallery || page.id === "gallery" ? ["src
   : page.id === "theme-builder" ? ["src/theme-builder.tsx"]
   : page.id === "docs" || page.id === "changelog" || page.id.startsWith("docs-") ? ["src/docs.tsx", ...(directPreviews.includes(page.docs?.previewId) ? ["src/component-preview.tsx"] : [])]
   : []
-function assetLinks(page) {
+function clientFiles(modules) {
   const scripts = new Set()
   const styles = new Set()
   const visit = (key, collect, seen) => {
@@ -41,14 +42,29 @@ function assetLinks(page) {
   // The shell already links its own files.
   const seen = new Set()
   visit("index.html", false, seen)
-  for (const key of firstHtmlModules(page)) visit(key, true, seen)
-  return [...[...styles].map((file) => `<link rel="stylesheet" crossorigin href="${base}${file}">`), ...[...scripts].map((file) => `<link rel="modulepreload" crossorigin href="${base}${file}">`)].join("")
+  for (const key of modules) visit(key, true, seen)
+  return { styles: [...styles], scripts: [...scripts] }
+}
+function assetLinks(page) {
+  const { styles, scripts } = clientFiles(firstHtmlModules(page))
+  return [...styles.map((file) => `<link rel="stylesheet" crossorigin href="${base}${file}">`), ...scripts.map((file) => `<link rel="modulepreload" crossorigin href="${base}${file}">`)].join("")
 }
 const entries = []
+// The names of a page: its heading and that of the other page of the same screen (Docs and Gallery). In Japanese, the
+// searchTerms of a page that has only an English name are its names. Other searchTerms find the page too, but after pages with the name.
+const sameScreen = (page, other) => page.source === other.source && Boolean(page.docs && other.gallery || page.gallery && other.docs)
+const searchNames = (page, locale) => {
+  const screen = pages.filter((other) => other === page || sameScreen(page, other))
+  const names = screen.map((other) => other[locale].heading)
+  const terms = screen.flatMap((other) => other.searchTerms?.[locale] ?? [])
+  if (locale === "ja" && !names.some((name) => /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(name))) names.push(...terms)
+  return { names: [...new Set(names)], searchTerms: [...new Set(terms.filter((term) => !names.includes(term)))] }
+}
 const sitemap = []
 let markdownHeadingCount = 0
 const pageData = await createPageData(pages)
 const websiteStatic = await createWebsiteStaticRenderer()
+const headScript = (await minify("head.js", websiteStatic.headScript(clientFiles(["src/search.tsx"]).scripts.map((file) => `${base}${file}`)))).code.trim()
 try {
 for (const page of pages) {
   for (const locale of ["ja", "en"]) {
@@ -58,10 +74,12 @@ for (const page of pages) {
     const head = `<title>${escape(copy.title)}</title><meta name="description" content="${escape(copy.description)}">${page.published ? "" : '<meta name="robots" content="noindex">'}<link rel="canonical" href="${canonical}"><link rel="alternate" hreflang="ja" href="${origin}${url("ja", page)}"><link rel="alternate" hreflang="en" href="${origin}${url("en", page)}"><link rel="alternate" hreflang="x-default" href="${origin}${url("en", page)}"><meta property="og:type" content="website"><meta property="og:title" content="${escape(copy.title)}"><meta property="og:description" content="${escape(copy.description)}"><meta property="og:url" content="${canonical}"><meta property="og:locale" content="${locale === "ja" ? "ja_JP" : "en_US"}"><meta property="og:locale:alternate" content="${other === "ja" ? "ja_JP" : "en_US"}">`
     const themeBoot = `<script>try{const saved=localStorage.getItem('flow-design-theme');const dark=saved==='dark'||(saved!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',dark);document.documentElement.style.colorScheme=dark?'dark':'light'}catch{const dark=matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.classList.toggle('dark',dark);document.documentElement.style.colorScheme=dark?'dark':'light'}</script>`
     // Without JavaScript, controls that need it are hidden; all text and links stay.
-    const noScript = "<noscript><style>[data-needs-js]{display:none!important}</style></noscript>"
+    // When the scripts cannot be loaded (site/src/site-files.ts), they are hidden too, but keep their space, so that nothing moves. The
+    // menu works without the scripts, and a large area says what is missing.
+    const noScript = "<noscript><style>[data-needs-js]{display:none!important}</style></noscript><style>[data-scripts] [data-needs-js]{visibility:hidden!important}[data-scripts] .mobile-menu-button{visibility:visible}[data-scripts] .gallery-stage-inner{display:none}[data-scripts] [data-missing]{position:relative}[data-scripts] [data-missing]::before{content:attr(data-missing);position:absolute;visibility:visible}</style>"
     const { content, dataElement } = await websiteStatic.render(page, locale, await pageData(page, locale))
     // async: the browser ends the HTML, and goes to the fragment of the URL, without waiting for the script.
-    const html = shell.replace('<script type="module"', '<script type="module" async').replace('<html lang="en">', `<html lang="${locale}">`).replace("<head>", () => `<head>${themeBoot}<script>${websiteStatic.headScript}</script>`).replace(/<title>Flow Design<\/title>/, head).replace("</head>", () => `${assetLinks(page)}${noScript}</head>`).replace('<div id="root"></div>', () => `<div id="root">${content}</div>${dataElement}`)
+    const html = shell.replace('<script type="module"', '<script type="module" async').replace('<html lang="en">', `<html lang="${locale}">`).replace("<head>", () => `<head>${themeBoot}<script>${headScript}</script>`).replace(/<title>Flow Design<\/title>/, head).replace("</head>", () => `${assetLinks(page)}${noScript}</head>`).replace('<div id="root"></div>', () => `<div id="root">${content}</div>${dataElement}`)
     const file = resolve(dist, locale, page.path, "index.html")
     await mkdir(dirname(file), { recursive: true })
     await writeFile(file, html)
@@ -73,7 +91,7 @@ for (const page of pages) {
         ...[...section.text.matchAll(/\b[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*\b/g)].map((match) => match[0]),
         ...(section.searchTerms ?? []),
       ])
-      entries.push({ value: `${locale}:${page.id}`, label: copy.title, keywords: [copy.description, copy.heading, copy.body, ...(copy.usage ? [copy.usage] : []), ...new Set(guideKeywords)], href: url(locale, page), locale })
+      entries.push({ value: `${locale}:${page.id}`, label: copy.title, keywords: [copy.description, copy.heading, copy.body, ...(copy.usage ? [copy.usage] : []), ...new Set(guideKeywords)], href: url(locale, page), ...searchNames(page, locale), locale })
     }
     entries.push(...websiteStatic.searchEntries(page.id, locale).map((entry) => ({ value: entry.value, label: entry.label, keywords: entry.keywords, href: `${url(locale, page)}#${entry.anchor}`, locale })))
   }
@@ -81,7 +99,8 @@ for (const page of pages) {
 } finally {
   await websiteStatic.close()
 }
-// Repository documents remain the source of search labels and headings. Their results link to source until routed documentation exists.
+// Repository documents remain the source of search labels and headings. A document with a page on this site is also found by the names and
+// the text of that page, and its result shows the page's title. Their results link to source until routed documentation exists.
 const glob = await import("node:fs/promises")
 async function scan(dir) {
   for (const item of await glob.readdir(dir, { withFileTypes: true })) {
@@ -95,7 +114,7 @@ async function scan(dir) {
       markdownHeadingCount += headings.length
       const document = `docs/${relative}`
       const routed = pages.find((candidate) => candidate.source === document && (candidate.docs || candidate.id === "changelog" || candidate.id === "docs-get-started" || candidate.id === "docs-design-tokens" || candidate.id === "docs-registry"))
-      entries.push({ value: `source:${relative}`, label: headings[0], keywords: headings.slice(1), ...(routed?.searchTerms?.ja?.length ? { searchTerms: routed.searchTerms.ja } : {}), href: routed ? url("ja", routed) : `https://github.com/ISSEI51/flow-design/blob/main/docs/${relative}`, locale: "ja" })
+      entries.push({ value: `source:${relative}`, label: headings[0], keywords: headings.slice(1), ...(routed ? { title: routed.ja.heading, ...searchNames(routed, "ja"), text: [...new Set([routed.ja.description, routed.ja.body, ...(routed.ja.usage ? [routed.ja.usage] : [])])] } : {}), href: routed ? url("ja", routed) : `https://github.com/ISSEI51/flow-design/blob/main/docs/${relative}`, locale: "ja" })
     }
   }
 }

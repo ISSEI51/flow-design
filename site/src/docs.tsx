@@ -1,5 +1,6 @@
 import { Fragment, useLayoutEffect, useState, type ComponentType } from "react"
 import { pages, pageUrl, type Locale, type SitePage } from "./content"
+import { CopyButton } from "./copy-button"
 import { DiagramFigures } from "./diagram-figure"
 import diagramManifest from "../content/diagrams.json"
 import { firstHtmlShown, usePageData, type GuideSection } from "./page-data"
@@ -40,14 +41,8 @@ function GuidelineRows({ rows }: { rows: NonNullable<GuideSection["rows"]> }) {
 }
 
 function CodeExample({ code }: { code: string }) {
-  const [copied, setCopied] = useState(false)
-  const [copyError, setCopyError] = useState(false)
   const parts = code.split(/("(?:[^"\\]|\\.)*"|\b(?:import|from|type|export|function|return|const|boolean)\b|<\/?[A-Z][A-Za-z]*)/g)
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(code); setCopied(true); setCopyError(false) }
-    catch { setCopied(false); setCopyError(true) }
-  }
-  return <div className="docs-code"><pre><code>{parts.map((part, index) => <span key={index} className={/^"/.test(part) ? "docs-code-string" : /^(?:import|from|type|export|function|return|const|boolean)$/.test(part) ? "docs-code-keyword" : /^<\/?[A-Z]/.test(part) ? "docs-code-tag" : undefined}>{part}</span>)}</code></pre><button type="button" data-needs-js onClick={() => { void copy() }}>{copied ? "Copied" : "Copy code"}</button>{copyError && <p className="docs-copy-error" role="alert">Could not copy the code. Select it and copy manually.</p>}</div>
+  return <div className="docs-code"><pre><code>{parts.map((part, index) => <span key={index} className={/^"/.test(part) ? "docs-code-string" : /^(?:import|from|type|export|function|return|const|boolean)$/.test(part) ? "docs-code-keyword" : /^<\/?[A-Z]/.test(part) ? "docs-code-tag" : undefined}>{part}</span>)}</code></pre><CopyButton code={code} label="Copy code" locale="en"/></div>
 }
 
 function SourceSections({ page, locale }: { page: SitePage; locale: Locale }) {
@@ -90,18 +85,11 @@ const keepHyphenatedNames = (part: string) => part.split(/(\s+)/).map((piece, in
 const breakAfterSeparators = (line: string) => line.split(/(?<=[/=])(?![/=])/).filter(Boolean).map((part, index) => <Fragment key={index}>{index > 0 && <wbr/>}{keepHyphenatedNames(part)}</Fragment>)
 
 export function CopyBlock({ code, locale, step }: { code: string; locale: Locale; step?: number }) {
-  const [copied, setCopied] = useState(false)
-  const [copyError, setCopyError] = useState(false)
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(code); setCopied(true); setCopyError(false) }
-    catch { setCopied(false); setCopyError(true) }
-  }
-  const text = copied ? (locale === "ja" ? "コピーしました" : "Copied") : (locale === "ja" ? "コピー" : "Copy")
   // Get Started has one button per step, so each accessible name says which step it copies.
-  const label = step === undefined ? undefined : locale === "ja" ? `手順 ${step} を${text}` : `${text} step ${step}`
+  const name = step === undefined ? undefined : locale === "ja" ? `手順 ${step} をコピー` : `Copy step ${step}`
   // One block per command line, so that a long line wraps under its own start (docs.css). The "\n" between the lines keeps
   // the text content equal to the command, for a manual copy.
-  return <div className="docs-code"><pre><code className="docs-code-lines">{code.split("\n").map((line, index) => <Fragment key={index}>{index > 0 && "\n"}<span className="docs-code-line">{breakAfterSeparators(line)}</span></Fragment>)}</code></pre><button type="button" data-needs-js aria-label={label} onClick={() => { void copy() }}>{text}</button>{copyError && <p className="docs-copy-error" role="alert">{locale === "ja" ? "コピーできませんでした。テキストを選択して手動でコピーしてください。" : "Could not copy. Select the text and copy it manually."}</p>}</div>
+  return <div className="docs-code"><pre><code className="docs-code-lines">{code.split("\n").map((line, index) => <Fragment key={index}>{index > 0 && "\n"}<span className="docs-code-line">{breakAfterSeparators(line)}</span></Fragment>)}</code></pre><CopyButton code={code} label={locale === "ja" ? "コピー" : "Copy"} name={name} locale={locale}/></div>
 }
 
 function Installation({ locale }: { locale: Locale }) {
@@ -119,7 +107,7 @@ function Preview({ page, locale, theme }: { page: SitePage; locale: Locale; them
   const [brand, setBrand] = useState<"neutral" | "blue" | "violet">("neutral")
   const [width, setWidth] = useState(960)
   if (!page.docs?.previewId || !Component) return null
-  return <section className="docs-section" aria-labelledby="docs-preview" data-needs-js><h2 id="docs-preview">{locale === "ja" ? "プレビュー" : "Preview"}</h2>
+  return <section className="docs-section" aria-labelledby="docs-preview" data-needs-js data-missing={locale === "ja" ? "プレビューを読み込めませんでした。" : "Preview could not load."}><h2 id="docs-preview">{locale === "ja" ? "プレビュー" : "Preview"}</h2>
     <div className="docs-preview-controls">{!isDirect && <label>{locale === "ja" ? "表示幅" : "Preview width"}<select value={width} onChange={(event) => setWidth(Number(event.target.value))}><option value={960}>{locale === "ja" ? "デスクトップ" : "Desktop"} · 960px</option><option value={768}>{locale === "ja" ? "タブレット" : "Tablet"} · 768px</option><option value={390}>{locale === "ja" ? "モバイル" : "Mobile"} · 390px</option><option value={320}>{locale === "ja" ? "モバイル" : "Mobile"} · 320px</option></select></label>}<label>{locale === "ja" ? "ブランド" : "Brand"}<select value={brand} onChange={(event) => setBrand(event.target.value as typeof brand)}><option value="neutral">{locale === "ja" ? "ニュートラル" : "Neutral"}</option><option value="blue">{locale === "ja" ? "青" : "Blue"}</option><option value="violet">{locale === "ja" ? "紫" : "Violet"}</option></select></label></div><p className="docs-status" role={status === "error" ? "alert" : "status"}>{status === "ready" ? (locale === "ja" ? "プレビューを操作できます。" : "Preview ready.") : status === "error" ? (locale === "ja" ? "プレビューを読み込めませんでした。" : "Preview could not be loaded.") : (locale === "ja" ? "プレビューを読み込み中です。" : "Loading preview.")}</p><Component id={page.docs.previewId} locale={locale} theme={theme} brand={brand} {...(isDirect ? {} : { width, onStatus: setStatus })}/>
   </section>
 }

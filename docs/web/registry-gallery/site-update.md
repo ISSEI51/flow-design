@@ -16,6 +16,6 @@
    - `latest` の版の tag と公開済み GitHub Release（draft、prerelease ではない）があり、tag の peeled commit が手元の tag と同じであること。`registry/`、lockfile、manifest がその tag の commit と byte 単位で同じであること。
    - 配布物を隔離した出力先に一度生成し、build 前に検査すること。対象は固定版ごとの JSON の SHA-256、tarball の SHA-256/SRI、latest の JSON と `latest` の固定版の一致、互換インストール URL、および公開中の HTTPS の固定版、latest、tarball、catalog、changelog との byte 単位の一致である。v0.1.2 が `latest` の時点では 340 JSON、3 tarball、latest 113 件を照合する。サイト build 後には、upload 対象の `site/dist` で同じ検査を繰り返す。
 6. `github-pages` Environment の main 制限と reviewer 設定を確認する。deploy job は開始直後に公開リポジトリの `refs/heads/main` を読み直し、dispatch SHA と一致しなければ停止する。その後、build job が upload した artifact のみを deploy する。build job の権限は `contents: read` と `actions: read`、deploy job の権限は `pages: write` と `id-token: write`。両 workflow は同じ concurrency group を使う。照合後から deploy API 実行までの間に main が進む競合は、この検査では防げない。
-7. 公開後に公開ホストで `node scripts/quality/check-release-http.mjs published` を実行し、固定版、latest、tarball の実 HTTP 応答を検査する。サイトの変更箇所も実 URL で確認し、run ID、attempt、SHA、Pages deployment URL と検査結果を記録する。
+7. 公開後に公開ホストで `node scripts/quality/check-release-http.mjs published` を実行し、固定版、latest、tarball の実 HTTP 応答を検査する。HTTP 502、503、504 と接続の切断だけは、同じファイルを最大 3 回まで要求し直し（2、5、15 秒後）、ログに記録する。要求し直した応答にも同じ検査を行う。要求し直すファイルが 3 個を超えた場合と、ほかの失敗では、すぐに不合格にする。サイトの変更箇所も実 URL で確認し、run ID、attempt、SHA、Pages deployment URL と検査結果を記録する。
 
 この workflow は tag、Release、Registry、Pages の設定を書き換えない。2026-12-14 の read-only GitHub API では、`github-pages` Environment の保護規則は `main` の branch policy 1 件だけで、required reviewer はなかった。独立承認を必須にする場合は、調整担当が Environment 設定を別途変更する必要がある。

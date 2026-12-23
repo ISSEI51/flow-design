@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react"
-import { connectPreview, previewFormIds, type PreviewOptions, type PreviewTheme, type PreviewTokens } from "./preview-contract"
+import { connectPreview, previewFormIds, previewPath, type PreviewOptions, type PreviewTheme, type PreviewTokens } from "./preview-contract"
 import type { Locale } from "./content"
+import { fileFailed } from "./site-files"
 import "./managed-preview.css"
 
 export type ManagedPreviewStatus = "loading" | "ready" | "error"
@@ -32,6 +33,7 @@ export const ManagedPreview = forwardRef<ManagedPreviewHandle, ManagedPreviewPro
   const [active, setActive] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [status, setStatus] = useState<ManagedPreviewStatus>("loading")
+  const [newVersion, setNewVersion] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
   const focusBeforeFullscreen = useRef<HTMLElement | null>(null)
   callback.current = props.onStatus
@@ -39,6 +41,8 @@ export const ManagedPreview = forwardRef<ManagedPreviewHandle, ManagedPreviewPro
   options.current = { locale: props.locale, theme: props.theme, state: props.state, width: props.width, tokens: JSON.parse(tokens) as PreviewTokens }
 
   const update = (next: ManagedPreviewStatus) => { setStatus(next); callback.current?.(next) }
+  const fail = () => { clearTimer(); update("error"); void fileFailed("file").then((failure) => setNewVersion(failure === "updated")) }
+  const retry = () => setAttempt((value) => value + 1)
   const clearTimer = () => { if (timer.current) clearTimeout(timer.current); timer.current = null }
   const send = (type: "configure" | "reset") => {
     const current = connection.current
@@ -50,7 +54,7 @@ export const ManagedPreview = forwardRef<ManagedPreviewHandle, ManagedPreviewPro
     timer.current = setTimeout(() => update("error"), 15_000)
   }
 
-  useImperativeHandle(ref, () => ({ reset: () => send("reset") }))
+  useImperativeHandle(ref, () => ({ reset: () => { if (connection.current?.isReady()) send("reset"); else if (status === "error") retry() } }))
   useEffect(() => {
     const target = wrapper.current
     if (!target) return
@@ -67,8 +71,15 @@ export const ManagedPreview = forwardRef<ManagedPreviewHandle, ManagedPreviewPro
       clearTimer(); update(response.type === "applied" ? "ready" : "error")
     })
     connection.current = current
-    timer.current = setTimeout(() => update("error"), 15_000)
-    return () => { clearTimer(); current.disconnect(); if (connection.current === current) connection.current = null }
+    timer.current = setTimeout(fail, 15_000)
+    // The frame reports "ready" before its load event. Without that report, a file of the preview is missing. WebKit has no load event
+    // for a frame without an answer, so a preview that takes long also asks the server.
+    const target = frame.current
+    let checks: ReturnType<typeof setTimeout>[] = []
+    const failUnlessReady = () => { if (!current.isReady() && connection.current === current) fail() }
+    target.addEventListener("load", () => { checks.push(setTimeout(failUnlessReady, 2_000)) }, { once: true })
+    checks.push(setTimeout(() => { if (!current.isReady()) fetch(previewPath, { method: "HEAD", cache: "no-store" }).catch(failUnlessReady) }, 3_000))
+    return () => { clearTimer(); checks.forEach(clearTimeout); current.disconnect(); if (connection.current === current) connection.current = null }
   }, [active, props.id, attempt])
   useEffect(() => { if (connection.current?.isReady()) send("configure") }, [props.locale, props.theme, props.state, props.width, tokens])
   useEffect(() => {
@@ -82,12 +93,12 @@ export const ManagedPreview = forwardRef<ManagedPreviewHandle, ManagedPreviewPro
     await wrapper.current?.requestFullscreen()
     setFullscreen(true)
   }
-  const text = props.locale === "ja" ? { loading: "プレビューを読み込んでいます", error: "プレビューを表示できません", retry: "再読み込み", reset: "初期化", fullscreen: "全画面", exit: "全画面を終了" } : { loading: "Loading preview", error: "Preview unavailable", retry: "Reload preview", reset: "Reset", fullscreen: "Full screen", exit: "Exit full screen" }
+  const text = props.locale === "ja" ? { loading: "プレビューを読み込んでいます", error: "プレビューを表示できません", retry: "再読み込み", newVersion: "プレビューを表示するにはページを再読み込みしてください。入力や選択は失われる場合があります。", reload: "再読み込み", reset: "初期化", fullscreen: "全画面", exit: "全画面を終了" } : { loading: "Loading preview", error: "Preview unavailable", retry: "Reload preview", newVersion: "Reload the page to show the preview. What you entered here may be lost.", reload: "Reload", reset: "Reset", fullscreen: "Full screen", exit: "Exit full screen" }
   return <div className="managed-preview" ref={wrapper} data-status={status}>
     <div className="managed-preview-actions"><button type="button" onClick={() => send("reset")} disabled={status !== "ready"}>{text.reset}</button><button type="button" onClick={toggleFullscreen}>{fullscreen ? text.exit : text.fullscreen}</button></div>
     <div className="managed-preview-viewport">
       {active ? <iframe key={`${props.id}-${attempt}`} ref={frame} sandbox={previewFormIds.has(props.id) ? "allow-scripts allow-forms" : "allow-scripts"} loading="lazy" title={props.title ?? (props.locale === "ja" ? `${props.id} のプレビュー` : `${props.id} preview`)} style={{ width: props.width ?? "100%" }} /> : <div className="managed-preview-space" style={{ width: props.width ?? "100%" }} />}
-      {active && status !== "ready" && <div className="managed-preview-status" role={status === "error" ? "alert" : "status"}>{text[status]}{status === "error" && <button type="button" onClick={() => setAttempt((value) => value + 1)}>{text.retry}</button>}</div>}
+      {active && status !== "ready" && <div className="managed-preview-status" role={status === "error" ? "alert" : "status"}>{status === "error" && newVersion ? <>{text.newVersion}<button type="button" onClick={() => window.flowFiles?.reload(false)}>{text.reload}</button></> : <>{text[status]}{status === "error" && <button type="button" onClick={retry}>{text.retry}</button>}</>}</div>}
     </div>
   </div>
 })

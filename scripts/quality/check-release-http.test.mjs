@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { tarballMediaTypes, verifyDependencies, verifyReleaseHttp } from "./check-release-http.mjs"
+import { maxRepeatedFiles, repeatingRequest, tarballMediaTypes, verifyDependencies, verifyReleaseHttp } from "./check-release-http.mjs"
 
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex")
 
@@ -177,4 +177,108 @@ test("an archived npm tarball must be served once, without redirect, with an all
   await assert.rejects(verifyReleaseHttp({ baseUrl, publicRoot: root, manifest }), /npm tarballs differ from manifest/)
   await rm(join(versionRoot, "extra-1.0.0.tgz"))
   assert.equal((await verifyReleaseHttp({ baseUrl, publicRoot: root, manifest })).packages, 1)
+})
+
+test("the published check repeats only temporary failures, and accepts the same answers", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "flow-release-http-repeat-"))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await mkdir(join(root, "r/v0.1.0"), { recursive: true })
+  const source = join(process.cwd(), "registry/releases/v0.1.0")
+  const names = ["button", "foundation", "support-lib-utils", "third-party-notices", "support-lib-tailwind-merge"].map((name) => `${name}.json`)
+  const read = async (name) => JSON.parse(await readFile(join(source, name), "utf8"))
+  const only = (value) => ({ ...value, items: value.items.filter((item) => names.includes(`${item.name}.json`)) })
+  const catalog = only(await read("catalog.json"))
+  const present = catalog.items.map((item) => `${item.name}.json`)
+  const files = { "registry.json": Buffer.from(JSON.stringify(only(await read("registry.json")))), "catalog.json": Buffer.from(JSON.stringify(catalog)) }
+  for (const name of present) files[name] = await readFile(join(source, name))
+  const served = new Map([["/flow-design/r/changelog.json", Buffer.from('{"source":"registry/releases/manifest.json","releases":[{"version":"v0.1.0"}]}')]])
+  for (const [name, bytes] of Object.entries(files)) for (const path of [`r/v0.1.0/${name}`, `r/${name}`]) served.set(`/flow-design/${path}`, bytes)
+  // Button depends on this archived npm tarball.
+  const tarball = "base-ui-react-1.9.0-flow.6036.1.tgz"
+  const tarballPath = `/flow-design/r/v0.1.0/${tarball}`
+  const released = JSON.parse(await readFile(join(process.cwd(), "registry/releases/manifest.json"), "utf8")).versions["v0.1.0"]
+  served.set(tarballPath, await readFile(join(source, tarball)))
+  for (const [path, bytes] of served) await writeFile(join(root, path.slice("/flow-design/".length)), bytes)
+  const manifest = { latest: "v0.1.0", cli: "4.23.1", versions: { "v0.1.0": { status: "released", files: Object.fromEntries(Object.entries(files).map(([name, bytes]) => [name, digest(bytes)])), packages: { [tarball]: released.packages[tarball] } } } }
+
+  // faults: path -> the answers before the right one; "always" repeats the last of them.
+  let faults = {}
+  const requests = new Map()
+  const server = createServer((request, response) => {
+    const count = requests.get(request.url) ?? 0
+    requests.set(request.url, count + 1)
+    const fault = faults[request.url]
+    const answer = fault?.always ?? fault?.once?.[count]
+    const json = { "Content-Type": request.url.endsWith(".tgz") ? "application/octet-stream" : "application/json" }
+    if (answer === "break") { request.socket.destroy(); return }
+    if (answer === "break in the body") { response.writeHead(200, { ...json, "Content-Length": 1000 }); response.write("{"); setTimeout(() => request.socket.destroy(), 20); return }
+    if (answer === "redirect") { response.writeHead(302, { Location: "/elsewhere" }); response.end(); return }
+    if (answer === "wrong bytes") { response.writeHead(200, json); response.end("{}"); return }
+    if (answer === "wrong type") { response.writeHead(200, { "Content-Type": "text/html" }); response.end(served.get(request.url)); return }
+    if (answer) { response.writeHead(answer); response.end(); return }
+    const bytes = served.get(request.url)
+    response.writeHead(bytes ? 200 : 404, json)
+    response.end(bytes)
+  })
+  await new Promise((done) => server.listen(0, "127.0.0.1", done))
+  t.after(() => new Promise((done) => server.close(done)))
+  const baseUrl = `http://127.0.0.1:${server.address().port}/flow-design`
+  const check = async (next, repeat = true) => {
+    faults = next
+    requests.clear()
+    const log = []
+    const repeating = repeatingRequest({ pauses: [1, 2, 3], log: (line) => log.push(line) })
+    const outcome = await verifyReleaseHttp({ baseUrl, publicRoot: root, manifest, ...(repeat ? { request: repeating.request } : {}) }).then((result) => ({ result }), (error) => ({ error }))
+    return { ...outcome, log, summary: repeating.summary() }
+  }
+  const path = "/flow-design/r/v0.1.0/foundation.json"
+  const { result: usual, error: unusual } = await check({})
+  assert.ifError(unusual)
+  assert.ok(usual.files >= 5, "the fixture has more files than the limit")
+  assert.deepEqual((await check({})).log, [])
+
+  for (const [answer, text] of [[502, "HTTP 502"], [503, "HTTP 503"], [504, "HTTP 504"], ["break", "connection failed ("], ["break in the body", "connection failed ("]]) {
+    const { result, log, summary } = await check({ [path]: { once: [answer] } })
+    assert.deepEqual(result, usual, String(answer))
+    assert.equal(log.length, 1, String(answer))
+    assert.ok(log[0].startsWith(`temporary failure: ${path}: ${text}`) && log[0].endsWith("attempt 1 of 4"), log[0])
+    assert.equal(summary, "repeated requests: 1 for 1 files")
+    assert.equal(requests.get(path), 2)
+  }
+  const last = await check({ [path]: { once: [503, 502, 503] } })
+  assert.deepEqual(last.result, usual)
+  assert.equal(last.summary, "repeated requests: 3 for 1 files")
+  assert.deepEqual((await check({ [tarballPath]: { once: [503] } })).result, usual)
+  assert.match((await check({ [tarballPath]: { once: [503, "wrong bytes"] } })).error.message, /manifest SHA-256/)
+  // A path that must be missing is checked in the same way.
+  assert.deepEqual((await check({ "/flow-design/r/candidate/button.json": { once: [503] } })).result, usual)
+
+  // The file still fails after the last attempt.
+  const always = await check({ [path]: { always: 503 } })
+  assert.match(always.error.message, /foundation\.json: HTTP status/)
+  assert.equal(requests.get(path), 4)
+  assert.equal(always.log.length, 4)
+  assert.ok((await check({ [path]: { always: "break" } })).error)
+  assert.equal(requests.get(path), 4)
+
+  // Many files: the check stops at the first file above the limit.
+  const failing = (count) => Object.fromEntries([...served.keys()].slice(0, count).map((name) => [name, { once: [503] }]))
+  assert.deepEqual((await check(failing(maxRepeatedFiles))).result, usual)
+  const many = await check(failing(served.size))
+  assert.match(many.error.message, /more than 3 files needed a repeated request/)
+  assert.equal(many.summary, "repeated requests: 3 for 4 files")
+
+  // Everything else fails at once, also when the next answer would be right, and also as the answer to a repeat.
+  for (const [answer, message] of [[404, /HTTP status/], [403, /HTTP status/], [500, /HTTP status/], [429, /HTTP status/], ["redirect", /fetch failed|redirect/], ["wrong bytes", /manifest SHA-256/], ["wrong type", /JSON MIME/]]) {
+    const { error, log } = await check({ [path]: { once: [answer] } })
+    assert.match(error?.message ?? "passed", message, String(answer))
+    assert.equal(requests.get(path), 1, String(answer))
+    assert.deepEqual(log, [], String(answer))
+    assert.match((await check({ [path]: { once: [503, answer] } })).error?.message ?? "passed", message, `503, then ${answer}`)
+    assert.equal(requests.get(path), 2, `503, then ${answer}`)
+  }
+
+  // Without repeatingRequest (the isolated mode), one temporary failure fails the check.
+  assert.match((await check({ [path]: { once: [503] } }, false)).error.message, /HTTP status/)
+  assert.equal(requests.get(path), 1)
 })
