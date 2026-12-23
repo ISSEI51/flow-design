@@ -56,6 +56,8 @@ const blockStorage = (page: Page) => page.addInitScript(() => {
 
 for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@webkit" }, () => {
   test.use({ viewport: view.viewport, isMobile: view.isMobile, hasTouch: view.hasTouch })
+  // A page that has just reloaded still loads files when the test ends, and their handlers would fail in the next test.
+  test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }))
 
   test("Search after a deployment reloads the page once and opens", async ({ page }) => {
     const deploy = await twoVersions(page)
