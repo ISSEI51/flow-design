@@ -477,6 +477,7 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
   })
 
   // 再試行が、Popover が閉じ終わる前にもう一度失敗した。次の再試行がある「更新失敗」へフォーカスを戻す（body に落とさない）
+  // フォーカスの移動先は、閉じる動きが終わったときに決まる。遅い環境でも、必ずその前に失敗が届くよう、閉じる動きを 2 秒に延ばす
   test("after a retry that fails again at once, focus is on the failure label, from which the next retry is reached", async ({ page }) => {
     await open(page)
     const region = page.getByTestId("strategic-trend")
@@ -491,9 +492,13 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
       await page.keyboard.press("Enter")
       const retry = (await openedDialog(page.getByRole("dialog"))).getByRole("button", { name: "再試行" })
       await retry.focus()
-      await page.evaluate(() => window.__fdReference!.control.clearRequests())
+      await page.evaluate(() => {
+        window.__fdReference!.control.clearRequests()
+        document.documentElement.style.setProperty("--duration-normal", "2s")
+      })
       await page.keyboard.press("Enter")
-      await expect(page.getByRole("dialog")).toHaveCount(0)
+      await expect(page.locator("[data-slot=analysis-region-refresh-failed-detail]")).toHaveCount(0, { timeout: 10_000 })
+      await page.evaluate(() => document.documentElement.style.removeProperty("--duration-normal"))
       // 再試行の要求が届き、もう一度失敗した
       expect(await page.evaluate(() => window.__fdReference!.control.requests().filter((r) => r.kind === "analytics.series").length)).toBeGreaterThan(0)
       await expect(trigger).toBeVisible()
