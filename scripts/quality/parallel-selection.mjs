@@ -43,6 +43,8 @@ export const LANES = Object.freeze({
  * test belongs to exactly one of the two lanes.
  */
 export const PAGES_CHROMIUM_SHARDS = Object.freeze({
+  // Added after the measurement (item 76): pages-chromium-2, because pages-label-row-wrap.spec.ts was added to the other lane.
+  "pages-access-recheck-return.spec.ts": 2,
   "pages-administration-members.spec.ts": 1,
   "pages-administration-roles.spec.ts": 1,
   "pages-administration-screenshots.spec.ts": 1,

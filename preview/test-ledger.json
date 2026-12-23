@@ -58,6 +58,7 @@
       "system-account-system.spec.ts"
     ],
     "Pages": [
+      "pages-access-recheck-return.spec.ts",
       "pages-administration-members.spec.ts",
       "pages-administration-roles.spec.ts",
       "pages-administration-screenshots.spec.ts",
