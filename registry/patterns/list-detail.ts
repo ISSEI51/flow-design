@@ -484,14 +484,23 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     const { element } = place
     if (!element) return
     if (!place.section) {
-      element.scrollTop = place.top
+      this.scrollTo(element, place.top)
       return
     }
     const { find, offset, past } = place.section
     const box = find()?.getBoundingClientRect()
     if (!box) return
     const edge = this.edge(element)
-    element.scrollTop += past >= 0 ? box.bottom - edge + past : box.top - edge - (-offset < box.height ? offset : 0)
+    this.scrollTo(element, element.scrollTop + (past >= 0 ? box.bottom - edge + past : box.top - edge - (-offset < box.height ? offset : 0)))
+  }
+
+  /**
+   * 今と同じ位置を設定しても、WebKit は、続けて行うスクロールアンカーの調整を取りやめない（上の領域が高くなった分だけ動く）。
+   * 1px 違う位置を先に設定して、必ずスクロールの位置を変える。描画の前に元へ戻すため、見えない
+   */
+  private scrollTo(element: HTMLElement, top: number) {
+    element.scrollTop = top > 1 ? top - 1 : top + 1
+    element.scrollTop = top
   }
 
   render() {

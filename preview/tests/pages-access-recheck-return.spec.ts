@@ -111,6 +111,21 @@ test.describe("成功した権限の確認の後の、読んでいた場所", { 
       expect(moved).toEqual({ "0.35": 0, "0.7": 0, "700": 0 })
     })
 
+  // 1 番目の領域の見出しは、件数を含む（「対応が必要な事項 2件」）ため、読み込み中と異なる。値が戻る時点のスクロールの量は、隠す前と同じ。
+  // 修正の前は、WebKit だけが、1 番目の領域が高くなった分（1440px で 102px、390px で 204px）動かした
+  test("Operational Dashboard: near the top, where the title of the region has a count, the reader sees the same place as before", async ({ page }) => {
+    await open(page, screens["Operational Dashboard"].route)
+    await scrollTo(page, 0.1)
+    await ready(page)
+    const before = await places(page)
+    expect(before[0], "the reader is inside the first region").toBeLessThan(0)
+    expect(before[1]).toBeGreaterThan(0)
+    await startCheck(page)
+    await finishCheck(page)
+    const after = await places(page)
+    expect(Math.max(...before.map((y, i) => Math.abs(after[i] - y)))).toBeLessThanOrEqual(1)
+  })
+
   // 確認の間に利用者が操作した場合は、内容が戻っても、ページを動かさない。上端の近く（20px）で操作し、前の場所（70 %）へ戻らないことを確かめる
   for (const action of ["scrolls", "presses a key", "presses the page", "moves the focus", "changes a condition"] as const)
     test(`Analysis Overview: when the reader ${action} during the check, the page does not move when the values return`, async ({ page }) => {
