@@ -64,7 +64,8 @@ export function App({ route, PageContent }: { route: ReturnType<typeof routeFrom
     setSearchOpen(true)
     if (!SearchDialog) loadSearch().then((loaded) => setSearchDialog(() => loaded), searchFailed)
   }
-  const changeSearchOpen = (next: boolean) => { setSearchOpen(next); if (!next) window.setTimeout(() => searchReturnFocus.current?.focus(), 0) }
+  // The page keeps its position, also when the keyboard opened the search far below the header.
+  const changeSearchOpen = (next: boolean) => { setSearchOpen(next); if (!next) window.setTimeout(() => searchReturnFocus.current?.focus({ preventScroll: true }), 0) }
   // setBrowserValues writes the label for macOS into the first HTML.
   const shortcutLabel = hydrated ? commandShortcutLabel() : "Ctrl+K"
   useCommandShortcut(() => openSearch())
