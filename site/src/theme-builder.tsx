@@ -80,7 +80,7 @@ export function ThemeBuilder({ locale }: { locale: Locale }) {
     window.setTimeout(() => URL.revokeObjectURL(url), 0)
     setMessage(locale === "ja" ? "CSS ファイルをダウンロードしました。" : "CSS file downloaded.")
   }
-  return <section className="tb" aria-label="Theme Builder" data-needs-js>
+  return <section className="tb" aria-label="Theme Builder" data-needs-js data-missing={locale === "ja" ? "Theme Builder を読み込めませんでした。" : "Theme Builder could not load."}>
     <div className="tb-intro"><div><p className="tb-kicker">01 / {locale === "ja" ? "設定" : "Configure"}</p><h2>{locale === "ja" ? "基本の設定" : "Start with the essentials"}</h2><p>{locale === "ja" ? "ブランド、書体、角丸を決めてから、必要な色を調整します。余白と操作領域は Flow Design の基準を維持します。" : "Set brand, type, and radius first. Refine individual colors when needed. Spacing and control sizes retain Flow Design defaults."}</p></div>
       <div className="tb-mode" role="group" aria-label={locale === "ja" ? "編集中のテーマ" : "Theme being edited"}><button type="button" aria-pressed={mode === "light"} onClick={() => setMode("light")}>{locale === "ja" ? "ライト" : "Light"}</button><button type="button" aria-pressed={mode === "dark"} onClick={() => setMode("dark")}>{locale === "ja" ? "ダーク" : "Dark"}</button></div>
     </div>

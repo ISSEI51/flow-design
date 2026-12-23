@@ -1,6 +1,7 @@
 import { readFile, writeFile, mkdir, unlink, copyFile } from "node:fs/promises"
 import { resolve, dirname } from "node:path"
 import { gzipSync } from "node:zlib"
+import { minify } from "vite"
 import { createHash } from "node:crypto"
 import { createPreviewArtifacts } from "./preview-artifacts.mjs"
 import { createWebsiteStaticRenderer } from "./website-static.mjs"
@@ -26,7 +27,7 @@ const firstHtmlModules = (page) => page.gallery || page.id === "gallery" ? ["src
   : page.id === "theme-builder" ? ["src/theme-builder.tsx"]
   : page.id === "docs" || page.id === "changelog" || page.id.startsWith("docs-") ? ["src/docs.tsx", ...(directPreviews.includes(page.docs?.previewId) ? ["src/component-preview.tsx"] : [])]
   : []
-function assetLinks(page) {
+function clientFiles(modules) {
   const scripts = new Set()
   const styles = new Set()
   const visit = (key, collect, seen) => {
@@ -41,8 +42,12 @@ function assetLinks(page) {
   // The shell already links its own files.
   const seen = new Set()
   visit("index.html", false, seen)
-  for (const key of firstHtmlModules(page)) visit(key, true, seen)
-  return [...[...styles].map((file) => `<link rel="stylesheet" crossorigin href="${base}${file}">`), ...[...scripts].map((file) => `<link rel="modulepreload" crossorigin href="${base}${file}">`)].join("")
+  for (const key of modules) visit(key, true, seen)
+  return { styles: [...styles], scripts: [...scripts] }
+}
+function assetLinks(page) {
+  const { styles, scripts } = clientFiles(firstHtmlModules(page))
+  return [...styles.map((file) => `<link rel="stylesheet" crossorigin href="${base}${file}">`), ...scripts.map((file) => `<link rel="modulepreload" crossorigin href="${base}${file}">`)].join("")
 }
 const entries = []
 // The names of a page: its heading and that of the other page of the same screen (Docs and Gallery). In Japanese, the
@@ -59,6 +64,7 @@ const sitemap = []
 let markdownHeadingCount = 0
 const pageData = await createPageData(pages)
 const websiteStatic = await createWebsiteStaticRenderer()
+const headScript = (await minify("head.js", websiteStatic.headScript(clientFiles(["src/search.tsx"]).scripts.map((file) => `${base}${file}`)))).code.trim()
 try {
 for (const page of pages) {
   for (const locale of ["ja", "en"]) {
@@ -68,10 +74,12 @@ for (const page of pages) {
     const head = `<title>${escape(copy.title)}</title><meta name="description" content="${escape(copy.description)}">${page.published ? "" : '<meta name="robots" content="noindex">'}<link rel="canonical" href="${canonical}"><link rel="alternate" hreflang="ja" href="${origin}${url("ja", page)}"><link rel="alternate" hreflang="en" href="${origin}${url("en", page)}"><link rel="alternate" hreflang="x-default" href="${origin}${url("en", page)}"><meta property="og:type" content="website"><meta property="og:title" content="${escape(copy.title)}"><meta property="og:description" content="${escape(copy.description)}"><meta property="og:url" content="${canonical}"><meta property="og:locale" content="${locale === "ja" ? "ja_JP" : "en_US"}"><meta property="og:locale:alternate" content="${other === "ja" ? "ja_JP" : "en_US"}">`
     const themeBoot = `<script>try{const saved=localStorage.getItem('flow-design-theme');const dark=saved==='dark'||(saved!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',dark);document.documentElement.style.colorScheme=dark?'dark':'light'}catch{const dark=matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.classList.toggle('dark',dark);document.documentElement.style.colorScheme=dark?'dark':'light'}</script>`
     // Without JavaScript, controls that need it are hidden; all text and links stay.
-    const noScript = "<noscript><style>[data-needs-js]{display:none!important}</style></noscript>"
+    // When the scripts cannot be loaded (site/src/site-files.ts), they are hidden too, but keep their space, so that nothing moves. The
+    // menu works without the scripts, and a large area says what is missing.
+    const noScript = "<noscript><style>[data-needs-js]{display:none!important}</style></noscript><style>[data-scripts] [data-needs-js]{visibility:hidden!important}[data-scripts] .mobile-menu-button{visibility:visible}[data-scripts] .gallery-stage-inner{display:none}[data-scripts] [data-missing]{position:relative}[data-scripts] [data-missing]::before{content:attr(data-missing);position:absolute;visibility:visible}</style>"
     const { content, dataElement } = await websiteStatic.render(page, locale, await pageData(page, locale))
     // async: the browser ends the HTML, and goes to the fragment of the URL, without waiting for the script.
-    const html = shell.replace('<script type="module"', '<script type="module" async').replace('<html lang="en">', `<html lang="${locale}">`).replace("<head>", () => `<head>${themeBoot}<script>${websiteStatic.headScript}</script>`).replace(/<title>Flow Design<\/title>/, head).replace("</head>", () => `${assetLinks(page)}${noScript}</head>`).replace('<div id="root"></div>', () => `<div id="root">${content}</div>${dataElement}`)
+    const html = shell.replace('<script type="module"', '<script type="module" async').replace('<html lang="en">', `<html lang="${locale}">`).replace("<head>", () => `<head>${themeBoot}<script>${headScript}</script>`).replace(/<title>Flow Design<\/title>/, head).replace("</head>", () => `${assetLinks(page)}${noScript}</head>`).replace('<div id="root"></div>', () => `<div id="root">${content}</div>${dataElement}`)
     const file = resolve(dist, locale, page.path, "index.html")
     await mkdir(dirname(file), { recursive: true })
     await writeFile(file, html)

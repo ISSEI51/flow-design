@@ -25,7 +25,9 @@ appScript.addEventListener("load", () => {
   window.parent.postMessage({ channel: previewChannel, version: 1, type: "ready", id, generation }, expectedParentOrigin)
 })
 appScript.addEventListener("error", () => { if (output) output.textContent = "Preview unavailable" })
-document.head.append(appScript)
+// Without its CSS the preview would show a wrong screen. The page around the frame then reports that the preview is missing.
+if (document.querySelector<HTMLLinkElement>("link[rel=stylesheet]")?.sheet) document.head.append(appScript)
+else if (output) output.textContent = "Preview unavailable"
 let latestRequestId: string | null = null
 let delayedResponse: number | null = null
 window.addEventListener("message", (event) => {
