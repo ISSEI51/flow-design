@@ -125,7 +125,7 @@ test("English direct HTML and hydrated Docs expose source-based decisions and st
       await expect(page.getByRole("heading", { name: "Defaults declared by exported functions" })).toBeVisible()
       await page.context().grantPermissions(["clipboard-write"], { origin: new URL(page.url()).origin })
       await page.getByRole("button", { name: "Copy code" }).click()
-      await expect(page.getByRole("button", { name: "Copied" })).toBeVisible()
+      await expect(page.locator(".docs-code").getByRole("status").filter({ hasText: "Copied" })).toHaveCount(1)
     }
     if (path === "pages/analysis-overview") {
       const related = page.getByRole("region", { name: "Related" })
@@ -141,7 +141,7 @@ test("code copy explains a denied Clipboard write", async ({ page }) => {
   })
   await page.goto("en/docs/components/button/")
   await page.getByRole("button", { name: "Copy code" }).click()
-  await expect(page.getByRole("alert")).toHaveText("Could not copy the code. Select it and copy manually.")
+  await expect(page.getByRole("alert")).toHaveText("Could not copy. Select the text and copy it manually.")
   await expect(page.getByRole("button", { name: "Copy code" })).toBeVisible()
 })
 
