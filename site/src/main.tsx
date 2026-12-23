@@ -1,30 +1,27 @@
-import { StrictMode } from "react"
-import { createRoot } from "react-dom/client"
-import { App, type PageContent } from "./app"
-import { routeFromPath, type PageId } from "./content"
-import "./style.css"
-import "./site-theme.css"
+import { createRoot, hydrateRoot } from "react-dom/client"
+import { routeFromPath } from "./content"
+import { loadPageContent, Site } from "./page-content"
+import { loadPageData } from "./page-data"
 
-async function loadPageContent(id?: PageId): Promise<PageContent | undefined> {
-  if (id === "gallery" || id?.startsWith("gallery-")) {
-    const { GalleryIndex, GalleryDetail } = await import("./gallery")
-    return id === "gallery" ? GalleryIndex : GalleryDetail
-  }
-  if (id === "docs" || id === "changelog" || id?.startsWith("docs-")) {
-    return (await import("./docs")).default
-  }
-  if (id === "theme-builder") {
-    return (await import("./theme-builder")).ThemeBuilder
-  }
+/** Components measure the page when they start, so its CSS must be there. The load event ends the wait also when a file failed. */
+async function stylesheetsLoaded() {
+  const pending = [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].filter((link) => !link.sheet)
+  if (!pending.length || document.readyState === "complete") return
+  const settled = (link: HTMLLinkElement) => new Promise((done) => { link.onload = link.onerror = done })
+  await Promise.race([Promise.all(pending.map(settled)), new Promise((done) => window.addEventListener("load", done, { once: true }))])
 }
 
 async function mount() {
+  // The script is async, so it can start before the browser has read the whole first HTML.
+  if (document.readyState === "loading") await new Promise((done) => document.addEventListener("DOMContentLoaded", done, { once: true }))
   const route = routeFromPath(window.location.pathname)
-  // Keep the prerendered content visible until the initial route can render.
-  const PageContent = await loadPageContent(route?.page.id)
-  createRoot(document.getElementById("root")!).render(
-    <StrictMode><App route={route} PageContent={PageContent}/></StrictMode>,
-  )
+  // The first HTML stays as it is until React can render the same page; React then keeps its elements.
+  const [PageContent, data] = await Promise.all([loadPageContent(route?.page), loadPageData(route), stylesheetsLoaded()])
+  const root = document.getElementById("root")!
+  const site = <Site route={route} PageContent={PageContent} data={data}/>
+  // Without a route (for example a URL that ends in index.html), App only goes to Home, so its content differs from the first HTML.
+  if (route && root.hasChildNodes()) hydrateRoot(root, site)
+  else createRoot(root).render(site)
 }
 
 void mount().catch((error: unknown) => console.error("Unable to load the interactive page", error))

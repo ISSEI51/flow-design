@@ -28,7 +28,7 @@ test("the Reference Application keeps the body that explains how its pages conne
     ["en", "A working business application connecting all 20 pages through one simulated backend.", "Create or edit a customer and see the change flow through dashboards, analysis, and notifications.", "simulated backend"],
   ] as const) {
     const html = await (await request.get(`${locale}/gallery/reference-application/`)).text()
-    expect(html).toContain(`<p class="intro">${body}</p>`)
+    expect(html).toContain(`<p>${body}</p>`)
     expect(html).toContain(`<p>${note}</p>`)
     await page.goto(`${locale}/gallery/reference-application/`)
     await expect(page.locator(".gallery-detail-heading p")).toHaveText(body)

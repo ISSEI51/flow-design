@@ -25,6 +25,11 @@ CAPTION_JA_OVERRIDES = {
 }
 
 
+def svg_size(name):
+    svg = ET.parse(DIAGRAMS / f"{name}-light.svg").getroot()
+    return int(svg.get("width", "").removesuffix("px")), int(svg.get("height", "").removesuffix("px"))
+
+
 def main():
     pages = json.loads((ROOT / "site" / "content" / "pages.json").read_text())
     source_pages = defaultdict(list)
@@ -36,14 +41,16 @@ def main():
         if path.stem.endswith("-en"):
             continue
         values = [cell.get("value", "") for cell in ET.parse(path).iter("mxCell")]
-        svg = ET.parse(DIAGRAMS / f"{path.stem}-light.svg").getroot()
-        width = int(svg.get("width", "").removesuffix("px"))
-        height = int(svg.get("height", "").removesuffix("px"))
+        # The English labels make some figures wider. The heights are equal.
+        width, height = svg_size(path.stem)
+        width_en, height_en = svg_size(f"{path.stem}-en")
+        if height_en != height:
+            raise ValueError(f"Different height of the English figure: {path.stem}")
         accessible = accessibility.get(path.stem)
         if (not accessible or not accessible.get("titleEn") or not accessible.get("altEn")
                 or JAPANESE.search(accessible["titleEn"] + accessible["altEn"])):
             raise ValueError(f"Missing or untranslated English alternative text: {path.stem}")
-        records[path.stem] = {"name": path.stem, **accessible, "width": width, "height": height,
+        records[path.stem] = {"name": path.stem, **accessible, "width": width, "widthEn": width_en, "height": height,
                               "textCellsJa": sum(bool(JAPANESE.search(v)) for v in values),
                               "sources": [], "sitePages": []}
     if set(accessibility) != set(records):

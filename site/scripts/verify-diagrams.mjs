@@ -20,7 +20,9 @@ export async function verifyDiagrams(dist, pages) {
       const file = `${diagram.name}${locale === "en" ? "-en" : ""}-${theme}.svg`
       assert.ok(outputs.includes(file), `Missing public SVG: ${file}`)
       const svg = await readFile(resolve(diagramDir, file), "utf8")
-      assert.match(svg, /<svg\b/)
+      // The page reserves the figure's space with this size while the image loads.
+      const [, width, height] = svg.match(/<svg\b[^>]* width="(\d+)px" height="(\d+)px"/) ?? []
+      assert.deepEqual([Number(width), Number(height)], [locale === "en" ? diagram.widthEn : diagram.width, diagram.height], `Wrong size of ${file} in site/content/diagrams.json`)
       if (locale === "en") {
         const text = [...svg.matchAll(/<text\b[^>]*>(.*?)<\/text>/gs)].map((match) => match[1]).join(" ")
         assert.ok(!japanese.test(text), `Japanese text or punctuation in English SVG: ${file}`)

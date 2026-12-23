@@ -177,7 +177,7 @@ jobs:
       # Playwright's system packages come from the Ubuntu archive only; a failing other source (HTTP 403 from
       # packages.microsoft.com in run 49198518588) would fail apt-get update. scripts/verify/apt-sources.mjs
       - run: node scripts/verify/apt-sources.mjs prune
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium webkit
       - run: npm run site:test
       - run: npm run site:test:dev
       - name: Preserve review screenshots and browser traces

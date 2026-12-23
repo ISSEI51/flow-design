@@ -11,7 +11,12 @@ export default defineConfig({
   workers: 2,
   reporter: "list",
   outputDir: "test-results",
-  use: { baseURL: `http://127.0.0.1:${port}/flow-design/`, browserName: "chromium" },
+  use: { baseURL: `http://127.0.0.1:${port}/flow-design/` },
+  // Tests with the @webkit tag also run in WebKit.
+  projects: [
+    { name: "chromium", use: { browserName: "chromium" } },
+    { name: "webkit", use: { browserName: "webkit" }, grep: /@webkit/ },
+  ],
   webServer: {
     command: `npx vite preview --config vite.config.ts --host 127.0.0.1 --port ${port} --strictPort`,
     cwd: fileURLToPath(new URL(".", import.meta.url)),

@@ -21,7 +21,7 @@ html[lang="en"] .docs-index h1{font-size:clamp(2.7rem,4.65vw,5.2rem);letter-spac
 .docs-section{padding:3rem 0;border-bottom:1px solid var(--border);scroll-margin-top:2rem}
 .docs-section h2,.docs-general h2{font-size:clamp(1.6rem,2.3vw,2.4rem);letter-spacing:-.05em;margin:0 0 1.3rem}
 .docs-section h3{font-size:1rem;margin:2rem 0 1rem}
-.docs-section p,.docs-general p,.docs-general li{line-height:1.8;color:var(--muted-foreground)}
+.docs-section p,.docs-general p,.docs-general li{line-height:1.8;color:var(--muted-foreground);overflow-wrap:anywhere}
 .docs-section a,.docs-general a{font-weight:600;text-decoration:underline;text-underline-offset:4px}
 .docs-section pre,.docs-general pre{padding:1.3rem;overflow-x:auto;border:1px solid var(--border);background:var(--muted);border-radius:.55rem;color:var(--foreground);font-size:.85rem;line-height:1.65}
 /* The copy button sits beside the first code line, so no line scrolls under it and the block gets no extra row.
@@ -54,4 +54,6 @@ html[lang="en"] .docs-index h1{font-size:clamp(2.7rem,4.65vw,5.2rem);letter-spac
 .docs-back{margin-top:4rem}
 .docs-release{border-top:1px solid var(--border);padding:2rem 0}.docs-release header{display:flex;align-items:baseline;justify-content:space-between;gap:1rem}.docs-release h2{font-size:1.8rem;letter-spacing:-.04em;margin:0}.docs-release h3{margin:1.5rem 0 .5rem}.docs-release time{color:var(--muted-foreground)}.docs-release ul{padding-left:1.5rem}.docs-release li{line-height:1.7;margin:.35rem 0}.docs-release > a{display:inline-block;margin-top:1rem}
 @media(max-width:800px){.docs-index-group{display:block}.docs-index-intro{margin-bottom:2rem}.docs-body{display:block}.docs-aside{display:none}}
+/* 2.7rem from 390px; below it, "implementation." still fits on one line at 320px. */
+@media(max-width:560px){html[lang="en"] .docs-index h1{font-size:clamp(1.9rem,11.07vw,2.7rem)}}
 @media(max-width:560px){.docs-entry-links{grid-template-columns:1fr}.docs-index h1{font-size:clamp(2rem,9vw,3rem)}.docs-topics ul{columns:1}.docs-index,.docs-detail,.docs-general{padding-top:2rem}.docs-index header{padding-bottom:2.5rem}.docs-guidelines{display:none}.docs-guideline-cards{display:block}}

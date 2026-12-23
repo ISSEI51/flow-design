@@ -63,14 +63,18 @@ test("English static Docs heading fits a 320 px browser without JavaScript", asy
   const context = await browser.newContext({ viewport: { width: 320, height: 800 }, javaScriptEnabled: false })
   const page = await context.newPage()
   await page.goto("en/docs/")
-  const heading = page.locator("main > .hero h1")
+  const heading = page.locator("main .docs-index h1")
   await expect(heading).toHaveText("From design to implementation.")
   const dimensions = await page.evaluate(() => {
-    const element = document.querySelector<HTMLElement>("main > .hero h1")!
+    const element = document.querySelector<HTMLElement>("main .docs-index h1")!
     return { viewport: innerWidth, documentWidth: document.documentElement.scrollWidth, headingWidth: element.clientWidth, textWidth: element.scrollWidth }
   })
   expect(dimensions.documentWidth).toBeLessThanOrEqual(dimensions.viewport)
   expect(dimensions.textWidth).toBeLessThanOrEqual(dimensions.headingWidth)
+  // The dependency names in the installation section are long words.
+  await page.goto("en/docs/components/button/")
+  await expect(page.getByText(/^npm dependencies: /)).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
   await context.close()
 })
 
@@ -115,8 +119,9 @@ test("Gallery uses a distributed dark Reference image", async ({ page, request }
   expect(await response.text()).toContain("reference-application-dashboard-en-dark.png")
   await page.addInitScript(() => localStorage.setItem("flow-design-theme", "dark"))
   await page.goto("en/gallery/")
-  const image = page.locator(".gallery-feature img")
+  const image = page.locator(".gallery-feature img:visible")
   await expect(image).toHaveAttribute("src", /reference-application-dashboard-en-dark\.png$/)
-  expect(await image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0)
+  // The image is lazy, so the load event does not wait for it.
+  await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0)
   await expect(page.locator(".gallery-feature .lucide-arrow-right")).toHaveCount(1)
 })
