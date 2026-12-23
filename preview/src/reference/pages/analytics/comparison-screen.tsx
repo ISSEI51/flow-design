@@ -254,7 +254,7 @@ function ComparisonLoaded({
       notice={notice}
       drillLink={(request) => (canDrill ? router.linkProps(drillDestination(request, "analytics.comparison")) : null)}
       overviewLink={router.linkProps(siblingDestination("analytics.overview", analysis.query, range ? day(range) : null, { metric: overviewMetricIds.includes(metric) ? metric : undefined, dimension, basis }))}
-      accessUnverified={accessUnverifiedOf(verifying, access)}
+      accessUnverified={accessUnverifiedOf(access)}
       restore={record?.position ?? null}
       onLeave={(position) => router.records.write<Record_>(RECORD, scopeKey, { position })}
     />

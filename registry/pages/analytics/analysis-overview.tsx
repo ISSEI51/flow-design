@@ -13,6 +13,7 @@ import { AnalysisRegion, AnalysisScopeNote, revealOrder } from "@/patterns/analy
 import { compareValues } from "@/patterns/comparison"
 import { DataRegionError } from "@/patterns/data-states"
 import { DrillDownLink, type AnalysisPosition } from "@/patterns/drill-down"
+import { RecheckReturn } from "@/patterns/list-detail"
 import { ComparisonValue, Metric, MetricDefinition, MetricGroup } from "@/patterns/metric"
 import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
 import { PageLayout } from "@/patterns/page-layout"
@@ -20,7 +21,7 @@ import { SectionStack } from "@/patterns/section-layout"
 import { ViewSwitcher } from "@/patterns/view-switcher"
 
 import { AccessUnverified, AnalyticsConditions, AppliedConditionsText, BreakdownBars, ComparisonPlaceholder, DetailTable, Incomparable, RegionSelect, TrendChart, useLeaveLink, usePageRestore } from "./analytics-parts"
-import { baselineName, comparisonFor, comparisonShort, dateText, fmt, includesToday, pairFormat, pendingFreshness, regionError, shownComparisonPlacement, staleUnfairNote, unfairNote, unfairReason, type AccessUnverifiedState, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type BreakdownGroup, type DetailColumn, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
+import { baselineName, comparisonFor, comparisonShort, dateText, fmt, includesToday, pairFormat, pendingFreshness, regionError, shownComparisonPlacement, staleUnfairNote, unfairNote, unfairReason, withheld, type AccessUnverifiedState, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type BreakdownGroup, type DetailColumn, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
 
 // Flow Design Pages / Analytics / Analysis Overview（分析の概要）
 // 原因と根拠を確かめる画面。考える順：主要な指標 → 推移 → 内訳 → 明細と次の操作。定義は docs/web/pages/analysis-overview.md。
@@ -147,15 +148,15 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
   view,
   onViewChange,
   crossFilter,
-  summary,
-  trend,
-  breakdown,
-  details,
+  summary: summaryState,
+  trend: trendState,
+  breakdown: breakdownState,
+  details: detailsState,
   detailColumns,
   detailRowKey,
   detailOrder,
   notice,
-  freshness,
+  freshness: resultFreshness,
   drillLink,
   comparisonLink,
   accessUnverified,
@@ -166,6 +167,12 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
   locale = "ja",
 }: AnalysisOverviewProps<M, F, D, R>) {
   const en = locale === "en"
+  // 最新の権限を確認できない間は、製品が値を渡していても使わない
+  const summary = withheld(summaryState, accessUnverified, locale)
+  const trend = withheld(trendState, accessUnverified, locale)
+  const breakdown = withheld(breakdownState, accessUnverified, locale)
+  const details = withheld(detailsState, accessUnverified, locale)
+  const freshness = accessUnverified ? null : resultFreshness
   const root = React.useRef<HTMLDivElement>(null)
   const leave = useLeaveLink({ root, onLeave, scrollElement })
   const link = (request: DrillRequest<M, F, D>) => {
@@ -200,6 +207,13 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
 
   return (
     <PageLayout width="wide" data-testid="analysis-overview">
+      <RecheckReturn
+        unverified={Boolean(accessUnverified)}
+        hidden={Boolean(accessUnverified) || [summary, trend, breakdown, details].some((s) => s.status === "loading")}
+        conditions={JSON.stringify([analysis.query, metric, dimension, view])}
+        root={root}
+        scrollElement={scrollElement}
+      />
       <div ref={root} className="flex min-w-0 flex-col gap-8">
         <PageHeader>
           <PageHeaderContent>

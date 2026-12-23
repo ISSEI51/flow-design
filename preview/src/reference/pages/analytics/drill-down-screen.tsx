@@ -244,7 +244,7 @@ function DrillDownLoaded({
           </div>
         )
       }}
-      accessUnverified={accessUnverifiedOf(verifying, access)}
+      accessUnverified={accessUnverifiedOf(access)}
       restore={record?.position ?? null}
       onLeave={(position) => router.records.write<Record_>(RECORD, scopeKey, { position, search: searchInput })}
     />

@@ -38,6 +38,12 @@ export function useReloadOnWorkspaceDay(result: { status: string; reload: () => 
 }
 
 /**
+ * 検品用。アドレスに ?registry-only がある場合、プレビューだけが持つ補助（ContextDisplayFocus と、再確認に失敗した間に値を渡さない処理）を
+ * 使わない。Registry の部品だけを使う製品と同じ条件で、Registry の画面のフォーカスと、値を隠す動作を確かめる
+ */
+export const registryOnly = () => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("registry-only")
+
+/**
  * 画面の入口の表示。hidden：権限がない。access-error：認可を確かめられない。failure：集計の文脈の取得の失敗。
  * pending：認可の確認と、文脈の取得の間。content：画面の内容。
  * access-stale：画面の見出しと条件と、領域の場所の「最新の権限を確認できませんでした」（分析の画面だけ）
@@ -55,6 +61,7 @@ type ContextDisplayFocusProps = { display: ContextDisplay; heading: RefObject<HT
  *   フォーカスのあった要素が、置き換えより前に外れて body に移っていた場合も、body にあったとして動かさない。以前の focusin と focusout の
  *   記録では、要素を取り除いても focusout を送らない WebKit だけが、外れた要素を記録したままになり、h1 へ移した（PR #139 の差分のレビューの D-L2）
  * - 移すときは、スクロールしない（preventScroll。内容を表示していた位置のまま、読み上げとキーボードの位置だけを h1 に置く）
+ * - Registry の画面が同じ更新で先に h1 へ移した場合（RecheckReturn。子の componentDidUpdate が先に呼ばれる）は、body ではないため、何もしない
  * heading を、内容以外の表示の h1 に渡す。内容の表示の h1 は、同じ親の中から探す（App Shell の main の h1 と同じ規則）
  */
 export class ContextDisplayFocus extends Component<ContextDisplayFocusProps> {
@@ -70,6 +77,7 @@ export class ContextDisplayFocus extends Component<ContextDisplayFocusProps> {
 
   componentDidUpdate(_props: ContextDisplayFocusProps, _state: unknown, focused: Element | null) {
     this.rememberContainer()
+    if (registryOnly()) return
     if (!focused || focused === document.body || focused.isConnected) return
     const active = document.activeElement
     if (active && active !== document.body) return

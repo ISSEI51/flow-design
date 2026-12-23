@@ -669,8 +669,8 @@ test.describe("Reference Application: the analysis context of the analytics scre
   ] as const
   // 模擬の時計を、検品が advance で進めるときだけ進める（Date.now を止め、時計が実時間に合わせて進まないようにする。pages-app-flows.spec.ts と同じ）
   const stopRealTime = (page: Page) => page.clock.setFixedTime(new Date("2026-11-25T10:00:00+09:00"))
-  const openApp = async (page: Page, route: string, beforeSignIn?: () => Promise<unknown>) => {
-    await page.goto(`/#/reference-app?route=${route}`)
+  const openApp = async (page: Page, route: string, beforeSignIn?: () => Promise<unknown>, search = "") => {
+    await page.goto(`/${search}#/reference-app?route=${route}`)
     await page.waitForFunction(() => window.__fdReference !== undefined)
     await beforeSignIn?.()
     await page.evaluate(() => window.__fdReference!.control.signInAs("usr_sato" as never))
@@ -1345,6 +1345,200 @@ test.describe("Reference Application: the analysis context of the analytics scre
     await frames(page)
     await expect(page.locator("main h1")).toBeFocused()
   })
+
+  /** 利用者は何も押さない。次の権限の変更の知らせで、再確認に成功する */
+  const recoverByItself = async (page: Page, region: string) => {
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.failAlways("access.get", null)
+      c.setRolePermissions("rol_hq_viewer", ["analytics.view"])
+    })
+    await expect(page.getByTestId("analytics-access-stale")).toHaveCount(0)
+    await expect(page.getByTestId(region)).toHaveAttribute("data-status", "ready", { timeout: 10_000 })
+    await settle(page)
+    await frames(page)
+  }
+  const mainTop = (page: Page) => page.locator("main").evaluate((main) => main.scrollTop)
+  /** 見出しを上端より past px 上に置ける（下に十分な内容がある）最後の領域まで、main をスクロールする（領域の途中を見ている）。その領域の番号を返す */
+  const readRegion = async (page: Page, past: number) => {
+    const index = await page.locator("main").evaluate((main, past) => {
+      const start = main.getBoundingClientRect().top
+      const wanted = [...main.querySelectorAll("[data-slot=analysis-region]")].map((r) => main.scrollTop + r.getBoundingClientRect().top - start + past)
+      const index = wanted.filter((top) => top <= main.scrollHeight - main.clientHeight).length - 1
+      main.scrollTop = wanted[index]
+      return index
+    }, past)
+    await frames(page)
+    return index
+  }
+  /** 領域の、main の見える範囲の上端からの距離 */
+  const regionTop = (page: Page, index: number) =>
+    page.locator("main").evaluate((main, index) => Math.round(main.querySelectorAll("[data-slot=analysis-region]")[index].getBoundingClientRect().top - main.getBoundingClientRect().top), index)
+
+  // 修正の前（知らせだけを示した実装）は、画面の上端（0px）に戻った。知らせを示している間に幅が変わり、上の領域の高さが変わっても、同じ場所を見せる
+  for (const s of accessScreens)
+    test(`${s.name}: when access is verified again without an action of the reader, the reader sees the same place as before`, async ({ page }) => {
+      await stopRealTime(page)
+      await openApp(page, s.route)
+      await expect(page.getByTestId(s.id)).toBeVisible()
+      for (const [width, later] of [[390, 390], [1280, 1280], [1280, 1000]] as const) {
+        await page.setViewportSize({ width, height: 600 })
+        await settle(page)
+        await frames(page)
+        const index = await readRegion(page, 60)
+        const before = await regionTop(page, index)
+        expect(before, `${width}px: the reader is inside a region`).toBeLessThan(0)
+        const scrolled = await mainTop(page)
+        expect(scrolled).toBeGreaterThan(200)
+        await failAccess(page)
+        await expect(page.getByTestId("analytics-access-stale")).toBeVisible({ timeout: 10_000 })
+        await frames(page)
+        expect(await mainTop(page), "the page with the notice is shorter").toBeLessThan(scrolled)
+        await page.setViewportSize({ width: later, height: 600 })
+        await recoverByItself(page, s.region)
+        await expect.poll(async () => Math.abs((await regionTop(page, index)) - before), `${width}px to ${later}px`).toBeLessThanOrEqual(1)
+      }
+    })
+
+  test("Drill-down Detail: when the list is shorter after access is verified again, the reader sees the heading of the list, not another place", async ({ page }) => {
+    await stopRealTime(page)
+    await openApp(page, DRILL)
+    await expect(page.getByTestId("drill-down-detail")).toBeVisible()
+    await page.setViewportSize({ width: 390, height: 360 })
+    await settle(page)
+    await frames(page)
+    expect(await readRegion(page, 900)).toBe(0)
+    await failAccess(page)
+    await expect(page.getByTestId("analytics-access-stale")).toBeVisible({ timeout: 10_000 })
+    // 閲覧できる明細が 3 件に減った
+    await page.evaluate(() => {
+      const analytics = window.__fdReference!.api.analytics
+      const details = analytics.details
+      analytics.details = async (...args) => {
+        const result = await details(...args)
+        return { ...result, rows: result.rows.slice(0, 3), total: 3 }
+      }
+    })
+    await recoverByItself(page, "drill-results")
+    await expect(page.getByTestId("drill-count")).toHaveText("3件")
+    await expect.poll(async () => Math.abs(await regionTop(page, 0))).toBeLessThanOrEqual(1)
+  })
+
+  // 知らせの後に利用者が操作した場合は、内容が戻っても、ページを動かさない
+  for (const action of ["scrolls", "moves the focus", "changes a condition", "verifies access again"] as const)
+    test(`Analysis Overview: when the reader ${action} while the notice is shown, the page does not move when the values return`, async ({ page }) => {
+      await stopRealTime(page)
+      await openApp(page, OVERVIEW)
+      await expect(page.getByTestId("analysis-overview")).toBeVisible()
+      await page.setViewportSize({ width: 390, height: 600 })
+      await settle(page)
+      await frames(page)
+      await readRegion(page, 60)
+      await failAccess(page)
+      const notice = page.getByTestId("analytics-access-stale")
+      await expect(notice).toBeVisible({ timeout: 10_000 })
+      await frames(page)
+      const period = page.getByTestId("analytics-conditions").getByRole("combobox").first()
+      if (action === "scrolls") {
+        await page.keyboard.press("ArrowUp")
+        await page.locator("main").evaluate((main) => main.scrollTo({ top: 20 }))
+      }
+      if (action === "moves the focus") await period.focus()
+      if (action === "changes a condition") {
+        await period.click()
+        await page.getByRole("listbox").getByRole("option").nth(3).click()
+        await expect(page.getByRole("listbox")).toHaveCount(0)
+      }
+      await frames(page)
+      if (action === "verifies access again") {
+        await recover(page, "access.get")
+        await pressRetry(page, notice, "権限を再確認")
+        await expect(notice).toHaveCount(0)
+      }
+      const top = await mainTop(page)
+      if (action === "verifies access again") {
+        await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready", { timeout: 10_000 })
+        await settle(page)
+        await frames(page)
+      } else await recoverByItself(page, "overview-summary")
+      await frames(page)
+      expect(Math.abs((await mainTop(page)) - top)).toBeLessThanOrEqual(1)
+      if (action === "moves the focus") await expect(period).toBeFocused()
+      if (action === "verifies access again") await expect(page.locator("main h1")).toBeFocused()
+    })
+
+  // プレビューの補助（ContextDisplayFocus）を使わない場合（?registry-only）。修正の前は、フォーカスが body に残った
+  for (const s of accessScreens)
+    test(`${s.name}: with only the Registry items, focus moves to the heading after access is verified again`, async ({ page }) => {
+      await stopRealTime(page)
+      await openApp(page, s.route, undefined, "?registry-only")
+      await expect(page.getByTestId(s.id)).toBeVisible()
+      await settle(page)
+      await failAccess(page)
+      const notice = page.getByTestId("analytics-access-stale")
+      await expect(notice).toBeVisible({ timeout: 10_000 })
+      await recover(page, "access.get")
+      await pressRetry(page, notice, "権限を再確認")
+      await expect(notice).toHaveCount(0)
+      await expect(page.getByTestId(s.region)).toHaveAttribute("data-status", "ready", { timeout: 10_000 })
+      await frames(page)
+      await expect(page.locator("main h1")).toBeFocused()
+    })
+
+  // 製品が、確認できていない値を渡し続けた場合（?registry-only）も、画面のどこにも値を示さない。
+  // 修正の前は、集計の時刻、開いている明細の Sheet（会社名、担当者、日付など）、選んだ区分の名前が残った
+  for (const s of accessScreens)
+    test(`${s.name}: while access cannot be verified, no value is shown, also when the product still passes the values`, async ({ page }) => {
+      const drill = s.id === "drill-down-detail"
+      await stopRealTime(page)
+      await openApp(page, drill ? "analytics.drill-down&metric=churned-customers&from=2026-01-01&to=2026-11-25&dimension=region&members=kanto" : s.route, undefined, "?registry-only")
+      await expect(page.getByTestId(s.id)).toBeVisible()
+      await settle(page)
+      await expect(page.locator("main")).toContainText("時点の集計")
+      if (drill) {
+        await expect(page.getByTestId("drill-conditions")).toContainText("関東")
+        await page.getByTestId("drill-results").locator("[data-drill-origin]").first().click()
+        await expect(page.getByTestId("drill-sheet-fields")).toBeVisible()
+      }
+      // 領域と Sheet の中だけにある、数字を含む文字、行の名前、Sheet の項目、リンクの先
+      const values = await page.evaluate(() => {
+        const inside = [...document.querySelectorAll("[data-slot=analysis-region], [data-testid=drill-sheet]")]
+        const found = new Set<string>()
+        for (const root of inside) {
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+          while (walker.nextNode()) {
+            const text = walker.currentNode.textContent!.trim()
+            if (text.length >= 3 && (/\d/.test(text) || walker.currentNode.parentElement!.closest("[data-drill-origin], dd"))) found.add(text)
+          }
+          for (const a of root.querySelectorAll("a[href]")) found.add(a.getAttribute("href")!)
+        }
+        const copy = document.body.cloneNode(true) as HTMLElement
+        copy.querySelectorAll("[data-slot=analysis-region], [data-testid=drill-sheet], script, style").forEach((e) => e.remove())
+        const outside = copy.outerHTML
+        const escape = (t: string) => { const e = document.createElement("p"); e.textContent = t; return e.innerHTML }
+        return [...found].filter((t) => !outside.includes(escape(t)))
+      })
+      expect(values.length).toBeGreaterThan(8)
+      await failAccess(page)
+      await expect(page.getByTestId("analytics-access-stale")).toBeAttached({ timeout: 10_000 })
+      await frames(page)
+      const left = await page.evaluate((values) => {
+        const texts = [document.title]
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+        while (walker.nextNode()) if (!walker.currentNode.parentElement!.closest("script, style")) texts.push(walker.currentNode.textContent!)
+        for (const el of document.body.querySelectorAll("*")) for (const a of el.attributes) if (a.name !== "class" && a.name !== "style" && a.name !== "d") texts.push(a.value)
+        return values.filter((v) => texts.some((t) => t.includes(v)))
+      }, values)
+      expect(left).toEqual([])
+      // 場所を確保するための、見えない文（集計の文脈から作る）を除き、見える文だけを確かめる
+      await expect(page.locator("main")).not.toContainText("時点の集計", { useInnerText: true })
+      if (drill) {
+        await expect(page.getByTestId("drill-conditions")).toContainText("（権限を確認できていません）")
+        await expect(page.getByTestId("drill-conditions")).not.toContainText("関東")
+        await expect(page.getByTestId("drill-sheet")).toBeVisible()
+        await expect(page.getByTestId("drill-sheet-unavailable")).toHaveText("権限を確認できるまで、表示しません")
+      }
+    })
 
   // 1 つの領域の再試行。押したボタンは、領域の読み込み中の表示で外れる。フォーカスを領域の見出しへ移し、もう一度失敗しても、読み込んだ後も、見出しに残す。
   // 修正の前は、body に残った

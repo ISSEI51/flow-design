@@ -13,13 +13,13 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { AnalysisRegion } from "@/patterns/analysis-region"
 import type { PeriodContext } from "@/patterns/analysis-period"
 import type { AnalysisPosition } from "@/patterns/drill-down"
-import { getRecordNeighbors } from "@/patterns/list-detail"
+import { getRecordNeighbors, RecheckReturn } from "@/patterns/list-detail"
 import { MetricDefinition } from "@/patterns/metric"
 import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
 import { PageLayout } from "@/patterns/page-layout"
 
 import { AccessUnverified, DetailTable, useLeaveLink, usePageRestore } from "./analytics-parts"
-import { dateText, filterText, fmt, instantText, pendingFreshness, rangeText, regionError, shownFreshness, type AccessUnverifiedState, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type DetailColumn, type Freshness, type LinkProps, type RegionState } from "./analytics-format"
+import { dateText, filterText, fmt, instantText, pendingFreshness, rangeText, regionError, shownFreshness, withheld, type AccessUnverifiedState, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type DetailColumn, type Freshness, type LinkProps, type RegionState } from "./analytics-format"
 
 // Flow Design Pages / Analytics / Drill-down Detail（指標の明細）
 // 分析で選んだ指標、期間、条件、区分の明細を確かめ、業務の画面（顧客の詳細と編集）へ進む。定義は docs/web/pages/drill-down-detail.md。
@@ -83,7 +83,7 @@ type DrillDownDetailProps<R extends RowData, S extends string, F extends Analyti
   renderDetail: (row: R, leave: (link: LinkProps) => LinkProps) => React.ReactNode
   /**
    * 最新の権限の再確認に失敗した間に渡す。明細の領域の代わりに、理由と再確認の操作を示す（見出しと検索欄は動かさない）。
-   * 開いている簡易の詳細には、result の failure の文を示す
+   * 渡している間は、result に値があっても使わない（開いている簡易の詳細と、選んだ区分の名前を含む）
    */
   accessUnverified?: AccessUnverifiedState | null
   restore?: AnalysisPosition | null
@@ -99,11 +99,11 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
   metric,
   conditions,
   filterFields,
-  freshness,
+  freshness: resultFreshness,
   context,
   notice,
   back,
-  result,
+  result: resultState,
   columns,
   rowKey,
   rowName,
@@ -120,6 +120,9 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
   locale = "ja",
 }: DrillDownDetailProps<R, S, F>) {
   const en = locale === "en"
+  // 最新の権限を確認できない間は、製品が値を渡していても使わない（表、簡易の詳細、件数、前後の明細、集計の時刻）
+  const result = withheld(resultState, accessUnverified, locale)
+  const freshness = accessUnverified ? null : resultFreshness
   const root = React.useRef<HTMLDivElement>(null)
   const tableTitle = React.useRef<HTMLHeadingElement>(null)
   const leaveLink = useLeaveLink({ root, onLeave, scrollElement })
@@ -147,7 +150,9 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
   const pendingTime = (!data || refreshing) && context ? shownFreshness(conditions.range, pendingFreshness(conditions.range, context)) : null
   const heldTime = refreshing && !hideTime && pendingTime ? shownFreshness(conditions.range, lastFreshness) : null
   const time = refreshing ? heldTime : shownFreshness(conditions.range, freshness)
-  const member = conditions.member ? `${conditions.member.dimensionLabel} ${conditions.member.labels.join(en ? ", " : "、")}` : null
+  // 区分の名前は、内訳の結果の値（担当者の氏名を含む）のため、権限を確認できない間は示さない
+  const memberNames = accessUnverified ? (en ? "(access not verified)" : "（権限を確認できていません）") : conditions.member?.labels.join(en ? ", " : "、")
+  const member = conditions.member ? `${conditions.member.dimensionLabel} ${memberNames}` : null
 
 
   // 閉じた後のフォーカス：開いた行のボタン。行がない場合（条件や検索に一致しなくなった、URL から開いた）は、表の見出し。
@@ -181,6 +186,13 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
 
   return (
     <PageLayout width="wide" data-testid="drill-down-detail">
+      <RecheckReturn
+        unverified={Boolean(accessUnverified)}
+        hidden={Boolean(accessUnverified) || result.status === "loading"}
+        conditions={JSON.stringify([metric.id, conditions.range, conditions.filters, search.value, sort.key, sort.desc, page.index, page.size])}
+        root={root}
+        scrollElement={scrollElement}
+      />
       <div ref={root} className="flex min-w-0 flex-col gap-8">
         <PageHeader>
           {back && (

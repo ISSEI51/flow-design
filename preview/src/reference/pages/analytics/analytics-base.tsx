@@ -13,7 +13,7 @@ import type { RegionState } from "@/pages/analytics/analytics-format"
 
 import { referenceDataScopeKey, referenceScopeKey, toPeriodContext, type AnalysisContext, type PermissionId, type ReferenceBackend, type ReferenceGrants, type RequestScope } from "../.."
 import { useAccessSignal, useDataSignal, useMockNow } from "../../adapter"
-import { ContextDisplayFocus, useReloadOnWorkspaceDay, type ContextDisplay } from "../context-refresh"
+import { ContextDisplayFocus, registryOnly, useReloadOnWorkspaceDay, type ContextDisplay } from "../context-refresh"
 import { failureOf, type DimensionChoices } from "./analytics-data"
 
 // Analytics の個別のプレビューの、3 つの画面が共有する接続（プレビュー専用）。
@@ -40,7 +40,7 @@ export type AnalyticsAccess = AccessResult<PermissionId, string, ReferenceGrants
 export type Verifying = false | "pending" | "stale"
 
 /** 再確認に失敗した間だけ、画面に渡す再確認の操作（accessUnverified） */
-export const accessUnverifiedOf = (verifying: Verifying, access: AnalyticsAccess) => (verifying === "stale" ? { onRetry: access.reload } : null)
+export const accessUnverifiedOf = (access: AnalyticsAccess) => (access.status === "stale" ? { onRetry: access.reload } : null)
 
 export function useAnalyticsAccess(backend: ReferenceBackend, scope: RequestScope) {
   const scopeKey = referenceScopeKey(scope)
@@ -179,7 +179,8 @@ export function AnalyticsGate({
   }
   return (
     <ContextDisplayFocus display={display} heading={heading}>
-      {children({ base: base.data, access, scopeKey, dataScope, verifying })}
+      {/* registryOnly の検品では、再確認に失敗した間も、値を隠さずに画面へ渡す（画面が accessUnverified だけで値を隠すことを確かめる） */}
+      {children({ base: base.data, access, scopeKey, dataScope, verifying: verifying === "stale" && registryOnly() ? false : verifying })}
     </ContextDisplayFocus>
   )
 }
@@ -216,7 +217,7 @@ type BrowseLike<T> = { status: RegionState<T>["status"]; data: T | undefined; er
  */
 export function toRegion<T>(r: BrowseLike<T>, failureTitle: string, label: (data: T | undefined) => ReactNode, verifying: Verifying, locale: "ja" | "en" = "ja"): RegionState<T> {
   // 再確認に失敗した間は、読み込み中ではなく、確認できていないことを示す。
-  // 画面は領域の代わりに accessUnverified の知らせを示す。この文は、開いている簡易の詳細（Drill-down の Sheet）に示す
+  // 画面は領域の代わりに accessUnverified の知らせを示し、値を使わない。それでも、確認できていない値は画面に渡さない
   if (verifying === "stale") return { status: "error", data: undefined, reload: r.reload, failure: { title: locale === "en" ? "Hidden until access is verified" : "権限を確認できるまで、表示しません", retry: false, kind: "restricted" } }
   if (verifying) return { status: "loading", data: undefined, reload: r.reload }
   return {

@@ -13,6 +13,8 @@ import * as React from "react"
 //   scrollOnNavigate={false} と focusOnNavigate={false} を渡し、既定の「先頭へ戻す」「h1 へフォーカス」を止める。
 //   復元の前に利用者が操作を始めた場合（読み込み中に検索欄へ入力した場合など）は、復元を取りやめる（watchUserInteraction）。
 //   記録の保存（履歴の項目ごと、URL ごと）と、記録を使ってよいか（同じアカウント、ワークスペース、権限か）の判断は製品の責務である。
+// - RecheckReturn：最新の権限を確認できない間、内容を短い知らせに置き換える画面に置く。内容が戻ったときの位置と、
+//   置き換えで外れたフォーカスを扱う（画面を離れずに内容だけが入れ替わる場合。履歴の記録は使わない）。
 
 type RecordNeighbors = {
   previousId: string | null
@@ -244,5 +246,123 @@ function useListPositionRestore({
   }, [position, ready, scrollReady, keyMismatch, root, scrollElement])
 }
 
-export { captureListPosition, getRecordNeighbors, useListPositionRestore, watchUserInteraction }
+type RecheckReturnProps = {
+  /** 最新の権限を確認できない間（内容の代わりに知らせを示している） */
+  unverified: boolean
+  /** 内容を表示していない（unverified の間と、確認や取得の読み込み中）。false は、内容の表示が終わったことを示す */
+  hidden: boolean
+  /** 内容を決める条件（期間、絞り込み、並べ替え、ページなど）。隠す前と異なる場合は、位置を戻さない */
+  conditions: string
+  /** 画面の範囲。h1 と、領域（section と、その見出し）を含む */
+  root: React.RefObject<HTMLElement | null>
+  /** 縦にスクロールする要素。省略すると文書 */
+  scrollElement?: () => HTMLElement | null
+}
+
+const sectionsIn = (root: ParentNode | null) => Array.from(root?.querySelectorAll<HTMLElement>("section") ?? [])
+const sectionTitle = (section: Element) => section.querySelector("[data-slot=section-title], h2, h3")?.textContent ?? null
+
+/**
+ * 最新の権限を確認できない間、内容を短い知らせに置き換える画面に置く（何も描画しない）。
+ *
+ * 位置：知らせは内容より短いため、ブラウザは、スクロールの位置を短い文書の範囲まで戻す。確認に成功して内容が戻ったら、隠す前に見ていた
+ * 領域の、同じ場所を見せる。スクロールの量ではなく、領域の見出しからの距離で戻す（上の領域の高さが変わっても、同じ領域を見せる）。
+ * - 隠した後に利用者が操作した場合（スクロール、フォーカスの移動、条件の変更、再確認の操作）と、条件が変わった場合は、動かさない。
+ *   確認の間（知らせの前）の操作では、知らせに置き換える時点の位置を使う
+ * - 見ていた領域がない場合（権限が狭くなったなど）は、動かさない。領域が短くなり、見ていた場所がない場合は、その領域の見出しを見せる
+ * - 知らせを示さずに確認が終わった場合は、何もしない
+ *
+ * フォーカス：知らせに置き換えたとき、または知らせを外したときに、フォーカスのあった要素が文書から外れて body に移った場合だけ、
+ * h1 へ移す（スクロールしない）。ほかへ移したフォーカスは動かさない。
+ *
+ * 位置とフォーカスは、DOM を変える前（getSnapshotBeforeUpdate）にしか読めないため、class の部品にする。
+ */
+class RecheckReturn extends React.Component<RecheckReturnProps> {
+  private place: { conditions: string; top: number; section: { title: string; offset: number } | null } | null = null
+  private failed = false
+  private frame = 0
+  private stopWatching: (() => void) | null = null
+
+  getSnapshotBeforeUpdate(prev: RecheckReturnProps): Element | null {
+    const { hidden, unverified } = this.props
+    const replaced = unverified && !prev.unverified
+    if (hidden && (!prev.hidden || (replaced && !this.place))) this.place = this.read()
+    return unverified === prev.unverified ? null : document.activeElement
+  }
+
+  componentDidUpdate(prev: RecheckReturnProps, _state: unknown, focused: Element | null) {
+    const { hidden, unverified, conditions, root } = this.props
+    if (unverified) this.failed = true
+    if (focused && focused !== document.body && !focused.isConnected && (document.activeElement ?? document.body) === document.body) {
+      const heading = root.current?.querySelector<HTMLElement>("h1")
+      if (heading && !heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1")
+      heading?.focus({ preventScroll: true })
+    }
+    // 内容の場所が戻った時点（読み込み中の表示）で一度戻し、読み込みが終わって高さが決まったら、もう一度合わせる
+    const back = (prev.unverified && !unverified) || (prev.hidden && !hidden)
+    if (back && this.failed && this.place?.conditions === conditions) this.show(this.place)
+    if (!hidden) this.end()
+    // 監視は、次の描画から始める（内容が外れたことによる、画面からのフォーカスの移動を、利用者の操作として扱わない）
+    else if (this.place && !this.stopWatching && !this.frame) {
+      this.frame = requestAnimationFrame(() => {
+        this.frame = 0
+        this.stopWatching = watchUserInteraction(() => {
+          this.stopWatching = null
+          this.place = null
+        })
+      })
+    }
+  }
+
+  componentWillUnmount() {
+    this.end()
+  }
+
+  private end() {
+    cancelAnimationFrame(this.frame)
+    this.frame = 0
+    this.stopWatching?.()
+    this.stopWatching = null
+    this.place = null
+    this.failed = false
+  }
+
+  /** スクロールする要素と、その見える範囲の上端 */
+  private scroller() {
+    const element = this.props.scrollElement?.() ?? (document.scrollingElement as HTMLElement | null)
+    return { element, edge: element && element !== document.scrollingElement ? element.getBoundingClientRect().top : 0 }
+  }
+
+  /** 見える範囲の上端にかかる領域と、その上端からの距離。領域より上（見出しと条件）を見ている場合は、スクロールの量 */
+  private read() {
+    const { element, edge } = this.scroller()
+    const section = sectionsIn(this.props.root.current).filter((s) => s.getBoundingClientRect().top <= edge + 1).at(-1)
+    const title = section ? sectionTitle(section) : null
+    return {
+      conditions: this.props.conditions,
+      top: element?.scrollTop ?? 0,
+      section: section && title !== null ? { title, offset: section.getBoundingClientRect().top - edge } : null,
+    }
+  }
+
+  private show(place: NonNullable<RecheckReturn["place"]>) {
+    const { element, edge } = this.scroller()
+    if (!element) return
+    if (!place.section) {
+      element.scrollTop = place.top
+      return
+    }
+    const { title, offset } = place.section
+    const section = sectionsIn(this.props.root.current).find((s) => sectionTitle(s) === title)
+    if (!section) return
+    const box = section.getBoundingClientRect()
+    element.scrollTop += box.top - edge - (-offset < box.height ? offset : 0)
+  }
+
+  render() {
+    return null
+  }
+}
+
+export { captureListPosition, getRecordNeighbors, RecheckReturn, useListPositionRestore, watchUserInteraction }
 export type { ListPosition, RecordNeighbors }
