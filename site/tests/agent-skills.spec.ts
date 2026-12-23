@@ -26,6 +26,15 @@ test("Agent Skills Docs retain locale, installation guidance, and Get Started li
   }
 })
 
+test("Docs index lists Agent Skills with the start and foundation links", async ({ page }) => {
+  for (const locale of ["ja", "en"] as const) {
+    await page.goto(`${locale}/docs/`)
+    const entries = page.getByRole("navigation", { name: locale === "ja" ? "導入と基礎" : "Start and foundation" })
+    await expect(entries.getByRole("link", { name: "Agent Skills" })).toHaveAttribute("href", `/flow-design/${locale}/docs/agent-skills/`)
+    await expect(page.getByRole("navigation", { name: "Agent Skills", exact: true })).toHaveCount(0)
+  }
+})
+
 test("Agent Skills static HTML and search index include both locales", async () => {
   const root = resolve(import.meta.dirname, "../dist")
   const index = JSON.parse(await readFile(resolve(root, "search-index.json"), "utf8")) as { href: string; locale: string }[]
