@@ -111,6 +111,21 @@ test.describe("成功した権限の確認の後の、読んでいた場所", { 
       expect(moved).toEqual({ "0.35": 0, "0.7": 0, "700": 0 })
     })
 
+  // 1 番目の領域の見出しは、件数を含む（「対応が必要な事項 2件」）ため、読み込み中と異なる。値が戻る時点のスクロールの量は、隠す前と同じ。
+  // 修正の前は、WebKit だけが、1 番目の領域が高くなった分（1440px で 102px、390px で 204px）動かした
+  test("Operational Dashboard: near the top, where the title of the region has a count, the reader sees the same place as before", async ({ page }) => {
+    await open(page, screens["Operational Dashboard"].route)
+    await scrollTo(page, 0.1)
+    await ready(page)
+    const before = await places(page)
+    expect(before[0], "the reader is inside the first region").toBeLessThan(0)
+    expect(before[1]).toBeGreaterThan(0)
+    await startCheck(page)
+    await finishCheck(page)
+    const after = await places(page)
+    expect(Math.max(...before.map((y, i) => Math.abs(after[i] - y)))).toBeLessThanOrEqual(1)
+  })
+
   // 確認の間に利用者が操作した場合は、内容が戻っても、ページを動かさない。上端の近く（20px）で操作し、前の場所（70 %）へ戻らないことを確かめる
   for (const action of ["scrolls", "presses a key", "presses the page", "moves the focus", "changes a condition"] as const)
     test(`Analysis Overview: when the reader ${action} during the check, the page does not move when the values return`, async ({ page }) => {
@@ -304,6 +319,50 @@ test.describe("Sheet の中の RecheckReturn", { tag: "@webkit" }, () => {
     expect(Math.abs((await input.boundingBox())!.y - top)).toBeLessThanOrEqual(1)
   })
 
+  test("a press without pointer, key or focus events during the check keeps the focus on the title and does not move the page", async ({ page }) => {
+    const { scroller, title, input } = await openSheet(page)
+    await input.focus()
+    await scroller.evaluate((e) => (e.scrollTop = 480))
+    await frames(page)
+    await set(page, "checking")
+    await expect(title).toBeFocused()
+    await title.evaluate((e) => (e as HTMLElement).click())
+    await set(page, "ready")
+    await frames(page)
+    await expect(title).toBeFocused()
+    expect(await scroller.evaluate((e) => e.scrollTop)).toBe(0)
+  })
+
+  test("a control that the reader chooses between two checks replaces the first one: when it does not exist any more, the focus stays on the title", async ({ page }) => {
+    const { title, input } = await openSheet(page)
+    await input.focus()
+    await set(page, "checking")
+    await set(page, "loading")
+    const other = page.getByRole("button", { name: "読み込みの詳細" })
+    await other.focus()
+    await expect(other).toBeFocused()
+    await set(page, "checking")
+    await expect(title).toBeFocused()
+    await set(page, "ready")
+    await frames(page)
+    await expect(title).toBeFocused()
+  })
+
+  test("in the second of two sections with the same title, the reader sees the same place after the check", async ({ page }) => {
+    const { scroller } = await openSheet(page)
+    // 見える範囲を 1 つの領域（480px）より低くし、上端を 2 番目の「担当」の中に置く
+    await page.setViewportSize({ width: page.viewportSize()!.width, height: 400 })
+    const last = page.getByRole("textbox", { name: "担当の名前" }).last()
+    await scroller.evaluate((e) => (e.scrollTop = e.scrollHeight - e.clientHeight - 20))
+    await frames(page)
+    expect(await last.evaluate((e) => e.closest("section")!.getBoundingClientRect().top - e.closest("[data-testid=recheck-scroller]")!.getBoundingClientRect().top)).toBeLessThan(0)
+    const top = (await last.boundingBox())!.y
+    await set(page, "checking")
+    await set(page, "loading")
+    await set(page, "ready")
+    expect(Math.abs((await last.boundingBox())!.y - top)).toBeLessThanOrEqual(1)
+  })
+
   test("after a check that fails, the title of the Sheet keeps the focus and the place still returns", async ({ page }) => {
     const { title, input } = await openSheet(page)
     await input.focus()
@@ -363,5 +422,150 @@ test.describe("知らせを示している間に押した要素", { tag: "@webki
       await frames(page)
       await expect(h1(page)).not.toBeFocused()
       if (focused === "the dialog") await expect(dialog).toBeFocused()
+    })
+})
+
+// 検品用の画面（#/pages-foundation-recheck-return-rows）：どの行にも「詳細」がある。確認の間に行が変わった場合に、別の行の「詳細」へ
+// フォーカスを移すと、次の Enter が別の記録に対する操作になる。同じ操作と確かめられる場合だけ戻し、それ以外は h1 に置く
+test.describe("同じ名前の操作がある行の、フォーカス", { tag: "@webkit" }, () => {
+  const all = ["A", "B", "C", "D", "E"]
+  const changes: [string, string[], string[], "C" | "h1"][] = [
+    ["the rows did not change", all, all, "C"],
+    ["another row was removed", all, ["B", "C", "D", "E"], "C"],
+    ["a row was added above", all, ["X", ...all], "C"],
+    ["the row was removed", all, ["A", "B", "D", "E"], "h1"],
+    ["the row was replaced and the number is the same", all, ["A", "B", "X", "D", "E"], "h1"],
+    ["the only row was replaced", ["C"], ["X"], "h1"],
+  ]
+  const check = async (page: Page, before: object, after: object) => {
+    const set = async (state: "ready" | "checking") => {
+      await page.evaluate((state) => window.__fdRecheckReturn!(state), state)
+      await frames(page)
+    }
+    const rows = (rows: object) => page.evaluate((rows) => window.__fdRecheckRows!(rows as never), rows)
+    await rows(before)
+    const control = page.locator("[data-name=C] button")
+    await control.focus()
+    await expect(control).toBeFocused()
+    await set("checking")
+    await expect(h1(page)).toBeFocused()
+    await rows(after)
+    await set("ready")
+    return page.evaluate(() => document.activeElement!.closest<HTMLElement>("[data-name]")?.dataset.name ?? document.activeElement!.tagName.toLowerCase())
+  }
+  const open = async (page: Page) => {
+    await page.goto("/#/pages-foundation-recheck-return-rows")
+    await expect(h1(page)).toBeVisible()
+  }
+
+  for (const kept of [false, true])
+    test(`focus returns only to the control of the same row, when the rows are ${kept ? "hidden and React uses their elements for other rows" : "removed and built again"}`, async ({ page }) => {
+      await open(page)
+      const result: Record<string, string> = {}
+      const expected: Record<string, string> = {}
+      for (const identity of ["id", "text"] as const)
+        for (const [name, before, after, row] of changes) {
+          // data-row-id がある行は、行の文字が変わっても、同じ行とする
+          result[`${identity}: ${name}`] = await check(page, { names: before, identity, kept }, { names: after, identity, kept, note: identity === "id" ? "（更新）" : undefined })
+          expected[`${identity}: ${name}`] = row
+        }
+      expect(result).toEqual(expected)
+    })
+
+  test("focus stays on the heading when nothing identifies the row", async ({ page }) => {
+    await open(page)
+    expect(await check(page, { names: all, identity: "none", kept: false }, { names: all, identity: "none", kept: false })).toBe("h1")
+  })
+})
+
+// 横にスクロールする表の、横の位置。確認の間に表を作り直すか、読み込み中の表の範囲が狭いと、ブラウザは横の位置を保てない。
+// 修正の前（5e822de1）：0px に戻り、フォーカスのある操作が、表の見える範囲の外にあった
+test.describe("表の横の位置", { tag: "@webkit" }, () => {
+  const set = async (page: Page, state: "ready" | "checking" | "loading" | "failed" | "fewer") => {
+    await page.evaluate((state) => window.__fdRecheckReturn!(state), state)
+    await frames(page)
+  }
+  const tables = (page: Page) => page.locator("main [data-slot=table-container]")
+  const lefts = (page: Page) => tables(page).evaluateAll((all) => all.map((e) => Math.round(e.scrollLeft)))
+  /** 2 番目の表と、領域の外の 3 番目の表（確認の間は hidden で隠す）を、横にスクロールする */
+  const openTables = async (page: Page) => {
+    await page.goto("/#/pages-foundation-recheck-return-table")
+    await expect(tables(page)).toHaveCount(3)
+    await tables(page).nth(1).evaluate((e) => (e.scrollLeft = 500))
+    await tables(page).nth(2).evaluate((e) => (e.scrollLeft = 300))
+    await frames(page)
+    expect(await lefts(page)).toEqual([0, 500, 300])
+  }
+
+  test("after a check that succeeds, each table shows the same columns as before, also when nothing is focused", async ({ page }) => {
+    await openTables(page)
+    await set(page, "checking")
+    await expect(tables(page).filter({ visible: true })).toHaveCount(0)
+    await set(page, "loading")
+    expect(await tables(page).nth(1).evaluate((e) => e.scrollWidth - e.clientWidth), "the range is small while the rows load").toBeLessThan(100)
+    await set(page, "ready")
+    expect(await lefts(page)).toEqual([0, 500, 300])
+  })
+
+  test("after a check that succeeds, the focused control in a table is in view again", async ({ page }) => {
+    await openTables(page)
+    const control = page.getByRole("button", { name: "担当を開く" })
+    await tables(page).nth(1).evaluate((e) => (e.scrollLeft = e.scrollWidth))
+    await control.evaluate((e) => (e as HTMLElement).focus({ preventScroll: true }))
+    await frames(page)
+    const before = (await control.boundingBox())!.x
+    await set(page, "checking")
+    await expect(h1(page)).toBeFocused()
+    await set(page, "loading")
+    await set(page, "ready")
+    await expect(control).toBeFocused()
+    expect(Math.abs((await control.boundingBox())!.x - before)).toBeLessThanOrEqual(1)
+  })
+
+  test("after a notice, each table shows the same columns as before", async ({ page }) => {
+    await openTables(page)
+    for (const state of ["checking", "failed", "loading", "ready"] as const) await set(page, state)
+    expect(await lefts(page)).toEqual([0, 500, 300])
+  })
+
+  test("a table does not move when the reader acts during the check", async ({ page }) => {
+    await openTables(page)
+    await set(page, "checking")
+    await page.keyboard.press("Shift")
+    await set(page, "loading")
+    await set(page, "ready")
+    // 3 番目の表は外していないため、ブラウザが自分で位置を保つ
+    expect((await lefts(page)).slice(0, 2)).toEqual([0, 0])
+  })
+
+  // 3 番目の表は、領域の表の数が変わっても、自分の位置へ戻る
+  test("another table does not take the position of a table that no longer exists", async ({ page }) => {
+    await openTables(page)
+    await set(page, "checking")
+    await set(page, "loading")
+    await set(page, "fewer")
+    expect(await lefts(page)).toEqual([0, 300])
+  })
+
+  // 390px で、横にスクロールできる領域（表とグラフ）を、すべて端までスクロールする
+  for (const [name, s] of Object.entries(screens))
+    test(`${name}: on a phone, the areas that scroll sideways show the same columns after a check that succeeds`, async ({ page }) => {
+      await open(page, s.route)
+      await page.setViewportSize({ width: 390, height: 800 })
+      await ready(page)
+      const positions = () =>
+        page.locator("main").evaluate((main) =>
+          [...main.querySelectorAll("section *")].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowX) && e.scrollWidth - e.clientWidth > 1).map((e) => Math.round(e.scrollLeft))
+        )
+      await page.locator("main").evaluate((main) => {
+        for (const e of main.querySelectorAll("section *")) if (/auto|scroll/.test(getComputedStyle(e).overflowX)) e.scrollLeft = e.scrollWidth
+      })
+      await frames(page)
+      const before = await positions()
+      // 5 つの画面のどれにも、390px で横にスクロールする領域がある
+      expect(Math.max(...before)).toBeGreaterThan(0)
+      await startCheck(page)
+      await finishCheck(page)
+      expect(await positions()).toEqual(before)
     })
 })
