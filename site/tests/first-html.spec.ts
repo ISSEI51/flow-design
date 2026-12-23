@@ -33,7 +33,7 @@ async function openFirstHtml(page: Page, path: string) {
   let release = () => {}
   const held = new Promise<void>((done) => { release = done })
   await page.route(/\/flow-design\/assets\/[^/]+\.js$/, async (route) => { await held; await route.continue() })
-  // The module scripts are held, so neither DOMContentLoaded nor load fires yet. "interactive" means that the whole HTML is read.
+  // The scripts are held, so load does not fire yet. "interactive" means that the whole HTML is read.
   await page.goto(path, { waitUntil: "commit" })
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
   await page.waitForFunction(() => document.readyState !== "loading" && [...document.querySelectorAll<HTMLLinkElement>("link[rel=stylesheet]")].every((link) => link.sheet))
@@ -150,26 +150,61 @@ for (const view of views) {
   })
 }
 
-test("a Docs fragment opens at its section", { tag: "@webkit" }, async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 })
-  const release = await openFirstHtml(page, "en/docs/#pages")
-  release()
-  await expect(page.locator("#pages h2")).toBeFocused()
-  await expect.poll(async () => Math.round((await page.locator("#pages").boundingBox())!.y)).toBeLessThan(90)
+test("the Gallery reserves the width of the viewport size and no more", { tag: "@webkit" }, async ({ page }) => {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1440, height: 1200 }, { width: 1024, height: 1000 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport)
+    for (const locale of ["ja", "en"]) {
+      const release = await openFirstHtml(page, `${locale}/gallery/data-list/`)
+      const size = page.locator(".gallery-viewport-size")
+      const reserved = (await size.boundingBox())!
+      expect(await size.textContent()).toBe("")
+      release()
+      await expect(size).toHaveText(/ px · \d+%$/)
+      const text = await size.evaluate((element) => { const range = document.createRange(); range.selectNodeContents(element.firstChild!); return range.getBoundingClientRect().width })
+      const name = `${locale} ${viewport.width} x ${viewport.height}: ${await size.textContent()}`
+      expect(Math.abs(reserved.width - text), name).toBeLessThan(1)
+      expect(await size.boundingBox(), name).toEqual(reserved)
+      await page.unrouteAll()
+    }
+  }
 })
 
-// Chromium only: WebKit itself scrolls to the fragment when the page has loaded, also after the reader scrolled.
-test("a Docs fragment does not move a reader who scrolled before React started", async ({ page }) => {
+test("a URL without a page goes to Home without an error", { tag: "@webkit" }, async ({ page }) => {
+  const errors: string[] = []
+  page.on("pageerror", (error) => errors.push(error.message))
+  await page.goto("en/gallery/index.html", { waitUntil: "commit" })
+  await expect(page).toHaveURL(/\/flow-design\/en\/$/)
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test("a Docs fragment opens before React starts, which does not move a reader who then scrolled", { tag: "@webkit" }, async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
+  // The browser animates the scroll to the fragment and the wheel: returns the position when it no longer changes.
+  const settled = async (changedFrom: number) => {
+    let position = -1
+    await expect.poll(async () => {
+      const before = position
+      position = await page.evaluate(() => scrollY)
+      return position === before && position !== changedFrom
+    }, { intervals: [200] }).toBe(true)
+    return position
+  }
   const release = await openFirstHtml(page, "en/docs/#pages")
+  const opened = await settled(0)
+  const top = (await page.locator("#pages").boundingBox())!.y
+  expect(top).toBeGreaterThanOrEqual(0)
+  expect(top).toBeLessThan(90)
+
   await page.mouse.move(700, 500)
-  await page.mouse.wheel(0, 600)
-  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(500)
-  const read = await page.evaluate(() => scrollY)
+  await page.mouse.wheel(0, -600)
+  const read = await settled(opened)
   release()
   await expect(page.locator("#pages h2")).toBeFocused()
   await page.waitForLoadState("load")
-  expect(Math.abs(await page.evaluate(() => scrollY) - read)).toBeLessThan(200)
+  // Longer than the animation of a scroll to the fragment.
+  await page.waitForTimeout(1500)
+  expect(await page.evaluate(() => scrollY)).toBe(read)
 })
 
 test("the first HTML shows the shortcut and theme of the browser", { tag: "@webkit" }, async ({ browser, baseURL }) => {
