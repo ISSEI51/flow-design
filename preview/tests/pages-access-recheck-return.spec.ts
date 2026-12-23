@@ -307,6 +307,17 @@ test.describe("確認の間のフォーカス", { tag: "@webkit" }, () => {
     })
 
   // 指標の選択は、確認の間も文書に残り、Skeleton の下で visibility: hidden になる
+  for (const name of ["Analysis Overview", "Comparison Report", "Strategic Dashboard"] as const)
+    test(`${name}: focus returns to a chart after a check that succeeds`, async ({ page }) => {
+      await open(page, screens[name].route)
+      const chart = page.locator("main svg[role=application]").first()
+      await chart.focus()
+      await startCheck(page)
+      await expect(h1(page)).toBeFocused()
+      await finishCheck(page)
+      await expect(chart).toBeFocused()
+    })
+
   test("Analysis Overview: focus returns to a control that a placeholder covered during the check", async ({ page }) => {
     await open(page, screens["Analysis Overview"].route)
     const metric = page.getByTestId("overview-metric")
@@ -610,6 +621,24 @@ test.describe("作り直した入力欄のフォーカス", { tag: "@webkit" }, 
     await expect(h1(page)).toBeFocused()
     await set(page, "ready")
     await expect(select).toBeFocused()
+  })
+
+  // 文書がスクロールし、その中の要素（overflow-y: auto）の内容が 35px だけはみ出している
+  test("without scrollElement, the page returns to its place when an element inside it could scroll a little", async ({ page }) => {
+    await openFields(page)
+    await page.addStyleTag({ content: "main:has([data-slot=field]) { min-height: 3000px }" })
+    await page.locator("main").evaluate((main) => {
+      const wrapper = main.parentElement!
+      wrapper.style.cssText = `overflow-y: auto; min-height: 0; max-height: ${main.getBoundingClientRect().height - 35}px`
+      window.scrollTo(0, 900)
+    })
+    await frames(page)
+    const top = () => page.evaluate(() => [Math.round(window.scrollY), document.querySelector("main")!.parentElement!.scrollTop])
+    expect(await top()).toEqual([900, 0])
+    await set(page, "checking")
+    expect((await top())[0], "the content of the check is short").toBe(0)
+    await set(page, "ready")
+    expect(await top()).toEqual([900, 0])
   })
 
   test("a press right after the content returns keeps the focus on the heading", async ({ page }) => {
