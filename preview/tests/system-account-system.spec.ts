@@ -1733,6 +1733,30 @@ test.describe("System Banner: presses and layout", { tag: "@webkit" }, () => {
     await expect(dialog).toBeVisible()
   })
 
+  // 17.4 より前の Safari と jsdom には Element.checkVisibility がない。例外が起きると、React が画面全体を取り除く
+  for (const placement of ["header", "flow"] as const)
+    test(`${placement}: a focused action works in a browser without Element.checkVisibility`, async ({ page }) => {
+      await page.addInitScript(() => Reflect.deleteProperty(Element.prototype, "checkVisibility"))
+      await openHarness(page, placement)
+      expect(await page.evaluate(() => "checkVisibility" in Element.prototype)).toBe(false)
+      await set(page, { issues: [{ ...offline, action2: "再接続を試す" }] })
+      if (placement === "header") {
+        await item(page).focus()
+        await page.keyboard.press("Enter")
+        await openedOverlay(details(page))
+      }
+      const action = page.getByRole("button", { name: "再接続を試す" })
+      await action.focus()
+      await set(page, { issues: [{ ...offline, impact: "再接続しています。", action2: "再接続を試す" }] })
+      await expect(placement === "header" ? details(page) : region(page)).toContainText("再接続しています。")
+      await expect(page.getByTestId("sb-save")).toBeVisible()
+      await expect(action).toBeFocused()
+      // 操作が消えた場合は、この関数がなくても、フォーカスを Banner の領域に移す
+      await page.keyboard.press("Enter")
+      await expect(action).toHaveCount(0)
+      await expect(region(page)).toBeFocused()
+    })
+
   test("visibleText returns only the text that is shown", async ({ page }) => {
     await page.setContent(`<div id="t">a<span style="display:none">b</span><span style="visibility:hidden">c<i style="visibility:visible">d</i></span><span style="opacity:0"><i>e</i></span><span style="display:inline-block;width:0;overflow:hidden">f</span> g</div>`)
     expect(await visibleText(page.locator("#t"))).toBe("adg")
