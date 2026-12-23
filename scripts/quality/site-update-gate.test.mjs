@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { previousReleaseCommit, previousReleaseId, releaseCommit, releaseId, verifySiteUpdate } from "./site-update-gate.mjs"
+import { previousReleases, releaseCommit, releaseId, verifySiteUpdate } from "./site-update-gate.mjs"
 
 const sha = "a".repeat(40)
 const nextCommit = "c".repeat(40)
@@ -34,8 +34,7 @@ const verify = (changed = {}, api = {}) => verifySiteUpdate({
   lockUnchanged: changed.lockUnchanged ?? true,
   initialTagCommit: changed.initialTagCommit ?? releaseCommit,
   historicalUnchanged: changed.historicalUnchanged ?? true,
-  previousTagCommit: changed.previousTagCommit,
-  previousUnchanged: changed.previousUnchanged,
+  previous: changed.previous,
   manifest: changed.manifest ?? manifest,
   taggedManifest: changed.taggedManifest ?? manifest,
   get: async (path) => ({ ...responses, ...api })[path],
@@ -75,20 +74,22 @@ test("v0.1.2 accepts only the published tag, identical Registry source, and unch
   const versions = Object.fromEntries(["v0.1.0", "v0.1.1", "v0.1.2"].map((name) => [name, { status: "released" }]))
   const selected = JSON.stringify({ latest: "v0.1.2", cli: "4.23.1", versions })
   const published = { id: 600, tag_name: "v0.1.2", draft: false, prerelease: false, published_at: "2026-12-23T00:00:00Z" }
-  const previous = { id: previousReleaseId, tag_name: "v0.1.1", draft: false, prerelease: false, published_at: "2026-12-14T03:29:06Z" }
+  const previous = { id: previousReleases["v0.1.1"].id, tag_name: "v0.1.1", draft: false, prerelease: false, published_at: "2026-12-14T03:29:06Z" }
   const api = { "/releases/tags/v0.1.2": published, "/releases/tags/v0.1.1": previous,
     "/git/ref/tags/v0.1.2": { ref: "refs/tags/v0.1.2", object: { type: "commit", sha: nextCommit } },
-    "/git/ref/tags/v0.1.1": { ref: "refs/tags/v0.1.1", object: { type: "commit", sha: previousReleaseCommit } } }
+    "/git/ref/tags/v0.1.1": { ref: "refs/tags/v0.1.1", object: { type: "commit", sha: previousReleases["v0.1.1"].commit } } }
   const changed = { manifest: selected, taggedManifest: selected, tagCommit: nextCommit,
-    previousTagCommit: previousReleaseCommit, previousUnchanged: true }
+    previous: { "v0.1.1": { tagCommit: previousReleases["v0.1.1"].commit, unchanged: true } } }
+  const previousChanged = (change) => ({ previous: { "v0.1.1": { ...changed.previous["v0.1.1"], ...change } } })
   assert.deepEqual(await verify(changed, api), { approved: sha, releaseCommit: nextCommit,
     releaseId: 600, qualityRunId: 19, qualityAttempt: 2 })
   for (const [invalid, reason] of [
     [{ historicalUnchanged: false }, /Published v0\.1\.0 archive or release record changed/],
     [{ initialTagCommit: nextCommit }, /Local v0\.1\.0 tag/],
-    [{ previousUnchanged: false }, /Published v0\.1\.1 archive or release record changed/],
-    [{ previousUnchanged: undefined }, /Published v0\.1\.1 archive or release record changed/],
-    [{ previousTagCommit: nextCommit }, /Local v0\.1\.1 tag/],
+    [previousChanged({ unchanged: false }), /Published v0\.1\.1 archive or release record changed/],
+    [previousChanged({ unchanged: undefined }), /Published v0\.1\.1 archive or release record changed/],
+    [previousChanged({ tagCommit: nextCommit }), /Local v0\.1\.1 tag/],
+    [{ previous: {} }, /Local v0\.1\.1 tag/],
     [{ registryUnchanged: false }, /Registry differs from published v0\.1\.2/],
     [{ lockUnchanged: false }, /package-lock\.json differs from published v0\.1\.2/],
     [{ taggedManifest: `${selected}\n` }, /Release manifest differs from published v0\.1\.2/],
@@ -101,7 +102,7 @@ test("v0.1.2 accepts only the published tag, identical Registry source, and unch
     const invalid = JSON.stringify({ latest: "v0.1.2", cli: "4.23.1", versions: versionsChanged })
     await assert.rejects(verify({ ...changed, manifest: invalid, taggedManifest: invalid }, api), /requires the published/)
   }
-  const unsupported = JSON.stringify({ latest: "v0.1.3", cli: "4.23.1", versions: { ...versions, "v0.1.3": { status: "released" } } })
+  const unsupported = JSON.stringify({ latest: "v0.1.4", cli: "4.23.1", versions: { ...versions, "v0.1.3": { status: "released" }, "v0.1.4": { status: "released" } } })
   await assert.rejects(verify({ ...changed, manifest: unsupported, taggedManifest: unsupported }, api), /requires the published/)
   for (const [invalidApi, reason] of [
     [{ "/releases/tags/v0.1.2": { ...published, draft: true } }, /Published v0\.1\.2 GitHub Release/],
@@ -112,6 +113,53 @@ test("v0.1.2 accepts only the published tag, identical Registry source, and unch
     [{ "/git/ref/tags/v0.1.1": { ref: "refs/tags/v0.1.1", object: { type: "commit", sha } } }, /Remote v0\.1\.1 tag moved/],
     [{ "/git/ref/tags/v0.1.0": { ref: "refs/tags/v0.1.0", object: { type: "commit", sha } } }, /Remote v0\.1\.0 tag moved/],
   ]) await assert.rejects(verify(changed, { ...api, ...invalidApi }), reason)
+})
+
+test("v0.1.3 accepts only the published tag, identical Registry source, and unchanged v0.1.0, v0.1.1, and v0.1.2", async () => {
+  const names = ["v0.1.0", "v0.1.1", "v0.1.2", "v0.1.3"]
+  const versions = Object.fromEntries(names.map((name) => [name, { status: "released" }]))
+  const selection = (latest, record) => { const text = JSON.stringify({ latest, cli: "4.23.1", versions: record }); return { manifest: text, taggedManifest: text } }
+  const release = (tag, id) => ({ id, tag_name: tag, draft: false, prerelease: false, published_at: "2026-12-23T00:10:34Z" })
+  const tag = (name, commit) => ({ ref: `refs/tags/${name}`, object: { type: "commit", sha: commit } })
+  const api = { "/releases/tags/v0.1.3": release("v0.1.3", 700), "/git/ref/tags/v0.1.3": tag("v0.1.3", nextCommit) }
+  const previous = {}
+  for (const name of ["v0.1.1", "v0.1.2"]) {
+    const { id, commit } = previousReleases[name]
+    api[`/releases/tags/${name}`] = release(name, id)
+    api[`/git/ref/tags/${name}`] = tag(name, commit)
+    previous[name] = { tagCommit: commit, unchanged: true }
+  }
+  const changed = { ...selection("v0.1.3", versions), tagCommit: nextCommit, previous }
+  assert.deepEqual(await verify(changed, api), { approved: sha, releaseCommit: nextCommit,
+    releaseId: 700, qualityRunId: 19, qualityAttempt: 2 })
+  const rejects = (changes, apiChanges, reason) => assert.rejects(verify({ ...changed, ...changes }, { ...api, ...apiChanges }), reason)
+  await rejects({ historicalUnchanged: false }, {}, /Published v0\.1\.0 archive or release record changed/)
+  await rejects({ registryUnchanged: false }, {}, /Registry differs from published v0\.1\.3/)
+  await rejects({ lockUnchanged: false }, {}, /package-lock\.json differs from published v0\.1\.3/)
+  await rejects({ taggedManifest: `${changed.manifest}\n` }, {}, /Release manifest differs from published v0\.1\.3/)
+  await rejects({ tagCommit: "short" }, {}, /Local v0\.1\.3 tag/)
+  await rejects({}, { "/git/ref/tags/v0.1.3": tag("v0.1.3", sha) }, /Remote v0\.1\.3 tag moved/)
+  await rejects({}, { "/releases/tags/v0.1.3": { ...release("v0.1.3", 700), draft: true } }, /Published v0\.1\.3 GitHub Release/)
+  // Each earlier version is checked on its own: a change of one is rejected while the other is unchanged.
+  for (const name of ["v0.1.1", "v0.1.2"]) {
+    const escaped = name.replaceAll(".", "\\.")
+    const { id, commit } = previousReleases[name]
+    for (const change of [{ unchanged: false }, { unchanged: undefined }]) {
+      await rejects({ previous: { ...previous, [name]: { ...previous[name], ...change } } }, {}, new RegExp(`Published ${escaped} archive or release record changed`))
+    }
+    await rejects({ previous: { ...previous, [name]: { tagCommit: nextCommit, unchanged: true } } }, {}, new RegExp(`Local ${escaped} tag`))
+    await rejects({ previous: { ...previous, [name]: undefined } }, {}, new RegExp(`Local ${escaped} tag`))
+    await rejects({}, { [`/git/ref/tags/${name}`]: tag(name, sha) }, new RegExp(`Remote ${escaped} tag moved`))
+    for (const change of [{ id: id + 1 }, { draft: true }, { prerelease: true }, { published_at: null }]) {
+      await rejects({}, { [`/releases/tags/${name}`]: { ...release(name, id), ...change } }, new RegExp(`Published ${escaped} GitHub Release`))
+    }
+    await rejects(selection("v0.1.3", { ...versions, [name]: undefined }), {}, /requires the published/)
+    await rejects(selection("v0.1.3", { ...versions, [name]: { status: "candidate" } }), {}, /requires the published/)
+    assert.match(commit, /^[0-9a-f]{40}$/)
+  }
+  await rejects(selection("v0.1.3", { ...versions, "v0.1.3": { status: "candidate" } }), {}, /requires the published/)
+  await rejects(selection("v0.1.3", { ...versions, "v0.1.4": { status: "released" } }), {}, /requires the published/)
+  await rejects(selection("v0.1.4", { ...versions, "v0.1.4": { status: "released" } }), {}, /requires the published/)
 })
 
 test("each required Quality job belongs to the selected run attempt", async () => {
