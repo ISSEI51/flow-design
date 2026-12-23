@@ -112,6 +112,8 @@ type ComparisonReportProps<M extends string, F extends AnalyticsFilterValues, D 
   onRestored?: () => void
   /** 最新の権限の再確認に失敗した間に渡す。領域の代わりに、理由と再確認の操作を 1 つだけ示す（見出しと条件は動かさない） */
   accessUnverified?: AccessUnverifiedState | null
+  /** 最新の認可を確認している間（領域を読み込み中にしている）。確認の間に外れた操作のフォーカスを、成功した後に戻すために使う */
+  accessChecking?: boolean
   onLeave?: (position: AnalysisPosition) => void
   scrollElement?: () => HTMLElement | null
 }
@@ -150,6 +152,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
   drillLink,
   overviewLink,
   accessUnverified,
+  accessChecking = false,
   notice,
   restore,
   onRestored,
@@ -216,7 +219,8 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
     <PageLayout width="wide" data-testid="comparison-report">
       <RecheckReturn
         unverified={Boolean(accessUnverified)}
-        hidden={Boolean(accessUnverified) || [summary, series, breakdown, bridge].some((s) => s?.status === "loading")}
+        checking={accessChecking}
+        hidden={Boolean(accessUnverified) || accessChecking || [summary, series, breakdown, bridge].some((s) => s?.status === "loading")}
         conditions={JSON.stringify([analysis.query, metric, dimension, view, target.enabled])}
         root={root}
         scrollElement={scrollElement}

@@ -1,0 +1,289 @@
+import { expect, test, type Page } from "@playwright/test"
+
+import { openAppAs } from "./pages-app-helpers"
+import { collectPageErrors } from "./page-errors"
+
+// 最新の権限の確認が、知らせを示さずに成功した場合の、読んでいた場所とフォーカス（RecheckReturn の checking。item 76）。
+//
+// 方法：模擬のバックエンドで、この利用者の権限を変えない変更の知らせを送り、access.get の応答を保留してから返す。
+// ?registry-only で、プレビューだけが持つ補助（ContextDisplayFocus）を使わず、Registry の画面だけの動作を確かめる。
+// 修正の前（0828cba5）：確認の間に領域が短くなり、成功した後に、読んでいた場所と違う場所を表示した（WebKit と Chromium）。
+// 確認の間に外れた操作のフォーカスは body に残った
+
+collectPageErrors(test)
+test.describe.configure({ mode: "parallel" })
+
+const screens = {
+  "Analysis Overview": { route: "analytics.overview&dimension=owner", control: "[data-testid=overview-details-all]" },
+  "Comparison Report": { route: "analytics.comparison&period=this-month&comparison=previous-month&dimension=owner", control: "[data-testid=comparison-breakdown] button" },
+  "Drill-down Detail": { route: "analytics.drill-down&metric=churned-customers&from=2026-07-01&to=2026-09-30", control: "[data-testid=drill-results] [data-drill-origin]" },
+} as const
+const h1 = (page: Page) => page.locator("main h1")
+const frames = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+
+/** 画面を開き、すべての領域の読み込みが終わるまで待つ。desktop は 1440px、mobile は 390px */
+async function open(page: Page, route: string) {
+  await page.clock.setFixedTime(new Date("2026-11-25T10:00:00+09:00"))
+  await page.setViewportSize({ width: page.viewportSize()!.width < 768 ? 390 : 1440, height: 800 })
+  await page.addInitScript(() => {
+    if (location.pathname === "/" && !location.search) history.replaceState(null, "", `/?registry-only${location.hash}`)
+  })
+  await openAppAs(page, "usr_sato", `?route=${route}`)
+  await expect(h1(page)).toBeVisible()
+  await ready(page)
+}
+/** 読み込み中の領域と要求がなく、main の高さと位置が続けて同じ */
+async function ready(page: Page) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const main = document.querySelector("main")!
+          const done = () => !main.querySelector("[data-status=loading], [data-slot=skeleton]") && window.__fdReference!.control.requests().every((r) => r.settled)
+          const read = () => `${main.scrollTop} ${main.scrollHeight}`
+          const first = read()
+          if (!done()) return false
+          for (let i = 0; i < 10; i++) {
+            await new Promise((r) => requestAnimationFrame(r))
+            if (!done() || read() !== first) return false
+          }
+          return true
+        }),
+      { timeout: 20_000 }
+    )
+    .toBe(true)
+}
+/** 権限の変更の知らせ（この利用者の権限は変わらない）を送り、確認の間の表示で止める */
+async function startCheck(page: Page) {
+  await page.evaluate(() => {
+    const c = window.__fdReference!.control
+    c.hold("access.get")
+    c.setRolePermissions("rol_hq_viewer", ["analytics.view"])
+  })
+  await expect(page.locator("main [data-slot=analysis-region]").first()).toHaveAttribute("data-status", "loading")
+  await frames(page)
+  // 確認の間は、値と明細へのリンクを示さない
+  await expect(page.locator("main [data-drill-origin]:visible")).toHaveCount(0)
+  await expect(page.getByTestId("analytics-access-stale")).toHaveCount(0)
+}
+async function finishCheck(page: Page) {
+  await page.evaluate(async () => {
+    const c = window.__fdReference!.control
+    c.unhold("access.get")
+    await c.release({ kind: "access.get" })
+  })
+  await ready(page)
+}
+const mainTop = (page: Page) => page.locator("main").evaluate((main) => main.scrollTop)
+const scrollTo = (page: Page, position: number) =>
+  page.locator("main").evaluate((main, position) => {
+    const range = main.scrollHeight - main.clientHeight
+    main.scrollTop = position <= 1 ? Math.round(range * position) : Math.min(position, range)
+    return main.scrollTop
+  }, position)
+/** 領域の、main の見える範囲の上端からの距離 */
+const places = (page: Page) =>
+  page.locator("main").evaluate((main) => {
+    const top = main.getBoundingClientRect().top
+    return [...main.querySelectorAll("[data-slot=analysis-region]")].map((r) => r.getBoundingClientRect().top - top)
+  })
+
+test.describe("成功した権限の確認の後の、読んでいた場所", { tag: "@webkit" }, () => {
+  // 位置は、スクロールできる範囲の 35 % と 70 %、700px（item 76 で移動を測定した位置）
+  for (const [name, s] of Object.entries(screens))
+    test(`${name}: after a check that succeeds without a notice, the reader sees the same place as before`, async ({ page }) => {
+      await open(page, s.route)
+      const moved: Record<string, number> = {}
+      for (const position of [0.35, 0.7, 700]) {
+        const top = await scrollTo(page, position)
+        expect(top).toBeGreaterThan(100)
+        await ready(page)
+        const before = await places(page)
+        await startCheck(page)
+        await finishCheck(page)
+        const after = await places(page)
+        expect(after).toHaveLength(before.length)
+        const largest = before.map((y, i) => after[i] - y).reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0)
+        moved[`${position}`] = Math.abs(largest) <= 1 ? 0 : Math.round(largest)
+      }
+      expect(moved).toEqual({ "0.35": 0, "0.7": 0, "700": 0 })
+    })
+
+  // 確認の間に利用者が操作した場合は、内容が戻っても、ページを動かさない。上端の近く（20px）で操作し、前の場所（70 %）へ戻らないことを確かめる
+  for (const action of ["scrolls", "presses a key", "presses the page", "moves the focus", "changes a condition"] as const)
+    test(`Analysis Overview: when the reader ${action} during the check, the page does not move when the values return`, async ({ page }) => {
+      await open(page, screens["Analysis Overview"].route)
+      await scrollTo(page, 0.7)
+      await ready(page)
+      await startCheck(page)
+      await page.locator("main").evaluate((main) => main.scrollTo({ top: 20 }))
+      await frames(page)
+      const period = page.getByTestId("analytics-conditions").getByRole("combobox").first()
+      if (action === "scrolls") await page.locator("main").evaluate((main) => main.dispatchEvent(new WheelEvent("wheel", { deltaY: -10, bubbles: true, cancelable: true })))
+      if (action === "presses a key") await page.keyboard.press("Shift")
+      if (action === "presses the page") await h1(page).click()
+      if (action === "moves the focus") await period.focus()
+      if (action === "changes a condition") {
+        await period.click()
+        await page.getByRole("listbox").getByRole("option").nth(3).click()
+        await expect(page.getByRole("listbox")).toHaveCount(0)
+      }
+      await frames(page)
+      const top = await mainTop(page)
+      expect(top).toBeLessThan(100)
+      await finishCheck(page)
+      expect(Math.abs((await mainTop(page)) - top)).toBeLessThanOrEqual(1)
+      if (action === "moves the focus") await expect(period).toBeFocused()
+    })
+})
+
+test.describe("確認の間のフォーカス", { tag: "@webkit" }, () => {
+  for (const [name, s] of Object.entries(screens))
+    test(`${name}: focus waits on the heading during a check and returns to the same control after it succeeds`, async ({ page }) => {
+      await open(page, s.route)
+      const control = page.locator(s.control).last()
+      const label = () => page.evaluate(() => document.activeElement!.getAttribute("aria-label") ?? document.activeElement!.textContent)
+      await control.focus()
+      await expect(control).toBeFocused()
+      const text = await label()
+      await startCheck(page)
+      await expect(h1(page)).toBeFocused()
+      await finishCheck(page)
+      await expect(control).toBeFocused()
+      expect(await label()).toBe(text)
+      await expect(control).toBeInViewport()
+    })
+
+  // 指標の選択は、確認の間も文書に残り、Skeleton の下で visibility: hidden になる
+  test("Analysis Overview: focus returns to a control that a placeholder covered during the check", async ({ page }) => {
+    await open(page, screens["Analysis Overview"].route)
+    const metric = page.getByTestId("overview-metric")
+    await metric.focus()
+    await expect(metric).toBeFocused()
+    await startCheck(page)
+    await expect(h1(page)).toBeFocused()
+    await finishCheck(page)
+    await expect(metric).toBeFocused()
+  })
+
+  // WebKit は、ポインターで押したボタンではなく、ボタンを囲む main にフォーカスを置く。どのブラウザでも同じ状態にするため、押した後に main へ移す。
+  // 押したボタンは確認の間に外れるが、フォーカスのある main は残るため、フォーカスを見出しへ移さない
+  test("Analysis Overview: when the pressed control is removed during the check but the focus is on an element around it, the focus stays there", async ({ page }) => {
+    await open(page, screens["Analysis Overview"].route)
+    const table = page.getByTestId("overview-view").getByText("表", { exact: true })
+    await table.click()
+    await ready(page)
+    const main = page.locator("main")
+    await main.evaluate((e) => e.focus({ preventScroll: true }))
+    await expect(main).toBeFocused()
+    await startCheck(page)
+    await expect(table).toBeHidden()
+    await expect(main).toBeFocused()
+    await finishCheck(page)
+    await expect(table).toBeVisible()
+    await expect(main).toBeFocused()
+  })
+
+  test("Analysis Overview: a control that the reader chooses during the check keeps the focus", async ({ page }) => {
+    await open(page, screens["Analysis Overview"].route)
+    await page.locator(screens["Analysis Overview"].control).focus()
+    await startCheck(page)
+    await expect(h1(page)).toBeFocused()
+    const bell = page.locator('[data-slot=app-shell-header] button[aria-label^="お知らせ"]')
+    await bell.focus()
+    await finishCheck(page)
+    await expect(bell).toBeFocused()
+  })
+
+  test("Analysis Overview: after a check that fails, focus stays on the heading, also when the values return", async ({ page }) => {
+    await open(page, screens["Analysis Overview"].route)
+    await page.locator(screens["Analysis Overview"].control).focus()
+    // 失敗するかは、要求を受け付けた時点で決まる
+    await page.evaluate(() => window.__fdReference!.control.failAlways("access.get", "unavailable"))
+    await startCheck(page)
+    await expect(h1(page)).toBeFocused()
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("access.get")
+      await c.release({ kind: "access.get" })
+    })
+    await expect(page.getByTestId("analytics-access-stale")).toBeVisible()
+    await expect(h1(page)).toBeFocused()
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.failAlways("access.get", null)
+      c.setRolePermissions("rol_hq_viewer", ["analytics.view"])
+    })
+    await expect(page.getByTestId("analytics-access-stale")).toHaveCount(0)
+    await ready(page)
+    await expect(h1(page)).toBeFocused()
+  })
+})
+
+// 検品用の画面（#/pages-foundation-recheck-return）：h1 のない Sheet の中の内容。scrollElement は渡していない
+test.describe("Sheet の中の RecheckReturn", { tag: "@webkit" }, () => {
+  const set = async (page: Page, state: "ready" | "checking" | "loading" | "failed") => {
+    await page.evaluate((state) => window.__fdRecheckReturn!(state), state)
+    await frames(page)
+  }
+  const openSheet = async (page: Page) => {
+    await page.setViewportSize({ width: page.viewportSize()!.width, height: 600 })
+    await page.goto("/#/pages-foundation-recheck-return")
+    const sheet = page.locator("[data-slot=sheet-content]")
+    await expect(sheet).toBeVisible()
+    await expect.poll(() => sheet.evaluate((e) => e.getAnimations().length + e.getBoundingClientRect().right - innerWidth)).toBe(0)
+    return { scroller: page.getByTestId("recheck-scroller"), title: page.locator("[data-slot=sheet-title]"), input: page.getByRole("textbox", { name: "契約の名前" }) }
+  }
+
+  test("the title of the Sheet takes the focus, and the cursor and the place in the Sheet return after the check", async ({ page }) => {
+    const { scroller, title, input } = await openSheet(page)
+    await input.focus()
+    await input.evaluate((e) => (e as HTMLInputElement).setSelectionRange(2, 4))
+    await scroller.evaluate((e) => (e.scrollTop = 480))
+    await frames(page)
+    const top = (await input.boundingBox())!.y
+    await set(page, "checking")
+    await expect(title).toBeFocused()
+    expect(await scroller.evaluate((e) => e.scrollTop), "the content of the check is short").toBe(0)
+    await set(page, "ready")
+    await expect(input).toBeFocused()
+    expect(await input.evaluate((e) => [(e as HTMLInputElement).selectionStart, (e as HTMLInputElement).selectionEnd])).toEqual([2, 4])
+    expect(Math.abs((await input.boundingBox())!.y - top)).toBeLessThanOrEqual(1)
+  })
+
+  test("when a second check starts before the content returns, the focus and the place still return", async ({ page }) => {
+    const { scroller, title, input } = await openSheet(page)
+    await input.focus()
+    await scroller.evaluate((e) => (e.scrollTop = 480))
+    await frames(page)
+    const top = (await input.boundingBox())!.y
+    for (const state of ["checking", "loading", "checking", "loading"] as const) {
+      await set(page, state)
+      await expect(title).toBeFocused()
+    }
+    await set(page, "ready")
+    await expect(input).toBeFocused()
+    expect(Math.abs((await input.boundingBox())!.y - top)).toBeLessThanOrEqual(1)
+  })
+
+  test("after a check that fails, the title of the Sheet keeps the focus and the place still returns", async ({ page }) => {
+    const { title, input } = await openSheet(page)
+    await input.focus()
+    // 見える範囲の上端が、1 番目の領域の下端と 2 番目の領域の間の余白にある
+    const top = await input.evaluate((e) => {
+      const scroller = e.closest<HTMLElement>("[data-testid=recheck-scroller]")!
+      const next = e.closest("section")!
+      scroller.scrollTop += next.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 10
+      const gap = scroller.getBoundingClientRect().top - next.previousElementSibling!.getBoundingClientRect().bottom
+      if (gap <= 1) throw new Error(`the top edge is not between the sections: ${gap}`)
+      return e.getBoundingClientRect().y
+    })
+    await frames(page)
+    await set(page, "checking")
+    await set(page, "failed")
+    await expect(title).toBeFocused()
+    await set(page, "ready")
+    await expect(title).toBeFocused()
+    expect(Math.abs((await input.boundingBox())!.y - top)).toBeLessThanOrEqual(1)
+  })
+})

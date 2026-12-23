@@ -249,38 +249,77 @@ function useListPositionRestore({
 type RecheckReturnProps = {
   /** 最新の権限を確認できない間（内容の代わりに知らせを示している） */
   unverified: boolean
-  /** 内容を表示していない（unverified の間と、確認や取得の読み込み中）。false は、内容の表示が終わったことを示す */
+  /**
+   * 最新の権限を確認している間（内容を読み込み中の表示に置き換えている）。渡すと、確認の間にフォーカスを h1 に置き、
+   * 確認に成功したら、元の要素へ戻す。省略すると、知らせを示した場合だけ扱う
+   */
+  checking?: boolean
+  /** 内容を表示していない（checking と unverified の間と、取得の読み込み中）。false は、内容の表示が終わったことを示す */
   hidden: boolean
   /** 内容を決める条件（期間、絞り込み、並べ替え、ページなど）。隠す前と異なる場合は、位置を戻さない */
   conditions: string
-  /** 画面の範囲。h1 と、領域（section と、その見出し）を含む */
+  /** 画面の範囲。h1 と、領域（section と、その見出し）を含む。Sheet の中（SheetBody の内側）に置いて h1 がない場合は、h1 の代わりに、その Sheet の SheetTitle を使う */
   root: React.RefObject<HTMLElement | null>
-  /** 縦にスクロールする要素。省略すると文書 */
+  /** 縦にスクロールする要素。省略すると、root の外側の、内容が縦にはみ出している最も近いスクロールの要素（なければ文書） */
   scrollElement?: () => HTMLElement | null
 }
 
 const sectionsIn = (root: ParentNode | null) => Array.from(root?.querySelectorAll<HTMLElement>("section") ?? [])
 const sectionTitle = (section: Element) => section.querySelector("[data-slot=section-title], h2, h3")?.textContent ?? null
 
+/** フォーカスのあった要素の記録。内容を作り直した後に、同じ操作を探すために使う */
+type FocusOrigin = { element: HTMLElement; id: string; key: string; index: number; selection: [number, number] | null }
+const originKey = (el: HTMLElement) => {
+  const section = el.closest("section")
+  return JSON.stringify([el.tagName, el.getAttribute("role"), el.getAttribute("aria-label") ?? el.textContent?.trim(), el.getAttribute("name"), section && sectionTitle(section)])
+}
+const sameOrigins = (root: HTMLElement, tag: string, key: string) => Array.from(root.querySelectorAll<HTMLElement>(tag)).filter((el) => originKey(el) === key)
+
+function readOrigin(root: HTMLElement | null, element: Element | null): FocusOrigin | null {
+  if (!root || !(element instanceof HTMLElement) || !root.contains(element)) return null
+  const key = originKey(element)
+  const text = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ? element : null
+  // 種類（email など）によっては、selectionStart は null
+  const selection: [number, number] | null = text && text.selectionStart !== null ? [text.selectionStart, text.selectionEnd ?? text.selectionStart] : null
+  return { element, id: element.id, key, index: sameOrigins(root, element.tagName, key).indexOf(element), selection }
+}
+
+/** 記録と同じ要素。作り直した場合は、同じ id か、同じ領域の、同じ種類で同じ名前の要素（同じものが複数ある場合は同じ順番） */
+function findOrigin(root: HTMLElement | null, { element, id, key, index }: FocusOrigin) {
+  if (!root) return null
+  if (element.isConnected) return element
+  const same = sameOrigins(root, element.tagName, key)
+  return same.find((el) => id !== "" && el.id === id) ?? same[index] ?? null
+}
+
+/** 外れたか、見えなくなった要素か（hidden の中、読み込み中の Skeleton が場所だけを残した操作の visibility: hidden） */
+const isGone = (el: Element | null) =>
+  el !== null && el !== document.body && (!el.isConnected || el.closest("[hidden]") !== null || getComputedStyle(el).visibility !== "visible")
+
 /**
  * 最新の権限を確認できない間、内容を短い知らせに置き換える画面に置く（何も描画しない）。
  *
- * 位置：知らせは内容より短いため、ブラウザは、スクロールの位置を短い文書の範囲まで戻す。確認に成功して内容が戻ったら、隠す前に見ていた
- * 領域の、同じ場所を見せる。スクロールの量ではなく、領域の見出しからの距離で戻す（上の領域の高さが変わっても、同じ領域を見せる）。
+ * 位置：知らせと読み込み中の表示は内容より短いため、ブラウザは、スクロールの位置を短い文書の範囲まで戻す。確認に成功して内容が
+ * 戻ったら、隠す前に見ていた領域の、同じ場所を見せる。スクロールの量ではなく、領域の見出しからの距離で戻す（上の領域の高さが
+ * 変わっても、同じ領域を見せる）。
  * - 隠した後に利用者が操作した場合（スクロール、フォーカスの移動、条件の変更、再確認の操作）と、条件が変わった場合は、動かさない。
  *   確認の間（知らせの前）の操作では、知らせに置き換える時点の位置を使う
  * - 見ていた領域がない場合（権限が狭くなったなど）は、動かさない。領域が短くなり、見ていた場所がない場合は、その領域の見出しを見せる
- * - 知らせを示さずに確認が終わった場合は、何もしない
+ * - checking を渡さない場合、知らせを示さずに確認が終わったときは、何もしない
  *
- * フォーカス：知らせに置き換えたとき、または知らせを外したときに、フォーカスのあった要素か、知らせの中で押した要素（再確認の操作）が
- * 文書から外れて、フォーカスが body にある場合だけ、h1 へ移す（スクロールしない）。ほかへ移したフォーカスは動かさない。
+ * フォーカス：内容を置き換えたとき、または知らせを外したときに、フォーカスのあった要素か、知らせの中で押した要素（再確認の操作）が
+ * 文書から外れるか見えなくなった場合だけ、h1 へ移す（スクロールしない）。ほかへ移したフォーカスは動かさない。
  * 押した要素がフォーカスを受けず、それを囲む要素（ログインの後の <main> など）にフォーカスがある場合も、操作の位置が失われるため、h1 へ移す。
+ * - 確認の始め（checking）に h1 へ移した場合は、知らせを示さずに内容が戻ったら、元の要素（作り直した場合は、同じ領域の同じ操作）へ戻す。
+ *   入力欄では、カーソルの位置も戻す。その間に利用者がフォーカスを移した場合と、同じ操作がない場合は、動かさない
+ * - 確認に失敗して知らせを示した場合は、h1 に置いたままにする
  *
  * 位置とフォーカスは、DOM を変える前（getSnapshotBeforeUpdate）にしか読めないため、class の部品にする。
  */
 class RecheckReturn extends React.Component<RecheckReturnProps> {
-  private place: { conditions: string; top: number; section: { title: string; offset: number } | null } | null = null
-  private failed = false
+  private place: { conditions: string; element: HTMLElement | null; top: number; section: { title: string; offset: number; past: number } | null } | null = null
+  private checked = false
+  private origin: FocusOrigin | null = null
   private frame = 0
   private stopWatching: (() => void) | null = null
   private pressed: Element | null = null
@@ -299,38 +338,49 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     if (this.props.unverified) document.addEventListener("click", this.onClick, true)
   }
 
-  getSnapshotBeforeUpdate(prev: RecheckReturnProps): Element | null {
-    const { hidden, unverified } = this.props
+  getSnapshotBeforeUpdate(prev: RecheckReturnProps): { element: Element | null; dialog: Element | null } | null {
+    const { hidden, unverified, checking, root } = this.props
     const replaced = unverified && !prev.unverified
     if (hidden && (!prev.hidden || (replaced && !this.place))) this.place = this.read()
-    return unverified === prev.unverified ? null : document.activeElement
+    // 知らせの後の再確認では、元の要素へ戻さない。内容が戻る前に次の確認が始まった場合は、最初の記録を保つ
+    if (checking && !prev.checking && !prev.unverified) this.origin ??= readOrigin(root.current, document.activeElement)
+    if (unverified === prev.unverified && checking === prev.checking) return null
+    const element = document.activeElement
+    const dialog = element?.closest("[role=dialog], [role=alertdialog]") ?? null
+    return { element, dialog: dialog?.contains(root.current) ? null : dialog }
   }
 
-  componentDidUpdate(prev: RecheckReturnProps, _state: unknown, focused: Element | null) {
-    const { hidden, unverified, conditions, root } = this.props
-    if (unverified) this.failed = true
+  componentDidUpdate(prev: RecheckReturnProps, _state: unknown, focused: { element: Element | null; dialog: Element | null } | null) {
+    const { hidden, unverified, checking, conditions } = this.props
+    if (unverified || checking) this.checked = true
+    if (unverified) this.origin = null
     const pressed = unverified === prev.unverified ? null : this.pressed
-    const around = pressed && !pressed.isConnected ? this.around : null
+    const around = isGone(pressed) ? this.around : null
     if (unverified !== prev.unverified) {
       this.pressed = null
       this.around = null
       if (unverified) document.addEventListener("click", this.onClick, true)
       else document.removeEventListener("click", this.onClick, true)
     }
-    const removed = (focused && focused !== document.body && !focused.isConnected) || (pressed && !pressed.isConnected)
     const active = document.activeElement ?? document.body
-    if (removed && (active === document.body || active === around)) {
+    // 開いたままの Dialog と Sheet の中のフォーカスは、それらに任せる（後ろの h1 へ移さない）。この画面自体が Sheet の中にある場合は除く
+    const lost = isGone(focused?.element ?? null) && !focused?.dialog?.isConnected
+    if ((lost || isGone(pressed)) && (active === document.body || isGone(active) || active === around)) {
       // 自分で移すフォーカスを、利用者の操作として扱わない（監視は、下で次の描画から始め直す）
       this.stopWatching?.()
       this.stopWatching = null
-      const heading = root.current?.querySelector<HTMLElement>("h1")
+      const heading = this.heading()
       if (heading && !heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1")
       heading?.focus({ preventScroll: true })
-    }
+    } else if (checking && !prev.checking && active !== this.heading()) this.origin = null
     // 内容の場所が戻った時点（読み込み中の表示）で一度戻し、読み込みが終わって高さが決まったら、もう一度合わせる
-    const back = (prev.unverified && !unverified) || (prev.hidden && !hidden)
-    if (back && this.failed && this.place?.conditions === conditions) this.show(this.place)
-    if (!hidden) this.end()
+    const covered = prev.unverified || prev.checking
+    const back = (covered && !unverified && !checking) || (prev.hidden && !hidden)
+    if (back && this.checked && this.place?.conditions === conditions) this.show(this.place)
+    if (!hidden) {
+      if (this.origin && document.activeElement === this.heading()) this.returnFocus(this.origin)
+      this.end()
+    }
     // 監視は、次の描画から始める（内容が外れたことによる、画面からのフォーカスの移動を、利用者の操作として扱わない）
     else if (this.place && !this.stopWatching && !this.frame) {
       this.frame = requestAnimationFrame(() => {
@@ -354,39 +404,66 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     this.stopWatching?.()
     this.stopWatching = null
     this.place = null
-    this.failed = false
+    this.origin = null
+    this.checked = false
   }
 
-  /** スクロールする要素と、その見える範囲の上端 */
+  private heading() {
+    const root = this.props.root.current
+    return root?.querySelector<HTMLElement>("h1") ?? root?.closest("[data-slot=sheet-content]")?.querySelector<HTMLElement>("[data-slot=sheet-title]") ?? null
+  }
+
+  private returnFocus(origin: FocusOrigin) {
+    const target = findOrigin(this.props.root.current, origin)
+    target?.focus({ preventScroll: true })
+    if (origin.selection && target && target === document.activeElement) (target as HTMLInputElement).setSelectionRange(...origin.selection)
+  }
+
+  /** 縦にスクロールする要素。横だけにスクロールする要素も overflow-y は auto になるため、内容が縦にはみ出していることも確かめる */
   private scroller() {
-    const element = this.props.scrollElement?.() ?? (document.scrollingElement as HTMLElement | null)
-    return { element, edge: element && element !== document.scrollingElement ? element.getBoundingClientRect().top : 0 }
+    if (this.props.scrollElement) return this.props.scrollElement() ?? (document.scrollingElement as HTMLElement | null)
+    for (let el = this.props.root.current?.parentElement ?? null; el && el !== document.body; el = el.parentElement)
+      if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el
+    return document.scrollingElement as HTMLElement | null
   }
 
-  /** 見える範囲の上端にかかる領域と、その上端からの距離。領域より上（見出しと条件）を見ている場合は、スクロールの量 */
+  /** その要素の、見える範囲の上端 */
+  private edge(element: HTMLElement | null) {
+    return element && element !== document.scrollingElement ? element.getBoundingClientRect().top : 0
+  }
+
+  /**
+   * 見える範囲の上端にかかる領域と、その上端からの距離。上端が領域の下の余白（次の領域との間）にある場合は、領域の下端からの距離（past）。
+   * 領域より上（見出しと条件）を見ている場合は、スクロールの量
+   */
   private read() {
-    const { element, edge } = this.scroller()
+    const element = this.scroller()
+    const edge = this.edge(element)
     const section = sectionsIn(this.props.root.current).filter((s) => s.getBoundingClientRect().top <= edge + 1).at(-1)
     const title = section ? sectionTitle(section) : null
+    const box = section?.getBoundingClientRect()
     return {
       conditions: this.props.conditions,
+      element,
       top: element?.scrollTop ?? 0,
-      section: section && title !== null ? { title, offset: section.getBoundingClientRect().top - edge } : null,
+      section: box && title !== null ? { title, offset: box.top - edge, past: edge - box.bottom } : null,
     }
   }
 
   private show(place: NonNullable<RecheckReturn["place"]>) {
-    const { element, edge } = this.scroller()
+    // 読み込み中の表示は短く、同じ要素を選び直せないことがあるため、位置を読んだ要素を使う
+    const { element } = place
     if (!element) return
+    const edge = this.edge(element)
     if (!place.section) {
       element.scrollTop = place.top
       return
     }
-    const { title, offset } = place.section
+    const { title, offset, past } = place.section
     const section = sectionsIn(this.props.root.current).find((s) => sectionTitle(s) === title)
     if (!section) return
     const box = section.getBoundingClientRect()
-    element.scrollTop += box.top - edge - (-offset < box.height ? offset : 0)
+    element.scrollTop += past >= 0 ? box.bottom - edge + past : box.top - edge - (-offset < box.height ? offset : 0)
   }
 
   render() {
