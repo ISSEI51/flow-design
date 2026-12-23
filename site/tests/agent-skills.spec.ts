@@ -63,6 +63,9 @@ test("the Agent Skills page has no sideways scroll, also in its tables, from 320
       const wide = await page.evaluate(() => [document.documentElement, ...document.querySelectorAll("article .docs-props, article pre")]
         .filter((element) => element.scrollWidth > element.clientWidth).map((element) => element.className || element.tagName))
       expect(wide, `${locale} ${width} px`).toEqual([])
+      // The folder names in the tables are not broken inside a name.
+      const broken = await page.locator(".docs-skill-table code > span").evaluateAll((spans) => spans.filter((span) => span.getBoundingClientRect().height > parseFloat(getComputedStyle(span).lineHeight) * 1.5).map((span) => span.textContent))
+      expect(broken, `${locale} ${width} px`).toEqual([])
     }
   }
 })

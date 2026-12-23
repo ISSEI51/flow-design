@@ -26,19 +26,26 @@ function SectionLink({ link, locale }: { link: Link; locale: Locale }) {
   )
 }
 
+/** Text of a cell. A path in it breaks only after "/", so that a folder name stays whole in a narrow table. */
+function CellText({ text }: { text: string }) {
+  return <>{text.split(/`([^`]+)`/).map((part, index) => index % 2
+    ? <code key={index}>{part.split(/(?<=\/)/).map((piece, pieceIndex) => <span key={pieceIndex} className="docs-code-word">{piece}</span>)}</code>
+    : part)}</>
+}
+
 function SectionTable({ table, labelledBy, locale }: { table: NonNullable<AgentSkillSection["table"]>; labelledBy: string; locale: Locale }) {
   return (
     <div className="docs-props docs-skill-table">
       <table aria-labelledby={labelledBy}>
-        <thead><tr>{table.head.map((cell) => <th key={cell} scope="col">{cell}</th>)}</tr></thead>
+        <thead><tr>{table.head.map((cell) => <th key={cell} scope="col"><CellText text={cell}/></th>)}</tr></thead>
         <tbody>
           {table.rows.map(([head, ...cells], index) => (
             <tr key={index}>
-              <th scope="row"><InlineCode text={head as string}/></th>
+              <th scope="row"><CellText text={head as string}/></th>
               {cells.map((cell, cellIndex) => (
                 <td key={cellIndex}>
                   {typeof cell === "string"
-                    ? <InlineCode text={cell}/>
+                    ? <CellText text={cell}/>
                     : <ul>{cell.map((link) => <li key={link.label}><SectionLink link={link} locale={locale}/></li>)}</ul>}
                 </td>
               ))}
@@ -54,7 +61,7 @@ export default function AgentSkillsPage({ page, locale }: { page: SitePage; loca
   const sections = agentSkillsCopy[locale] as AgentSkillSection[]
 
   return (
-    <article className="docs-general">
+    <article className="docs-general docs-skills">
       <p className="section-index">DOCUMENTATION</p>
       <h1>{page[locale].heading}</h1>
       <p className="docs-lead">{page[locale].body}</p>

@@ -36,19 +36,24 @@
       ],
       "table": {
         "head": [
-          "範囲",
-          "共有フォルダー",
-          "Claude Code"
+          "配置する場所",
+          "`dest` の値"
         ],
         "rows": [
           [
-            "プロジェクト",
-            "`.agents/skills/flow-design`",
+            "プロジェクト、共有フォルダー",
+            "`.agents/skills/flow-design`"
+          ],
+          [
+            "プロジェクト、Claude Code",
             "`.claude/skills/flow-design`"
           ],
           [
-            "ユーザー",
-            "`~/.agents/skills/flow-design`",
+            "ユーザー、共有フォルダー",
+            "`~/.agents/skills/flow-design`"
+          ],
+          [
+            "ユーザー、Claude Code",
             "`~/.claude/skills/flow-design`"
           ]
         ]
@@ -209,19 +214,24 @@
       ],
       "table": {
         "head": [
-          "Scope",
-          "Shared folder",
-          "Claude Code"
+          "Where",
+          "Value of `dest`"
         ],
         "rows": [
           [
-            "Project",
-            "`.agents/skills/flow-design`",
+            "Project, shared folder",
+            "`.agents/skills/flow-design`"
+          ],
+          [
+            "Project, Claude Code",
             "`.claude/skills/flow-design`"
           ],
           [
-            "User",
-            "`~/.agents/skills/flow-design`",
+            "User, shared folder",
+            "`~/.agents/skills/flow-design`"
+          ],
+          [
+            "User, Claude Code",
             "`~/.claude/skills/flow-design`"
           ]
         ]

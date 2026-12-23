@@ -21,7 +21,7 @@ const layout = (block: Locator) => block.evaluate((element) => {
   return { block: box(element), button: box(element.querySelector("button")!), command: box(element.querySelector("code")!), page: document.documentElement.scrollHeight, sideways: document.documentElement.scrollWidth - innerWidth }
 })
 
-const pages = [["docs/get-started/", 4], ["docs/components/button/", null], ["docs/agent-skills/", 7]] as const
+const pages = [["docs/get-started/", 4], ["docs/components/button/", null], ["docs/agent-skills/", 3]] as const
 for (const [locale, copied, failed] of [["ja", "コピーしました", "コピーできませんでした。"], ["en", "Copied", "Could not copy"]] as const) for (const width of [320, 390, 768, 1440]) {
   test(`${locale} ${width} px: copying moves nothing and is announced`, { tag: "@webkit" }, async ({ page }) => {
     await setClipboard(page, true)
