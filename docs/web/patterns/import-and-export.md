@@ -26,7 +26,7 @@
 | 検証の結果 | `ImportValidationSummary`、`ImportIssueTable` | 正常、要確認、エラーの件数と絞り込み。行番号、状態、項目、原因と直し方 |
 | 実行の前の確認 | 製品の表示（`dl`） | 新規登録、更新、登録しない（重複）、取り込まない（エラー）の件数 |
 | 結果の照合 | `reconcileImportResult(target, response)` | サーバーの応答を処理の対象と照合し、`result`（`ImportResult`）、`rows`（行ごとの結果）、`integrity`（`ImportIntegrity`）、`outcome`（`importOutcome(result, integrity)`）を返す |
-| 結果 | `ImportResultSummary`（`result`、`integrity`）、`importOutcome` | 新規登録、更新、スキップ、失敗、結果が不明、処理の対象の件数。照合で矛盾があれば、成功として示さず、件数に含めなかった結果と理由を示す |
+| 結果 | `ImportResultSummary`（`result`、`integrity`、`announce`）、`importResultAnnouncement`、`importOutcome` | 新規登録、更新、スキップ、失敗、結果が不明、処理の対象の件数。照合で矛盾があれば、成功として示さず、件数に含めなかった結果と理由を示す |
 | 書き出しの設定 | 製品の Dialog（例：`ExportDialog`）、`defaultExportScope`、`exportScopeLabel`、`exportFileName`、`escapeCsvCell(value, { mode })` | 対象の範囲、出力する列、形式 |
 | 直接のダウンロード | 製品のメニューの項目（例：「検索結果の 8件を CSV でダウンロード」） | 対象と形式が明確で、個人情報を含まない出力 |
 
@@ -274,7 +274,8 @@
 - 絞り込みのボタンは `aria-pressed` で選んだ状態を伝え、`role="group"`（「表示する行」）でまとめる。
 - 検証の結果の状態は、アイコンと文字（「登録できる」「確認が必要」「エラー」）で示す。色だけで区別しない。
 - 問題の表は `caption`（読み上げ用）を持つ。
-- 結果は、成功は `role="status"`、それ以外は `role="alert"`。実行中の進捗は `role="status"` の文と Progress の値（`aria-label`「取り込みの進捗」）。
+- 結果は、成功は `role="status"`、それ以外は `role="alert"`（`ImportResultSummary` の既定）。同じ結果を DOM に入れ直す画面（認可の再確認や、結果の取得し直しの間に結果を外す画面）では、入れ直すたびに支援技術がもう一度読み上げることがある。その場合は、`announce={false}` で `role` を付けず、製品が、常に DOM にある領域（`role="status"` と `role="alert"` の 2 つ。実行中に `role` を変えない）を結果の外に置き、内容が変わった時だけ `importResultAnnouncement({ result, integrity, locale })` の `text` を、`tone` と同じ `role` の領域に書く。`announce={false}` だけでは、結果は読み上げられない。実装例は [Import の画面](../pages/import.md#アクセシビリティ)。
+- 実行中の進捗は `role="status"` の文と Progress の値（`aria-label`「取り込みの進捗」）。
 - 書き出しの Dialog の出力する列は FieldSet と凡例「出力する列」でまとめる。選んだ行がなくなった場合の知らせは Alert（warning、`role="alert"`）。
 
 ## 製品側の責務
@@ -318,6 +319,7 @@ const { result, rows: rowResults, integrity, outcome } = reconcileImportResult({
   onRetryFailed={result.failed > 0 ? retryFailed : undefined} // 確定した失敗の行だけ
   onDownloadFailed={result.failed > 0 ? downloadFailed : undefined}
   onCheckStatus={checkStatus} // 結果が不明な場合だけ表示される
+  // announce={false}：role を付けない（製品の live region に importResultAnnouncement の文を書く場合）。省略時は role で読み上げさせる
 />
 
 // 書き出し

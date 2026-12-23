@@ -24,7 +24,7 @@ import {
   type ImportResult,
   type ImportRowOutcome,
 } from "@/patterns/import-mapping"
-import { ColumnMappingList, ImportIssueTable, ImportResultSummary, ImportValidationSummary, type ImportFilter, type ImportIssue, type ImportOutcome } from "@/patterns/import-review"
+import { ColumnMappingList, ImportIssueTable, ImportResultSummary, ImportValidationSummary, importResultAnnouncement, type ImportFilter, type ImportIssue, type ImportOutcome } from "@/patterns/import-review"
 import { JobStatusItem, JobStatusList } from "@/patterns/job-status"
 import { PageHeader, PageHeaderContent, PageHeaderTitle } from "@/patterns/page-header"
 import { PageLayout } from "@/patterns/page-layout"
@@ -267,6 +267,7 @@ function ImportPageBody({ copy: copyProp, access, idPrefix = "import", ...rest }
           data-testid={`${idPrefix}-forbidden`}
         />
       )}
+      <ResultAnnouncer>
       {mounted && (
         <div
           ref={flowRef}
@@ -291,8 +292,58 @@ function ImportPageBody({ copy: copyProp, access, idPrefix = "import", ...rest }
           </LostFocusContext.Provider>
         </div>
       )}
+      </ResultAnnouncer>
     </PageLayout>
   )
+}
+
+/** 示している結果。signature：結果の内容（ジョブの id と、表示言語によらない要約）。内容が同じ間は同じ値になる */
+type ShownResult = { signature: string; tone: "status" | "alert"; text: string }
+const ShownResultContext = React.createContext<(result: ShownResult | null) => void>(() => undefined)
+
+/**
+ * 処理の結果を読み上げる領域。画面を開いている間、常に DOM に置く（認可の確認中に隠す手順の外）。role は変えず、成功と、それ以外で 2 つに分ける。
+ * - 内容（signature）が、最後に読み上げた結果と異なる場合だけ、文を書く。認可の再確認と取得し直しの後に、同じ結果を再び示しても書かない。
+ * - 結果を示さなくなったら、文を消す（認可を確かめていない間は、結果を DOM に置かない。消しただけでは読み上げない）。
+ */
+function ResultAnnouncer({ children }: { children: React.ReactNode }) {
+  const [shown, setShown] = React.useState<ShownResult | null>(null)
+  const [live, setLive] = React.useState<ShownResult | null>(null)
+  const [announced, setAnnounced] = React.useState<string | null>(null)
+  if (shown === null) {
+    if (live !== null) setLive(null)
+  } else if (shown.signature !== announced) {
+    setAnnounced(shown.signature)
+    setLive(shown)
+  }
+  // key：文が同じで結果が異なる場合（別のジョブ）も、文を DOM に入れ直して読み上げさせる
+  const text = (tone: ShownResult["tone"]) => (live?.tone === tone ? <span key={live.signature}>{live.text}</span> : null)
+  return (
+    <ShownResultContext.Provider value={setShown}>
+      <div role="status" aria-live="polite" aria-atomic="true" data-slot="import-result-status" className="sr-only">
+        {text("status")}
+      </div>
+      <div role="alert" data-slot="import-result-alert" className="sr-only">
+        {text("alert")}
+      </div>
+      {children}
+    </ShownResultContext.Provider>
+  )
+}
+
+/** 結果を示している間だけ、その内容を ResultAnnouncer に伝える（示していない間は null） */
+function useAnnounceResult(result: ShownResult | null) {
+  const setShown = React.useContext(ShownResultContext)
+  const latest = React.useRef(result)
+  React.useLayoutEffect(() => {
+    latest.current = result
+  })
+  const signature = result?.signature ?? null
+  React.useLayoutEffect(() => {
+    if (signature === null) return
+    setShown(latest.current)
+    return () => setShown(null)
+  }, [signature, setShown])
 }
 
 /**
@@ -426,12 +477,17 @@ const summarize = (r: ImportResult, locale: "ja" | "en" = "ja") =>
 
 /** 操作の後に、押した要素がなくなる場合のフォーカスの移動先（id） */
 function useFocusAfter() {
+  const lost = React.useContext(LostFocusContext)
   const [target, setTarget] = React.useState<{ id: string; seq: number } | null>(null)
   React.useEffect(() => {
     // 押した要素がなくなり、フォーカスが本文（body）に落ちた場合だけ移す（待っている間に利用者が移したフォーカスを奪わない）
     const active = document.activeElement
-    if (target && (!active || active === document.body)) document.getElementById(target.id)?.focus()
-  }, [target])
+    if (!target || (active && active !== document.body)) return
+    const element = document.getElementById(target.id)
+    element?.focus()
+    // 認可の確認中（checking）は手順を隠しているため、移動先がフォーカスを受け取れない（「確認」は確認中も押せる）。手順を再び示した時に移す
+    if (lost && element && document.activeElement !== element) lost.current = target.id
+  }, [target, lost])
   return (id: string) => setTarget((t) => ({ id, seq: (t?.seq ?? 0) + 1 }))
 }
 
@@ -1460,6 +1516,12 @@ function JobResult({
   const check = statusCheck?.jobId === job.id ? statusCheck : null
 
   const reconciled = active || !verified ? null : reconcile(job, targets)
+  // 結果の読み上げ。キャンセルの完了は、Job Status の読み上げの領域が伝える。表示言語を変えただけでは内容が変わらないよう、signature は日本語の文で作る
+  useAnnounceResult(
+    reconciled && job.state !== "cancelled"
+      ? { signature: `${job.id}:${importResultAnnouncement(reconciled).text}`, ...importResultAnnouncement({ ...reconciled, locale }) }
+      : null
+  )
   // 再処理できる行：サーバーが再試行できるとした行だけ。行ごとの結果がない場合は、サーバーが数えた件数（行はサーバーが決める）
   const retryableRows = reconciled && job.rows ? reconciled.failed.filter((f) => f.retryable).map((f) => f.row) : null
   const retryableCount = reconciled ? (retryableRows ? retryableRows.length : job.retryableRows) : 0
@@ -1508,7 +1570,7 @@ function JobResult({
       {restrictionNotice}
       {active || job.state === "cancelled" ? (
         // 処理中と、キャンセルの完了。終わった状態への変化は、この一覧の読み上げの領域で 1 回だけ伝える
-        // （処理中から完了などへ変わった場合は、下の結果の Alert が伝えるため、読み上げを重ねない）
+        // （処理中から完了などへ変わった場合は、結果の読み上げの領域（ResultAnnouncer）が伝えるため、読み上げを重ねない）
         <JobStatusList
           jobs={[{ id: job.id, name: job.name, state }]}
           label={t("取り込みの状況")}
@@ -1547,6 +1609,8 @@ function JobResult({
         <>
           {job.state !== "cancelled" && (
             <ImportResultSummary
+              // 読み上げは ResultAnnouncer が行う（再確認と取得し直しのたびに入れ直すこの要素には、role を付けない）
+              announce={false}
               locale={locale}
               result={reconciled.result}
               integrity={reconciled.integrity}

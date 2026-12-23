@@ -16,6 +16,7 @@ declare global {
   interface Window {
     __fdReference?: ReferenceBackend
     __importAlertLog?: { alert: Element | null; button: Element | null; inserted: string[]; focusout: number }
+    __importLiveLog?: { how: "inserted" | "changed"; role: string; text: string }[]
   }
 }
 
@@ -170,6 +171,50 @@ test.describe("import: focus across the authorization check", { tag: "@webkit" }
     await expect(page.getByTestId("recheck-outside")).toBeFocused()
   })
 
+  // checking の間に「確認」を押した場合（PR #85 の検品の D1）：答えの後に「確認」はなくなる。移動先の見出しは隠れているため、フォーカスは
+  // 本文にあり、granted で手順を示した時に見出しへ移す（granted の間に押した場合と同じ移動先）。
+  // before：checking に戻った時にフォーカスが「確認」にあったか、手順の外にあったか（その後に「確認」へ移して押す）
+  for (const before of ["確認", "an element outside the page"] as const) {
+    test(`確認 is pressed while access is checking (focus was on ${before} when the check started): the answer is shown, and focus moves to the heading when access is granted`, async ({ page }) => {
+      if (before !== "確認") await page.getByTestId("recheck-outside").focus()
+      await set(page, "checking")
+      await expect(page.getByTestId("import-heading")).toBeHidden()
+      if (before !== "確認") await page.getByTestId("import-check-start").focus()
+      await expect(page.getByTestId("import-check-start")).toBeFocused()
+      await page.keyboard.press("Enter")
+      await expect(page.getByTestId("import-start-status")).toHaveText("再処理は始まっていませんでした。もう一度再処理できます。")
+      await expect(page.getByTestId("import-start-status")).toBeVisible()
+      await expect(page.getByTestId("import-check-start")).toHaveCount(0)
+      expect(await focusedAfterFrames(page)).toBe("body")
+      await set(page, "granted")
+      await expect(page.getByTestId("import-heading")).toBeFocused()
+      expect(await page.evaluate(() => window.__importRecheck!.checks)).toBe(1)
+    })
+  }
+
+  test("確認 is pressed while access is checking: focus the user moved after the answer is not taken when access is granted", async ({ page }) => {
+    await set(page, "checking")
+    await expect(page.getByTestId("import-heading")).toBeHidden()
+    await page.keyboard.press("Enter")
+    await expect(page.getByTestId("import-start-status")).toBeVisible()
+    expect(await focusedAfterFrames(page)).toBe("body")
+    await page.getByTestId("recheck-outside").focus()
+    await set(page, "granted")
+    await expect(page.getByTestId("import-heading")).toBeVisible()
+    expect(await focusedAfterFrames(page)).toBe("recheck-outside")
+  })
+
+  test("確認 is pressed while the authorization is re-checked (verified false): focus moves to the heading at once and stays there", async ({ page }) => {
+    await set(page, "refreshing")
+    await expect(recheckResult(page)).toHaveCount(0)
+    await page.keyboard.press("Enter")
+    await expect(page.getByTestId("import-start-status")).toBeVisible()
+    await expect(page.getByTestId("import-heading")).toBeFocused()
+    await set(page, "granted")
+    await expect(recheckResult(page)).toBeVisible()
+    expect(await focusedAfterFrames(page)).toBe("import-heading")
+  })
+
   // 確認が結果を示さずに終わった場合：フォーカスをどこへも移さない（本文のまま）。結果と「確認」も示さない
   for (const status of ["error", "forbidden"] as const) {
     test(`the re-check ends in access ${status}: no element takes focus, and neither the result nor 確認 is shown`, async ({ page }) => {
@@ -212,11 +257,11 @@ test.describe("import: focus across the authorization check", { tag: "@webkit" }
   })
 
   // 結果が不明の Alert と「確認」は、再確認と結果の取得し直しの前後で同じ要素のまま残す（製品の課題 16 の独立した検品の F3、PR #85 の検品の R1）。
-  // 作り直すと、role="alert" の要素をもう一度入れる（支援技術が同じ警告をもう一度読み上げる）。もう一度入るのは、再び示した結果の Alert だけ。
+  // 作り直すと、role="alert" の要素をもう一度入れる（支援技術が同じ警告をもう一度読み上げることがある）。再び示した結果も、role を付けずに入れる（Issue #87）。
   // refetch：再確認の後に、結果を取得し直す（JobArea が読み込み中を示す）。参照の実装の再確認は、いつもこの経路になる（認可の版が進むため）
   for (const via of ["refreshing", "checking", "refetch"] as const) {
     const label = via === "refreshing" ? "access stays granted with verified false" : via === "checking" ? "access returns to checking" : "the result is fetched again after the re-check"
-    test(`${label}: the unknown-start alert and 確認 stay the same elements, focus stays on 確認, and only the result alert is inserted again`, async ({ page }) => {
+    test(`${label}: the unknown-start alert and 確認 stay the same elements, focus stays on 確認, and no alert is inserted again`, async ({ page }) => {
       await startAlertLog(page)
       await set(page, via === "checking" ? "checking" : "refreshing")
       await expect(recheckResult(page)).toHaveCount(0)
@@ -229,7 +274,7 @@ test.describe("import: focus across the authorization check", { tag: "@webkit" }
       } else await set(page, "granted")
       await expect(recheckResult(page)).toBeVisible()
       await expect(page.getByTestId("import-check-start")).toBeFocused()
-      expect(await readAlertLog(page)).toEqual({ sameAlert: true, sameButton: true, inserted: ["import-result"], focusout: 0 })
+      expect(await readAlertLog(page)).toEqual({ sameAlert: true, sameButton: true, inserted: [], focusout: 0 })
     })
   }
 
@@ -1183,9 +1228,9 @@ test.describe("import", { tag: "@webkit" }, () => {
   })
 
   // 参照の実装の再確認は、認可の版を進めるため、結果をいつも取得し直す（JobArea が読み込み中を示す）。結果が不明の Alert と「確認」は、
-  // 再確認の間も、結果を取得し直す間も、同じ要素のまま残る。DOM にもう一度入る role="alert" は、再び示した結果の Alert だけ
+  // 再確認の間も、結果を取得し直す間も、同じ要素のまま残る。再び示した結果も、role="alert" の要素としては DOM に入らない（Issue #87）
   // （PR #85 の独立した検品の R1、R3。Chromium では、アクセシビリティツリーの同じノードのまま残ることも確かめる）
-  test("while the authorization is re-checked and the result is fetched again, the unknown-start alert and 確認 stay the same elements, and only the result alert is inserted again", async ({ page, browserName }) => {
+  test("while the authorization is re-checked and the result is fetched again, the unknown-start alert and 確認 stay the same elements, and no alert is inserted again", async ({ page, browserName }) => {
     await open(page)
     const c = control(page)
     await toConfirm(page)
@@ -1239,7 +1284,7 @@ test.describe("import", { tag: "@webkit" }, () => {
       .toEqual({ access: true, imports: true, pending: 0 })
     await expect(result).toBeVisible()
     await expect(page.getByTestId("import-check-start")).toBeFocused()
-    expect(await readAlertLog(page)).toEqual({ sameAlert: true, sameButton: true, inserted: ["import-result"], focusout: 0 })
+    expect(await readAlertLog(page)).toEqual({ sameAlert: true, sameButton: true, inserted: [], focusout: 0 })
     if (ax) {
       ax.push(await alertAxNode(page))
       expect(ax[0].inTree).toBe(true)
@@ -1305,6 +1350,177 @@ test.describe("import", { tag: "@webkit" }, () => {
     await retry.getByRole("button", { name: "権限を確かめ直す" }).click()
     await expect(page.getByTestId("import-run")).not.toHaveAttribute("aria-disabled", "true")
     await expect(page.getByTestId("import-heading")).toBeFocused()
+  })
+})
+
+// ---------------------------------------------------------------- 結果の読み上げ（Issue #87）
+// 規則：認可の再確認と結果の取得し直しの後、内容が同じ結果は、もう一度読み上げさせない。内容が違う結果は、1 回だけ読み上げさせる。
+// スクリーンリーダーは使わない。role="alert" と role="status" の要素が文を持って DOM に入ったことと、既にあるその要素に文が加わったことを数え、
+// 文の内容を比べる。どの検品も、読み上げの後に同じ結果の再確認を 1 回行う（修正前は、その再確認で結果の Alert が入り直して失敗する）。
+
+/** role="alert" と role="status" の要素の、文を持った挿入と、文の追加の記録を始める */
+const startLiveLog = (page: Page) =>
+  page.evaluate(() => {
+    const live = "[role=alert], [role=status]"
+    const log: NonNullable<Window["__importLiveLog"]> = []
+    window.__importLiveLog = log
+    new MutationObserver((records) => {
+      const inserted = new Set<Element>()
+      const changed = new Set<Element>()
+      for (const record of records) {
+        for (const node of record.addedNodes) if (node instanceof Element) for (const e of [node, ...node.querySelectorAll(live)]) if (e.matches(live)) inserted.add(e)
+        const region = (record.target instanceof Element ? record.target : record.target.parentElement)?.closest(live)
+        if (region && (record.type === "characterData" || record.addedNodes.length > 0)) changed.add(region)
+      }
+      for (const element of new Set([...inserted, ...changed]))
+        if (element.isConnected && element.textContent) log.push({ how: inserted.has(element) ? "inserted" : "changed", role: element.getAttribute("role")!, text: element.textContent })
+    }).observe(document.body, { childList: true, characterData: true, subtree: true })
+  })
+/** 記録のうち、取り込みの結果の読み上げ。内容は、結果の種類の文から処理の対象の件数まで（句読点と空白を除く） */
+const resultAnnouncements = (page: Page) =>
+  page.evaluate(() =>
+    window.__importLiveLog!.flatMap(({ role, text }) => {
+      const content = /(取り込みが終わりました|一部の行を取り込めませんでした|取り込めませんでした|結果を確かめられていない行があります).*?処理の対象\d+件/.exec(text.replace(/[。、\s]/g, ""))?.[0]
+      return content ? [{ role, content }] : []
+    })
+  )
+/** 画面に示している結果の内容（resultAnnouncements と同じ形） */
+const shownResult = async (page: Page) => {
+  const result = page.locator('[data-slot="import-result"]')
+  return `${await result.locator('[data-slot="alert-title"]').textContent()}${await result.locator("dl").textContent()}`.replace(/[。、\s]/g, "")
+}
+/** ほかのメンバーのロールの変更で、認可の再確認と結果の取得し直しを起こし、結果を再び示すまで待つ。whileHidden：結果を示していない間の操作 */
+async function recheckAuthorization(page: Page, whileHidden?: () => Promise<unknown>) {
+  const c = control(page)
+  const fetched = { access: await c.requests("access.get"), imports: await c.requests("imports.get") }
+  await page.evaluate(() => {
+    const ctl = window.__fdReference!.control
+    ctl.hold("access.get")
+    ctl.setRolePermissions("rol_hq_viewer", ["customers.view"])
+  })
+  await expect(page.locator('[data-slot="import-result"]')).toHaveCount(0)
+  // 認可を確かめていない間は、読み上げの領域にも結果を残さない
+  await expect(page.getByTestId("import")).not.toContainText("処理の対象")
+  await whileHidden?.()
+  await page.evaluate(async () => {
+    const ctl = window.__fdReference!.control
+    ctl.unhold("access.get")
+    await ctl.release({ kind: "access.get" })
+  })
+  await settled(page, fetched)
+}
+async function settled(page: Page, fetched: { access: number; imports: number }) {
+  await expect
+    .poll(() =>
+      page.evaluate((n) => {
+        const ctl = window.__fdReference!.control
+        const access = ctl.requests("access.get")
+        const imports = ctl.requests("imports.get")
+        return { access: access.length > n.access, imports: imports.length > n.imports, pending: [...access, ...imports].filter((r) => !r.settled).length }
+      }, fetched)
+    )
+    .toEqual({ access: true, imports: true, pending: 0 })
+  await expect(page.locator('[data-slot="import-result"]')).toBeVisible()
+  // 示した後の描画の更新まで待つ（読み上げないことを確かめるため）
+  await focusedAfterFrames(page)
+}
+
+test.describe("import: the result is announced once per content", { tag: "@webkit" }, () => {
+  test.use({ timezoneId: "Asia/Tokyo" })
+  const result = (page: Page) => page.locator('[data-slot="import-result"]')
+  async function run(page: Page, setup: () => void) {
+    await open(page)
+    await toConfirm(page)
+    await page.evaluate(setup)
+    await startLiveLog(page)
+    await page.getByTestId("import-run").click()
+    await control(page).advance(2)
+    await expect(result(page)).toBeVisible()
+  }
+
+  for (const [outcome, role, setup] of [
+    ["success", "status", () => undefined],
+    ["partial", "alert", () => void window.__fdReference!.control.imports.rowOutcomes.set(3, "failed")],
+    ["unknown", "alert", () => void window.__fdReference!.control.imports.rowOutcomes.set(4, "unknown")],
+  ] as const) {
+    test(`${outcome}: the first display is announced once (${role}); re-checks that show the same result announce nothing`, async ({ page }) => {
+      await run(page, setup)
+      await expect(result(page)).toHaveAttribute("data-outcome", outcome)
+      const first = { role, content: await shownResult(page) }
+      await expect.poll(() => resultAnnouncements(page)).toEqual([first])
+      await recheckAuthorization(page)
+      await recheckAuthorization(page)
+      expect(await shownResult(page)).toBe(first.content)
+      expect(await resultAnnouncements(page)).toEqual([first])
+    })
+  }
+
+  test("a re-check that brings other counts and another outcome announces the new result once; the next re-check announces nothing", async ({ page }) => {
+    // 最初の応答は、登録の件数だけを返す（結果が不明）。再確認の後の応答は、すべての件数を返す
+    await run(page, () => void (window.__fdReference!.control.imports.responseMode = "incomplete"))
+    await expect(result(page)).toHaveAttribute("data-outcome", "unknown")
+    const first = { role: "alert", content: await shownResult(page) }
+    await expect.poll(() => resultAnnouncements(page)).toEqual([first])
+    await recheckAuthorization(page, () => page.evaluate(() => void (window.__fdReference!.control.imports.responseMode = "full")))
+    await expect(result(page)).toHaveAttribute("data-outcome", "success")
+    const second = { role: "status", content: await shownResult(page) }
+    expect(second.content).not.toBe(first.content)
+    expect(await resultAnnouncements(page)).toEqual([first, second])
+    await recheckAuthorization(page)
+    expect(await resultAnnouncements(page)).toEqual([first, second])
+  })
+
+  test("状態を確認 that changes the shown result announces the new result once; the next re-check announces nothing", async ({ page }) => {
+    await run(page, () => void (window.__fdReference!.control.imports.responseMode = "incomplete"))
+    const first = { role: "alert", content: await shownResult(page) }
+    await expect.poll(() => resultAnnouncements(page)).toEqual([first])
+    await page.evaluate(() => void (window.__fdReference!.control.imports.responseMode = "full"))
+    await result(page).getByRole("button", { name: "状態を確認" }).click()
+    await expect(result(page)).toHaveAttribute("data-outcome", "success")
+    const second = { role: "status", content: await shownResult(page) }
+    await expect.poll(() => resultAnnouncements(page)).toEqual([first, second])
+    await recheckAuthorization(page)
+    expect(await resultAnnouncements(page)).toEqual([first, second])
+  })
+
+  test("retries of the failed row: each finished retry is announced once, also when its content equals the previous retry; the next re-check announces nothing", async ({ page }) => {
+    await run(page, () => void window.__fdReference!.control.imports.rowOutcomes.set(3, "failed"))
+    const expected = [{ role: "alert", content: await shownResult(page) }]
+    await expect.poll(() => resultAnnouncements(page)).toEqual(expected)
+    // 1 回目と 2 回目の再処理は、同じ行がもう一度失敗する（別のジョブの、同じ内容の結果）。3 回目は成功する
+    for (const attempt of [1, 2, 3]) {
+      if (attempt < 3) await page.evaluate(() => void window.__fdReference!.control.imports.rowOutcomes.set(3, "failed"))
+      await result(page).getByRole("button", { name: "失敗した 1件だけを再処理" }).click()
+      await expect(page.getByText(`失敗した行の再処理（${attempt} 回目）`)).toBeVisible()
+      await expect(result(page)).toHaveCount(0)
+      await control(page).advance(2)
+      await expect(result(page)).toHaveAttribute("data-outcome", attempt < 3 ? "failed" : "success")
+      expected.push({ role: attempt < 3 ? "alert" : "status", content: await shownResult(page) })
+      await expect.poll(() => resultAnnouncements(page)).toEqual(expected)
+    }
+    expect(expected[2]).toEqual(expected[1])
+    await recheckAuthorization(page)
+    expect(await resultAnnouncements(page)).toEqual(expected)
+  })
+
+  test("the user's own role loses the import permission and gets it back: the result is removed, and showing the same result again announces nothing", async ({ page }) => {
+    await run(page, () => void window.__fdReference!.control.imports.rowOutcomes.set(3, "failed"))
+    const first = { role: "alert", content: await shownResult(page) }
+    await expect.poll(() => resultAnnouncements(page)).toEqual([first])
+    const setRole = (role: string) =>
+      page.evaluate((roleId) => {
+        const ctl = window.__fdReference!.control
+        ctl.setMemberRole(ctl.data().roles.find((r) => r.id === roleId)!.workspaceId, "usr_sato", roleId)
+      }, role)
+    await setRole("rol_hq_viewer")
+    await expect(page.getByTestId("import-forbidden")).toBeVisible()
+    await expect(result(page)).toHaveCount(0)
+    await expect(page.getByTestId("import")).not.toContainText("処理の対象")
+    const fetched = { access: await control(page).requests("access.get"), imports: await control(page).requests("imports.get") }
+    await setRole("rol_hq_owner")
+    await settled(page, fetched)
+    expect(await shownResult(page)).toBe(first.content)
+    expect(await resultAnnouncements(page)).toEqual([first])
   })
 })
 
