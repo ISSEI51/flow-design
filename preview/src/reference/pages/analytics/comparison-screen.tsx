@@ -10,7 +10,7 @@ import { comparisonFor, conditionsLabel, type SeriesPoint } from "@/pages/analyt
 
 import { defaultMetricFilters, destination, monthKey, referenceGranularities, type MetricDimension, type MetricId, type RequestScope, type TargetMetric } from "../.."
 import { getContentScrollElement, type ReferencePageContext } from "../../adapter"
-import { AnalyticsGate, can, toRegion, type AnalyticsAccess, type AnalyticsBase, type Verifying } from "./analytics-base"
+import { accessUnverifiedOf, AnalyticsGate, can, toRegion, type AnalyticsAccess, type AnalyticsBase, type Verifying } from "./analytics-base"
 import { bucketLabel, comparisonBasisFrom, comparisonMetricIds, dimensionsFor, drillDestination, filterFields, granularityLabel, initialQueryFrom, metricSpec, overviewMetricIds, paramsFromQuery, siblingDestination, type Filters } from "./analytics-data"
 import { fetchGroupedBreakdown } from "./breakdown-groups"
 
@@ -254,6 +254,7 @@ function ComparisonLoaded({
       notice={notice}
       drillLink={(request) => (canDrill ? router.linkProps(drillDestination(request, "analytics.comparison")) : null)}
       overviewLink={router.linkProps(siblingDestination("analytics.overview", analysis.query, range ? day(range) : null, { metric: overviewMetricIds.includes(metric) ? metric : undefined, dimension, basis }))}
+      accessUnverified={accessUnverifiedOf(verifying, access)}
       restore={record?.position ?? null}
       onLeave={(position) => router.records.write<Record_>(RECORD, scopeKey, { position })}
     />

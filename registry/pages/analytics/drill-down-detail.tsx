@@ -18,8 +18,8 @@ import { MetricDefinition } from "@/patterns/metric"
 import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
 import { PageLayout } from "@/patterns/page-layout"
 
-import { DetailTable, useLeaveLink, usePageRestore } from "./analytics-parts"
-import { dateText, filterText, fmt, instantText, pendingFreshness, rangeText, regionError, shownFreshness, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type DetailColumn, type Freshness, type LinkProps, type RegionState } from "./analytics-format"
+import { AccessUnverified, DetailTable, useLeaveLink, usePageRestore } from "./analytics-parts"
+import { dateText, filterText, fmt, instantText, pendingFreshness, rangeText, regionError, shownFreshness, type AccessUnverifiedState, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type DetailColumn, type Freshness, type LinkProps, type RegionState } from "./analytics-format"
 
 // Flow Design Pages / Analytics / Drill-down Detail（指標の明細）
 // 分析で選んだ指標、期間、条件、区分の明細を確かめ、業務の画面（顧客の詳細と編集）へ進む。定義は docs/web/pages/drill-down-detail.md。
@@ -81,6 +81,11 @@ type DrillDownDetailProps<R extends RowData, S extends string, F extends Analyti
   open: { key: string | null; onOpen: (key: string) => void; onClose: () => void }
   /** 簡易の詳細の内容と、業務の画面への移動（顧客の詳細、編集）。移動の直前に leave を通す */
   renderDetail: (row: R, leave: (link: LinkProps) => LinkProps) => React.ReactNode
+  /**
+   * 最新の権限の再確認に失敗した間に渡す。明細の領域の代わりに、理由と再確認の操作を示す（見出しと検索欄は動かさない）。
+   * 開いている簡易の詳細には、result の failure の文を示す
+   */
+  accessUnverified?: AccessUnverifiedState | null
   restore?: AnalysisPosition | null
   onRestored?: () => void
   onLeave?: (position: AnalysisPosition) => void
@@ -107,6 +112,7 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
   page,
   open,
   renderDetail,
+  accessUnverified,
   restore,
   onRestored,
   onLeave,
@@ -117,7 +123,7 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
   const root = React.useRef<HTMLDivElement>(null)
   const tableTitle = React.useRef<HTMLHeadingElement>(null)
   const leaveLink = useLeaveLink({ root, onLeave, scrollElement })
-  usePageRestore({ restore, ready: result.status === "ready" || result.status === "error", root, scrollElement, onRestored })
+  usePageRestore({ restore, ready: !accessUnverified && (result.status === "ready" || result.status === "error"), root, scrollElement, onRestored })
 
   // 簡易の詳細から業務の画面へ進む場合は、操作元を表の行のボタンにする（戻ったときに、その行へフォーカスを戻す）
   const leaveFromSheet = (key: string) => (link: LinkProps): LinkProps => leaveLink(link, () => root.current?.querySelector(`[data-drill-origin="row:${CSS.escape(key)}"]`) ?? null)
@@ -144,7 +150,8 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
   const member = conditions.member ? `${conditions.member.dimensionLabel} ${conditions.member.labels.join(en ? ", " : "、")}` : null
 
 
-  // 閉じた後のフォーカス：開いた行のボタン。行がない場合（条件や検索に一致しなくなった、URL から開いた）は、表の見出し
+  // 閉じた後のフォーカス：開いた行のボタン。行がない場合（条件や検索に一致しなくなった、URL から開いた）は、表の見出し。
+  // 権限を確認できず、表の見出しもない間は、ページの見出し（body に残さない）
   const lastOpen = React.useRef<string | null>(null)
   React.useLayoutEffect(() => {
     if (open.key !== null) lastOpen.current = open.key
@@ -166,7 +173,10 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
   const finalFocus = () => {
     const key = lastOpen.current
     const row = key ? root.current?.querySelector<HTMLElement>(`[data-drill-origin="row:${CSS.escape(key)}"]`) : null
-    return row ?? tableTitle.current ?? true
+    if (row ?? tableTitle.current) return row ?? tableTitle.current
+    const heading = root.current?.querySelector<HTMLElement>("h1")
+    if (heading && !heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1")
+    return heading ?? true
   }
 
   return (
@@ -236,52 +246,56 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
             <DataTableSearch value={search.value} onValueChange={search.onChange} label={search.label} placeholder={search.placeholder} data-testid="drill-search" />
           </div>
         )}
-        <AnalysisRegion
-          title={<span ref={tableTitle} tabIndex={-1} className="outline-none">{en ? `${sentenceStart(metric.detailUnit)} list` : `${metric.detailUnit}の一覧`}</span>}
-          status={result.status}
-          staleLabel={result.staleLabel}
-          stalePrefix={en ? "Showing: " : undefined}
-          refreshLabel={en ? "Refreshing" : undefined}
-          refreshFailedLabel={en ? "Not updated" : undefined}
-          retryLabel={en ? "Try again" : undefined}
-          error={regionError(result, en ? "Could not load details" : "明細を取得できませんでした", locale)}
-          data-testid="drill-results"
-        >
-          <div className="flex min-w-0 flex-col gap-4">
-            {data?.conflict ? (
-              <DataRegionError variant="warning" title={en ? "The selected segment does not overlap the analysis filters" : "選んだ区分は、分析の絞り込みと重なりません"} description={en ? "No details match. Change the filters or segment on the analysis page." : "対象がないため、明細はありません。分析の画面で、絞り込みか区分を選び直してください。"} data-testid="drill-conflict" />
-            ) : (
-              data && (
-                <>
-                  <Population metric={metric} data={data} range={conditions.range} locale={locale} />
-                  <DetailTable
-                    rows={rows}
-                    columns={columns}
-                    rowKey={rowKey}
-                    caption={en ? `${metric.label} details` : `${metric.label}の明細`}
-                    status={result.status === "refreshing" ? "refreshing" : "ready"}
-                    onOpen={(r) => open.onOpen(rowKey(r))}
-                    openLabel={(r) => en ? `Open ${rowName(r)} details` : `${rowName(r)}の詳細を開く`}
-                    activeKey={open.key}
-                    sort={sort}
-                    // 表示中の結果の件数とページ（要求した件数と混ぜない）
-                    page={{ index: data.pageIndex, size: data.size, total: data.total, sizeOptions: page.sizeOptions, onChange: page.onChange }}
-                    filtered={data.search !== ""}
-                    empty={en ? "No details available for these conditions" : "この条件で表示できる明細はありません"}
-                    noResults={en ? `No details match “${data.search}”` : `「${data.search}」に一致する明細はありません`}
-                    locale={locale}
-                    noResultsAction={
-                      <Button variant="outline" size="sm" onClick={clearSearch}>
-                        {en ? "Clear search" : "検索をクリア"}
-                      </Button>
-                    }
-                    testId="drill-table"
-                  />
-                </>
-              )
-            )}
-          </div>
-        </AnalysisRegion>
+        {accessUnverified ? (
+          <AccessUnverified {...accessUnverified} locale={locale} />
+        ) : (
+          <AnalysisRegion
+            title={<span ref={tableTitle} tabIndex={-1} className="outline-none">{en ? `${sentenceStart(metric.detailUnit)} list` : `${metric.detailUnit}の一覧`}</span>}
+            status={result.status}
+            staleLabel={result.staleLabel}
+            stalePrefix={en ? "Showing: " : undefined}
+            refreshLabel={en ? "Refreshing" : undefined}
+            refreshFailedLabel={en ? "Not updated" : undefined}
+            retryLabel={en ? "Try again" : undefined}
+            error={regionError(result, en ? "Could not load details" : "明細を取得できませんでした", locale)}
+            data-testid="drill-results"
+          >
+            <div className="flex min-w-0 flex-col gap-4">
+              {data?.conflict ? (
+                <DataRegionError variant="warning" title={en ? "The selected segment does not overlap the analysis filters" : "選んだ区分は、分析の絞り込みと重なりません"} description={en ? "No details match. Change the filters or segment on the analysis page." : "対象がないため、明細はありません。分析の画面で、絞り込みか区分を選び直してください。"} data-testid="drill-conflict" />
+              ) : (
+                data && (
+                  <>
+                    <Population metric={metric} data={data} range={conditions.range} locale={locale} />
+                    <DetailTable
+                      rows={rows}
+                      columns={columns}
+                      rowKey={rowKey}
+                      caption={en ? `${metric.label} details` : `${metric.label}の明細`}
+                      status={result.status === "refreshing" ? "refreshing" : "ready"}
+                      onOpen={(r) => open.onOpen(rowKey(r))}
+                      openLabel={(r) => en ? `Open ${rowName(r)} details` : `${rowName(r)}の詳細を開く`}
+                      activeKey={open.key}
+                      sort={sort}
+                      // 表示中の結果の件数とページ（要求した件数と混ぜない）
+                      page={{ index: data.pageIndex, size: data.size, total: data.total, sizeOptions: page.sizeOptions, onChange: page.onChange }}
+                      filtered={data.search !== ""}
+                      empty={en ? "No details available for these conditions" : "この条件で表示できる明細はありません"}
+                      noResults={en ? `No details match “${data.search}”` : `「${data.search}」に一致する明細はありません`}
+                      locale={locale}
+                      noResultsAction={
+                        <Button variant="outline" size="sm" onClick={clearSearch}>
+                          {en ? "Clear search" : "検索をクリア"}
+                        </Button>
+                      }
+                      testId="drill-table"
+                    />
+                  </>
+                )
+              )}
+            </div>
+          </AnalysisRegion>
+        )}
       </div>
 
       {/* 開いている明細は、取得の間（認可の再確認を含む）も開いたままにする（閉じて開き直すと、フォーカスが移る） */}

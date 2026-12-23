@@ -561,12 +561,11 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
       c.setRolePermissions("rol_hq_viewer", ["analytics.view"])
     })
     await expect(page.getByTestId("analytics-access-stale")).toBeVisible()
-    // 読み込み中ではなく、確認できていないことを示す（値は表示しない）
-    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "error")
-    await expect(page.getByTestId("overview-summary")).toContainText("権限を確認できるまで、表示しません")
-    // 理由は上部の 1 か所。領域には決まった文（「ほかの領域は表示しています」）を加えず、指標を並べない
-    await expect(page.getByTestId("overview-summary")).not.toContainText("ほかの領域は表示しています")
-    await expect(page.getByTestId("overview-summary").locator("[data-slot=metric]")).toHaveCount(0)
+    // 読み込み中ではなく、確認できていないことを示す（値は表示しない）。理由は、領域の代わりに 1 か所だけ示す
+    await expect(page.getByTestId("analytics-access-stale")).toContainText("確認できるまで、集計の値と明細を表示しません。")
+    await expect(page.locator("main [role=alert]")).toHaveCount(1)
+    await expect(page.locator("main [data-slot=analysis-region]")).toHaveCount(0)
+    await expect(page.locator("main [data-slot=metric]")).toHaveCount(0)
     await page.getByTestId("analytics-access-stale").getByRole("button", { name: "権限を再確認" }).click()
     await expect(page.getByTestId("analytics-access-stale")).toHaveCount(0)
     await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
@@ -578,6 +577,8 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await page.getByTestId("overview-breakdown-bars").getByRole("button").first().click()
     const note = page.getByTestId("overview-trend").locator("[data-slot=analysis-scope-note]")
     await expect(note).toContainText("担当者：")
+    const owner = /担当者：(.+?)（内訳で選択）/.exec((await note.textContent())!)![1]
+    await expect(page.locator("main")).toContainText(owner)
     // 権限の再確認に失敗した（stale）：選んだ区分の名前（氏名）を示さない
     await page.evaluate(() => {
       const c = window.__fdReference!.control
@@ -585,7 +586,8 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
       c.setRolePermissions("rol_hq_viewer", ["analytics.view"])
     })
     await expect(page.getByTestId("analytics-access-stale")).toBeVisible()
-    await expect(note).toHaveText("担当者：（権限を確認できていません）（内訳で選択）")
+    await expect(note).toHaveCount(0)
+    await expect(page.locator("main")).not.toContainText(owner)
     // 画面の入口（集計の文脈）の取得が権限の不足で失敗した場合は、赤ではなく注意として示す
     await page.evaluate(() => window.__fdReference!.control.hold("access.get"))
     await page.getByTestId("analytics-access-stale").getByRole("button", { name: "権限を再確認" }).click()
@@ -1185,8 +1187,8 @@ test.describe("Reference Application: the analysis context of the analytics scre
     expect({ h1: await h1Box(page), back: await boxOf(back), href: await back.getAttribute("href") }).toEqual(failed)
   })
 
-  // 内容の上の「最新の権限を確認できませんでした」の「権限を再確認」。押すと知らせが外れる
-  test("Analysis Overview: after access is verified again from the notice above the content, focus moves to the heading", async ({ page }) => {
+  // 「最新の権限を確認できませんでした」の「権限を再確認」。押すと知らせが外れる
+  test("Analysis Overview: after access is verified again from the notice, focus moves to the heading", async ({ page }) => {
     await stopRealTime(page)
     await openApp(page, OVERVIEW)
     await expect(page.getByTestId("analysis-overview")).toBeVisible()
@@ -1200,6 +1202,146 @@ test.describe("Reference Application: the analysis context of the analytics scre
     await expect(notice).toBeVisible()
     await pressRetry(page, notice, "権限を再確認")
     await expect(notice).toHaveCount(0)
+    await frames(page)
+    await expect(page.locator("main h1")).toBeFocused()
+  })
+
+  // ---------------------------------------------------------------- item 69：最新の権限の再確認に失敗した知らせは、隠した値の場所に 1 つだけ示す
+  const COMPARISON = "analytics.comparison&period=this-month&comparison=previous-month"
+  const accessScreens = [
+    { name: "Analysis Overview", route: OVERVIEW, id: "analysis-overview", region: "overview-summary" },
+    { name: "Comparison Report", route: COMPARISON, id: "comparison-report", region: "comparison-summary" },
+    { name: "Drill-down Detail", route: DRILL, id: "drill-down-detail", region: "drill-results" },
+  ] as const
+  /** 権限の変更の知らせを送り、最新の権限の取得を、recover を呼ぶまで失敗させる */
+  const failAccess = (page: Page) =>
+    page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.failAlways("access.get", "unavailable")
+      c.setRolePermissions("rol_hq_viewer", ["analytics.view"])
+    })
+  /**
+   * 見出しと、領域の外の操作と期間の文の位置（知らせと領域の中を除く）。集計の時刻の文は、値を隠すと「集計の時刻：未取得」に変わるため含めない
+   * （その行の高さが変われば、下の操作の位置で分かる）
+   */
+  const outsidePositions = (page: Page) =>
+    page.locator("main").evaluate((main) => {
+      const round = (n: number) => Math.round(n * 10) / 10
+      const items = [...main.querySelectorAll("h1, a, button, input, [role=combobox], [data-slot=analysis-period-applied]")].filter((el) => {
+        const r = el.getBoundingClientRect()
+        return r.width > 1 && r.height > 1 && !el.closest("[data-slot=analysis-region], [data-testid=analytics-access-stale], [data-testid=reference-verify]")
+      })
+      return items.map((el) => {
+        const r = el.getBoundingClientRect()
+        return `${el.tagName} ${el.getAttribute("aria-label") ?? el.textContent!.trim()} ${round(r.x)},${round(r.y)} ${round(r.width)}x${round(r.height)}`
+      })
+    })
+  const topOf = (locator: Locator) => locator.evaluate((el) => Math.round(el.getBoundingClientRect().top * 10) / 10)
+
+  for (const s of accessScreens)
+    test(`${s.name}: when access cannot be verified again, one notice takes the place of the hidden values, and the heading and the conditions do not move`, async ({ page }) => {
+      await stopRealTime(page)
+      await openApp(page, s.route)
+      await expect(page.getByTestId(s.id)).toBeVisible()
+      const notice = page.getByTestId("analytics-access-stale")
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        await settle(page)
+        await expect(page.getByTestId(s.region)).toHaveAttribute("data-status", "ready")
+        await frames(page)
+        const before = await outsidePositions(page)
+        expect(before.length).toBeGreaterThan(2)
+        const place = await topOf(page.getByTestId(s.region))
+        // 失敗までに main に加わった role="alert" を数える（読み上げは 1 回）
+        await page.evaluate(() => {
+          const w = window as never as { __alerts: string[]; __alertObserver: MutationObserver }
+          w.__alerts = []
+          w.__alertObserver?.disconnect()
+          w.__alertObserver = new MutationObserver((records) => {
+            for (const r of records) for (const n of r.addedNodes) if (n instanceof Element) for (const a of [n, ...n.querySelectorAll("*")]) if (a.getAttribute("role") === "alert") w.__alerts.push(a.textContent!)
+          })
+          w.__alertObserver.observe(document.querySelector("main")!, { childList: true, subtree: true })
+        })
+        await failAccess(page)
+        await expect(notice).toBeVisible({ timeout: 10_000 })
+        await frames(page)
+        expect(await outsidePositions(page), `${width}px`).toEqual(before)
+        expect(await topOf(notice), `${width}px: the notice is where the first region was`).toBe(place)
+        expect(await page.evaluate(() => (window as never as { __alerts: string[] }).__alerts)).toHaveLength(1)
+        // 値と明細は隠したまま
+        await expect(page.locator("main").locator("[data-slot=analysis-region], [data-slot=metric], table")).toHaveCount(0)
+        await recover(page, "access.get")
+        await notice.getByRole("button", { name: "権限を再確認" }).click()
+        await expect(notice).toHaveCount(0)
+        await expect(page.getByTestId(s.region)).toHaveAttribute("data-status", "ready", { timeout: 10_000 })
+        await settle(page)
+        await frames(page)
+        expect(await outsidePositions(page), `${width}px, verified`).toEqual(before)
+      }
+    })
+
+  for (const s of accessScreens)
+    test(`${s.name}: focus stays on the heading while access is verified again, also when that fails again`, async ({ page }) => {
+      await stopRealTime(page)
+      await openApp(page, s.route)
+      await expect(page.getByTestId(s.id)).toBeVisible()
+      await settle(page)
+      await failAccess(page)
+      const notice = page.getByTestId("analytics-access-stale")
+      const h1 = page.locator("main h1")
+      await expect(notice).toBeVisible({ timeout: 10_000 })
+      await page.evaluate(() => window.__fdReference!.control.hold("access.get"))
+      await pressRetry(page, notice, "権限を再確認")
+      await expect(notice).toHaveCount(0)
+      await expect(h1).toBeFocused()
+      await release(page, "access.get")
+      await expect(notice).toBeVisible({ timeout: 10_000 })
+      await expect(page.locator("main [role=alert]")).toHaveCount(1)
+      await frames(page)
+      await expect(h1).toBeFocused()
+      await recover(page, "access.get")
+      await pressRetry(page, notice, "権限を再確認")
+      await expect(page.getByTestId(s.region)).toHaveAttribute("data-status", "ready", { timeout: 10_000 })
+      await frames(page)
+      await expect(h1).toBeFocused()
+    })
+
+  test("Analysis Overview: when a region has failed and access cannot be verified, only the access notice is shown; the failure of the region returns after access is verified", async ({ page }) => {
+    await openFailing(page, OVERVIEW, "analytics.series")
+    const trend = page.getByTestId("overview-trend")
+    await expect(trend.getByRole("alert")).toContainText("推移を取得できませんでした", { timeout: 10_000 })
+    await settle(page)
+    const heading = await h1Box(page)
+    const alerts = page.locator("main [role=alert]")
+    const notice = page.getByTestId("analytics-access-stale")
+    await failAccess(page)
+    await expect(notice).toBeVisible({ timeout: 10_000 })
+    await expect(alerts).toHaveCount(1)
+    expect(await h1Box(page)).toEqual(heading)
+    await recover(page, "access.get")
+    await pressRetry(page, notice, "権限を再確認")
+    await expect(trend.getByRole("alert")).toContainText("推移を取得できませんでした", { timeout: 10_000 })
+    await expect(alerts).toHaveCount(1)
+    await expect(notice).toHaveCount(0)
+    expect(await h1Box(page)).toEqual(heading)
+  })
+
+  // 簡易の詳細を開いている間の失敗。閉じると、戻り先の行も一覧の見出しもない。修正の途中の実装（戻り先を指定しない）では body に残る
+  test("Drill-down Detail: closing the open detail while access cannot be verified moves focus to the heading", async ({ page }) => {
+    await stopRealTime(page)
+    await openApp(page, DRILL)
+    await expect(page.getByTestId("drill-down-detail")).toBeVisible()
+    await settle(page)
+    const row = page.getByTestId("drill-results").locator("[data-drill-origin]").first()
+    await row.focus()
+    await page.keyboard.press("Enter")
+    const sheet = page.getByTestId("drill-sheet")
+    await expect(sheet).toBeVisible()
+    await failAccess(page)
+    await expect(sheet.getByTestId("drill-sheet-unavailable")).toHaveText("権限を確認できるまで、表示しません", { timeout: 10_000 })
+    await expect(page.getByTestId("analytics-access-stale")).toBeAttached()
+    await page.keyboard.press("Escape")
+    await expect(sheet).toHaveCount(0)
     await frames(page)
     await expect(page.locator("main h1")).toBeFocused()
   })

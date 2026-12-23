@@ -40,7 +40,7 @@ export function useReloadOnWorkspaceDay(result: { status: string; reload: () => 
 /**
  * 画面の入口の表示。hidden：権限がない。access-error：認可を確かめられない。failure：集計の文脈の取得の失敗。
  * pending：認可の確認と、文脈の取得の間。content：画面の内容。
- * access-stale：画面の内容と、その上の「最新の権限を確認できませんでした」（分析の画面だけ）
+ * access-stale：画面の見出しと条件と、領域の場所の「最新の権限を確認できませんでした」（分析の画面だけ）
  */
 export type ContextDisplay = "hidden" | "access-error" | "failure" | "pending" | "content" | "access-stale"
 

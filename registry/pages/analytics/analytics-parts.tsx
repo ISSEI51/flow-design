@@ -30,6 +30,7 @@ import type { ComparisonMode, ComparisonRange, PeriodContext, RelativePeriodId }
 import { useDelayedFlag } from "@/patterns/browse-data"
 import { compareValues } from "@/patterns/comparison"
 import { useFilterDraft } from "@/patterns/browse-query"
+import { DataRegionError } from "@/patterns/data-states"
 import { captureAnalysisPosition, DrillDownLink, useAnalysisPositionRestore, type AnalysisPosition } from "@/patterns/drill-down"
 import { ComparisonValue } from "@/patterns/metric"
 import { formatMetricValue, type MetricFormat } from "@/patterns/metric-format"
@@ -47,6 +48,7 @@ import {
   rangeText,
   shownFreshness,
   unfairReason,
+  type AccessUnverifiedState,
   type AnalysisController,
   type AnalyticsFilterField,
   type AnalyticsFilterValues,
@@ -488,6 +490,24 @@ function useLeaveLink({ root, onLeave, scrollElement }: { root: React.RefObject<
       },
     }),
     [root]
+  )
+}
+
+/**
+ * 最新の権限の再確認に失敗した間の知らせ。隠した値の場所（領域の並び）に、領域の代わりに 1 つだけ置く。
+ * 画面の上部に加えると、見出しと条件が下へ動く。領域ごとに示すと、同じ理由を何度も読み上げる。
+ * ダッシュボード、一覧、メンバー、ロールの画面と同じく、隠した内容の場所に理由と再確認の操作を示す
+ */
+function AccessUnverified({ onRetry, locale = "ja" }: AccessUnverifiedState & { locale?: "ja" | "en" }) {
+  const en = locale === "en"
+  return (
+    <DataRegionError
+      title={en ? "Could not verify current access" : "最新の権限を確認できませんでした"}
+      description={en ? "Metrics and details remain hidden until access is verified." : "確認できるまで、集計の値と明細を表示しません。"}
+      onRetry={onRetry}
+      retryLabel={en ? "Verify access again" : "権限を再確認"}
+      data-testid="analytics-access-stale"
+    />
   )
 }
 
@@ -1015,5 +1035,5 @@ function ComparisonPlaceholder({ spec, comparison, locale = "ja" }: { spec: Anal
   )
 }
 
-export { AnalyticsConditions, AppliedConditionsText, BreakdownBars, ComparisonPlaceholder, DetailTable, FilterPopover, Incomparable, RegionSelect, TrendChart, ValueText, useLeaveLink, usePageRestore }
+export { AccessUnverified, AnalyticsConditions, AppliedConditionsText, BreakdownBars, ComparisonPlaceholder, DetailTable, FilterPopover, Incomparable, RegionSelect, TrendChart, ValueText, useLeaveLink, usePageRestore }
 export type { BreakdownBarItem, TrendRow }

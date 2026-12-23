@@ -19,7 +19,7 @@ import {
   type RequestScope,
 } from "../.."
 import { getContentScrollElement, type ReferencePageContext } from "../../adapter"
-import { AnalyticsGate, can, staticRegion, toRegion, type AnalyticsAccess, type AnalyticsBase, type Verifying } from "./analytics-base"
+import { accessUnverifiedOf, AnalyticsGate, can, staticRegion, toRegion, type AnalyticsAccess, type AnalyticsBase, type Verifying } from "./analytics-base"
 import { bucketLabel, comparisonBasisFrom, comparisonMetricIds, dimensionsFor, drillDestination, filterFields, granularityLabel, initialQueryFrom, metricSpec, overviewMetricIds, paramsFromQuery, siblingDestination, type Filters } from "./analytics-data"
 import { fetchGroupedBreakdown, filterKeyOf } from "./breakdown-groups"
 import { detailColumnsFor, detailSortFor } from "./detail-columns"
@@ -236,6 +236,7 @@ function OverviewLoaded({
       notice={notice}
       drillLink={(request) => (canDrill ? router.linkProps(drillDestination(request, "analytics.overview")) : null)}
       comparisonLink={router.linkProps(siblingDestination("analytics.comparison", analysis.query, range ? day(range) : null, { metric: comparisonMetricIds.includes(metric) ? metric : undefined, dimension, basis }))}
+      accessUnverified={accessUnverifiedOf(verifying, access)}
       restore={record?.position ?? null}
       onLeave={(position) => router.records.write<Record_>(RECORD, scopeKey, { position, cross: cross.snapshot })}
     />

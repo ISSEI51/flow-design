@@ -19,8 +19,8 @@ import { SectionStack } from "@/patterns/section-layout"
 import { TableScrollArea } from "@/patterns/table-scroll-area"
 import { ViewSwitcher } from "@/patterns/view-switcher"
 
-import { AnalyticsConditions, AppliedConditionsText, ComparisonPlaceholder, Incomparable, RegionSelect, TrendChart, ValueText, useLeaveLink, usePageRestore } from "./analytics-parts"
-import { baselineName, comparisonFor, comparisonShort, dateText, fmt, includesToday, pairFormat, pendingFreshness, rangeText, regionError, shownComparisonPlacement, staleUnfairNote, unfairNote, unfairReason, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
+import { AccessUnverified, AnalyticsConditions, AppliedConditionsText, ComparisonPlaceholder, Incomparable, RegionSelect, TrendChart, ValueText, useLeaveLink, usePageRestore } from "./analytics-parts"
+import { baselineName, comparisonFor, comparisonShort, dateText, fmt, includesToday, pairFormat, pendingFreshness, rangeText, regionError, shownComparisonPlacement, staleUnfairNote, unfairNote, unfairReason, type AccessUnverifiedState, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
 
 // Flow Design Pages / Analytics / Comparison Report（期間の比較）
 // 実際の現在の期間と比較期間を先に示し、主要な差 → 時系列 → 分類別の差 → 詳細表の順に並べる。
@@ -109,6 +109,8 @@ type ComparisonReportProps<M extends string, F extends AnalyticsFilterValues, D 
   notice?: string | null
   restore?: AnalysisPosition | null
   onRestored?: () => void
+  /** 最新の権限の再確認に失敗した間に渡す。領域の代わりに、理由と再確認の操作を 1 つだけ示す（見出しと条件は動かさない） */
+  accessUnverified?: AccessUnverifiedState | null
   onLeave?: (position: AnalysisPosition) => void
   scrollElement?: () => HTMLElement | null
 }
@@ -146,6 +148,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
   freshness,
   drillLink,
   overviewLink,
+  accessUnverified,
   notice,
   restore,
   onRestored,
@@ -161,7 +164,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
     return l ? leave(l) : null
   }
   const settled = (s: RegionState<unknown> | null | undefined) => !s || s.status === "ready" || s.status === "error"
-  usePageRestore({ restore, ready: [summary, series, breakdown, bridge].every(settled), root, scrollElement, onRestored })
+  usePageRestore({ restore, ready: !accessUnverified && [summary, series, breakdown, bridge].every(settled), root, scrollElement, onRestored })
 
   const spec = metrics.find((m) => m.id === metric) ?? metrics[0]
   const noComparison = analysis.query.comparison === "none"
@@ -253,7 +256,9 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
           }
         />
 
-        {analysis.status === "invalid" ? (
+        {accessUnverified ? (
+          <AccessUnverified {...accessUnverified} locale={locale} />
+        ) : analysis.status === "invalid" ? (
           <DataRegionError variant="warning" title={en ? "Invalid analysis conditions" : "分析の条件が正しくありません"} description={analysis.invalidReason ?? undefined} />
         ) : (
           <SectionStack spacing="section">

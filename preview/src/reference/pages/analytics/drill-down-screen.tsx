@@ -10,7 +10,7 @@ import { conditionsLabel, dateText, fmt, rangeText, type LinkProps } from "@/pag
 
 import { destination, metricCatalog, planName, referencePlans, regionLabels, termLabels, type ContractTerm, type MetricDetailPage, type PlanId, type Region, type RequestScope } from "../.."
 import { getContentScrollElement, type ReferencePageContext } from "../../adapter"
-import { AnalyticsGate, can, staticRegion, toRegion, type AnalyticsAccess, type AnalyticsBase, type Verifying } from "./analytics-base"
+import { accessUnverifiedOf, AnalyticsGate, can, staticRegion, toRegion, type AnalyticsAccess, type AnalyticsBase, type Verifying } from "./analytics-base"
 import { dimensionsFor, filterFields, filtersFromDrill, metricSpec, planLabel, regionLabel } from "./analytics-data"
 import { detailColumnsFor, hasAmount, type DetailSortKey } from "./detail-columns"
 
@@ -244,6 +244,7 @@ function DrillDownLoaded({
           </div>
         )
       }}
+      accessUnverified={accessUnverifiedOf(verifying, access)}
       restore={record?.position ?? null}
       onLeave={(position) => router.records.write<Record_>(RECORD, scopeKey, { position, search: searchInput })}
     />

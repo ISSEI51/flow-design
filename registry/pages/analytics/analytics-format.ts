@@ -69,6 +69,12 @@ type RegionState<T> = {
   staleLabel?: React.ReactNode
 }
 
+/**
+ * 最新の権限の再確認に失敗した間（値と明細を表示できない）。onRetry：権限を再確認する。
+ * 渡すと、すべての領域の代わりに、知らせを 1 つだけ示す（AccessUnverified）。見出しと条件は動かさない
+ */
+type AccessUnverifiedState = { onRetry: () => void }
+
 /** 実際に集計に使った期間と条件（製品の応答の値。要求した条件ではない） */
 type AppliedConditions<F extends AnalyticsFilterValues> = { range: { from: DateString; to: DateString } | null; filters: F }
 
@@ -419,6 +425,7 @@ export {
   unfairReasonShort,
 }
 export type {
+  AccessUnverifiedState,
   AnalysisController,
   AnalyticsFilterField,
   AnalyticsFilterValues,
