@@ -48,6 +48,120 @@ export function contrast(a: Rgb, b: Rgb) {
 export const token = (page: Page, name: string) =>
   page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name)
 
+/**
+ * 利用者に見える文字だけを、空白を除いて返す。sr-only、display: none、行数の制限や overflow で切り取られた文字を除く
+ * （toContainText は、読み上げだけの文にも一致する）。切り取りは locator の中だけで調べ、スクロールの位置には依存しない。
+ * 折り返しの位置の空白は大きさを持たないことがあるため、空白は比べない。visibility と opacity: 0 も除く。
+ * 確かめないこと：文字の色（透明、背景と同じ色）、locator の外の祖先による切り取りと非表示、ほかの要素による重なり。
+ */
+export const visibleText = (locator: Locator) =>
+  locator.evaluate((root) => {
+    let text = ""
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const clips: DOMRect[] = []
+      if (getComputedStyle(node.parentElement!).visibility !== "visible") continue
+      let transparent = false
+      for (let el = node.parentElement; el && root.contains(el); el = el.parentElement) {
+        const style = getComputedStyle(el)
+        if (style.opacity === "0") transparent = true
+        if (style.overflowX !== "visible" || style.overflowY !== "visible" || style.clipPath !== "none") clips.push(el.getBoundingClientRect())
+      }
+      if (transparent) continue
+      const range = document.createRange()
+      for (let i = 0; i < node.nodeValue!.length; i++) {
+        range.setStart(node, i)
+        range.setEnd(node, i + 1)
+        const box = range.getBoundingClientRect()
+        // 1px 未満のずれは、文字の配置の丸めとして許す
+        const shown = box.width > 0 && box.height > 0 && clips.every((c) => box.left >= c.left - 1 && box.right <= c.right + 1 && box.top + box.height / 2 >= c.top && box.top + box.height / 2 <= c.bottom)
+        if (shown && node.nodeValue![i].trim()) text += node.nodeValue![i]
+      }
+    }
+    return text
+  })
+
+/** 要素の最初の文字のノードを差し替える（長い名前の検品。React が管理するノードは残す） */
+export const replaceText = (locator: Locator, text: string) =>
+  locator.evaluate((el, value) => {
+    const node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()
+    if (!node) throw new Error("text node not found")
+    node.nodeValue = value
+  }, text)
+
+/**
+ * ヘッダーの System Banner が、狭い画面と文字の拡大で、状態の語を見せることを確かめる（オフラインにした後に呼ぶ）。
+ * 組織や製品の長い名前は先に省略し、ヘッダーの高さと、メニューのボタンの大きさを変えない。
+ */
+export async function expectOfflineWordInHeader(page: Page, banner: Locator, name: Locator) {
+  const header = page.locator("[data-slot=app-shell-header]").filter({ has: banner })
+  const menu = header.locator("[data-slot=sidebar-trigger]")
+  const noOverflow = () => header.evaluate((el) => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= window.innerWidth)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const menuBox = (await menu.boundingBox())!
+  for (const text of [null, "東日本エンタープライズ営業本部 首都圏第一営業部"]) {
+    if (text) await replaceText(name, text)
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 })
+      await expect.poll(() => visibleText(banner), { message: `${width}px, ${text ?? "既定の名前"}` }).toContain("オフライン")
+      expect((await header.boundingBox())!.height).toBe(64)
+      const box = (await menu.boundingBox())!
+      expect([box.width, box.height]).toEqual([menuBox.width, menuBox.height])
+      expect(await noOverflow()).toBe(true)
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.evaluate(() => (document.documentElement.style.fontSize = "200%"))
+  await expect.poll(() => visibleText(banner), { message: "390px, 200%" }).toContain("オフライン")
+  expect(await noOverflow()).toBe(true)
+}
+
+/** ヘッダーのボタンの位置を確かめる画面の幅（null は project の幅）と、文字の拡大 */
+export const HEADER_CASES = [
+  { width: null, text: "100%" },
+  { width: 390, text: "100%" },
+  { width: 320, text: "100%" },
+  { width: 390, text: "200%" },
+] as const
+
+/**
+ * ページを開く前に呼ぶ。画面の幅と文字の大きさを決め、ヘッダーのメニューとお知らせのボタンの位置と大きさを、最初に見えたフレームから
+ * 毎フレーム記録する。後から届く内容（未読の件数、Banner、ほかの操作）で一度でも動いた場合は、記録が 2 つ以上になる
+ */
+export async function recordHeaderButtons(page: Page, { width, text }: { width: number | null; text: string }) {
+  await page.goto("about:blank")
+  if (width) await page.setViewportSize({ width, height: 844 })
+  await page.addInitScript((size) => {
+    const places: Record<string, string[]> = { menu: [], bell: [] }
+    ;(window as unknown as { __places: typeof places }).__places = places
+    const sample = () => {
+      if (document.documentElement) document.documentElement.style.fontSize = size
+      for (const [key, selector] of [["menu", "[data-slot=sidebar-trigger]"], ["bell", 'button[aria-label^="お知らせ"]']]) {
+        const box = document.querySelector(`[data-slot=app-shell-header] ${selector}`)?.getBoundingClientRect()
+        if (!box?.width) continue
+        const place = [box.x, box.y, box.width, box.height].map((n) => Math.round(n * 10) / 10).join(",")
+        if (!places[key].includes(place)) places[key].push(place)
+      }
+      requestAnimationFrame(sample)
+    }
+    sample()
+  }, text)
+}
+
+/** お知らせのボタン（と、狭い画面のメニューのボタン）が、最初のフレームから 1 つの位置にあり、画面からはみ出していない */
+export async function expectHeaderButtonsFixed(page: Page, message: string) {
+  // 直前の変化を描画したフレームも記録に含める
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  const { places, width } = await page.evaluate(() => ({ places: (window as unknown as { __places: Record<string, string[]> }).__places, width: window.innerWidth }))
+  expect(places.bell, `${message}：お知らせのボタンの位置（x,y,幅,高さ）`).toHaveLength(1)
+  expect(places.menu.length, `${message}：メニューのボタンの位置 ${JSON.stringify(places.menu)}`).toBeLessThanOrEqual(1)
+  if (width < 768) expect(places.menu, message).toHaveLength(1)
+  for (const [x, , w] of [...places.bell, ...places.menu].map((p) => p.split(",").map(Number))) {
+    expect(x, message).toBeGreaterThanOrEqual(0)
+    expect(x + w, message).toBeLessThanOrEqual(width)
+  }
+}
+
 export const css = (locator: Locator, prop: string) =>
   locator.evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), prop)
 

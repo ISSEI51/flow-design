@@ -198,15 +198,22 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
     <AppShell sidebarOpen={sidebarOpen} onSidebarOpenChange={setSidebarOpen} keyboardShortcut={false} skipLinkLabel={locale === "en" ? "Skip to main content" : undefined} data-testid="app-shell" data-user={scope.userId} data-workspace={scope.workspaceId} data-access={verified ? "verified" : grants ? "checking" : "pending"}>
       <AppSidebar router={router} session={session} scope={scope} setWorkspace={setWorkspace} backend={backend} shown={shown} grants={grants} home={home} workspaceName={workspaceName} locale={locale} />
       <AppShellBody>
-        <AppShellHeader className="gap-2">
-          <SidebarTrigger className="-ml-2" aria-label={locale === "en" ? "Menu" : undefined} data-testid="app-sidebar-trigger" />
-          <span className="min-w-0 truncate text-ui text-muted-foreground md:hidden">{workspaceName}</span>
-          <div className="ms-auto flex items-center gap-1">
-            {onHome && <GettingStartedReopen gettingStarted={gettingStarted} buttonRef={reopenRef} locale={locale} />}
+        <AppShellHeader className="@container/app-header">
+          {/* メニューとお知らせのボタンは、最初の描画から、組織の名前、Banner、未読の件数、準備の再表示の入口が変わっても動かさない。
+              文字を拡大して 1 行に収まらない場合は、組織の名前と再表示の入口を、常に次の行に置く */}
+          <div className="flex min-w-0 flex-1 items-center gap-2 @max-[17rem]/app-header:flex-wrap @max-[17rem]/app-header:py-2">
+            <SidebarTrigger className="-ml-2" aria-label={locale === "en" ? "Menu" : undefined} data-testid="app-sidebar-trigger" />
+            <span data-testid="app-header-workspace" className="min-w-0 truncate text-ui text-muted-foreground @max-[17rem]/app-header:order-last @max-[17rem]/app-header:grow @max-[17rem]/app-header:basis-[calc(100%-3.5rem)] md:hidden">{workspaceName}</span>
+            <SystemBanner placement="header" issues={status.issues} settlingIds={status.settlingIds} locale={locale} data-testid="app-banner" />
+            {/* 再表示の入口は取得の後に現れるため、狭い画面では、ホームになりうる画面で場所を先に確保する（組織の名前と Banner を動かさない） */}
+            {homeRoutes.has(shown.route) && (
+              <span className="flex shrink-0 justify-end empty:md:hidden max-md:w-12 @max-[17rem]/app-header:order-last">
+                {onHome && <GettingStartedReopen compact gettingStarted={gettingStarted} buttonRef={reopenRef} locale={locale} />}
+              </span>
+            )}
             <AppNotifications feed={feed} open={centerOpen} onOpenChange={setCenterOpen} router={router} scope={scope} workspaceName={workspaceName} locale={locale} canViewContent={(item) => appNotificationContent(item, { verified, grants, targetSignal })} />
           </div>
         </AppShellHeader>
-        {status.issues.length > 0 && <SystemBanner issues={status.issues} settlingIds={status.settlingIds} locale={locale} data-testid="app-banner" />}
         <AppShellMain pageKey={pageKey} scrollOnNavigate={router.entry.arrival === "pop" ? false : "top"} focusOnNavigate={router.entry.arrival === "pop" ? false : "heading"} aria-busy={layoutPending || undefined} data-testid="app-main">
           {onHome && (
             <GettingStartedPanel

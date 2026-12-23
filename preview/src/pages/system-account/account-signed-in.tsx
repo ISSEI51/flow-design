@@ -392,15 +392,18 @@ function SignedInAppContent({ userId, route, monitor, onRouteChange, onSignOut, 
         onSignOut={() => void requestNavigate("sign-out")}
       />
       <AppShellBody>
-        <AppShellHeader>
+        <AppShellHeader className="@container/acct-header">
           <SidebarTrigger className="-ml-2 md:hidden" />
-          <span className="flex min-w-0 items-center gap-3 text-ui font-semibold md:hidden">
+          {/* 文字を拡大して名前を示す幅がない場合は、読み上げだけに残す */}
+          <span className="flex min-w-0 items-center gap-3 overflow-hidden text-ui font-semibold @max-[17rem]/acct-header:sr-only md:hidden">
             <ProductMark />
             <span className="truncate"><T>Flow 営業管理</T></span>
           </span>
           <span className="hidden min-w-0 truncate text-ui text-muted-foreground md:inline" data-testid="acct-workspace">
             {orgNameOf(ws)}
           </span>
+          {/* 複数のページに関わる障害とオフラインは、main の外（ヘッダー）に示す。main のスクロールで隠れず、現れても内容を動かさない */}
+          <SystemBannerArea placement="header" monitor={monitor} onShowDetails={() => go({ page: "status" })} />
           <div className="ml-auto flex items-center">
             <NotificationHeaderCenter
               userId={userId}
@@ -421,8 +424,6 @@ function SignedInAppContent({ userId, route, monitor, onRouteChange, onSignOut, 
             />
           </div>
         </AppShellHeader>
-        {/* 複数のページに関わる障害とオフラインは、main の外（上部）に示す。main のスクロールで隠れない */}
-        <SystemBannerArea monitor={monitor} onShowDetails={() => go({ page: "status" })} className="shrink-0" />
         <p className="sr-only" role="status" aria-live="polite" data-testid="acct-permission-notice">
           <T>{notice}</T>
         </p>

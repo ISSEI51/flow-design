@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 
 import { DEMO_PASSWORD } from "../src/reference"
-import { openedOverlay } from "./helpers"
+import { expectOfflineWordInHeader, openedOverlay, visibleText } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { expectRoute, expectSidebarItems, hashOf, openAccountMenu, openApp, openAppAs, openFromSidebar, routeOf, signInWithForm } from "./pages-app-helpers"
 
@@ -320,12 +320,22 @@ test.describe("system states and session", () => {
     await expect(banner).toContainText("ダッシュボードと分析を利用できません")
     await page.evaluate(() => window.__fdReference!.control.setConnection(false))
     await expect(banner).toContainText("オフラインです")
+    await expect.poll(() => visibleText(banner)).toContain("オフライン")
     await page.evaluate(() => {
       const c = window.__fdReference!.control
       c.setConnection(true)
       c.setServiceHealth("analytics", "operational")
     })
-    await expect(banner).toHaveCount(0, { timeout: 15_000 })
+    await expect(banner).toHaveAttribute("data-empty", "true", { timeout: 15_000 })
+  })
+
+  test("the header shows the word for offline on narrow screens, with a long workspace name and with 200% text", { tag: "@webkit" }, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await openAppAs(page, "usr_sato", "?route=data.list")
+    await page.evaluate(() => window.__fdReference!.control.setConnection(false))
+    const banner = page.getByTestId("app-banner")
+    await expect(banner.locator("[data-slot=system-banner-item]")).toHaveAttribute("data-condition", "offline")
+    await expectOfflineWordInHeader(page, banner, page.getByTestId("app-header-workspace"))
   })
 
   test("signing out with unsaved changes asks first, then shows the sign-in screen without the previous page", async ({ page }) => {
