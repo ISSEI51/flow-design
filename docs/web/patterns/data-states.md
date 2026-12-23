@@ -27,7 +27,7 @@
 | 未登録 | Empty | `getBrowseViewState` の `empty`、`DataTableMessage` |
 | 検索結果 0件 | Empty と、条件の変更・解除 | `no-results` |
 | 取得失敗 | Error と、必要な再取得の操作 | `error`、`DataTableMessage status="error"`、`DataRegionError` |
-| 再取得の失敗 | 既存のデータと、warning の Alert、取得した時刻。分析の領域は、見出しの右の「更新に失敗」（v0.1.2 の次の版から。[Dashboard Layout](dashboard-layout.md)） | `refreshFailed`、`DataRegionError variant="warning"`、`AnalysisRegion` の `error` |
+| 再取得の失敗 | 既存のデータと、warning の Alert、取得した時刻。分析の領域は、見出しの右の「更新失敗」（v0.1.2 の次の版から。[Dashboard Layout](dashboard-layout.md)） | `refreshFailed`、`DataRegionError variant="warning"`、`AnalysisRegion` の `error` |
 | 部分的な失敗 | 利用できるデータと、失敗した領域の Alert | 領域ごとの `useBrowseData` と `DataRegionError` |
 
 ## 判断基準

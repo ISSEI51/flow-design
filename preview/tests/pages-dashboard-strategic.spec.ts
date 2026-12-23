@@ -15,7 +15,7 @@ import { contentFromHeading, contentOffset, expectRefetchKeepsPosition, expectSa
 
 collectPageErrors(test)
 
-/** 「更新に失敗」の Popover が開き終わるまで待って返す */
+/** 「更新失敗」の Popover が開き終わるまで待って返す */
 const openedDialog = async (dialog: Locator) => {
   await openedOverlay(dialog)
   return dialog
@@ -393,7 +393,7 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("strategic-overview").getByRole("alert")).toContainText("主要な指標を更新できませんでした")
     await expect(dataValue(page, "strategic-metric-mrr")).toHaveAttribute("value", before!)
     await expect(page.getByTestId("strategic-bridge").getByRole("alert")).toHaveCount(0)
-    await page.getByTestId("strategic-overview").getByRole("button", { name: "更新に失敗" }).click()
+    await page.getByTestId("strategic-overview").getByRole("button", { name: "更新失敗" }).click()
     await (await openedDialog(page.getByRole("dialog"))).getByRole("button", { name: "再試行" }).click()
     await expect(page.getByTestId("strategic-overview").getByRole("alert")).toHaveCount(0)
   })
@@ -414,7 +414,7 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
         const boxes = () =>
           page.getByTestId("strategic-dashboard").evaluate((root) =>
             [...root.querySelectorAll("h1, h2, h3, button, a[href], table, [data-region-content], [data-slot=metric], [data-slot=analysis-region]")]
-              .filter((el) => !el.closest("[data-slot=analysis-region-refresh]"))
+              .filter((el) => !el.closest("[data-slot=analysis-region-refresh], [role=alert]"))
               .map((el) => {
                 const r = el.getBoundingClientRect()
                 return `${el.tagName} ${el.getAttribute("data-testid") ?? el.textContent!.trim().slice(0, 20)} ${[r.x, r.y + window.scrollY, r.width, r.height].map(Math.round).join(",")}`
@@ -428,15 +428,14 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
           for (const kind of ["analytics.values", "analytics.series", "analytics.bridge", "analytics.breakdown"]) c.failAlways(kind, "unavailable")
           c.updateCustomer("cus_0002", { note: "取得し直しのきっかけ" })
         })
-        for (const id of regions) {
-          await expect(page.getByTestId(id).getByRole("alert")).toHaveCount(1)
-          await expect(page.getByTestId(id).getByRole("button", { name: en ? "Refresh failed" : "更新に失敗" })).toBeVisible()
-        }
+        for (const id of regions) await expect(page.getByTestId(id).getByRole("alert")).toHaveCount(1)
+        // 位置を先に比べる（修正の前の実装でも、ここまで進み、動いた位置で失敗する）
         expect(await boxes(), `${width}px`).toEqual(before)
+        for (const id of regions) await expect(page.getByTestId(id).getByRole("button", { name: en ? "Not updated" : "更新失敗" })).toBeVisible()
       }
     })
 
-  // 失敗の文は読み上げ、領域の説明にもする。Popover で文と再試行を示す。Escape で「更新に失敗」へ戻る。再試行の後は領域の見出しへフォーカスを移す
+  // 失敗の文は読み上げ、領域の説明にもする。Popover で文と再試行を示す。Escape で「更新失敗」へ戻る。再試行の後は領域の見出しへフォーカスを移す
   test("the failed refresh is announced, explained in a popover and retried by keyboard; focus then moves to the heading of the region", async ({ page }) => {
     await open(page)
     const region = page.getByTestId("strategic-trend")
@@ -449,7 +448,7 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     const text = "推移を更新できませんでした前に取得した結果を表示しています。"
     await expect(alert).toHaveText(text)
     await expect(region).toHaveAccessibleDescription(/推移を更新できませんでした.*前に取得した結果を表示しています。/)
-    const trigger = region.getByRole("button", { name: "更新に失敗" })
+    const trigger = region.getByRole("button", { name: "更新失敗" })
     await expect(trigger).toHaveAccessibleDescription(/推移を更新できませんでした.*前に取得した結果を表示しています。/)
     await trigger.focus()
     await page.keyboard.press("Enter")
@@ -477,7 +476,32 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(region.locator("[data-slot=section-title]")).toBeFocused()
   })
 
-  // 「更新に失敗」にフォーカスがある間に、別の知らせで取得し直して成功した。見えなくなる「更新に失敗」に残さず、領域の見出しへ移す
+  // 再試行が、Popover が閉じ終わる前にもう一度失敗した。次の再試行がある「更新失敗」へフォーカスを戻す（body に落とさない）
+  test("after a retry that fails again at once, focus is on the failure label, from which the next retry is reached", async ({ page }) => {
+    await open(page)
+    const region = page.getByTestId("strategic-trend")
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.failAlways("analytics.series", "unavailable")
+      c.updateCustomer("cus_0002", { note: "取得し直しのきっかけ" })
+    })
+    const trigger = region.getByRole("button", { name: "更新失敗" })
+    for (let i = 0; i < 2; i++) {
+      if (i === 0) await trigger.focus()
+      await page.keyboard.press("Enter")
+      const retry = (await openedDialog(page.getByRole("dialog"))).getByRole("button", { name: "再試行" })
+      await retry.focus()
+      await page.evaluate(() => window.__fdReference!.control.clearRequests())
+      await page.keyboard.press("Enter")
+      await expect(page.getByRole("dialog")).toHaveCount(0)
+      // 再試行の要求が届き、もう一度失敗した
+      expect(await page.evaluate(() => window.__fdReference!.control.requests().filter((r) => r.kind === "analytics.series").length)).toBeGreaterThan(0)
+      await expect(trigger).toBeVisible()
+      await expect(trigger).toBeFocused()
+    }
+  })
+
+  // 「更新失敗」にフォーカスがある間に、別の知らせで取得し直して成功した。見えなくなる「更新失敗」に残さず、領域の見出しへ移す
   test("when the region is refreshed by another change while the failure has focus, focus moves to the heading of the region", async ({ page }) => {
     await open(page)
     const region = page.getByTestId("strategic-trend")
@@ -486,7 +510,7 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
       c.failNext("analytics.series", "unavailable", 1)
       c.updateCustomer("cus_0002", { note: "取得し直しのきっかけ" })
     })
-    const trigger = region.getByRole("button", { name: "更新に失敗" })
+    const trigger = region.getByRole("button", { name: "更新失敗" })
     await trigger.focus()
     await expect(trigger).toBeFocused()
     await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0002", { note: "もう一度" }))

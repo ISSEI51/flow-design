@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { CalendarRange, Filter } from "lucide-react"
+import { CalendarRange, Filter, TriangleAlert } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
@@ -24,10 +24,12 @@ import { cn } from "@/lib/utils"
 //   表示中の結果の条件（staleLabel）は、「更新中」を押して開く Popover で全文を示し、領域の aria-describedby で関連付ける。
 //   見出しの行には並べない（狭い画面で折り返して見出しが高くなり、下の操作が動くため）。title 属性だけに頼らない。
 //   「更新中」か Popover にフォーカスがある間に再取得が終わったら、フォーカスを領域の見出しへ移す（見えなくなる要素に残さない）。
-// - 前の結果を残す再取得の失敗（error の variant が warning で、status が error でない）は、「更新中」と同じ確保した場所に「更新に失敗」を示す。
+// - 前の結果を残す再取得の失敗（error の variant が warning で、status が error でない）は、「更新中」と同じ確保した場所に「更新失敗」を示す。
 //   何を更新できなかったか、前の結果を表示していること、再試行は、押して開く Popover で示し、文は role="alert" で読み上げる。
 //   内容の上に知らせを置かない（内容と下の領域の位置を変えない）。
+//   再取得の間（status が refreshing）は、失敗が残っていても「更新中」だけを示し、失敗の Popover を閉じる。同じ失敗をもう一度読み上げない。
 // - 再試行を押すと、失敗の表示はなくなる。失敗の表示にフォーカスがあった場合は、領域の見出しへ移す（body に落とさない）。
+//   Popover が閉じ終わる前にもう一度失敗した場合は、「更新失敗」へ戻す（次の再試行がそこにある）。
 // - 上の領域が読み込み中の間は、下の領域を deferred にする（revealOrder）。操作は同じ大きさの Skeleton にし、内容は出さない。
 //   内容がある場合は、見えない状態で置いて同じ大きさの Skeleton を重ね、領域の高さを、内容を示した後と同じにする（v0.1.2）。
 //   読み込みが終わって上の領域の高さが変わっても、押せる操作が動かない（押した場所に別の操作が来ない）。
@@ -43,7 +45,7 @@ function AnalysisRegion({
   staleLabel,
   stalePrefix = "表示中：",
   refreshLabel = "更新中",
-  refreshFailedLabel = "更新に失敗",
+  refreshFailedLabel = "更新失敗",
   retryLabel = "再試行",
   retryWaitLabel = "上の領域の読み込みの後に再試行できます",
   deferred = false,
@@ -88,7 +90,7 @@ function AnalysisRegion({
   /**
    * 上の領域が読み込み中で、この領域の位置がまだ決まらない（revealOrder）。
    * 読み込み中として示し、操作（actions）は同じ大きさの Skeleton にして押せなくし、内容は出さない。
-   * エラーは待たずに示す（ほかの領域の状態に依存させない）。再試行は、位置が決まるまで押せる無効（aria-disabled）にし、押すと理由を示す
+   * 内容の場所のエラーは待たずに示す（ほかの領域の状態に依存させない）。見出しの右の「更新失敗」は、前の内容と一緒に後から示す。再試行は、位置が決まるまで押せる無効（aria-disabled）にし、押すと理由を示す
    */
   deferred?: boolean
 }) {
@@ -96,7 +98,12 @@ function AnalysisRegion({
   const failed = Boolean(error) && error?.variant !== "warning"
   // 前の内容を残す再取得の失敗。見出しの右の確保した場所に示す。deferred の間は、前の内容を示さないため、内容と一緒に後から示す
   const inHeader = error?.variant === "warning" && status !== "error" && error.placement !== "content"
-  const refreshFailed = inHeader && !deferred
+  const failureKept = inHeader && !deferred
+  // 再取得の間は「更新中」だけを示す（同じ場所に重ねない）。200ms の待ちの間も、失敗の表示は外す（再試行が始まったことを示す）
+  const refreshFailed = failureKept && status !== "refreshing"
+  // 失敗の文（role="alert"）は、「更新失敗」を示したときに置き、失敗がなくなるまで残す。再取得の間に外して置き直すと、同じ文をもう一度読み上げる
+  const [announced, setAnnounced] = React.useState(false)
+  if (announced !== (refreshFailed || (announced && failureKept))) setAnnounced(!announced)
   const loading = (deferred && !failed) || status === "loading" || status === "idle"
   // 更新中の表示は 200ms 遅らせ、短い再取得（リアルタイムの更新など）でちらつかせない。
   // 数値と文字のコントラストを保つため、内容を薄くしない。更新中であることと、表示中の結果の条件を文字で示す。
@@ -124,7 +131,7 @@ function AnalysisRegion({
     const active = document.activeElement
     if (active && staleRowRef.current?.contains(active)) focusableTitle()?.focus({ preventScroll: true })
   }, [stale, staleShown, focusableTitle])
-  // 「更新に失敗」の Popover。再取得が始まるか成功すると「更新に失敗」は見えなくなる。「更新中」と同じく、開いたままにせず、フォーカスを見出しへ移す
+  // 「更新失敗」の Popover。再取得が始まるか成功すると「更新失敗」は見えなくなる。「更新中」と同じく、開いたままにせず、フォーカスを見出しへ移す
   const failedId = `${staleId}-failed`
   const [failedOpen, setFailedOpen] = React.useState(false)
   if (failedOpen && !refreshFailed) setFailedOpen(false)
@@ -172,7 +179,7 @@ function AnalysisRegion({
             表示中の結果の条件（staleLabel）は、この行に並べない（どの幅でも折り返さず、下の操作を動かさない）。
             全文は、「更新中」を押して開く Popover（タッチ、キーボード）と、領域の aria-describedby（支援技術）で確かめられる。
             title 属性だけに頼らない。
-            前の結果を残す再取得の失敗（「更新に失敗」）も、同じ場所に重ねて置く（「更新中」と同時には示さない。幅は長い方で確保する）
+            前の結果を残す再取得の失敗（「更新失敗」）も、同じ場所に重ねて置く（「更新中」と同時には示さない。幅は長い方で確保する）
           */}
           <div data-slot="analysis-region-refresh" className="grid min-w-0 max-w-full items-center justify-items-end *:col-start-1 *:row-start-1">
           <p
@@ -215,6 +222,13 @@ function AnalysisRegion({
               </span>
             )}
           </p>
+          {/* 失敗したときに読み上げる文（Popover を開かなくても伝わる）。領域と「更新失敗」の説明にもする。見えなくする行の外に置く（支援技術から外さない） */}
+          {failureKept && (refreshFailed || announced) && error && (
+            <span id={failedId} role="alert" className="sr-only">
+              <span className="block">{error.title}</span>
+              {error.description && <span className="block">{error.description}</span>}
+            </span>
+          )}
           <p
             ref={failedRowRef}
             data-slot="analysis-region-refresh-failed"
@@ -229,13 +243,15 @@ function AnalysisRegion({
               <PopoverTrigger
                 aria-describedby={refreshFailed ? failedId : undefined}
                 data-slot="analysis-region-refresh-failed-trigger"
-                className="relative inline-flex shrink-0 rounded-sm text-warning underline decoration-dotted underline-offset-4 outline-none after:absolute after:-inset-2 after:content-[''] hover:decoration-solid focus-visible:focus-ring"
+                className="group/failed relative inline-flex shrink-0 items-center gap-0.5 rounded-sm text-warning outline-none after:absolute after:-inset-2 after:content-[''] focus-visible:focus-ring"
               >
-                {refreshFailedLabel}
+                {/* アイコンの外側の余白（1px）の分だけ左に出し、既定の文では「更新中」（アイコンを含む）の幅に収める（見出しの行の折り返す幅を変えない） */}
+                <TriangleAlert aria-hidden="true" className="-ml-0.5 size-3 shrink-0" />
+                <span className="underline decoration-dotted underline-offset-4 group-hover/failed:decoration-solid">{refreshFailedLabel}</span>
               </PopoverTrigger>
               <PopoverContent
                 align="end"
-                // Escape や外側を押して閉じた場合は「更新に失敗」へ戻す。再試行などで失敗の表示がなくなった場合は、見出しへ移す
+                // Escape や外側を押して閉じた場合は「更新失敗」へ戻す。再試行などで失敗の表示がなくなった場合は、見出しへ移す
                 finalFocus={() => (refreshFailedRef.current ? true : focusableTitle())}
                 data-slot="analysis-region-refresh-failed-detail"
               >
@@ -250,13 +266,6 @@ function AnalysisRegion({
                 )}
               </PopoverContent>
             </Popover>
-            {/* 失敗したときに読み上げる文（Popover を開かなくても伝わる）。領域と「更新に失敗」の説明にもする */}
-            {refreshFailed && error && (
-              <span id={failedId} role="alert" className="sr-only">
-                <span className="block">{error.title}</span>
-                {error.description && <span className="block">{error.description}</span>}
-              </span>
-            )}
           </p>
           </div>
           {actions}

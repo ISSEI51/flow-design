@@ -242,7 +242,7 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
           staleLabel={result.staleLabel}
           stalePrefix={en ? "Showing: " : undefined}
           refreshLabel={en ? "Refreshing" : undefined}
-          refreshFailedLabel={en ? "Refresh failed" : undefined}
+          refreshFailedLabel={en ? "Not updated" : undefined}
           retryLabel={en ? "Try again" : undefined}
           error={regionError(result, en ? "Could not load details" : "明細を取得できませんでした", locale)}
           data-testid="drill-results"

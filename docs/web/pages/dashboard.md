@@ -59,7 +59,7 @@ Analytics（03）も、推移と内訳のグラフを持つ可能性がある。
 | Drill-down は実際に集計した期間と条件を渡す | 応答の `meta` から移動先を作る。戻ると位置とフォーカスを復元する | strategic「drill-down」 |
 | 全体の KPI を保つ Cross-filtering を標準にし、連動させる領域は明示する | 主要な指標には適用しない。適用した領域に注記と解除 | strategic「cross-filtering」 |
 | 注意事項は実際の判断の対象だけ。なければ省略 | 解約率の上限の超過、MRR の減少だけ。対象がなければ領域を置かない | strategic「switching the metric … attention appears only for real decisions」 |
-| 集計の時点と、古いデータの区別 | 「10:00 時点の集計」。データの変更で同じ条件のまま取得し直す。再取得の間は表示中の結果の条件を示す。再取得の失敗は前の結果と、見出しの右の「更新に失敗」（warning。内容を動かさない） | strategic「a failed refresh」「while refetching」「aggregation time」、operational「a daily target of 0 … a failed refresh」 |
+| 集計の時点と、古いデータの区別 | 「10:00 時点の集計」。データの変更で同じ条件のまま取得し直す。再取得の間は表示中の結果の条件を示す。再取得の失敗は前の結果と、見出しの右の「更新失敗」（warning。内容を動かさない） | strategic「a failed refresh」「while refetching」「aggregation time」、operational「a daily target of 0 … a failed refresh」 |
 | 異常 → 状況 → 進捗 → 処理対象 → 詳細。重大な障害と結果不明を優先 | 対応が必要な事項を先頭に、重大を先に並べる | operational「puts issues first」 |
 | 実績件数と、処理中・待機中・要確認のジョブの件数を区別する | 「システムの処理」として別に示す | operational「puts issues first」 |
 | 目標、実際の進捗、業務時間の経過を分ける。比例を仮定する場合は明記 | 3 つを別の文。進捗と経過を同じ％で示し、比例を仮定した目安は示さない | operational「puts issues first」 |

@@ -50,7 +50,7 @@ type DashboardAction = { id: string; label: string; description?: string; link: 
 
 /**
  * 領域の取得の失敗の表示（AnalysisRegion の error）。前の結果がある再取得の失敗は warning にして、前の結果を残す
- * （AnalysisRegion が、見出しの右の確保した場所に「更新に失敗」を示し、文と再試行を Popover に置く。内容は動かない）。
+ * （AnalysisRegion が、見出しの右の確保した場所に「更新失敗」を示し、文と再試行を Popover に置く。内容は動かない）。
  * 取得の失敗には説明の文を置かない。見出しが何を取得できなかったかを示し、再試行のボタンは失敗した領域の中にあり、ほかの領域は画面に見えている
  * （v0.1.1 までは「ほかの領域は表示しています。この領域だけを取得し直せます。」を示していた）
  */
@@ -65,7 +65,7 @@ function regionErrorOf<T>(region: DashboardRegionData<T>, name: string, locale: 
 }
 
 /** AnalysisRegion の再取得の表示と再試行の名前。英語の画面で、Pattern の既定の日本語（「更新中」「表示中：」「再試行」）を示さない */
-const regionLabelsOf = (locale: "ja" | "en" = "ja") => (locale === "en" ? { stalePrefix: "Showing: ", refreshLabel: "Refreshing", refreshFailedLabel: "Refresh failed", retryLabel: "Try again", retryWaitLabel: "You can retry after the sections above load" } : {})
+const regionLabelsOf = (locale: "ja" | "en" = "ja") => (locale === "en" ? { stalePrefix: "Showing: ", refreshLabel: "Refreshing", refreshFailedLabel: "Not updated", retryLabel: "Try again", retryWaitLabel: "You can retry after the sections above load" } : {})
 
 /**
  * 一覧の項目の中で押したボタンが消えた（結果の文に置き換わった、項目が一覧から外れた）ときに、フォーカスを body に落とさない。
