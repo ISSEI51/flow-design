@@ -4,6 +4,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { JOB_STEP_MS, type ReferenceBackend } from "../src/reference"
 import { OperationalDashboardDiagnostics } from "./operational-dashboard-diagnostics"
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Operational Dashboard（#/pages-operational-dashboard）の検品。
@@ -11,6 +12,12 @@ import { collectPageErrors } from "./page-errors"
 // 応答の順序は control.hold と release、時間は clock.advance で決める（固定の時間の待機を書かない）。
 
 collectPageErrors(test)
+
+/** 「更新に失敗」の Popover が開き終わるまで待って返す */
+const openedDialog = async (dialog: Locator) => {
+  await openedOverlay(dialog)
+  return dialog
+}
 
 declare global {
   interface Window {
@@ -541,6 +548,42 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     })
     await expect(page.getByTestId("ops-workload").getByRole("alert")).toContainText("今日の状況を更新できませんでした")
     await expect(metricValue(page, "ops-pending")).toHaveAttribute("value", pending!)
+  })
+
+  // item 62：前の結果を残す再取得の失敗は、どの領域でも、見出しの右の確保した場所に示す。修正の前は、知らせが内容の上に入り、下のすべてが動いた
+  test("a failed refresh of the regions moves nothing; a retry moves focus to the heading of the region", async ({ page }) => {
+    await open(page)
+    await page.getByTestId("ops-auto").focus()
+    await page.keyboard.press("Space")
+    const regions = ["ops-issues", "ops-workload", "ops-queue", "ops-jobs"]
+    for (const id of regions) await expect(page.getByTestId(id)).toHaveAttribute("data-status", "ready")
+    const boxes = () =>
+      page.getByTestId("operational-dashboard").evaluate((root) =>
+        [...root.querySelectorAll("section h2, section h3, section button, section a[href], section li, [data-region-content]")]
+          .filter((el) => !el.closest("[data-slot=analysis-region-refresh]"))
+          .map((el) => {
+            const r = el.getBoundingClientRect()
+            return `${el.tagName} ${el.textContent!.trim().slice(0, 20)} ${[r.x, r.y + window.scrollY, r.width, r.height].map(Math.round).join(",")}`
+          })
+      )
+    await expect.poll(async () => JSON.stringify(await boxes()) === JSON.stringify(await boxes())).toBe(true)
+    const before = await boxes()
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      for (const kind of ["analytics.operations", "applications.list", "jobs.list", "system.status"]) c.failAlways(kind, "unavailable")
+    })
+    await activate(page, page.getByTestId("ops-refresh"))
+    for (const id of regions) await expect(page.getByTestId(id).getByRole("button", { name: "更新に失敗" })).toBeVisible()
+    await expect(page.getByTestId("ops-issues").getByRole("alert")).toContainText("機能の状態とシステムの処理の状況を取得できませんでした")
+    expect(await boxes()).toEqual(before)
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      for (const kind of ["analytics.operations", "applications.list", "jobs.list", "system.status"]) c.failAlways(kind, null)
+    })
+    await activate(page, page.getByTestId("ops-queue").getByRole("button", { name: "更新に失敗" }))
+    await activate(page, (await openedDialog(page.getByRole("dialog"))).getByRole("button", { name: "再試行" }))
+    await expect(page.getByTestId("ops-queue").getByRole("alert")).toHaveCount(0)
+    await expect(page.getByTestId("ops-queue").locator("[data-slot=section-title]")).toBeFocused()
   })
 
   test("a viewer cannot process applications; the reason is shown next to the actions", async ({ page }) => {

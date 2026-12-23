@@ -175,7 +175,7 @@ export function AnalysisScreen({ params }: { params: URLSearchParams }) {
         </div>
         <ProtectedContent label={i18nText("分析")}>
           <AnalysisRegion
-            {...{ stalePrefix: locale === "en" ? "Showing: " : undefined, refreshLabel: locale === "en" ? "Refreshing" : undefined, retryLabel: locale === "en" ? "Retry" : undefined }}
+            {...{ stalePrefix: locale === "en" ? "Showing: " : undefined, refreshLabel: locale === "en" ? "Refreshing" : undefined, refreshFailedLabel: locale === "en" ? "Refresh failed" : undefined, retryLabel: locale === "en" ? "Retry" : undefined }}
             title={i18nText("主要な指標")}
             status={st}
             staleLabel={stale}
@@ -275,7 +275,7 @@ export function MetricDetailsScreen({ params }: { params: URLSearchParams }) {
         </PageHeaderContent>
       </PageHeader>
       <ProtectedContent label={i18nText("明細")}>
-        <AnalysisRegion {...{ stalePrefix: locale === "en" ? "Showing: " : undefined, refreshLabel: locale === "en" ? "Refreshing" : undefined, retryLabel: locale === "en" ? "Retry" : undefined }} title={i18nText("対象の顧客")} status={st} error={st === "error" ? { title: i18nText("明細を取得できませんでした"), onRetry: details.reload } : null} data-testid="metric-details">
+        <AnalysisRegion {...{ stalePrefix: locale === "en" ? "Showing: " : undefined, refreshLabel: locale === "en" ? "Refreshing" : undefined, refreshFailedLabel: locale === "en" ? "Refresh failed" : undefined, retryLabel: locale === "en" ? "Retry" : undefined }} title={i18nText("対象の顧客")} status={st} error={st === "error" ? { title: i18nText("明細を取得できませんでした"), onRetry: details.reload } : null} data-testid="metric-details">
           <Table>
             <TableHeader>
               <TableRow>

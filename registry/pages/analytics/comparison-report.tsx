@@ -257,7 +257,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
           <DataRegionError variant="warning" title={en ? "Invalid analysis conditions" : "分析の条件が正しくありません"} description={analysis.invalidReason ?? undefined} />
         ) : (
           <SectionStack spacing="section">
-            <AnalysisRegion title={en ? "Key differences" : "主要な差"} status={summary.status} staleLabel={summaryStale} stalePrefix={en ? "Showing: " : undefined} refreshLabel={en ? "Refreshing" : undefined} retryLabel={en ? "Try again" : undefined} retryWaitLabel={en ? "You can retry after the sections above load" : undefined} error={regionError(summary, en ? "Could not load comparison values" : "比較の値を取得できませんでした", locale)} data-testid="comparison-summary">
+            <AnalysisRegion title={en ? "Key differences" : "主要な差"} status={summary.status} staleLabel={summaryStale} stalePrefix={en ? "Showing: " : undefined} refreshLabel={en ? "Refreshing" : undefined} refreshFailedLabel={en ? "Refresh failed" : undefined} retryLabel={en ? "Try again" : undefined} retryWaitLabel={en ? "You can retry after the sections above load" : undefined} error={regionError(summary, en ? "Could not load comparison values" : "比較の値を取得できませんでした", locale)} data-testid="comparison-summary">
               {summary.data ? (
                 <KeyDifferences data={summary.data} metrics={metrics} noComparison={noComparison} locale={locale} />
               ) : (
@@ -273,6 +273,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
               staleLabel={series.staleLabel}
               stalePrefix={en ? "Showing: " : undefined}
               refreshLabel={en ? "Refreshing" : undefined}
+              refreshFailedLabel={en ? "Refresh failed" : undefined}
               retryLabel={en ? "Try again" : undefined}
               retryWaitLabel={en ? "You can retry after the sections above load" : undefined}
               error={regionError(series, en ? "Could not load trend" : "推移を取得できませんでした", locale)}
@@ -306,6 +307,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
               staleLabel={breakdown.staleLabel}
               stalePrefix={en ? "Showing: " : undefined}
               refreshLabel={en ? "Refreshing" : undefined}
+              refreshFailedLabel={en ? "Refresh failed" : undefined}
               retryLabel={en ? "Try again" : undefined}
               retryWaitLabel={en ? "You can retry after the sections above load" : undefined}
               error={regionError(breakdown, en ? "Could not load segment differences" : "分類別の差を取得できませんでした", locale)}
@@ -316,12 +318,12 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
             </AnalysisRegion>
 
             {bridge && (
-              <AnalysisRegion title={bridge.data?.label ?? (en ? "Change breakdown" : "増減の内訳")} divider status={bridge.status} deferred={bridgeDeferred} staleLabel={bridge.staleLabel} stalePrefix={en ? "Showing: " : undefined} refreshLabel={en ? "Refreshing" : undefined} retryLabel={en ? "Try again" : undefined} retryWaitLabel={en ? "You can retry after the sections above load" : undefined} error={regionError(bridge, en ? "Could not load change breakdown" : "増減の内訳を取得できませんでした", locale)} data-testid="comparison-bridge">
+              <AnalysisRegion title={bridge.data?.label ?? (en ? "Change breakdown" : "増減の内訳")} divider status={bridge.status} deferred={bridgeDeferred} staleLabel={bridge.staleLabel} stalePrefix={en ? "Showing: " : undefined} refreshLabel={en ? "Refreshing" : undefined} refreshFailedLabel={en ? "Refresh failed" : undefined} retryLabel={en ? "Try again" : undefined} retryWaitLabel={en ? "You can retry after the sections above load" : undefined} error={regionError(bridge, en ? "Could not load change breakdown" : "増減の内訳を取得できませんでした", locale)} data-testid="comparison-bridge">
                 {bridge.data && <BridgeTable data={bridge.data} locale={locale} />}
               </AnalysisRegion>
             )}
 
-            <AnalysisRegion title={en ? "Detailed table" : "詳細表"} divider status={summary.status} deferred={tableDeferred} staleLabel={summaryStale} stalePrefix={en ? "Showing: " : undefined} refreshLabel={en ? "Refreshing" : undefined} retryLabel={en ? "Try again" : undefined} retryWaitLabel={en ? "You can retry after the sections above load" : undefined} error={regionError(summary, en ? "Could not load comparison values" : "比較の値を取得できませんでした", locale)} data-testid="comparison-table">
+            <AnalysisRegion title={en ? "Detailed table" : "詳細表"} divider status={summary.status} deferred={tableDeferred} staleLabel={summaryStale} stalePrefix={en ? "Showing: " : undefined} refreshLabel={en ? "Refreshing" : undefined} refreshFailedLabel={en ? "Refresh failed" : undefined} retryLabel={en ? "Try again" : undefined} retryWaitLabel={en ? "You can retry after the sections above load" : undefined} error={regionError(summary, en ? "Could not load comparison values" : "比較の値を取得できませんでした", locale)} data-testid="comparison-table">
               {summary.data && (
                 <DetailedTable
                   data={summary.data}

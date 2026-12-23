@@ -28,5 +28,5 @@ export function AnalysisRegion(props: RegionProps) {
   const locale = usePreviewLocale()
   if (locale === "ja") return <RegistryAnalysisRegion {...props} />
   const error = props.error ? { ...props.error, title: englishError(props.error.title), description: englishError(props.error.description) } : props.error
-  return <RegistryAnalysisRegion {...props} error={error} stalePrefix="Showing: " refreshLabel="Refreshing" retryLabel="Retry" />
+  return <RegistryAnalysisRegion {...props} error={error} stalePrefix="Showing: " refreshLabel="Refreshing" refreshFailedLabel="Refresh failed" retryLabel="Retry" />
 }
