@@ -14,7 +14,7 @@ The large tagline is specific to Flow Design's journey-first philosophy. The scr
 ## Home
 
 ```text
-Header: wordmark | Philosophy Docs Gallery GitHub | Search Language Theme
+Header: wordmark | Philosophy Docs Gallery Agent Skills GitHub | Search Language Theme
 
 Confirmed tagline                           Get Started / Gallery
 One short sentence explaining the purpose
@@ -30,6 +30,8 @@ Browse Components / Patterns / Pages         Docs and Gallery entrances
 Get Started                                  installation status and Docs link
 GitHub / documentation                       closing actions
 ```
+
+Up to 960 px wide, the menu button replaces the links and lists them in the same order. Agent Skills keeps its address `/docs/agent-skills/`; on that page only its own entry is current, not Docs.
 
 The image is captured from the repository's `#/reference-app` preview. It is labeled as a reference application, with no implication that it is live customer data. The image must be reviewed before inclusion and must not be replaced by generated screen art.
 

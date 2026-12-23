@@ -5,7 +5,7 @@ import { resolve } from "node:path"
 test("Agent Skills Docs retain locale, installation guidance, and Get Started links", async ({ page }) => {
   for (const locale of ["ja", "en"] as const) {
     await page.goto(`${locale}/docs/get-started/`)
-    await page.getByRole("link", { name: "Agent Skills" }).click()
+    await page.getByRole("main").getByRole("link", { name: "Agent Skills" }).click()
     await expect(page).toHaveURL(new RegExp(`/${locale}/docs/agent-skills/$`))
     await expect(page.getByRole("heading", { name: "Agent Skills", level: 1 })).toBeVisible()
     // Each install section has separate blocks: obtain and check, project placement, user placement.

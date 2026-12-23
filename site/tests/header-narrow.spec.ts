@@ -35,3 +35,40 @@ for (const locale of ["ja", "en"] as const) for (const theme of ["light", "dark"
     }
   })
 }
+
+for (const locale of ["ja", "en"] as const) for (const theme of ["light", "dark"] as const) {
+  test(`${locale} ${theme}: the header is one row without overlap at every width from 320 to 1440 px`, { tag: "@webkit" }, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("flow-design-theme", value), theme)
+    await page.goto(`${locale}/docs/agent-skills/`)
+    await page.evaluate(() => document.fonts.ready)
+    const navigations = new Set<string>()
+    for (let width = 320; width <= 1440; width += 20) {
+      await page.setViewportSize({ width, height: 700 })
+      const header = await page.evaluate(() => {
+        const shown = [...document.querySelectorAll<HTMLElement>(".wordmark, .desktop-nav > a, .header-actions > *")].filter((element) => element.checkVisibility())
+        const text = document.createRange()
+        return {
+          items: shown.map((element) => {
+            const { left, right, top, bottom } = element.getBoundingClientRect()
+            text.selectNodeContents(element)
+            return { name: element.textContent, left, right, middle: (top + bottom) / 2, link: element.matches("a"), lines: text.getBoundingClientRect().height / parseFloat(getComputedStyle(element).fontSize) }
+          }),
+          navigation: document.querySelector(".desktop-nav")!.checkVisibility() ? "links" : "menu",
+          menuButton: document.querySelector(".mobile-menu-button")!.checkVisibility(),
+          sideways: document.documentElement.scrollWidth - innerWidth,
+        }
+      })
+      navigations.add(header.navigation)
+      expect(header.menuButton, `${width} px: either the links or the menu button`).toBe(header.navigation === "menu")
+      expect(header.sideways, `${width} px`).toBe(0)
+      expect(header.items.at(-1)!.right, `${width} px`).toBeLessThanOrEqual(width)
+      for (const [index, item] of header.items.entries()) {
+        expect(Math.abs(item.middle - header.items[0].middle), `${width} px: ${item.name} is on the line`).toBeLessThanOrEqual(2)
+        if (item.link) expect(item.lines, `${width} px: ${item.name} is one line`).toBeLessThan(2)
+        // Links have at least 12 px between them; the controls of a narrow header may touch.
+        if (index > 0) expect(item.left - header.items[index - 1].right, `${width} px: space before ${item.name}`).toBeGreaterThanOrEqual(item.link ? 12 : -0.1)
+      }
+    }
+    expect([...navigations]).toEqual(["menu", "links"])
+  })
+}
