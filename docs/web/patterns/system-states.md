@@ -382,7 +382,7 @@
 | 用途 | 指定 |
 | --- | --- |
 | Banner の読み上げ | 常に置いた `role="status"`（`aria-live="polite"`、`aria-atomic`）の中身を変える。問題の集合と分類が `announceDelay`（1 秒）変わらなかったときだけ更新する。自動の再試行の回数の変化、表示を残している問題では更新しない。新たに加わった `immediate` の問題は遅らせずに更新する |
-| Banner の領域 | `<section aria-label="システムの状態" tabIndex={-1}>`。お知らせを閉じたときは、この領域にフォーカスを移す（`<body>` に落とさない）。フォーカスのある操作（「再接続を試す」など）が問題の解消で消えた場合も同じ。Popover にほかの問題が残る場合は、Popover の中に残す |
+| Banner の領域 | `<section aria-label="システムの状態" tabIndex={-1}>`。お知らせを閉じたときは、この領域にフォーカスを移す（`<body>` に落とさない）。フォーカスのある操作（「再接続を試す」など）が問題の解消で消えた場合と、実行中に無効か非表示になった場合も同じ。Popover にほかの問題が残る場合は、Popover の中に残す |
 | 問題を開くボタン（`placement="header"`） | 名前は題名と「ほか N 件の問題」。`aria-expanded` で Popover の開閉を示す。Escape で閉じ、ボタンにフォーカスを戻す。Popover の最後の操作から Tab を押すと閉じ、ヘッダーの次の操作に移る。中の操作で開いた Dialog や Menu にフォーカスがある間は閉じない |
 | まとめた問題（`placement="flow"`） | 「ほか N 件の問題」の `aria-expanded`、`aria-controls` |
 | 状態の画面 | 見出し（製品の画面では h1）、確認の結果は常に置いた `role="status"` |

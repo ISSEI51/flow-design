@@ -1653,4 +1653,88 @@ test.describe("System Banner: presses and layout", { tag: "@webkit" }, () => {
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     })
+
+  test("header: a press on the page while the details are open gives the focus to the pressed control", async ({ page, browserName }) => {
+    await openHarness(page, "header")
+    await set(page, { issues: [{ ...offline, action2: "再接続を試す" }] })
+    const input = page.getByTestId("sb-input")
+    // 狭い画面でも Popover に隠れない位置のボタン
+    const button = page.getByTestId("sb-delete")
+    const press = async (target: Locator) => {
+      const box = (await target.boundingBox())!
+      expect(await target.evaluate((el, [x, y]) => document.elementFromPoint(x, y) === el, [box.x + box.width / 2, box.y + box.height / 2])).toBe(true)
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await page.mouse.down()
+      await page.mouse.up()
+      await expect(details(page)).toHaveCount(0)
+    }
+    for (const by of ["mouse", "keyboard"] as const) {
+      const open = async () => {
+        if (by === "mouse") await item(page).click()
+        else {
+          await item(page).focus()
+          await page.keyboard.press("Enter")
+        }
+        await openedOverlay(details(page))
+      }
+      await input.fill("")
+      await open()
+      await press(input)
+      await page.keyboard.type("abc")
+      await expect(input).toHaveValue("abc")
+      await expect(input).toBeFocused()
+      const before = await page.evaluate(() => window.__sb.pressed)
+      await open()
+      await press(button)
+      await expect.poll(() => page.evaluate(() => window.__sb.pressed)).toBe(before + 1)
+      // macOS の WebKit は、押したボタンにフォーカスを移さない
+      if (browserName === "chromium") await expect(button).toBeFocused()
+    }
+  })
+
+  for (const mode of ["disable", "hide"] as const)
+    test(`header: a focused action that changes itself keeps the focus in the details (${mode})`, async ({ page, browserName }) => {
+      await openHarness(page, "header")
+      await set(page, { issues: [{ ...offline, action2: mode }] })
+      await item(page).focus()
+      await page.keyboard.press("Enter")
+      await openedOverlay(details(page))
+      const action = details(page).getByRole("button", { name: "再接続を試す", includeHidden: true })
+      await expect(action).toBeFocused()
+      await page.keyboard.press("Enter")
+      if (mode === "disable") await expect(action).toBeDisabled()
+      else await expect(action).toBeHidden()
+      await expect(details(page)).toBeFocused()
+      // 文の変化で描画し直しても、終わって元に戻っても、フォーカスを動かさない
+      await set(page, { issues: [{ ...offline, impact: "再接続しています。", action2: mode }] })
+      await expect(details(page)).toContainText("再接続しています。")
+      await expect(details(page)).toBeFocused()
+      await page.evaluate(() => window.__sbIdle!())
+      await expect(details(page)).toBeFocused()
+      await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab")
+      await expect(action).toBeFocused()
+    })
+
+  test("header: a control that becomes disabled in a dialog opened from an action does not move the focus behind the dialog", async ({ page }) => {
+    await openHarness(page, "header")
+    await set(page, { issues: [{ ...offline, action2: "dialog" }] })
+    await item(page).click()
+    await openedOverlay(details(page))
+    await details(page).getByRole("button", { name: "確認を開く" }).click()
+    const dialog = page.getByRole("alertdialog")
+    await openedOverlay(dialog)
+    const run = dialog.getByRole("button", { name: "再接続を試す" })
+    await run.focus()
+    await page.keyboard.press("Enter")
+    await expect(run).toBeDisabled()
+    await set(page, { issues: [{ ...offline, impact: "再接続しています。", action2: "dialog" }] })
+    await expect(details(page)).toContainText("再接続しています。")
+    expect(await details(page).evaluate((el) => el.contains(document.activeElement))).toBe(false)
+    await expect(dialog).toBeVisible()
+  })
+
+  test("visibleText returns only the text that is shown", async ({ page }) => {
+    await page.setContent(`<div id="t">a<span style="display:none">b</span><span style="visibility:hidden">c<i style="visibility:visible">d</i></span><span style="opacity:0"><i>e</i></span><span style="display:inline-block;width:0;overflow:hidden">f</span> g</div>`)
+    expect(await visibleText(page.locator("#t"))).toBe("adg")
+  })
 })

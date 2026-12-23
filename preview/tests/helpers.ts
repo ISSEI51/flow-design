@@ -51,7 +51,8 @@ export const token = (page: Page, name: string) =>
 /**
  * 利用者に見える文字だけを、空白を除いて返す。sr-only、display: none、行数の制限や overflow で切り取られた文字を除く
  * （toContainText は、読み上げだけの文にも一致する）。切り取りは locator の中だけで調べ、スクロールの位置には依存しない。
- * 折り返しの位置の空白は大きさを持たないことがあるため、空白は比べない。
+ * 折り返しの位置の空白は大きさを持たないことがあるため、空白は比べない。visibility と opacity: 0 も除く。
+ * 確かめないこと：文字の色（透明、背景と同じ色）、locator の外の祖先による切り取りと非表示、ほかの要素による重なり。
  */
 export const visibleText = (locator: Locator) =>
   locator.evaluate((root) => {
@@ -59,10 +60,14 @@ export const visibleText = (locator: Locator) =>
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const clips: DOMRect[] = []
+      if (getComputedStyle(node.parentElement!).visibility !== "visible") continue
+      let transparent = false
       for (let el = node.parentElement; el && root.contains(el); el = el.parentElement) {
         const style = getComputedStyle(el)
+        if (style.opacity === "0") transparent = true
         if (style.overflowX !== "visible" || style.overflowY !== "visible" || style.clipPath !== "none") clips.push(el.getBoundingClientRect())
       }
+      if (transparent) continue
       const range = document.createRange()
       for (let i = 0; i < node.nodeValue!.length; i++) {
         range.setStart(node, i)

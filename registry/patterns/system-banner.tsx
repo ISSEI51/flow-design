@@ -20,8 +20,8 @@ import { compareIssues, conditionLabels, type SystemCondition, type SystemIssue 
 // - 読み上げは、常に置いた領域（role="status"）の中身を変えて伝える。問題の集合と分類が announceDelay の間変わらなかったときだけ
 //   更新し、接続と切断を短時間に繰り返す場合や、自動の再試行のたびに読み上げを繰り返さない。フォーカスを動かさない。
 //   immediate の問題（即時の認識が必要な重大な障害、操作を止める必要がある問題）が新たに加わった場合は、遅らせずに更新する。
-// - 閉じられるのは dismissible の問題と知らせだけ。閉じた後と、フォーカスのある操作が問題の解消で消えた後は、フォーカスを Banner の
-//   領域に移す（<body> に落とさない）。
+// - 閉じられるのは dismissible の問題と知らせだけ。閉じた後と、フォーカスのある操作が消えるか、無効か非表示になった後は、フォーカスを
+//   Banner の領域か、開いている Popover に移す（<body> に落とさない）。
 // - placement="header"：AppShellHeader の中に置く。問題の有無と文の長さに関係なく、同じ幅と高さの場所を取り、ほかの内容を動かさない。
 //   題名と影響の範囲を収まる分だけ示し、全文、ほかの問題、操作は、押して開く Popover に示す。狭い場所では、分類の語（「オフライン」
 //   など）を示す。アイコンだけでは、オフライン、停止、閲覧だけの状態を見分けられないため、語を示せる幅を確保する。
@@ -218,19 +218,40 @@ function SystemBanner({
   const empty = !first && !shownNotice
   if (open && empty) setOpen(false)
 
-  // フォーカスのある操作（閉じるボタン、再接続など）が描画で消えたら、開いている Popover か、Banner の領域に移す。
-  // React は、描画で取り除いた要素の blur を知らせないため、focusInside は true のまま残る
+  // フォーカスのある操作（閉じるボタン、再接続など）が消えるか、無効か非表示になったら、開いている Popover か、Banner の領域に移す。
+  // React は、描画で取り除いた要素の blur を知らせないため、focusInside は true のまま残る。
+  // 外の入力欄を押したときも、blur の途中で document.activeElement が <body> になる。フォーカスを受けられる操作が残っている間は
+  // 移さない（移すと、押した入力欄がフォーカスを受けない）
   const focusInside = React.useRef(false)
-  React.useLayoutEffect(() => {
-    if (!focusInside.current || (document.activeElement && document.activeElement !== document.body)) return
+  const lastFocused = React.useRef<Element | null>(null)
+  /** 中の操作で開いた Dialog や Menu の Portal。残っている間のフォーカスは、その部品に任せる */
+  const nestedPortal = React.useRef<Element | null>(null)
+  const observer = React.useRef<MutationObserver | null>(null)
+  const keepFocus = () => {
+    const element = lastFocused.current
+    const active = document.activeElement
+    if (!focusInside.current || !element || nestedPortal.current?.isConnected || (active && active !== document.body && active !== element)) return
+    if (element.isConnected && !element.matches(":disabled") && element.checkVisibility({ visibilityProperty: true })) return
     ;(popupRef.current ?? sectionRef.current)?.focus({ preventScroll: true })
-  })
+  }
+  React.useLayoutEffect(keepFocus)
+  React.useEffect(() => () => observer.current?.disconnect(), [])
   const focusProps = {
-    onFocus: () => {
+    onFocus: (event: React.FocusEvent) => {
+      const element = event.target
+      const root = [popupRef.current, sectionRef.current].find((r) => r?.contains(element))
       focusInside.current = true
+      lastFocused.current = element
+      nestedPortal.current = root ? null : element.closest("[data-base-ui-portal]")
+      // 操作が自分の状態だけで変わる場合（実行中に無効にするボタンなど）は、この部品は描画されないため、DOM の変化で確かめる
+      observer.current?.disconnect()
+      if (!root) return
+      observer.current = new MutationObserver(keepFocus)
+      observer.current.observe(root, { subtree: true, childList: true, attributeFilter: ["disabled", "hidden", "class", "style"] })
     },
     onBlur: () => {
       focusInside.current = false
+      observer.current?.disconnect()
     },
   }
 

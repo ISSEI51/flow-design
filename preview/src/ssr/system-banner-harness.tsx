@@ -9,19 +9,37 @@ import { SystemBanner, type SystemBannerIssue, type SystemBannerNotice } from "@
 // SystemBanner の検品だけに使う画面（system-account-system.spec.ts が ssr.html の入口を差し替えて開く）。
 // window.__sb.set で問題と知らせを変える。?placement=flow で、置いた位置に全文を示す配置にする。
 // 問題の actions は文字列で受け取り、押すとその問題を取り除くボタンにする（フォーカスのある操作が消える場合の検品）。
-// "dialog" と "menu" は、AlertDialog と DropdownMenu を開くボタンにする。?locale=en で英語、?name= で組織の名前を変える。
+// "dialog" と "menu" は、AlertDialog と DropdownMenu を開くボタンにする。"disable" と "hide" は、押すと自分の状態だけで無効か非表示に
+// なるボタンにする（window.__sbIdle で元に戻す）。?locale=en で英語、?name= で組織の名前を変える。
 
 type State = { issues: (Omit<SystemBannerIssue, "actions"> & { action2?: string })[]; notice: SystemBannerNotice | null }
 
 declare global {
   interface Window {
     __sb: { set: (next: Partial<State>) => void; pressed: number }
+    __sbIdle?: () => void
   }
 }
 
 const params = new URLSearchParams(window.location.search)
 const placement = params.get("placement") === "flow" ? "flow" : "header"
 const locale = params.get("locale") === "en" ? "en" : "ja"
+
+function BusyButton({ mode }: { mode: string }) {
+  const [busy, setBusy] = useState(false)
+  return (
+    <button
+      disabled={busy && mode === "disable"}
+      hidden={busy && mode === "hide"}
+      onClick={() => {
+        window.__sbIdle = () => flushSync(() => setBusy(false))
+        setBusy(true)
+      }}
+    >
+      再接続を試す
+    </button>
+  )
+}
 
 function Action({ label, onRemove }: { label: string; onRemove: () => void }) {
   if (label === "dialog")
@@ -30,6 +48,7 @@ function Action({ label, onRemove }: { label: string; onRemove: () => void }) {
         <AlertDialogTrigger render={<button>確認を開く</button>} />
         <AlertDialogContent>
           <AlertDialogTitle>再接続の確認</AlertDialogTitle>
+          <BusyButton mode="disable" />
           <AlertDialogCancel>やめる</AlertDialogCancel>
         </AlertDialogContent>
       </AlertDialog>
@@ -43,6 +62,7 @@ function Action({ label, onRemove }: { label: string; onRemove: () => void }) {
         </DropdownMenuContent>
       </DropdownMenu>
     )
+  if (label === "disable" || label === "hide") return <BusyButton mode={label} />
   return <button onClick={onRemove}>{label}</button>
 }
 
@@ -73,7 +93,8 @@ function Harness() {
       <main className="px-4 py-6">
         <h1 className="text-page-title" tabIndex={-1}>顧客</h1>
         <button data-testid="sb-save" className="mt-4 h-10 rounded-md bg-muted px-4" onClick={() => setPressed((n) => n + 1)}>保存</button>
-        <button data-testid="sb-delete" className="mt-4 block h-10 rounded-md bg-muted px-4">削除</button>
+        <button data-testid="sb-delete" className="mt-4 block h-10 rounded-md bg-muted px-4" onClick={() => setPressed((n) => n + 1)}>削除</button>
+        <input data-testid="sb-input" aria-label="メモ" className="mt-4 block h-10 w-full max-w-60 rounded-md border border-input px-4" />
       </main>
     </div>
   )
