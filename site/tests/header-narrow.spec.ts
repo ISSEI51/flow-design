@@ -42,7 +42,9 @@ for (const locale of ["ja", "en"] as const) for (const theme of ["light", "dark"
     await page.goto(`${locale}/docs/agent-skills/`)
     await page.evaluate(() => document.fonts.ready)
     const navigations = new Set<string>()
-    for (let width = 320; width <= 1440; width += 20) {
+    // 370 px is the last width of the most compact row, 371 px the first of the next one.
+    const widths = [370, 371, ...Array.from({ length: 57 }, (_, index) => 320 + index * 20)].sort((a, b) => a - b)
+    for (const width of widths) {
       await page.setViewportSize({ width, height: 700 })
       const header = await page.evaluate(() => {
         const shown = [...document.querySelectorAll<HTMLElement>(".wordmark, .desktop-nav > a, .header-actions > *")].filter((element) => element.checkVisibility())
