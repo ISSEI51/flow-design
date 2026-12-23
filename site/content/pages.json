@@ -4606,10 +4606,10 @@
     "searchTerms": { "ja": ["エージェントスキル"] },
     "ja": {
       "title": "Agent Skills | Flow Design",
-      "description": "Flow Design Agent Skill の用途、Claude Code と Codex CLI への配置、固定 Registry と確認状況。",
+      "description": "Flow Design の Skill を各種エージェントにインストールして使う方法と、エージェントごとの確認状況。",
       "eyebrow": "DOCUMENTATION",
       "heading": "Agent Skills",
-      "body": "設計資料と Registry を必要に応じて参照する、エージェント向けの作業手順。",
+      "body": "コーディングエージェントが、Flow Design に従って画面を設計、実装、レビューするための Skill です。",
       "links": [
         {
           "label": "Get Started",
@@ -4619,10 +4619,10 @@
     },
     "en": {
       "title": "Agent Skills | Flow Design",
-      "description": "Uses, placement in Claude Code and Codex CLI, pinned Registry, and verification status for the Flow Design Agent Skill.",
+      "description": "Install and use the Flow Design Skill in coding agents, and see what was checked for each agent.",
       "eyebrow": "DOCUMENTATION",
       "heading": "Agent Skills",
-      "body": "An agent workflow for selecting design documentation and Registry items as needed.",
+      "body": "A Skill that lets coding agents design, build, and review screens with Flow Design.",
       "links": [
         {
           "label": "Get Started",

@@ -103,8 +103,8 @@ route の ID、条件、利用の条件（認証の前後、必要な権限）�
 | 04 | Components v0.1（39 種類） | 完了 |
 | 05 | Patterns v0.1（27 種類） | 完了（v0.1 確定。2026-11-28） |
 | 06 | Pages（Reference Pages） | 完了（v0.1 確定。2026-12-02 JST。初期の 20 種類と Reference Application） |
-| 07 | Registry & Gallery | 予定 |
-| 08 | Agent Skills | 予定 |
+| 07 | Registry & Gallery | 公開済み |
+| 08 | Agent Skills | 公開済み（v0.1.0: 2026-12-23） |
 | 09 | Benchmarks | 予定 |
 
 ## 対象外と、未確定の事項

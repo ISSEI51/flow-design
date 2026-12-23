@@ -2,9 +2,9 @@
 
 この資料は Agent Skill `flow-design` の [registry](../../skills/flow-design/references/registry.md) と [implementation](../../skills/flow-design/references/implementation.md) の根拠と検証範囲を記録する。基点は `825ce4427ea4ca5b928672f6bac0c7926ec516eb`（Registry `v0.1.2` の公開 commit）、Registry は `v0.1.2`。Skill の公開名案 `agent-skills-v0.1.0` は Registry の tag と別に扱う。
 
-## 正本と導入先
+## 参照する資料と導入先
 
-| 情報 | 正本 | Skill の扱い |
+| 情報 | 参照する資料 | Skill の扱い |
 | --- | --- | --- |
 | 用途、使わない場面、代替 | `docs/web/components/`、`docs/web/patterns/`、`docs/web/pages/` | よくある判断だけを参照に要約。詳細は選択した項目の資料を読む。 |
 | 検索、層、文書、ファイル、依存 | `registry/metadata/catalog.json` と固定 `registry/releases/v0.1.2/catalog.json` | inventory を手動で複製しない。`auxiliary` は直接の候補から外す。 |

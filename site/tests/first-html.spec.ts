@@ -14,6 +14,7 @@ const pages = [
   { name: "Docs index", path: "en/docs/" },
   { name: "Get Started", path: "en/docs/get-started/" },
   { name: "Agent Skills", path: "en/docs/agent-skills/" },
+  { name: "Agent Skills in Japanese", path: "ja/docs/agent-skills/" },
   { name: "Design Tokens", path: "en/docs/design-tokens/" },
   { name: "Registry", path: "en/docs/registry/" },
   { name: "Component with a direct preview", path: "en/docs/components/button/" },
