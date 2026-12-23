@@ -315,6 +315,7 @@ function ResultAnnouncer({ children }: { children: React.ReactNode }) {
   const [live, setLive] = React.useState<ShownResult | null>(null)
   const [announced, setAnnounced] = React.useState<string | null>(null)
   const [ready, setReady] = React.useState(false)
+  const notices = React.useRef(new Map<NoticeSlot, NoticeRecord>())
   React.useEffect(() => {
     const timer = setTimeout(() => setReady(true), REGION_LEAD_MS)
     return () => clearTimeout(timer)
@@ -330,6 +331,7 @@ function ResultAnnouncer({ children }: { children: React.ReactNode }) {
   // key：文が同じで結果が異なる場合（別のジョブ）も、文を DOM に入れ直して読み上げさせる
   const text = (tone: ShownResult["tone"]) => (live?.tone === tone ? <span key={live.signature}>{live.text}</span> : null)
   return (
+    <NoticeMemoryContext.Provider value={notices}>
     <ShownResultContext.Provider value={setShown}>
       <div role="status" aria-live="polite" aria-atomic="true" data-slot="import-result-status" className="sr-only">
         {text("status")}
@@ -339,7 +341,39 @@ function ResultAnnouncer({ children }: { children: React.ReactNode }) {
       </div>
       {children}
     </ShownResultContext.Provider>
+    </NoticeMemoryContext.Provider>
   )
+}
+
+/** 結果の手順の、読み上げさせる短い文の種類 */
+type NoticeSlot = "restriction" | "cancel" | "status-check"
+type NoticeRecord = { signature: string; locale: "ja" | "en" }
+/** 種類ごとに、最後に読み上げさせた文。ジョブの結果の領域より上（画面）で持ち、領域を作り直しても残す */
+const NoticeMemoryContext = React.createContext<React.RefObject<Map<NoticeSlot, NoticeRecord>> | null>(null)
+/** キャンセルと状態の確認の、1 回ごとの番号。同じ文でも、操作をやり直した結果は、別の内容として読み上げさせる */
+let noticeSeq = 0
+
+/**
+ * 読み上げさせる短い文。role は、DOM に入れる時に 1 回だけ決める：内容（signature）が、同じ種類で最後に読み上げさせた文と異なる場合だけ付ける。
+ * 認可の再確認（verified）の後に同じ文を示し直した場合と、表示言語だけが変わった場合は、付けない。
+ * 内容か表示言語が変わったら、要素を作り直す（既にある要素の role と文は変えない）。
+ * 結果（ResultAnnouncer）と異なり、中に操作がないため、作り直してもフォーカスは外れない
+ */
+function Notice({ slot, signature, ...props }: { slot: NoticeSlot; signature: string; role: "status" | "alert" } & React.ComponentProps<"p">) {
+  const locale = usePageLocale()
+  return <NoticeText key={`${locale}:${signature}`} slot={slot} signature={signature} locale={locale} {...props} />
+}
+function NoticeText({ slot, signature, locale, role, ...props }: { slot: NoticeSlot; role: "status" | "alert" } & NoticeRecord & Omit<React.ComponentProps<"p">, "slot">) {
+  const memory = React.useContext(NoticeMemoryContext)
+  const [announce] = React.useState(() => {
+    const last = memory?.current.get(slot)
+    // 制限の文だけは、内容を文で比べる。表示言語が変わった時は、文の違いから内容の違いを判断できないため、同じ内容として扱う
+    return !last || (last.signature !== signature && (slot !== "restriction" || last.locale === locale))
+  })
+  React.useLayoutEffect(() => {
+    memory?.current.set(slot, { signature, locale })
+  }, [memory, slot, signature, locale])
+  return <p role={announce ? role : undefined} {...props} />
 }
 
 /** 結果を示している間だけ、その内容を ResultAnnouncer に伝える（示していない間は null） */
@@ -1496,7 +1530,7 @@ function JobResult({
   // キャンセルの要求を受け付けた後は、サーバーが停止を確かめるまで「キャンセルを要求しました」と示す
   // unknown（要求が届いたかわからない）の間は、送り直さない。ジョブの状態が変わったら（照会の代わり）、もう一度押せる
   const jobStateKey = `${job.state}:${job.done}`
-  const [cancel, setCancel] = React.useState<{ jobId: string; status: "sending" | "requested" | "unknown" | "rejected"; message?: string; at?: string } | null>(null)
+  const [cancel, setCancel] = React.useState<{ jobId: string; status: "sending" | "requested" | "unknown" | "rejected"; message?: string; at?: string; seq: number } | null>(null)
   const cancelRequested = cancel?.jobId === job.id && cancel.status === "requested"
   const cancelBlocked = cancel?.jobId === job.id && (cancel.status === "sending" || cancelRequested || (cancel.status === "unknown" && cancel.at === jobStateKey))
   const state = displayJobState({ state: job.state, progress: job.progress, counts: job.counts ? { succeeded: (job.counts.created ?? 0) + (job.counts.updated ?? 0) + (job.counts.skipped ?? 0), failed: job.counts.failed ?? 0, total: job.total } : null }, cancelRequested)
@@ -1504,27 +1538,29 @@ function JobResult({
   const requestCancel = async () => {
     if (!onCancelJob || cancelBlocked || restriction) return
     const at = jobStateKey
-    setCancel({ jobId: job.id, status: "sending" })
+    const seq = ++noticeSeq
+    setCancel({ jobId: job.id, status: "sending", seq })
     // 押したボタンは、要求の後になくなる。見出しへフォーカスを移す（状態は、処理の状況の行で示す）
     focusAfter(`${idPrefix}-heading`)
     try {
       const r = await onCancelJob(job.id)
-      setCancel(r.status === "requested" ? { jobId: job.id, status: "requested" } : { jobId: job.id, status: "rejected", message: r.message })
+      setCancel(r.status === "requested" ? { jobId: job.id, status: "requested", seq } : { jobId: job.id, status: "rejected", message: r.message, seq })
     } catch {
-      setCancel({ jobId: job.id, status: "unknown", at, message: t("キャンセルの要求が届いたかを確認できません。処理の状態が変わるまで、もう一度は送りません。") })
+      setCancel({ jobId: job.id, status: "unknown", at, seq, message: t("キャンセルの要求が届いたかを確認できません。処理の状態が変わるまで、もう一度は送りません。") })
     }
   }
 
   // 結果が不明な行の状態の確認
-  const [statusCheck, setStatusCheck] = React.useState<{ jobId: string; status: "checking" | "done" | "error"; unknownRows?: number[] } | null>(null)
+  const [statusCheck, setStatusCheck] = React.useState<{ jobId: string; status: "checking" | "done" | "error"; unknownRows?: number[]; seq: number } | null>(null)
   const checkStatus = async () => {
     if (statusCheck?.status === "checking") return
-    setStatusCheck({ jobId: job.id, status: "checking" })
+    const seq = ++noticeSeq
+    setStatusCheck({ jobId: job.id, status: "checking", seq })
     try {
       const r = await onCheckStatus(job.id)
-      setStatusCheck({ jobId: job.id, status: "done", unknownRows: r.unknownRows })
+      setStatusCheck({ jobId: job.id, status: "done", unknownRows: r.unknownRows, seq })
     } catch {
-      setStatusCheck({ jobId: job.id, status: "error" })
+      setStatusCheck({ jobId: job.id, status: "error", seq })
     }
   }
   const check = statusCheck?.jobId === job.id ? statusCheck : null
@@ -1562,10 +1598,16 @@ function JobResult({
 
   // 認可を確かめた後も、操作（再処理、キャンセル）を止める理由がある場合は、結果の手順でも理由を示す
   const restrictionNotice = verified && restriction ? (
-    <p role="status" className="text-ui text-muted-foreground" data-testid={`${idPrefix}-result-restriction`}>
+    <Notice slot="restriction" signature={restriction} role="status" className="text-ui text-muted-foreground" data-testid={`${idPrefix}-result-restriction`}>
       {restriction}
-    </p>
+    </Notice>
   ) : null
+  // 認可を確かめた結果、制限がなくなった：同じ制限がもう一度付いたら、新しい制限として読み上げさせる
+  const notices = React.useContext(NoticeMemoryContext)
+  const unrestricted = verified && !restriction
+  React.useLayoutEffect(() => {
+    if (unrestricted) notices?.current.delete("restriction")
+  }, [unrestricted, notices])
   const shown = !verified ? (
     // 結果の領域（key="result"）とは別の要素にする（切り替えた時に、結果の領域の ref を外す）
     <div key="checking" className="flex flex-col gap-6">
@@ -1610,9 +1652,9 @@ function JobResult({
         </p>
       )}
       {cancel?.jobId === job.id && (cancel.status === "unknown" || cancel.status === "rejected") && (
-        <p role="alert" className="text-ui text-destructive" data-testid={`${idPrefix}-cancel-error`}>
+        <Notice slot="cancel" signature={`${cancel.seq}`} role="alert" className="text-ui text-destructive" data-testid={`${idPrefix}-cancel-error`}>
           {cancel.message}
-        </p>
+        </Notice>
       )}
       {job.state === "cancelled" && reconciled && (
         <p className="text-ui [word-break:auto-phrase]" data-testid={`${idPrefix}-cancelled`}>
@@ -1676,22 +1718,22 @@ function JobResult({
             </p>
           )}
           {check?.status === "checking" && (
-            <p role="status" className="text-ui text-muted-foreground">
+            <Notice slot="status-check" signature={`${check.seq}:checking`} role="status" className="text-ui text-muted-foreground">
               {t("状態を確認しています")}
-            </p>
+            </Notice>
           )}
           {check?.status === "error" && (
-            <p role="alert" className="text-ui text-destructive" data-testid={`${idPrefix}-status-error`}>
+            <Notice slot="status-check" signature={`${check.seq}:error`} role="alert" className="text-ui text-destructive" data-testid={`${idPrefix}-status-error`}>
               {t("状態を確認できませんでした。時間をおいて、もう一度確認してください。")}
-            </p>
+            </Notice>
           )}
           {check?.status === "done" && (
             <div className="flex flex-col items-start gap-3">
-              <p role="status" className="text-ui" data-testid={`${idPrefix}-status-result`}>
+              <Notice slot="status-check" signature={`${check.seq}:done`} role="status" className="text-ui" data-testid={`${idPrefix}-status-result`}>
                 {check.unknownRows && check.unknownRows.length > 0
                   ? t(`状態を確認しました。${check.unknownRows.map(named).join("、")}は、登録されたかを確かめられません。もう一度取り込む前に、${copy.recordName}の一覧で確かめてください。`)
                   : t("状態を確認しました。すべての行の結果が確定しています。")}
-              </p>
+              </Notice>
               {check.unknownRows && check.unknownRows.length > 0 && (
                 <Button variant="secondary" size="sm" onClick={onOpenList} data-testid={`${idPrefix}-verify-in-list`}>
                   {locale === "en" ? `Check ${copy.recordName.toLowerCase()} list` : <>{copy.recordName}{t("の一覧で確かめる")}</>}

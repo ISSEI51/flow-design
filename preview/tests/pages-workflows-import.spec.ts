@@ -1592,6 +1592,91 @@ test.describe("import: announcements at the page boundary", { tag: "@webkit" }, 
       expect(await page.evaluate(() => window.__importLiveLog!.length)).toBe(announced)
     }
   })
+
+  // 結果の手順の短い文：結果と同じ規則。verified だけが切り替わる（ジョブを取得し直さない）と、文を DOM に入れ直す
+  const statusCheck = (page: Page) => recheckResult(page).getByRole("button", { name: "状態を確認" }).click()
+  const notices = [
+    { name: "a failed status check", job: "unknown", testid: "import-status-error", role: "alert", show: (page: Page) => page.evaluate(() => void (window.__importRecheck!.answers.status = "fails")).then(() => statusCheck(page)), repeat: statusCheck },
+    { name: "a finished status check", job: "unknown", testid: "import-status-result", role: "status", show: (page: Page) => page.evaluate(() => void (window.__importRecheck!.answers.status = "unknown-row")).then(() => statusCheck(page)), repeat: statusCheck },
+    {
+      name: "a failed cancel",
+      job: "running",
+      testid: "import-cancel-error",
+      role: "alert",
+      show: async (page: Page) => {
+        await page.evaluate(() => void (window.__importRecheck!.answers.cancel = "rejected"))
+        await page.getByRole("button", { name: "取り込みをキャンセル", exact: true }).click()
+      },
+      repeat: (page: Page) => page.getByRole("button", { name: "取り込みをキャンセル", exact: true }).click(),
+    },
+    {
+      name: "a remaining restriction",
+      job: "ready",
+      testid: "import-result-restriction",
+      role: "status",
+      show: (page: Page) => set(page, "restricted"),
+      // 制限がなくなり、同じ制限がもう一度付く
+      repeat: async (page: Page) => {
+        await set(page, "granted")
+        await expect(page.getByTestId("import-result-restriction")).toHaveCount(0)
+        await set(page, "restricted")
+      },
+    },
+  ] as const
+  for (const { name, job, testid, role, show, repeat } of notices) {
+    test(`${name}: the message is announced once; when only verified toggles or the language changes it is not announced again; the same message of a new event is`, async ({ page }) => {
+      await openLogged(page, job)
+      const notice = page.getByTestId(testid)
+      // 結果の読み上げ（領域を置いた後に書く）が終わってから始める。処理中のジョブには、結果がない
+      const results = job === "running" ? 0 : 1
+      await expect.poll(async () => (await resultAnnouncements(page)).length).toBe(results)
+      const verifiedAgain = name === "a remaining restriction" ? "restricted" : "granted"
+      await show(page)
+      await expect(notice).toBeVisible()
+      const text = (await notice.textContent())!
+      // 文の内容（表示言語によらず、この文の要素だけ）の読み上げの回数
+      const count = () => page.evaluate((value) => window.__importLiveLog!.filter((x) => x.text === value).map((x) => x.role), text)
+      expect(await count()).toEqual([role])
+      for (let i = 0; i < 2; i++) {
+        await set(page, "refreshing")
+        await expect(notice).toHaveCount(0)
+        await set(page, verifiedAgain)
+        await expect(notice).toHaveText(text)
+      }
+      expect(await count()).toEqual([role])
+      const before = await page.evaluate(() => window.__importLiveLog!.length)
+      for (const locale of ["en", "ja"] as const) {
+        await page.evaluate((value) => window.__importRecheck!.locale(value), locale)
+        await expect(page.getByTestId("import-heading")).toHaveText(locale === "en" ? "Results" : "処理の結果")
+        await expect(notice).toBeVisible()
+      }
+      await focusedAfterFrames(page)
+      expect(await page.evaluate((n) => window.__importLiveLog!.slice(n), before)).toEqual([])
+      await repeat(page)
+      await expect.poll(count).toEqual([role, role])
+      await expect(notice).toHaveText(text)
+      expect(await resultAnnouncements(page)).toHaveLength(results)
+    })
+  }
+
+  test("a remaining restriction whose text changes is announced once, also when it changes during the re-check", async ({ page }) => {
+    await openLogged(page, "ready")
+    const announced = () => page.evaluate(() => window.__importLiveLog!.filter((x) => x.text.includes("制限")).map((x) => x.text))
+    const restriction = (text: string) => page.evaluate((value) => window.__importRecheck!.restriction(value), text)
+    await restriction("制限 A")
+    await expect.poll(announced).toEqual(["制限 A"])
+    await restriction("制限 B")
+    await expect.poll(announced).toEqual(["制限 A", "制限 B"])
+    await set(page, "refreshing")
+    await expect(page.getByTestId("import-result-restriction")).toHaveCount(0)
+    await restriction("制限 C")
+    await expect.poll(announced).toEqual(["制限 A", "制限 B", "制限 C"])
+    await set(page, "refreshing")
+    await expect(page.getByTestId("import-result-restriction")).toHaveCount(0)
+    await restriction("制限 C")
+    await expect(page.getByTestId("import-result-restriction")).toHaveText("制限 C")
+    expect(await announced()).toEqual(["制限 A", "制限 B", "制限 C"])
+  })
 })
 
 // ---------------------------------------------------------------- 選んだファイルの読み込みと中断
