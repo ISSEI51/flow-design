@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { atEdge, buttonContrast, colorContrast, css, menuOverflow, openedOverlay, pressedInside, pressScrollTops, recordPress, sameColor, settledBox, settledScrollTop, startTabbingAtContent, token, touchDrag, touchmoveCancelled, touchSequence, wheelCancelled } from "./helpers"
+import { atEdge, buttonContrast, colorContrast, css, menuOverflow, menuTextCut, openedOverlay, pressedInside, pressScrollTops, recordPress, sameColor, settledBox, settledScrollTop, startTabbingAtContent, token, touchDrag, touchmoveCancelled, touchSequence, wheelCancelled } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Overlay（Dialog、Alert Dialog、Popover、Dropdown Menu、Sheet、Drawer）の検品。
@@ -3257,6 +3257,49 @@ test.describe("menus with 200% text", { tag: "@webkit" }, () => {
         const menu = page.locator(popup)
         await openedOverlay(menu)
         expect(await menuOverflow(menu)).toEqual({ left: 0, right: 0, inside: 0 })
+      })
+
+  // 切れ目のない長い語（メールアドレスなど。ハイフンは、ブラウザがそこで折り返すため使わない）。修正の前は、折り返さず、メニューの右の端で切れた
+  const address = "hanakosatointernationalsalesdepartmentexamplecorporationtokyo@example.com"
+  for (const width of [320, 768])
+    for (const [name, id, openMenu] of [
+      ["Dropdown Menu", "dropdown-menu", async (page: Page) => {
+        await page.getByTestId("menu-inset-trigger").click()
+        return page.getByTestId("menu-inset")
+      }],
+      ["the submenu", "dropdown-menu", async (page: Page) => {
+        await page.getByTestId("menu-inset-trigger").click()
+        await openedOverlay(page.getByTestId("menu-inset"))
+        await page.getByTestId("menu-sub-trigger").focus()
+        await page.keyboard.press("ArrowRight")
+        return page.getByTestId("menu-sub")
+      }],
+      ["Combobox", "combobox", async (page: Page) => {
+        await page.getByTestId("combobox-pref").click()
+        return page.getByTestId("combobox-pref-content")
+      }],
+      ["Multi Select", "multi-select", async (page: Page) => {
+        await page.locator("main [data-slot=multi-select-trigger]").first().click()
+        return page.locator("[data-slot=combobox-content]")
+      }],
+    ] as const)
+      test(`${name}: a long word without a break is not cut in a ${width} px window`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 })
+        await open(page, id)
+        await page.evaluate(() => { document.documentElement.style.fontSize = "200%" })
+        const menu = await openMenu(page)
+        await openedOverlay(menu)
+        // 最初の項目の文字を、長い語に置き換える（アイコン、選択の印、ショートカットは残す）
+        const item = menu.locator("[role=menuitem], [role=option]").first()
+        await item.evaluate((e, address) => {
+          const texts = document.createTreeWalker(e, NodeFilter.SHOW_TEXT)
+          texts.nextNode()!.nodeValue = address
+        }, address)
+        await expect(item).toContainText(address)
+        expect(await menuTextCut(menu)).toBe(0)
+        expect(await menuOverflow(menu)).toEqual({ left: 0, right: 0, inside: 0 })
+        // ショートカットは 1 行のまま
+        for (const shortcut of await menu.locator("[data-slot=dropdown-menu-shortcut]").all()) expect(await shortcut.evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getClientRects().length })).toBe(1)
       })
 })
 

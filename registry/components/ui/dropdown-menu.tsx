@@ -99,19 +99,20 @@ function DropdownMenuLabel({ className, inset, ...props }: MenuPrimitive.GroupLa
     <MenuPrimitive.GroupLabel
       data-slot="dropdown-menu-label"
       data-inset={inset || undefined}
-      className={cn("px-3 pt-2 pb-1 text-caption text-muted-foreground data-inset:pl-10", className)}
+      className={cn("px-3 pt-2 pb-1 text-caption text-muted-foreground [overflow-wrap:anywhere] data-inset:pl-10", className)}
       {...props}
     />
   )
 }
 
 // 項目。高さ 40px 以上、角丸 8px、文字 14px、アイコン 20px、アイコンと文字の間隔 8px。
+// メールアドレスのように切れ目のない長い語は、メニューの幅で折り返す（横にはスクロールできないため、折り返さないと端が切れる）。
 // アイコンのない項目を、アイコンのある項目と文字の位置でそろえる場合は inset を付ける（12 + 20 + 8 = 40px）。
 // ハイライト：ホバーとキー操作のどちらも accent の面。キー操作のときは、加えて focus-ring を項目の内側に描く。
 // 内側に描くため、スクロールする領域の端や隣の項目で枠が欠けない。
 const itemClassName = cn(
   "group/dropdown-menu-item relative flex min-h-10 w-full cursor-default items-center gap-2 rounded-sm px-3 py-2",
-  "text-left text-ui text-foreground outline-none select-none [word-break:auto-phrase]",
+  "text-left text-ui text-foreground outline-none select-none [overflow-wrap:anywhere] [word-break:auto-phrase]",
   "data-highlighted:bg-accent data-highlighted:text-accent-foreground",
   "focus-visible:focus-ring [--focus-ring-offset:calc(var(--focus-ring-width)*-1)] [[data-pointer]_&]:focus-visible:outline-none",
   // キー操作で項目を表示範囲に入れるとき、メニューの余白（8px）を残す。
@@ -256,7 +257,7 @@ function DropdownMenuShortcut({ className, ...props }: React.ComponentProps<"spa
   return (
     <span
       data-slot="dropdown-menu-shortcut"
-      className={cn("ml-auto pl-4 text-caption text-muted-foreground tabular-nums", className)}
+      className={cn("ml-auto pl-4 text-caption text-muted-foreground tabular-nums [overflow-wrap:normal]", className)}
       {...props}
     />
   )

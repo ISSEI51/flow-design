@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { menuOverflow, openedOverlay } from "./helpers"
+import { menuOverflow, menuTextCut, openedOverlay } from "./helpers"
 import { openAppAs } from "./pages-app-helpers"
 import { openProfile } from "./pages-settings-helpers"
 import { collectPageErrors } from "./page-errors"
@@ -519,20 +519,28 @@ test.describe("200% の文字", { tag: "@webkit" }, () => {
       }
     })
 
-  // 修正の前：最小の幅（15rem）が 480px になり、390px の画面でメニューの右の 98px が外に出た
+  // 修正の前：最小の幅（15rem）が 480px になり、390px の画面でメニューの右の 98px が外に出た。
+  // 最小の幅を直した後：メールアドレスの終わりが、Reference App の 768px で 34px、320px で 22px 切れた
   for (const [name, openPage, trigger] of [
     ["Reference App", (page: Page) => open(page, screens["Data List"].route), "app-account-menu"],
     ["Settings", openProfile, "settings-account-menu"],
   ] as const)
-    test(`${name}: with 200 % text the account menu stays inside the window`, async ({ page }) => {
-      await page.setViewportSize({ width: 390, height: 844 })
-      await openPage(page)
-      await page.evaluate(() => { document.documentElement.style.fontSize = "200%" })
-      await page.locator("[data-slot=sidebar-trigger]").first().click()
-      await openedOverlay(page.locator("[data-slot=sidebar][data-mobile=true]"))
-      await page.getByTestId(trigger).click()
-      const menu = page.locator("[data-slot=dropdown-menu-content]")
-      await openedOverlay(menu)
-      expect(await menuOverflow(menu)).toEqual({ left: 0, right: 0, inside: 0 })
-    })
+    for (const width of [320, 390, 768])
+      test(`${name}: with 200 % text the account menu stays inside a ${width} px window and shows the whole text`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 })
+        await openPage(page)
+        await page.evaluate(() => { document.documentElement.style.fontSize = "200%" })
+        // Sidebar の幅は rem で、文字の大きさを変えると動きながら広がる。その途中でメニューを開くと、使える幅が変わり続け、ブラウザが
+        // ResizeObserver の通知の持ち越しを報告する（768px。修正の前のメニューも同じ）。動きが終わってから開く
+        await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished)))
+        if (width < 768) {
+          await page.locator("[data-slot=sidebar-trigger]").first().click()
+          await openedOverlay(page.locator("[data-slot=sidebar][data-mobile=true]"))
+        }
+        await page.getByTestId(trigger).click()
+        const menu = page.locator("[data-slot=dropdown-menu-content]")
+        await openedOverlay(menu)
+        expect(await menuTextCut(menu)).toBe(0)
+        expect(await menuOverflow(menu)).toEqual({ left: 0, right: 0, inside: 0 })
+      })
 })
