@@ -651,7 +651,7 @@ scripts/diagrams/build.sh pages-dashboard-flow    # 図を指定して、.drawio
 
 ### 全件の検品
 
-この節は Pages 固有の契約書内にあるが、**リポジトリ全体の実装・検品・レビューに適用する共通の検品規約**である。全担当 Bot は作業前にこの節を読む。以下の7段階はローカル正式検品の構成である。Linux Qualityは排他的な9ブラウザlaneと独立した静的・site・Registry等のjobに分ける。台帳、変更範囲、原票、判定は[CI検品の運用](../../quality/ci-verification.md)に記す。
+この節は Pages 固有の契約書内にあるが、**リポジトリ全体の実装・検品・レビューに適用する共通の検品規約**である。全担当 Bot は作業前にこの節を読む。以下の7段階はローカル正式検品の構成である。Linux Qualityは排他的なブラウザlane（一覧は `scripts/quality/parallel-selection.mjs` の `LANES`）と独立した静的・site・Registry等のjobに分ける。台帳、変更範囲、原票、判定は[CI検品の運用](../../quality/ci-verification.md)に記す。
 
 macOS のローカル正式検品は次のコマンドで行う。Linux の GitHub Actions の正式検品は、下のCI限定の補足に従う。
 

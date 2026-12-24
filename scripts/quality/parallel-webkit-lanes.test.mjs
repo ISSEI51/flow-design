@@ -42,6 +42,17 @@ test("PAGES_WEBKIT_SHARDS lists exactly the Pages spec files of the test ledger 
     "update PAGES_WEBKIT_SHARDS in scripts/quality/parallel-selection.mjs with the Pages spec files that have @webkit tests")
 })
 
+// JavaScript keeps only the last of two equal keys of an object, so a repeated file is visible only in the source text.
+test("PAGES_CHROMIUM_SHARDS and PAGES_WEBKIT_SHARDS name each spec file once in the source text", () => {
+  const source = readFileSync(new URL("./parallel-selection.mjs", import.meta.url), "utf8")
+  for (const name of ["PAGES_CHROMIUM_SHARDS", "PAGES_WEBKIT_SHARDS"]) {
+    const body = source.split(`export const ${name} = Object.freeze({\n`)[1].split("\n})")[0]
+    const files = [...body.matchAll(/^\s*"([^"]+)":/gm)].map((match) => match[1])
+    assert.deepEqual(files.filter((file, i) => files.indexOf(file) !== i), [], `${name} names a file more than once`)
+    assert.deepEqual(files.toSorted(), Object.keys(selection[name]).sort(), name)
+  }
+})
+
 const spec = (file, title) => ({ title: file, file, specs: [{ id: `${file}-${title}`, file, title,
   tests: selection.ALL_PROJECTS.map((project) => ({ projectId: project, projectName: project, expectedStatus: "passed", annotations: [],
     timeout: 30000, results: [], status: "skipped" })) }] })
