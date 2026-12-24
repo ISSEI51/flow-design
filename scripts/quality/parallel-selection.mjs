@@ -106,9 +106,12 @@ export const PAGES_CHROMIUM_SHARDS = Object.freeze({
  * 51562416516 and 51569448648. Each run's durations were first divided by the median per-test ratio of that run to run
  * 51535371515 (0.962-1.430), so that the CPU model of a runner does not change the weights. Twelve tests of
  * pages-access-recheck.spec.ts that no run had measured count with the mean of the file. Files were sorted by weight
- * (descending, then name) and each was put in the lane with the smallest sum (the lower number on a tie). The weights add
- * up to 3,039.2 s, 3,030.2 s and 3,038.2 s. A spec file that is not in the table goes to pagesWebkitLaneOf's SHA-256
- * fallback, so every Pages WebKit test belongs to exactly one of the three lanes.
+ * (descending, then name) and each was put in the lane with the smallest sum (the lower number on a tie). Then the order
+ * in which Playwright runs the files (project, then file name; one file and project on one worker) was replayed for two
+ * workers, and the exchange of two files or the move of one that shortened the longest lane most was made, until none
+ * shortened it by 0.05 minutes. Equal sums alone are not enough: a long file that starts last leaves one worker without a
+ * test. The replayed test times are 27.1, 26.5 and 27.1 minutes at the speed of a Xeon 6975P-C. A spec file that is not in
+ * the table goes to pagesWebkitLaneOf's SHA-256 fallback, so every Pages WebKit test belongs to exactly one lane.
  */
 export const PAGES_WEBKIT_SHARDS = Object.freeze({
   "pages-access-recheck-return.spec.ts": 3,
@@ -117,7 +120,7 @@ export const PAGES_WEBKIT_SHARDS = Object.freeze({
   "pages-administration-roles.spec.ts": 1,
   "pages-administration-screenshots.spec.ts": 2,
   "pages-analytics-comparison.spec.ts": 3,
-  "pages-analytics-drill-down.spec.ts": 1,
+  "pages-analytics-drill-down.spec.ts": 3,
   "pages-analytics-overview.spec.ts": 3,
   "pages-analytics-screenshots.spec.ts": 2,
   "pages-app-flows.spec.ts": 1,
@@ -126,14 +129,14 @@ export const PAGES_WEBKIT_SHARDS = Object.freeze({
   "pages-app-shell.spec.ts": 2,
   "pages-authentication-initial-setup.spec.ts": 2,
   "pages-authentication-layout.spec.ts": 2,
-  "pages-authentication-recheck.spec.ts": 1,
+  "pages-authentication-recheck.spec.ts": 3,
   "pages-authentication-recovery.spec.ts": 2,
   "pages-authentication-sign-in.spec.ts": 1,
   "pages-authentication-sign-up.spec.ts": 1,
-  "pages-dashboard-operational.spec.ts": 3,
+  "pages-dashboard-operational.spec.ts": 1,
   "pages-dashboard-strategic.spec.ts": 1,
   "pages-data-management-flow.spec.ts": 3,
-  "pages-data-management-forms.spec.ts": 1,
+  "pages-data-management-forms.spec.ts": 3,
   "pages-data-management-list.spec.ts": 3,
   "pages-data-management-screenshots.spec.ts": 3,
   "pages-foundation-harness.spec.ts": 3,
@@ -148,8 +151,8 @@ export const PAGES_WEBKIT_SHARDS = Object.freeze({
   "pages-settings-screenshots.spec.ts": 1,
   "pages-temporary-reason.spec.ts": 1,
   "pages-workflows-import.spec.ts": 2,
-  "pages-workflows-registration.spec.ts": 3,
-  "pages-workflows-screenshots.spec.ts": 3,
+  "pages-workflows-registration.spec.ts": 1,
+  "pages-workflows-screenshots.spec.ts": 1,
 })
 /** The shard of a spec file: the table, else the first byte of SHA-256 of the file name modulo the number of shards, plus 1. */
 function shardOf(file, table, shards) {
