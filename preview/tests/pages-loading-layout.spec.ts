@@ -424,7 +424,8 @@ test.describe("loading does not move pressable controls @webkit", () => {
 
   // CI run 51308658462（[mobile]）の順序：未読の件数の後に、閉じた Checklist の状態が届き、再表示の入口が現れてヘッダーの幅を超え、
   // お知らせのボタンが右へ 28px 動いて画面からはみ出した。応答の順を、保留と解放で決める
-  for (const size of HEADER_CASES)
+  // item 75：文字が 200% の幅 768px では、Sidebar の横のヘッダーが複数の行になる
+  for (const size of [...HEADER_CASES, { width: 768, text: "200%" }])
     test(`Reference Application, home (${size.width ?? "project"} px, text ${size.text}): the menu and notifications buttons keep one place when the unread count, the Getting Started entry and the banner arrive`, async ({ page }) => {
       await recordHeaderButtons(page, size)
       await page.addInitScript(controlOnCreate, { hold: ["access.get", "notifications.list", "onboarding.checklist"], hiddenChecklists: ["usr_sato@ws_hq"] })
@@ -443,6 +444,16 @@ test.describe("loading does not move pressable controls @webkit", () => {
       await releaseHeld(page, "onboarding.checklist")
       const reopen = page.getByTestId("getting-started-reopen")
       await expect(reopen).toHaveAccessibleName(/利用開始の準備\s*4\/4/)
+      // アイコンだけを示す場合は、キーボードのフォーカスとポインターで、名前を Tooltip で示す。文字が見える場合は重ねない
+      const iconOnly = (await reopen.locator("span", { hasText: /^利用開始の準備$/ }).boundingBox())!.width <= 1
+      await page.getByTestId("app-notifications-trigger").focus()
+      await reopen.focus()
+      await page.keyboard.press("Shift+Tab")
+      await page.keyboard.press("Tab")
+      if (iconOnly) await expect(page.locator("[data-slot=tooltip-content]")).toHaveText("利用開始の準備")
+      else await expect(page.locator("[data-slot=tooltip-content]")).toHaveCount(0)
+      await reopen.blur()
+      await expect(page.locator("[data-slot=tooltip-content]")).toHaveCount(0)
       await expectHeaderButtonsFixed(page, "再表示の入口が現れた後")
       // Banner の始まりの位置も動かない（押せる表示が左端にある）
       const after = (await banner.boundingBox())!
@@ -450,7 +461,7 @@ test.describe("loading does not move pressable controls @webkit", () => {
       await page.evaluate(() => window.__fdReference!.control.setConnection(false))
       await expect(banner.locator("[data-slot=system-banner-item]")).toHaveAttribute("data-condition", "offline")
       // 状態の語が、語の途中で切れずに見える。200% では「オフライン」が 1 行に収まらないため、短い語で示す
-      await expect.poll(() => visibleText(banner)).toContain(size.text === "200%" ? "未接続" : "オフライン")
+      await expect.poll(() => visibleText(banner)).toContain(size.width === 390 && size.text === "200%" ? "未接続" : "オフライン")
       if (size.width !== null) {
         await expect(banner.locator("[data-slot=system-banner-label]")).toBeVisible()
         expect(await brokenWords(banner)).toEqual([])

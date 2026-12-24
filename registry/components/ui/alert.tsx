@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils"
 
 const alertVariants = cva(
   [
-    "group/alert relative grid w-full gap-x-3 gap-y-1 rounded-md border border-border bg-background p-4 text-left text-ui text-foreground data-[icon=true]:grid-cols-[auto_1fr] has-[>svg]:grid-cols-[auto_1fr]",
+    "group/alert relative grid w-full gap-x-3 gap-y-1 rounded-md border border-border bg-background p-4 text-left text-ui text-foreground data-[icon=true]:grid-cols-[auto_minmax(0,1fr)] has-[>svg]:grid-cols-[auto_minmax(0,1fr)]",
     "*:data-[slot=alert-icon]:row-span-3 *:data-[slot=alert-icon]:mt-px *:data-[slot=alert-icon]:size-5",
     // shadcn/ui のように子要素として渡したアイコン（直下の svg）も同じ位置と大きさにし、
     // そのときは種類から自動で表示するアイコンを隠して重複させない。

@@ -2039,6 +2039,22 @@ test.describe("Data Table: states", { tag: "@webkit" }, () => {
 })
 
 // ---------------------------------------------------------------- Data Table: selection and density
+test.describe("Data Table: row action button", { tag: "@webkit" }, () => {
+  // 行の操作の列（64px）は、セルの左右の余白を除くと 32px。ボタンは余白に重ねて、マウスでは 40px、指では 48px を保つ
+  // （Button に max-w-full を付けると、どちらも幅 32px になる）
+  test("the icon button keeps its size in the 64px column: 40px with a mouse, 48px with touch", async ({ page, isMobile }) => {
+    await open(page, "data-table")
+    const button = page.locator("[data-slot=data-table] tbody tr").first().getByRole("button", { name: /の操作$/ })
+    await button.scrollIntoViewIfNeeded()
+    const sizes = await button.evaluate((e) => {
+      const [box, cell] = [e.getBoundingClientRect(), e.closest("td")!.getBoundingClientRect()]
+      return { width: box.width, height: box.height, column: cell.width, inside: box.left >= cell.left && box.right <= cell.right }
+    })
+    const size = isMobile ? 48 : 40
+    expect(sizes).toEqual({ width: size, height: size, column: 64, inside: true })
+  })
+})
+
 test.describe("Data Table: checkbox hit areas by density", { tag: "@webkit" }, () => {
   for (const [density, min] of [
     ["compact", 36],
@@ -2343,6 +2359,32 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
 // ---------------------------------------------------------------- Pagination
 test.describe("Pagination", { tag: "@webkit" }, () => {
   const nav = (page: Page, id: string) => page.getByTestId(id).getByRole("navigation", { name: "ページ送り" })
+
+  // 幅が足りない場合は、ボタンの文言を折り返して 1 行に保つ。ボタンを次の行へ送るのは、領域が 18rem 未満の場合だけ
+  // （常に折り返すと、指で操作する端末の 768px で 2 行になり、高さが 60px から 100px に変わる）
+  test("the buttons stay in one row with 100 % text", async ({ page }) => {
+    await page.goto("/?locale=en#/bulk-actions")
+    const list = page.locator("[data-slot=pagination-content]").first()
+    await expect(list.getByRole("button", { name: "Next page" })).toBeVisible()
+    for (const width of [320, 390, 640, 768, 1024]) {
+      await page.setViewportSize({ width, height: 900 })
+      // 幅を変えた後、番号の並びが画面の幅に合わせて変わり、落ち着いた値を読む（直後の値を合格にしない）
+      const spread = await list.evaluate(async (e) => {
+        let last = ""
+        let centers: number[] = []
+        for (let same = 0; same < 10; ) {
+          const boxes = [...e.children].map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0)
+          centers = boxes.map((r) => r.top + r.height / 2)
+          const now = JSON.stringify(boxes)
+          same = now === last ? same + 1 : 0
+          last = now
+          await new Promise((r) => setTimeout(r, 30))
+        }
+        return Math.max(...centers) - Math.min(...centers)
+      })
+      expect(spread, `${width}px`).toBeLessThanOrEqual(1)
+    }
+  })
 
   test("tokens: 40px controls (48px on touch), current page is primary", async ({ page, isMobile }) => {
     await open(page, "pagination")

@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { expectHeaderButtonsFixed, expectOfflineWordInHeader, HEADER_CASES, openedOverlay, recordHeaderButtons, replaceText, visibleText } from "./helpers"
+import { HEADER_CASES, expectHeaderButtonsFixed, expectOfflineWordInHeader, menuOverflow, openedOverlay, recordHeaderButtons, replaceText, visibleText } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // System & Account の統合の検証画面（#/account-app）の検品。6 種類を組み合わせた画面で、
@@ -1143,6 +1143,23 @@ test.describe("Account app: loading the home page", { tag: "@webkit" }, () => {
     await expect(checklist).toBeVisible()
     await settle(page)
     await expect(recentLinks(page).first()).toBeFocused()
+  })
+
+  test("with 200% text the account menu and the marks of the current items stay inside a 390 px window", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await signInAs(page, sato)
+    await go(page, "page=status&ws=hq")
+    await expect(h1(page)).toHaveText("稼働状況")
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%" })
+    await (await accountMenu(page)).click()
+    const menu = page.locator("[data-slot=dropdown-menu-content]")
+    await openedOverlay(menu)
+    expect(await menuOverflow(menu)).toEqual({ left: 0, right: 0, inside: 0 })
+    for (const item of [page.getByRole("menuitem", { name: "稼働状況" }), page.getByRole("menuitemradio", { name: "本社営業部" })]) {
+      const mark = item.locator("svg").last()
+      await mark.scrollIntoViewIfNeeded()
+      await expect(mark).toBeInViewport({ ratio: 1 })
+    }
   })
 
   test("no Sidebar item is current on the pages opened from the header and the account menu, and the menu marks its open page", async ({ page }) => {

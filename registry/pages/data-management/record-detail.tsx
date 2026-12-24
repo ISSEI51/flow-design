@@ -17,6 +17,7 @@ import { useBrowseData } from "@/patterns/browse-data"
 import { ConfirmActionDialog, useUndoableAction } from "@/patterns/confirm-action"
 import { DataRegionError, LoadingReveal } from "@/patterns/data-states"
 import { FormSaveError } from "@/patterns/form-state"
+import { RecheckReturn } from "@/patterns/list-detail"
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
 import { PageLayout } from "@/patterns/page-layout"
 import { Section, SectionActions, SectionHeader, SectionStack, SectionTitle } from "@/patterns/section-layout"
@@ -50,7 +51,7 @@ import {
   type Option,
   type UnknownResolution,
 } from "./customer-data"
-import { Facts, RecordBreadcrumb, type TrailLink } from "./record-parts"
+import { AccessPending, accessFailed, Facts, RecordBreadcrumb, type TrailLink } from "./record-parts"
 import { PageLocaleProvider } from "./locale"
 
 // Flow Design Pages / Data Management：Record Detail（顧客の詳細）。資料は docs/web/pages/record-detail.md。
@@ -207,8 +208,28 @@ function RecordDetailBody(props: RecordDetailProps) {
   const [deleteUnknown, setDeleteUnknown] = React.useState(false)
   // 認可の確認中と、権限の喪失では、開いている削除の確認を閉じる（確認の文に、保護された内容を残さない）
   // 顧客の内容を捨てた（拒否、見つからない）：開いていた確認と「その他の操作」が外れるため、フォーカスが <body> に落ちたら
-  // 見出しへ移す（1 秒の間）
+  // 見出しへ移す（1 秒の間）。権限を確認し直す間は、削除の確認が閉じる場合（利用者が閉じた後、閉じる動きが終わって確認が文書から外れ、フォーカスが戻るまでの間を含む）だけ行う。ほかのフォーカスは RecheckReturn が扱い、
+  // 読んでいるだけの利用者（フォーカスは <body>）のフォーカスを動かさない（動かすと、利用者の操作と区別できず、読んでいた場所へ戻せない）
   const hadRecord = React.useRef(false)
+  // 閉じる動きにかかる時間は、端末の速さで変わる。固定の時間ではなく、確認が文書に残っているかで判断する
+  const deleteClosing = React.useRef(false)
+  React.useEffect(() => {
+    if (!deleteOpen) return
+    return () => {
+      deleteClosing.current = true
+      // 外れた後の 2 回の描画の間に、フォーカスが戻る
+      let left = 2
+      const wait = () => {
+        if (document.querySelector("[data-slot=alert-dialog-content]")) left = 2
+        else if (left-- === 0) {
+          deleteClosing.current = false
+          return
+        }
+        requestAnimationFrame(wait)
+      }
+      requestAnimationFrame(wait)
+    }
+  }, [deleteOpen])
   React.useEffect(() => {
     if (record) {
       hadRecord.current = true
@@ -216,6 +237,7 @@ function RecordDetailBody(props: RecordDetailProps) {
     }
     if (!hadRecord.current) return
     hadRecord.current = false
+    if (viewAccess === "pending" && !deleteOpen && !deleteClosing.current) return
     const until = performance.now() + 1000
     let frame = 0
     const check = () => {
@@ -228,7 +250,7 @@ function RecordDetailBody(props: RecordDetailProps) {
         }
         return
       }
-      if (performance.now() < until) frame = requestAnimationFrame(check)
+      if (performance.now() < until || deleteClosing.current) frame = requestAnimationFrame(check)
     }
     frame = requestAnimationFrame(check)
     return () => cancelAnimationFrame(frame)
@@ -257,6 +279,7 @@ function RecordDetailBody(props: RecordDetailProps) {
     }
   }
 
+  const pageRef = React.useRef<HTMLDivElement>(null)
   const { pressProps, pressReason } = useBlockedPress()
   const reasons = uniqueReasons(edit.reason, archiving.reason)
   // 接続など、利用者が何もしなくても現れて消える理由は、見える行に置かない（下の操作を動かさない。blocked-press.tsx）
@@ -329,11 +352,7 @@ function RecordDetailBody(props: RecordDetailProps) {
 
   let body: React.ReactNode
   if (viewAccess === "pending") {
-    body = (
-      <p role="status" className="text-ui text-muted-foreground" data-testid="record-detail-access-pending">
-        {props.access.status === "stale" || props.access.status === "error" ? t("最新の権限を確かめられませんでした。確かめられるまで、顧客の情報は表示しません。") : t("最新の権限を確かめています。確かめられるまで、顧客の情報は表示しません。")}
-      </p>
-    )
+    body = <AccessPending access={props.access} subject="record" testId="record-detail" />
   } else if (viewAccess === "denied") {
     body = <AccessState kind="forbidden" headingLevel={2} title={locale === "en" ? "Customer access denied" : undefined} description={t("顧客を閲覧する権限がありません。必要な場合は、組織の管理者に依頼してください。")} data-testid="record-detail-forbidden" />
   } else if (missing) {
@@ -455,7 +474,14 @@ function RecordDetailBody(props: RecordDetailProps) {
   }
 
   return (
-    <PageLayout width="standard" data-testid="record-detail" {...pressProps}>
+    <PageLayout ref={pageRef} width="standard" data-testid="record-detail" {...pressProps}>
+      <RecheckReturn
+        checking={viewAccess === "pending" && !accessFailed(props.access.status)}
+        unverified={viewAccess === "pending" && accessFailed(props.access.status)}
+        hidden={viewAccess === "pending" || detail.status === "loading" || detail.status === "idle"}
+        conditions=""
+        root={pageRef}
+      />
       {pressReason}
       {header}
       {body}

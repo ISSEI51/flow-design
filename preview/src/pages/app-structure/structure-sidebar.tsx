@@ -129,7 +129,7 @@ export function StructureSidebar({
                 </span>
                 <ChevronsUpDown aria-hidden="true" className="ml-auto size-4! group-data-[collapsible=icon]/sidebar:hidden" />
               </SidebarMenuButton>
-              <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" sideOffset={12} className="min-w-56">
+              <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" sideOffset={12} className="min-w-[min(14rem,var(--available-width))]">
                 <DropdownMenuGroup>
                   <DropdownMenuLabel>{user.email}</DropdownMenuLabel>
                   <DropdownMenuItem onClick={() => toast({ title: profileUnavailableLabel ?? localizedCopy("プロフィールは、この検証用の画面では表示しない", "The profile is not available in this demo.") })}>

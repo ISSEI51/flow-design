@@ -888,7 +888,7 @@ function AccountSidebar({
                 </span>
                 <ChevronsUpDown aria-hidden="true" className="ml-auto size-4! group-data-[collapsible=icon]/sidebar:hidden" />
               </SidebarMenuButton>
-              <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" sideOffset={12} className="min-w-60">
+              <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" sideOffset={12} className="min-w-[min(15rem,var(--available-width))]">
                 <DropdownMenuGroup>
                   <DropdownMenuLabel>{user.email}</DropdownMenuLabel>
                 </DropdownMenuGroup>

@@ -522,7 +522,7 @@ export const englishCopy: Record<string, string> = {
   "文字の英数字": "alphanumeric characters",
   "新しいロール": "new role",
   "検品用の組織": "Test organization",
-  "権限を再確認": "Double check permissions",
+  "権限を再確認": "Verify access again",
   "次へ進めます": "you can continue",
   "渡辺 さくら": "Sakura Watanabe",
   "組織から除外": "Remove from organization",

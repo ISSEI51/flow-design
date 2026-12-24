@@ -46,7 +46,7 @@ import { DataRefreshIndicator, DataRegionError, LoadingReveal } from "@/patterns
 import { useScopeGuard, type ScopeSnapshot } from "@/patterns/scope-guard"
 import { FormSaveError, submitOnEnter, useFormState, type FormFields } from "@/patterns/form-state"
 import { SaveBlockerNotice, focusFormControl } from "@/patterns/form-layout"
-import { captureListPosition, useListPositionRestore, type ListPosition } from "@/patterns/list-detail"
+import { captureListPosition, RecheckReturn, useListPositionRestore, type ListPosition } from "@/patterns/list-detail"
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
 import { PageLayout } from "@/patterns/page-layout"
 import { BlockedReason, MenuBlockedReason, useBlockedPress } from "@/patterns/blocked-press"
@@ -256,10 +256,13 @@ function MemberManagementContent<P extends string, F extends string, R extends s
   // Dialog と確認の状態は、開いたときのスコープと世代（capture）と組で持つ。A → B → A で、最初の A の状態を戻さない
   const [inviteState, setInviteState] = React.useState<ScopeSnapshot | null>(null)
   const inviteOpen = inviteState !== null && operations.isCurrent(inviteState)
+  const pageRef = React.useRef<HTMLDivElement>(null)
   const setInviteOpen = (open: boolean) => setInviteState(open ? operations.capture() : null)
 
   return (
-    <PageLayout width="wide" data-testid={idPrefix} data-scope={props.scopeKey}>
+    <PageLayout ref={pageRef} width="wide" data-testid={idPrefix} data-scope={props.scopeKey}>
+      {/* 最初の確認の失敗。確認した後の再確認は、一覧の読み込みも見て MemberList が扱う */}
+      <RecheckReturn unverified={view.mode === "pending" && view.status === "error"} hidden={view.mode === "pending"} conditions="" root={pageRef} />
       <PageHeader>
         <PageHeaderContent>
           <PageHeaderTitle>{t(props.locale === "en" ? "Members" : "メンバー")}</PageHeaderTitle>
@@ -297,7 +300,7 @@ function MemberManagementContent<P extends string, F extends string, R extends s
             ) : (
               <p className="text-ui text-muted-foreground" aria-busy="true" data-testid={`${idPrefix}-access-pending`}>{t("最新の権限を確認しています")}</p>
             )))}
-          <MemberList {...props} operations={operations} canEdit={structure.mode === "edit"} concealed={view.mode === "pending"} inviteOpen={inviteOpen} onInviteOpenChange={setInviteOpen} idPrefix={idPrefix} />
+          <MemberList {...props} pageRef={pageRef} operations={operations} canEdit={structure.mode === "edit"} concealed={view.mode === "pending"} inviteOpen={inviteOpen} onInviteOpenChange={setInviteOpen} idPrefix={idPrefix} />
         </>
       ))}
     </PageLayout>
@@ -336,7 +339,9 @@ function MemberList<P extends string, F extends string, R extends string>({
   inviteOpen,
   onInviteOpenChange,
   idPrefix,
+  pageRef,
 }: MemberManagementProps<P, F, R> & {
+  pageRef: React.RefObject<HTMLDivElement | null>
   operations: AdminOperations
   canEdit: boolean
   concealed: boolean
@@ -929,6 +934,14 @@ function MemberList<P extends string, F extends string, R extends string>({
 
   return (
     <RowContext.Provider value={{ handlers, canEdit, blocked: manageReason ?? (locked ? t("一覧を取得し直すまで操作できません") : null) ?? (operations.busy !== null ? t("処理が終わるまで操作できません") : null), idPrefix }}>
+      <RecheckReturn
+        checking={concealed && access.status !== "stale"}
+        unverified={concealed && access.status === "stale"}
+        hidden={concealed || tableStatus === "loading"}
+        conditions={selectionKey}
+        root={pageRef}
+        scrollElement={() => scroller.current}
+      />
       <div ref={root} hidden={concealed} className="flex min-w-0 flex-col gap-4" data-testid={concealed ? undefined : `${idPrefix}-list`}>
         <div role="search" aria-label={t("メンバーの検索と絞り込み")} className="flex flex-wrap items-center gap-3">
           <DataTableSearch

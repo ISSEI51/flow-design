@@ -45,7 +45,7 @@ import { escapeCsvCell, exportFileName, exportScopeLabel, type ExportScope } fro
 import { decideAccess } from "@/patterns/access-decision"
 import { BlockedReason, MenuBlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 import { useScopeGuard } from "@/patterns/scope-guard"
-import { captureListPosition, useListPositionRestore, type ListPosition } from "@/patterns/list-detail"
+import { captureListPosition, RecheckReturn, useListPositionRestore, type ListPosition } from "@/patterns/list-detail"
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderTitle } from "@/patterns/page-header"
 import { PageLayout } from "@/patterns/page-layout"
 import { TableScrollArea } from "@/patterns/table-scroll-area"
@@ -77,7 +77,7 @@ import {
   type Option,
   type OwnerOption,
 } from "./customer-data"
-import { Facts } from "./record-parts"
+import { AccessPending, accessFailed, Facts } from "./record-parts"
 import { PageLocaleProvider } from "./locale"
 
 // Flow Design Pages / Data Management：Data List（顧客の一覧）。資料は docs/web/pages/data-list.md。
@@ -217,6 +217,7 @@ function DataListBody(props: DataListProps) {
   } = props
   const { toast } = useToast()
   const mobile = useIsMobile()
+  const pageRef = React.useRef<HTMLDivElement>(null)
   const root = React.useRef<HTMLDivElement>(null)
   const searchRef = React.useRef<HTMLInputElement>(null)
   const docScroll = React.useRef<HTMLElement | null>(null)
@@ -867,17 +868,27 @@ function DataListBody(props: DataListProps) {
     </PageHeader>
   )
 
+  const recheckReturn = (
+    <RecheckReturn
+      checking={viewAccess === "pending" && !accessFailed(props.access.status)}
+      unverified={viewAccess === "pending" && accessFailed(props.access.status)}
+      hidden={viewAccess === "pending" || data.status === "loading" || data.status === "idle"}
+      conditions={JSON.stringify(q)}
+      root={pageRef}
+      scrollElement={() => scroller.current}
+    />
+  )
+
   // サーバーが閲覧を拒否した（クライアントの認可の確認より先に拒否した場合を含む）：前の行を捨て、閲覧できないことを示す。
   // 絞り込みの条件による拒否（契約の権限のない条件など）は、条件をリセットできるよう、表の中の失敗として示す
   if (viewAccess !== "allowed" || refusedByServer) {
     return (
-      <PageLayout width="full" data-testid="data-list" {...pressProps}>
+      <PageLayout ref={pageRef} width="full" data-testid="data-list" {...pressProps}>
+        {recheckReturn}
         {header}
         {pressReason}
         {viewAccess === "pending" ? (
-          <p role="status" className="text-ui text-muted-foreground" data-testid="data-list-access-pending">
-            {props.access.status === "stale" || props.access.status === "error" ? t("最新の権限を確かめられませんでした。確かめられるまで、顧客の一覧は表示しません。") : t("最新の権限を確かめています。確かめられるまで、顧客の一覧は表示しません。")}
-          </p>
+          <AccessPending access={props.access} subject="list" testId="data-list" />
         ) : (
           <div ref={refusedRef} className="[&_[role=heading]]:outline-none">
             <AccessState kind="forbidden" headingLevel={2} title={locale === "en" ? "Customer access denied" : undefined} description={t("顧客の一覧を閲覧する権限がありません。必要な場合は、組織の管理者に依頼してください。")} data-testid="data-list-forbidden" />
@@ -888,7 +899,8 @@ function DataListBody(props: DataListProps) {
   }
 
   return (
-    <PageLayout width="full" data-testid="data-list" {...pressProps}>
+    <PageLayout ref={pageRef} width="full" data-testid="data-list" {...pressProps}>
+      {recheckReturn}
       {header}
       {pressReason}
       <RowMenuContext.Provider value={rowMenuContext}>
@@ -1467,7 +1479,7 @@ function FilterSelect({ label, value, options, onChange, testId, loading = false
   const plain = (v: string) => (v === ALL ? t("すべて") : v === MANY ? value.map(name).join(separator) : name(v))
   return (
     <Select items={items} value={current} onValueChange={(v) => (v === MANY ? undefined : onChange(v === ALL || v == null ? [] : [String(v)]))}>
-      <SelectTrigger aria-label={label} className="w-auto min-w-40 max-w-72" data-testid={testId}>
+      <SelectTrigger aria-label={label} className="w-auto max-w-[min(18rem,100%)] min-w-[min(10rem,100%)]" data-testid={testId}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

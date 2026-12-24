@@ -310,6 +310,38 @@ test.describe("成功した権限の確認の後の、読んでいた場所", { 
 
   // 1 番目の領域の見出しは、件数を含む（「対応が必要な事項 2件」）ため、読み込み中と異なる。値が戻る時点のスクロールの量は、隠す前と同じ。
   // 修正の前は、WebKit だけが、1 番目の領域が高くなった分（1440px で 102px、390px で 204px）動かした
+  // 修正の前（main の 2c39d8af、d50b5ab5）：失敗した領域を「内容を示した」と数え、位置と操作の記録を消した。1440px で 235〜914px ずれ、フォーカスは h1 に残った
+  for (const reader of ["waits", "scrolls"] as const)
+    test(`Operational Dashboard: when the connection ends during a check that succeeds and the reader ${reader}, ${reader === "waits" ? "the place and the focus return" : "the page does not move back"} after the connection returns`, async ({ page }) => {
+      await open(page, screens["Operational Dashboard"].route)
+      const control = page.locator(screens["Operational Dashboard"].control).last()
+      const y = () => control.evaluate((e) => Math.round(e.getBoundingClientRect().top - document.querySelector("main")!.getBoundingClientRect().top))
+      await control.focus()
+      await control.evaluate((e) => e.scrollIntoView({ block: "center" }))
+      await ready(page)
+      const before = await y()
+      await startCheck(page)
+      await expect(h1(page)).toBeFocused()
+      await page.evaluate(() => window.__fdReference!.control.setConnection(false))
+      await expect(page.getByTestId("operational-dashboard")).toHaveAttribute("data-connection", "offline")
+      await page.evaluate(async () => {
+        const c = window.__fdReference!.control
+        c.unhold("access.get")
+        await c.release({ kind: "access.get" })
+      })
+      await expect(page.getByTestId("ops-queue").getByRole("alert")).toBeVisible()
+      await expect(page.locator("main [data-status=loading]")).toHaveCount(0)
+      await frames(page)
+      if (reader === "scrolls") await page.locator("main").dispatchEvent("wheel", { deltaY: 40 })
+      await page.evaluate(() => window.__fdReference!.control.setConnection(true))
+      await expect(control).toBeVisible()
+      await ready(page)
+      if (reader === "waits") {
+        await expect(control).toBeFocused()
+        expect(Math.abs((await y()) - before)).toBeLessThanOrEqual(1)
+      } else expect(Math.abs((await y()) - before)).toBeGreaterThan(100)
+    })
+
   test("Operational Dashboard: near the top, where the title of the region has a count, the reader sees the same place as before", async ({ page }) => {
     await open(page, screens["Operational Dashboard"].route)
     await scrollTo(page, 0.1)

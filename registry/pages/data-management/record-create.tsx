@@ -7,19 +7,21 @@ import { CircleHelp } from "lucide-react"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
 import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { useToast } from "@/components/ui/toast"
 import { AccessState } from "@/patterns/access-state"
 import { BlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 import { FormActions, SaveBlockerNotice, focusFormControl } from "@/patterns/form-layout"
 import { submitOnEnter, useFormState, type FormSaveResult } from "@/patterns/form-state"
+import { RecheckReturn } from "@/patterns/list-detail"
 import { PageHeader, PageHeaderContent, PageHeaderTitle } from "@/patterns/page-header"
 import { PageLayout } from "@/patterns/page-layout"
 import { DiscardChangesAlert, useUnsavedChanges } from "@/patterns/unsaved-changes"
 
 import { emptyCustomerValues, localizePermit, permitLatest, permitOf, restrictionKindOf, transientReason, viewAccessOf, type AccessInput, type CustomerValues, type MutationOutcome, type Option, type OwnerOption, type UnknownResolution } from "./customer-data"
 import { CustomerFormFields, customerFormFields } from "./customer-form"
-import { RecordBreadcrumb, type TrailLink } from "./record-parts"
+import { accessFailed, RecordBreadcrumb, type TrailLink } from "./record-parts"
 import { PageLocaleProvider } from "./locale"
 
 // Flow Design Pages / Data Management：Record Create（顧客の登録）。資料は docs/web/pages/record-create.md。
@@ -49,7 +51,7 @@ export type RecordCreateProps = AccessInput & {
   onCancel: () => void
 }
 
-type CreateFormProps = RecordCreateProps & { idPrefix: string; variant: "page" | "sheet"; onStateChange?: (state: CreateFormState) => void; formRef?: React.RefObject<CreateFormHandle | null> }
+type CreateFormProps = RecordCreateProps & { idPrefix: string; variant: "page" | "sheet"; onStateChange?: (state: CreateFormState) => void; formRef?: React.RefObject<CreateFormHandle | null>; focusedAtRemoval?: React.RefObject<boolean> }
 type CreateFormHandle = { discard: () => void }
 /** フォームの状態（入力がある、結果が不明、登録中）。開いた Overlay を閉じる前の確認と、権限を失ったときの表示に使う */
 type CreateFormState = { dirty: boolean; unknown: boolean; submitting: boolean }
@@ -60,6 +62,7 @@ export function RecordCreate(props: RecordCreateProps & { listLink: TrailLink })
 
 function RecordCreateBody(props: RecordCreateProps & { listLink: TrailLink }) {
   const t = usePageText()
+  const pageRef = React.useRef<HTMLDivElement>(null)
   const viewAccess = viewAccessOf(props.access, props.permissions)
   const create = localizePermit(permitOf(props, "create"), t)
   // 入力を始めた後（結果が不明の場合を含む）に登録の権限を失った場合は、フォームを外さない（入力と照会の手段を残し、登録できない理由を示す）。
@@ -68,40 +71,90 @@ function RecordCreateBody(props: RecordCreateProps & { listLink: TrailLink }) {
   const engaged = state.dirty || state.unknown || state.submitting
   const noPermission = (props.access.status === "ready" && create.presentation.mode === "hidden") || (props.access.status === "ready" && !create.allowed && create.presentation.reason?.kind === "authorization")
   const forbidden = viewAccess === "denied" || (noPermission && !engaged)
+  // フォームが外れてフォーカスが <body> に落ちた場合は、見出しへ移す。操作にフォーカスがなかった場合は動かさない
+  const focusedAtRemoval = React.useRef(false)
+  React.useLayoutEffect(() => {
+    if (!forbidden || !focusedAtRemoval.current || (document.activeElement && document.activeElement !== document.body)) return
+    const title = pageRef.current?.querySelector<HTMLElement>("h1")
+    if (!title) return
+    title.tabIndex = -1
+    title.focus({ preventScroll: true })
+  }, [forbidden])
   return (
-    <PageLayout width="focused" data-testid="record-create">
+    <PageLayout ref={pageRef} width="focused" data-testid="record-create">
+      {/* 押した「再確認」は、確認を始めると外れる。フォーカスを見出しへ移す（入力欄は外れないため、位置とほかのフォーカスは動かない） */}
+      <RecheckReturn unverified={accessFailed(props.access.status)} hidden={false} conditions="" root={pageRef} />
       <PageHeader>
         <div className="basis-full">
           <RecordBreadcrumb items={[props.listLink]} current={t("顧客の登録")} />
         </div>
         <PageHeaderContent>
-          <div className="flex min-w-0 flex-wrap items-center gap-x-4">
+          <div className="relative min-w-0">
             <PageHeaderTitle>{t("顧客を登録")}</PageHeaderTitle>
-            <AccessUnconfirmed status={props.access.status} />
+            <AccessUnconfirmed access={props.access} />
           </div>
         </PageHeaderContent>
       </PageHeader>
       {forbidden ? (
         <AccessState kind="forbidden" headingLevel={2} title={props.locale === "en" ? "Customer access denied" : undefined} description={t("顧客を登録する権限がありません。必要な場合は、組織の管理者に依頼してください。")} data-testid="record-create-forbidden" />
       ) : (
-        <CreateForm key={props.scopeKey} {...props} idPrefix="record-create" variant="page" onStateChange={setState} />
+        <CreateForm key={props.scopeKey} {...props} idPrefix="record-create" variant="page" onStateChange={setState} focusedAtRemoval={focusedAtRemoval} />
       )}
     </PageLayout>
   )
 }
 
 /**
- * 権限を確かめられなかったことの表示（題名の右の空き。下の入力欄とボタンを動かさない）。登録のボタンは、確かめられるまで止まる。
- * 確認中は、登録のボタンの読み込みの表示で示す
+ * 権限を確かめられなかったことの表示。登録のボタンは、確かめられるまで止まる（確認中は、登録のボタンの読み込みの表示で示す）。
+ * - 題名と入力欄の間の余白に重ねて置く。題名の右に並べると、狭い画面と英語では次の行に折り返し、入力欄とボタンが下へ動く
+ * - 押すと、理由と「権限を再確認」を示す（AnalysisRegion の「更新失敗」と同じ形）。useAccess は、失敗の後に自分では取得し直さない
+ * - 入力は、確認の失敗、再確認、成功のどれでも残る（フォームは作り直さない）
+ * - 再確認を始めると、この表示は外れる。フォーカスは RecheckReturn が見出しへ移す。Popover も、外れるときのフォーカスの戻し先を見出しにする
+ *   （既定では、前に Popover か Select を開いた要素へ移し、次の矢印キーが地域の一覧を開く）
  */
-function AccessUnconfirmed({ status }: { status: AccessInput["access"]["status"] }) {
-  const locale = usePageLocale()
-  if (status !== "error" && status !== "stale") return null
+function AccessUnconfirmed({ access }: { access: AccessInput["access"] }) {
+  const t = usePageText()
+  const failed = accessFailed(access.status)
+  const root = React.useRef<HTMLDivElement>(null)
+  const trigger = React.useRef<HTMLButtonElement>(null)
+  // Escape や外側を押して閉じた場合は、この表示へ戻す。外側の入力欄を押して閉じた場合は、押した入力欄のままにする
+  const finalFocus = () => {
+    const active = document.activeElement
+    if (active && active !== document.body && !active.closest("[data-slot=popover-content]")) return false
+    if (trigger.current?.isConnected) return true
+    const title = root.current?.parentElement?.querySelector<HTMLElement>("h1, [data-slot=sheet-title]")
+    if (title && !title.hasAttribute("tabindex")) title.setAttribute("tabindex", "-1")
+    return title ?? false
+  }
   return (
-    <span className="inline-flex items-center gap-1 whitespace-nowrap text-caption font-medium" data-testid="record-create-access-unconfirmed">
-      <CircleHelp aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-      {locale === "en" ? "Permission not confirmed" : "権限を確認できません"}
-    </span>
+    <div ref={root} className="absolute inset-x-0 top-full z-10 mt-0.5 flex text-caption">
+      <span role="status" className="sr-only">
+        {failed ? t("権限を確認できません") : ""}
+      </span>
+      {failed && (
+        <Popover>
+          <PopoverTrigger
+            ref={trigger}
+            className="group/unconfirmed relative inline-flex max-w-full min-w-0 items-center gap-1 rounded-sm font-medium outline-none after:absolute after:-inset-x-1 after:-inset-y-2 after:content-[''] focus-visible:focus-ring"
+            data-testid="record-create-access-unconfirmed"
+          >
+            <CircleHelp aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            <span className="truncate underline decoration-dotted underline-offset-4 group-hover/unconfirmed:decoration-solid">{t("権限を確認できません")}</span>
+          </PopoverTrigger>
+          <PopoverContent align="start" finalFocus={finalFocus}>
+            <PopoverHeader>
+              <PopoverTitle className="text-ui font-medium">{access.status === "stale" ? t("最新の権限を確認できませんでした") : t("権限を確認できませんでした")}</PopoverTitle>
+              <PopoverDescription>{t("確認できるまで登録できません。")}</PopoverDescription>
+            </PopoverHeader>
+            {access.reload && (
+              <Button variant="outline" size="sm" className="self-start" onClick={access.reload} data-testid="record-create-access-retry">
+                {t("権限を再確認")}
+              </Button>
+            )}
+          </PopoverContent>
+        </Popover>
+      )}
+    </div>
   )
 }
 
@@ -113,6 +166,7 @@ export function RecordCreateSheet(props: Omit<RecordCreateProps, "onCancel"> & {
 function RecordCreateSheetBody({ open, onOpenChange, ...props }: Omit<RecordCreateProps, "onCancel"> & { open: boolean; onOpenChange: (open: boolean) => void }) {
   const t = usePageText()
   const [state, setState] = React.useState<CreateFormState>({ dirty: false, unknown: false, submitting: false })
+  const headerRef = React.useRef<HTMLDivElement>(null)
   const [discardOpen, setDiscardOpen] = React.useState(false)
   const handle = React.useRef<CreateFormHandle | null>(null)
   const guarded = state.dirty || state.unknown
@@ -127,9 +181,10 @@ function RecordCreateSheetBody({ open, onOpenChange, ...props }: Omit<RecordCrea
       <Sheet mode="edit" open={open} onOpenChange={(o) => (o ? onOpenChange(true) : requestClose())} unsavedChanges={guarded || state.submitting} onDiscardRequest={requestClose}>
         <SheetContent data-testid="record-create-sheet" closeLabel={t("登録をやめる")}>
           <SheetHeader>
-            <div className="flex min-w-0 flex-wrap items-center gap-x-4">
+            <div ref={headerRef} className="relative min-w-0">
+              <RecheckReturn unverified={accessFailed(props.access.status)} hidden={false} conditions="" root={headerRef} />
               <SheetTitle>{t("顧客を登録")}</SheetTitle>
-              <AccessUnconfirmed status={props.access.status} />
+              <AccessUnconfirmed access={props.access} />
             </div>
           </SheetHeader>
           {open && <CreateForm key={props.scopeKey} {...props} idPrefix="record-create-sheet" variant="sheet" onStateChange={setState} formRef={handle} onCancel={requestClose} />}
@@ -157,7 +212,7 @@ function RecordCreateSheetBody({ open, onOpenChange, ...props }: Omit<RecordCrea
 function CreateForm(props: CreateFormProps) {
   const t = usePageText()
   const locale = usePageLocale()
-  const { scopeKey, idPrefix, variant, regionOptions, ownerOptions, ownerOptionsFailed, initialValues, checkName, suggestRegion, create: createRecord, confirmUnknown, onCreated, onCancel, onStateChange, formRef } = props
+  const { scopeKey, idPrefix, variant, regionOptions, ownerOptions, ownerOptionsFailed, initialValues, checkName, suggestRegion, create: createRecord, confirmUnknown, onCreated, onCancel, onStateChange, formRef, focusedAtRemoval } = props
   const { toast } = useToast()
   const create = localizePermit(permitOf(props, "create"), t)
   const [initial] = React.useState<CustomerValues>(() => ({ ...emptyCustomerValues, ...initialValues }))
@@ -168,6 +223,13 @@ function CreateForm(props: CreateFormProps) {
   const [checking, setChecking] = React.useState(false)
   const unknown = form.status === "unknown"
 
+  // 後始末は、フォームの要素が文書から外れる前に実行される
+  React.useLayoutEffect(() => {
+    if (!focusedAtRemoval) return
+    return () => {
+      focusedAtRemoval.current = document.activeElement !== null && document.activeElement !== document.body
+    }
+  }, [focusedAtRemoval])
   React.useImperativeHandle(formRef, () => ({ discard: form.discard }), [form.discard])
   React.useEffect(() => {
     onStateChange?.({ dirty: form.isDirty, unknown, submitting: form.submitting })

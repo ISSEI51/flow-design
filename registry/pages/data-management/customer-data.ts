@@ -168,7 +168,11 @@ export type DataManagementPermissions = {
 export type AccessInput = {
   /** Display language; existing integrations continue to default to Japanese. */
   locale?: "ja" | "en"
-  access: AccessSnapshot<string, string> & { latest: () => AccessSnapshot<string, string> }
+  access: AccessSnapshot<string, string> & {
+    latest: () => AccessSnapshot<string, string>
+    /** 権限を取得し直す（useAccess の reload）。渡すと、権限を確認できない間、「権限を再確認」を示す */
+    reload?: () => void
+  }
   permissions: DataManagementPermissions
   /** 権限の ID の表示名（理由の文に使う） */
   permissionLabel: (permission: string) => string

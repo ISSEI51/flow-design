@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { atEdge, buttonContrast, colorContrast, css, pressedInside, pressScrollTops, recordPress, sameColor, settledBox, settledScrollTop, startTabbingAtContent, token, touchDrag, touchmoveCancelled, touchSequence, wheelCancelled } from "./helpers"
+import { atEdge, buttonContrast, colorContrast, css, menuOverflow, openedOverlay, pressedInside, pressScrollTops, recordPress, sameColor, settledBox, settledScrollTop, startTabbingAtContent, token, touchDrag, touchmoveCancelled, touchSequence, wheelCancelled } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Overlay（Dialog、Alert Dialog、Popover、Dropdown Menu、Sheet、Drawer）の検品。
@@ -3240,6 +3240,24 @@ test.describe("toast above overlay footers", { tag: "@webkit" }, () => {
     await expect(page.locator("[data-slot=toast]").first()).toBeVisible()
     expect(await overlayOffset(page)).toBe("")
   })
+})
+
+// 最小の幅が rem のため、文字を 200% にすると、最小の幅が画面の幅を超えた（右の外に出た長さ：390px の画面で Dropdown Menu は 2px、Combobox は 130px。320px の画面で 72px と 200px）
+test.describe("menus with 200% text", { tag: "@webkit" }, () => {
+  for (const [id, trigger, popup] of [
+    ["dropdown-menu", "[data-slot=dropdown-menu-trigger]", "[data-slot=dropdown-menu-content]"],
+    ["combobox", "[data-slot=combobox-trigger]", "[data-slot=combobox-content]"],
+  ] as const)
+    for (const width of [390, 320])
+      test(`${id}: the menu stays inside a ${width} px window`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 })
+        await open(page, id)
+        await page.evaluate(() => { document.documentElement.style.fontSize = "200%" })
+        await page.locator(`main ${trigger}`).first().click()
+        const menu = page.locator(popup)
+        await openedOverlay(menu)
+        expect(await menuOverflow(menu)).toEqual({ left: 0, right: 0, inside: 0 })
+      })
 })
 
 // 非出荷の診断（overlays-focus-order-diagnostic.ts）：元の recordFocus を呼んだ直後に、Linux の webkit の :1466 の場合だけ、

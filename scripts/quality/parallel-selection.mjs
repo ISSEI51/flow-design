@@ -45,6 +45,8 @@ export const LANES = Object.freeze({
 export const PAGES_CHROMIUM_SHARDS = Object.freeze({
   // Added after the measurement (item 76): pages-chromium-2, because pages-label-row-wrap.spec.ts was added to the other lane.
   "pages-access-recheck-return.spec.ts": 2,
+  // Added after the measurement (item 75): pages-chromium-1, because the spec file added before it went to pages-chromium-2.
+  "pages-access-recheck.spec.ts": 1,
   "pages-administration-members.spec.ts": 1,
   "pages-administration-roles.spec.ts": 1,
   "pages-administration-screenshots.spec.ts": 1,
