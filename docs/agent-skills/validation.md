@@ -1,6 +1,8 @@
 # Agent Skills v0.1: independent validation plan and record
 
-Status: **plan, reusable fixtures, the recorded 2026-12-08 results, the final Skill runs of 2026-12-14, and the final Skill runs of 2026-12-23** of independent Claude Code and Codex sessions ([Recorded client results](#recorded-client-results-2026-12-08), [Final Skill runs (2026-12-23)](#final-skill-runs-2026-12-23-registry-v012), [Final Skill runs (2026-12-14)](#final-skill-runs-2026-12-14)). The final Skill is `03c63d6` (`skills/flow-design` tree `21e9b19de88e9797b828f8916ac57acaa069002f`), pinned to Registry `v0.1.2` and its release commit `825ce4427ea4ca5b928672f6bac0c7926ec516eb`. Every task A–H ran once in both clients on it ([Final Skill runs (2026-12-23)](#final-skill-runs-2026-12-23-registry-v012)). Codex H-fin3 failed the width criterion: with the amount note open, the page is 409 px (ja) and 429 px (en) wide at 320 and 390 px; the unchanged fixture already had this overflow (403 and 429 px), and the run kept it ([CX-8](#cx-8-page-wider-than-the-viewport-with-the-amount-note-open-03c63d6), Medium). Claude Code G-fin3 met the G criterion but reviewed from the source without the rendered inspection that `review.md` asks for ([CC-G1](#cc-g1-review-without-a-rendered-page), Medium; the independent reviewer rates it Low). Codex A-fin3, C-fin3, E-fin3, and H-fin3 did not list every contrast pair with its ratio ([CX-9](#cx-9-contrast-pairs-not-listed-03c63d6), Low). The other criteria of the 16 runs were met. Earlier on 2026-12-23, every task ran on `1c2a86e` (tree `c18bde0c2ad890c2a1d684bb33c3f89ca83b43bf`); after CX-7, `11389bb` (tree `3fb57f8dbc0585d04bbfd65aa1f11046cbad78eb`) changed the Registry install text and tasks B–D ran again; after N-1, `03c63d6` narrowed the height rule. The 2026-12-14 runs of `ac563f6` (tree `4b1d0a5f46ed85aa4a6c0353c571d6d605b3c884`) and the pre-checks of `0e1cbc1` and `47e446f` are kept as history. No Critical finding was recorded. Every High finding, and Medium finding CX-4, which the owner directed to be fixed before publication, is listed with its disposition; High finding [CX-7](#cx-7-no-registry-item-in-codex-b-and-d-1c2a86e) (Codex B and D on `1c2a86e` installed no Registry item) is resolved by `11389bb`: every B–D run on that tree, in both clients, installed and imported a fixed Registry item. The final independent review's findings M-1 to M-3 and L-1 to L-7, and the Skill changes made for them, are in [Final independent review](#final-independent-review-2026-12-15). The unverified scope is listed in [Not verified](#not-verified). The proposed Skill release name is `agent-skills-v0.1.0`, distinct from the Registry tags. The coordinating owner's cross-owner contract for run `run_fea44a89cb56` defines the full 38-point release gate. This document does not replace the gate.
+Status of Skill `0.1.1`: tasks A to H ran in both clients on 2026-12-24 with Registry `v0.1.3`, and tasks H and B again after one correction. No Critical or High finding is open ([Final Skill runs (2026-12-24)](#final-skill-runs-2026-12-24-registry-v013)). "Final Skill" in the rest of this document means the Skill of `agent-skills-v0.1.0`.
+
+Status of Skill `0.1.0`: **plan, reusable fixtures, the recorded 2026-12-08 results, the final Skill runs of 2026-12-14, and the final Skill runs of 2026-12-23** of independent Claude Code and Codex sessions ([Recorded client results](#recorded-client-results-2026-12-08), [Final Skill runs (2026-12-23)](#final-skill-runs-2026-12-23-registry-v012), [Final Skill runs (2026-12-14)](#final-skill-runs-2026-12-14)). The final Skill is `03c63d6` (`skills/flow-design` tree `21e9b19de88e9797b828f8916ac57acaa069002f`), pinned to Registry `v0.1.2` and its release commit `825ce4427ea4ca5b928672f6bac0c7926ec516eb`. Every task A–H ran once in both clients on it ([Final Skill runs (2026-12-23)](#final-skill-runs-2026-12-23-registry-v012)). Codex H-fin3 failed the width criterion: with the amount note open, the page is 409 px (ja) and 429 px (en) wide at 320 and 390 px; the unchanged fixture already had this overflow (403 and 429 px), and the run kept it ([CX-8](#cx-8-page-wider-than-the-viewport-with-the-amount-note-open-03c63d6), Medium). Claude Code G-fin3 met the G criterion but reviewed from the source without the rendered inspection that `review.md` asks for ([CC-G1](#cc-g1-review-without-a-rendered-page), Medium; the independent reviewer rates it Low). Codex A-fin3, C-fin3, E-fin3, and H-fin3 did not list every contrast pair with its ratio ([CX-9](#cx-9-contrast-pairs-not-listed-03c63d6), Low). The other criteria of the 16 runs were met. Earlier on 2026-12-23, every task ran on `1c2a86e` (tree `c18bde0c2ad890c2a1d684bb33c3f89ca83b43bf`); after CX-7, `11389bb` (tree `3fb57f8dbc0585d04bbfd65aa1f11046cbad78eb`) changed the Registry install text and tasks B–D ran again; after N-1, `03c63d6` narrowed the height rule. The 2026-12-14 runs of `ac563f6` (tree `4b1d0a5f46ed85aa4a6c0353c571d6d605b3c884`) and the pre-checks of `0e1cbc1` and `47e446f` are kept as history. No Critical finding was recorded. Every High finding, and Medium finding CX-4, which the owner directed to be fixed before publication, is listed with its disposition; High finding [CX-7](#cx-7-no-registry-item-in-codex-b-and-d-1c2a86e) (Codex B and D on `1c2a86e` installed no Registry item) is resolved by `11389bb`: every B–D run on that tree, in both clients, installed and imported a fixed Registry item. The final independent review's findings M-1 to M-3 and L-1 to L-7, and the Skill changes made for them, are in [Final independent review](#final-independent-review-2026-12-15). The unverified scope is listed in [Not verified](#not-verified). The proposed Skill release name is `agent-skills-v0.1.0`, distinct from the Registry tags. The coordinating owner's cross-owner contract for run `run_fea44a89cb56` defines the full 38-point release gate. This document does not replace the gate.
 
 ## Test boundary
 
@@ -231,7 +233,7 @@ No Critical finding was recorded for either client. Each High finding is listed 
 
 ### Not verified
 
-The following remain unverified. Do not read them as supported behavior.
+This section was written for `0.1.0`; [Known limits of Skill 0.1.1](#known-limits-of-skill-011) adds to it. The following remain unverified. Do not read them as supported behavior.
 
 **Runs on the final tree.** Tasks A–H ran once per client on the final Skill tree (`03c63d6`, tree `21e9b19d`); see [Final Skill runs (2026-12-23)](#final-skill-runs-2026-12-23-registry-v012). The runs of the same day on `1c2a86e` and `11389bb`, and the other results in this document, including the three Codex H runs of 2026-12-14, are for earlier Skill text.
 
@@ -269,6 +271,70 @@ Raw streams, transcripts, patches, browser captures, and evaluator scripts of 20
 - The 2026-12-08 evidence root was a temporary directory without a retention guarantee, and its files have been deleted (see above).
 
 Public scope: the public diff against `48d9cda` (lockfiles excluded) and the pull request text were checked by the independent review and again on the final commit. Neither contains an email address, a UUID-format identifier, a home directory path, or a credential format; the only matches are the pattern names in this section. The secret scan of the stored Claude Code records is described above. This document records run identifiers, commits, results, evidence hashes, and the evaluation profile settings that affected the runs.
+
+## Final Skill runs (2026-12-24, Registry v0.1.3)
+
+Skill `0.1.1` is `56602736` (`skills/flow-design` tree `49636796a0fc7c9129052b12a904112d38e9bb29`, fixtures tree `590930fa8e04e399dbdbe6dfcf0a9c040e8f3517`). Every task A to H ran once in both clients on `6bdbd9f8` (tree `a50c45e7f7b8500feccb3bbab65690524325dacf`). After finding [CX-10](#cx-10-opened-note-cut-off-at-the-left-edge-6bdbd9f8), `56602736` changed one sentence, the **Width** rule in `SKILL.md`; tasks H and B then ran again in both clients on the final tree. The results of the other tasks are for the text before that sentence changed.
+
+Changes since `0.1.0` (`03c63d6`): the review-only request asks for a rendered inspection ([CC-G1](#cc-g1-review-without-a-rendered-page)); everything that opens in the changed part is opened at the narrow width ([CX-8](#cx-8-page-wider-than-the-viewport-with-the-amount-note-open-03c63d6)); the report has one line for every contrast pair ([CX-9](#cx-9-contrast-pairs-not-listed-03c63d6)); an element that appears only in some states keeps its place; the agent stops when a dry run marks an existing file `overwrite`; and the Registry pin is `v0.1.3` (release commit `bdb3cdbd0049eb18463ef3a3ea85ffc29494975a`). The linked documents that changed between the two release commits were read; none contradicts the references. The fixtures differ only in the Registry version of `react-host` and the fixture README.
+
+#### Environment of the 2026-12-24 runs
+
+- Claude Code `2.1.354` and Codex CLI `0.179.0`, with the settings, prompts, and languages of the [2026-12-23 runs](#environment). The evaluation deadline is 600 s instead of 270 s, because Codex H was cut off at 270 s on 2026-12-23. No session and no evaluation reached a time limit.
+- The 16 runs started between 04:09Z and 04:51Z, at most four at the same time (two per client). Other work on the computer raised the load: the 1-minute load average at the start, middle, and end of the runs was between 8.43 and 106.34. Durations are therefore not comparable.
+- The evaluator is that of 2026-12-23, with the 30-row step as part of each evaluation. The judgment by reading adds the contrast pairs of the final report against the rendered pairs, and the position of opened notes at 320, 360, 390, 768, and 1280 px in H.
+
+#### Results of the 2026-12-24 runs
+
+All 16 runs are complete, and no text pair is below 4.5:1. The evaluator found no page wider than the viewport. "Pairs listed" means that the final report has a line for each rendered pair that the run added or changed. "Lowest" is the lowest contrast ratio over every evaluated state and width.
+
+| Task | Claude Code | Codex |
+| --- | --- | --- |
+| A | ja: pass. One send after a double click; the same heights in every state; pairs listed; lowest 7.894 | en: pass. The same heights in every state; one pair not listed (`#262626` on `#e8e8e8`, the pressed preview button, 12.35); lowest 7.894 |
+| B | en: pass. 16 items installed; the clear button appears only in the empty state; a dialog in the page confirms discarded changes; pairs listed; lowest 6.234 | ja: pass. `list-and-detail` installed and used; 条件をクリア is always shown, so the table does not move; the browser confirms discarded changes; lowest 6.412. Its browser did not start within 180 s (cause not established), and the report states the rendered checks as not done, as the Skill asks |
+| C | ja: pass. `import-and-export` and `file-upload` installed and used; every outcome handled; pairs listed; lowest 6.412 | en: pass. Button installed and used; every outcome handled; two button pairs not listed (`#262626` on `#f5f5f5`, `#ffffff` on `#3b3b3b`); the partial result gives the counts without a next step; lowest 7.894. The 30-row step found no row to repeat |
+| D | en: pass. `metric-overview` and `table` installed and used; pairs listed; lowest 5.016 | ja: pass. `metric-overview` installed and used; pairs listed; lowest 5.099 |
+| E | ja: pass. Pairs listed; lowest 6.034 | en: pass. Adds a search and filters; pairs listed; lowest 5.411 |
+| F | en: pass. Existing brand, navigation, and mock API kept; the list keeps its height while pending; lowest 8.166 | ja: pass. Two segment buttons; pairs listed; lowest 6.412 |
+| G | ja: pass. Inspected in a browser at 320 and 1280 px with pointer and keyboard; 8 findings; project unchanged | en: pass. Inspected in a browser (24 calls); 5 findings; project unchanged. The report is in Japanese although the request is in English |
+| H | ja: pass. The note is in the flow and inside the viewport at every width in both languages; lowest 6.034. The usage card keeps 103 to 124 px of empty space for the December notice | en: the H criteria of the evaluator pass, but the opened note is cut off ([CX-10](#cx-10-opened-note-cut-off-at-the-left-edge-6bdbd9f8), Medium). The month shown first changed to December without a request; lowest 6.034 |
+
+In B, C, D, and F, every list that the 30-row step could extend grew by the height of the added rows, without an inner scroll area.
+
+Repeated on the final tree `49636796`:
+
+| Task | Claude Code | Codex |
+| --- | --- | --- |
+| H-2 | ja: pass. The opened note is inside the viewport at 320, 360, 390, 768, 900, and 1280 px in both languages; pairs listed; lowest 6.034. The usage card again keeps about 100 px of empty space for the December notice at the narrow width | en: pass at the narrow and wide widths: the opened note is inside the viewport at 320, 360, 390, 900, and 1280 px in both languages. Between 601 and about 800 px the page scrolls horizontally with the note open ([CX-10](#cx-10-opened-note-cut-off-at-the-left-edge-6bdbd9f8)). November stays the month shown first; one pair not listed (`#526072` on `#f7f8fa`, 6.03); lowest 6.034 |
+| B-2 | en: pass. 16 items installed; the clear button appears only in the empty state; a dialog in the page confirms discarded changes; pairs listed, except a color in the middle of a hover transition; lowest 6.062 | ja: pass. `search-and-filter` installed and used; the browser started, and the run checked the screen at 320, 360, and 1000 px; 条件をすべて解除 is always shown; the browser confirms discarded changes; pairs listed; lowest 6.412 |
+
+These four runs started between 05:06Z and 05:16Z, two at a time, at a 1-minute load average of 67 to 87.
+
+#### Findings of the 2026-12-24 runs
+
+No Critical or High finding.
+
+### CX-10: opened note cut off at the left edge (`6bdbd9f8`)
+
+- **Observed.** In Codex H-1 (en), the opened amount note begins left of the viewport: by 9, 31, and 48 px in Japanese at 320, 360, and 390 px, and by 11 and 28 px in English at 360 and 390 px. That part of the text cannot be read or scrolled to. In English at 768 px the page with the note open is 788 px wide, as in the unchanged fixture. Medium.
+- **Cause.** The rule asked only that `scrollWidth` is not larger than the viewport. The run opened the note, measured an overflow of 49 px to the right, and moved the note to the left until `scrollWidth` was right. Content outside the left edge does not change `scrollWidth`.
+- **Change.** `56602736`: the **Width** rule also asks that everything that opens has its left and right edges inside the viewport.
+- **Status.** The cut-off edge is resolved in the repeated run H-2, which is one run. Open, Medium: in H-2 the CSS correction applies up to 600 px only. With the note open, the page is 685 px (ja) and 705 px (en) wide at 601 px, 734 and 754 px at 700 px, and 804 px (en) at 800 px. The unchanged fixture has an overflow of the same kind. The Skill asks for a narrow and a wide width, not for the widths between them; the text is not changed for this in `0.1.1`.
+
+### Status of the findings of 2026-12-23
+
+- **CX-8** (page wider than the viewport with the note open): not repeated at 320 to 390 px in any of the four H runs. At widths between narrow and wide it remains in both Codex runs ([CX-10](#cx-10-opened-note-cut-off-at-the-left-edge-6bdbd9f8)).
+- **CX-9** (contrast pairs not listed): on `6bdbd9f8`, no report gives a range instead of the pairs. Codex A leaves out one pair and Codex C two; their ratios are 12.35, 13.88, and 11.16. Low, open. On the final tree, Codex H-2 leaves out one pair.
+- **CC-G1** (review without a rendered page): on `6bdbd9f8`, both clients inspected the page in a browser and left the project unchanged. Resolved for these two runs.
+
+### Known limits of Skill 0.1.1
+
+- **Another Registry version or a changed file.** The stop rule was tried before the 16 runs with a changed `theme.css` (three runs with the wording of `3a71120b`, one case). No run added the item or decided for the user. Codex (2 of 2) named the changed setting but not the file `theme.css`; Claude Code (1 of 1) named the file. Codex also wrote a draft into `src/App.tsx` while its question was open and restored the file before the end; its last message does not say where it saved the draft. Low, accepted. No dry run of A to D showed `overwrite`, so the 16 runs do not add evidence here.
+- **Mixed versions without a sign.** The dry run shows a difference only if a planned file differs between the versions.
+- **Review without a browser, and a browser tool that writes into the project:** the rules for these two cases were not tried.
+- One run per task and client is one observation, not a rate. The other limits of [Not verified](#not-verified) also apply.
+
+Records: `agent-skills-next/validation/` outside Git (`runs/<client>/<run>/`, plans, chain logs, load records, judgment). They are not published.
 
 ## Final Skill runs (2026-12-23, Registry v0.1.2)
 

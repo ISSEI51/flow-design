@@ -6,7 +6,7 @@
       "paragraphs": [
         "対象プロジェクトのルートで実行します。共有フォルダー `.agents/skills/` と、Claude Code が読む `.claude/skills/` に同じ Skill を配置します。Claude Code を使わない場合は `claude-code` を除きます。Node.js 22.20 以降と Git が必要です。"
       ],
-      "code": "npx skills@1.12.2 add https://github.com/ISSEI51/flow-design/tree/agent-skills-v0.1.0/skills/flow-design --agent universal claude-code --copy",
+      "code": "npx skills@1.12.2 add https://github.com/ISSEI51/flow-design/tree/agent-skills-v0.1.1/skills/flow-design --agent universal claude-code --copy",
       "bullets": [
         "範囲を聞かれたら、このプロジェクトだけで使う場合は Project、すべてのプロジェクトで使う場合は Global を選びます。",
         "確認の表示に `overwrites` があれば、配置済みの `flow-design` を置き換えます。自分で変更した内容は失われるため、残す場合は No を選んで先に退避します。エージェントに実行させた場合は、確認なしで置き換えます。",
@@ -51,7 +51,7 @@
           ]
         ]
       },
-      "code": "src=$(mktemp -d)\ndest=.agents/skills/flow-design\ngit clone --depth 1 --branch agent-skills-v0.1.0 https://github.com/ISSEI51/flow-design.git \"$src\" &&\nif [ -e \"$dest\" ]; then echo \"Already exists: $dest\"; else mkdir -p \"$dest\" && cp -R \"$src/skills/flow-design/.\" \"$dest\" && node \"$dest/scripts/check-package.mjs\"; fi"
+      "code": "src=$(mktemp -d)\ndest=.agents/skills/flow-design\ngit clone --depth 1 --branch agent-skills-v0.1.1 https://github.com/ISSEI51/flow-design.git \"$src\" &&\nif [ -e \"$dest\" ]; then echo \"Already exists: $dest\"; else mkdir -p \"$dest\" && cp -R \"$src/skills/flow-design/.\" \"$dest\" && node \"$dest/scripts/check-package.mjs\"; fi"
     },
     {
       "id": "use",
@@ -70,7 +70,7 @@
       "id": "agents",
       "title": "エージェントごとの確認状況",
       "paragraphs": [
-        "2026-12-23 時点の確認です。表にないエージェントと版は確認していません。"
+        "2026-12-24 時点の確認です。表にないエージェントと版は確認していません。"
       ],
       "table": {
         "head": [
@@ -123,21 +123,22 @@
       "id": "registry",
       "title": "使用する Registry",
       "paragraphs": [
-        "この Skill は Registry v0.1.2 に固定しています。設計の説明は README と `docs/`、コードと公開アイテムの一覧は Registry を参照し、ハッシュは release manifest の値と比べます。",
-        "「はじめる」の手順は最新の Registry を登録します。この Skill を使うプロジェクトでは、`components.json` の `@flow-design` の URL を `https://issei51.github.io/flow-design/r/v0.1.2/{name}.json` にしてください。"
+        "この Skill は Registry v0.1.3 に固定しています。設計の説明は README と `docs/`、コードと公開アイテムの一覧は Registry を参照し、ハッシュは release manifest の値と比べます。",
+        "「はじめる」の手順は最新の Registry を登録します。この Skill を使うプロジェクトでは、`components.json` の `@flow-design` の URL を `https://issei51.github.io/flow-design/r/v0.1.3/{name}.json` にしてください。",
+        "別の版の Flow Design を導入済みの場合、Skill は、既存のファイルが変わる追加の前に止まり、更新するかどうかを尋ねるようエージェントに求めます。"
       ],
       "links": [
         {
-          "label": "Registry v0.1.2",
-          "href": "https://issei51.github.io/flow-design/r/v0.1.2/catalog.json"
+          "label": "Registry v0.1.3",
+          "href": "https://issei51.github.io/flow-design/r/v0.1.3/catalog.json"
         },
         {
           "label": "固定 commit の設計資料",
-          "href": "https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/README.md"
+          "href": "https://github.com/ISSEI51/flow-design/blob/bdb3cdbd0049eb18463ef3a3ea85ffc29494975a/README.md"
         },
         {
           "label": "Registry manifest",
-          "href": "https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/registry/releases/manifest.json"
+          "href": "https://github.com/ISSEI51/flow-design/blob/bdb3cdbd0049eb18463ef3a3ea85ffc29494975a/registry/releases/manifest.json"
         },
         {
           "label": "はじめる",
@@ -152,7 +153,7 @@
       "bullets": [
         "Skill を入れても、バックエンド、認証、データベース、業務方針を変更する許可にはなりません。",
         "Skill は、完了の前に、変更した画面をブラウザの狭い幅と広い幅で確認するよう求めます。ブラウザを使えない場合は、表示を確認していないと報告するよう求めます。",
-        "Claude Code と Codex で 8 つの課題を 1 回ずつ実行し、16 回のうち 1 回は、狭い画面で横にスクロールしないという基準を満たしませんでした。",
+        "Claude Code と Codex で 8 つの課題を 1 回ずつ実行し、16 回のうち 1 回で、開いた説明の左端が狭い画面の外に出ました。Skill を修正して再実行した結果、狭い画面と広い画面では収まりましたが、幅 601〜800px 前後では横スクロールが残りました。",
         "プロジェクトとユーザーのどちらか一方だけに配置します。両方にあると、どちらを読むかはエージェントによって異なります。",
         "Claude Code の print モードでユーザーの範囲の Skill を使う場合は、`--add-dir` で Skill のフォルダーの読み取りを許可します。"
       ]
@@ -174,7 +175,7 @@
       "paragraphs": [
         "Run this in the root of your project. It puts the same Skill into the shared folder `.agents/skills/` and into `.claude/skills/`, which Claude Code reads. Leave out `claude-code` if you do not use Claude Code. It needs Node.js 22.20 or later and Git."
       ],
-      "code": "npx skills@1.12.2 add https://github.com/ISSEI51/flow-design/tree/agent-skills-v0.1.0/skills/flow-design --agent universal claude-code --copy",
+      "code": "npx skills@1.12.2 add https://github.com/ISSEI51/flow-design/tree/agent-skills-v0.1.1/skills/flow-design --agent universal claude-code --copy",
       "bullets": [
         "When it asks for the scope, choose Project to use the Skill in this project only, or Global to use it in all your projects.",
         "If the summary shows `overwrites`, it replaces a `flow-design` that is already there, and your own changes in it are lost. To keep them, answer No and save them first. If you let your agent run the command, it replaces the folder without a question.",
@@ -219,7 +220,7 @@
           ]
         ]
       },
-      "code": "src=$(mktemp -d)\ndest=.agents/skills/flow-design\ngit clone --depth 1 --branch agent-skills-v0.1.0 https://github.com/ISSEI51/flow-design.git \"$src\" &&\nif [ -e \"$dest\" ]; then echo \"Already exists: $dest\"; else mkdir -p \"$dest\" && cp -R \"$src/skills/flow-design/.\" \"$dest\" && node \"$dest/scripts/check-package.mjs\"; fi"
+      "code": "src=$(mktemp -d)\ndest=.agents/skills/flow-design\ngit clone --depth 1 --branch agent-skills-v0.1.1 https://github.com/ISSEI51/flow-design.git \"$src\" &&\nif [ -e \"$dest\" ]; then echo \"Already exists: $dest\"; else mkdir -p \"$dest\" && cp -R \"$src/skills/flow-design/.\" \"$dest\" && node \"$dest/scripts/check-package.mjs\"; fi"
     },
     {
       "id": "use",
@@ -238,7 +239,7 @@
       "id": "agents",
       "title": "What was checked for each agent",
       "paragraphs": [
-        "As of 2026-12-23. Agents and versions that are not in the table were not checked."
+        "As of 2026-12-24. Agents and versions that are not in the table were not checked."
       ],
       "table": {
         "head": [
@@ -291,21 +292,22 @@
       "id": "registry",
       "title": "Registry version",
       "paragraphs": [
-        "The Skill is pinned to Registry v0.1.2. It reads the design guidance in the README and `docs/`, takes code and the list of published items from the Registry, and compares hashes with the release manifest.",
-        "Get Started registers the latest Registry. In a project that uses this Skill, set the `@flow-design` URL in `components.json` to `https://issei51.github.io/flow-design/r/v0.1.2/{name}.json`."
+        "The Skill is pinned to Registry v0.1.3. It reads the design guidance in the README and `docs/`, takes code and the list of published items from the Registry, and compares hashes with the release manifest.",
+        "Get Started registers the latest Registry. In a project that uses this Skill, set the `@flow-design` URL in `components.json` to `https://issei51.github.io/flow-design/r/v0.1.3/{name}.json`.",
+        "If another version of Flow Design is installed, the Skill tells the agent to stop before an addition that would change existing files, and to ask whether to update."
       ],
       "links": [
         {
-          "label": "Registry v0.1.2",
-          "href": "https://issei51.github.io/flow-design/r/v0.1.2/catalog.json"
+          "label": "Registry v0.1.3",
+          "href": "https://issei51.github.io/flow-design/r/v0.1.3/catalog.json"
         },
         {
           "label": "Design documents at the pinned commit",
-          "href": "https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/README.md"
+          "href": "https://github.com/ISSEI51/flow-design/blob/bdb3cdbd0049eb18463ef3a3ea85ffc29494975a/README.md"
         },
         {
           "label": "Registry manifest",
-          "href": "https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/registry/releases/manifest.json"
+          "href": "https://github.com/ISSEI51/flow-design/blob/bdb3cdbd0049eb18463ef3a3ea85ffc29494975a/registry/releases/manifest.json"
         },
         {
           "label": "Get Started",
@@ -320,7 +322,7 @@
       "bullets": [
         "Installing the Skill does not permit changes to your backend, authentication, database, or business rules.",
         "Before it finishes, the Skill asks the agent to check the changed screen in a browser at a narrow and a wide width. It asks an agent without a browser to report that it did not check the display.",
-        "Claude Code and Codex each ran eight tasks once. One of the 16 runs did not meet the criterion that a narrow screen does not scroll sideways.",
+        "Claude Code and Codex each ran eight tasks once. In one of the 16 runs, an opened note was cut off at the left edge of a narrow screen. After a correction of the Skill, the repeated run kept the note inside narrow and wide screens, but the page still scrolled sideways between 601 and about 800 px.",
         "Install it for the project or for the user, not both. With both, the copy that is read depends on the agent.",
         "In the print mode of Claude Code, allow reading a user-scope Skill folder with `--add-dir`."
       ]

@@ -31,7 +31,20 @@ In the initial fixed package `42a9340`, Claude Code B, C, and D and Codex B, C, 
 
 With `442f06d`, Claude Code B-r2b and C-r2b installed fixed items with the CLI and imported them in the rendered screen. Claude Code D-r2b selected `metric-overview` and `table`, but its project-local `node_modules/.bin/shadcn` command was denied by the session allowlist, and it built the screen by hand. The revision `bde6876` states the command with its version, `npx shadcn@4.23.1 add --dry-run @flow-design/<item>`. With `bde6876`, Claude Code D-r3 used that form on its first attempt and installed and imported both items. With `442f06d`, Codex revised B, C, and D fetched the catalog, added fixed items with shadcn `4.23.1` (B with the project-local binary, C and D with `npx shadcn@4.23.1`), and imported and rendered them. On the final Skill `ac563f6`, each B, C, and D run of both clients installed at least one fixed item with the CLI and imported it in the rendered screen: Codex B (`search-and-filter`), C (`button`), and D (`table`) with `npx shadcn@4.23.1` after a dry run; Claude Code C (`import-and-export`, `file-upload`) with `npx --no-install shadcn@4.23.1`, D (`metric-overview`) with the project-local CLI after it printed that CLI's version, and B (18 items, including `create-and-edit`, `unsaved-changes`, `sheet`, and `table`) with `npx --no-install shadcn@4.23.1` after a dry run ([final tree runs](validation.md#final-tree-runs-ac563f6)). Each result is one run per client and Skill version; the initial artifacts remain in the [validation record](validation.md#recorded-client-results-2026-12-08).
 
+## Release of Skill 0.1.1
+
+This change replaces the Skill text, pins it to Registry `v0.1.3` (release commit `bdb3cdbd0049eb18463ef3a3ea85ffc29494975a`), and updates the site page and these documents. It changes neither `registry/` nor `package-lock.json`. The sections below describe `0.1.0` and are kept as its record. The tag `agent-skills-v0.1.0` does not change.
+
+After the independent review and the required checks, the publication is, in this order:
+
+1. **Merge** the pull request with a merge commit. Check that `git rev-parse <merge commit>:skills/flow-design` is `49636796a0fc7c9129052b12a904112d38e9bb29`, the tree of the [final Skill](validation.md#final-skill-runs-2026-12-24-registry-v013). If it differs, do not tag.
+2. **Tag** the merge commit `agent-skills-v0.1.1` (annotated) and push the tag, before the page is deployed, because the page and [installation.md](installation.md) install from this tag. Then create its GitHub Release without marking it as the latest release, which stays Registry `v0.1.3`.
+3. **Deploy Pages** with `pages-site-update.yml`. Its gate requires that `registry/` and `package-lock.json` equal the `v0.1.3` tag, so no change of these files may be merged before the deployment.
+4. **Check the public site:** both locales of the page, the four Registry versions against the manifest, the other tags and Releases, the install command of the page in an empty project, and the manual copy.
+
 ## Release boundary
+
+The following describes the release of `0.1.0`.
 
 Merging this change publishes the Skill. `published` in `site/content/pages.json` controls only `noindex` and the sitemap; it does not hide a route. Every Pages deployment of `main` after the merge therefore serves `/ja/docs/agent-skills/` and `/en/docs/agent-skills/` with their links from the Docs index and Get Started. The page is marked `published: true` so that the merge is the deliberate publication and the page is indexed; the other Docs pages keep their current setting.
 
