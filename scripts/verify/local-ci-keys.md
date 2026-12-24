@@ -123,7 +123,7 @@ digest の更新の手順は、`local-ci.mjs` のそれぞれの値の上の注�
 key ではなく、手元と CI の実行の環境の違いである。
 
 - 検品する commit: `pull_request` の CI は、branch と main の merge commit（`refs/pull/<番号>/merge`）を検品する。local-ci は HEAD を検品する。merge で衝突しない main の変更と合わさって、CI だけが失敗しうる。CI と同じ merge の内容を手元で検品するには、`git fetch origin main` で origin/main を GitHub の main に合わせ、別の worktree で HEAD に origin/main を merge した commit を作り、そこで `just ci` を実行する（例: `git worktree add --detach <dir> HEAD`、`git -C <dir> merge --no-edit origin/main`、`cd <dir> && just ci`）。
-- OS: 手順は手元の macOS で実行し、CI は Ubuntu 24.04 で実行する。例: 大文字と小文字を区別しない file system（file 名と大文字と小文字だけが違う import は、手元だけが通る）、BSD の `sed`、`date`、`find` などの tool、PATH の `bash` の版（macOS の `/bin/bash` は 3.2）。macOS では `npx playwright install --with-deps chromium` を quality.yml のとおりに実行し、`node scripts/verify/apt-sources.mjs prune` は飛ばす。
+- OS: 手順は手元の macOS で実行し、CI は Ubuntu 24.04 で実行する。例: 大文字と小文字を区別しない file system（file 名と大文字と小文字だけが違う import は、手元だけが通る）、BSD の `sed`、`date`、`find` などの tool、PATH の `bash` の版（macOS の `/bin/bash` は 3.2）。macOS では `node scripts/verify/install-browsers.mjs chromium`（`npx playwright install --with-deps chromium` を実行する）を quality.yml のとおりに実行し、`node scripts/verify/apt-sources.mjs prune` は飛ばす。
 - 履歴: fetch-depth: 0 のない checkout（static、registry-install、site-browser、skills-fixtures）では、CI は 1 つの commit だけを持つ。手元の checkout（`git worktree add --detach`）はすべての履歴を持つため、履歴を読む手順は CI だけで失敗しうる。
 - 確定していない変更: 手元は HEAD だけを検品し、作業ツリーの確定していない変更を含まない（記録の dirty に件数を出す）。
 - 順序: CI は registry-install と site-browser を static の成功の後に始める。手元は同時に始める。
