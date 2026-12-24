@@ -1,4 +1,4 @@
-name: Publish Pages (manual, v0.1.0, v0.1.1, or v0.1.2)
+name: Publish Pages (manual, v0.1.0, v0.1.1, v0.1.2, or v0.1.3)
 
 on:
   workflow_dispatch:
@@ -12,6 +12,7 @@ on:
           - v0.1.0
           - v0.1.1
           - v0.1.2
+          - v0.1.3
       approved_sha:
         description: Exact reviewed main commit and selected release tag commit (40 lowercase hex characters)
         required: true

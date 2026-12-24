@@ -9,7 +9,7 @@ const url = "https://issei51.github.io/flow-design/r"
 
 export function verifySiteUpdateMetadata({ manifest, fixedCatalog, latestCatalog, changelog }) {
   const version = manifest.latest
-  const supported = ["v0.1.0", "v0.1.1", "v0.1.2"]
+  const supported = ["v0.1.0", "v0.1.1", "v0.1.2", "v0.1.3"]
   assert.ok(supported.includes(version))
   const published = supported.slice(0, supported.indexOf(version) + 1)
   assert.deepEqual(Object.keys(manifest.versions), published)

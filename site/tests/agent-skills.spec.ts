@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test"
 import { readFile } from "node:fs/promises"
 import { resolve } from "node:path"
 
-const install = "npx skills@1.12.2 add https://github.com/ISSEI51/flow-design/tree/agent-skills-v0.1.0/skills/flow-design --agent universal claude-code --copy"
+const install = "npx skills@1.12.2 add https://github.com/ISSEI51/flow-design/tree/agent-skills-v0.1.1/skills/flow-design --agent universal claude-code --copy"
 
 test("Agent Skills Docs retain locale, installation guidance, and Get Started links", async ({ page }) => {
   for (const locale of ["ja", "en"] as const) {
@@ -14,7 +14,7 @@ test("Agent Skills Docs retain locale, installation guidance, and Get Started li
     await expect(page.locator("article h2").first()).toHaveText(locale === "ja" ? "インストール" : "Install")
     // One command for every agent, pinned to the tag, then the manual copy with the folders.
     await expect(page.locator("#install pre code")).toHaveText(install)
-    await expect(page.locator("#manual pre code")).toContainText("--branch agent-skills-v0.1.0 https://github.com/ISSEI51/flow-design.git")
+    await expect(page.locator("#manual pre code")).toContainText("--branch agent-skills-v0.1.1 https://github.com/ISSEI51/flow-design.git")
     await expect(page.locator("#manual pre code")).toContainText("scripts/check-package.mjs")
     // A failed clone ends the command, so that it leaves no empty folder.
     await expect(page.locator("#manual pre code")).toContainText('flow-design.git "$src" &&\nif')
@@ -25,9 +25,9 @@ test("Agent Skills Docs retain locale, installation guidance, and Get Started li
     await expect(status.nth(0).locator("td")).toHaveText(/^Claude Code 2\.1\.354(、|, )Codex CLI 0\.179\.0$/)
     await expect(status.nth(1).locator("td")).toContainText("Gemini CLI 0.74.1")
     await expect(status.nth(2).getByRole("link")).toHaveText([/^Goose/, /^Kiro CLI/, /^Zed/])
-    await expect(page.getByRole("link", { name: "Registry v0.1.2", exact: true })).toHaveAttribute(
+    await expect(page.getByRole("link", { name: "Registry v0.1.3", exact: true })).toHaveAttribute(
       "href",
-      "https://issei51.github.io/flow-design/r/v0.1.2/catalog.json",
+      "https://issei51.github.io/flow-design/r/v0.1.3/catalog.json",
     )
     await page.getByRole("combobox", { name: locale === "ja" ? "言語" : "Language" }).selectOption(locale === "ja" ? "en" : "ja")
     await expect(page).toHaveURL(new RegExp(`/${locale === "ja" ? "en" : "ja"}/docs/agent-skills/$`))
