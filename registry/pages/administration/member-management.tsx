@@ -395,6 +395,12 @@ function MemberList<P extends string, F extends string, R extends string>({
   const page = members.data
   const rows = React.useMemo(() => page?.rows ?? [], [page])
   const total = members.isCurrent ? (page?.total ?? null) : null
+  // 表示中の一覧と現在の条件が、ページのほかは同じ場合の件数。取得の間もページの番号と「次へ」を残す（押したボタンのフォーカスを失わない）
+  const pageOnlyTotal = React.useMemo(() => {
+    if (members.status !== "refreshing" || !members.dataKey || !page) return undefined
+    const [shown] = JSON.parse(members.dataKey) as [MemberQuery<R>, unknown]
+    return JSON.stringify({ ...shown, page: null }) === JSON.stringify({ ...memberQuery, page: null }) ? page.total : undefined
+  }, [members.status, members.dataKey, page, memberQuery])
   const locked = !members.canOperate
   const showLoading = useDelayedFlag(members.status === "loading" || members.status === "refreshing")
   // 要求したページが最後のページより後だった場合、サーバーは最後のページを返す。表示中のページ番号を合わせる
@@ -840,7 +846,7 @@ function MemberList<P extends string, F extends string, R extends string>({
     manualSorting: true,
     manualPagination: true,
     // ロールの一覧を待つ間は、件数を渡さない（読み込み中と同じく、ページの番号を置かない。行が届いた後に番号が動かない）
-    rowCount: waitingForRoles ? undefined : (total ?? undefined),
+    rowCount: waitingForRoles ? undefined : (total ?? pageOnlyTotal),
     autoResetPageIndex: false,
     enableRowSelection: (row) => bulkEnabled && bulkSelectable(row.original),
   })

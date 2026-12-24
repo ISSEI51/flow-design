@@ -140,8 +140,12 @@ function PaginationEllipsis({ className, ...props }: React.ComponentProps<"span"
 function useKeepFocus() {
   const ref = React.useRef<HTMLElement>(null)
   const pending = React.useRef(false)
+  // 移動の操作と同じ処理の中で画面が変わったか（変わる前に、利用者がスクロールできたか）
+  const immediate = React.useRef(false)
   const mark = () => {
     pending.current = Boolean(ref.current?.contains(document.activeElement))
+    immediate.current = true
+    window.setTimeout(() => (immediate.current = false), 0)
   }
   // 処理が終わるまでの間に、利用者がページ送りからフォーカスを移したら（何もない場所の押下も含む）、戻さない。
   // 無効になったボタンからブラウザが外した場合と、ウィンドウを替えた場合（activeElement は変わらない）は、利用者が移したのではない。
@@ -167,8 +171,9 @@ function useKeepFocus() {
       [...root.querySelectorAll<HTMLElement>("[aria-current=page]")].find(visible) ??
       [...root.querySelectorAll<HTMLElement>("[data-slot=pagination-compact-current]")].find(visible) ??
       [...root.querySelectorAll<HTMLElement>("button:not(:disabled), a[href]")].find(visible)
-    // 待つ間に利用者がスクロールした場合に、ページ送りの場所へ戻さない
-    target?.focus({ preventScroll: true })
+    // 待つ間に利用者がスクロールした場合に、ページ送りの場所へ戻さない。待たずに変わった場合は、行の増減でページ送りが
+    // ウィンドウの外へ動くことがあるため、フォーカスした要素が見える位置までスクロールする
+    target?.focus({ preventScroll: !immediate.current })
   })
   return { ref, mark, onBlur }
 }

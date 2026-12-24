@@ -457,6 +457,26 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     await expect(bodyRows(c).last().locator("td:nth-child(8)")).toContainText("未定")
   })
 
+  // 最後のページは行が少なく、ページ送りが上へ動く。応答を待たずに変わる一覧では、フォーカスした現在のページをウィンドウの中に示す
+  test("on the last and the first page, the focused current page is inside the window", async ({ page }) => {
+    await page.setViewportSize({ width: page.viewportSize()!.width, height: 560 })
+    await open(page, "data-table")
+    const pagination = client(page).locator("[data-slot=pagination-controls]")
+    const position = pagination.locator(":is([aria-current=page], [data-slot=pagination-compact-current]):visible")
+    // 移動のボタンがない並べ方では、番号を押す
+    const move = (name: string, number: RegExp) => pagination.getByRole("button", { name, exact: true }).or(pagination.getByRole("button", { name: number })).filter({ visible: true })
+    await move("最後のページ", /^\d+ページ目$/).last().focus()
+    await page.keyboard.press("Enter")
+    await expect(pagination.getByRole("button", { name: "次へ", exact: true })).toBeDisabled()
+    await expect(position).toBeFocused()
+    await expect(position).toBeInViewport({ ratio: 1 })
+    await move("最初のページ", /^1ページ目$/).first().focus()
+    await page.keyboard.press("Enter")
+    await expect(pagination.getByRole("button", { name: "前へ", exact: true })).toBeDisabled()
+    await expect(position).toBeFocused()
+    await expect(position).toBeInViewport({ ratio: 1 })
+  })
+
   // 行の選択の 2 つのテスト（並べ替え、ページ内の全選択）は、以前は 1 つのテストだった。
   // WebKit では click 1 回（pointer-guard の確認を含む）が CI で 1.6〜3.0 秒かかり、click 10 回とページの読み込み（7.6 秒）で
   // 30 秒の期限を超えた（run 48390005816）。並べ替えの区間と全選択の区間に分ける。断言と、その前の操作の順序は以前のまま。
