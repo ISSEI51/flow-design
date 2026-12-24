@@ -8,9 +8,9 @@ Keep a review-only checkout unchanged, including untracked files and ignored cac
 
 **MUST:** Look at the screen in a browser; reading the code does not replace this. For a review-only request, also prove that the browser tool writes nothing into the project:
 
-1. Start the application if it is needed. Then create an empty marker file in a new folder outside the project.
+1. Start the application if it is needed and not running yet, from an isolated copy. Then create an empty marker file in a new folder outside the project.
 2. Open a page with the tool and take one screenshot. If the tool saves it as a file, the file must be outside the project.
-3. List the project files written since then: `find <project> -type f -newer <marker> -not -path '*/.git/*'`. Files of the running application, such as a build cache, do not count. If the tool wrote a file, leave it, name it in the report, and set another output folder for the tool; if that is not possible, stop using the browser.
+3. List the project files written since then: `find <project>/ -type f -newer <marker> -not -path '*/.git/*'`. Files of the running application, such as a build cache, do not count. If the tool wrote a file, leave it, name it in the report, and set another output folder for the tool; if that is not possible, stop using the browser.
 4. Make the list again after the inspection.
 
 If the screen cannot be inspected in a browser, review the source and state at the top of the report that the screen was not inspected.
