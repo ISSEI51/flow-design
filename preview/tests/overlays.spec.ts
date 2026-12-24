@@ -3280,6 +3280,13 @@ test.describe("menus with 200% text", { tag: "@webkit" }, () => {
         await page.getByTestId("combobox-pref").click()
         return page.getByTestId("combobox-pref-content")
       }],
+      ["the status of Combobox", "combobox", async (page: Page) => {
+        await page.getByTestId("combobox-loading").click()
+        await openedOverlay(page.locator("[data-slot=combobox-content]"))
+        await page.keyboard.type("a")
+        await expect(page.locator("[data-slot=combobox-status]")).toContainText("検索しています")
+        return page.locator("[data-slot=combobox-content]")
+      }],
       ["Multi Select", "multi-select", async (page: Page) => {
         await page.locator("main [data-slot=multi-select-trigger]").first().click()
         return page.locator("[data-slot=combobox-content]")
@@ -3291,8 +3298,8 @@ test.describe("menus with 200% text", { tag: "@webkit" }, () => {
         await page.evaluate(() => { document.documentElement.style.fontSize = "200%" })
         const menu = await openMenu(page)
         await openedOverlay(menu)
-        // 最初の項目の文字を、長い語に置き換える（アイコン、選択の印、ショートカットは残す）
-        const item = menu.locator("[role=menuitem], [role=option]").first()
+        // 最初の項目（一覧の前に状態の文がある場合は、その文）の文字を、長い語に置き換える（アイコン、選択の印、ショートカットは残す）
+        const item = menu.locator("[role=menuitem], [role=option], [data-slot=combobox-status][data-status=loading]").first()
         await item.evaluate((e, address) => {
           const texts = document.createTreeWalker(e, NodeFilter.SHOW_TEXT)
           texts.nextNode()!.nodeValue = address

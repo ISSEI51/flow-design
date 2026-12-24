@@ -592,7 +592,7 @@ function ComboboxStatus({
     <ComboboxPrimitive.Status
       data-slot="combobox-status"
       data-status={status}
-      className={cn("text-ui text-muted-foreground empty:hidden", className)}
+      className={cn("text-ui text-muted-foreground [overflow-wrap:anywhere] empty:hidden", className)}
     >
       {status === "loading" && (
         <div className="flex items-center gap-2 px-5 py-6">
