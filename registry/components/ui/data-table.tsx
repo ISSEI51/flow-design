@@ -1256,6 +1256,7 @@ function DataTablePagination<TData extends RowData>({
   pageSizeOptions,
   hasNextPage,
   disabled,
+  disabledReasonId,
   labels,
   unit,
   "aria-label": ariaLabel,
@@ -1266,6 +1267,8 @@ function DataTablePagination<TData extends RowData>({
   /** 総件数がわからないときに、次のページがあるか */
   hasNextPage?: boolean
   disabled?: boolean
+  /** disabled の理由の文の id（PaginationControls と同じ） */
+  disabledReasonId?: string
   labels?: PaginationLabels
   /** 件数の単位。省略時は PaginationControls の「件」。 */
   unit?: string
@@ -1283,6 +1286,7 @@ function DataTablePagination<TData extends RowData>({
       totalCount={known ? table.getRowCount() : undefined}
       hasNextPage={hasNextPage}
       disabled={disabled}
+      disabledReasonId={disabledReasonId}
       labels={labels}
       unit={unit}
       aria-label={ariaLabel}

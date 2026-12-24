@@ -15,6 +15,7 @@ import type { BrowseDataStatus } from "@/patterns/browse-data"
 import { compareValues, formatDifference, type EvaluationDirection } from "@/patterns/comparison"
 import type { Loadable } from "@/patterns/data-states"
 import { DrillDownLink } from "@/patterns/drill-down"
+import { RecheckReturn } from "@/patterns/list-detail"
 import { ComparisonValue, Metric, MetricDefinition, MetricGroup, MetricTarget, type MetricStatus } from "@/patterns/metric"
 import { formatMetricValue, type MetricFormat } from "@/patterns/metric-format"
 import { PageColumns, PageLayout } from "@/patterns/page-layout"
@@ -230,6 +231,11 @@ type StrategicDashboardProps = {
   actions?: readonly DashboardAction[]
   /** 主要な指標の領域に示す、全体の条件の注記（「関東の契約だけを集計しています」） */
   scopeNote?: React.ReactNode
+  /**
+   * 最新の権限を確認している間（値を渡さず、領域を読み込み中にしている）に true にする。確認の間に外れた操作のフォーカスと、読んでいた場所を、
+   * 成功した後に戻す（RecheckReturn）。確認に失敗した場合の表示への置き換えと、その後のフォーカスは、製品が扱う
+   */
+  accessChecking?: boolean
   className?: string
 }
 
@@ -558,6 +564,7 @@ function StrategicDashboard({
   attention = [],
   actions = [],
   scopeNote,
+  accessChecking = false,
   className,
 }: StrategicDashboardProps) {
   const en = locale === "en"
@@ -626,6 +633,13 @@ function StrategicDashboard({
   const restDeferred = order[4 + breakdowns.length]
   return (
     <div ref={pageRoot} className="min-w-0">
+    <RecheckReturn
+      unverified={false}
+      checking={accessChecking}
+      hidden={accessChecking || Boolean(c.filtersPending) || [st, trend.status, bridge?.status, ...breakdowns.map((b) => b.region.status)].includes("loading")}
+      conditions={JSON.stringify([c.period, c.comparison, c.customRange])}
+      root={pageRoot}
+    />
     <PageLayout width="wide" className={className} data-testid="strategic-dashboard">
       <PageHeader>
         <PageHeaderContent>

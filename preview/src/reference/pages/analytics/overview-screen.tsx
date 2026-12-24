@@ -173,6 +173,10 @@ function OverviewLoaded({
   // ---------------------------------------------------------------- 明細（上位。明細の閲覧の権限が必要）
   // 明細の権限。認可の再確認の間は「権限がない」と示さず、ほかの領域と同じく読み込み中にする（下の detailsRegion）
   const canDrill = can(access, ["analytics.view", "customers.view"])
+  // 権限を確認している間は、確認の前に明細へのリンクを示していた場合だけ、同じ場所を確保する（指標の高さを変えず、下の領域を動かさない）。
+  // この間、指標は読み込み中のため、リンクは見えず、押せない。リンクの権限がない利用者には、場所を作らない
+  const [couldDrill, setCouldDrill] = useState(canDrill)
+  if (!verifying && couldDrill !== canDrill) setCouldDrill(canDrill)
   const detailKey = key === null || detailScope.status !== "ready" || !canDrill ? null : JSON.stringify([key, metric, detailScope.filters])
   const details = useBrowseData<string | null, OverviewDetailsData<MetricId, Filters, DetailRow>>({
     query: detailKey,
@@ -234,9 +238,10 @@ function OverviewLoaded({
       freshness={!verifying && summary.isCurrent && summary.data ? { asOf: summary.data.asOf, timeZone: base.context.timeZone } : null}
       detailOrder={detailSortFor(metric).key === "amount" ? en ? `Highest ${detailColumnsFor(metric, locale).find((c) => c.id === "amount")!.header} first` : `${detailColumnsFor(metric).find((c) => c.id === "amount")!.header}の大きい順` : en ? `Newest ${detailColumnsFor(metric, locale).find((c) => c.id === "date")!.header} first` : `${detailColumnsFor(metric).find((c) => c.id === "date")!.header}の新しい順`}
       notice={notice}
-      drillLink={(request) => (canDrill ? router.linkProps(drillDestination(request, "analytics.overview")) : null)}
+      drillLink={(request) => (canDrill || (verifying === "pending" && couldDrill) ? router.linkProps(drillDestination(request, "analytics.overview")) : null)}
       comparisonLink={router.linkProps(siblingDestination("analytics.comparison", analysis.query, range ? day(range) : null, { metric: comparisonMetricIds.includes(metric) ? metric : undefined, dimension, basis }))}
       accessUnverified={accessUnverifiedOf(access)}
+      accessChecking={verifying === "pending"}
       restore={record?.position ?? null}
       onLeave={(position) => router.records.write<Record_>(RECORD, scopeKey, { position, cross: cross.snapshot })}
     />

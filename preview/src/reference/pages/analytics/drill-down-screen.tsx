@@ -245,6 +245,7 @@ function DrillDownLoaded({
         )
       }}
       accessUnverified={accessUnverifiedOf(access)}
+      accessChecking={verifying === "pending"}
       restore={record?.position ?? null}
       onLeave={(position) => router.records.write<Record_>(RECORD, scopeKey, { position, search: searchInput })}
     />

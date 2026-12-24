@@ -162,6 +162,8 @@ test.describe("Data List: conditions, URL and pages", () => {
     await page.evaluate(() => window.__fdReference!.control.failNext("customers.list", "unavailable", 1))
     await page.getByRole("button", { name: "2ページ目", exact: true }).click()
     await expect(page.getByText("顧客の一覧を取得できませんでした")).toBeVisible()
+    // 止めたページ送りはフォーカスできるため、理由を説明にする
+    await expect(page.getByRole("combobox", { name: "表示件数" })).toHaveAccessibleDescription("顧客の一覧を取得できませんでした")
     await page.getByRole("button", { name: "再試行" }).click()
     await expect(page.locator("[data-fetch-status]")).toHaveAttribute("data-fetch-status", "ready")
     // 押した「再試行」は消えるため、フォーカスを検索欄へ移す（<body> に落とさない）
@@ -171,6 +173,7 @@ test.describe("Data List: conditions, URL and pages", () => {
     await page.evaluate(() => window.__fdReference!.control.failNext("customers.list", "unavailable", 1))
     await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0002", { note: "外部の変更" }))
     await expect(page.getByTestId("data-list-refresh-failed")).toBeVisible()
+    await expect(page.getByRole("combobox", { name: "表示件数" })).toHaveAccessibleDescription("最新の一覧を取得できませんでした")
     await expect(rowNames(page)).toHaveCount(25)
     await expect(page.locator("[data-slot=data-table] [role=checkbox]").first()).toBeDisabled()
     await page.getByTestId("data-list-refresh-failed").getByRole("button", { name: "再試行" }).click()

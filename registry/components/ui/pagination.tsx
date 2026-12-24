@@ -140,14 +140,27 @@ function PaginationEllipsis({ className, ...props }: React.ComponentProps<"span"
 function useKeepFocus() {
   const ref = React.useRef<HTMLElement>(null)
   const pending = React.useRef(false)
+  // 移動の操作と同じ処理の中で画面が変わったか（変わる前に、利用者がスクロールできたか）
+  const immediate = React.useRef(false)
   const mark = () => {
     pending.current = Boolean(ref.current?.contains(document.activeElement))
+    immediate.current = true
+    window.setTimeout(() => (immediate.current = false), 0)
+  }
+  // 処理が終わるまでの間に、利用者がページ送りからフォーカスを移したら（何もない場所の押下も含む）、戻さない。
+  // 無効になったボタンからブラウザが外した場合と、ウィンドウを替えた場合（activeElement は変わらない）は、利用者が移したのではない。
+  const onBlur = (event: React.FocusEvent<HTMLElement>) => {
+    if (event.target.matches(":disabled") || event.target === document.activeElement) return
+    if (!event.currentTarget.contains(event.relatedTarget)) pending.current = false
   }
   React.useEffect(() => {
     if (!pending.current) return
-    pending.current = false
     const root = ref.current
     const active = document.activeElement as HTMLElement | null
+    // 処理中のボタン（aria-disabled）は、フォーカスを保つ。移動の結果が決まるまで待つ（決まる前の現在のページは、移動の前のページ）。
+    if (root && active && root.contains(active) && active.matches("[aria-disabled=true]")) return
+    pending.current = false
+    if (active && active !== document.body && !root?.contains(active)) return
     // 無効になったボタンは、ブラウザが後からフォーカスを外す（その時点ではまだ activeElement のことがある）。
     if (!root || (active && root.contains(active) && !active.matches(":disabled"))) return
     // 表示していないボタン（狭い領域の並びで隠した番号）は、フォーカスを受け取れないため除く。
@@ -158,9 +171,11 @@ function useKeepFocus() {
       [...root.querySelectorAll<HTMLElement>("[aria-current=page]")].find(visible) ??
       [...root.querySelectorAll<HTMLElement>("[data-slot=pagination-compact-current]")].find(visible) ??
       [...root.querySelectorAll<HTMLElement>("button:not(:disabled), a[href]")].find(visible)
-    target?.focus()
+    // 待つ間に利用者がスクロールした場合に、ページ送りの場所へ戻さない。待たずに変わった場合は、行の増減でページ送りが
+    // ウィンドウの外へ動くことがあるため、フォーカスした要素が見える位置までスクロールする
+    target?.focus({ preventScroll: !immediate.current })
   })
-  return { ref, mark }
+  return { ref, mark, onBlur }
 }
 
 type PaginationItemValue = number | "ellipsis-start" | "ellipsis-end"
@@ -226,6 +241,7 @@ function PageSizeSelect({
   unit,
   label = "表示件数",
   disabled = false,
+  disabledReasonId,
 }: {
   pageSize: number
   pageSizeOptions: readonly number[]
@@ -233,6 +249,7 @@ function PageSizeSelect({
   unit: string
   label?: string
   disabled?: boolean
+  disabledReasonId?: string
 }) {
   const id = React.useId()
   const items = pageSizeOptions.map((n) => ({ value: n, label: `${formatCount(n)}${unit}` }))
@@ -241,13 +258,28 @@ function PageSizeSelect({
       <span id={id} className="text-ui whitespace-nowrap text-muted-foreground">
         {label}
       </span>
-      <Select items={items} value={pageSize} disabled={disabled} onValueChange={(v) => v != null && onPageSizeChange(Number(v))}>
-        <SelectTrigger size="sm" aria-labelledby={id} className="w-auto min-w-28 text-ui pointer-coarse:min-h-12">
+      {/* 処理中もフォーカスを残す。Base UI の Select には focusableWhenDisabled がないため、値の変更（readOnly）と、開く操作を止める */}
+      <Select
+        items={items}
+        value={pageSize}
+        readOnly={disabled}
+        onOpenChange={(open, details) => open && disabled && details.cancel()}
+        onValueChange={(v) => v != null && onPageSizeChange(Number(v))}
+      >
+        <SelectTrigger
+          size="sm"
+          aria-labelledby={id}
+          aria-disabled={disabled || undefined}
+          aria-describedby={disabled ? disabledReasonId : undefined}
+          data-disabled={disabled ? "" : undefined}
+          className="w-auto min-w-28 text-ui pointer-coarse:min-h-12"
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           {items.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
+            // 開いている間に処理中になった場合に、選べないことを示す
+            <SelectItem key={item.value} value={item.value} disabled={disabled}>
               {item.label}
             </SelectItem>
           ))}
@@ -291,6 +323,8 @@ type PaginationControlsProps = {
   labels?: PaginationLabels
   /** 処理中。移動の操作を受け付けない */
   disabled?: boolean
+  /** disabled の理由の文の id。すぐに終わらない理由（取得の失敗など）で止める場合に渡す。止めた操作の説明（aria-describedby）になる */
+  disabledReasonId?: string
   className?: string
   "aria-label"?: string
 }
@@ -309,6 +343,7 @@ function PaginationControls({
   unit = "件",
   labels,
   disabled = false,
+  disabledReasonId,
   className,
   "aria-label": ariaLabel,
 }: PaginationControlsProps) {
@@ -330,8 +365,13 @@ function PaginationControls({
   const empty = known && totalCount === 0
   const from = (current - 1) * pageSize + 1
   const to = known ? Math.min(current * pageSize, totalCount) : current * pageSize
-  const canPrev = !disabled && current > 1
-  const canNext = !disabled && (pageCount !== undefined ? current < pageCount : hasNextPage)
+  // 処理中（disabled）は、押しても何もしないが、フォーカスは残す（focusableWhenDisabled）。利用者が操作していない再取得でも処理中に
+  // なるため、ネイティブの disabled にすると、フォーカスが失われる。最初と最後のページに着いた場合は、ネイティブの disabled にする。
+  const hasPrev = current > 1
+  const hasNext = pageCount !== undefined ? current < pageCount : hasNextPage
+  const describedBy = disabled ? disabledReasonId : undefined
+  const prev = { disabled: disabled || !hasPrev, focusableWhenDisabled: hasPrev, "aria-describedby": describedBy }
+  const next = { disabled: disabled || !hasNext, focusableWhenDisabled: hasNext, "aria-describedby": describedBy }
   const items = pageCount !== undefined && !empty ? getPaginationItems(current, pageCount, narrow ? 0 : siblingCount) : []
   const firstLast = (showFirstLast ?? (pageCount ?? 0) > 7) && !narrow
 
@@ -373,18 +413,19 @@ function PaginationControls({
             unit={unit}
             label={labels?.pageSize}
             disabled={disabled}
+            disabledReasonId={disabledReasonId}
             onPageSizeChange={(size) => onPageSizeChange(size, pageForPageSize(current, pageSize, size))}
           />
         )}
-        <Pagination aria-label={ariaLabel} ref={keep.ref as React.Ref<HTMLElement>}>
+        <Pagination aria-label={ariaLabel} ref={keep.ref as React.Ref<HTMLElement>} onBlur={keep.onBlur}>
           <PaginationContent>
             {(firstLast || (pageCount !== undefined && !empty)) && (
               <PaginationItem className={firstLast ? undefined : compactOnly}>
-                <PaginationFirst aria-label={labels?.first ?? "最初のページ"} disabled={!canPrev} onClick={() => go(1)} />
+                <PaginationFirst aria-label={labels?.first ?? "最初のページ"} {...prev} onClick={() => go(1)} />
               </PaginationItem>
             )}
             <PaginationItem>
-              <PaginationPrevious text={labels?.previous} disabled={!canPrev} onClick={() => go(current - 1)} />
+              <PaginationPrevious text={labels?.previous} {...prev} onClick={() => go(current - 1)} />
             </PaginationItem>
             {items.map((item) =>
               typeof item === "number" ? (
@@ -392,6 +433,8 @@ function PaginationControls({
                   <PaginationLink
                     isActive={item === current}
                     disabled={disabled && item !== current}
+                    focusableWhenDisabled
+                    aria-describedby={item !== current ? describedBy : undefined}
                     aria-label={labels?.page?.(item) ?? `${item}ページ目`}
                     onClick={() => item !== current && go(item)}
                   >
@@ -421,11 +464,11 @@ function PaginationControls({
               </PaginationItem>
             )}
             <PaginationItem>
-              <PaginationNext text={labels?.next} disabled={!canNext} onClick={() => go(current + 1)} />
+              <PaginationNext text={labels?.next} {...next} onClick={() => go(current + 1)} />
             </PaginationItem>
             {pageCount !== undefined && (firstLast || !empty) && (
               <PaginationItem className={firstLast ? undefined : compactOnly}>
-                <PaginationLast aria-label={labels?.last ?? "最後のページ"} disabled={!canNext} onClick={() => go(pageCount)} />
+                <PaginationLast aria-label={labels?.last ?? "最後のページ"} {...next} onClick={() => go(pageCount)} />
               </PaginationItem>
             )}
           </PaginationContent>
@@ -490,7 +533,7 @@ function CursorPagination({
             onPageSizeChange={onPageSizeChange}
           />
         )}
-        <Pagination aria-label={ariaLabel} ref={keep.ref as React.Ref<HTMLElement>}>
+        <Pagination aria-label={ariaLabel} ref={keep.ref as React.Ref<HTMLElement>} onBlur={keep.onBlur}>
           <PaginationContent>
             <PaginationItem>
               <PaginationPrevious

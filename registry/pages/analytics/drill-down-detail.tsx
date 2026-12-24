@@ -86,6 +86,8 @@ type DrillDownDetailProps<R extends RowData, S extends string, F extends Analyti
    * 渡している間は、result に値があっても使わない（開いている簡易の詳細と、選んだ区分の名前を含む）
    */
   accessUnverified?: AccessUnverifiedState | null
+  /** 最新の認可を確認している間（領域を読み込み中にしている）。確認の間に外れた操作のフォーカスを、成功した後に戻すために使う */
+  accessChecking?: boolean
   restore?: AnalysisPosition | null
   onRestored?: () => void
   onLeave?: (position: AnalysisPosition) => void
@@ -113,6 +115,7 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
   open,
   renderDetail,
   accessUnverified,
+  accessChecking = false,
   restore,
   onRestored,
   onLeave,
@@ -188,7 +191,8 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
     <PageLayout width="wide" data-testid="drill-down-detail">
       <RecheckReturn
         unverified={Boolean(accessUnverified)}
-        hidden={Boolean(accessUnverified) || result.status === "loading"}
+        checking={accessChecking}
+        hidden={Boolean(accessUnverified) || accessChecking || result.status === "loading"}
         conditions={JSON.stringify([metric.id, conditions.range, conditions.filters, search.value, sort.key, sort.desc, page.index, page.size])}
         root={root}
         scrollElement={scrollElement}
