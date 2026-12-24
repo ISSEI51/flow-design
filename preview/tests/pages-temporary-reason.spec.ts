@@ -134,6 +134,8 @@ const text = {
     opsApplications: "申込を利用できないため、操作できません。",
     opsJobs: "取り込みと長時間の処理を利用できないため、操作できません。",
     listOffline: "オフラインのため操作できません。接続が戻ると操作できます",
+    listChecking: "接続を確認しています。確認できるまで操作できません",
+    adminChecking: "接続を確認しています。確認できるまで、この操作は行えません",
     adminService: "障害のため、この機能は一時的に利用できません",
   },
   en: {
@@ -141,6 +143,8 @@ const text = {
     opsApplications: "This action is unavailable because applications is not available.",
     opsJobs: "This action is unavailable because imports is not available.",
     listOffline: "Unavailable offline. Available again when the connection returns.",
+    listChecking: "Checking the connection. Unavailable until confirmed.",
+    adminChecking: "Checking the connection. Unavailable until confirmed",
     adminService: "This feature is temporarily unavailable because of a service issue",
   },
 } as const
@@ -666,10 +670,11 @@ test.describe("開いているメニューの理由が変わる", { tag: "@webki
         return { moved, lines: [...lines] }
       })
   }
+  // names は、理由の前に示す、止めた操作の名前（接続と機能の停止の理由のとき）。checking は、接続の確認中の理由
   const menus = {
-    "Data List": { route: "data.list", guard: "data-list-create", item: "data-list-row-archive", trigger: (page: Page) => page.getByTestId("data-list-row-menu").first() },
-    "Record Detail": { route: "data.detail", guard: "record-detail-edit", item: "record-detail-archive", trigger: (page: Page) => page.getByTestId("record-detail-more") },
-    "Member Management": { route: "admin.members", guard: "members-invite", item: "members-menu-remove", trigger: (page: Page) => page.locator("[data-testid^=members-row-menu-]").first() },
+    "Data List": { names: { ja: "編集、アーカイブ：", en: "Edit, Archive: " }, checking: "listChecking", route: "data.list", guard: "data-list-create", item: "data-list-row-archive", trigger: (page: Page) => page.getByTestId("data-list-row-menu").first() },
+    "Record Detail": { names: { ja: "", en: "" }, checking: "listChecking", route: "data.detail", guard: "record-detail-edit", item: "record-detail-archive", trigger: (page: Page) => page.getByTestId("record-detail-more") },
+    "Member Management": { names: { ja: "「詳細を表示」以外：", en: "All except “Show details”: " }, checking: "adminChecking", route: "admin.members", guard: "members-invite", item: "members-menu-remove", trigger: (page: Page) => page.locator("[data-testid^=members-row-menu-]").first() },
   } as const
   const unavailable = { ja: "いまは操作できません", en: "Unavailable now" } as const
   /** 一覧を取得し直している間に、Data List の行のメニューを開く。names は、接続の理由が示す、止めた操作の名前 */
@@ -683,19 +688,20 @@ test.describe("開いているメニューの理由が変わる", { tag: "@webki
     await trigger.click()
     await openedOverlay(page.getByRole("menu"))
     await stopped(archive)
-    return { names: locale === "en" ? "Edit, Archive: " : "編集、アーカイブ：", archive }
+    return { names: menus["Data List"].names[locale], archive }
   }
   const menuWidths = Array.from({ length: 120 }, (_, i) => 160 + i * 4)
   /**
-   * 開いたときの文の高さに収まる、最初の候補を返す（どれも収まらない場合は空）。理由が開いたときと違う間に使う。書体によって必要な行の数が
-   * 違うため、期待する文は、画面の中で測って決める。width を渡すと、メニューの幅を変えてから測る
+   * 開いたときの文の高さに収まる、最初の候補を返す（どれも収まらない場合は空）。書体によって必要な行の数が違うため、期待する文は、画面の中で
+   * 測って決める。width を渡すと、メニューの幅を変えてから測る
    */
   const fitting = (page: Page, widths: (number | null)[], candidates: string[]) =>
     page.evaluate(
       ({ widths, candidates }) => {
         const menu = document.querySelector<HTMLElement>("[role=menu]")!
         const line = menu.querySelector<HTMLElement>("[data-slot=menu-blocked-reason]")!
-        const opening = line.querySelector<HTMLElement>(":scope > [aria-hidden=true]")!
+        // 理由が開いたときと同じ間は、見えている文が、開いたときの文
+        const opening = line.querySelector<HTMLElement>(":scope > [aria-hidden=true]") ?? (line.firstElementChild as HTMLElement)
         return widths.map((width) => {
           if (width) for (const name of ["width", "min-width", "max-width"]) menu.style.setProperty(name, `${width}px`)
           const height = (text: string) => {
@@ -707,7 +713,7 @@ test.describe("開いているメニューの理由が変わる", { tag: "@webki
             probe.remove()
             return offsetHeight
           }
-          return { width, expected: candidates.find((text) => height(text) <= opening.offsetHeight) ?? "" }
+          return { width, expected: candidates.find((text) => height(text) <= opening.offsetHeight) ?? "", height: line.offsetHeight }
         })
       },
       { widths, candidates },
@@ -717,7 +723,7 @@ test.describe("開いているメニューの理由が変わる", { tag: "@webki
     page.locator("[data-slot=menu-blocked-reason]").evaluate((line) => [...line.children].find((e) => e.getAttribute("aria-hidden") !== "true" && !e.classList.contains("sr-only"))?.textContent ?? "")
 
   for (const locale of ["ja", "en"] as const) {
-    for (const [name, { route, guard, item: itemId, trigger: find }] of Object.entries(menus)) {
+    for (const [name, { names, checking, route, guard, item: itemId, trigger: find }] of Object.entries(menus)) {
       test(`${name}（${locale}）：オフラインから、接続の確認を経て回復するまで、項目は動かず、終わった理由を見せない`, async ({ page }) => {
         await openScreen(page, locale, { route, control: `[data-testid=${guard}]` })
         await setState(page, "connection", true)
@@ -726,6 +732,7 @@ test.describe("開いているメニューの理由が変わる", { tag: "@webki
         await find(page).click()
         await openedOverlay(page.getByRole("menu"))
         await stopped(page.getByTestId(itemId))
+        const [{ expected }] = await fitting(page, [null], [`${names[locale]}${text[locale][checking]}`, `${names[locale]}${unavailable[locale]}`])
         const seenSoFar = await watchMenu(page)
         await setState(page, "connection", false)
         await usable(page.getByTestId(itemId))
@@ -734,32 +741,25 @@ test.describe("開いているメニューの理由が変わる", { tag: "@webki
         expect(moved).toBeLessThanOrEqual(0.5)
         // オフライン → 接続の確認中 → なし。前の理由は、次の理由に替わった後に見えない
         expect(lines[0]).toMatch(locale === "en" ? /offline/ : /オフライン/)
-        expect(lines.slice(1).join()).toMatch(locale === "en" ? /Checking/ : /接続を確認/)
+        expect(expected).not.toBe("")
+        expect(lines.slice(1)).toContain(expected)
         expect(lines.slice(1).join()).not.toMatch(/offline|オフライン/)
       })
     }
 
     test(`Data List（${locale}）：開いたときより長い理由に変わっても、項目は動かず、説明は新しい理由の全文になる`, async ({ page }) => {
       const reload = locale === "en" ? /^Archive: .*retrieved again/ : /^アーカイブ：一覧を取得し直す/
-      const stoppedNames = locale === "en" ? "Edit, Archive: " : "編集、アーカイブ："
-      const short = `${stoppedNames}${locale === "en" ? "Unavailable now" : "いまは操作できません"}`
-      await openScreen(page, locale, { route: "data.list", control: "[data-testid=data-list-create]" })
-      const trigger = page.getByTestId("data-list-row-menu").first()
-      const archive = page.getByTestId("data-list-row-archive")
-      await expect(trigger).toBeVisible()
-      await page.evaluate(() => window.__fdReference!.control.hold("customers.list"))
-      await page.getByRole("columnheader").getByRole("button").first().click()
-      await trigger.click()
-      await openedOverlay(page.getByRole("menu"))
-      await stopped(archive)
+      const { names, archive } = await openLoadingMenu(page, locale)
+      const [{ expected }] = await fitting(page, [null], [`${names}${text[locale].listOffline}`, `${names}${unavailable[locale]}`])
       const seenSoFar = await watchMenu(page)
       await setState(page, "connection", true)
       await expect(archive).toHaveAccessibleDescription(text[locale].listOffline)
       await expect(page.getByRole("menuitem", { name: locale === "en" ? "Edit" : "編集" })).toHaveAccessibleDescription(text[locale].listOffline)
       const changed = await seenSoFar()
       expect(changed.moved).toBeLessThanOrEqual(0.5)
-      // 日本語の新しい理由は、どの書体でも開いたときより長い。英語は長さが近く、書体によっては同じ行の数に収まる
-      expect(locale === "en" ? [short, `${stoppedNames}${text.en.listOffline}`] : [short]).toContain(changed.lines.at(-1))
+      // 新しい理由は、開いたときより長い。書体によっては、同じ行の数に収まる
+      expect(expected).not.toBe("")
+      expect(changed.lines.at(-1)).toBe(expected)
       // 開いたときの理由に戻れば、その文をもう一度見せる
       await setState(page, "connection", false)
       await expect(archive).toHaveAccessibleDescription(locale === "en" ? /retrieved again/ : /取得し直す/)
@@ -780,8 +780,10 @@ test.describe("開いているメニューの理由が変わる", { tag: "@webki
       const wide = all.find((e) => e.expected === full)!.width
       const narrow = all.find((e) => e.expected !== full)!.width
       for (const width of [wide, narrow, wide]) {
-        const [{ expected }] = await measure([width])
+        // height は、文を選び直す前の行の高さ。前の文が収まらない間も、メニューの高さを変えない（変わると、メニューの位置の計算が遅れる）
+        const [{ expected, height }] = await measure([width])
         await expect.poll(() => shownReason(page), `メニューの幅 ${width}px`).toBe(expected)
+        expect(await page.locator("[data-slot=menu-blocked-reason]").evaluate((line) => (line as HTMLElement).offsetHeight)).toBe(height)
         await expect(archive).toHaveAccessibleDescription(text[locale].listOffline)
       }
       await page.locator("[role=menu]").evaluate((menu) => ["width", "min-width", "max-width"].forEach((name) => (menu as HTMLElement).style.removeProperty(name)))
@@ -793,8 +795,7 @@ test.describe("開いているメニューの理由が変わる", { tag: "@webki
     })
 
     test(`Member Management（${locale}）：接続の確認中に開き、機能が停止しても、項目は動かず、説明は新しい理由の全文になる`, async ({ page }) => {
-      const { route, guard, item, trigger } = menus["Member Management"]
-      const except = locale === "en" ? "All except “Show details”: " : "「詳細を表示」以外："
+      const { names, route, guard, item, trigger } = menus["Member Management"]
       const service = locale === "en" ? "This feature is temporarily unavailable because of a service issue" : text.ja.adminService
       await openScreen(page, locale, { route, control: `[data-testid=${guard}]` })
       await setState(page, "connection", true)
@@ -805,13 +806,15 @@ test.describe("開いているメニューの理由が変わる", { tag: "@webki
       await trigger(page).scrollIntoViewIfNeeded()
       await trigger(page).click()
       await openedOverlay(page.getByRole("menu"))
+      const [{ expected }] = await fitting(page, [null], [`${names[locale]}${service}`, `${names[locale]}${unavailable[locale]}`])
       const seenSoFar = await watchMenu(page)
       await setState(page, "members", true)
       await expect(page.getByTestId(item)).toHaveAccessibleDescription(service)
       const { moved, lines } = await seenSoFar()
       expect(moved).toBeLessThanOrEqual(0.5)
       expect(lines[0]).toMatch(locale === "en" ? /Checking/ : /接続を確認/)
-      expect([`${except}${service}`, `${except}${locale === "en" ? "Unavailable now" : "いまは操作できません"}`]).toContain(lines.at(-1))
+      expect(expected).not.toBe("")
+      expect(lines.at(-1)).toBe(expected)
     })
   }
 
@@ -820,7 +823,7 @@ test.describe("開いているメニューの理由が変わる", { tag: "@webki
   test("Data List：開いたときの理由に戻っている間に幅が変わった後、同じ理由がもう一度現れても、収まる文を選び直す", async ({ page }) => {
     const { names, archive } = await openLoadingMenu(page, "ja")
     const offline = `${names}${text.ja.listOffline}`
-    const checking = `${names}接続を確認しています。確認できるまで操作できません`
+    const checking = `${names}${text.ja.listChecking}`
     await setState(page, "connection", true)
     await expect(archive).toHaveAccessibleDescription(text.ja.listOffline)
     const [forOffline, forChecking] = [await fitting(page, menuWidths, [offline]), await fitting(page, menuWidths, [checking])]
@@ -834,6 +837,54 @@ test.describe("開いているメニューの理由が変わる", { tag: "@webki
     await setState(page, "connection", true)
     await expect(archive).toHaveAccessibleDescription(text.ja.listOffline)
     await expect.poll(() => shownReason(page)).toBe(offline)
+  })
+
+  // CI の WebKit で起きた順序（run 51506081481）を作る：大きさの変化が知らされ、文を選び直す前に、メニューが狭くなる。狭い幅で選んだ後、
+  // 次の描画の前に、元の幅へ戻る。大きさは最後に知らされたときと同じため、ブラウザは変化を知らせない
+  test("Data List：文を選び直す間だけメニューが狭くなっても、元の幅に収まる文を示す", async ({ page }) => {
+    const { names, archive } = await openLoadingMenu(page, "ja")
+    const offline = `${names}${text.ja.listOffline}`
+    const all = await fitting(page, menuWidths, [offline])
+    const narrow = all.find((e) => !e.expected)!.width!
+    const wide = all.filter((e) => e.expected && e.width! > narrow).map((e) => e.width!)
+    await fitting(page, [wide[0]], [])
+    // 部品の監視より先に作ると、知らせも先に届く。ここで予約した処理は、文を選び直す処理の前に行われる
+    await page.evaluate((narrow) => {
+      const w = window as unknown as { __fdNarrowOnce: number | null; __fdNarrowed: string[] }
+      w.__fdNarrowOnce = null
+      w.__fdNarrowed = []
+      const menu = document.querySelector<HTMLElement>("[role=menu]")!
+      const line = menu.querySelector<HTMLElement>("[data-slot=menu-blocked-reason]")!
+      const resize = (width: number) => ["width", "min-width", "max-width"].forEach((name) => menu.style.setProperty(name, `${width}px`))
+      const channel = new MessageChannel()
+      channel.port1.onmessage = ({ data }) => {
+        resize(data.width)
+        if (data.width === narrow) channel.port2.postMessage({ width: data.back })
+      }
+      new ResizeObserver(() => {
+        const back = w.__fdNarrowOnce
+        w.__fdNarrowOnce = null
+        if (back) channel.port2.postMessage({ width: narrow, back })
+      }).observe(line)
+      new MutationObserver(() => w.__fdNarrowed.push(menu.style.width)).observe(menu, { attributes: true, attributeFilter: ["style"] })
+    }, narrow)
+    await setState(page, "connection", true)
+    await expect(archive).toHaveAccessibleDescription(text.ja.listOffline)
+    await expect.poll(() => shownReason(page)).toBe(offline)
+    for (let i = 0; i < 6; i++) {
+      const width = wide[1 + (i % 2)]
+      await page.evaluate((width) => {
+        const w = window as unknown as { __fdNarrowOnce: number | null; __fdNarrowed: string[] }
+        w.__fdNarrowed.length = 0
+        w.__fdNarrowOnce = width
+        for (const name of ["width", "min-width", "max-width"]) document.querySelector<HTMLElement>("[role=menu]")!.style.setProperty(name, `${width}px`)
+      }, width)
+      await expect.poll(() => page.evaluate(() => (window as unknown as { __fdNarrowed: string[] }).__fdNarrowed)).toEqual([`${width}px`, `${narrow}px`, `${width}px`])
+      await expect.poll(() => shownReason(page), `${i + 1} 回目`).toBe(offline)
+      // 次の描画の後も変わらない
+      await page.evaluate(async () => { for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame) })
+      expect(await shownReason(page)).toBe(offline)
+    }
   })
 })
 

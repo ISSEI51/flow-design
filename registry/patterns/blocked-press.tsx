@@ -53,32 +53,50 @@ function MenuBlockedReason({ id, prefix = "", locale = "ja", children, className
   const [opening] = React.useState({ prefix, children })
   const placed = Boolean(opening.children)
   const changed = placed && (children !== opening.children || prefix !== opening.prefix)
-  // 開いたときの文の大きさ。文字の大きさかメニューの幅が変わったことを知るために使う
-  const [size, setSize] = React.useState("")
+  // 文字の大きさかメニューの幅が変わった回数
+  const [resized, setResized] = React.useState(0)
   // 示す文の候補：0 は理由、1 は短い文、2 は示さない。文か大きさが変わるたびに 0 から選び直す
-  const key = `${size}\n${prefix}\n${children ?? ""}`
+  const key = `${resized}\n${prefix}\n${children ?? ""}`
   const [fallback, setFallback] = React.useState({ key, level: 0 })
   const level = changed && fallback.key === key ? fallback.level : 0
   const openingRef = React.useRef<HTMLSpanElement>(null)
   const shownRef = React.useRef<HTMLSpanElement>(null)
+  const watch = React.useRef<{ size: string; again: () => void } | null>(null)
   // 描画の前に、開いたときの文の高さと比べる
   React.useLayoutEffect(() => {
-    if (openingRef.current && shownRef.current && shownRef.current.offsetHeight > openingRef.current.offsetHeight) setFallback({ key, level: level + 1 })
+    const opening = openingRef.current
+    if (!opening) return
+    // 知らされていない大きさで比べた場合は、次の描画で必ず選び直す。その前に元の大きさに戻ると、ブラウザは変化を知らせない
+    if (watch.current && watch.current.size !== sizeOf(opening)) watch.current.again()
+    if (shownRef.current && shownRef.current.offsetHeight > opening.offsetHeight) setFallback({ key, level: level + 1 })
   }, [key, level])
+  // 監視するのは、理由が開いたときと違う間だけ。監視していない間に大きさが変わった場合も、前の大きさで選んだ文を使わない
   React.useLayoutEffect(() => {
     const element = openingRef.current
     if (!element) return
-    const read = () => `${element.offsetWidth}x${element.offsetHeight}`
-    let last = read()
-    // 監視するのは、理由が開いたときと違う間だけ。監視していない間に大きさが変わった場合も、前の大きさで選んだ文を使わない
-    setSize(last)
+    let stale = false
     const observer = new ResizeObserver(() => {
-      if (read() === last) return
-      last = read()
-      setSize(last)
+      const size = sizeOf(element)
+      if (size === state.size && !stale) return
+      state.size = size
+      stale = false
+      setResized((count) => count + 1)
     })
+    const state = {
+      size: sizeOf(element),
+      again: () => {
+        stale = true
+        observer.unobserve(element)
+        observer.observe(element)
+      },
+    }
     observer.observe(element)
-    return () => observer.disconnect()
+    watch.current = state
+    setResized((count) => count + 1)
+    return () => {
+      observer.disconnect()
+      watch.current = null
+    }
   }, [changed])
   const reason = (
     <span id={id} data-blocked-reason="" className={level > 0 ? "sr-only" : undefined}>
@@ -133,17 +151,18 @@ function MenuBlockedReason({ id, prefix = "", locale = "ja", children, className
       ref={ref}
       role="none"
       data-slot="menu-blocked-reason"
-      className={cn("relative grid w-0 min-w-full grid-cols-[minmax(0,1fr)] items-start px-3 pt-2 pb-1 text-caption text-muted-foreground [word-break:auto-phrase]", !children && "invisible", className)}
+      className={cn("relative grid w-0 min-w-full grid-cols-[minmax(0,1fr)] items-start overflow-clip px-3 pt-2 pb-1 text-caption text-muted-foreground [word-break:auto-phrase]", !children && "invisible", className)}
     >
-      {/* 開いたときの文を、見えないまま残し、行の高さを保つ（画面の幅や文字の大きさが変わっても、高さは文に合う） */}
+      {/* 開いたときの文を、見えないまま残し、行の高さを保つ（画面の幅や文字の大きさが変わっても、高さは文に合う）。
+          示す文は、行の高さを変えない（absolute）。文字の大きさが変わった直後の、選び直す前の文で、メニューの高さが変わり、位置の計算が遅れるため */}
       {changed && (
-        <span ref={openingRef} aria-hidden="true" className="invisible col-start-1 row-start-1">
+        <span ref={openingRef} aria-hidden="true" className="invisible [grid-area:1/1/2/2]">
           {opening.prefix}
           {opening.children}
         </span>
       )}
       {children && level < 2 && (
-        <span ref={shownRef} className="col-start-1 row-start-1">
+        <span ref={shownRef} className={cn("[grid-area:1/1/2/2]", changed && "absolute inset-x-0 top-0")}>
           {prefix}
           {level === 0 ? reason : locale === "en" ? "Unavailable now" : "いまは操作できません"}
         </span>
@@ -151,6 +170,12 @@ function MenuBlockedReason({ id, prefix = "", locale = "ja", children, className
       {children && level > 0 && reason}
     </div>
   )
+}
+
+/** 要素の大きさ。小数を含み、表示の動き（transform）の影響を受けない */
+function sizeOf(element: Element) {
+  const { width, height } = getComputedStyle(element)
+  return `${width} ${height}`
 }
 
 // 1 つの押下を、内側（Dialog、RestrictedAction）と外側（ページ）の両方で扱わない

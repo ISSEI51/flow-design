@@ -70,7 +70,7 @@ export function administrationRestrictionText<P extends string, F extends string
       return "This feature is temporarily unavailable because of a service issue"
     case "connectivity":
       return reason.status === "unconfirmed"
-        ? "Checking the connection. Unavailable until the check succeeds"
+        ? "Checking the connection. Unavailable until confirmed"
         : "Unavailable offline. Available again when the connection returns"
     case "pending":
       return "Wait for the current operation to finish"
