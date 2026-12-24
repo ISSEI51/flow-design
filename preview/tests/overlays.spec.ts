@@ -3301,6 +3301,25 @@ test.describe("menus with 200% text", { tag: "@webkit" }, () => {
         // ショートカットは 1 行のまま
         for (const shortcut of await menu.locator("[data-slot=dropdown-menu-shortcut]").all()) expect(await shortcut.evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getClientRects().length })).toBe(1)
       })
+
+  // Select は、100% の文字でも同じ語が切れた（390px の画面で 269px）。選択肢とグループの名前の両方を確かめる
+  for (const width of [320, 390])
+    test(`Select: a long word without a break is not cut in a ${width} px window`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await open(page, "select")
+      await page.getByRole("combobox", { name: "担当部署" }).click()
+      const menu = page.locator("[data-slot=select-content]")
+      await openedOverlay(menu)
+      for (const part of ["select-item", "select-label"]) {
+        const text = menu.locator(`[data-slot=${part}]`).first()
+        await text.evaluate((e, address) => {
+          document.createTreeWalker(e, NodeFilter.SHOW_TEXT).nextNode()!.nodeValue = address
+        }, address)
+        await expect(text).toContainText(address)
+        expect(await menuTextCut(text), part).toBe(0)
+      }
+      expect(await menuOverflow(menu)).toEqual({ left: 0, right: 0, inside: 0 })
+    })
 })
 
 // 非出荷の診断（overlays-focus-order-diagnostic.ts）：元の recordFocus を呼んだ直後に、Linux の webkit の :1466 の場合だけ、

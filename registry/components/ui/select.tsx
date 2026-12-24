@@ -332,7 +332,7 @@ function SelectLabel({ className, ...props }: SelectPrimitive.GroupLabel.Props) 
   return (
     <SelectPrimitive.GroupLabel
       data-slot="select-label"
-      className={cn("px-3 py-1 text-caption text-muted-foreground", className)}
+      className={cn("px-3 py-1 text-caption text-muted-foreground [overflow-wrap:anywhere]", className)}
       {...props}
     />
   )
@@ -357,7 +357,7 @@ function SelectItem({ className, children, ...props }: SelectPrimitive.Item.Prop
       )}
       {...props}
     >
-      <SelectPrimitive.ItemText className="min-w-0 flex-1 whitespace-normal [word-break:auto-phrase]">{children}</SelectPrimitive.ItemText>
+      <SelectPrimitive.ItemText className="min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere] [word-break:auto-phrase]">{children}</SelectPrimitive.ItemText>
       <SelectPrimitive.ItemIndicator
         data-slot="select-item-indicator"
         className="pointer-events-none absolute right-3 flex items-center"
