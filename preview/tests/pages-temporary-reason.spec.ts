@@ -1277,6 +1277,9 @@ test("Operational Dashboard：接続が戻った後の権限の確認の間は�
 })
 
 test("サービスに届かない場合は、ヘッダーの詳細から再接続を試せる。ページの理由は、ヘッダーと食い違わない", { tag: "@webkit" }, async ({ page }) => {
+  // 時計は、画面を開く前に置き換える。install は、Date を 0 から始まる時計に替えてから、現在の時刻を設定する（2 回の要求）。画面を開いた後では、
+  // 模擬の時計の 250ms ごとの処理が、その間に 0 を読むことがあり、次の回で約 57 年進んで、ログインの期限が切れる（CI の run 51535371515）
+  await page.clock.install()
   await open(page, "ja", "admin.members")
   const invite = page.getByTestId("members-invite")
   await usable(invite)
@@ -1284,7 +1287,6 @@ test("サービスに届かない場合は、ヘッダーの詳細から再接�
   // オフラインの間は、ページも「オフライン」と示す（「接続を確認しています」と示さない）
   await describes(invite, "オフラインのため利用できません")
   await expect(invite).not.toHaveAccessibleDescription(/接続を確認しています/)
-  await page.clock.install()
   await page.evaluate(() => window.__fdReference!.control.failAlways("system.probe", "network-before"))
   await setState(page, "connection", false)
   // 自動の確認が上限に達するまで進める（間隔は 2、4、8、16 秒）
