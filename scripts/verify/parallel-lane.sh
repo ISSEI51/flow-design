@@ -101,12 +101,14 @@ event browser-install-start
 node scripts/verify/apt-sources.mjs prune
 code=$?
 if [ "$code" -eq 0 ]; then
-  npx playwright install --with-deps "${BROWSERS[@]}"
+  # npx playwright install --with-deps, ended when it makes no progress and then repeated once; a repetition adds the
+  # events browser-install-timeout and browser-install-retry.
+  node scripts/verify/install-browsers.mjs --evidence "$OUT" --lane "$LANE" "${BROWSERS[@]}"
   code=$?
 fi
 event browser-install-end
 if [ "$code" -ne 0 ]; then
-  printf 'browser installation failed: exit %s\n' "$code" >&2
+  printf 'browser installation failed: exit %s; no test has run\n' "$code" >&2
   exit "$code"
 fi
 node scripts/verify/measure-runtime-versions.mjs "$OUT/runtime-versions.json" "$LANE" || exit $?

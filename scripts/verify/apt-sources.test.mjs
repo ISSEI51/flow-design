@@ -208,6 +208,8 @@ test("the command changes nothing without /etc/apt and reports a failure with ex
 // (a one-line `run:`, or a line of a `run: |` block).
 const APT_INSTALL = /playwright install(?:-deps\b|\b[^\n]*--with-deps\b)/g
 const PRUNE = "node scripts/verify/apt-sources.mjs prune"
+// The only command that may install with apt: it runs `playwright install --with-deps` and ends it when it makes no progress.
+const LIMITED = "node scripts/verify/install-browsers.mjs"
 
 /**
  * The shell command lines of a part of a workflow: the value of a one-line `run:`, and the lines of a `run: |` or
@@ -227,32 +229,36 @@ function commandLines(text) {
   return commands.map((line) => line.trim()).filter((line) => line && !line.startsWith("#"))
 }
 
-/** Installs in a workflow without the prune command before them in the same job. */
+const installsOf = (text) => [...text.matchAll(APT_INSTALL), ...text.matchAll(new RegExp(`${LIMITED.replaceAll(".", "\\.")} `, "g"))]
+  .sort((a, b) => a.index - b.index)
+
+/** Installs in a workflow without the prune command before them in the same job, or without the limit of install-browsers.mjs. */
 function workflowProblems(text, name) {
   const problems = []
-  for (const install of text.matchAll(APT_INSTALL)) {
+  for (const install of installsOf(text)) {
     const jobs = [...text.slice(0, install.index).matchAll(/^ {2}[A-Za-z0-9_-]+:[ \t]*$/gm)]
     const job = jobs.at(-1)
     const line = text.slice(0, install.index).split("\n").length
     if (!job) { problems.push(`${name}:${line} is not inside a job`); continue }
     if (!commandLines(text.slice(job.index, install.index)).some((command) => command.startsWith(PRUNE)))
       problems.push(`${name}:${line} (${job[0].trim()}) installs without ${PRUNE} before it`)
+    if (!install[0].startsWith(LIMITED)) problems.push(`${name}:${line} (${job[0].trim()}) installs without a limit; use ${LIMITED}`)
   }
   return problems
 }
 
 test("the browser install check finds an install in any workflow and in a run block", () => {
-  const ok = "jobs:\n  a:\n    steps:\n      - run: node scripts/verify/apt-sources.mjs prune\n      - run: npx playwright install --with-deps chromium\n"
+  const ok = `jobs:\n  a:\n    steps:\n      - run: node scripts/verify/apt-sources.mjs prune\n      - run: ${LIMITED} chromium\n`
   assert.deepEqual(workflowProblems(ok, "ok.yml"), [])
-  const block = "jobs:\n  a:\n    steps:\n      - run: npm ci\n      - run: |\n          npm run build\n          npx playwright install --with-deps webkit\n"
+  const block = `jobs:\n  a:\n    steps:\n      - run: npm ci\n      - run: |\n          npm run build\n          ${LIMITED} webkit\n`
   assert.deepEqual(workflowProblems(block, "pages-x.yml"), ["pages-x.yml:7 (a:) installs without node scripts/verify/apt-sources.mjs prune before it"])
   // The prune of another job does not count.
-  const other = "jobs:\n  a:\n    steps:\n      - run: node scripts/verify/apt-sources.mjs prune\n  b:\n    steps:\n      - run: npx playwright install-deps\n"
+  const other = `jobs:\n  a:\n    steps:\n      - run: node scripts/verify/apt-sources.mjs prune\n  b:\n    steps:\n      - run: ${LIMITED} chromium\n`
   assert.equal(workflowProblems(other, "x.yml").length, 1)
   // An install without system packages does not use apt.
   assert.deepEqual(workflowProblems("jobs:\n  a:\n    steps:\n      - run: npx playwright install chromium\n", "x.yml"), [])
   // The prune command counts only as a command: a line of a run block, or a one-line run (PR #95 review, nit B).
-  const install = "      - run: |\n          npx playwright install --with-deps webkit\n"
+  const install = `      - run: |\n          ${LIMITED} webkit\n`
   assert.deepEqual(workflowProblems(`jobs:\n  a:\n    steps:\n      - run: |\n          npm ci\n          ${PRUNE}\n${install}`, "x.yml"), [])
   assert.deepEqual(workflowProblems(`jobs:\n  a:\n    steps:\n      - name: prune\n        run: >-\n          ${PRUNE}\n        env:\n          CI: "true"\n${install}`, "x.yml"), [])
   for (const [what, before] of [
@@ -262,26 +268,38 @@ test("the browser install check finds an install in any workflow and in a run bl
     ["an if: condition", `      - if: \${{ !contains('${PRUNE}', 'x') }}\n        run: npm ci\n`],
     ["an env value", `      - run: npm ci\n        env:\n          NOTE: ${PRUNE}\n`],
   ]) assert.deepEqual(workflowProblems(`jobs:\n  a:\n    steps:\n${before}${install}`, "x.yml").length, 1, what)
+  // An install that does not go through install-browsers.mjs has no limit (run 51531649604 waited 2 h 42 min).
+  for (const command of ["npx playwright install --with-deps chromium", "npx playwright install-deps", "timeout 10m npx playwright install webkit --with-deps"])
+    assert.deepEqual(workflowProblems(`jobs:\n  a:\n    steps:\n      - run: ${PRUNE}\n      - run: ${command}\n`, "x.yml"),
+      [`x.yml:5 (a:) installs without a limit; use ${LIMITED}`], command)
 })
 
-test("every browser install in the workflows removes the unused apt sources first", () => {
+test("every browser install in the workflows and scripts removes the unused apt sources first and has the limit", () => {
   const dir = new URL("../../.github/workflows/", import.meta.url)
   let installs = 0
   for (const name of readdirSync(dir).filter((file) => /\.ya?ml$/.test(file)).sort()) {
     const text = readFileSync(new URL(name, dir), "utf8")
-    installs += [...text.matchAll(APT_INSTALL)].length
+    installs += installsOf(text).length
     assert.deepEqual(workflowProblems(text, name), [])
   }
   assert.equal(installs, 2, "registry-install and site-browser in quality.yml")
   // In the two one-line steps of quality.yml, the prune is the step right before the install.
   const workflow = readFileSync(new URL("quality.yml", dir), "utf8")
-  for (const install of workflow.matchAll(/^ {6}- run: npx playwright install --with-deps .*$/gm)) {
-    const before = workflow.slice(0, install.index).trimEnd().split("\n").at(-1)
+  for (const install of workflow.matchAll(/^ {6}- run: node scripts\/verify\/install-browsers\.mjs .*$/gm)) {
+    const before = workflow.slice(0, install.index).trimEnd().split("\n").filter((line) => !line.trim().startsWith("#")).at(-1)
     assert.equal(before, `      - run: ${PRUNE}`, install[0])
   }
   const lane = readFileSync(new URL("./parallel-lane.sh", import.meta.url), "utf8")
   const prunePos = lane.indexOf("node scripts/verify/apt-sources.mjs prune")
   assert.ok(prunePos > lane.indexOf("event browser-install-start"), "the lane records the pruning inside its install phase")
-  assert.ok(prunePos < lane.indexOf('npx playwright install --with-deps "${BROWSERS[@]}"'))
+  assert.ok(prunePos < lane.indexOf(`${LIMITED} --evidence "$OUT" --lane "$LANE" "\${BROWSERS[@]}"`))
+  // No other shell script or npm script installs with apt.
+  const root = new URL("../../", import.meta.url)
+  const files = ["package.json", "justfile", ...["scripts/verify", "scripts/quality", "site/scripts"].flatMap((folder) =>
+    readdirSync(new URL(folder, root)).filter((file) => file.endsWith(".sh")).map((file) => `${folder}/${file}`))]
+  for (const file of files) {
+    const commands = readFileSync(new URL(file, root), "utf8").split("\n").filter((line) => !line.trim().startsWith("#")).join("\n")
+    assert.deepEqual([...commands.matchAll(APT_INSTALL)].map((match) => match[0]), [], file)
+  }
   assert.match(workflow, /scripts\/verify\/apt-sources\.test\.mjs/, "static runs this test")
 })

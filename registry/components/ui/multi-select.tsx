@@ -334,7 +334,7 @@ function MultiSelectItem({ className, children, ...props }: ComboboxPrimitive.It
       >
         <Check className="hidden size-4 [--icon-stroke-width:3] group-aria-selected/multi-select-item:block" />
       </span>
-      <span className="min-w-0 flex-1 whitespace-normal [word-break:auto-phrase]">{children}</span>
+      <span className="min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere] [word-break:auto-phrase]">{children}</span>
     </ComboboxPrimitive.Item>
   )
 }

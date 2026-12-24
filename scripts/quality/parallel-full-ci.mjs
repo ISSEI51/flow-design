@@ -60,7 +60,7 @@ export function inputHashes(repo = root) {
   const files = fileHashes(repo)
   for (const file of ["scripts/quality/parallel-full-ci.mjs", "scripts/quality/parallel-selection.mjs",
     "scripts/quality/parallel-skip-source.mjs", "scripts/quality/parallel-review.mjs",
-    "scripts/verify/parallel-lane.sh", "scripts/verify/measure-runtime-versions.mjs", "scripts/verify/runner-info.mjs"])
+    "scripts/verify/parallel-lane.sh", "scripts/verify/install-browsers.mjs", "scripts/verify/measure-runtime-versions.mjs", "scripts/verify/runner-info.mjs"])
     files[file] = bytesHash(join(repo, file))
   return files
 }
@@ -222,6 +222,21 @@ export function laneRunnerEnvironment(dir, lane) {
   } catch (error) { return runnerEnvironment(lane, null, `${RUNNER_INFO_FILE} could not be read: ${error?.message ?? error}`) }
 }
 
+/**
+ * The times of a complete lane's phases, or null when the event sequence is not one that parallel-lane.sh writes. One
+ * browser installation that made no progress and was repeated (scripts/verify/install-browsers.mjs) adds its two events.
+ */
+export function laneEvents(events, lane) {
+  const repeated = Array.isArray(events) && events.length === 6
+  const phases = ["browser-install-start", ...(repeated ? ["browser-install-timeout", "browser-install-retry"] : []),
+    "browser-install-end", "test-start", "test-end"]
+  if (!Array.isArray(events) || events.length !== phases.length || events.some((event, i) =>
+    !object(event) || event.phase !== phases[i] || event.laneId !== lane || !iso(event.time) ||
+    (i > 0 && Date.parse(event.time) < Date.parse(events[i - 1]?.time)))) return null
+  if (repeated && (events[1].attempt !== 1 || events[2].attempt !== 2)) return null
+  return Object.fromEntries(events.map((event) => [event.phase, event.time]))
+}
+
 /** Validate one extracted artifact against a fresh selection from the judged checkout. */
 export function inspectLane({ dir, lane, env, checkout, selection, laneListing, job, artifact, scope = LANE_SCOPES.full }) {
   const reasons = []
@@ -254,10 +269,8 @@ export function inspectLane({ dir, lane, env, checkout, selection, laneListing, 
       end?.eventsSha256 !== bytesHash(join(dir, "events.jsonl")) ||
       end?.heartbeatSha256 !== bytesHash(join(dir, "heartbeat.jsonl")) ||
       end?.runtimeVersionsSha256 !== bytesHash(join(dir, "runtime-versions.json"))) reasons.push(where("end record differs from raw files"))
-  const phases = ["browser-install-start", "browser-install-end", "test-start", "test-end"]
-  if (!Array.isArray(events) || events.length !== 4 || events.some((event, i) =>
-    !object(event) || event.phase !== phases[i] || event.laneId !== lane || !iso(event.time) ||
-    (i > 0 && Date.parse(event.time) < Date.parse(events[i - 1]?.time)))) reasons.push(where("lane event sequence is invalid"))
+  const steps = laneEvents(events, lane)
+  if (!steps) reasons.push(where("lane event sequence is invalid"))
   const expectedEngines = enginesForLane(lane)
   if (!object(runtimeVersions) || runtimeVersions.schemaVersion !== 1 || runtimeVersions.lane !== lane ||
       !iso(runtimeVersions.measuredAt) || !object(runtimeVersions.packages) ||
@@ -267,9 +280,9 @@ export function inspectLane({ dir, lane, env, checkout, selection, laneListing, 
       Object.keys(runtimeVersions.browserVersions).sort().join() !== [...expectedEngines].sort().join() ||
       expectedEngines.some((engine) => runtimeVersions.browserVersions[engine] !== checkout.browserVersions[engine]))
     reasons.push(where("measured runtime versions differ from the lockfile or browser metadata"))
-  if (Array.isArray(events) && events.length === 4 && iso(runtimeVersions?.measuredAt) &&
-      (Date.parse(runtimeVersions.measuredAt) < Date.parse(events[1]?.time) - 1000 ||
-        Date.parse(runtimeVersions.measuredAt) > Date.parse(events[2]?.time) + 1000))
+  if (steps && iso(runtimeVersions?.measuredAt) &&
+      (Date.parse(runtimeVersions.measuredAt) < Date.parse(steps["browser-install-end"]) - 1000 ||
+        Date.parse(runtimeVersions.measuredAt) > Date.parse(steps["test-start"]) + 1000))
     reasons.push(where("runtime versions were not measured between browser installation and tests"))
   if (!Array.isArray(heartbeat) || !heartbeat.length || heartbeat.some((sample) =>
     !object(sample) || !iso(sample.at) || !Number.isSafeInteger(sample.progress?.bytes) || sample.progress.bytes < 0 ||
@@ -369,9 +382,9 @@ export function inspectLane({ dir, lane, env, checkout, selection, laneListing, 
   if (iso(start?.time) && iso(end?.time) && iso(stats?.startTime) &&
       (Date.parse(stats.startTime) < Date.parse(start.time) || Date.parse(stats.startTime) + stats.duration > Date.parse(end.time) + 2000))
     reasons.push(where("Playwright timing is outside the recorded lane"))
-  if (events.length === 4 && iso(stats?.startTime) &&
-      (Date.parse(stats.startTime) < Date.parse(events[2].time) - 1000 ||
-        Date.parse(stats.startTime) + stats.duration > Date.parse(events[3].time) + 2000))
+  if (steps && iso(stats?.startTime) &&
+      (Date.parse(stats.startTime) < Date.parse(steps["test-start"]) - 1000 ||
+        Date.parse(stats.startTime) + stats.duration > Date.parse(steps["test-end"]) + 2000))
     reasons.push(where("Playwright timing is outside the test events"))
   let detail
   try { detail = summarize(join(dir, "raw.log")) } catch (error) { reasons.push(where(`raw log cannot be summarized: ${error.message}`)) }

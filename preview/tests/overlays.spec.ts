@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { atEdge, buttonContrast, colorContrast, css, menuOverflow, openedOverlay, pressedInside, pressScrollTops, recordPress, sameColor, settledBox, settledScrollTop, startTabbingAtContent, token, touchDrag, touchmoveCancelled, touchSequence, wheelCancelled } from "./helpers"
+import { atEdge, buttonContrast, colorContrast, css, menuOverflow, menuTextCut, openedOverlay, pressedInside, pressScrollTops, recordPress, sameColor, settledBox, settledScrollTop, startTabbingAtContent, token, touchDrag, touchmoveCancelled, touchSequence, wheelCancelled } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Overlay（Dialog、Alert Dialog、Popover、Dropdown Menu、Sheet、Drawer）の検品。
@@ -3247,6 +3247,8 @@ test.describe("menus with 200% text", { tag: "@webkit" }, () => {
   for (const [id, trigger, popup] of [
     ["dropdown-menu", "[data-slot=dropdown-menu-trigger]", "[data-slot=dropdown-menu-content]"],
     ["combobox", "[data-slot=combobox-trigger]", "[data-slot=combobox-content]"],
+    // Select は、320px の画面で 69px 外に出た（390px では収まっていた）
+    ["select", "[data-slot=select-trigger]", "[data-slot=select-content]"],
   ] as const)
     for (const width of [390, 320])
       test(`${id}: the menu stays inside a ${width} px window`, async ({ page }) => {
@@ -3258,6 +3260,100 @@ test.describe("menus with 200% text", { tag: "@webkit" }, () => {
         await openedOverlay(menu)
         expect(await menuOverflow(menu)).toEqual({ left: 0, right: 0, inside: 0 })
       })
+
+  // 切れ目のない長い語（メールアドレスなど。ハイフンは、ブラウザがそこで折り返すため使わない）。修正の前は、折り返さず、メニューの右の端で切れた
+  const address = "hanakosatointernationalsalesdepartmentexamplecorporationtokyo@example.com"
+  for (const width of [320, 768])
+    for (const [name, id, openMenu] of [
+      ["Dropdown Menu", "dropdown-menu", async (page: Page) => {
+        await page.getByTestId("menu-inset-trigger").click()
+        return page.getByTestId("menu-inset")
+      }],
+      ["the submenu", "dropdown-menu", async (page: Page) => {
+        await page.getByTestId("menu-inset-trigger").click()
+        await openedOverlay(page.getByTestId("menu-inset"))
+        await page.getByTestId("menu-sub-trigger").focus()
+        await page.keyboard.press("ArrowRight")
+        return page.getByTestId("menu-sub")
+      }],
+      ["Combobox", "combobox", async (page: Page) => {
+        await page.getByTestId("combobox-pref").click()
+        return page.getByTestId("combobox-pref-content")
+      }],
+      ["the status of Combobox", "combobox", async (page: Page) => {
+        await page.getByTestId("combobox-loading").click()
+        await openedOverlay(page.locator("[data-slot=combobox-content]"))
+        await page.keyboard.type("a")
+        await expect(page.locator("[data-slot=combobox-status]")).toContainText("検索しています")
+        return page.locator("[data-slot=combobox-content]")
+      }],
+      ["Multi Select", "multi-select", async (page: Page) => {
+        await page.locator("main [data-slot=multi-select-trigger]").first().click()
+        return page.locator("[data-slot=combobox-content]")
+      }],
+    ] as const)
+      test(`${name}: a long word without a break is not cut in a ${width} px window`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 })
+        await open(page, id)
+        await page.evaluate(() => { document.documentElement.style.fontSize = "200%" })
+        const menu = await openMenu(page)
+        await openedOverlay(menu)
+        // 最初の項目（一覧の前に状態の文がある場合は、その文）の文字を、長い語に置き換える（アイコン、選択の印、ショートカットは残す）
+        const item = menu.locator("[role=menuitem], [role=option], [data-slot=combobox-status][data-status=loading]").first()
+        await item.evaluate((e, address) => {
+          const texts = document.createTreeWalker(e, NodeFilter.SHOW_TEXT)
+          texts.nextNode()!.nodeValue = address
+        }, address)
+        await expect(item).toContainText(address)
+        // メニューは文字を替えた時点で広がり、Base UI は次のフレームで置き直す（その前に測ると、短い文字の位置のままで、右の外に出ている）。
+        // 外に出たまま止まったメニューも、位置が変わらなくなった後に測るので、下の確認で失敗する
+        await settledBox(menu)
+        expect(await menuTextCut(menu)).toBe(0)
+        expect(await menuOverflow(menu)).toEqual({ left: 0, right: 0, inside: 0 })
+        // ショートカットは 1 行のまま
+        for (const shortcut of await menu.locator("[data-slot=dropdown-menu-shortcut]").all()) expect(await shortcut.evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getClientRects().length })).toBe(1)
+      })
+
+  // 閉じた欄の値。修正の前は、折り返さず、開閉のアイコンに重なって欄の外へ出た
+  for (const width of [320, 390])
+    test(`Select: a long word without a break stays inside the closed field and beside the icon in a ${width} px window`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await open(page, "select")
+      const field = page.getByTestId("select-plan")
+      const height = (await box(field)).height
+      const gap = await field.evaluate((e, address) => {
+        const value = e.querySelector("[data-slot=select-value]")!
+        value.textContent = address
+        const range = document.createRange()
+        range.selectNodeContents(value)
+        return e.querySelector("[data-slot=select-icon]")!.getBoundingClientRect().left - Math.max(...[...range.getClientRects()].map((r) => r.right))
+      }, address)
+      expect(gap, "space between the text and the icon").toBeGreaterThanOrEqual(0)
+      // 文字は省かず、欄が行の分だけ高くなる
+      expect((await box(field)).height).toBeGreaterThan(height)
+      expect(await menuOverflow(field)).toEqual({ left: 0, right: 0, inside: 0 })
+    })
+
+  // Select は、100% の文字でも同じ語が切れた（390px の画面で 269px）。選択肢とグループの名前の両方を確かめる
+  for (const width of [320, 390])
+    test(`Select: a long word without a break is not cut in a ${width} px window`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await open(page, "select")
+      await page.getByRole("combobox", { name: "担当部署" }).click()
+      const menu = page.locator("[data-slot=select-content]")
+      await openedOverlay(menu)
+      for (const part of ["select-item", "select-label"]) {
+        const text = menu.locator(`[data-slot=${part}]`).first()
+        await text.evaluate((e, address) => {
+          document.createTreeWalker(e, NodeFilter.SHOW_TEXT).nextNode()!.nodeValue = address
+        }, address)
+        await expect(text).toContainText(address)
+        // 上と同じ理由で、置き直した後に測る
+        await settledBox(menu)
+        expect(await menuTextCut(text), part).toBe(0)
+      }
+      expect(await menuOverflow(menu)).toEqual({ left: 0, right: 0, inside: 0 })
+    })
 })
 
 // 非出荷の診断（overlays-focus-order-diagnostic.ts）：元の recordFocus を呼んだ直後に、Linux の webkit の :1466 の場合だけ、

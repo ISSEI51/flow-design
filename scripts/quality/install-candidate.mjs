@@ -8,7 +8,7 @@ import { tmpdir } from "node:os"
 import { join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium, expect } from "@playwright/test"
-import { verifyReleaseHttp } from "./check-release-http.mjs"
+import { repeatingRequest, verifyReleaseHttp } from "./check-release-http.mjs"
 import { checkThemeImport, existingProjectCss, markdownStepTexts, nextThemeImport, stepsFromPages } from "./install-steps.mjs"
 import { MAIN_PACKAGES, PROJECTS, UPSTREAM, committerTime, guardedEnv, loadPin, recordedResponse, templateTimeProblem, templateTree, templateTreeProblem, versionDifferences, versionsSummary, writePin } from "./shadcn-pin.mjs"
 import { registryUrl, vendoredPackages } from "../registry/validate-artifact-set.mjs"
@@ -380,14 +380,17 @@ try {
     console.log(`steps: read from the built Get Started pages in ${siteDist}`)
   } else {
     assert.equal(manifest.cli, "4.23.1", "Published release requires the reviewed shadcn CLI 4.23.1")
-    const result = await verifyReleaseHttp({ baseUrl: origin, publicRoot: join(repo, "site/dist"), manifest })
+    // The public host: HTTP 502, 503 and 504 and a broken connection are repeated with the limits of check-release-http.mjs.
+    const { request, summary } = repeatingRequest()
+    const result = await verifyReleaseHttp({ baseUrl: origin, publicRoot: join(repo, "site/dist"), manifest, request })
     console.log(`Published HTTP passed: ${JSON.stringify(result)} at ${origin}`)
     pages = {}
     for (const locale of ["ja", "en"]) {
-      const response = await fetch(`${origin}/${locale}/docs/get-started/`)
+      const response = await request(`${origin}/${locale}/docs/get-started/`)
       assert.equal(response.status, 200, `Public Get Started (${locale}) must be served`)
-      pages[locale] = await response.text()
+      pages[locale] = Buffer.from(await response.arrayBuffer()).toString("utf8")
     }
+    console.log(summary())
     console.log(`steps: read from the public Get Started pages at ${origin}`)
   }
   const pageRecord = {}

@@ -432,7 +432,7 @@ function ComboboxItem({ className, children, ...props }: ComboboxPrimitive.Item.
       )}
       {...props}
     >
-      <span className="min-w-0 flex-1 whitespace-normal [word-break:auto-phrase]">{children}</span>
+      <span className="min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere] [word-break:auto-phrase]">{children}</span>
       <ComboboxPrimitive.ItemIndicator
         data-slot="combobox-item-indicator"
         className="pointer-events-none absolute right-3 flex items-center"
@@ -458,7 +458,7 @@ function ComboboxCreateItem({ className, children, ...props }: ComboboxPrimitive
       {...props}
     >
       <Plus aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 flex-1 [word-break:auto-phrase]">{children}</span>
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere] [word-break:auto-phrase]">{children}</span>
     </ComboboxPrimitive.Item>
   )
 }
@@ -471,7 +471,7 @@ function ComboboxLabel({ className, ...props }: ComboboxPrimitive.GroupLabel.Pro
   return (
     <ComboboxPrimitive.GroupLabel
       data-slot="combobox-label"
-      className={cn("px-3 py-1 text-caption text-muted-foreground", className)}
+      className={cn("px-3 py-1 text-caption text-muted-foreground [overflow-wrap:anywhere]", className)}
       {...props}
     />
   )
@@ -496,7 +496,7 @@ function ComboboxEmpty({ className, ...props }: ComboboxPrimitive.Empty.Props) {
   return (
     <ComboboxPrimitive.Empty
       data-slot="combobox-empty"
-      className={cn("px-5 text-ui text-muted-foreground empty:hidden not-empty:py-6", className)}
+      className={cn("px-5 text-ui text-muted-foreground [overflow-wrap:anywhere] empty:hidden not-empty:py-6", className)}
       {...props}
     />
   )
@@ -592,7 +592,7 @@ function ComboboxStatus({
     <ComboboxPrimitive.Status
       data-slot="combobox-status"
       data-status={status}
-      className={cn("text-ui text-muted-foreground empty:hidden", className)}
+      className={cn("text-ui text-muted-foreground [overflow-wrap:anywhere] empty:hidden", className)}
     >
       {status === "loading" && (
         <div className="flex items-center gap-2 px-5 py-6">

@@ -91,7 +91,7 @@
 
 ### 一時的な理由
 
-接続（`connectivity`）、機能の停止（`service`）、処理中（`pending`）、権限の確認中と確認の失敗（`unresolved`）は、利用者が何もしなくても現れて消える。区別は `isTemporaryRestriction` だけで行う。画面は、判定の結果（「一時的か」）ではなく、理由の種類（`decideAccess` の `reason.kind`）を、`BlockedReason` の `kind` と `ConfirmActionDialog` の `blockedReasonKind` に渡す。種類は、表示している間に変わる（接続の理由で止めている間に、権限がなくなるなど）ため、呼び出す側で決まった値にしない。この節の規則と、`BlockedReason`、`MenuBlockedReason`、`useBlockedPress`、`isTemporaryRestriction` は、v0.1.3 の次の版から。
+接続（`connectivity`）、機能の停止（`service`）、処理中（`pending`）、権限の確認中と確認の失敗（`unresolved`）は、利用者が何もしなくても現れて消える。区別は `isTemporaryRestriction` だけで行う。画面は、判定の結果（「一時的か」）ではなく、理由の種類（`decideAccess` の `reason.kind`）を、`BlockedReason` の `kind` と `ConfirmActionDialog` の `blockedReasonKind` に渡す。種類は、表示している間に変わる（接続の理由で止めている間に、権限がなくなるなど）ため、呼び出す側で決まった値にしない。この節の規則と、`BlockedReason`、`MenuBlockedReason`、`useBlockedPress`、`isTemporaryRestriction` は、v0.1.4 から。
 
 - 理由を見える行に加えない。行が現れるときと消えるときに、下の操作が動く。押してから離すまでの間に動くと、ブラウザは押した操作の `click` を発生させず、タッチでは移動した先の別の操作を押す。空の行を最初から確保することもしない（めったに使わない場所が常に空くため）。
 - 理由は `BlockedReason` に置き、止めた操作の `aria-describedby` で参照する。一時的な種類では、配置に加わらない文になる。支援技術は、操作に移動したときに読み上げる。`BlockedReason` を使うこと。ほかの要素に置いた理由は、止まっている間に押し始めた押下を防がない（下の規則が適用されない）。
@@ -133,6 +133,7 @@ Dialog と Sheet の中の操作は、その中で `useBlockedPress` を使う�
 | Member Management | ヘッダー | ヘッダー | ヘッダー | 一覧の代わりの文「最新の権限を確認しています」 | 一覧の代わりの表示と「権限を再確認」 | 確認の実行のボタンの読み込みの表示 | 一覧の上の知らせと「状態を確認」 |
 | Role Management | ヘッダー | ヘッダー | ヘッダー | 内容の代わりの文 | 内容の代わりの表示と「権限を再確認」 | 確認の実行のボタンの読み込みの表示 | フォームの知らせと「保存されたかを確認」 |
 
+- Data List、Record Detail、Record Create、Record Edit の「権限を再確認」と、Record Create の題名のすぐ下の表示は、v0.1.4 から。
 - ヘッダー：System Banner（`placement="header"`）の、最初から確保した場所。オフラインはすぐに、接続の確認中と機能の停止は、1 秒続いた場合に示す。切断から確認へ替わる場合は、同じ場所の語を続けて替える。
 - 操作を止める判断と、ヘッダーの表示は、同じ接続の状態（1 つの `useConnectivity`）を使う。ヘッダーとページが別々に確かめると、ヘッダーが「オフライン」の間に、操作の理由が「接続を確認しています」になる。
 - ヘッダーに状態を示さない製品は、ページの題名の右など、最初から確保した場所に示す（Operational Dashboard の既定の表示）。場所を用意しない場合は、`RestrictedAction` の `resolution` に、解決の操作か `RestrictionNotice` へのリンクを渡して、理由を見える文に戻す（この場合は、操作の位置が動く）。

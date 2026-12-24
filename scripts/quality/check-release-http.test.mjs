@@ -76,6 +76,25 @@ test("isolated release HTTP requires fixed hashes, identical latest, JSON MIME a
   await writeFile(join(root, "r/changelog.json"), changelog)
   responses.set(`${baseUrl}/r/changelog.json`, changelog)
   assert.equal((await verifyReleaseHttp({ baseUrl, publicRoot: root, manifest: two })).files, 6)
+
+  // The next version as a candidate: the released versions are checked as before, and the candidate must not be public.
+  const candidate = { status: "candidate", files: { "foundation.json": "0".repeat(64) }, packages: { "example-1.0.0.tgz": {} }, release: null }
+  const check = (name, record) => verifyReleaseHttp({ baseUrl, publicRoot: root, manifest: { ...two, versions: { ...two.versions, [name]: record } } })
+  const released = await verifyReleaseHttp({ baseUrl, publicRoot: root, manifest: two })
+  assert.deepEqual(await check("v0.1.2", candidate), { ...released, notPublic: ["v0.1.2"] })
+  for (const [path, body] of [["foundation.json", serialized["foundation.json"]], ["example-1.0.0.tgz", Buffer.from("x")]]) {
+    responses.set(`${baseUrl}/r/v0.1.2/${path}`, body)
+    await assert.rejects(check("v0.1.2", candidate), /a candidate must return HTTP 404/, path)
+    responses.delete(`${baseUrl}/r/v0.1.2/${path}`)
+  }
+  await mkdir(join(root, "r/v0.1.2"))
+  await assert.rejects(check("v0.1.2", candidate), /v0\.1\.2 is a candidate and must not be in the built files/)
+  await rm(join(root, "r/v0.1.2"), { recursive: true })
+  // An earlier or the latest version, a candidate with a release record, and every other status are not accepted.
+  await assert.rejects(check("v0.1.0", candidate), /v0\.1\.0 must be released/)
+  await assert.rejects(check("v0.1.1", candidate), /v0\.1\.1 must be released/)
+  await assert.rejects(check("v0.1.2", { ...candidate, release: {} }), /v0\.1\.2 must be released/)
+  await assert.rejects(check("v0.1.2", { ...candidate, status: "draft" }), /v0\.1\.2 must be released/)
   responses.set(`${baseUrl}/r/v0.1.0/foundation.json`, Buffer.from("{}"))
   await assert.rejects(verifyReleaseHttp({ baseUrl, publicRoot: root, manifest: two }), /manifest SHA-256/)
 })

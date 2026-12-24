@@ -61,11 +61,13 @@ function SelectGroup({ className, ...props }: SelectPrimitive.Group.Props) {
   return <SelectPrimitive.Group data-slot="select-group" className={cn("py-1", className)} {...props} />
 }
 
+// 切れ目のない長い語も、欄の中で折り返す（折り返さないと、開閉のアイコンに重なり、欄の外へ出る）。anywhere ではなく break-word に
+// する。欄の最小の内容の幅を変えないため、欄を置いた場所（表の列、Grid の列など）の幅は変わらない。
 function SelectValue({ className, ...props }: SelectPrimitive.Value.Props) {
   return (
     <SelectPrimitive.Value
       data-slot="select-value"
-      className={cn("min-w-0 flex-1 text-left [word-break:auto-phrase]", className)}
+      className={cn("min-w-0 flex-1 text-left [overflow-wrap:break-word] [word-break:auto-phrase]", className)}
       {...props}
     />
   )
@@ -301,7 +303,7 @@ function SelectContent({
         <SelectPrimitive.Popup
           data-slot="select-content"
           className={cn(
-            "relative flex max-h-[min(var(--available-height),24rem)] w-(--anchor-width) min-w-48 flex-col overflow-hidden",
+            "relative flex max-h-[min(var(--available-height),24rem)] w-(--anchor-width) max-w-(--available-width) min-w-[min(12rem,var(--available-width))] flex-col overflow-hidden",
             "rounded-xl border border-border bg-popover text-popover-foreground shadow-menu outline-none",
             "origin-(--transform-origin) transition-[opacity,scale] duration-(--duration-normal) ease-enter",
             "data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:ease-exit",
@@ -332,7 +334,7 @@ function SelectLabel({ className, ...props }: SelectPrimitive.GroupLabel.Props) 
   return (
     <SelectPrimitive.GroupLabel
       data-slot="select-label"
-      className={cn("px-3 py-1 text-caption text-muted-foreground", className)}
+      className={cn("px-3 py-1 text-caption text-muted-foreground [overflow-wrap:anywhere]", className)}
       {...props}
     />
   )
@@ -357,7 +359,7 @@ function SelectItem({ className, children, ...props }: SelectPrimitive.Item.Prop
       )}
       {...props}
     >
-      <SelectPrimitive.ItemText className="min-w-0 flex-1 whitespace-normal [word-break:auto-phrase]">{children}</SelectPrimitive.ItemText>
+      <SelectPrimitive.ItemText className="min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere] [word-break:auto-phrase]">{children}</SelectPrimitive.ItemText>
       <SelectPrimitive.ItemIndicator
         data-slot="select-item-indicator"
         className="pointer-events-none absolute right-3 flex items-center"

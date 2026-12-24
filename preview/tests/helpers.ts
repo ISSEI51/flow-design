@@ -300,6 +300,14 @@ export const menuOverflow = (menu: Locator) =>
     return { left: Math.max(0, Math.round(-r.left)), right: Math.max(0, Math.round(r.right - document.documentElement.clientWidth)), inside: e.scrollWidth - e.clientWidth }
   })
 
+/** メニューの中の文字のうち、見える範囲の右の外に出た長さ（px）の最大。横にスクロールできないメニューでは、その分が切れる */
+export const menuTextCut = (menu: Locator) =>
+  menu.evaluate((e) => {
+    const range = document.createRange()
+    range.selectNodeContents(e)
+    return Math.max(0, Math.round(Math.max(...[...range.getClientRects()].map((r) => r.right)) - (e.getBoundingClientRect().left + e.clientLeft + e.clientWidth)))
+  })
+
 // Chromium の CDP でタッチの操作を送る（(x, y) から指を dy 動かして離す。12 回に分けて 16ms ごと）。Playwright は WebKit に
 // タッチのスクロールを送れない。
 export async function touchDrag(page: Page, x: number, y: number, dy: number) {
