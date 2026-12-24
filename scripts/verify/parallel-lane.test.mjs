@@ -53,7 +53,7 @@ if [ "$(basename "$0")" = npx ]; then
   shift "$(($(grep -c '^npx ' "$MOCK_LOG") - 1))" 2>/dev/null
   case "\${1:-ok}" in
     ok) exit 0 ;;
-    stall) sleep 300 & echo $! >> "$MOCK_LOG.pids"; wait ;;
+    stall) sleep 60 & echo $! >> "$MOCK_LOG.pids"; echo $$ > "$TEST_STARTED"; wait ;;
     *) exit "$1" ;;
   esac
 fi
@@ -131,8 +131,8 @@ test("an installation without progress is ended and repeated once; the lane reco
     const f = fixture()
     try {
       const child = spawn("bash", ["scripts/verify/parallel-lane.sh", f.out, "components-webkit"], {
-        cwd: repo, timeout: 90_000,
-        env: { ...process.env, PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_EXIT: "0", MOCK_INSTALL: install, TEST_IDLE_MS: "4000" },
+        cwd: repo, timeout: 170_000,
+        env: { ...process.env, PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_EXIT: "0", MOCK_INSTALL: install, TEST_IDLE_MS: "2000", TEST_STARTED: `${f.log}.started` },
       })
       const run = { stdout: "", stderr: "" }
       for (const name of ["stdout", "stderr"]) child[name].on("data", (chunk) => { run[name] += chunk })

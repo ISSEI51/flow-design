@@ -176,8 +176,8 @@ WebKitの期限（30秒）に近い2つのtestを2026-12-19に記録し、2026-1
 | chromiumとwebkit | 101 | 46.4 | 952.3 | 3260.6 |
 
 - 全体の所要と出力の間隔は、制限に使わない。Ubuntu archiveからの取得が遅いrunでは、成功した導入が3260.6秒かかり、出力のない時間が664.7秒続いた（aptはpackageの取得の開始時にだけ行を出す）。どちらを短く制限しても、成功する導入を終了させる。
-- 進行の条件は、導入の出力か、取得先のdirectory（`/var/lib/apt/lists`、`/var/cache/apt/archives`、Playwrightの `playwright-download-*`）のbyte数の変化である。10秒ごとに調べる。180秒は、Ubuntu 24.04のapt 2.8.4が既定の設定で、応答しないserverをあきらめて `Ign` の行を出すまでの時間の最大（containerでの測定。接続を受けて何も返さないserverで61秒、接続できないaddressで31秒）の約3倍で、534件でpackageの取得以外に出力のなかった時間の最大（7.1秒）より長い。
-- 終了は、導入のすべての子processへのSIGTERMと、15秒後のSIGKILLで行う。aptは `sudo` の下でrootとして動くため、signalも `sudo` で送る（`timeout` をrunnerのuserで実行しても、rootのprocessにはsignalを送れない）。processが残る場合は繰り返さない。残らない場合は `dpkg --configure -a` の後に繰り返す（aptとdpkgのlockはprocessの終了でkernelが解放する）。
+- 進行の条件は、導入の出力か、取得先のdirectory（`/var/lib/apt/lists`、`/var/cache/apt/archives`、Playwrightの `playwright-download-*`）のbyte数の変化である。10秒ごとに調べる。byte数を読めない場合は、そのことをlogに1行出し、読めるまでは出力だけを進行とする。180秒は、Ubuntu 24.04のapt 2.8.4が既定の設定で、応答しないserverをあきらめて `Ign` の行を出すまでの時間の最大（containerでの測定。接続を受けて何も返さないserverで61秒、接続できないaddressで31秒）の約3倍で、534件でpackageの取得以外に出力のなかった時間の最大（7.1秒）より長い。
+- 終了は、導入のすべての子processへのSIGTERMと、15秒後のSIGKILLで行う。aptは `sudo` の下でrootとして動くため、signalも `sudo` で送る（`timeout` をrunnerのuserで実行しても、rootのprocessにはsignalを送れない）。終了の前に、processの一覧（pid、親、状態、経過時間、command）と、取得先のdirectoryの最後のbyte数をlogに出す（次に止まったときに、止まった箇所を調べるため。引数はbrowser名、aptのpackage名、pathだけで、secretを含まない）。見つけたprocessのどれかが残る場合は繰り返さない。見つけたprocessが1つも残らない場合は `dpkg --configure -a` の後に繰り返す（aptとdpkgのlockはprocessの終了でkernelが解放する）。processは親をたどって見つけるため、調べる前に親が終わったprocessは見つからない。
 - 繰り返すのは、この終了の後だけである。errorで終わった導入は繰り返さず、その終了コードを返す。2回とも進行しない場合は終了コード124で、導入が原因でtestを実行していないことをlogに出す。
 - 証跡: laneの `events.jsonl` に `browser-install-timeout`（`attempt` は終了した回）と `browser-install-retry`（`attempt` は始める回）を加え、`raw.log` に同じphaseの行を出す。判定器（`laneEvents`）は、4つのphaseの並びか、`browser-install-start` の直後にこの2つが1回ずつある並びだけを受け入れる。`full-reuse.mjs` は判定の結果だけを読み、eventsを読まない。
 - 残る危険: 少しずつでも進行する導入には制限がなく、jobの制限時間だけが適用される。

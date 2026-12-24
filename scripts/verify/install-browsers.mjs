@@ -11,8 +11,12 @@
  *   installations (2026-12-22 to 2026-12-24) the longest silence was 664.7 s, in an installation of 3260.6 s.
  * - Without progress for LIMITS.idleMs, every process of the installation is ended: SIGTERM, then SIGKILL. apt runs as
  *   root below sudo, so a signal of this user does not reach it; the signals are sent through sudo as well.
- * - The installation is repeated only after such an end, only when none of its processes is left (the kernel releases
- *   apt's and dpkg's fcntl locks when their process ends), and at most LIMITS.attempts times in all. An installation that
+ * - Before that, the processes (pid, parent, state, running time, command) and the last sizes of the download directories
+ *   are printed, to show where the installation stopped. The commands contain no secret: the arguments are browser names,
+ *   Playwright's apt-get command with package names, and paths. The environment is not printed.
+ * - The installation is repeated only after such an end, only when none of the processes that were found is left (the
+ *   kernel releases apt's and dpkg's fcntl locks when their process ends), and at most LIMITS.attempts times in all.
+ *   Processes are found by their parent; one whose parent ended before the search is not found. An installation that
  *   exits with an error is not repeated; its exit code is returned.
  * - Exit 124: no attempt made progress to its end. Exit 2: usage.
  * - With --evidence, the phases browser-install-timeout and browser-install-retry go to <dir>/events.jsonl, in the form
@@ -52,25 +56,38 @@ function host({ platform = process.platform, uid = process.getuid?.() } = {}) {
   return {
     linux: platform === "linux",
     asRoot,
-    /** Bytes in the download directories as text; "" when there is none or they cannot be read. */
+    /** Bytes in the download directories as text; null when there is no such directory, "" when they cannot be read. */
     async downloaded() {
       const dirs = downloadDirs()
-      return dirs.length ? output(...asRoot("du", [platform === "linux" ? "-sb" : "-sk", ...dirs])) : ""
+      return dirs.length ? output(...asRoot("du", [platform === "linux" ? "-sb" : "-sk", ...dirs])) : null
     },
     signal: (name, pids) => output(...asRoot("kill", ["-s", name, ...pids.map(String)])),
   }
 }
 
-/** Add the running descendants of the known processes to known; return the known processes that still run. */
-async function running(known) {
-  const rows = (await output("ps", ["-A", "-o", "pid=,ppid=,stat="])).trim().split("\n").map((row) => row.trim().split(/\s+/))
+/** The known processes and their descendants, which are added to known. */
+async function processes(known) {
+  const rows = (await output("ps", ["-A", "-o", "pid=,ppid=,stat=,etime=,args="])).split("\n").flatMap((row) => {
+    const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s*(.*)$/.exec(row)
+    return match ? [{ pid: Number(match[1]), ppid: Number(match[2]), stat: match[3], etime: match[4], command: match[5] }] : []
+  })
   if (rows.length < 2) throw new Error("the process list could not be read")
-  const live = rows.filter(([, , stat]) => !stat?.startsWith("Z")).map(([pid, ppid]) => [Number(pid), Number(ppid)])
   for (let size = -1; size !== known.size;) {
     size = known.size
-    for (const [pid, ppid] of live) if (known.has(ppid)) known.add(pid)
+    for (const { pid, ppid } of rows) if (known.has(ppid)) known.add(pid)
   }
-  return live.map(([pid]) => pid).filter((pid) => known.has(pid))
+  return rows.filter(({ pid }) => known.has(pid))
+}
+
+/** The known processes and their descendants that still run. */
+const running = async (known) => (await processes(known)).filter(({ stat }) => !stat.startsWith("Z")).map(({ pid }) => pid)
+
+/** Print where a command without progress stopped. */
+async function printState(pid, bytes) {
+  const rows = await processes(new Set([pid]))
+  console.error(["no progress; processes (pid, parent, state, running time, command):",
+    ...rows.map((row) => `  ${row.pid} ${row.ppid} ${row.stat} ${row.etime} ${row.command.slice(0, 300)}`),
+    "last sizes of the download directories:", ...(bytes?.trim() || "unknown").split("\n").map((line) => `  ${line}`)].join("\n"))
 }
 
 /** End a process and all its descendants. Returns the processes that still run after SIGKILL. */
@@ -98,15 +115,25 @@ async function runLimited([command, args], limits, on) {
   for (const [from, to] of [[child.stdout, process.stdout], [child.stderr, process.stderr]])
     from.on("data", (chunk) => { last = performance.now(); to.write(chunk) })
   const release = () => { child.stdout.destroy(); child.stderr.destroy(); child.unref() }
-  let bytes = await on.downloaded()
+  let unread = false
+  const sizes = async () => {
+    const now = await on.downloaded()
+    if (now === "" && !unread) {
+      unread = true
+      console.error("the sizes of the download directories could not be read; until they can be read, only output is progress")
+    }
+    return now
+  }
+  let bytes = await sizes()
   while (code === null) {
     let timer
     await Promise.race([exited, new Promise((done) => { timer = setTimeout(done, limits.pollMs) })])
     clearTimeout(timer)
     if (code !== null) break
-    const now = await on.downloaded()
+    const now = await sizes()
     if (now && now !== bytes) { bytes = now; last = performance.now() }
     if (code === null && performance.now() - last >= limits.idleMs) {
+      await printState(child.pid, bytes)
       const left = await endTree(child.pid, limits, on)
       release()
       return { stalled: true, left }
