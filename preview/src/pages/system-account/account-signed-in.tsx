@@ -3,7 +3,7 @@ import { usePreviewLocale } from "../../preview-locale"
 import { useSystemAccountText } from "./locale"
 import { T } from "./locale"
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
-import { Activity, Bell, Building2, ChevronsUpDown, House, ListChecks, LogOut, Settings, UserRound, Users } from "lucide-react"
+import { Activity, Building2, ChevronsUpDown, House, ListChecks, LogOut, Settings, UserRound, Users } from "lucide-react"
 
 import { Avatar, AvatarFallback, getInitials } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -305,9 +305,10 @@ function SignedInAppContent({ userId, route, monitor, onRouteChange, onSignOut, 
   const can = (p: Permission | null) => p === null || permissions.includes(p)
   const navItem = (id: AccountPage, icon: typeof House) => ({ id, label: navLabels[id], icon, href: accountHref({ page: id, ws }) })
   // 権限が確定するまで、権限の必要な項目を表示しない（表示した後で消すと、存在を知らせることになる）。
-  // 権限の要らない項目を先に、権限の必要な項目を後に置く。権限の要らない項目は権限を待たずに示し、権限が届いても動かない
+  // 「ホーム」の下は、権限の必要な項目だけにする。権限の要らない「お知らせ」（ヘッダーのボタン）と「稼働状況」（アカウントのメニュー）を
+  // 下に置くと、権限が届いたときに動く。上に置くと、業務の項目が後になる（navigation.md の並び順）
   const groups: NavGroup[] = [
-    { items: [navItem("home", House), navItem("notifications", Bell), navItem("status", Activity)] },
+    { items: [navItem("home", House)] },
     ...(can("customers.view") ? [{ items: [navItem("customers", Building2), navItem("jobs", ListChecks)] }] : []),
     ...(can("members.view") ? [{ label: "管理", items: [navItem("members", Users)] }] : []),
   ]
@@ -389,6 +390,7 @@ function SignedInAppContent({ userId, route, monitor, onRouteChange, onSignOut, 
           go(id === "settings" ? { page: "settings" } : { page: id })
         }}
         onWorkspaceChange={(next) => void requestNavigate({ ws: next, page: "home" })}
+        onStatus={() => go({ page: "status" })}
         onProfile={() => go({ page: "settings", cat: "profile" })}
         onSignOut={() => void requestNavigate("sign-out")}
       />
@@ -621,16 +623,29 @@ function HomePage(props: PageBodyProps) {
     enabled: confirmed,
   })
   const hidden = state.checklist?.presentation === "hidden"
+  // 押した後だけ、非表示にしたら再表示の入口へ、再表示したら Checklist へフォーカスを移す（<body> に落とさない）。状態が届いたときは動かさない
+  const showRef = useRef<HTMLButtonElement>(null)
+  const gettingStartedRef = useRef<HTMLDivElement>(null)
+  const focusAfter = useRef<"show" | "checklist" | null>(null)
+  useEffect(() => {
+    if (focusAfter.current === "show" && hidden) showRef.current?.focus()
+    if (focusAfter.current === "checklist" && !hidden) gettingStartedRef.current?.querySelector<HTMLElement>("[data-slot=getting-started]")?.focus()
+    focusAfter.current = null
+  }, [hidden])
+  const setVisibility: typeof state.setVisibility = (next) => {
+    focusAfter.current = next === "hidden" ? "show" : hidden ? "checklist" : null
+    state.setVisibility(next)
+  }
   // 「最近の顧客」の下に置く。Checklist、取得の失敗、「はじめにやることを表示」のどれが後から届いても、顧客のリンクは動かない。
   // Checklist の取得が終わらない場合も、顧客のリンクは届いた時点で押せる
   const gettingStarted = (
-    <div className="flex flex-col gap-3">
+    <div ref={gettingStartedRef} className="flex flex-col gap-3">
       {hidden && (
-        <Button variant="outline" className="self-start" onClick={() => state.setVisibility("expanded")} data-testid="acct-checklist-show">
+        <Button ref={showRef} variant="outline" className="self-start" onClick={() => setVisibility("expanded")} data-testid="acct-checklist-show">
           <T>はじめにやることを表示</T>
         </Button>
       )}
-      <GettingStartedConnected state={state} onOpenTask={(id) => go(taskRoute[id] ?? { page: "home" })} />
+      <GettingStartedConnected state={{ ...state, setVisibility }} onOpenTask={(id) => go(taskRoute[id] ?? { page: "home" })} />
     </div>
   )
   return (
@@ -732,7 +747,8 @@ function CustomerLinks({ scope, revision, go, limit, title, after }: PageBodyPro
           </p>
         )}</T>
         <T>{!current && limit && <p className="text-ui text-muted-foreground"><T>読み込んでいます</T></p>}</T>
-        <T>{current && (
+        <T>{current && shown.length === 0 && <p className="text-ui text-muted-foreground"><T>表示できる顧客はありません</T></p>}</T>
+        <T>{shown.length > 0 && (
           <ul className="flex flex-col text-ui" data-testid={limit ? "acct-recent-customers" : "acct-customers"}>
             {shown.map((c) => (
               <li key={c.id} className="border-b border-border last:border-b-0">
@@ -811,6 +827,7 @@ function AccountSidebar({
   settingsHref,
   onNavigate,
   onWorkspaceChange,
+  onStatus,
   onProfile,
   onSignOut,
 }: {
@@ -821,6 +838,7 @@ function AccountSidebar({
   settingsHref: string
   onNavigate: (id: AccountPage, event: MouseEvent) => void
   onWorkspaceChange: (ws: WorkspaceId) => void
+  onStatus: () => void
   onProfile: () => void
   onSignOut: () => void
 }) {
@@ -891,6 +909,16 @@ function AccountSidebar({
                 <DropdownMenuItem onClick={onProfile}>
                   <UserRound />
                   <T>プロフィール</T>
+                </DropdownMenuItem>
+                {/* 権限を確認できない間も開ける所に置く */}
+                <DropdownMenuItem
+                  onClick={() => {
+                    onStatus()
+                    if (isMobile) setOpenMobile(false)
+                  }}
+                >
+                  <Activity />
+                  <T>稼働状況</T>
                 </DropdownMenuItem>
                 {/* 通常のログアウトは確認せず、Destructive の色にしない。未保存の変更がある場合だけ確認する */}
                 <DropdownMenuItem onClick={onSignOut}>

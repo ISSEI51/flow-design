@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { expectHeaderButtonsFixed, expectOfflineWordInHeader, HEADER_CASES, openedOverlay, recordHeaderButtons, replaceText, visibleText } from "./helpers"
 import { collectPageErrors } from "./page-errors"
@@ -1016,10 +1016,17 @@ test.describe("Account app: loading the home page", { tag: "@webkit" }, () => {
     await page.evaluate(() => void ((window as unknown as HomeServers).__fdSaSystemServer.latency["job-list"] = 600_000))
     await signIn(page, sato)
     await expect.poll(() => permHeld(page, "access")).toBeGreaterThan(0)
-    await expect(await navLink(page, "お知らせ")).toBeVisible()
-    await expect(await navLink(page, "稼働状況")).toBeVisible()
+    await expect(await navLink(page, "ホーム")).toBeVisible()
     await expect(await navLink(page, "顧客")).toHaveCount(0)
-    await closeSidebar(page)
+    await (await accountMenu(page)).click()
+    await page.getByRole("menuitem", { name: "稼働状況" }).click()
+    await expect(h1(page)).toHaveText("稼働状況")
+    await expect(page.locator("[data-slot=sidebar][data-mobile=true]")).toHaveCount(0)
+    await trigger(page).click()
+    await page.getByRole("button", { name: "すべてのお知らせ" }).click()
+    await expect(h1(page)).toHaveText("お知らせ")
+    await go(page, "page=home&ws=hq")
+    await expect(h1(page)).toHaveText("ホーム")
     await releasePermission(page, "access")
     await expect(recentLinks(page)).toHaveCount(5)
     await expect(show(page)).toHaveCount(0)
@@ -1064,6 +1071,55 @@ test.describe("Account app: loading the home page", { tag: "@webkit" }, () => {
     await expect(show(page)).toBeVisible()
     expect(await moved(page)).toEqual([])
   })
+
+  for (const input of ["mouse", "keyboard"] as const)
+    test(`showing and hiding the checklist moves the focus with it, and its arrival does not (${input})`, async ({ page }) => {
+      await signInAs(page, sato)
+      await expect(show(page)).toBeVisible()
+      await settle(page)
+      await expect(show(page)).not.toBeFocused()
+      const press = async (button: Locator) => {
+        if (input === "mouse") return button.click()
+        await button.focus()
+        await page.keyboard.press("Enter")
+      }
+      const checklist = page.getByTestId("onb-checklist")
+      await press(show(page))
+      await expect(checklist).toBeFocused()
+      const hide = checklist.getByRole("button", { name: "非表示にする" })
+      await expect(hide).toBeEnabled()
+      await press(hide)
+      await expect(show(page)).toBeFocused()
+      // 表示にして保存した後、別の画面から戻る：Checklist が届いても、フォーカスはページの見出しのまま
+      await press(show(page))
+      await expect(checklist).toBeFocused()
+      await go(page, "page=status&ws=hq")
+      await expect(h1(page)).toHaveText("稼働状況")
+      await go(page, "page=home&ws=hq")
+      await expect(checklist).toBeVisible()
+      await settle(page)
+      await expect(checklist).not.toBeFocused()
+      expect(await page.evaluate(() => document.querySelector("[data-testid=onb-checklist]")!.contains(document.activeElement))).toBe(false)
+    })
+
+  for (const [locale, text] of [["ja", "表示できる顧客はありません"], ["en", "No customers to show"]] as const)
+    test(`a reader without customers sees a sentence instead of an empty list (${locale})`, async ({ page }) => {
+      await page.goto(`/${locale === "en" ? "?locale=en" : ""}#/account-app`)
+      await expect(h1(page)).toHaveCount(1)
+      await fast(page)
+      await page.evaluate(() => {
+        const s = (window as unknown as { __fdSaPermissionServer: { inspect: () => { customers: { id: string }[] }; simulate: { restrictRecord: (id: string, visibleTo: string[]) => void } } }).__fdSaPermissionServer
+        for (const c of s.inspect().customers) s.simulate.restrictRecord(c.id, [])
+      })
+      await page.locator("input[type=email]").fill(sato)
+      await page.locator("input[type=password]").fill(PASSWORD)
+      await page.keyboard.press("Enter")
+      await page.locator("input[autocomplete=one-time-code]").fill(CODE)
+      await page.keyboard.press("Enter")
+      await expect(main(page).locator("section[aria-labelledby=acct-customers-recent]")).toContainText(text)
+      await expect(page.getByTestId("acct-recent-customers")).toHaveCount(0)
+      await expect(show(page)).toBeVisible()
+    })
 
   test("when the recent customers fail, the reader can retry before the checklist state arrives", async ({ page }) => {
     await open(page)
