@@ -3242,7 +3242,7 @@ test.describe("toast above overlay footers", { tag: "@webkit" }, () => {
   })
 })
 
-// 最小の幅が rem のため、文字を 200% にすると、最小の幅が画面の幅を超えた（390px の画面で、Dropdown Menu は 10px、Combobox は 138px）
+// 最小の幅が rem のため、文字を 200% にすると、最小の幅が画面の幅を超えた（右の外に出た長さ：390px の画面で Dropdown Menu は 2px、Combobox は 130px。320px の画面で 72px と 200px）
 test.describe("menus with 200% text", { tag: "@webkit" }, () => {
   for (const [id, trigger, popup] of [
     ["dropdown-menu", "[data-slot=dropdown-menu-trigger]", "[data-slot=dropdown-menu-content]"],
