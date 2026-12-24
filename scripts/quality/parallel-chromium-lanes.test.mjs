@@ -13,11 +13,11 @@ import * as review from "./parallel-review.mjs"
 import * as selection from "./parallel-selection.mjs"
 
 const LANE_WORKERS = { ssr: 3, "patterns-chromium-desktop": 2, "patterns-chromium-mobile": 2, "patterns-webkit": 2,
-  "pages-chromium-1": 2, "pages-chromium-2": 2, "pages-webkit": 2, "components-chromium": 2, "components-webkit": 2 }
+  "pages-chromium-1": 2, "pages-chromium-2": 2, "pages-webkit-1": 2, "pages-webkit-2": 2, "pages-webkit-3": 2, "components-chromium": 2, "components-webkit": 2 }
 const CHROMIUM_LANES = ["patterns-chromium-desktop", "patterns-chromium-mobile", "pages-chromium-1", "pages-chromium-2", "components-chromium"]
 const ENV = { GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "1" }
 
-test("LANES has nine lanes in matrix order; every Chromium lane runs 2 workers, ssr 3 and the WebKit lanes 2", () => {
+test("LANES has eleven lanes in matrix order; every Chromium lane runs 2 workers, ssr 3 and the WebKit lanes 2", () => {
   assert.deepEqual(Object.fromEntries(Object.entries(selection.LANES).map(([lane, value]) => [lane, value.workers])), LANE_WORKERS)
   assert.deepEqual(Object.keys(selection.LANES), Object.keys(LANE_WORKERS))
   for (const lane of ["pages-chromium-1", "pages-chromium-2"])
@@ -98,8 +98,10 @@ const ids = (tests) => tests.map(selection.testIdentity)
 test("the two Pages Chromium shards hold each Pages Chromium test ID once, together exactly the former pages-chromium IDs", () => {
   const shard1 = Object.keys(selection.PAGES_CHROMIUM_SHARDS).filter((file) => selection.PAGES_CHROMIUM_SHARDS[file] === 1)
   const shard2 = Object.keys(selection.PAGES_CHROMIUM_SHARDS).filter((file) => selection.PAGES_CHROMIUM_SHARDS[file] === 2)
-  // table files of both shards and three files outside the table (fallback shards 2, 1, 1)
-  const files = [shard1[0], shard2[0], shard1.at(-1), shard2.at(-1), "pages-zz-new-a.spec.ts", "pages-zz-new-b.spec.ts", "pages-zz-new-d.spec.ts"]
+  // table files of both shards and three files outside the table (fallback shards 2, 1, 1); pages-loading-layout.spec.ts and
+  // the fallback file d give pages-webkit-2 and pages-webkit-1 a test (parallel-webkit-lanes.test.mjs)
+  const files = [shard1[0], shard2[0], shard1.at(-1), shard2.at(-1), "pages-loading-layout.spec.ts",
+    "pages-zz-new-a.spec.ts", "pages-zz-new-b.spec.ts", "pages-zz-new-d.spec.ts"]
   const input = listings(files)
   const byLane = selection.selectionFromListings(input)
   assert.deepEqual(Object.keys(byLane), Object.keys(LANE_WORKERS))
@@ -116,9 +118,9 @@ test("the two Pages Chromium shards hold each Pages Chromium test ID once, toget
     assert.equal(selection.pagesChromiumLaneOf(t.file), lane, t.file)
   }
   assert.deepEqual([...new Set(byLane["pages-chromium-1"].map((t) => t.file))].sort(),
-    [shard1[0], shard1.at(-1), "pages-zz-new-b.spec.ts", "pages-zz-new-d.spec.ts"].sort())
+    [shard1[0], shard1.at(-1), "pages-loading-layout.spec.ts", "pages-zz-new-b.spec.ts", "pages-zz-new-d.spec.ts"].sort())
   assert.deepEqual([...new Set(byLane["pages-chromium-2"].map((t) => t.file))].sort(), [shard2[0], shard2.at(-1), "pages-zz-new-a.spec.ts"].sort())
-  // every listed test is in exactly one of the nine lanes
+  // every listed test is in exactly one of the eleven lanes
   const all = Object.values(byLane).flatMap(ids)
   assert.equal(all.length, new Set(all).size)
   assert.equal(all.length, selection.testsOf(input.full).length)
@@ -139,7 +141,7 @@ test("a Pages listing whose files all belong to one shard leaves the other shard
 test("the lanes hold every full listing test once; a test that only the full listing has fails the lane partition", () => {
   const shard1 = Object.keys(selection.PAGES_CHROMIUM_SHARDS).filter((file) => selection.PAGES_CHROMIUM_SHARDS[file] === 1)
   const shard2 = Object.keys(selection.PAGES_CHROMIUM_SHARDS).filter((file) => selection.PAGES_CHROMIUM_SHARDS[file] === 2)
-  const files = [shard1[0], shard2[0], "pages-zz-new-a.spec.ts", "pages-zz-new-b.spec.ts"]
+  const files = [shard1[0], shard2[0], "pages-loading-layout.spec.ts", "pages-zz-new-a.spec.ts", "pages-zz-new-b.spec.ts", "pages-zz-new-d.spec.ts"]
   const byLane = selection.selectionFromListings(listings(files))
   const full = selection.testsOf(listings(files).full).length
   assert.equal(full, (3 + files.length * 2) * 4)
@@ -153,18 +155,18 @@ test("the lanes hold every full listing test once; a test that only the full lis
 
 test("lanePartitionProblem compares the sum of the lanes with the full listing and rejects an empty lane", () => {
   const lanes = (counts) => Object.fromEntries(Object.keys(LANE_WORKERS).map((lane) => [lane, Array.from({ length: counts[lane] ?? 1 }, (_, i) => ({ i }))]))
-  assert.equal(selection.lanePartitionProblem({ universeSize: 9, assignedSize: 9, byLane: lanes({}) }), null)
+  assert.equal(selection.lanePartitionProblem({ universeSize: 11, assignedSize: 11, byLane: lanes({}) }), null)
   // a test put in no lane, and a test put in two lanes
-  assert.equal(selection.lanePartitionProblem({ universeSize: 10, assignedSize: 10, byLane: lanes({}) }),
-    "lane partition is incomplete: the lanes hold 9 tests, the full listing 10")
-  assert.equal(selection.lanePartitionProblem({ universeSize: 9, assignedSize: 9, byLane: lanes({ "pages-chromium-2": 2 }) }),
-    "lane partition is incomplete: the lanes hold 10 tests, the full listing 9")
-  assert.equal(selection.lanePartitionProblem({ universeSize: 10, assignedSize: 9, byLane: lanes({}) }),
-    "lane partition is incomplete: the groups select 9 of the 10 full listing tests")
-  assert.equal(selection.lanePartitionProblem({ universeSize: 9, assignedSize: 9, byLane: lanes({ "pages-chromium-1": 2, "pages-chromium-2": 0 }) }),
+  assert.equal(selection.lanePartitionProblem({ universeSize: 12, assignedSize: 12, byLane: lanes({}) }),
+    "lane partition is incomplete: the lanes hold 11 tests, the full listing 12")
+  assert.equal(selection.lanePartitionProblem({ universeSize: 11, assignedSize: 11, byLane: lanes({ "pages-chromium-2": 2 }) }),
+    "lane partition is incomplete: the lanes hold 12 tests, the full listing 11")
+  assert.equal(selection.lanePartitionProblem({ universeSize: 12, assignedSize: 11, byLane: lanes({}) }),
+    "lane partition is incomplete: the groups select 11 of the 12 full listing tests")
+  assert.equal(selection.lanePartitionProblem({ universeSize: 11, assignedSize: 11, byLane: lanes({ "pages-chromium-1": 2, "pages-chromium-2": 0 }) }),
     "lane partition is incomplete: no test in pages-chromium-2")
-  // an empty lane other than the two Pages Chromium shards: the sum stays 9, only the empty lane is reported
-  assert.equal(selection.lanePartitionProblem({ universeSize: 9, assignedSize: 9, byLane: lanes({ ssr: 0, "components-webkit": 2 }) }),
+  // an empty lane other than the two Pages Chromium shards: the sum stays 11, only the empty lane is reported
+  assert.equal(selection.lanePartitionProblem({ universeSize: 11, assignedSize: 11, byLane: lanes({ ssr: 0, "components-webkit": 2 }) }),
     "lane partition is incomplete: no test in ssr")
 })
 
@@ -186,7 +188,7 @@ test("a full run without one Pages Chromium shard job, or with the former single
   assert.deepEqual(selected.lanes.map((job) => job.lane), Object.keys(LANE_WORKERS))
   for (const missing of ["pages-chromium-1", "pages-chromium-2"])
     assert.throws(() => fullCi.selectJobs(jobListing(withoutLane(missing)), ENV),
-      new RegExp(`differ from the 9 expected lanes: missing \\["preview-full-run1 \\(${missing}\\)"\\]`))
+      new RegExp(`differ from the 11 expected lanes: missing \\["preview-full-run1 \\(${missing}\\)"\\]`))
   const former = [...withoutLane("pages-chromium-1").filter((lane) => lane !== "pages-chromium-2"), "pages-chromium"]
   assert.throws(() => fullCi.selectJobs(jobListing(former), ENV),
     /missing \["preview-full-run1 \(pages-chromium-1\)","preview-full-run1 \(pages-chromium-2\)"\], extra \["preview-full-run1 \(pages-chromium\)"\]/)
@@ -197,12 +199,12 @@ test("a full run without one Pages Chromium shard artifact is rejected before an
   assert.doesNotThrow(() => fullCi.requireCurrentLaneArtifacts(artifactListing(Object.keys(LANE_WORKERS)), ENV))
   for (const missing of ["pages-chromium-1", "pages-chromium-2"])
     assert.throws(() => fullCi.requireCurrentLaneArtifacts(artifactListing(withoutLane(missing)), ENV),
-      new RegExp(`differ from the 9 expected lanes: missing \\["preview-full-123-1-${missing}"\\]`))
+      new RegExp(`differ from the 11 expected lanes: missing \\["preview-full-123-1-${missing}"\\]`))
 })
 
 test("a scoped Pages run without one shard job or artifact is rejected", () => {
   const lanes = selection.lanesForPlanGroups(["Pages"])
-  assert.deepEqual(lanes, ["pages-chromium-1", "pages-chromium-2", "pages-webkit"])
+  assert.deepEqual(lanes, ["pages-chromium-1", "pages-chromium-2", "pages-webkit-1", "pages-webkit-2", "pages-webkit-3"])
   const scope = fullCi.LANE_SCOPES.scoped
   const jobs = (planned) => {
     const list = [...planned.map((lane, i) => ({ id: 400 + i, name: scope.jobName(lane), run_id: 123, run_attempt: 1 })),
@@ -222,7 +224,7 @@ test("a scoped Pages run without one shard job or artifact is rejected", () => {
   }
 })
 
-test("a protected review that binds eight lanes without one Pages Chromium shard is rejected", () => {
+test("a protected review that binds ten lanes without one Pages Chromium shard is rejected", () => {
   const reasonsFor = (lanes) => review.parallelReviewProblems({ env: ENV, checkout: {}, environment: undefined, approvals: undefined,
     run: undefined, pull: undefined, jobs: [], reviewerAccess: undefined,
     artifacts: lanes.map((lane, i) => ({ lane, id: 100 + i, digest: `sha256:${"a".repeat(64)}`, zipSha256: "a".repeat(64) })),
@@ -230,7 +232,7 @@ test("a protected review that binds eight lanes without one Pages Chromium shard
     .filter((reason) => /expected lanes/.test(reason))
   assert.deepEqual(reasonsFor(Object.keys(LANE_WORKERS)), [])
   for (const missing of ["pages-chromium-1", "pages-chromium-2"])
-    assert.deepEqual(reasonsFor(withoutLane(missing)), ["review does not contain exactly the 9 expected lanes"], missing)
+    assert.deepEqual(reasonsFor(withoutLane(missing)), ["review does not contain exactly the 11 expected lanes"], missing)
 })
 
 function partition() {

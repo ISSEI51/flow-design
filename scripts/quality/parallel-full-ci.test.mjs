@@ -51,12 +51,15 @@ function testReport(t, status = "expected") {
       skipped: status === "skipped" ? 1 : 0, flaky: 0 } }
 }
 
-// lane → Playwright workers as parallel-lane.sh runs the lane (LANES[lane].workers): 3 for ssr, 2 for the three WebKit lanes
+// lane → Playwright workers as parallel-lane.sh runs the lane (LANES[lane].workers): 3 for ssr, 2 for the five WebKit lanes
 // and the five Chromium lanes. The fixture writes the lane's own value into the report, the argv, the lane records and the log.
 const LANE_WORKERS = { ssr: 3, "patterns-chromium-desktop": 2, "patterns-chromium-mobile": 2, "patterns-webkit": 2,
-  "pages-chromium-1": 2, "pages-chromium-2": 2, "pages-webkit": 2, "components-chromium": 2, "components-webkit": 2 }
-// A Pages spec file of PAGES_CHROMIUM_SHARDS for each pages-chromium lane, so that a listing assigns the test to that lane.
-const PAGES_SHARD_FILE = { "pages-chromium-1": "pages-app-shell.spec.ts", "pages-chromium-2": "pages-app-flows.spec.ts" }
+  "pages-chromium-1": 2, "pages-chromium-2": 2, "pages-webkit-1": 2, "pages-webkit-2": 2, "pages-webkit-3": 2, "components-chromium": 2, "components-webkit": 2 }
+// A Pages spec file of PAGES_CHROMIUM_SHARDS or PAGES_WEBKIT_SHARDS for each pages lane, so that a listing assigns the test to
+// that lane.
+const PAGES_SHARD_FILE = { "pages-chromium-1": "pages-app-shell.spec.ts", "pages-chromium-2": "pages-app-flows.spec.ts",
+  "pages-webkit-1": "pages-administration-members.spec.ts", "pages-webkit-2": "pages-loading-layout.spec.ts",
+  "pages-webkit-3": "pages-analytics-overview.spec.ts" }
 
 function laneFixture(change = () => {}, lane = "components-chromium", project = "desktop", file = PAGES_SHARD_FILE[lane] ?? "example.spec.ts") {
   const dir = mkdtempSync(join(tmpdir(), "parallel-judge-test-"))
@@ -300,7 +303,8 @@ const chromiumProfile = () => ({ name: "chromium-desktop-noscreencast", trace: "
 const webkitProfile = () => ({ name: "webkit-desktop-noscreencast", trace: "retain-on-failure", webkit: profiledUse() })
 // lane → [profile metadata, profiled project, the other profile]
 const PROFILED = { "patterns-chromium-desktop": [chromiumProfile, "desktop", webkitProfile],
-  "patterns-webkit": [webkitProfile, "webkit", chromiumProfile], "pages-webkit": [webkitProfile, "webkit", chromiumProfile] }
+  "patterns-webkit": [webkitProfile, "webkit", chromiumProfile], "pages-webkit-1": [webkitProfile, "webkit", chromiumProfile],
+  "pages-webkit-2": [webkitProfile, "webkit", chromiumProfile], "pages-webkit-3": [webkitProfile, "webkit", chromiumProfile] }
 // lane → a project of the lane used for the selected test
 const UNPROFILED = { ssr: "webkit", "patterns-chromium-mobile": "mobile", "pages-chromium-1": "desktop", "pages-chromium-2": "mobile",
   "components-chromium": "desktop", "components-webkit": "webkit" }
@@ -327,17 +331,18 @@ test("both Patterns Chromium projects have independent authenticated job and com
   }
 })
 
-test("only patterns-chromium-desktop, patterns-webkit and pages-webkit are judged with a trace profile and without the CLI trace", () => {
+test("only patterns-chromium-desktop, patterns-webkit and pages-webkit-1 to -3 are judged with a trace profile and without the CLI trace", () => {
   assert.deepEqual(JSON.parse(JSON.stringify(TRACE_PROFILES)),
     { "chromium-desktop-noscreencast": chromiumProfile(), "webkit-desktop-noscreencast": webkitProfile() })
   assert.deepEqual({ ...TRACE_PROFILE_LANES }, { "patterns-chromium-desktop": "chromium-desktop-noscreencast",
-    "patterns-webkit": "webkit-desktop-noscreencast", "pages-webkit": "webkit-desktop-noscreencast" })
+    "patterns-webkit": "webkit-desktop-noscreencast", "pages-webkit-1": "webkit-desktop-noscreencast",
+    "pages-webkit-2": "webkit-desktop-noscreencast", "pages-webkit-3": "webkit-desktop-noscreencast" })
   assert.deepEqual(Object.keys(LANES).sort(), [...Object.keys(PROFILED), ...Object.keys(UNPROFILED)].sort())
   for (const lane of Object.keys(LANES)) {
     assert.deepEqual(laneTrace(lane), PROFILED[lane] ? { profile: PROFILED[lane][0]().name } : "retain-on-failure", lane)
     assert.deepEqual(JSON.parse(JSON.stringify(laneTraceProfile(lane) ?? null)), PROFILED[lane]?.[0]() ?? null, lane)
   }
-  for (const lane of ["patterns-chromium", "pages", "webkit", "__proto__", "constructor", "toString", ""]) {
+  for (const lane of ["patterns-chromium", "pages-webkit", "pages-webkit-4", "pages", "webkit", "__proto__", "constructor", "toString", ""]) {
     assert.equal(laneTraceProfile(lane), undefined, lane)
     assert.equal(laneTrace(lane), "retain-on-failure", lane)
   }
@@ -388,7 +393,7 @@ test("profiled lanes reject an unintended CLI trace, a changed or swapped profil
   }
 })
 
-test("lanes other than the three profiled lanes keep the CLI full trace and reject either trace profile", () => {
+test("lanes other than the five profiled lanes keep the CLI full trace and reject either trace profile", () => {
   for (const [lane, project] of Object.entries(UNPROFILED)) {
     assert.deepEqual(plain(() => {}, lane, project).reasons, [], lane)
     assert.match(plain((s) => { s.report.config.argv.pop() }, lane, project).reasons.join("\n"), /Playwright invocation differs/, lane)
@@ -438,7 +443,7 @@ test("each lane is judged with its own LANES workers, 3 for ssr and 2 for the We
   // lane-start records the lane's own workers in lane-start.json
   const temp = mkdtempSync(join(tmpdir(), "parallel-lane-start-workers-"))
   try {
-    for (const [lane, project] of [["components-chromium", "desktop"], ["components-webkit", "webkit"], ["pages-webkit", "webkit-mobile"]]) {
+    for (const [lane, project] of [["components-chromium", "desktop"], ["components-webkit", "webkit"], ["pages-webkit-1", "webkit-mobile"]]) {
       const target = join(temp, `preview-full-${lane}`)
       const code = await commandMain(["lane-start", target, lane], { ...env, GITHUB_JOB: "preview-full-lane", RUNNER_TEMP: temp,
         PREVIEW_TEST_PORT: "5489", RUNNER_OS: "Linux", RUNNER_ARCH: "X64" }, { checkoutOf: () => ({ head: SHA, dirty: 0 }),
@@ -1304,22 +1309,26 @@ test("group selection rejects overlap and missing full-list tests without fixing
   const make = (project, file) => ({ title: file, file, specs: [{ id: `${file}-id`, file, title: "works",
     tests: [{ projectId: project, projectName: project, expectedStatus: "passed", annotations: [], timeout: 30000, results: [], status: "skipped" }] }] })
   const files = [make("desktop", "a.spec.ts"), make("desktop", "b.spec.ts"), make("webkit", "c.spec.ts"),
-    make("desktop", "pages-app-shell.spec.ts"), make("webkit", "e.spec.ts"), make("desktop", "f.spec.ts"),
-    make("webkit", "g.spec.ts"), make("mobile", "h.spec.ts"), make("mobile", "pages-app-flows.spec.ts")]
+    make("desktop", "pages-app-shell.spec.ts"), make("webkit", "pages-administration-members.spec.ts"), make("desktop", "f.spec.ts"),
+    make("webkit", "g.spec.ts"), make("mobile", "h.spec.ts"), make("mobile", "pages-app-flows.spec.ts"),
+    make("webkit", "pages-loading-layout.spec.ts"), make("webkit-mobile", "pages-analytics-overview.spec.ts")]
   const report = (suites) => ({ suites, errors: [], stats: { unexpected: 0 }, config: { projects: ["desktop", "mobile", "webkit", "webkit-mobile"].map((name) => ({ name })) } })
   const listings = { full: report(files), ssr: report(files.slice(0, 1)), patterns: report([files[1], files[2], files[7]]),
-    pages: report([files[3], files[4], files[8]]), components: report(files.slice(5, 7)) }
+    pages: report([files[3], files[4], ...files.slice(8)]), components: report(files.slice(5, 7)) }
   const byLane = selectionFromListings(listings)
-  assert.equal(Object.values(byLane).flat().length, 9)
+  assert.equal(Object.values(byLane).flat().length, 11)
   assert.deepEqual(byLane["patterns-chromium-desktop"].map((item) => item.project), ["desktop"])
   assert.deepEqual(byLane["patterns-chromium-mobile"].map((item) => item.project), ["mobile"])
   assert.deepEqual(byLane["pages-chromium-1"].map((item) => [item.project, item.file]), [["desktop", "pages-app-shell.spec.ts"]])
   assert.deepEqual(byLane["pages-chromium-2"].map((item) => [item.project, item.file]), [["mobile", "pages-app-flows.spec.ts"]])
-  assert.equal(Object.keys(LANES).length, 9)
-  assert.equal(new Set(Object.values(byLane).flat().map((item) => JSON.stringify([item.project, item.file, item.titles]))).size, 9)
+  assert.deepEqual(["pages-webkit-1", "pages-webkit-2", "pages-webkit-3"].map((lane) => byLane[lane].map((item) => [item.project, item.file])),
+    [[["webkit", "pages-administration-members.spec.ts"]], [["webkit", "pages-loading-layout.spec.ts"]],
+      [["webkit-mobile", "pages-analytics-overview.spec.ts"]]])
+  assert.equal(Object.keys(LANES).length, 11)
+  assert.equal(new Set(Object.values(byLane).flat().map((item) => JSON.stringify([item.project, item.file, item.titles]))).size, 11)
   const differingRepresentative = structuredClone(listings)
   differingRepresentative.patterns.suites[0].specs[0].id = "another-project-representative"
-  assert.equal(Object.values(selectionFromListings(differingRepresentative)).flat().length, 9)
+  assert.equal(Object.values(selectionFromListings(differingRepresentative)).flat().length, 11)
   assert.throws(() => selectionFromListings({ ...listings, patterns: report(files.slice(0, 3)) }), /overlapping/)
   assert.throws(() => selectionFromListings({ ...listings, components: report(files.slice(5, 6)) }), /incomplete/)
   const duplicate = structuredClone(listings)
@@ -1328,9 +1337,9 @@ test("group selection rejects overlap and missing full-list tests without fixing
   assert.throws(() => selectionFromListings(duplicate), /duplicate project\/file\/title/)
 })
 
-test("protected approval binds the artifacts and jobs of all nine lanes, failures and the exact attempt", () => {
-  const artifacts = Object.keys(LANES).map((lane, i) => ({ lane, id: i + 100, digest: `sha256:${String(i).repeat(64)}`,
-    zipSha256: String(i).repeat(64), metadataSha: SHA }))
+test("protected approval binds the artifacts and jobs of all eleven lanes, failures and the exact attempt", () => {
+  const artifacts = Object.keys(LANES).map((lane, i) => ({ lane, id: i + 100, digest: `sha256:${i.toString(16).repeat(64)}`,
+    zipSha256: i.toString(16).repeat(64), metadataSha: SHA }))
   const laneJobs = Object.keys(LANES).map((lane, i) => ({ lane, id: i + 200 }))
   const aggregateJob = { id: 300 }
   const reviewJob = { id: 301, status: "completed", conclusion: "success" }
@@ -1356,7 +1365,7 @@ test("protected approval binds the artifacts and jobs of all nine lanes, failure
     .sort((a, b) => a.lane.localeCompare(b.lane, "en")),
     laneJobIds: Object.fromEntries(legacyJobs.map((j) => [j.lane, j.id]).sort(([a], [b]) => a.localeCompare(b, "en"))) }
   assert.match(parallelReviewProblems({ ...state, artifacts: legacyArtifacts, laneJobs: legacyJobs,
-    approvals: [{ ...state.approvals[0], comment: JSON.stringify(legacyEvidence) }] }).join("\n"), /exactly the 9 expected lanes/)
+    approvals: [{ ...state.approvals[0], comment: JSON.stringify(legacyEvidence) }] }).join("\n"), /exactly the 11 expected lanes/)
   for (const bad of [
     { approvals: [] },
     { approvals: [{ ...state.approvals[0], comment: JSON.stringify({ ...evidence, attempt: 1 }) }] },
@@ -1372,13 +1381,13 @@ test("protected approval binds the artifacts and jobs of all nine lanes, failure
   ]) assert.notEqual(parallelReviewProblems({ ...state, ...bad }).length, 0)
 })
 
-test("current attempt requires exactly the nine named lane jobs and artifacts", () => {
+test("current attempt requires exactly the eleven named lane jobs and artifacts", () => {
   const laneNames = Object.keys(LANES)
   const jobs = laneNames.map((lane, i) => ({ id: i + 1, name: `preview-full-run1 (${lane})`, run_id: 47 }))
   const listing = { total_count: jobs.length + 3, jobs: [...jobs,
     { id: 20, name: "plan", run_id: 47 }, { id: 21, name: "static", run_id: 47 },
     { id: 22, name: "preview-full-run1", run_id: 47 }] }
-  assert.equal(selectJobs(listing, env).lanes.length, 9)
+  assert.equal(selectJobs(listing, env).lanes.length, 11)
   for (const changed of [jobs.slice(1), [...jobs, jobs[0]], [...jobs, { id: 23, name: "preview-full-run1 (patterns-chromium)", run_id: 47 }]]) {
     const other = listing.jobs.filter((job) => !jobs.includes(job))
     assert.throws(() => selectJobs({ jobs: [...changed, ...other], total_count: changed.length + other.length }, env), /lane|current-attempt/)
@@ -1394,7 +1403,7 @@ test("current attempt requires exactly the nine named lane jobs and artifacts", 
   for (const changed of [artifacts.slice(1), [...artifacts, artifacts[0]],
     [...artifacts, { name: prefix + "patterns-chromium" }],
     [...artifacts.slice(1), { name: "preview-full-47-1-ssr" }]]) {
-    assert.throws(() => requireCurrentLaneArtifacts(artifactList(changed), env), /9 expected lanes/)
+    assert.throws(() => requireCurrentLaneArtifacts(artifactList(changed), env), /11 expected lanes/)
   }
 })
 
@@ -1492,7 +1501,7 @@ test("the scoped plan selects whole groups of the full lane table and rejects in
   const planned = ["patterns-chromium-desktop", "patterns-chromium-mobile", "patterns-webkit", "components-chromium", "components-webkit"]
   assert.deepEqual(scopedPlan(scopedNeeds()), { labels: ["Components", "Patterns"], lanes: planned })
   assert.deepEqual(lanesForPlanGroups(["SSR"]), ["ssr"])
-  assert.deepEqual(lanesForPlanGroups(["Pages", "SSR"]), ["ssr", "pages-chromium-1", "pages-chromium-2", "pages-webkit"])
+  assert.deepEqual(lanesForPlanGroups(["Pages", "SSR"]), ["ssr", "pages-chromium-1", "pages-chromium-2", "pages-webkit-1", "pages-webkit-2", "pages-webkit-3"])
   assert.deepEqual(lanesForPlanGroups(["Components", "Patterns", "Pages", "SSR"]), Object.keys(LANES))
   for (const labels of [[], ["Unknown"], ["Components", "Components"], ["components"], "Components"])
     assert.throws(() => lanesForPlanGroups(labels), /invalid or empty preview groups/)
@@ -1548,7 +1557,9 @@ test("the executed lanes' selections must be exactly the planned groups' IDs, ea
     tests: [{ projectId: project, projectName: project, expectedStatus: "passed", annotations: [], timeout: 30000, results: [], status: "skipped" }] }] })
   const report = (suites) => ({ suites, errors: [], stats: { unexpected: 0 }, config: { projects: ["desktop", "mobile", "webkit", "webkit-mobile"].map((name) => ({ name })) } })
   const files = { ssr: [make("desktop", "ssr.spec.ts")], patterns: [make("desktop", "p.spec.ts"), make("mobile", "p.spec.ts"), make("webkit", "p.spec.ts")],
-    pages: [make("desktop", "pages-app-shell.spec.ts"), make("mobile", "pages-app-flows.spec.ts"), make("webkit", "g.spec.ts")],
+    pages: [make("desktop", "pages-app-shell.spec.ts"), make("mobile", "pages-app-flows.spec.ts"),
+      make("webkit", "pages-administration-members.spec.ts"), make("webkit", "pages-loading-layout.spec.ts"),
+      make("webkit-mobile", "pages-analytics-overview.spec.ts")],
     components: [make("mobile", "c.spec.ts"), make("webkit-mobile", "c.spec.ts")] }
   const listings = { full: report(Object.values(files).flat()), ...Object.fromEntries(Object.entries(files).map(([group, suites]) => [group, report(suites)])) }
   const byLane = selectionFromListings(listings)
@@ -1589,7 +1600,7 @@ test("the scoped judge stops before any download when a planned lane job or arti
   await assert.rejects(run([...jobs, { id: 30, name: "preview-scoped (ssr)", run_id: 47 }], artifacts), /scoped lane jobs differ[\s\S]*extra/)
   await assert.rejects(run(jobs.slice(1), artifacts), /scoped lane jobs differ[\s\S]*missing/)
   await assert.rejects(run(jobs, artifacts.slice(1)), /scoped artifacts differ[\s\S]*missing/)
-  await assert.rejects(run(jobs, [...artifacts, { name: "preview-scoped-47-2-pages-webkit" }]), /scoped artifacts differ[\s\S]*extra/)
+  await assert.rejects(run(jobs, [...artifacts, { name: "preview-scoped-47-2-pages-webkit-1" }]), /scoped artifacts differ[\s\S]*extra/)
   await assert.rejects(run(jobs, artifacts, scopedNeeds({ scoped_lanes: JSON.stringify(planned.slice(0, 3)) })), /scoped_lanes/)
   await assert.rejects(collectScoped({ dir: "/nonexistent", env, checkout: { ...checkout, head: "f".repeat(40) }, get: get(jobs, artifacts),
     token: "token", listings: null, needs: scopedNeeds() }), /checkout is invalid/)
@@ -1641,7 +1652,7 @@ function judgeRun({ scope = LANE_SCOPES.full, lanes = Object.keys(LANES), runner
   const states = {}
   // GitHub records the PR head on a pull_request run, its jobs and its artifacts.
   const metadataSha = pullRequest ? PR.head : SHA
-  // Each lane's one test has its own file (a Pages spec file of its shard for pages-chromium-1 and -2), so that the lanes'
+  // Each lane's one test has its own file (a Pages spec file of its shard for the pages-chromium and pages-webkit lanes), so that the lanes'
   // tests are distinct IDs, as in a real partition.
   const laneFile = (lane) => PAGES_SHARD_FILE[lane] ?? `${lane}.spec.ts`
   for (const [i, lane] of lanes.entries()) states[lane] = laneFixture((s) => {
@@ -1664,7 +1675,7 @@ function judgeRun({ scope = LANE_SCOPES.full, lanes = Object.keys(LANES), runner
     "Static preview build", "Static design tokens"].map((name, i) => ({ name, number: i + 1, status: "completed", conclusion: "success" })) },
     ...(scope === LANE_SCOPES.full ? [job(22, "preview-full-run1")] : [])]
   const artifacts = [...lanes.map((lane) => ({ name: `${scope.prefix}-47-2-${lane}` })), ...extraArtifacts.map((name) => ({ name }))]
-  // A lane outside the run has one test of its own file, so that the group listings cover all nine lanes.
+  // A lane outside the run has one test of its own file, so that the group listings cover all eleven lanes.
   const laneTest = (lane) => states[lane]?.t ?? rawTest(PROFILED[lane]?.[1] ?? UNPROFILED[lane], laneFile(lane), "works")
   const listing = (tests) => ({ config: { projects: ALL_PROJECTS.map((name) => ({ name })) }, errors: [], stats: { unexpected: 0 },
     suites: tests.map((t) => ({ title: t.file, file: t.file, specs: [{ id: t.playwrightId, file: t.file, title: t.titles[0],
@@ -1716,7 +1727,7 @@ test("aggregate and judge pass on the raw evidence alone with lanes whose runner
   const aws = runnerInfo("components-webkit", (i) => {
     i.cpu.model = "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz"; i.host.provider = "AWS"; i.host.region = "us-west-2"
   })
-  const run = judgeRun({ runnerInfos: { ssr: undefined, "pages-webkit": "{", "patterns-webkit": runnerInfo("ssr"), "components-webkit": aws } })
+  const run = judgeRun({ runnerInfos: { ssr: undefined, "pages-webkit-1": "{", "patterns-webkit": runnerInfo("ssr"), "components-webkit": aws } })
   const errors = t.mock.method(console, "error", () => {})
   t.mock.method(console, "log", () => {})
   const temp = mkdtempSync(join(tmpdir(), "parallel-judge-runner-"))
@@ -1730,10 +1741,11 @@ test("aggregate and judge pass on the raw evidence alone with lanes whose runner
       const dir = join(temp, command)
       assert.equal(await commandMain([command, dir], { ...judgeEnv, GITHUB_STEP_SUMMARY: summary }, run.deps), 0, command)
       const verdict = JSON.parse(readFileSync(join(dir, file), "utf8"))
-      assert.deepEqual([verdict.verdict, verdict.decision, verdict.reasons, verdict.lanes.length], ["pass", decision, [], 9], command)
+      assert.deepEqual([verdict.verdict, verdict.decision, verdict.reasons, verdict.lanes.length], ["pass", decision, [], 11], command)
       assert.deepEqual(verdict.runnerEnvironments.lanes.map((entry) => [entry.lane, entry.recorded, entry.problems.length]), [
         ["ssr", false, 1], ["patterns-chromium-desktop", true, 0], ["patterns-chromium-mobile", true, 0], ["patterns-webkit", true, 1],
-        ["pages-chromium-1", true, 0], ["pages-chromium-2", true, 0], ["pages-webkit", false, 1], ["components-chromium", true, 0],
+        ["pages-chromium-1", true, 0], ["pages-chromium-2", true, 0], ["pages-webkit-1", false, 1], ["pages-webkit-2", true, 0],
+        ["pages-webkit-3", true, 0], ["components-chromium", true, 0],
         ["components-webkit", true, 0]], command)
       assert.equal(verdict.runnerEnvironments.usedForVerdict, false, command)
       assert.deepEqual(verdict.runnerEnvironments.differs, ["cpuModel", "provider", "region"], command)
@@ -1743,7 +1755,7 @@ test("aggregate and judge pass on the raw evidence alone with lanes whose runner
     assert.match(table, /\| record problems \|\n/)
     assert.match(table, /\| patterns-webkit \| Azure \| eastus2 \| AMD EPYC 7763 64-Core Processor \| 4 \| 4 \| 15\.6 GiB \| GitHub Actions 1000001017 \| 20261129\.29\.1 \| none \| lane is "ssr", not patterns-webkit \|/)
     assert.match(table, /\| ssr \| (— \| ){9}runner-info\.json is missing \|/)
-    assert.match(table, /\| pages-webkit \| (— \| ){9}runner-info\.json is not readable JSON: /)
+    assert.match(table, /\| pages-webkit-1 \| (— \| ){9}runner-info\.json is not readable JSON: /)
     assert.match(table, /\| components-chromium \| Azure \| eastus2 \| [^\n]* \| none \| none \|/)
     assert.equal(summaryNotWritten(errors), false)
     // A job summary that cannot be appended (here a directory) is printed and changes neither the exit code nor the verdict.
@@ -1780,7 +1792,7 @@ test("aggregate and judge fail when the attempt has an extra artifact that match
             continue
           }
           assert.deepEqual([code, verdict.verdict, verdict.decision], [1, "fail", "error"], `${command} ${extra[0]}`)
-          assert.deepEqual(verdict.reasons, [`GitHub attempt artifacts differ from the 9 expected lanes: missing [], extra ${JSON.stringify(extra)}, repeated []`],
+          assert.deepEqual(verdict.reasons, [`GitHub attempt artifacts differ from the 11 expected lanes: missing [], extra ${JSON.stringify(extra)}, repeated []`],
             `${command} ${extra[0]}`)
         }
       } finally { run.cleanup() }
@@ -1906,7 +1918,7 @@ test("aggregate, judge and scoped-judge fail a run whose lane used another lane'
   const temp = mkdtempSync(join(tmpdir(), "parallel-judge-workers-"))
   const needs = { plan: { result: "success" }, static: { result: "success" },
     "preview-full-run1": { result: "success", outputs: { review_eligible: "false" } } }
-  const full = judgeRun({ changes: { "pages-webkit": (s) => withWorkers(s, 3), "pages-chromium-1": (s) => withWorkers(s, 3),
+  const full = judgeRun({ changes: { "pages-webkit-1": (s) => withWorkers(s, 3), "pages-chromium-1": (s) => withWorkers(s, 3),
     ssr: (s) => withWorkers(s, 2) } })
   try {
     for (const [command, file] of [["aggregate", "raw-verdict.json"], ["judge", "verdict.json"]]) {
@@ -1915,11 +1927,11 @@ test("aggregate, judge and scoped-judge fail a run whose lane used another lane'
       const verdict = JSON.parse(readFileSync(join(dir, file), "utf8"))
       assert.equal(verdict.verdict, "fail", command)
       const reasons = verdict.reasons.join("\n")
-      for (const lane of ["pages-webkit", "pages-chromium-1", "ssr"]) for (const reason of [new RegExp(`${lane} start: command or projects differ`),
+      for (const lane of ["pages-webkit-1", "pages-chromium-1", "ssr"]) for (const reason of [new RegExp(`${lane} start: command or projects differ`),
         new RegExp(`${lane} end: command or projects differ`), new RegExp(`${lane}: Playwright configuration differs`),
         new RegExp(`${lane}: Playwright invocation differs`)]) assert.match(reasons, reason, `${command} ${lane}`)
-      // the other six lanes run their own workers and add no reason
-      assert.deepEqual(verdict.reasons.filter((reason) => !/^(pages-webkit|pages-chromium-1|ssr)[: ]/.test(reason)), [], command)
+      // the other eight lanes run their own workers and add no reason
+      assert.deepEqual(verdict.reasons.filter((reason) => !/^(pages-webkit-1|pages-chromium-1|ssr)[: ]/.test(reason)), [], command)
     }
   } finally { full.cleanup() }
   for (const [group, lane, workers] of [["Components", "components-webkit", 3], ["Components", "components-chromium", 3], ["SSR", "ssr", 2]]) {

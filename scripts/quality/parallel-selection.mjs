@@ -1,4 +1,4 @@
-/** Deterministic, disjoint selection of the nine Linux browser lanes. */
+/** Deterministic, disjoint selection of the eleven Linux browser lanes. */
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url"
 // workers is the lane's Playwright --workers. It is defined only here: lane-start records it, parallel-lane.sh runs the
 // lane with it (`node scripts/quality/parallel-selection.mjs workers <lane>`), and the same-project listing and the
 // judges (aggregate, judge, scoped-judge) check the report and the records against it. ssr runs 3 workers and every
-// other lane 2 (the three WebKit lanes and the five Chromium lanes); the tests, expectations, timeouts, retries and
+// other lane 2 (the five WebKit lanes and the five Chromium lanes); the tests, expectations, timeouts, retries and
 // traces are the same for both values. Basis (docs/quality/ci-verification.md):
 // - WebKit: diagnostic run 48424381619 ran the whole pages-webkit selection with 3 and 2 workers on the same runner
 //   (6 runners); with 2 workers each test took 0.70-0.72 times as long and the lane 3.4-6.7% longer, and no test failed
@@ -22,6 +22,9 @@ import { fileURLToPath } from "node:url"
 //   2 workers was measured only with the ee7c1f8 tests.
 // pages-chromium is split by spec file into pages-chromium-1 and pages-chromium-2 (PAGES_CHROMIUM_SHARDS) so that the
 // longer 2-worker lane runs on two runners.
+// pages-webkit is split by spec file into pages-webkit-1, pages-webkit-2 and pages-webkit-3 (PAGES_WEBKIT_SHARDS), because
+// it alone decided the duration of a complete run (56-110 minutes; the measurements are in docs/quality/ci-verification.md).
+// It keeps 2 workers: with 2 workers the median CPU use of the lane was already 88-93 %.
 export const LANES = Object.freeze({
   ssr: { group: "ssr", projects: ["desktop", "mobile", "webkit", "webkit-mobile"], workers: 3 },
   "patterns-chromium-desktop": { group: "patterns", projects: ["desktop"], workers: 2 },
@@ -29,7 +32,9 @@ export const LANES = Object.freeze({
   "patterns-webkit": { group: "patterns", projects: ["webkit", "webkit-mobile"], workers: 2 },
   "pages-chromium-1": { group: "pages", projects: ["desktop", "mobile"], workers: 2 },
   "pages-chromium-2": { group: "pages", projects: ["desktop", "mobile"], workers: 2 },
-  "pages-webkit": { group: "pages", projects: ["webkit", "webkit-mobile"], workers: 2 },
+  "pages-webkit-1": { group: "pages", projects: ["webkit", "webkit-mobile"], workers: 2 },
+  "pages-webkit-2": { group: "pages", projects: ["webkit", "webkit-mobile"], workers: 2 },
+  "pages-webkit-3": { group: "pages", projects: ["webkit", "webkit-mobile"], workers: 2 },
   "components-chromium": { group: "components", projects: ["desktop", "mobile"], workers: 2 },
   "components-webkit": { group: "components", projects: ["webkit", "webkit-mobile"], workers: 2 },
 })
@@ -94,13 +99,68 @@ export const PAGES_CHROMIUM_SHARDS = Object.freeze({
   "pages-workflows-registration.spec.ts": 1,
   "pages-workflows-screenshots.spec.ts": 2,
 })
-/** pages-chromium-1 or pages-chromium-2 for a Pages spec file: the table, else the parity of the first byte of SHA-256. */
-export function pagesChromiumLaneOf(file) {
+/**
+ * The pages-webkit lane of each Pages spec file (webkit and webkit-mobile tests of a file go to the same lane). The table
+ * is the measured split: each file's weight is the sum over its tests of the mean 2-worker duration
+ * (`results[0].duration`, status not skipped) in the pages-webkit lanes of runs 51503027039, 51535371515, 51556289521,
+ * 51562416516 and 51569448648. Each run's durations were first divided by the median per-test ratio of that run to run
+ * 51535371515 (0.962-1.430), so that the CPU model of a runner does not change the weights. Twelve tests of
+ * pages-access-recheck.spec.ts that no run had measured count with the mean of the file. Files were sorted by weight
+ * (descending, then name) and each was put in the lane with the smallest sum (the lower number on a tie). The weights add
+ * up to 3,039.2 s, 3,030.2 s and 3,038.2 s. A spec file that is not in the table goes to pagesWebkitLaneOf's SHA-256
+ * fallback, so every Pages WebKit test belongs to exactly one of the three lanes.
+ */
+export const PAGES_WEBKIT_SHARDS = Object.freeze({
+  "pages-access-recheck-return.spec.ts": 3,
+  "pages-access-recheck.spec.ts": 3,
+  "pages-administration-members.spec.ts": 1,
+  "pages-administration-roles.spec.ts": 1,
+  "pages-administration-screenshots.spec.ts": 2,
+  "pages-analytics-comparison.spec.ts": 3,
+  "pages-analytics-drill-down.spec.ts": 1,
+  "pages-analytics-overview.spec.ts": 3,
+  "pages-analytics-screenshots.spec.ts": 2,
+  "pages-app-flows.spec.ts": 1,
+  "pages-app-review-gaps.spec.ts": 3,
+  "pages-app-screenshots.spec.ts": 2,
+  "pages-app-shell.spec.ts": 2,
+  "pages-authentication-initial-setup.spec.ts": 2,
+  "pages-authentication-layout.spec.ts": 2,
+  "pages-authentication-recheck.spec.ts": 1,
+  "pages-authentication-recovery.spec.ts": 2,
+  "pages-authentication-sign-in.spec.ts": 1,
+  "pages-authentication-sign-up.spec.ts": 1,
+  "pages-dashboard-operational.spec.ts": 3,
+  "pages-dashboard-strategic.spec.ts": 1,
+  "pages-data-management-flow.spec.ts": 3,
+  "pages-data-management-forms.spec.ts": 1,
+  "pages-data-management-list.spec.ts": 3,
+  "pages-data-management-screenshots.spec.ts": 3,
+  "pages-foundation-harness.spec.ts": 3,
+  "pages-foundation-preview.spec.ts": 1,
+  "pages-foundation-shell.spec.ts": 2,
+  "pages-label-row-wrap.spec.ts": 2,
+  "pages-loading-layout.spec.ts": 2,
+  "pages-settings-navigation.spec.ts": 3,
+  "pages-settings-notifications.spec.ts": 1,
+  "pages-settings-organization.spec.ts": 2,
+  "pages-settings-profile.spec.ts": 2,
+  "pages-settings-screenshots.spec.ts": 1,
+  "pages-temporary-reason.spec.ts": 1,
+  "pages-workflows-import.spec.ts": 2,
+  "pages-workflows-registration.spec.ts": 3,
+  "pages-workflows-screenshots.spec.ts": 3,
+})
+/** The shard of a spec file: the table, else the first byte of SHA-256 of the file name modulo the number of shards, plus 1. */
+function shardOf(file, table, shards) {
   if (typeof file !== "string" || !file) throw new Error(`invalid Pages spec file ${JSON.stringify(file)}`)
-  const shard = Object.hasOwn(PAGES_CHROMIUM_SHARDS, file) ? PAGES_CHROMIUM_SHARDS[file]
-    : parseInt(createHash("sha256").update(file).digest("hex").slice(0, 2), 16) % 2 + 1
-  return `pages-chromium-${shard}`
+  return Object.hasOwn(table, file) ? table[file]
+    : parseInt(createHash("sha256").update(file).digest("hex").slice(0, 2), 16) % shards + 1
 }
+/** pages-chromium-1 or pages-chromium-2 for a Pages spec file. */
+export const pagesChromiumLaneOf = (file) => `pages-chromium-${shardOf(file, PAGES_CHROMIUM_SHARDS, 2)}`
+/** pages-webkit-1, pages-webkit-2 or pages-webkit-3 for a Pages spec file. */
+export const pagesWebkitLaneOf = (file) => `pages-webkit-${shardOf(file, PAGES_WEBKIT_SHARDS, 3)}`
 const chromiumProject = (project) => project === "desktop" || project === "mobile"
 export const GROUPS = ["ssr", "patterns", "pages", "components"]
 /** plan.mjs preview_groups labels and the lane group each one selects. */
@@ -194,7 +254,8 @@ export function selectionFromListings(listings) {
     if (test.expectedStatus !== full.expectedStatus || test.timeout !== full.timeout ||
         JSON.stringify(test.annotations) !== JSON.stringify(full.annotations)) throw new Error(`${group} changes test configuration ${key}`)
     assigned.add(key)
-    const lane = group === "ssr" ? "ssr" : !chromiumProject(test.project) ? `${group}-webkit`
+    const lane = group === "ssr" ? "ssr"
+      : !chromiumProject(test.project) ? (group === "pages" ? pagesWebkitLaneOf(test.file) : `${group}-webkit`)
       : group === "patterns" ? `patterns-chromium-${test.project}` : group === "pages" ? pagesChromiumLaneOf(test.file) : `${group}-chromium`
     byLane[lane].push(test)
   }

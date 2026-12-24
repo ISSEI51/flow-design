@@ -3,13 +3,13 @@ import { defineConfig, devices } from "@playwright/test"
 
 const port = Number(process.env.PREVIEW_TEST_PORT ?? 5174)
 
-// lane patterns-chromium-desktop、patterns-webkit、pages-webkit だけで使う trace の設定。全件の matrix（preview-full-lane）と
+// lane patterns-chromium-desktop、patterns-webkit、pages-webkit-1〜-3 だけで使う trace の設定。全件の matrix（preview-full-lane）と
 // 変更範囲限定の matrix（preview-scoped-lane）は同じ parallel-lane.sh を使うため、同じ名前の lane では同じ値になる。
 // scripts/verify/parallel-lane.sh がこの 3 lane に限って PREVIEW_TRACE_PROFILE を設定し、CLI の --trace を渡さない。
 // 値は lane ごとに 1 つで、値ごとに対象の project が 1 つだけ決まる。
 // - 未設定（ローカル、他の lane と job）: 従来どおり。この設定は trace と screenshot を持たず、呼び出し側の CLI の
 //   --trace=retain-on-failure（完全な trace）に従う。
-// - webkit-desktop-noscreencast（patterns-webkit、pages-webkit）: webkit project（desktop WebKit）だけ、
+// - webkit-desktop-noscreencast（patterns-webkit、pages-webkit-1〜-3）: webkit project（desktop WebKit）だけ、
 //   trace の画面フレーム（screencast）を外す。
 // - chromium-desktop-noscreencast（patterns-chromium-desktop）: desktop project（desktop Chromium）だけ、
 //   trace の画面フレーム（screencast）を外す。

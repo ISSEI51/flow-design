@@ -116,7 +116,7 @@ jobs:
       - run: npm run site:typecheck
       - run: npm run registry:verify
       - run: node --test scripts/registry/tests/artifact-integrity.test.mjs scripts/registry/tests/release-v011.test.mjs scripts/registry/tests/release-v012.test.mjs scripts/registry/tests/release-v013.test.mjs scripts/registry/tests/release-v014.test.mjs
-      - run: node --test scripts/quality/github-artifact.test.mjs scripts/quality/publication-gate.test.mjs scripts/quality/site-update-gate.test.mjs scripts/quality/site-update-artifact.test.mjs scripts/quality/install-steps.test.mjs scripts/quality/shadcn-pin.test.mjs scripts/quality/install-check-docs.test.mjs scripts/quality/check-source-archive.test.mjs scripts/quality/check-release-http.test.mjs scripts/quality/preview-full-ci.test.mjs scripts/quality/parallel-full-ci.test.mjs scripts/quality/parallel-chromium-lanes.test.mjs scripts/quality/verify-release-date-only.test.mjs scripts/quality/release-date-integration-fixture.test.mjs scripts/quality/date-only-ci.test.mjs scripts/quality/full-reuse.test.mjs scripts/verify/full-scripts.test.mjs scripts/verify/lock.test.mjs scripts/verify/local-ci.test.mjs scripts/verify/verdict-entry.test.mjs scripts/verify/parallel-lane.test.mjs scripts/verify/apt-sources.test.mjs scripts/verify/quality-summary.test.mjs scripts/verify/check-skill-fixtures.test.mjs scripts/verify/measure-runtime-versions.test.mjs scripts/verify/runner-info.test.mjs site/scripts/gallery-capture-evidence.test.mjs
+      - run: node --test scripts/quality/github-artifact.test.mjs scripts/quality/publication-gate.test.mjs scripts/quality/site-update-gate.test.mjs scripts/quality/site-update-artifact.test.mjs scripts/quality/install-steps.test.mjs scripts/quality/shadcn-pin.test.mjs scripts/quality/install-check-docs.test.mjs scripts/quality/check-source-archive.test.mjs scripts/quality/check-release-http.test.mjs scripts/quality/preview-full-ci.test.mjs scripts/quality/parallel-full-ci.test.mjs scripts/quality/parallel-chromium-lanes.test.mjs scripts/quality/parallel-webkit-lanes.test.mjs scripts/quality/verify-release-date-only.test.mjs scripts/quality/release-date-integration-fixture.test.mjs scripts/quality/date-only-ci.test.mjs scripts/quality/full-reuse.test.mjs scripts/verify/full-scripts.test.mjs scripts/verify/lock.test.mjs scripts/verify/local-ci.test.mjs scripts/verify/verdict-entry.test.mjs scripts/verify/parallel-lane.test.mjs scripts/verify/apt-sources.test.mjs scripts/verify/quality-summary.test.mjs scripts/verify/check-skill-fixtures.test.mjs scripts/verify/measure-runtime-versions.test.mjs scripts/verify/runner-info.test.mjs site/scripts/gallery-capture-evidence.test.mjs
       - run: npm run quality:site
       - run: node --test scripts/verify/install-browsers.test.mjs
       - run: npm run quality:artifact
@@ -245,16 +245,16 @@ jobs:
           npm ci --ignore-scripts
           npm run build
 
-  # Reuse an earlier accepted full Preview result (decision raw-pass of the nine lanes) when this run's lane inputs are
+  # Reuse an earlier accepted full Preview result (decision raw-pass of the eleven lanes) when this run's lane inputs are
   # shown to be identical: the same Git tree, or a tree that differs only in release metadata (the release date and
   # notes), with the source tree rebuilt from its blobs, no lane input mentioning a release path, byte-identical
   # Preview builds and the same runner image (scripts/quality/full-reuse.mjs). The runs inspected, the decision and
   # the identity evidence are kept in the artifact preview-reuse-<run>-<attempt>-proof and in the job summary.
-  # An error, a timeout or a missing proof leaves reuse=false and the nine lanes run. The step limits (6 + 5 + 5 + 2 + 2
+  # An error, a timeout or a missing proof leaves reuse=false and the eleven lanes run. The step limits (6 + 5 + 5 + 2 + 2
   # minutes) stay below the job limit, so a slow step ends as reuse=false, not as a job timeout. The lanes and the
   # judge also run when this job itself fails (checkout, setup-node, a lost runner, the job limit): only a successful
   # job with reuse=true skips them. The job-level continue-on-error keeps such a failure from failing the run, whose
-  # result then comes from the nine lanes. Attempt 2 or later never reuses, so "Re-run all jobs" executes the nine lanes.
+  # result then comes from the eleven lanes. Attempt 2 or later never reuses, so "Re-run all jobs" executes the eleven lanes.
   preview-full-reuse:
     needs: plan
     if: ${{ needs.plan.outputs.full == 'true' && needs.plan.outputs.date_only != 'true' }}
@@ -298,7 +298,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 5
         run: node scripts/quality/full-reuse.mjs builds "$RUNNER_TEMP/preview-full-reuse"
-      - name: Decide reuse or the nine lanes
+      - name: Decide reuse or the eleven lanes
         id: decide
         if: steps.search.outcome == 'success'
         continue-on-error: true
@@ -428,11 +428,12 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Nine disjoint browser lanes. Each runner uses the existing project definitions
+  # Eleven disjoint browser lanes. Each runner uses the existing project definitions
   # and the lane's Playwright workers from LANES in scripts/quality/parallel-selection.mjs
   # (3 for ssr, 2 for the WebKit and Chromium lanes). pages-chromium is split by spec
-  # file into pages-chromium-1 and pages-chromium-2 (PAGES_CHROMIUM_SHARDS). A failure
-  # in one lane does not cancel the others.
+  # file into pages-chromium-1 and pages-chromium-2 (PAGES_CHROMIUM_SHARDS), and
+  # pages-webkit into pages-webkit-1, -2 and -3 (PAGES_WEBKIT_SHARDS). A failure in
+  # one lane does not cancel the others.
   preview-full-lane:
     name: preview-full-run1 (${{ matrix.lane }})
     needs: [plan, static, preview-full-reuse]
@@ -449,7 +450,9 @@ jobs:
           - patterns-webkit
           - pages-chromium-1
           - pages-chromium-2
-          - pages-webkit
+          - pages-webkit-1
+          - pages-webkit-2
+          - pages-webkit-3
           - components-chromium
           - components-webkit
     runs-on: ubuntu-24.04
@@ -502,7 +505,7 @@ jobs:
           retention-days: 7
 
   # Keep the established check name while preserving a separate raw result for
-  # the nine real lanes. The aggregate runs after every matrix result.
+  # the eleven real lanes. The aggregate runs after every matrix result.
   preview-full-run1:
     needs: [plan, static, preview-full-reuse, preview-full-lane]
     if: ${{ always() && needs.plan.outputs.date_only != 'true' && !(needs.preview-full-reuse.result == 'success' && needs.preview-full-reuse.outputs.reuse == 'true') && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
@@ -580,7 +583,7 @@ jobs:
           NEEDS_JSON: ${{ toJSON(needs) }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/quality/parallel-full-ci.mjs judge "$RUNNER_TEMP/preview-full-judge"
-      # The nine lanes did not run: authenticate this attempt's reuse proof and check the source run, its verdict
+      # The eleven lanes did not run: authenticate this attempt's reuse proof and check the source run, its verdict
       # artifact, the tree comparison, the release-metadata evidence and the runner image again.
       - name: Judge the reused full result
         if: ${{ always() && (needs.preview-full-reuse.result == 'success' && needs.preview-full-reuse.outputs.reuse == 'true') }}

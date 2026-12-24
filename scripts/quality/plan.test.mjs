@@ -24,7 +24,7 @@ test("date-only plan is unavailable outside the first main push attempt", () => 
 
 // The v0.1.1 publication-date change (PR #65: dfc0563 and b29cfd8, pushed to main as 71450a7) changed only the
 // release manifest and the release notes. The plan selects every check (full, site, registry, all four Preview groups)
-// and is not a date-only candidate, on the pull request and on the main push. Whether the nine lanes then run or an
+// and is not a date-only candidate, on the pull request and on the main push. Whether the eleven lanes then run or an
 // earlier full result is reused is decided by preview-full-reuse (scripts/quality/full-reuse.mjs), not by the plan.
 test("the release date and notes change selects every check and is not a date-only candidate", () => {
   const files = ["registry/releases/manifest.json", "registry/releases/v0.1.1-release-notes.md"]

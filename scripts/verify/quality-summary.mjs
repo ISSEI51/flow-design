@@ -139,10 +139,10 @@ requireResult("skills-package", skills ? "success" : "skipped")
 requireResult("skills-fixtures", skillsFixtures ? "success" : "skipped")
 
 // preview-full-reuse runs for every full scope except date_only. It succeeds whether or not it reuses; its output
-// reuse is "true" only with an uploaded proof, and then the nine lanes, the raw aggregate and the review are skipped
+// reuse is "true" only with an uploaded proof, and then the eleven lanes, the raw aggregate and the review are skipped
 // and preview-full judges the reuse (scripts/quality/full-reuse.mjs). Only a successful job with reuse "true" skips
 // the lanes: if the job itself fails or is cancelled (checkout, setup-node, a lost runner), nothing is reused and the
-// nine lanes are required below, as in a run without the reuse job.
+// eleven lanes are required below, as in a run without the reuse job.
 const reuseJob = result("preview-full-reuse")
 const reuseValue = needs["preview-full-reuse"]?.outputs?.reuse
 let reuse = false

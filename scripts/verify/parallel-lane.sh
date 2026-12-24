@@ -16,14 +16,14 @@ fi
 
 OUT=$1
 LANE=$2
-# Only patterns-chromium-desktop, patterns-webkit and pages-webkit set PREVIEW_TRACE_PROFILE
+# Only patterns-chromium-desktop, patterns-webkit and pages-webkit-1 to -3 set PREVIEW_TRACE_PROFILE
 # (preview/playwright.config.ts), one value per lane name, in both the full (preview-full-lane) and the scoped
 # (preview-scoped-lane) matrix: chromium-desktop-noscreencast for the desktop project,
 # webkit-desktop-noscreencast for the desktop webkit project. The profiled project drops trace screencast frames
 # and saves an only-on-failure PNG; webkit-mobile keeps the full trace. Every other lane passes the CLI
 # --trace=retain-on-failure. An inherited value is rejected so that no other lane or caller can change the trace.
 if [ -n "${PREVIEW_TRACE_PROFILE+x}" ]; then
-  echo "PREVIEW_TRACE_PROFILE is set only by this script for patterns-chromium-desktop, patterns-webkit and pages-webkit; inherited value rejected" >&2
+  echo "PREVIEW_TRACE_PROFILE is set only by this script for patterns-chromium-desktop, patterns-webkit and pages-webkit-1 to -3; inherited value rejected" >&2
   exit 2
 fi
 TRACE_PROFILE=
@@ -45,7 +45,7 @@ case "$LANE" in
     BROWSERS=(chromium)
     PROJECTS=(desktop mobile)
     ;;
-  patterns-webkit | pages-webkit)
+  patterns-webkit | pages-webkit-1 | pages-webkit-2 | pages-webkit-3)
     BROWSERS=(webkit)
     PROJECTS=(webkit webkit-mobile)
     TRACE_PROFILE=webkit-desktop-noscreencast
@@ -60,7 +60,7 @@ case "$LANE" in
     ;;
 esac
 # The lane's Playwright workers are defined only in LANES (scripts/quality/parallel-selection.mjs): 3 for ssr, 2 for the
-# three WebKit lanes and the five Chromium lanes. lane-start records the same value and the judges check it, in both scopes.
+# five WebKit lanes and the five Chromium lanes. lane-start records the same value and the judges check it, in both scopes.
 WORKERS=$(node scripts/quality/parallel-selection.mjs workers "$LANE")
 code=$?
 if [ "$code" -ne 0 ] || ! [[ "$WORKERS" =~ ^[1-9][0-9]*$ ]]; then

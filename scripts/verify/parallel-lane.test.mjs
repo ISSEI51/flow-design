@@ -13,7 +13,7 @@ import { classifyPreviewGroups, scopedLanes } from "../quality/plan.mjs"
 const repo = process.cwd()
 // lane → Playwright workers (LANES[lane].workers): 3 for ssr, 2 for the WebKit and Chromium lanes
 const LANE_WORKERS = { ssr: 3, "patterns-chromium-desktop": 2, "patterns-chromium-mobile": 2, "patterns-webkit": 2,
-  "pages-chromium-1": 2, "pages-chromium-2": 2, "pages-webkit": 2, "components-chromium": 2, "components-webkit": 2 }
+  "pages-chromium-1": 2, "pages-chromium-2": 2, "pages-webkit-1": 2, "pages-webkit-2": 2, "pages-webkit-3": 2, "components-chromium": 2, "components-webkit": 2 }
 // evidence: the evidence directory name under the fixture root (the workflow uses $RUNNER_TEMP/<scope prefix>-<lane>)
 function fixture(evidence = "evidence") {
   const root = mkdtempSync(join(tmpdir(), "flow-parallel-lane-test-"))
@@ -161,7 +161,7 @@ test("an installation without progress is ended and repeated once; the lane reco
 test("WebKit lane preserves test failure exit and excludes Chromium projects", () => {
   const f = fixture()
   try {
-    const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, "pages-webkit"], {
+    const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, "pages-webkit-1"], {
       cwd: repo, encoding: "utf8",
       env: { ...process.env, PATH: f.bin + ":" + process.env.PATH,
         GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_EXIT: "7" },
@@ -203,8 +203,8 @@ test("Patterns Chromium lanes each select one project with two workers", () => {
 })
 
 // pages-chromium is split into two lanes; each runs both Chromium projects of its own selection with 2 workers and the CLI
-// full trace. The former single lane name is no longer a lane.
-test("pages-chromium-1 and pages-chromium-2 run desktop and mobile with two workers; the former pages-chromium lane is rejected", () => {
+// full trace. The former single lane names pages-chromium and pages-webkit are no longer lanes.
+test("pages-chromium-1 and pages-chromium-2 run desktop and mobile with two workers; the former pages-chromium and pages-webkit lanes are rejected", () => {
   for (const lane of ["pages-chromium-1", "pages-chromium-2"]) {
     const f = fixture()
     try {
@@ -219,7 +219,7 @@ test("pages-chromium-1 and pages-chromium-2 run desktop and mobile with two work
       assert.match(commands, /trace-profile=unset/, lane)
     } finally { rmSync(f.root, { recursive: true, force: true }) }
   }
-  for (const lane of ["pages-chromium", "pages-chromium-3"]) {
+  for (const lane of ["pages-chromium", "pages-chromium-3", "pages-webkit", "pages-webkit-4"]) {
     const f = fixture()
     try {
       const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, lane], {
@@ -248,9 +248,10 @@ test("browser version measurement failure stops the lane before Playwright tests
 
 // lane → PREVIEW_TRACE_PROFILE set by parallel-lane.sh; every other lane passes the CLI --trace=retain-on-failure
 const LANE_PROFILES = { "patterns-chromium-desktop": "chromium-desktop-noscreencast",
-  "patterns-webkit": "webkit-desktop-noscreencast", "pages-webkit": "webkit-desktop-noscreencast" }
+  "patterns-webkit": "webkit-desktop-noscreencast", "pages-webkit-1": "webkit-desktop-noscreencast",
+    "pages-webkit-2": "webkit-desktop-noscreencast", "pages-webkit-3": "webkit-desktop-noscreencast" }
 
-test("each lane passes the judged Playwright argv; only patterns-chromium-desktop, patterns-webkit and pages-webkit set a trace profile instead of the CLI trace", () => {
+test("each lane passes the judged Playwright argv; only patterns-chromium-desktop, patterns-webkit and pages-webkit-1 to -3 set a trace profile instead of the CLI trace", () => {
   assert.deepEqual({ ...TRACE_PROFILE_LANES }, LANE_PROFILES)
   for (const [lane, { projects }] of Object.entries(LANES)) {
     const f = fixture()
@@ -310,7 +311,8 @@ test("LANES gives ssr 3 Playwright workers and the WebKit and Chromium lanes 2; 
     assert.deepEqual([run.status, run.stdout, run.stderr], [0, `${value}\n`, ""], lane)
   }
   for (const args of [[], ["workers"], ["workers", "pages"], ["workers", "webkit"], ["workers", "__proto__"], ["workers", "constructor"],
-    ["workers", "toString"], ["workers", ""], ["workers", "pages-webkit", "3"], ["lanes", "pages-webkit"], ["pages-webkit"],
+    ["workers", "toString"], ["workers", ""], ["workers", "pages-webkit-1", "3"], ["lanes", "pages-webkit-1"], ["pages-webkit-1"],
+    ["workers", "pages-webkit"], ["workers", "pages-webkit-4"],
     ["workers", "pages-chromium"], ["workers", "pages-chromium-3"]]) {
     const run = workers(...args)
     assert.deepEqual([run.status, run.stdout], [2, ""], JSON.stringify(args))
@@ -322,14 +324,14 @@ test("a lane whose workers are not read from LANES stops before browsers or test
   for (const [value, exit] of [["", "0"], ["0", "0"], ["two", "0"], ["3 3", "0"], ["-2", "0"], ["2.5", "0"], ["2", "2"]]) {
     const f = fixture()
     try {
-      const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, "pages-webkit"], {
+      const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, "pages-webkit-1"], {
         cwd: repo, encoding: "utf8", env: { ...process.env, PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true",
           MOCK_LOG: f.log, MOCK_EXIT: "0", MOCK_WORKERS: value, MOCK_WORKERS_EXIT: exit },
       })
       const where = `${JSON.stringify(value)} exit ${exit}`
       assert.equal(run.status, 2, where)
-      assert.match(run.stderr, /Playwright workers of lane pages-webkit were not read from LANES/, where)
-      assert.deepEqual(readFileSync(f.log, "utf8").trim().split("\n"), ["node scripts/quality/parallel-selection.mjs workers pages-webkit"], where)
+      assert.match(run.stderr, /Playwright workers of lane pages-webkit-1 were not read from LANES/, where)
+      assert.deepEqual(readFileSync(f.log, "utf8").trim().split("\n"), ["node scripts/quality/parallel-selection.mjs workers pages-webkit-1"], where)
     } finally { rmSync(f.root, { recursive: true, force: true }) }
   }
 })
@@ -338,7 +340,7 @@ test("a lane whose workers are not read from LANES stops before browsers or test
 // WebKit and Chromium lanes of the planned groups run 2 workers there too, the SSR lane 3.
 test("the lanes that the plan schedules for a scoped change run with their LANES workers", () => {
   const cases = [
-    [["preview/tests/pages-app-flows.spec.ts"], ["Pages"], ["pages-chromium-1", "pages-chromium-2", "pages-webkit"]],
+    [["preview/tests/pages-app-flows.spec.ts"], ["Pages"], ["pages-chromium-1", "pages-chromium-2", "pages-webkit-1", "pages-webkit-2", "pages-webkit-3"]],
     [["preview/tests/forms-workflows.spec.ts", "preview/tests/navigation.spec.ts"], ["Components", "Patterns"],
       ["patterns-chromium-desktop", "patterns-chromium-mobile", "patterns-webkit", "components-chromium", "components-webkit"]],
     [["preview/tests/data-display-ssr.spec.ts"], ["SSR"], ["ssr"]],
@@ -365,7 +367,7 @@ test("the lanes that the plan schedules for a scoped change run with their LANES
 })
 
 test("an inherited trace profile is rejected before browsers or tests run", () => {
-  for (const [script, target] of [["parallel-lane.sh", "patterns-webkit"], ["parallel-lane.sh", "pages-webkit"],
+  for (const [script, target] of [["parallel-lane.sh", "patterns-webkit"], ["parallel-lane.sh", "pages-webkit-1"],
     ["parallel-lane.sh", "patterns-chromium-desktop"], ["parallel-lane.sh", "patterns-chromium-mobile"],
     ["parallel-lane.sh", "pages-chromium-1"], ["parallel-lane.sh", "components-webkit"], ["parallel-lane.sh", "ssr"]]) {
     for (const value of ["webkit-desktop-noscreencast", "chromium-desktop-noscreencast", "", "on"]) {
@@ -430,7 +432,7 @@ test("each trace profile changes only its one project; unset keeps the previous 
 test("an unknown trace profile fails the configuration load", () => {
   for (const value of ["", "on", "off", "webkit-mobile-noscreencast", "chromium-mobile-noscreencast", "desktop-noscreencast",
     "WEBKIT-DESKTOP-NOSCREENCAST", "CHROMIUM-DESKTOP-NOSCREENCAST", " webkit-desktop-noscreencast", "chromium-desktop-noscreencast ",
-    "webkit-desktop-noscreencast,chromium-desktop-noscreencast", "patterns-chromium-desktop", "pages-webkit", "constructor", "__proto__"]) {
+    "webkit-desktop-noscreencast,chromium-desktop-noscreencast", "patterns-chromium-desktop", "pages-webkit-1", "constructor", "__proto__"]) {
     const run = loadConfig(value)
     assert.notEqual(run.status, 0, JSON.stringify(value))
     assert.match(run.stderr, /PREVIEW_TRACE_PROFILE は webkit-desktop-noscreencast または chromium-desktop-noscreencast だけを受け付ける/, JSON.stringify(value))

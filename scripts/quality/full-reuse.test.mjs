@@ -80,7 +80,7 @@ test("git ls-tree and GitHub tree listings parse to the same entries and reject 
 function rawPassVerdict({ runId = "48793556411", attempt = "1", sha = hex("a"), tree = hex("b"), image = IMAGE } = {}) {
   const lanes = Object.keys(LANES).map((lane, i) => ({ lane, tests: 100 + i, expected: 90 + i, skipped: 10, failures: 0, exitCode: 0,
     runtimeVersions: { packages: { vite: "8.3.8", "@playwright/test": "1.65.1" }, browserVersions: { chromium: "159.0.8154.6", webkit: "27.2" } },
-    artifact: { id: 1000 + i, digest: `sha256:${"0".repeat(63)}${i}` } }))
+    artifact: { id: 1000 + i, digest: `sha256:${String(i).padStart(64, "0")}` } }))
   return { schemaVersion: 2, verdict: "pass", decision: "raw-pass", runId, attempt, repository: REPO,
     workflow: `${REPO}/.github/workflows/quality.yml@refs/heads/main`, sha, tree, rawOutcome: "success", rawReasons: [], reasons: [],
     failedTests: [], lanes, runnerEnvironments: { lanes: Object.keys(LANES).map((lane) => ({ lane, imageVersion: image })) } }
@@ -92,7 +92,7 @@ function mergeRecord(verdict, change = {}) {
     currentMergeCommit: verdict.sha, superseded: false, ...change }
 }
 
-test("only a complete raw pass of the nine lanes is a source verdict", () => {
+test("only a complete raw pass of the eleven lanes is a source verdict", () => {
   assert.deepEqual(sourceVerdictProblems(rawPassVerdict(), { runId: 48793556411, attempt: 1 }), [])
   // A main push records no merge (null); a pull request run records its merge commit, superseded or not.
   for (const pullRequestMerge of [null, mergeRecord(rawPassVerdict()), mergeRecord(rawPassVerdict(), { superseded: true })])
@@ -105,7 +105,14 @@ test("only a complete raw pass of the nine lanes is a source verdict", () => {
     ["lane failure", (v) => { v.lanes[3].failures = 1 }, /lane patterns-webkit/],
     ["lane exit", (v) => { v.lanes[0].exitCode = 1 }, /lane ssr/],
     ["lane count", (v) => { v.lanes[2].expected -= 1 }, /lane patterns-chromium-mobile/],
-    ["eight lanes", (v) => { v.lanes.pop() }, /nine lanes/],
+    ["ten lanes", (v) => { v.lanes.pop() }, /eleven lanes/],
+    // A verdict from before pages-webkit was split has one pages-webkit lane and nine lanes: it is never a source.
+    ["the nine lanes before the split of pages-webkit", (v) => {
+      const former = (lanes) => lanes.filter(({ lane }) => !/^pages-webkit-[23]$/.test(lane))
+        .map((lane) => lane.lane === "pages-webkit-1" ? { ...lane, lane: "pages-webkit" } : lane)
+      v.lanes = former(v.lanes); v.runnerEnvironments.lanes = former(v.runnerEnvironments.lanes)
+      assert.equal(v.lanes.length, 9)
+    }, /verdict lanes are not the eleven lanes; verdict runner image of each lane is not recorded/],
     ["other attempt", (v) => { v.attempt = "2" }, /run or attempt/],
     ["other run (a copied record)", (v) => { v.runId = "49000000000" }, /run or attempt/],
     ["other workflow", (v) => { v.workflow = `${REPO}/.github/workflows/other.yml@refs/heads/main` }, /workflow/],
@@ -164,7 +171,7 @@ function fakeGitHub({ verdicts = {}, rawVerdicts = {}, scopedVerdicts = {}, jobs
         ...Object.keys(rawVerdicts[match[1]] ?? {}).map((attempt) => item(attempt, "raw-verdict")),
         ...Object.keys(scopedVerdicts[match[1]] ?? {}).map((attempt) => item(attempt, "verdict", "preview-scoped")),
         ...broken.filter((key) => key.startsWith(`${match[1]}/`)).map((key) => item(key.split("/")[1], key.split("/")[2]))]
-      // The nine lane artifacts of each attempt that has a verdict with lanes, with the IDs and digests that it records, as
+      // The eleven lane artifacts of each attempt that has a verdict with lanes, with the IDs and digests that it records, as
       // GitHub lists them. laneListing[run] changes the listed lane items of a run.
       const lanes = Object.entries(verdicts[match[1]] ?? {}).flatMap(([attempt, verdict]) => (Array.isArray(verdict?.lanes) ? verdict.lanes : [])
         .map((lane) => ({ ...item(attempt, lane.lane), id: lane.artifact?.id, digest: lane.artifact?.digest, expired: false })))
@@ -201,7 +208,7 @@ test("a main push source with the same tree is accepted with its authenticated v
   assert.equal(result.comparison.kind, "same-tree")
   assert.deepEqual(result.comparison.differences, [])
   assert.equal(result.source.verdictArtifact.id, 5100)
-  assert.equal(result.source.lanes.length, 9)
+  assert.equal(result.source.lanes.length, 11)
   assert.equal(result.source.imageVersion, IMAGE)
 })
 
@@ -454,7 +461,7 @@ test("a newer run that reported a result other than a pass for the same lane inp
   assert.deepEqual([result.found, result.blocked?.decision, result.blocked?.failedTests], [null, "raw-invalid", 0])
   // An error without a tree (a lane that timed out): the raw verdict gives the tree; a pull request run whose records
   // have no tree blocks, because its inputs are unknown; a push run uses its head tree.
-  const error = { schemaVersion: 2, verdict: "fail", decision: "error", reasons: ["lane pages-webkit artifact is missing"] }
+  const error = { schemaVersion: 2, verdict: "fail", decision: "error", reasons: ["lane pages-webkit-1 artifact is missing"] }
   ;({ result } = await search({ verdicts: { 200: { 2: error } }, rawVerdicts: { 200: { 2: failed({ decision: "raw", verdict: "fail", failedTests: [], tree: otherTree }) } },
     trees: { [otherTree]: { sha: otherTree, truncated: false, tree: releaseOnly.map((e) => e.path === "preview/a.ts" ? { ...e, sha: hex("7") } : e) } } }))
   assert.equal(result.found?.source.runId, 100)
@@ -572,12 +579,12 @@ test("a failed reuse judge ran no lane, so its verdict does not stop the search;
   const { tree: _tree, ...noTree } = reusedFail
   result = await search({ verdicts: { 200: { 2: noTree } } })
   assert.equal(result.found?.source.runId, 100)
-  // "Re-run all jobs" ran the nine lanes in attempt 3, whose aggregate reported failed tests before its judge: they stop it.
+  // "Re-run all jobs" ran the eleven lanes in attempt 3, whose aggregate reported failed tests before its judge: they stop it.
   result = await search({ runOverrides: { 200: { run_attempt: 3 } }, rawVerdicts: { 200: { 3: { schemaVersion: 2, verdict: "fail", decision: "raw",
     runId: "200", attempt: "3", sha: hex("e"), tree: candidateTree, failedTests: [{ project: "desktop", file: "overlays.spec.ts", line: 2114 }] } } } })
   assert.deepEqual([result.found, result.blocked?.record, result.blocked?.attempt, result.blocked?.kind], [null, "raw-verdict", 3, "same-tree"])
-  // A failed judge of the nine lanes is still a result (here an error with the tested tree).
-  result = await search({ verdicts: { 200: { 2: { ...reusedFail, decision: "error", reasons: ["lane pages-webkit artifact is missing"] } } } })
+  // A failed judge of the eleven lanes is still a result (here an error with the tested tree).
+  result = await search({ verdicts: { 200: { 2: { ...reusedFail, decision: "error", reasons: ["lane pages-webkit-1 artifact is missing"] } } } })
   assert.deepEqual([result.found, result.blocked?.decision, result.blocked?.kind], [null, "error", "same-tree"])
 })
 
@@ -746,7 +753,7 @@ test("the search caches repeated requests, stops at its request budget, and is s
 test("summary text keeps each reason on one table row", () => {
   const markdown = proofMarkdown({ reuse: false, reasons: ["search error: Command failed: git cat-file\nfatal: bad object"], window: { since: "2026-12-07T03:00:00Z" },
     inspected: [{ runId: 1, attempt: 1, event: "push", result: "not used", reason: "error: a | b\r\nsecond line" }] })
-  assert.match(markdown, /^Not reused: search error: Command failed: git cat-file fatal: bad object\. The nine lanes run in this attempt\.$/m)
+  assert.match(markdown, /^Not reused: search error: Command failed: git cat-file fatal: bad object\. The eleven lanes run in this attempt\.$/m)
   assert.match(markdown, /^\| 1 \| 1 \| push \| not used \| error: a \/ b second line \|$/m)
   assert.equal(summaryText("a\n\nb\rc"), "a b c")
 })
@@ -872,7 +879,7 @@ test("the repository's lane inputs do not mention a release path", () => {
   // fileURLToPath decodes the path (a checkout path with a space or a non-ASCII character); URL.pathname keeps %20.
   const scan = scanReleaseReferences(fileURLToPath(new URL("../..", import.meta.url)))
   // A lane input that mentions a release path makes every release-metadata reuse refuse (the search's reference scan).
-  // Change that input, or accept that release metadata changes always run the nine lanes and change this test
+  // Change that input, or accept that release metadata changes always run the eleven lanes and change this test
   // (docs/quality/ci-verification.md, the reference scan).
   assert.deepEqual(scan.matches, [], "a lane input mentions a release path, so release metadata changes can never reuse a full result")
   assert.ok(scan.files > 100)
@@ -1204,7 +1211,7 @@ test("the search's requests end at least 2 minutes before the search step's limi
   assert.match(reuse, /\$\{\{ runner\.temp \}\}\/preview-full-reuse\/proof\.json\n\s+\$\{\{ runner\.temp \}\}\/preview-full-reuse\/search\.json\n/)
 })
 
-test("Quality skips the nine lanes only when the reuse job decided a reuse with an uploaded proof", () => {
+test("Quality skips the eleven lanes only when the reuse job decided a reuse with an uploaded proof", () => {
   const reuse = jobBlock("preview-full-reuse")
   assert.match(reuse, /^    needs: plan$/m)
   assert.match(reuse, /if: \$\{\{ needs\.plan\.outputs\.full == 'true' && needs\.plan\.outputs\.date_only != 'true' \}\}/)
@@ -1235,7 +1242,7 @@ test("Quality skips the nine lanes only when the reuse job decided a reuse with 
   const jobLimit = Number(/^    timeout-minutes: (\d+)$/m.exec(reuse)[1])
   const stepLimits = [...reuse.matchAll(/^        timeout-minutes: (\d+)$/gm)].map((match) => Number(match[1]))
   assert.deepEqual(stepLimits, [6, 5, 5, 2, 2])
-  // A failure of the job itself does not fail the run; the nine lanes then decide it.
+  // A failure of the job itself does not fail the run; the eleven lanes then decide it.
   assert.match(reuse, /^    timeout-minutes: 25\n    continue-on-error: true$/m)
   assert.ok(stepLimits.reduce((a, b) => a + b, 0) + 5 <= jobLimit, `${stepLimits} and 5 minutes of setup exceed ${jobLimit}`)
   const judge = jobBlock("preview-full")
@@ -1297,7 +1304,7 @@ test("each lane artifact that a source verdict names is listed in the source run
   const change = (lane, values) => (items) => items.map((item) => item.name === `preview-full-100-1-${lane}` ? { ...item, ...values } : item)
   for (const [name, listing, reason] of [
     ["no lane artifact listed", () => [], /lane artifact preview-full-100-1-ssr is listed 0 times/],
-    ["another ID", change("pages-webkit", { id: 4242 }), /lane artifact preview-full-100-1-pages-webkit is 4242 sha256:[0-9a-f]{64}, not \d+ sha256:/],
+    ["another ID", change("pages-webkit-1", { id: 4242 }), /lane artifact preview-full-100-1-pages-webkit-1 is 4242 sha256:[0-9a-f]{64}, not \d+ sha256:/],
     ["another digest", change("components-webkit", { digest: `sha256:${"f".repeat(64)}` }), /preview-full-100-1-components-webkit is \d+ sha256:f{64}, not/],
     ["listed twice", (items) => [...items, items.find((item) => item.name.endsWith("-ssr"))], /preview-full-100-1-ssr is listed 2 times/],
     ["expired", change("ssr", { expired: true }), /lane artifact preview-full-100-1-ssr is expired/],
@@ -1491,7 +1498,7 @@ test("a failed reuse judgement names the recovery: an API error, the request lim
     assert.ok(summary.includes(`The reuse judge failed: `) && summary.includes(REUSE_RECOVERY), name)
     rmSync(summaryFile, { force: true })
   }
-  assert.match(REUSE_RECOVERY, /^To run the nine lanes, use "Re-run all jobs": a re-run attempt does not reuse\. "Re-run failed jobs" repeats/)
+  assert.match(REUSE_RECOVERY, /^To run the eleven lanes, use "Re-run all jobs": a re-run attempt does not reuse\. "Re-run failed jobs" repeats/)
   const { repo, gh, get, judge } = sameTreeJudge()
   try {
     // HTTP 502 on the recheck's run list.

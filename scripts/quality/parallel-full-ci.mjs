@@ -1,4 +1,4 @@
-/** Nine disjoint browser lanes (LANES): immutable raw evidence and a separate formal decision. A scoped pull request
+/** Eleven disjoint browser lanes (LANES): immutable raw evidence and a separate formal decision. A scoped pull request
  * runs the lanes of its planned groups with the same selection, runner script and evidence files. */
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -25,8 +25,8 @@ const iso = (v) => typeof v === "string" && Number.isFinite(Date.parse(v))
 const read = (file) => readFileSync(file, "utf8")
 const json = (file) => JSON.parse(read(file))
 const bytesHash = (file) => hash(readFileSync(file))
-// Three lanes use a trace profile of preview/playwright.config.ts (set by parallel-lane.sh, one value per lane):
-// patterns-chromium-desktop uses chromium-desktop-noscreencast (desktop project), patterns-webkit and pages-webkit use
+// Five lanes use a trace profile of preview/playwright.config.ts (set by parallel-lane.sh, one value per lane):
+// patterns-chromium-desktop uses chromium-desktop-noscreencast (desktop project), patterns-webkit and pages-webkit-1 to -3 use
 // webkit-desktop-noscreencast (webkit project). The profiled project drops trace screencast frames and saves an
 // only-on-failure PNG; every other project of the lane (webkit-mobile) keeps the full trace, and the CLI --trace is
 // omitted because it would replace the per-project trace. Every other lane keeps the CLI --trace=retain-on-failure and
@@ -43,7 +43,8 @@ export const TRACE_PROFILES = Object.freeze({
   "webkit-desktop-noscreencast": Object.freeze({ name: "webkit-desktop-noscreencast", trace: "retain-on-failure", webkit: profiledUse }),
 })
 export const TRACE_PROFILE_LANES = Object.freeze({ "patterns-chromium-desktop": "chromium-desktop-noscreencast",
-  "patterns-webkit": "webkit-desktop-noscreencast", "pages-webkit": "webkit-desktop-noscreencast" })
+  "patterns-webkit": "webkit-desktop-noscreencast", "pages-webkit-1": "webkit-desktop-noscreencast",
+  "pages-webkit-2": "webkit-desktop-noscreencast", "pages-webkit-3": "webkit-desktop-noscreencast" })
 export const laneTraceProfile = (lane) => Object.hasOwn(TRACE_PROFILE_LANES, lane) ? TRACE_PROFILES[TRACE_PROFILE_LANES[lane]] : undefined
 export const laneTrace = (lane) => laneTraceProfile(lane) ? { profile: laneTraceProfile(lane).name } : "retain-on-failure"
 const traceArgs = (lane) => laneTraceProfile(lane) ? [] : ["--trace=retain-on-failure"]
@@ -458,7 +459,7 @@ function differences(actual, expected) {
 
 /**
  * The full run's saved lane selections (selection.json of every lane in LANES) together are exactly the judged checkout's
- * partition, each test ID in one lane: an ID saved by two lanes (for example by both pages-chromium shards), an ID that
+ * partition, each test ID in one lane: an ID saved by two lanes (for example by two shards of pages-chromium or pages-webkit), an ID that
  * no lane saved, an ID outside the partition and a lane without a saved selection are reasons. inspectLane separately
  * compares each lane's saved selection with that lane's part of the partition.
  */

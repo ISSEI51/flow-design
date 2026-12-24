@@ -130,4 +130,4 @@ key ではなく、手元と CI の実行の環境の違いである。
 - 環境変数: 手元の手順の環境は、呼び出した shell の環境（`just` が `set dotenv-load` で読む `.env` の値と、`TZ` を含む）に、`CI=true` と `RUNNER_TEMP` を加えたものである。local-ci は `GITHUB_ACTIONS` などの `GITHUB_*` と、`RUNNER_TEMP` 以外の `RUNNER_*` を設定しない（呼び出した shell や `.env` にあれば、そのまま渡る）。CI の runner では `GITHUB_ACTIONS=true` などが設定され、時間帯は runner のもの（Ubuntu の image では UTC。推測）である。これらを読むようにスクリプトを変えると、手元と CI で結果が変わりうる。
 - upload-artifact の file 名: upload-artifact は、`"`、`:`、`<`、`>`、`|`、`*`、`?`、CR、LF を含む file の path を拒み、その手順と job が失敗する（actions/toolkit の `path-and-artifact-name-validation.ts` からの推測）。手元は file 名を確かめずに checkout の中の path を写し、`${{ runner.temp }}` の下の path は job の記録の runner-temp/ に残す。スクリプトがこれらの文字を含む file 名（例: 時刻の `T06:00:00Z`）を upload する path に書くと、CI だけが失敗しうる。
 - 時間: job と手順の timeout-minutes: は手元で適用しない（job の値は `STEP_JOBS_SETUP_DIGEST` で比べ、手順の timeout-minutes: は止める）。
-- preview: 手元は 9 つの lane と GitHub の判定の代わりに `full-pair.sh` を実行する（`local-ci.mjs` の先頭）。
+- preview: 手元は 11 の lane と GitHub の判定の代わりに `full-pair.sh` を実行する（`local-ci.mjs` の先頭）。

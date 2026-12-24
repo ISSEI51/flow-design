@@ -113,12 +113,12 @@ export function classifyPreviewGroups(files, specOwners = undefined) {
 export const LANES_BY_PREVIEW_GROUP = Object.freeze({
   SSR: Object.freeze(["ssr"]),
   Patterns: Object.freeze(["patterns-chromium-desktop", "patterns-chromium-mobile", "patterns-webkit"]),
-  Pages: Object.freeze(["pages-chromium-1", "pages-chromium-2", "pages-webkit"]),
+  Pages: Object.freeze(["pages-chromium-1", "pages-chromium-2", "pages-webkit-1", "pages-webkit-2", "pages-webkit-3"]),
   Components: Object.freeze(["components-chromium", "components-webkit"]),
 })
 
 // A scoped run executes every full lane of each planned group and no other lane.
-// A full run uses the fixed nine-lane matrix instead, so its scoped list is empty.
+// A full run uses the fixed eleven-lane matrix instead, so its scoped list is empty.
 export function scopedLanes({ full, preview, previewGroups }) {
   if (full || !preview) return []
   return Object.entries(LANES_BY_PREVIEW_GROUP).filter(([group]) => previewGroups.includes(group)).flatMap(([, lanes]) => lanes)
