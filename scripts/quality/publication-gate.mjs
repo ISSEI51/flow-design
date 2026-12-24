@@ -8,11 +8,13 @@ import { fileURLToPath } from "node:url"
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const repository = "ISSEI51/flow-design"
 // The published versions that must stay unchanged when each supported version is published.
-export const preservedVersions = new Map([["v0.1.0", []], ["v0.1.1", ["v0.1.0"]], ["v0.1.2", ["v0.1.0", "v0.1.1"]]])
+export const preservedVersions = new Map([["v0.1.0", []], ["v0.1.1", ["v0.1.0"]], ["v0.1.2", ["v0.1.0", "v0.1.1"]],
+  ["v0.1.3", ["v0.1.0", "v0.1.1", "v0.1.2"]]])
 // Published Release IDs and commits, read from the canonical repository after each publication.
 const publishedIdentities = {
   "v0.1.0": { id: 473146679, commit: "48d9cdaaa0dd567de38aa4855a76e673c882f67d" },
   "v0.1.1": { id: 481067558, commit: "71450a721da79e70b43154c321a6428b0f9d9eb3" },
+  "v0.1.2": { id: 493772690, commit: "825ce4427ea4ca5b928672f6bac0c7926ec516eb" },
 }
 // Every supported version is gated by the short, independently completed jobs.
 // The formal Linux preview run and its original artifacts continue in Quality.
@@ -70,7 +72,7 @@ async function verifyPreviousVersion({ get, manifest, approvedTree, previous }) 
 export async function verifyPublication({ env, head, manifest, get }) {
   const version = env.RELEASE_VERSION ?? "v0.1.0"
   const approved = env.APPROVED_SHA
-  requireCondition(preservedVersions.has(version), "Only v0.1.0, v0.1.1, and v0.1.2 are supported")
+  requireCondition(preservedVersions.has(version), "Only v0.1.0, v0.1.1, v0.1.2, and v0.1.3 are supported")
   requireCondition(env.GITHUB_EVENT_NAME === "workflow_dispatch", "Pages requires a manual dispatch")
   requireCondition(env.GITHUB_REPOSITORY === repository, `Pages requires ${repository}`)
   requireCondition(env.GITHUB_REF === "refs/heads/main", "Pages requires the main branch ref")
