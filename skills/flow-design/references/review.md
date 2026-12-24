@@ -6,13 +6,14 @@ Keep a review-only checkout unchanged, including untracked files and ignored cac
 
 ## Rendered inspection
 
-**MUST:** Look at the screen in a browser; reading the code does not replace this. Before the inspection, prove where the browser tool writes its files:
+**MUST:** Look at the screen in a browser; reading the code does not replace this. For a review-only request, also prove that the browser tool writes nothing into the project:
 
-1. Save the output of `git status --porcelain --ignored --untracked-files=all` in a new folder outside the project.
-2. Open a page with the tool and take one screenshot into that folder. If the tool does not accept the path, let it choose one and check that the file is outside the project.
-3. Run the same `git status` command again. If the output is unchanged, inspect the screen. If a file appeared in the project, stop using the browser, leave the file, and name it in the report.
+1. Start the application if it is needed. Then create an empty marker file in a new folder outside the project.
+2. Open a page with the tool and take one screenshot. If the tool saves it as a file, the file must be outside the project.
+3. List the project files written since then: `find <project> -type f -newer <marker> -not -path '*/.git/*'`. Files of the running application, such as a build cache, do not count. If the tool wrote a file, leave it, name it in the report, and set another output folder for the tool; if that is not possible, stop using the browser.
+4. Make the list again after the inspection.
 
-If no browser is available or this check fails, review the source and state at the top of the report that the screen was not inspected.
+If the screen cannot be inspected in a browser, review the source and state at the top of the report that the screen was not inspected.
 
 ## Review order
 
@@ -21,7 +22,7 @@ Follow the Flow Design sequence: **purpose → users → structure → order →
 1. **Purpose and users:** State the task the user must complete, their context, and any known permissions. Mark assumptions as assumptions.
 2. **Structure and order:** Check that necessary information and actions exist, related items are grouped, and the sequence supports the task. Do not remove necessary functions merely to simplify the screen. Report text that repeats what the UI already shows or that was moved into a tooltip or collapsed section without value, a visible sentence for a pending state, a field, control, or status area whose height changes between states, and a list, table, or panel given a fixed height, an inner scroll area, or blank space to keep one height; report a missing item from the keep list in [Text and states](philosophy.md#text-and-states--文言と状態の表示) at the severity of the affected task. The amount of removed text is not a quality measure.
 3. **Interaction:** Exercise initial, loading, empty, valid, invalid, partial, failed, and unknown states that apply. Check duplicate action prevention, recovery, focus order, keyboard activation, names and descriptions for controls, and confirmation for consequential actions.
-4. **Appearance:** Inspect visual hierarchy, spacing, typography, color roles and contrast, alignment, and motion. Check a narrow (320–390 CSS px) and a wide viewport, including horizontal scrolling of the page with each description, popover, and menu open. Preserve an existing product's brand tokens and established patterns unless the requested scope includes changing them.
+4. **Appearance:** Inspect visual hierarchy, spacing, typography, color roles and contrast, alignment, and motion. Check a narrow (320–390 CSS px) and a wide viewport, including horizontal scrolling of the page with everything that opens or expands open, one at a time. Preserve an existing product's brand tokens and established patterns unless the requested scope includes changing them.
 5. **Implementation:** Compare the implementation to the relevant fixed-version Flow Design component, Pattern, or Page documentation. For an ordinary Button decision, use the Button component documentation and relevant Registry entry; do not load Pages solely for that decision. Inspect dependencies, accessibility semantics, and state handling. Do not assume a copied component or external API is current.
 6. **Verification:** Record the exact revision, commands, exit codes, browser and viewport, observed state, and evidence path. Name the narrow and the wide window size, and the operations performed with the pointer and with the keyboard. Distinguish source inspection from executed behavior and from visual inspection.
 
