@@ -305,16 +305,11 @@ function SignedInAppContent({ userId, route, monitor, onRouteChange, onSignOut, 
   const can = (p: Permission | null) => p === null || permissions.includes(p)
   const navItem = (id: AccountPage, icon: typeof House) => ({ id, label: navLabels[id], icon, href: accountHref({ page: id, ws }) })
   // 権限が確定するまで、権限の必要な項目を表示しない（表示した後で消すと、存在を知らせることになる）。
-  // その下の項目も、位置が決まるまで表示しない（権限が確定すると、押せる項目が下へ動くため）。権限の取得に失敗した場合は、権限の要らない項目を示す
-  const navSettled = grants !== null || access.status === "error"
+  // 権限の要らない項目を先に、権限の必要な項目を後に置く。権限の要らない項目は権限を待たずに示し、権限が届いても動かない
   const groups: NavGroup[] = [
-    { items: [navItem("home", House)] },
-    ...(navSettled
-      ? [
-          { items: [...(can("customers.view") ? [navItem("customers", Building2), navItem("jobs", ListChecks)] : []), navItem("notifications", Bell)] },
-          { label: "管理", items: [...(can("members.view") ? [navItem("members", Users)] : []), navItem("status", Activity)] },
-        ]
-      : []),
+    { items: [navItem("home", House), navItem("notifications", Bell), navItem("status", Activity)] },
+    ...(can("customers.view") ? [{ items: [navItem("customers", Building2), navItem("jobs", ListChecks)] }] : []),
+    ...(can("members.view") ? [{ label: "管理", items: [navItem("members", Users)] }] : []),
   ]
   const currentNav = route.page === "customer" ? "customers" : route.page
 
@@ -626,26 +621,22 @@ function HomePage(props: PageBodyProps) {
     enabled: confirmed,
   })
   const hidden = state.checklist?.presentation === "hidden"
-  // Checklist と「はじめにやることを表示」を置くかは、取得の後に決まる。決まるまで、下の「最近の顧客」の押せる操作を示さない
-  // （示した後に下へ動かさない。dashboard-layout.md の deferred と同じ）。一度決まったら、権限を確かめ直す間も示し続ける
-  const scopeKey = scopeKeyOf(props.scope)
-  const [settledScope, setSettledScope] = useState<string | null>(null)
-  if (settledScope !== scopeKey && (state.checklist !== null || state.error)) setSettledScope(scopeKey)
+  // 「最近の顧客」の下に置く。Checklist、取得の失敗、「はじめにやることを表示」のどれが後から届いても、顧客のリンクは動かない。
+  // Checklist の取得が終わらない場合も、顧客のリンクは届いた時点で押せる
+  const gettingStarted = (
+    <div className="flex flex-col gap-3">
+      {hidden && (
+        <Button variant="outline" className="self-start" onClick={() => state.setVisibility("expanded")} data-testid="acct-checklist-show">
+          <T>はじめにやることを表示</T>
+        </Button>
+      )}
+      <GettingStartedConnected state={state} onOpenTask={(id) => go(taskRoute[id] ?? { page: "home" })} />
+    </div>
+  )
   return (
-    <PageFrame
-      title={t("ホーム")}
-      description={`${orgNameOf(ws)}・${membership ? roles[membership.role].name : ""}`}
-      actions={
-        hidden ? (
-          <Button variant="outline" onClick={() => state.setVisibility("expanded")} data-testid="acct-checklist-show">
-            <T>はじめにやることを表示</T>
-          </Button>
-        ) : undefined
-      }
-    >
+    <PageFrame title={t("ホーム")} description={`${orgNameOf(ws)}・${membership ? roles[membership.role].name : ""}`}>
       <div className="flex flex-col gap-12">
-        <GettingStartedConnected state={state} onOpenTask={(id) => go(taskRoute[id] ?? { page: "home" })} />
-        <T>{permissions.includes("customers.view") && <CustomerLinks {...props} limit={5} title={t("最近の顧客")} deferred={settledScope !== scopeKey} />}</T>
+        {permissions.includes("customers.view") ? <CustomerLinks {...props} limit={5} title={t("最近の顧客")} after={gettingStarted} /> : gettingStarted}
       </div>
     </PageFrame>
   )
@@ -707,9 +698,9 @@ function CustomersPage(props: PageBodyProps) {
 
 /**
  * 閲覧できる顧客の一覧。担当者だけに制限された顧客は、サーバーが件数と一覧に含めない。
- * deferred：上の領域の取得中で、位置が決まっていない。取得は進め、内容は読み込み中として示す。失敗の文はすぐに示し、再試行は位置が決まってから受け付ける
+ * after：一覧の下に置く内容。一覧の高さが決まるまで（取得中）は描画しない（描画した後に、中の押せる操作が下へ動くため）
  */
-function CustomerLinks({ scope, revision, go, limit, title, deferred = false }: PageBodyProps & { limit?: number; title: string; deferred?: boolean }) {
+function CustomerLinks({ scope, revision, go, limit, title, after }: PageBodyProps & { limit?: number; title: string; after?: ReactNode }) {
   const t = useSystemAccountText()
   const locale = usePreviewLocale()
   const scopeKey = scopeKeyOf(scope)
@@ -719,48 +710,57 @@ function CustomerLinks({ scope, revision, go, limit, title, deferred = false }: 
     scopeKey,
     fetcher: (_, { signal }) => permissionServer.api.fetchOverview(scopeKey, "", { signal }),
   })
-  const current = data.isCurrent && !deferred ? data.data : undefined
+  const current = data.isCurrent ? data.data : undefined
   const headingId = `acct-customers-${limit ? "recent" : "all"}`
-  if (data.status === "error") return <LocalizedDataRegionError title={t("顧客を取得できませんでした")} onRetry={data.reload} retryBlocked={deferred ? t("上の領域の読み込みの後に再試行できます") : undefined} />
+  if (data.status === "error")
+    return (
+      <>
+        <LocalizedDataRegionError title={t("顧客を取得できませんでした")} onRetry={data.reload} />
+        {after}
+      </>
+    )
   const shown = current ? (limit ? current.customers.slice(0, limit) : current.customers) : []
   return (
-    <section aria-labelledby={headingId} aria-busy={!current || undefined} className="flex flex-col gap-3">
-      <h2 id={headingId} className="text-heading">
-        <T>{title}</T>
-      </h2>
-      <T>{!limit && (
-        <p className="text-ui text-muted-foreground" data-testid="acct-customer-count">
-          {current ? locale === "en" ? `${current.customerCount} customers` : `${current.customerCount} 件` : t("読み込んでいます")}
-        </p>
-      )}</T>
-      <T>{!current && limit && <p className="text-ui text-muted-foreground"><T>読み込んでいます</T></p>}</T>
-      <T>{current && (
-        <ul className="flex flex-col text-ui" data-testid={limit ? "acct-recent-customers" : "acct-customers"}>
-          {shown.map((c) => (
-            <li key={c.id} className="border-b border-border last:border-b-0">
-              <a
-                href={accountHref({ page: "customer", ws: scope.workspaceId, id: c.id })}
-                onClick={(e) => {
-                  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-                  e.preventDefault()
-                  go({ page: "customer", id: c.id })
-                }}
-                className="flex min-h-11 items-center rounded-xs underline-offset-4 outline-none hover:underline focus-visible:focus-ring"
-              >
-                <T>{c.company}</T>
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}</T>
-      {limit && current && current.customerCount > limit && (
-        <div>
-          <Button variant="link" className="px-0" onClick={() => go({ page: "customers" })}>
-            {locale === "en" ? `View all customers (${current.customerCount})` : <><T>すべての顧客を見る（</T>{current.customerCount} 件）</>}
-          </Button>
-        </div>
-      )}
-    </section>
+    <>
+      <section aria-labelledby={headingId} aria-busy={!current || undefined} className="flex flex-col gap-3">
+        <h2 id={headingId} className="text-heading">
+          <T>{title}</T>
+        </h2>
+        <T>{!limit && (
+          <p className="text-ui text-muted-foreground" data-testid="acct-customer-count">
+            {current ? locale === "en" ? `${current.customerCount} customers` : `${current.customerCount} 件` : t("読み込んでいます")}
+          </p>
+        )}</T>
+        <T>{!current && limit && <p className="text-ui text-muted-foreground"><T>読み込んでいます</T></p>}</T>
+        <T>{current && (
+          <ul className="flex flex-col text-ui" data-testid={limit ? "acct-recent-customers" : "acct-customers"}>
+            {shown.map((c) => (
+              <li key={c.id} className="border-b border-border last:border-b-0">
+                <a
+                  href={accountHref({ page: "customer", ws: scope.workspaceId, id: c.id })}
+                  onClick={(e) => {
+                    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+                    e.preventDefault()
+                    go({ page: "customer", id: c.id })
+                  }}
+                  className="flex min-h-11 items-center rounded-xs underline-offset-4 outline-none hover:underline focus-visible:focus-ring"
+                >
+                  <T>{c.company}</T>
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}</T>
+        {limit && current && current.customerCount > limit && (
+          <div>
+            <Button variant="link" className="px-0" onClick={() => go({ page: "customers" })}>
+              {locale === "en" ? `View all customers (${current.customerCount})` : <><T>すべての顧客を見る（</T>{current.customerCount} 件）</>}
+            </Button>
+          </div>
+        )}
+      </section>
+      {current && after}
+    </>
   )
 }
 
