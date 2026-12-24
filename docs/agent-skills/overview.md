@@ -4,16 +4,16 @@ Flow Design Agent Skills applies the published design philosophy and Registry to
 
 The decision sequence is purpose, users, structure, sequence, interactions, visual design, implementation, verification. A review-only request returns findings without editing files. UI work remains within the user's authorization; authentication, authorization, backend logic, database schema, and business rules remain product decisions. The released Registry is read-only for skill users.
 
-The fixed foundation is `ISSEI51/flow-design` commit `825ce4427ea4ca5b928672f6bac0c7926ec516eb` (the Registry `v0.1.2` release commit) and published Registry `v0.1.2`. The Skill's release tag is `agent-skills-v0.1.0`; it is separate from the Registry tags `v0.1.0`, `v0.1.1`, and `v0.1.2`. When the Skill and a source document differ, the source document applies; published hashes come from the release manifest. The skill includes enough guidance to choose an ordinary component without downloading the repository. Complete implementation detail requires the fixed source documents or locally available copies.
+The fixed foundation is `ISSEI51/flow-design` commit `bdb3cdbd0049eb18463ef3a3ea85ffc29494975a` (the Registry `v0.1.3` release commit) and published Registry `v0.1.3`. The Skill's release tag is `agent-skills-v0.1.1`; it is separate from the Registry tags `v0.1.0` to `v0.1.3`. When the Skill and a source document differ, the source document applies; published hashes come from the release manifest. The skill includes enough guidance to choose an ordinary component without downloading the repository. Complete implementation detail requires the fixed source documents or locally available copies.
 
 ## Sources
 
 | Need | Where to look |
 | --- | --- |
-| Philosophy, principles, eight steps | [README at fixed commit](https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/README.md) |
-| Component decision and API | [Components source documents](https://github.com/ISSEI51/flow-design/tree/825ce4427ea4ca5b928672f6bac0c7926ec516eb/docs/web/components) |
-| Pattern decision | [Patterns source documents](https://github.com/ISSEI51/flow-design/tree/825ce4427ea4ca5b928672f6bac0c7926ec516eb/docs/web/patterns) |
-| Complete reference screens | [Pages source documents](https://github.com/ISSEI51/flow-design/tree/825ce4427ea4ca5b928672f6bac0c7926ec516eb/docs/web/pages) |
-| Installable Registry inventory and bytes | [v0.1.2 files](https://github.com/ISSEI51/flow-design/tree/825ce4427ea4ca5b928672f6bac0c7926ec516eb/registry/releases/v0.1.2) and [manifest SHA-256 values](https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/registry/releases/manifest.json) |
+| Philosophy, principles, eight steps | [README at fixed commit](https://github.com/ISSEI51/flow-design/blob/bdb3cdbd0049eb18463ef3a3ea85ffc29494975a/README.md) |
+| Component decision and API | [Components source documents](https://github.com/ISSEI51/flow-design/tree/bdb3cdbd0049eb18463ef3a3ea85ffc29494975a/docs/web/components) |
+| Pattern decision | [Patterns source documents](https://github.com/ISSEI51/flow-design/tree/bdb3cdbd0049eb18463ef3a3ea85ffc29494975a/docs/web/patterns) |
+| Complete reference screens | [Pages source documents](https://github.com/ISSEI51/flow-design/tree/bdb3cdbd0049eb18463ef3a3ea85ffc29494975a/docs/web/pages) |
+| Installable Registry inventory and bytes | [v0.1.3 files](https://github.com/ISSEI51/flow-design/tree/bdb3cdbd0049eb18463ef3a3ea85ffc29494975a/registry/releases/v0.1.3) and [manifest SHA-256 values](https://github.com/ISSEI51/flow-design/blob/bdb3cdbd0049eb18463ef3a3ea85ffc29494975a/registry/releases/manifest.json) |
 
 See [architecture](architecture.md) for loading and ownership, [installation](installation.md) for installing it for any agent, updating, and removing it, and [compatibility](compatibility.md) for what was checked for each agent. The Japanese and English site page is `/docs/agent-skills/`, linked from the header, the Docs index, and Get Started.

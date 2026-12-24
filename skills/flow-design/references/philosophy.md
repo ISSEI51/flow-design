@@ -1,6 +1,6 @@
 # Philosophy / 設計思想
 
-Use this reference when deciding *why* a layout, label, control, or visual treatment belongs in a product. It applies to Japanese and English requests. The [fixed README](https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/README.md) is the authoritative statement of the eight principles, eight aesthetic criteria, eight steps, and eleven patterns to avoid. This file gives decision prompts, not a replacement copy.
+Use this reference when deciding *why* a layout, label, control, or visual treatment belongs in a product. It applies to Japanese and English requests. The [fixed README](https://github.com/ISSEI51/flow-design/blob/bdb3cdbd0049eb18463ef3a3ea85ffc29494975a/README.md) is the authoritative statement of the eight principles, eight aesthetic criteria, eight steps, and eleven patterns to avoid. This file gives decision prompts, not a replacement copy.
 
 ## Strength of guidance
 
@@ -27,14 +27,14 @@ This supplements principles 01, 04, and 08; the fixed README remains their autho
 
 - **SHOULD** not explain in text what the UI and its behavior already make clear. Delete text that repeats a heading, the selected state, a unit, a chart, a label, or an action's result; do not move it into an Info icon, a tooltip, or a collapsed section.
 - **SHOULD** put lower cognitive load for all users ahead of preventing a minor misreading. Keep text that changes a decision, an action, or recovery. Show state-specific text only in that state, and offer a supplement that matters to some users as an optional detail next to its context.
-- **MUST** show a pending state such as checking, loading, sending, or saving only inside the affected control (a loading icon at the end of a field, or the control's busy label) or as placeholder content in space reserved for the result, never as a visible sentence. Keep the height of the affected field, control, or status area the same in the initial, pending, and each result state. A list, table, or panel keeps its height while pending (a placeholder with the expected number of rows) and then takes the height of its result; do not fix its height or add a nested scroll area to keep it. Announce the pending state with `aria-busy` or a visually hidden status message, and show the result at the same place.
+- **MUST** show a pending state such as checking, loading, sending, or saving only inside the affected control (a loading icon at the end of a field, or a spinner in a button that keeps its size and accessible name) or as placeholder content in space reserved for the result, never as a visible sentence. Keep the height of the affected field, control, or status area the same in the initial, pending, and each result state. A list, table, or panel keeps its height while pending (a placeholder with the expected number of rows) and then takes the height of its result; do not fix its height or add a nested scroll area to keep it. Announce the pending state with `aria-busy` or a visually hidden status message, and show the result at the same place.
 - **MUST** keep, where they apply: safety, authentication and authorization, financial impact (what will be charged or refunded, and when), data integrity, legal or contractual notices, accessible names, status announcements for assistive technology (they may be visually hidden and do not keep a visible sentence for a pending state), prevention of a serious misreading, and conditions that change a decision. After reducing text, check in the browser that each remaining explanation is still associated with its control.
 
 Better: a month comparison shows the selected and compared months, the unit, and the difference, and adds a note only where the comparison would mislead a decision, such as for a month still in progress, not because months have different numbers of days. Worse: a sentence under a field saying that the value is being checked, which pushes the form down while the check runs.
 
 ## Eight aesthetic criteria / 8つの美的基準
 
-Apply these as **SHOULD**, except that accessibility and safety remain **MUST**. They do not require one brand palette or one density for every product. See the [fixed token specification](https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/docs/web/tokens.md) for actual values.
+Apply these as **SHOULD**, except that accessibility and safety remain **MUST**. They do not require one brand palette or one density for every product. See the [fixed token specification](https://github.com/ISSEI51/flow-design/blob/bdb3cdbd0049eb18463ef3a3ea85ffc29494975a/docs/web/tokens.md) for actual values.
 
 | Criterion | Check in the rendered screen |
 | --- | --- |
@@ -49,7 +49,7 @@ Apply these as **SHOULD**, except that accessibility and safety remain **MUST**.
 
 ## Eleven patterns to avoid / 11の避けるべきパターン
 
-These are warning signs, not universal bans. **SHOULD** revise a use when its reason is absent; **MAY** retain it when the reason is explicit and the rendered screen supports it. The numbers match the [fixed README](https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/README.md#11の避けるべきパターン).
+These are warning signs, not universal bans. **SHOULD** revise a use when its reason is absent; **MAY** retain it when the reason is explicit and the rendered screen supports it. The numbers match the [fixed README](https://github.com/ISSEI51/flow-design/blob/bdb3cdbd0049eb18463ef3a3ea85ffc29494975a/README.md#11の避けるべきパターン).
 
 | No. | Warning sign | Review question and legitimate exception |
 | --- | --- | --- |

@@ -57,7 +57,7 @@ if (entry) {
     }
     if (!/^license: MIT$/m.test(header)) errors.push("SKILL.md: license is not MIT")
     const registryVersion = header.match(/^  registry-version: "(\d+\.\d+\.\d+)"$/m)?.[1]
-    if (!/^  version: "0\.1\.0"$/m.test(header) || !registryVersion) {
+    if (!/^  version: "0\.1\.1"$/m.test(header) || !registryVersion) {
       errors.push("SKILL.md: Skill and Registry versions must be explicit")
     }
     const pins = [...entry.matchAll(pinPattern)]
