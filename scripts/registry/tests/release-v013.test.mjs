@@ -16,11 +16,9 @@ const tarball = "base-ui-react-1.9.0-flow.6036.1.tgz"
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex")
 const readJson = async (directory, name) => JSON.parse(await readFile(join(releases, directory, name), "utf8"))
 
-test("v0.1.3 is the latest released version, after v0.1.0, v0.1.1, and v0.1.2", () => {
-  assert.equal(manifest.latest, version)
-  assert.equal(manifest.cli, "4.23.1")
-  assert.deepEqual(Object.keys(manifest.versions), ["v0.1.0", "v0.1.1", "v0.1.2", version])
+test("the v0.1.3 release record remains fixed", () => {
   assert.equal(record.status, "released")
+  assert.equal(sha256(JSON.stringify(record)), "22b9542a511a5ff80fbcecea7f1e67807586886284503e015bb96e4423329af9")
 })
 
 test("the v0.1.3 archive contains exactly the recorded files with the recorded hashes", async () => {
