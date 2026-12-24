@@ -143,13 +143,18 @@ function AppliedConditionsText<F extends AnalyticsFilterValues>({
   const [lastShown, setLastShown] = React.useState<{ applied: AppliedConditions<F>; freshness: Freshness | null } | null>(null)
   if (!refreshing && applied?.range && (lastShown?.applied !== applied || lastShown?.freshness !== freshness)) setLastShown({ applied, freshness })
   const hideWhileRefreshing = useDelayedFlag(refreshing, 200)
+  // 同じ <p> を更新する。入れ子の部品として返すと、再取得が始まるたびに <p> を作り直す。WebKit は、その行の高さと間隔（26px）だけ、
+  // 読んでいた場所を動かすことがある（item 76）
+  let kept = false
   if (refreshing && !hideWhileRefreshing && lastShown && requested?.range) {
     const shape = (c: AppliedConditions<F>, time: Freshness | null) => [showRange ? rangeText(c.range!, locale).length : 0, filterText(c.filters, fields, locale), Boolean(shownFreshness(c.range, time))].join("|")
     if (shape(lastShown.applied, lastShown.freshness) === shape(requested, pendingFreshness)) {
-      return <AppliedConditionsText applied={lastShown.applied} fields={fields} freshness={lastShown.freshness} showRange={showRange} locale={locale} className={className} {...props} />
+      kept = true
+      applied = lastShown.applied
+      freshness = lastShown.freshness
     }
   }
-  if (!applied?.range || refreshing) {
+  if (!applied?.range || (refreshing && !kept)) {
     const expected = refreshing ? pendingFreshness : (freshness ?? pendingFreshness)
     // 文がない場合は、Skeleton も置かない（空の要素で、並びの間隔を増やさない）
     if (!requested?.range || !(showRange || filterText(requested.filters, fields, locale) || shownFreshness(requested.range, expected))) return null
@@ -682,7 +687,8 @@ type BreakdownBarItem = {
  * 内訳の横棒。棒は HTML で描き、値を文字で示す（グラフの代替の表を別に持たない）。
  * - すべての行の棒の全長を同じにする（明細へのリンクは棒の下の行に置き、棒の長さを変えない）
  * - onSelect を渡すと、行を選んで同じ画面のほかの領域を絞り込む（Cross-filtering。aria-pressed）。選択元の内訳は消さない。
- *   選べない間（再取得中、区分の切り替えの直後）は selectDisabled にする
+ *   選べない間（再取得中、区分の切り替えの直後）は selectDisabled にする。押しても何もしないが、フォーカスは残す（aria-disabled。
+ *   ネイティブの disabled にすると、ブラウザがフォーカスを外し、再取得が終わっても戻らない）
  * - 明細へ進むリンクは、選択のボタンとは別の要素にする（1 回の操作で両方を実行しない）
  * - 値がない行は「データなし」と示し、0 の棒と区別する
  */
@@ -741,11 +747,11 @@ function BreakdownBars({
                 aria-pressed={isSelected}
                 aria-label={selectLabel?.(item)}
                 aria-describedby={item.detail ? detailId : undefined}
-                disabled={selectDisabled}
-                onClick={() => onSelect(item)}
+                aria-disabled={selectDisabled || undefined}
+                onClick={() => !selectDisabled && onSelect(item)}
                 className={cn(
                   "-mx-2 flex min-w-0 cursor-pointer rounded-md px-2 py-2 text-left outline-none transition-[background-color] duration-(--duration-fast)",
-                  "hover:bg-muted focus-visible:focus-ring aria-pressed:bg-accent disabled:cursor-default disabled:hover:bg-transparent"
+                  "hover:bg-muted focus-visible:focus-ring aria-pressed:bg-accent aria-disabled:cursor-default aria-disabled:hover:bg-transparent"
                 )}
               >
                 {bar}

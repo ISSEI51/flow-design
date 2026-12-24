@@ -56,7 +56,7 @@ const english: Record<string, string> = {
   "顧客を取得できませんでした": "Could not load customer",
   "顧客の一覧を取得できませんでした": "Could not load customers",
   "この顧客を表示できなくなりました": "You no longer have access to this customer",
-  "顧客はまだ登録されていません": "No customers have been added yet",
+  "顧客はまだ登録されていません": "No customers have been added yet", "表示できる顧客はありません": "No customers to show",
   "条件に一致する顧客はいません": "No customers match these criteria",
   "オフラインです": "You are offline", "ネットワークに接続すると、自動で再接続します。": "We will reconnect automatically when your network returns.",
   "ネットワークの接続を確かめてから、再接続を試してください。": "Check your network connection, then try reconnecting.",

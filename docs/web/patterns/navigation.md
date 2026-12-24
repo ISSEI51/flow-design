@@ -245,7 +245,7 @@ const currentId = pathname.startsWith("/customers") ? "customers" : pathname.sli
 - 項目の一覧（`groups`）と並び順を、業務の流れに沿って決める。
 - 現在地の判定（`currentId`）とリンク先（`href`）。ルーターとの接続（`renderLink`、`onNavigate`）。
 - 項目の id の一意性。1 つの `SidebarNav` の中で、主要な項目と子の項目の id を重複させない（`currentId` との比較と React の key に使う）。同じ id の項目が 2 つあると、両方が現在地になる。
-- `currentId` に、項目にない id を渡さない（どの項目も現在地にならない）。詳細や登録の画面では、親の一覧の項目の id を渡す。
+- `currentId` に、項目にない id を渡さない（どの項目も現在地にならない）。詳細や登録の画面では、親の一覧の項目の id を渡す。ヘッダーやアカウントのメニューから開き、Sidebar に項目がない画面（例：お知らせ、稼働状況）では、空の値（`""`）を渡す。このとき Sidebar のどの項目も現在地にせず、`h1` で場所を示す。
 - `badge` を付ける場合の `badgeLabel`（数字の意味）。
 - 権限による項目の表示と非表示。
 - `badge` の値の取得と更新。

@@ -249,7 +249,7 @@ Natural Motion
 | 5 | Patterns v0.1（27 種。複数のコンポーネントを組み合わせた画面の型） | 完了（v0.1 確定。2026-11-28） |
 | 6 | Pages（Reference Pages。Registry の第 4 層） | 完了（v0.1 確定。2026-12-02 JST。初期の 20 種類と Reference Application） |
 | 7 | Registry & Gallery | 公開済み（Registry v0.1.0: 2026-12-08、v0.1.1: 2026-12-14、v0.1.2: 2026-12-23、v0.1.3: [リリースノート](registry/releases/v0.1.3-release-notes.md)の日付） |
-| 8 | Agent Skills | 公開済み（v0.1.0: 2026-12-23。[導入方法](docs/agent-skills/installation.md)） |
+| 8 | Agent Skills | 公開済み（v0.1.0: 2026-12-23。v0.1.1 の公開日は tag `agent-skills-v0.1.1` の日付。[導入方法](docs/agent-skills/installation.md)） |
 | 9 | Benchmarks | 未着手 |
 
 Registry の版の公開前後の検品と配信手順は [Registry 公開準備](docs/web/registry-gallery/release-preparation.md)、公開済みの Registry を変更せずに公式サイトだけを更新する手順は [公式サイト単独更新](docs/web/registry-gallery/site-update.md) に記録している。

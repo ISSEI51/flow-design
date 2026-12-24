@@ -13,6 +13,7 @@ import { BlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 import { ConfirmActionDialog } from "@/patterns/confirm-action"
 import { DrillDownLink } from "@/patterns/drill-down"
 import { JobStatusItem, JobStatusList } from "@/patterns/job-status"
+import { RecheckReturn } from "@/patterns/list-detail"
 import { Metric, MetricGroup, MetricTarget } from "@/patterns/metric"
 import { PageLayout } from "@/patterns/page-layout"
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
@@ -218,6 +219,11 @@ type OperationalDashboardProps = {
   focusJob?: { id: string; status: "found" | "missing" } | null
   /** 指定された処理の名前（「通知から開いた処理」）。既定は「指定された処理」 */
   focusJobLabel?: string
+  /**
+   * 最新の権限を確認している間（値を渡さず、領域を読み込み中にしている）に true にする。確認の間に外れた操作のフォーカスと、読んでいた場所を、
+   * 成功した後に戻す（RecheckReturn）。確認に失敗した場合の表示への置き換えと、その後のフォーカスは、製品が扱う
+   */
+  accessChecking?: boolean
   className?: string
 }
 
@@ -627,6 +633,7 @@ function OperationalDashboard({
   held,
   focusJob,
   focusJobLabel,
+  accessChecking = false,
   className,
 }: OperationalDashboardProps) {
   const en = locale === "en"
@@ -753,6 +760,13 @@ function OperationalDashboard({
   const serviceProblems = (services.data?.items ?? []).some((s) => s.health !== "operational")
   return (
     <div ref={root} className="min-w-0">
+      <RecheckReturn
+        unverified={false}
+        checking={accessChecking}
+        hidden={accessChecking || [issuesStatus, workloadView.status, queueView.status, jobsView.status].includes("loading")}
+        conditions=""
+        root={root}
+      />
       <PageLayout width="wide" className={className} data-testid="operational-dashboard" data-connection={connection.status} {...pressProps}>
         <PageHeader>
           <PageHeaderContent>

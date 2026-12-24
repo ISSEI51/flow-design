@@ -1,6 +1,6 @@
 # Install, update, and remove the Flow Design Skill
 
-The Skill is one ordinary folder, `skills/flow-design/`, published with the tag `agent-skills-v0.1.0` (commit `73691421e3c480f9c0fa2efb2d95821762b19936`). It is separate from the Registry tags `v0.1.0`, `v0.1.1`, and `v0.1.2`. Commit `825ce4427ea4ca5b928672f6bac0c7926ec516eb`, the Registry `v0.1.2` release commit, holds the documents and the Registry version that the Skill links to; it is older than the Skill and cannot be used to install it.
+The Skill is one ordinary folder, `skills/flow-design/`, published with the tag `agent-skills-v0.1.1`. It is separate from the Registry tags `v0.1.0` to `v0.1.3`. Commit `bdb3cdbd0049eb18463ef3a3ea85ffc29494975a`, the Registry `v0.1.3` release commit, holds the documents and the Registry version that the Skill links to; it is older than the Skill and cannot be used to install it.
 
 | Scope | Shared folder | Claude Code |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ The Skill is one ordinary folder, `skills/flow-design/`, published with the tag 
 In the root of the project:
 
 ```sh
-npx skills@1.12.2 add https://github.com/ISSEI51/flow-design/tree/agent-skills-v0.1.0/skills/flow-design --agent universal claude-code --copy
+npx skills@1.12.2 add https://github.com/ISSEI51/flow-design/tree/agent-skills-v0.1.1/skills/flow-design --agent universal claude-code --copy
 ```
 
 The installer is [vercel-labs/skills](https://github.com/vercel-labs/skills); version `1.12.2` needs Node.js 22.20 or later, and it uses Git. `universal` is its name for the shared folder. Leave out `claude-code` if Claude Code is not used.
@@ -36,7 +36,7 @@ This needs Git, and Node.js for the check. Set `dest` to one of the four folders
 ```sh
 src=$(mktemp -d)
 dest=.agents/skills/flow-design
-git clone --depth 1 --branch agent-skills-v0.1.0 https://github.com/ISSEI51/flow-design.git "$src" &&
+git clone --depth 1 --branch agent-skills-v0.1.1 https://github.com/ISSEI51/flow-design.git "$src" &&
 if [ -e "$dest" ]; then echo "Already exists: $dest"; else mkdir -p "$dest" && cp -R "$src/skills/flow-design/." "$dest" && node "$dest/scripts/check-package.mjs"; fi
 ```
 
@@ -52,7 +52,7 @@ Start a new session. Then name the Skill (`/flow-design` at the start of the req
 
 ## Update and remove
 
-- **Update:** run the install command with the new tag. In the check, a second `add` with another ref replaced both folders completely and changed the ref and commit in `skills-lock.json`. `skills update` stays on the recorded tag. Save your own changes first, then check that the agent still lists the Skill.
+- **Update:** run the install command with the new tag. From `agent-skills-v0.1.0` this replaces the whole Skill folder; `v0.1.1` also moves the pinned Registry from `v0.1.2` to `v0.1.3`. A project that stays on Registry `v0.1.2` can keep `agent-skills-v0.1.0`. In the check, a second `add` with another ref replaced both folders completely and changed the ref and commit in `skills-lock.json`. `skills update` stays on the recorded tag. Save your own changes first, then check that the agent still lists the Skill.
 - **Keep a version:** the installed folder does not change by itself. Do not install from a branch.
 - **Remove:** `npx skills@1.12.2 remove flow-design`, with `-g` for the user scope. It removed both folders and the entry in the lock file, and left another Skill in `.claude/skills/` in place. For a manual copy, delete only the `flow-design` folder, not the `skills` folder around it.
 
@@ -60,18 +60,18 @@ An update of the Registry is separate and can need another item version.
 
 ## Install a published Registry item
 
-This is separate from installing the Skill. The Skill is pinned to Registry `v0.1.2`, published on 2026-12-23. Its release manifest records shadcn CLI `4.23.1` (`cli`) as the tested version ([published Registry distribution](../web/registry-gallery/distribution.md)). The fixed `catalog.json` can describe an item as `status: verified` while its `install` field is `null`; this is the case for `button`. Therefore, do not claim the catalog supplies a verified install command. Confirm that the requested item exists in the fixed catalog and that `/r/v0.1.2/<item>.json` returns a JSON item. Compare the downloaded catalog and item SHA-256 values with `versions.v0.1.2.files["catalog.json"]` and `versions.v0.1.2.files["<item>.json"]` in the [repository manifest](https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/registry/releases/manifest.json). A missing item, failed request, or hash mismatch stops the installation.
+This is separate from installing the Skill. The Skill is pinned to Registry `v0.1.3`, published on 2026-12-24. Its release manifest records shadcn CLI `4.23.1` (`cli`) as the tested version ([published Registry distribution](../web/registry-gallery/distribution.md)). The fixed `catalog.json` can describe an item as `status: verified` while its `install` field is `null`; this is the case for `button`. Therefore, do not claim the catalog supplies a verified install command. Confirm that the requested item exists in the fixed catalog and that `/r/v0.1.3/<item>.json` returns a JSON item. Compare the downloaded catalog and item SHA-256 values with `versions.v0.1.3.files["catalog.json"]` and `versions.v0.1.3.files["<item>.json"]` in the [repository manifest](https://github.com/ISSEI51/flow-design/blob/bdb3cdbd0049eb18463ef3a3ea85ffc29494975a/registry/releases/manifest.json). A missing item, failed request, or hash mismatch stops the installation.
 
-For Button, request the two files from `https://issei51.github.io/flow-design/r/v0.1.2/`, require HTTP 200 and JSON, inspect the catalog entry's `name` and `status`, and calculate both files' SHA-256 values with `shasum -a 256`. Compare the results with the manifest at the release commit above. In the 2026-12-23 public check of `v0.1.2`, `button.install` was `null`; the catalog and item both matched the manifest. Record the HTTP results and hashes with the consuming project's installation evidence.
+For Button, request the two files from `https://issei51.github.io/flow-design/r/v0.1.3/`, require HTTP 200 and JSON, inspect the catalog entry's `name` and `status`, and calculate both files' SHA-256 values with `shasum -a 256`. Compare the results with the manifest at the release commit above. In the 2026-12-24 public check of `v0.1.3`, `button.install` was `null`; the catalog and item both matched the manifest. Record the HTTP results and hashes with the consuming project's installation evidence.
 
 The consumer project needs React, Tailwind CSS v4, and a valid shadcn `components.json`. Configure the fixed namespace without changing unrelated registry settings:
 
 ```json
 {
   "registries": {
-    "@flow-design": "https://issei51.github.io/flow-design/r/v0.1.2/{name}.json"
+    "@flow-design": "https://issei51.github.io/flow-design/r/v0.1.3/{name}.json"
   }
 }
 ```
 
-With the exact item verified, the installation shape for Button is `npx shadcn@4.23.1 add @flow-design/button`. A direct fixed URL is also an address accepted by the CLI: `npx shadcn@4.23.1 add https://issei51.github.io/flow-design/r/v0.1.2/button.json`. Before applying either command, run it with `add <item> --dry-run` to see the files it adds or changes, then inspect a planned file with `--diff <planned file path>`, as in step 3 of [registry.md](../../skills/flow-design/references/registry.md), and check the item's dependencies; do not silently overwrite existing files. These examples describe a configuration using the fixed item address and tested CLI version, not a command read from `catalog.json.install`. A newer shadcn CLI is a separate compatibility check.
+With the exact item verified, the installation shape for Button is `npx shadcn@4.23.1 add @flow-design/button`. A direct fixed URL is also an address accepted by the CLI: `npx shadcn@4.23.1 add https://issei51.github.io/flow-design/r/v0.1.3/button.json`. Before applying either command, run it with `add <item> --dry-run` to see the files it adds or changes, then inspect a planned file with `--diff <planned file path>`, as in step 3 of [registry.md](../../skills/flow-design/references/registry.md), and check the item's dependencies; do not silently overwrite existing files. A file marked `overwrite` means that another version is installed or that the project changed the file: decide on the update first, because adding only the new files mixes two versions. These examples describe a configuration using the fixed item address and tested CLI version, not a command read from `catalog.json.install`. A newer shadcn CLI is a separate compatibility check.

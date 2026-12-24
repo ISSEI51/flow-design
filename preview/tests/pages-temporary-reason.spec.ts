@@ -732,7 +732,10 @@ test.describe("開いているメニューの理由が変わる", { tag: "@webki
         await find(page).click()
         await openedOverlay(page.getByRole("menu"))
         await stopped(page.getByTestId(itemId))
-        const [{ expected }] = await fitting(page, [null], [`${names[locale]}${text[locale][checking]}`, `${names[locale]}${unavailable[locale]}`])
+        const full = `${names[locale]}${text[locale][checking]}`
+        const [{ expected }] = await fitting(page, [null], [full, `${names[locale]}${unavailable[locale]}`])
+        // 通常のメニューの幅では、短い文に替えず、理由の全文を見せる（訳を長くして全文が消えたら、ここで失敗する）
+        expect(expected).toBe(full)
         const seenSoFar = await watchMenu(page)
         await setState(page, "connection", false)
         await usable(page.getByTestId(itemId))
@@ -741,7 +744,6 @@ test.describe("開いているメニューの理由が変わる", { tag: "@webki
         expect(moved).toBeLessThanOrEqual(0.5)
         // オフライン → 接続の確認中 → なし。前の理由は、次の理由に替わった後に見えない
         expect(lines[0]).toMatch(locale === "en" ? /offline/ : /オフライン/)
-        expect(expected).not.toBe("")
         expect(lines.slice(1)).toContain(expected)
         expect(lines.slice(1).join()).not.toMatch(/offline|オフライン/)
       })

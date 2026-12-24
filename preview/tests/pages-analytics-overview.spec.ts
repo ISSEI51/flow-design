@@ -1462,13 +1462,18 @@ test.describe("Reference Application: the analysis context of the analytics scre
       await stopRealTime(page)
       await openApp(page, OVERVIEW)
       await expect(page.getByTestId("analysis-overview")).toBeVisible()
-      await resize(page, 390, 600)
+      // 再確認の操作：押す前の位置と比べる（押した後に読むと、戻る動きが先に終わった場合に、動いた後の位置どうしを比べる）。
+      // 知らせを示すと、ページ全体が収まる高さ（位置は 0px）にし、押すことによるスクロールを含めない
+      await resize(page, 390, action === "verifies access again" ? 800 : 600)
       await settle(page)
       await readRegion(page, 60)
+      expect(await mainTop(page)).toBeGreaterThan(200)
       await failAccess(page)
       const notice = page.getByTestId("analytics-access-stale")
       await expect(notice).toBeVisible({ timeout: 10_000 })
       await still(page)
+      const pressedAt = await mainTop(page)
+      if (action === "verifies access again") expect(pressedAt).toBe(0)
       const period = page.getByTestId("analytics-conditions").getByRole("combobox").first()
       if (action === "scrolls") {
         // キーは利用者の操作として届ける。ブラウザ自身のスクロールは止める（始まる時刻と有無が環境で異なる）。位置は次の行で決める
@@ -1489,7 +1494,7 @@ test.describe("Reference Application: the analysis context of the analytics scre
         await expect(notice).toHaveCount(0)
       }
       await still(page)
-      const top = await mainTop(page)
+      const top = action === "verifies access again" ? pressedAt : await mainTop(page)
       if (action === "verifies access again") {
         await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready", { timeout: 10_000 })
         await settle(page)

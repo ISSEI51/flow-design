@@ -26,16 +26,16 @@ Measure discovery metadata and initial body separately from conditional referenc
 
 ## Package size
 
-The final Skill (`03c63d6`, `skills/flow-design` tree `21e9b19de88e9797b828f8916ac57acaa069002f`) contains 519 UTF-8 bytes of frontmatter and 10,044 bytes of instruction body. Clients may expose only part of the frontmatter during discovery.
+Skill `0.1.1` (`skills/flow-design` tree `49636796a0fc7c9129052b12a904112d38e9bb29`) contains 519 UTF-8 bytes of frontmatter and 10,739 bytes of instruction body. In `0.1.0` (tree `21e9b19de88e9797b828f8916ac57acaa069002f`) the body has 10,044 bytes and all references 38,113. Clients may expose only part of the frontmatter during discovery.
 
 | On-demand reference | UTF-8 bytes |
 | --- | ---: |
-| Philosophy | 10,769 |
+| Philosophy | 10,806 |
 | Design | 9,105 |
-| Registry | 6,653 |
-| Implementation | 5,552 |
-| Review | 6,034 |
-| All references | 38,113 |
+| Registry | 7,527 |
+| Implementation | 5,582 |
+| Review | 6,956 |
+| All references | 39,976 |
 
 The sum gives the upper bound for reading every full reference once. Use the observed access per task in the validation record to distinguish a targeted load from that upper bound.
 

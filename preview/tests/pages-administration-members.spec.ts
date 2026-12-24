@@ -740,6 +740,8 @@ test.describe("member management", () => {
     await page.evaluate(() => window.__fdReference!.control.failNext("members.list", "unavailable"))
     await page.getByTestId("members-sheet-status").getByRole("button", { name: "状態を確認" }).click()
     await expect(page.getByText("メンバーの一覧を取得できませんでした")).toBeVisible()
+    // 止めたページ送りはフォーカスできるため、理由を説明にする
+    await expect(page.getByRole("combobox", { name: "表示件数" })).toHaveAccessibleDescription("メンバーの一覧を取得できませんでした")
     await page.getByRole("button", { name: "再試行" }).click()
     // 行が戻っても、開いた後に出た照会の結果は Sheet に示したまま
     await expect(page.getByTestId("members-sheet").getByRole("heading", { name: "高橋 健" })).toBeVisible()
@@ -1163,5 +1165,52 @@ test.describe("invite: the detail buttons and Enter move the focus to the field,
     await expect(notice.locator("button[data-blocker]")).toHaveCount(1)
     await control.press("Enter")
     await expect(admin).toBeFocused()
+  })
+})
+
+// ページを移ると、応答を待つ間に件数がなくなり、番号と「次へ」が外れて、フォーカスが「前へ」か body へ移っていた。
+// 種付きのデータは 8 人のため、1 ページ（25 件）を超える人数を加えてから、その人たちを検索する
+test.describe("ページを移ったときのフォーカス", { tag: "@webkit" }, () => {
+  async function openMany(page: Page) {
+    await open(page)
+    await page.evaluate(() => {
+      const d = window.__fdReference!.control.data()
+      const member = d.members.find((m) => m.workspaceId === "ws_hq" && m.status === "active")!
+      const user = d.users.find((u) => u.id === member.userId)!
+      for (let i = 0; i < 60; i++) {
+        const id = `usr_added_${i}` as typeof user.id
+        d.users.push({ ...user, id, name: `追加 ${i}`, email: `added-${i}@example.com` })
+        d.members.push({ ...member, id: `mem_added_${i}` as typeof member.id, userId: id })
+      }
+    })
+    await page.getByTestId("members-search").fill("added-")
+    await expect(page.getByTestId("members-count")).toHaveText("60件")
+  }
+  const pagination = (page: Page) => page.getByTestId("members-list").locator("[data-slot=pagination-controls]")
+  const button = (page: Page, name: string) => pagination(page).getByRole("button", { name, exact: true })
+  const position = (page: Page) => pagination(page).locator(":is([aria-current=page], [data-slot=pagination-compact-current]):visible")
+  /** 応答を保留して押し、待つ間と、届いた後のフォーカスを確かめる */
+  async function press(page: Page, name: string, range: RegExp, focused: () => Locator) {
+    await button(page, name).focus()
+    await page.evaluate(() => window.__fdReference!.control.hold("members.list"))
+    await page.keyboard.press("Enter")
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.requests().some((r) => r.kind === "members.list" && !r.settled))).toBe(true)
+    await expect(focused(), `${name}: while the page is loading`).toBeFocused()
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("members.list")
+      await c.release({ kind: "members.list" })
+    })
+    await expect(pagination(page).locator("[data-slot=pagination-range]")).toContainText(range)
+    await expect(page.getByTestId("members-list").locator("tbody tr[data-row-id]").first()).toBeVisible()
+    await expect(focused(), `${name}: after the page arrives`).toBeFocused()
+  }
+
+  test("the pressed button keeps the focus; on the first and the last page, the current page takes it", async ({ page }) => {
+    await openMany(page)
+    await press(page, "次へ", /26–50 \/ 60/, () => button(page, "次へ"))
+    await press(page, "次へ", /51–60 \/ 60/, () => position(page))
+    await press(page, "前へ", /26–50 \/ 60/, () => button(page, "前へ"))
+    await press(page, "前へ", /1–25 \/ 60/, () => position(page))
   })
 })
