@@ -26,7 +26,7 @@
 | --- | --- | --- |
 | 欄（`SelectTrigger`） | 高さ 48px 以上、角丸 12px、余白 16px、文字 16px | Input と同じ |
 | 開閉のアイコン | Lucide の ChevronDown、20px、開くと上を向く | `size-5` |
-| メニュー（`SelectContent`） | 角丸 20px、余白 8px、`border`、`shadow-menu` | `rounded-xl`、`p-2` |
+| メニュー（`SelectContent`） | 角丸 20px、余白 8px、`border`、`shadow-menu`。幅は欄と同じで、192px 以上。ただし、メニューを開いた側で使える幅（`--available-width`）を超えない（v0.1.3 の次の版から） | `rounded-xl`、`p-2` |
 | 選択肢（`SelectItem`） | 高さ 40px 以上、角丸 12px、文字 16px | `min-h-10`、`rounded-md` |
 | 選択中の印 | Lucide の Check、20px。太さ 500 | |
 | 開閉 | 180ms、透明度と大きさ（95% から） | `duration-(--duration-normal)`、`ease-enter`、`ease-exit` |
@@ -65,7 +65,7 @@
   - 検品：`preview/tests/forms.spec.ts` の `Select scroll containment`（タップで開いた Select の上のホイール、一覧の CSS の指定を外した状態、長い一覧の端、Chromium のタッチ、合成した `touchmove`、メニューの外の操作）。
 - キーで選択肢を移ると、その選択肢が上下のスクロールのボタン（24px）に隠れない位置までスクロールする（`scroll-margin`）。
 - キー操作のハイライトの規則は Dropdown Menu と共通である（[overlays.md](overlays.md#6-キー操作のハイライト)）。
-- 選択肢と選んだ結果は、省略せずに折り返す。日本語は文節で折り返す。メニューの中では、メールアドレスのように切れ目のない長い語も、メニューの幅で折り返す（`SelectItem` と `SelectLabel`。v0.1.3 の次の版から）。
+- 選択肢と選んだ結果は、省略せずに折り返す。日本語は文節で折り返す。メールアドレスのように切れ目のない長い語も、メニューと欄の中で折り返す（`SelectItem`、`SelectLabel`、`SelectValue`。v0.1.3 の次の版から）。欄は、折り返した行の分だけ高くなる。
 - `items` を `Select` に渡すと、閉じた状態の欄に、値ではなく選択肢の名前が表示される。
 - `name` を指定すると、隠れた入力欄でフォームとして送信される。
 - 動きを減らす設定では、大きさの変化とアイコンの回転を止め、透明度だけで開閉する。

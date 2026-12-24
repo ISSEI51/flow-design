@@ -3247,6 +3247,8 @@ test.describe("menus with 200% text", { tag: "@webkit" }, () => {
   for (const [id, trigger, popup] of [
     ["dropdown-menu", "[data-slot=dropdown-menu-trigger]", "[data-slot=dropdown-menu-content]"],
     ["combobox", "[data-slot=combobox-trigger]", "[data-slot=combobox-content]"],
+    // Select は、320px の画面で 69px 外に出た（390px では収まっていた）
+    ["select", "[data-slot=select-trigger]", "[data-slot=select-content]"],
   ] as const)
     for (const width of [390, 320])
       test(`${id}: the menu stays inside a ${width} px window`, async ({ page }) => {
@@ -3301,6 +3303,26 @@ test.describe("menus with 200% text", { tag: "@webkit" }, () => {
         // ショートカットは 1 行のまま
         for (const shortcut of await menu.locator("[data-slot=dropdown-menu-shortcut]").all()) expect(await shortcut.evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getClientRects().length })).toBe(1)
       })
+
+  // 閉じた欄の値。修正の前は、折り返さず、開閉のアイコンに重なって欄の外へ出た
+  for (const width of [320, 390])
+    test(`Select: a long word without a break stays inside the closed field and beside the icon in a ${width} px window`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await open(page, "select")
+      const field = page.getByTestId("select-plan")
+      const height = (await box(field)).height
+      const gap = await field.evaluate((e, address) => {
+        const value = e.querySelector("[data-slot=select-value]")!
+        value.textContent = address
+        const range = document.createRange()
+        range.selectNodeContents(value)
+        return e.querySelector("[data-slot=select-icon]")!.getBoundingClientRect().left - Math.max(...[...range.getClientRects()].map((r) => r.right))
+      }, address)
+      expect(gap, "space between the text and the icon").toBeGreaterThanOrEqual(0)
+      // 文字は省かず、欄が行の分だけ高くなる
+      expect((await box(field)).height).toBeGreaterThan(height)
+      expect(await menuOverflow(field)).toEqual({ left: 0, right: 0, inside: 0 })
+    })
 
   // Select は、100% の文字でも同じ語が切れた（390px の画面で 269px）。選択肢とグループの名前の両方を確かめる
   for (const width of [320, 390])
