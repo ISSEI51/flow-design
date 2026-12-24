@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { pathToFileURL } from "node:url"
-import { LANE_SCOPES, TRACE_PROFILES, TRACE_PROFILE_LANES, laneTrace } from "../quality/parallel-full-ci.mjs"
+import { LANE_SCOPES, TRACE_PROFILES, TRACE_PROFILE_LANES, laneEvents, laneTrace } from "../quality/parallel-full-ci.mjs"
 import { LANES } from "../quality/parallel-selection.mjs"
 import { classifyPreviewGroups, scopedLanes } from "../quality/plan.mjs"
 
@@ -29,6 +29,8 @@ if [ "$(basename "$0")" = node ]; then
   case "$1" in
     scripts/verify/lane-heartbeat.mjs) exit 0 ;;
     scripts/verify/apt-sources.mjs) exit "\${MOCK_APT_EXIT:-0}" ;;
+    # the real script with short limits; npx, sudo and dpkg are stubs
+    scripts/verify/install-browsers.mjs) shift; exec '${process.execPath}' '${join(repo, "scripts/verify/testdata/install-browsers-short.mjs")}' "$@" ;;
     scripts/quality/parallel-selection.mjs)
       # the lane's workers: the real LANES lookup, or MOCK_WORKERS (and MOCK_WORKERS_EXIT) when a test sets it
       if [ -n "\${MOCK_WORKERS+x}" ]; then printf '%s\\n' "$MOCK_WORKERS"; exit "\${MOCK_WORKERS_EXIT:-0}"; fi
@@ -44,12 +46,24 @@ if [ "$(basename "$0")" = node ]; then
       exit "$MOCK_EXIT" ;;
   esac
 fi
+# MOCK_INSTALL: one word per attempt of the browser installation: ok, stall, or an exit code
+if [ "$(basename "$0")" = npx ]; then
+  printf 'installing\\n'
+  set -- $MOCK_INSTALL
+  shift "$(($(grep -c '^npx ' "$MOCK_LOG") - 1))" 2>/dev/null
+  case "\${1:-ok}" in
+    ok) exit 0 ;;
+    stall) sleep 300 & echo $! >> "$MOCK_LOG.pids"; wait ;;
+    *) exit "$1" ;;
+  esac
+fi
 exit 0
 `
-  for (const name of ["node", "npx", "npm"]) {
+  for (const name of ["node", "npx", "npm", "dpkg"]) {
     const path = join(bin, name)
     writeFileSync(path, mock, { mode: 0o755 })
   }
+  writeFileSync(join(bin, "sudo"), `#!/bin/sh\n[ "$1" = -n ] && shift\nexec "$@"\n`, { mode: 0o755 })
   return { root, bin, out, log: join(root, "commands.log") }
 }
 
@@ -102,6 +116,46 @@ test("the lane removes unused apt sources inside its install phase, and a failur
       }
     } finally { rmSync(f.root, { recursive: true, force: true }) }
   }
+})
+
+// Run 51531649604: the installation of components-webkit made no progress and had no limit.
+test("an installation without progress is ended and repeated once; the lane records it and otherwise fails before any test", async () => {
+  const cases = [
+    ["ok", 0, 1, []],
+    ["stall ok", 0, 2, ["browser-install-timeout", "browser-install-retry"]],
+    ["stall stall ok", 124, 2, ["browser-install-timeout", "browser-install-retry", "browser-install-timeout"]],
+    ["7 ok", 7, 1, []],
+    ["stall 7 ok", 7, 2, ["browser-install-timeout", "browser-install-retry"]],
+  ]
+  await Promise.all(cases.map(async ([install, status, attempts, extra]) => {
+    const f = fixture()
+    try {
+      const child = spawn("bash", ["scripts/verify/parallel-lane.sh", f.out, "components-webkit"], {
+        cwd: repo, timeout: 90_000,
+        env: { ...process.env, PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_EXIT: "0", MOCK_INSTALL: install, TEST_IDLE_MS: "4000" },
+      })
+      const run = { stdout: "", stderr: "" }
+      for (const name of ["stdout", "stderr"]) child[name].on("data", (chunk) => { run[name] += chunk })
+      ;[run.status] = await once(child, "close")
+      assert.equal(run.status, status, `${install}: ${run.stderr}`)
+      const commands = readFileSync(f.log, "utf8")
+      assert.equal(commands.match(/^npx playwright install --with-deps webkit$/gm).length, attempts, install)
+      const events = readFileSync(join(f.out, "events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line))
+      assert.deepEqual(events.map((event) => event.phase), ["browser-install-start", ...extra, "browser-install-end",
+        ...(status ? [] : ["test-start", "test-end"])], install)
+      // The judge accepts the sequence of a lane that ran its tests, also after one repetition, and no other.
+      assert.equal(laneEvents(events, "components-webkit") !== null, status === 0, install)
+      for (const phase of extra) assert.match(run.stdout, new RegExp(`^PHASE components-webkit ${phase} attempt=[12]$`, "m"), install)
+      if (status) {
+        assert.doesNotMatch(commands, /node_modules\/playwright\/cli\.js|measure-runtime-versions/, install)
+        assert.equal(existsSync(join(f.out, "report.json")), false, install)
+        assert.match(run.stderr, new RegExp(`browser installation failed: exit ${status}; no test has run`), install)
+      }
+      if (status === 124) assert.match(run.stderr, /2 attempts made no progress for [\d.]+ s each\. The installation is the cause of this failure; no test has run\./)
+      if (extra.length) for (const pid of readFileSync(`${f.log}.pids`, "utf8").trim().split("\n"))
+        assert.throws(() => process.kill(Number(pid), 0), { code: "ESRCH" }, `${install}: process ${pid} was ended`)
+    } finally { rmSync(f.root, { recursive: true, force: true }) }
+  }))
 })
 
 test("WebKit lane preserves test failure exit and excludes Chromium projects", () => {

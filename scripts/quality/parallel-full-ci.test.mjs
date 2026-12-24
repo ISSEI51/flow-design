@@ -7,7 +7,7 @@ import { join, relative } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { parse } from "@babel/parser"
-import { LANE_SCOPES, RUNTIME_DIAGNOSTIC_TYPES, TRACE_PROFILES, TRACE_PROFILE_LANES, collectScoped, commandMain, decide, inputHashes, inspectLane, laneTrace,
+import { LANE_SCOPES, RUNTIME_DIAGNOSTIC_TYPES, TRACE_PROFILES, TRACE_PROFILE_LANES, collectScoped, commandMain, decide, inputHashes, inspectLane, laneEvents, laneTrace,
   laneTraceProfile, recordRunnerInfo, requireCurrentLaneArtifacts, requireScopedLaneArtifacts, runtimeDiagnostic, runtimeSkipFromSource, scopedCoverageProblems,
   scopedDecision, scopedPlan, getJson, selectJobs, selectScopedJobs, staticJobProblems } from "./parallel-full-ci.mjs"
 import { enginesForLane } from "../verify/measure-runtime-versions.mjs"
@@ -102,12 +102,12 @@ function laneFixture(change = () => {}, lane = "components-chromium", project = 
   const logSummary = JSON.parse(execFileSync(process.execPath, [new URL("../verify/summarize-log.mjs", import.meta.url).pathname,
     join(dir, "raw.log")], { encoding: "utf8" }))
   writeFileSync(join(dir, "log-summary.json"), JSON.stringify(logSummary))
-  writeFileSync(join(dir, "events.jsonl"), [
+  writeFileSync(join(dir, "events.jsonl"), (state.events ?? [
     { time: "2026-12-09T00:00:10Z", phase: "browser-install-start", laneId: lane },
     { time: "2026-12-09T00:00:20Z", phase: "browser-install-end", laneId: lane },
     { time: "2026-12-09T00:00:30Z", phase: "test-start", laneId: lane },
     { time: "2026-12-09T00:02:00Z", phase: "test-end", laneId: lane },
-  ].map((v) => JSON.stringify(v)).join("\n") + "\n")
+  ]).map((v) => JSON.stringify(v)).join("\n") + "\n")
   writeFileSync(join(dir, "heartbeat.jsonl"), JSON.stringify({ at: "2026-12-09T00:00:15Z",
     memory: { totalBytes: 100000, freeBytes: 40000 }, progress: { bytes: 0, lastNonHeartbeatOutputAt: null } }) + "\n")
   state.end.reportSha256 = hash(readFileSync(join(dir, "report.json")))
@@ -132,6 +132,33 @@ test("one lane with one selected result and authenticated raw evidence passes", 
   assert.deepEqual(result.reasons, [])
   assert.deepEqual(result.failures, [])
   assert.equal(result.summary.tests, 1)
+})
+
+// scripts/verify/install-browsers.mjs repeats an installation without progress once and adds two events.
+test("a lane whose browser installation was repeated once passes; any other additional or missing event fails", () => {
+  const lane = "components-chromium"
+  const at = (time, phase, more = {}) => ({ time: `2026-12-09T00:00:${time}Z`, phase, laneId: lane, ...more })
+  const repeated = () => [at("02", "browser-install-start"), at("08", "browser-install-timeout", { attempt: 1 }),
+    at("09", "browser-install-retry", { attempt: 2 }), at("20", "browser-install-end"), at("30", "test-start"),
+    { ...at("00", "test-end"), time: "2026-12-09T00:02:00Z" }]
+  const reasonsOf = (change) => { const events = repeated(); change(events); return judged((s) => { s.events = events }).reasons }
+  assert.deepEqual(reasonsOf(() => {}), [])
+  assert.equal(laneEvents(repeated(), lane)["browser-install-end"], "2026-12-09T00:00:20Z")
+  const invalid = [`${lane}: lane event sequence is invalid`]
+  for (const [name, change] of [
+    ["a timeout without a repetition", (e) => e.splice(2, 1)],
+    ["a repetition without a timeout", (e) => e.splice(1, 1)],
+    ["two repetitions", (e) => e.splice(3, 0, e[1], e[2])],
+    ["the repetition before the timeout", (e) => e.splice(1, 2, e[2], e[1])],
+    ["a second timeout and no test", (e) => e.splice(3, 3, at("15", "browser-install-timeout", { attempt: 2 }), at("20", "browser-install-end"))],
+    ["no test phases", (e) => e.splice(4, 2)],
+    ["another lane", (e) => { e[1].laneId = "ssr" }],
+    ["a time that goes back", (e) => { e[2].time = "2026-12-09T00:00:07Z" }],
+    ["another attempt number", (e) => { e[2].attempt = 3 }],
+    ["an unknown phase", (e) => { e[1].phase = "browser-install-slow" }],
+  ]) assert.deepEqual(reasonsOf(change), invalid, name)
+  // The times of the test phases are still compared after a repetition.
+  assert.match(reasonsOf((e) => { e[4].time = "2026-12-09T00:01:50Z" }).join("\n"), /Playwright timing is outside the test events/)
 })
 
 // A runner-info.json as lane-start writes it on an Azure runner (values of run 48352859081 pages-webkit where known).

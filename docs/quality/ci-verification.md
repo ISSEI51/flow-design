@@ -155,12 +155,32 @@ WebKitの期限（30秒）に近い2つのtestを2026-12-19に記録し、2026-1
 
 ### browserの導入
 
-`npx playwright install --with-deps` の前に、`node scripts/verify/apt-sources.mjs prune` が、Ubuntu archive以外のapt sourceを `/etc/apt/sources.list.d.unused/` へ移す。9 laneと変更範囲限定のlaneでは `scripts/verify/parallel-lane.sh` が `browser-install-start` と `browser-install-end` の間で実行し、`registry-install` と `site-browser` では導入の直前のstepで実行する。
+`npx playwright install --with-deps` は `scripts/verify/install-browsers.mjs` だけが実行する（下の「導入の制限時間」）。その前に、`node scripts/verify/apt-sources.mjs prune` が、Ubuntu archive以外のapt sourceを `/etc/apt/sources.list.d.unused/` へ移す。9 laneと変更範囲限定のlaneでは `scripts/verify/parallel-lane.sh` が `browser-install-start` と `browser-install-end` の間で実行し、`registry-install` と `site-browser` では導入の直前のstepで実行する。
 
 - 事実: GitHubの `ubuntu-24.04` のimageは、Ubuntu archive（`mirror+file:/etc/apt/apt-mirrors.txt`）と `packages.microsoft.com` の2つのsourceを持つ。`apt-get update` は1つのsourceの失敗で終了コード100になり、導入が失敗する。`packages.microsoft.com` のHTTP 403で、run 48795095397（2026-12-11）の `pages-chromium-1` と、run 49198518588（2026-12-14、v0.1.1の公開のpush）のattempt 1の `registry-install` が失敗した。
 - 事実: run 48793556411、49190892273、49198518588（attempt 1）の33 jobのlogでは、`apt-get` が取得したpackageはすべてUbuntu archiveのhost（`azure.archive.ubuntu.com`、`us-east-1.ec2.archive.ubuntu.com`、`us-west-2.ec2.archive.ubuntu.com`）からで、`packages.microsoft.com` から取得したのは索引（`InRelease` と3つの `Packages`）だけだった（32 job、各4件。残る1 jobは403で失敗した `registry-install`）。
-- scriptは、すべてのURIがUbuntu archive（mirror listのfile、または `archive`、`security`、`ports` の `ubuntu.com` のhost）である `sources.list.d` のfileを残し、他のURIを1つでも含むfileを移す。`/etc/apt/sources.list` は変えない。Ubuntu archiveのURIが1つも残らない場合は移さずに終了コード1で終わり、laneはbrowserの導入の失敗（`browser installation failed: exit 1`）になる。残したfileと移したfileとURIを、job logに1行のJSONで出す。`/etc/apt` がない環境（macOS）では何も変えない。URIのschemeとhostは大文字と小文字を区別せずに比べ、pathは区別する。deb822形式（`.sources`）では、空白かtabで始まる行を前のfieldの続きとして読み、aptが無効にするstanza（`Enabled` の値が、大文字と小文字を区別せずに `no`、`false`、`without`、`off`、`disable` のどれか、または整数の0。aptの `StringToBool` が偽にする値）のURIは数えない（aptが読まないため）。workflowの中で `--with-deps` か `install-deps` でbrowserを導入するstepは、同じjobの中でその前にこのscriptを実行する（`apt-sources.test.mjs` が `.github/workflows/` のすべてのfileで、1行の `run:` と `run: |` のblockの両方を確かめる。scriptの実行は、1行の `run:` の値か `run:` のblockの行として数え、YAMLとshellのcomment、`name:` などの他のkeyの中の文字列は数えない）。
-- 残る危険: Ubuntu archive自体の失敗や遅さは防げない。run 48793556411の `pages-webkit` では、Ubuntu archiveからのpackageの取得が「Fetched 138 MB in 7min 41s (300 kB/s)」で、導入に497.5秒かかった。
+- scriptは、すべてのURIがUbuntu archive（mirror listのfile、または `archive`、`security`、`ports` の `ubuntu.com` のhost）である `sources.list.d` のfileを残し、他のURIを1つでも含むfileを移す。`/etc/apt/sources.list` は変えない。Ubuntu archiveのURIが1つも残らない場合は移さずに終了コード1で終わり、laneはbrowserの導入の失敗（`browser installation failed: exit 1`）になる。残したfileと移したfileとURIを、job logに1行のJSONで出す。`/etc/apt` がない環境（macOS）では何も変えない。URIのschemeとhostは大文字と小文字を区別せずに比べ、pathは区別する。deb822形式（`.sources`）では、空白かtabで始まる行を前のfieldの続きとして読み、aptが無効にするstanza（`Enabled` の値が、大文字と小文字を区別せずに `no`、`false`、`without`、`off`、`disable` のどれか、または整数の0。aptの `StringToBool` が偽にする値）のURIは数えない（aptが読まないため）。workflowの中でbrowserを導入するstepは、`node scripts/verify/install-browsers.mjs` を使い、同じjobの中でその前にこのscriptを実行する（`apt-sources.test.mjs` が `.github/workflows/` のすべてのfileで、1行の `run:` と `run: |` のblockの両方を確かめる。scriptの実行は、1行の `run:` の値か `run:` のblockの行として数え、YAMLとshellのcomment、`name:` などの他のkeyの中の文字列は数えない）。
+- 残る危険: Ubuntu archive自体の失敗や遅さは防げない（進行が止まった導入だけは、下の「導入の制限時間」で終了する）。run 48793556411の `pages-webkit` では、Ubuntu archiveからのpackageの取得が「Fetched 138 MB in 7min 41s (300 kB/s)」で、導入に497.5秒かかった。
+
+#### 導入の制限時間
+
+`node scripts/verify/install-browsers.mjs [--evidence <dir> --lane <lane>] <browser>...` が、進行しない導入を180秒で終了し、1回だけ繰り返す。`parallel-lane.sh`、`registry-install`、`site-browser` が使う。
+
+- 事実: run 51531649604（2026-12-24）の `components-webkit` では、`apt-get update` の最後の出力が08:08:45 UTCで、10:51 UTCにrunを取り消すまで導入が終わらなかった。testは1件も始まっていない。この間、`heartbeat.jsonl` のCPUの使用率は約0.2%、diskの使用量の変化は最大2.1 MBだった。止まった原因は分かっていない。aptの既定の `Acquire::http::Timeout`（30秒）は、この停止を終わらせなかった。
+- 測定: 2026-12-22から2026-12-24の54 runの、成功した導入534件。所要（秒）は次のとおりである。
+
+| browser | 件数 | 中央値 | 95% | 最大 |
+| --- | --- | --- | --- | --- |
+| chromium | 290 | 22.5 | 41.8 | 303.5 |
+| webkit | 143 | 39.4 | 91.4 | 2239.7 |
+| chromiumとwebkit | 101 | 46.4 | 952.3 | 3260.6 |
+
+- 全体の所要と出力の間隔は、制限に使わない。Ubuntu archiveからの取得が遅いrunでは、成功した導入が3260.6秒かかり、出力のない時間が664.7秒続いた（aptはpackageの取得の開始時にだけ行を出す）。どちらを短く制限しても、成功する導入を終了させる。
+- 進行の条件は、導入の出力か、取得先のdirectory（`/var/lib/apt/lists`、`/var/cache/apt/archives`、Playwrightの `playwright-download-*`）のbyte数の変化である。10秒ごとに調べる。180秒は、Ubuntu 24.04のapt 2.8.4が既定の設定で、応答しないserverをあきらめて `Ign` の行を出すまでの時間の最大（containerでの測定。接続を受けて何も返さないserverで61秒、接続できないaddressで31秒）の約3倍で、534件でpackageの取得以外に出力のなかった時間の最大（7.1秒）より長い。
+- 終了は、導入のすべての子processへのSIGTERMと、15秒後のSIGKILLで行う。aptは `sudo` の下でrootとして動くため、signalも `sudo` で送る（`timeout` をrunnerのuserで実行しても、rootのprocessにはsignalを送れない）。processが残る場合は繰り返さない。残らない場合は `dpkg --configure -a` の後に繰り返す（aptとdpkgのlockはprocessの終了でkernelが解放する）。
+- 繰り返すのは、この終了の後だけである。errorで終わった導入は繰り返さず、その終了コードを返す。2回とも進行しない場合は終了コード124で、導入が原因でtestを実行していないことをlogに出す。
+- 証跡: laneの `events.jsonl` に `browser-install-timeout`（`attempt` は終了した回）と `browser-install-retry`（`attempt` は始める回）を加え、`raw.log` に同じphaseの行を出す。判定器（`laneEvents`）は、4つのphaseの並びか、`browser-install-start` の直後にこの2つが1回ずつある並びだけを受け入れる。`full-reuse.mjs` は判定の結果だけを読み、eventsを読まない。
+- 残る危険: 少しずつでも進行する導入には制限がなく、jobの制限時間だけが適用される。
 
 browserの導入をcacheしない。上の33 jobで、Playwrightのbrowserの取得（最初の `Downloading` から最後の `downloaded to` まで）は1 jobあたり3.2–11.9秒で、導入の全体は13.2–53.2秒（上の497.5秒の1 jobを除く）だった。残りはaptのpackageの更新と導入である。browserのcacheで減るのは取得の部分だけで、aptのpackageは減らない。cacheの復元にも時間がかかる（測っていない。cacheで減る時間は多くても取得の3.2–11.9秒であり、cacheしないと決めたため、復元の時間は判断を変えない）。時間は、各jobのlogの `PHASE <lane> browser-install-start` と `browser-install-end`（`registry-install` と `site-browser` ではstepの境界）の時刻から求めた。
 
