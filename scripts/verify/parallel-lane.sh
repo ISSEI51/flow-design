@@ -41,7 +41,7 @@ case "$LANE" in
     BROWSERS=(chromium)
     PROJECTS=(mobile)
     ;;
-  pages-chromium-1 | pages-chromium-2 | components-chromium)
+  pages-chromium-1 | pages-chromium-2 | pages-chromium-3 | components-chromium)
     BROWSERS=(chromium)
     PROJECTS=(desktop mobile)
     ;;
@@ -60,7 +60,7 @@ case "$LANE" in
     ;;
 esac
 # The lane's Playwright workers are defined only in LANES (scripts/quality/parallel-selection.mjs): 3 for ssr, 2 for the
-# five WebKit lanes and the five Chromium lanes. lane-start records the same value and the judges check it, in both scopes.
+# WebKit lanes and the Chromium lanes. lane-start records the same value and the judges check it, in both scopes.
 WORKERS=$(node scripts/quality/parallel-selection.mjs workers "$LANE")
 code=$?
 if [ "$code" -ne 0 ] || ! [[ "$WORKERS" =~ ^[1-9][0-9]*$ ]]; then

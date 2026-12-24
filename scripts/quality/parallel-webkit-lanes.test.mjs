@@ -1,6 +1,6 @@
 // pages-webkit is split by spec file into pages-webkit-1, pages-webkit-2 and pages-webkit-3 (scripts/quality/parallel-selection.mjs
 // LANES and PAGES_WEBKIT_SHARDS), as pages-chromium is (parallel-chromium-lanes.test.mjs). These tests check that every Pages
-// WebKit test is in exactly one of the three lanes, that the table lists the Pages spec files with WebKit tests, and that the
+// WebKit test is in exactly one of these lanes, that the table lists the Pages spec files with WebKit tests, and that the
 // judges reject a missing, an extra and a repeated part and the former single lane.
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
@@ -16,7 +16,7 @@ const TABLE = selection.PAGES_WEBKIT_SHARDS
 const filesOf = (shard) => Object.keys(TABLE).filter((file) => TABLE[file] === shard)
 const ENV = { GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "1" }
 const without = (lane) => ALL_LANES.filter((name) => name !== lane)
-const FORMER = [...ALL_LANES.filter((lane) => !SHARDS.includes(lane)), "pages-webkit"]
+const FORMER = [...ALL_LANES.filter((lane) => !SHARDS.includes(lane) && lane !== "pages-chromium-3"), "pages-webkit"]
 
 test("LANES has the three Pages WebKit parts with both WebKit projects and 2 workers, and no pages-webkit lane", () => {
   assert.deepEqual(ALL_LANES.filter((lane) => lane.startsWith("pages-webkit")), SHARDS)
@@ -78,11 +78,10 @@ test("the three parts hold each Pages WebKit test ID once, together exactly the 
 })
 
 test("a Pages listing that leaves one part without a test is rejected", () => {
-  const chromium = ["pages-access-recheck.spec.ts", "pages-access-recheck-return.spec.ts"] // one file of each pages-chromium lane
-  for (const shard of [1, 2]) {
-    const files = [...new Set([...chromium, ...filesOf(shard)])]
+  for (const shard of [1, 2, 3]) {
+    const files = Object.keys(TABLE).filter((file) => TABLE[file] !== shard)
     assert.throws(() => selection.selectionFromListings(listings(files)),
-      { message: `lane partition is incomplete: no test in pages-webkit-${3 - shard}` }, String(shard))
+      { message: `lane partition is incomplete: no test in pages-webkit-${shard}` }, String(shard))
   }
 })
 
@@ -95,7 +94,7 @@ const artifacts = (scope, lanes) => listing("artifacts", lanes.map((lane, i) => 
 test("a full and a scoped run with a missing, an extra or a repeated part, or with the former pages-webkit lane, are rejected", () => {
   const { full, scoped } = fullCi.LANE_SCOPES
   const planned = selection.lanesForPlanGroups(["Pages"])
-  assert.deepEqual(planned, ["pages-chromium-1", "pages-chromium-2", ...SHARDS])
+  assert.deepEqual(planned, ["pages-chromium-1", "pages-chromium-2", "pages-chromium-3", ...SHARDS])
   for (const [scope, expected, selectJobs, requireArtifacts] of [
     [full, ALL_LANES, (value) => fullCi.selectJobs(value, ENV), (value) => fullCi.requireCurrentLaneArtifacts(value, ENV)],
     [scoped, planned, (value) => fullCi.selectScopedJobs(value, ENV, planned), (value) => fullCi.requireScopedLaneArtifacts(value, ENV, planned)],
@@ -126,7 +125,7 @@ test("a protected review that binds the lanes without one part, or the nine lane
     .filter((reason) => /expected lanes/.test(reason))
   assert.deepEqual(reasonsFor(ALL_LANES), [])
   assert.equal(FORMER.length, 9)
-  for (const lanes of [...SHARDS.map(without), FORMER]) assert.deepEqual(reasonsFor(lanes), ["review does not contain exactly the 11 expected lanes"], lanes.join())
+  for (const lanes of [...SHARDS.map(without), FORMER]) assert.deepEqual(reasonsFor(lanes), [`review does not contain exactly the ${ALL_LANES.length} expected lanes`], lanes.join())
 })
 
 test("full coverage rejects a test ID saved by two parts, a missing ID, an absent part and the former pages-webkit lane", () => {

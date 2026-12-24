@@ -19,9 +19,10 @@ test("lane engine mapping rejects unknown lanes", () => {
   assert.deepEqual(enginesForLane("ssr"), ["chromium", "webkit"])
   for (const lane of ["pages-webkit-1", "pages-webkit-2", "pages-webkit-3"]) assert.deepEqual(enginesForLane(lane), ["webkit"])
   assert.deepEqual(enginesForLane("components-chromium"), ["chromium"])
+  for (const lane of ["pages-chromium-1", "pages-chromium-2", "pages-chromium-3"]) assert.deepEqual(enginesForLane(lane), ["chromium"])
   assert.deepEqual(enginesForLane("patterns-chromium-desktop"), ["chromium"])
   assert.deepEqual(enginesForLane("patterns-chromium-mobile"), ["chromium"])
-  for (const lane of ["patterns-chromium", "pages-webkit", "pages-webkit-4"]) assert.throws(() => enginesForLane(lane), /unknown lane/, lane)
+  for (const lane of ["patterns-chromium", "pages-chromium", "pages-chromium-4", "pages-webkit", "pages-webkit-4"]) assert.throws(() => enginesForLane(lane), /unknown lane/, lane)
   assert.throws(() => enginesForLane("unknown"), /unknown lane/)
 })
 

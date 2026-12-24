@@ -187,10 +187,10 @@ test("a full run that reuses an earlier full result requires the reuse job, the 
   }
   const notReused = fullRun("false")
   for (const name of ["preview-full-lane", "preview-full-run1"]) notReused[name].result = "skipped"
-  assert.equal(run(notReused).code, 1, "without reuse the eleven lanes and the raw aggregate must run")
+  assert.equal(run(notReused).code, 1, "without reuse the browser lanes and the raw aggregate must run")
 })
 
-test("a failed or cancelled reuse job reuses nothing; the run passes only with the eleven lanes", () => {
+test("a failed or cancelled reuse job reuses nothing; the run passes only with the browser lanes", () => {
   for (const [result, outputs] of [["failure", { reuse: "false" }], ["failure", {}], ["cancelled", {}]]) {
     const value = fullRun("false")
     value["preview-full-reuse"] = { result, outputs }
@@ -253,10 +253,10 @@ test("a scoped run fails for missing, extra or mismatched lanes and for a failed
   }
 })
 
-// The Pages group runs pages-chromium-1, pages-chromium-2 and pages-webkit-1 to -3; a plan or judge with the former single
+// The Pages group runs pages-chromium-1 to -3 and pages-webkit-1 to -3; a plan or judge with the former single
 // pages-chromium or pages-webkit lane, or without one of the shards, fails.
 test("a scoped Pages run passes with every Pages shard and fails without one or with a former single lane", () => {
-  const pages = JSON.stringify(["pages-chromium-1", "pages-chromium-2", "pages-webkit-1", "pages-webkit-2", "pages-webkit-3"])
+  const pages = JSON.stringify(["pages-chromium-1", "pages-chromium-2", "pages-chromium-3", "pages-webkit-1", "pages-webkit-2", "pages-webkit-3"])
   const value = (lanes, judged = lanes) => {
     const v = needs({ preview: "true", preview_groups: "Pages", scoped_lanes: lanes })
     v["preview-scoped-lane"].result = "success"
@@ -268,10 +268,10 @@ test("a scoped Pages run passes with every Pages shard and fails without one or 
   const without = (missing) => JSON.stringify(JSON.parse(pages).filter((lane) => lane !== missing))
   for (const [name, lanes, judged, problem] of [
     ["plan and judge list the former single lanes", JSON.stringify(["pages-chromium", "pages-webkit"]), undefined,
-      /plan.outputs.scoped_lanes: expected \["pages-chromium-1","pages-chromium-2","pages-webkit-1","pages-webkit-2","pages-webkit-3"\]/],
-    ["plan and judge list the former pages-webkit lane", JSON.stringify(["pages-chromium-1", "pages-chromium-2", "pages-webkit"]), undefined,
+      /plan.outputs.scoped_lanes: expected \["pages-chromium-1","pages-chromium-2","pages-chromium-3","pages-webkit-1","pages-webkit-2","pages-webkit-3"\]/],
+    ["plan and judge list the former pages-webkit lane", JSON.stringify(["pages-chromium-1", "pages-chromium-2", "pages-chromium-3", "pages-webkit"]), undefined,
       /plan.outputs.scoped_lanes/],
-    ...["pages-chromium-2", "pages-webkit-1", "pages-webkit-2", "pages-webkit-3"].flatMap((lane) => [
+    ...["pages-chromium-2", "pages-chromium-3", "pages-webkit-1", "pages-webkit-2", "pages-webkit-3"].flatMap((lane) => [
       [`plan and judge omit ${lane}`, without(lane), undefined, /plan.outputs.scoped_lanes/],
       [`judge did not inspect ${lane}`, pages, without(lane), /preview-scoped.outputs.lanes/]]),
   ]) {
@@ -322,7 +322,7 @@ test("selectedJobs lists the jobs the plan selected; selectedJobsConcluded needs
       v["skills-package"].result = "success"; v["skills-fixtures"].result = "success"; return v },
     ["plan", "static", "skills-package", "skills-fixtures"], true, 0],
     ["a scoped run", scoped, ["plan", "static", "preview-scoped-lane", "preview-scoped"], true, 0],
-    ["a full run with the eleven lanes", () => fullRun("false"), ["plan", "static", "site-browser", "registry-install",
+    ["a full run with the browser lanes", () => fullRun("false"), ["plan", "static", "site-browser", "registry-install",
       "preview-full-reuse", "preview-full-lane", "preview-full-run1", "preview-full"], true, 0],
     ["a full run that reused an earlier result", () => fullRun("true"),
       ["plan", "static", "site-browser", "registry-install", "preview-full-reuse", "preview-full"], true, 0],

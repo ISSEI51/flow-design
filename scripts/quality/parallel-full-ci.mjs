@@ -1,4 +1,4 @@
-/** Eleven disjoint browser lanes (LANES): immutable raw evidence and a separate formal decision. A scoped pull request
+/** Disjoint browser lanes (LANES): immutable raw evidence and a separate formal decision. A scoped pull request
  * runs the lanes of its planned groups with the same selection, runner script and evidence files. */
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -25,7 +25,7 @@ const iso = (v) => typeof v === "string" && Number.isFinite(Date.parse(v))
 const read = (file) => readFileSync(file, "utf8")
 const json = (file) => JSON.parse(read(file))
 const bytesHash = (file) => hash(readFileSync(file))
-// Five lanes use a trace profile of preview/playwright.config.ts (set by parallel-lane.sh, one value per lane):
+// These lanes use a trace profile of preview/playwright.config.ts (set by parallel-lane.sh, one value per lane):
 // patterns-chromium-desktop uses chromium-desktop-noscreencast (desktop project), patterns-webkit and pages-webkit-1 to -3 use
 // webkit-desktop-noscreencast (webkit project). The profiled project drops trace screencast frames and saves an
 // only-on-failure PNG; every other project of the lane (webkit-mobile) keeps the full trace, and the CLI --trace is

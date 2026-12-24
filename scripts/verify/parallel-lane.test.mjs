@@ -13,7 +13,7 @@ import { classifyPreviewGroups, scopedLanes } from "../quality/plan.mjs"
 const repo = process.cwd()
 // lane → Playwright workers (LANES[lane].workers): 3 for ssr, 2 for the WebKit and Chromium lanes
 const LANE_WORKERS = { ssr: 3, "patterns-chromium-desktop": 2, "patterns-chromium-mobile": 2, "patterns-webkit": 2,
-  "pages-chromium-1": 2, "pages-chromium-2": 2, "pages-webkit-1": 2, "pages-webkit-2": 2, "pages-webkit-3": 2, "components-chromium": 2, "components-webkit": 2 }
+  "pages-chromium-1": 2, "pages-chromium-2": 2, "pages-chromium-3": 2, "pages-webkit-1": 2, "pages-webkit-2": 2, "pages-webkit-3": 2, "components-chromium": 2, "components-webkit": 2 }
 // evidence: the evidence directory name under the fixture root (the workflow uses $RUNNER_TEMP/<scope prefix>-<lane>)
 function fixture(evidence = "evidence") {
   const root = mkdtempSync(join(tmpdir(), "flow-parallel-lane-test-"))
@@ -202,10 +202,10 @@ test("Patterns Chromium lanes each select one project with two workers", () => {
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
 
-// pages-chromium is split into two lanes; each runs both Chromium projects of its own selection with 2 workers and the CLI
+// pages-chromium is split by spec file; each part runs both Chromium projects of its own selection with 2 workers and the CLI
 // full trace. The former single lane names pages-chromium and pages-webkit are no longer lanes.
-test("pages-chromium-1 and pages-chromium-2 run desktop and mobile with two workers; the former pages-chromium and pages-webkit lanes are rejected", () => {
-  for (const lane of ["pages-chromium-1", "pages-chromium-2"]) {
+test("pages-chromium-1 to -3 run desktop and mobile with two workers; the former pages-chromium and pages-webkit lanes are rejected", () => {
+  for (const lane of ["pages-chromium-1", "pages-chromium-2", "pages-chromium-3"]) {
     const f = fixture()
     try {
       const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, lane], {
@@ -219,7 +219,7 @@ test("pages-chromium-1 and pages-chromium-2 run desktop and mobile with two work
       assert.match(commands, /trace-profile=unset/, lane)
     } finally { rmSync(f.root, { recursive: true, force: true }) }
   }
-  for (const lane of ["pages-chromium", "pages-chromium-3", "pages-webkit", "pages-webkit-4"]) {
+  for (const lane of ["pages-chromium", "pages-chromium-4", "pages-webkit", "pages-webkit-4"]) {
     const f = fixture()
     try {
       const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, lane], {
@@ -313,7 +313,7 @@ test("LANES gives ssr 3 Playwright workers and the WebKit and Chromium lanes 2; 
   for (const args of [[], ["workers"], ["workers", "pages"], ["workers", "webkit"], ["workers", "__proto__"], ["workers", "constructor"],
     ["workers", "toString"], ["workers", ""], ["workers", "pages-webkit-1", "3"], ["lanes", "pages-webkit-1"], ["pages-webkit-1"],
     ["workers", "pages-webkit"], ["workers", "pages-webkit-4"],
-    ["workers", "pages-chromium"], ["workers", "pages-chromium-3"]]) {
+    ["workers", "pages-chromium"], ["workers", "pages-chromium-4"]]) {
     const run = workers(...args)
     assert.deepEqual([run.status, run.stdout], [2, ""], JSON.stringify(args))
     assert.match(run.stderr, /usage: parallel-selection\.mjs workers <lane>/, JSON.stringify(args))
@@ -340,7 +340,7 @@ test("a lane whose workers are not read from LANES stops before browsers or test
 // WebKit and Chromium lanes of the planned groups run 2 workers there too, the SSR lane 3.
 test("the lanes that the plan schedules for a scoped change run with their LANES workers", () => {
   const cases = [
-    [["preview/tests/pages-app-flows.spec.ts"], ["Pages"], ["pages-chromium-1", "pages-chromium-2", "pages-webkit-1", "pages-webkit-2", "pages-webkit-3"]],
+    [["preview/tests/pages-app-flows.spec.ts"], ["Pages"], ["pages-chromium-1", "pages-chromium-2", "pages-chromium-3", "pages-webkit-1", "pages-webkit-2", "pages-webkit-3"]],
     [["preview/tests/forms-workflows.spec.ts", "preview/tests/navigation.spec.ts"], ["Components", "Patterns"],
       ["patterns-chromium-desktop", "patterns-chromium-mobile", "patterns-webkit", "components-chromium", "components-webkit"]],
     [["preview/tests/data-display-ssr.spec.ts"], ["SSR"], ["ssr"]],
