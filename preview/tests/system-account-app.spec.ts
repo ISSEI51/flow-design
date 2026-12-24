@@ -58,7 +58,12 @@ async function signInAs(page: Page, email: string, query = "") {
   await expect(main(page)).toBeVisible()
 }
 
+/**
+ * 検証の操作（製品の画面ではない）を開く。内容の下にあり、内容の取得が終わるまで下へ動くため、取得が終わってから押す
+ */
 async function openVerify(page: Page) {
+  await expect(main(page).getByText("権限を確認しています。")).toHaveCount(0)
+  await expect(main(page).locator("[aria-busy=true]")).toHaveCount(0)
   const toggle = page.getByTestId("acct-verify-toggle")
   if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click()
 }
@@ -899,6 +904,135 @@ test.describe("Account app: layout", { tag: "@webkit" }, () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), q).toBe(true)
       expect(await main(page).evaluate((el) => el.scrollWidth <= el.clientWidth + 1), q).toBe(true)
     }
+  })
+})
+
+// ------------------------------------------------------------------ ホームの読み込み（item 77）
+// 修正の前（ea7c1cf6）：「最近の顧客」が先に届くと、Checklist の状態が届いたときに、顧客のリンク 5 件と「すべての顧客を見る」が下へ動いた
+// （「はじめにやることを表示」が現れる場合は 64px、取得の失敗を示す場合は 132px）。Sidebar では、権限が届いたときに「お知らせ」と「稼働状況」が下へ動いた
+test.describe("Account app: loading the home page", { tag: "@webkit" }, () => {
+  type HomeServers = {
+    __fdSaPermissionServer: PermServer
+    __fdSaOnboardingServer: {
+      outcome: Record<string, string>
+      holdWhen: ((r: { kind: string }) => boolean) | null
+      held: { kind: string }[]
+      releaseHeld: () => Promise<number>
+    }
+    __moves: Record<string, string[]>
+  }
+  /** 押せる操作の位置（main の中は、スクロールを除いた位置）を、描画ごとに記録する。検証の操作は製品の画面ではないため含めない */
+  const recordPlaces = (page: Page) =>
+    page.evaluate(() => {
+      const w = window as unknown as HomeServers
+      const names = new Map<Element, string>()
+      w.__moves = {}
+      const frame = () => {
+        const content = document.querySelector("[data-testid=acct-main]")
+        if (content)
+          for (const e of document.querySelectorAll<HTMLElement>("[data-testid=acct-main] :is(a[href], button), [data-slot=sidebar] :is(a[href], button)")) {
+            if (e.closest("[data-testid=acct-verify]") || e.getAttribute("aria-disabled") === "true" || e.matches(":disabled")) continue
+            const r = e.getBoundingClientRect()
+            if (r.width === 0) continue
+            if (!names.has(e)) names.set(e, `${names.size} ${(e.getAttribute("aria-label") ?? e.textContent ?? "").trim()}`)
+            const place = `${Math.round(r.x)},${Math.round(r.y + (content.contains(e) ? content.scrollTop : 0))}`
+            const list = (w.__moves[names.get(e)!] ??= [])
+            if (list.at(-1) !== place) list.push(place)
+          }
+        requestAnimationFrame(frame)
+      }
+      frame()
+    })
+  const moved = (page: Page) => page.evaluate(() => Object.entries((window as unknown as HomeServers).__moves).filter(([, places]) => places.length > 1))
+  const progressHeld = (page: Page) => page.evaluate(() => (window as unknown as HomeServers).__fdSaOnboardingServer.held.length)
+
+  for (const width of [390, 768])
+    for (const checklist of ["hidden", "expanded", "failed"] as const)
+      test(`no control moves when the checklist state arrives last (${checklist}, ${width} px)`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 })
+        await open(page)
+        const holdProgress = () =>
+          page.evaluate((fails) => {
+            const s = (window as unknown as HomeServers).__fdSaOnboardingServer
+            if (fails) s.outcome.progress = "fail"
+            s.holdWhen = (r) => r.kind === "progress"
+          }, checklist === "failed")
+        if (checklist === "expanded") {
+          // 佐藤さんの Checklist は非表示から始まる。表示にして保存し、別の画面を経てホームへ戻る
+          await signIn(page, sato)
+          await page.getByTestId("acct-checklist-show").click()
+          await expect(page.getByTestId("onb-checklist-region").getByRole("button", { name: "非表示にする" })).toBeEnabled()
+          await go(page, "page=status&ws=hq")
+          await expect(h1(page)).toHaveText("稼働状況")
+          await holdProgress()
+          await recordPlaces(page)
+          await go(page, "page=home&ws=hq")
+          await expect(h1(page)).toHaveText("ホーム")
+        } else {
+          await holdProgress()
+          await page.evaluate(() => ((window as unknown as HomeServers).__fdSaPermissionServer.hold.access = true))
+          await signIn(page, sato)
+          await expect(main(page)).toBeVisible()
+          await recordPlaces(page)
+          await expect.poll(() => permHeld(page, "access")).toBeGreaterThan(0)
+          await settle(page)
+          await page.evaluate(() => {
+            const s = (window as unknown as HomeServers).__fdSaPermissionServer
+            s.hold.access = false
+            s.release("access")
+          })
+        }
+        // 顧客の応答が届いた後（応答は 80 ms 以内）も、Checklist の状態が届くまでは、押せる顧客のリンクを示さない
+        await expect.poll(() => progressHeld(page)).toBeGreaterThan(0)
+        await page.waitForTimeout(500)
+        const recent = main(page).getByRole("region", { name: "最近の顧客" })
+        await expect.soft(recent).toHaveAttribute("aria-busy", "true")
+        await expect.soft(recent.getByRole("link")).toHaveCount(0)
+        await page.evaluate(() => {
+          const s = (window as unknown as HomeServers).__fdSaOnboardingServer
+          s.holdWhen = null
+          return s.releaseHeld()
+        })
+        await expect(recent.getByRole("link")).toHaveCount(5)
+        const show = page.getByTestId("acct-checklist-show")
+        if (checklist === "hidden") await expect(show).toBeVisible()
+        else await expect(show).toHaveCount(0)
+        if (checklist === "failed") await expect(main(page).getByRole("button", { name: "再試行" })).toBeVisible()
+        await page.waitForTimeout(300)
+        expect(await moved(page)).toEqual([])
+      })
+
+  test("when the recent customers fail first, the error is shown at once and its retry is available after the checklist state", async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => {
+      const w = window as unknown as HomeServers
+      w.__fdSaPermissionServer.hold.overview = true
+      w.__fdSaOnboardingServer.holdWhen = (r) => r.kind === "progress"
+    })
+    await signIn(page, sato)
+    // 顧客の要求は 2 種類：Checklist の結果と、「最近の顧客」（最後の要求）。「最近の顧客」だけを失敗させる
+    await expect.poll(() => permHeld(page, "overview")).toBeGreaterThan(1)
+    await settle(page)
+    await page.evaluate(() => {
+      const s = (window as unknown as HomeServers).__fdSaPermissionServer as unknown as { hold: Record<string, boolean>; release: (kind: string, options: { last?: boolean; outcome: string }) => number }
+      s.hold.overview = false
+      s.release("overview", { last: true, outcome: "fail" })
+      s.release("overview", { outcome: "success" })
+    })
+    const error = main(page).getByRole("alert").filter({ hasText: "顧客を取得できませんでした" })
+    await expect(error).toBeVisible()
+    const retry = error.getByRole("button", { name: "再試行" })
+    await expect(retry).toHaveAttribute("aria-disabled", "true")
+    await expect(retry).toHaveAccessibleDescription(/上の領域の読み込みの後に再試行できます/)
+    await expect.poll(() => progressHeld(page)).toBeGreaterThan(0)
+    await page.evaluate(() => {
+      const s = (window as unknown as HomeServers).__fdSaOnboardingServer
+      s.holdWhen = null
+      return s.releaseHeld()
+    })
+    await expect(retry).not.toHaveAttribute("aria-disabled", "true")
+    await retry.click()
+    await expect(main(page).getByRole("region", { name: "最近の顧客" }).getByRole("link")).toHaveCount(5)
   })
 })
 

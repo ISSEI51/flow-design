@@ -19,6 +19,7 @@ const english: Record<string, string> = {
   "削除": "Delete", "閉じる": "Close", "再試行": "Retry", "次へ": "Continue", "完了": "Complete",
   "スキップ": "Skip", "表示": "Display", "非表示": "Hidden", "状態": "Status", "結果": "Result",
   "結果不明": "Outcome unknown", "結果が不明": "Outcome unknown", "読み込み中": "Loading", "読み込んでいます": "Loading…",
+  "上の領域の読み込みの後に再試行できます": "You can try again after the area above has loaded.",
   "未開始": "Not started", "進行中": "In progress", "オフライン": "Offline", "接続": "Connection",
   "アカウント": "Account", "プロフィール": "Profile", "設定": "Settings", "組織": "Organization",
   "組織名": "Organization name", "ワークスペース": "Workspace", "メンバー": "Members", "ロール": "Role",
