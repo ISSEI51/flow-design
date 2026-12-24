@@ -38,7 +38,7 @@ This change replaces the Skill text, pins it to Registry `v0.1.3` (release commi
 After the independent review and the required checks, the publication is, in this order:
 
 1. **Merge** the pull request with a merge commit. Check that `git rev-parse <merge commit>:skills/flow-design` is `49636796a0fc7c9129052b12a904112d38e9bb29`, the tree of the [final Skill](validation.md#final-skill-runs-2026-12-24-registry-v013). If it differs, do not tag.
-2. **Tag** the merge commit `agent-skills-v0.1.1` (annotated) and push the tag, before the page is deployed, because the page and [installation.md](installation.md) install from this tag. Then create its GitHub Release without marking it as the latest release, which stays Registry `v0.1.3`.
+2. **Tag** the merge commit `agent-skills-v0.1.1` (annotated) and push the tag, before the page is deployed, because the page and [installation.md](installation.md) install from this tag. No GitHub Release is created for the Skill, as for `0.1.0`.
 3. **Deploy Pages** with `pages-site-update.yml`. Its gate requires that `registry/` and `package-lock.json` equal the `v0.1.3` tag, so no change of these files may be merged before the deployment.
 4. **Check the public site:** both locales of the page, the four Registry versions against the manifest, the other tags and Releases, the install command of the page in an empty project, and the manual copy.
 

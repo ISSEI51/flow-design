@@ -153,7 +153,7 @@
       "bullets": [
         "Skill を入れても、バックエンド、認証、データベース、業務方針を変更する許可にはなりません。",
         "Skill は、完了の前に、変更した画面をブラウザの狭い幅と広い幅で確認するよう求めます。ブラウザを使えない場合は、表示を確認していないと報告するよう求めます。",
-        "Claude Code と Codex で 8 つの課題を 1 回ずつ実行し、16 回のうち 1 回で、開いた説明の左端が狭い画面の外に出ました。Skill を修正して再実行した結果、狭い画面と広い画面では収まりましたが、幅 601〜800px 前後では横スクロールが残りました。",
+        "検証では、開いた説明は狭い画面と広い画面に収まりましたが、幅 601〜800px 前後で、ページが横にスクロールする場合がありました。途中の幅も確かめてください。",
         "プロジェクトとユーザーのどちらか一方だけに配置します。両方にあると、どちらを読むかはエージェントによって異なります。",
         "Claude Code の print モードでユーザーの範囲の Skill を使う場合は、`--add-dir` で Skill のフォルダーの読み取りを許可します。"
       ]
@@ -322,7 +322,7 @@
       "bullets": [
         "Installing the Skill does not permit changes to your backend, authentication, database, or business rules.",
         "Before it finishes, the Skill asks the agent to check the changed screen in a browser at a narrow and a wide width. It asks an agent without a browser to report that it did not check the display.",
-        "Claude Code and Codex each ran eight tasks once. In one of the 16 runs, an opened note was cut off at the left edge of a narrow screen. After a correction of the Skill, the repeated run kept the note inside narrow and wide screens, but the page still scrolled sideways between 601 and about 800 px.",
+        "In our checks, opened notes fitted narrow and wide screens, but in some runs the page scrolled sideways between 601 and about 800 px. Check the widths in between as well.",
         "Install it for the project or for the user, not both. With both, the copy that is read depends on the agent.",
         "In the print mode of Claude Code, allow reading a user-scope Skill folder with `--add-dir`."
       ]

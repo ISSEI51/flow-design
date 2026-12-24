@@ -6,8 +6,8 @@ The Skill follows the [Agent Skills specification](https://agentskills.io/specif
 
 | Agent | Version | Folder | Result |
 | --- | --- | --- | --- |
-| Claude Code | `2.1.354` | `.claude/skills/` | Tasks A to H ran once each on 2026-12-24, and every task criterion was met. H and B ran again on the final Skill text, with the same result. |
-| Codex CLI | `0.179.0` | `.agents/skills/` | Tasks A to H ran once each on 2026-12-24. In H the opened note was cut off at the left edge of a narrow screen (finding CX-10, Medium). After a correction of the Skill, H and B ran again: the note is inside the screen at narrow and wide widths, but between 601 and about 800 px the page still scrolls sideways with the note open. The reports of A, C, and H do not list every contrast pair (finding CX-9, Low). |
+| Claude Code | `2.1.354` | `.claude/skills/` | Tasks A to H ran once each on the final Skill text on 2026-12-24, and every task criterion was met. |
+| Codex CLI | `0.179.0` | `.agents/skills/` | Tasks A to H ran once each on the final Skill text on 2026-12-24, and every task criterion was met. In H the opened note is inside the screen at narrow and wide widths, but between 601 and about 800 px the page scrolls sideways with the note open (finding CX-10, Medium). The reports of A, C, and H do not list every contrast pair (finding CX-9, Low). |
 
 One run of a task is one observation, not a rate. The [validation record](validation.md#final-skill-runs-2026-12-24-registry-v013) has the settings, the results, and the runs of `agent-skills-v0.1.0` and of earlier candidates with Claude Code `2.1.334` and Codex CLI `0.173.0`, including user scope, update, removal, and coexistence. Its section [Not verified](validation.md#not-verified) lists what remains open.
 
