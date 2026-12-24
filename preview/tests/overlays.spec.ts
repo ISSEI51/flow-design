@@ -3305,6 +3305,9 @@ test.describe("menus with 200% text", { tag: "@webkit" }, () => {
           texts.nextNode()!.nodeValue = address
         }, address)
         await expect(item).toContainText(address)
+        // メニューは文字を替えた時点で広がり、Base UI は次のフレームで置き直す（その前に測ると、短い文字の位置のままで、右の外に出ている）。
+        // 外に出たまま止まったメニューも、位置が変わらなくなった後に測るので、下の確認で失敗する
+        await settledBox(menu)
         expect(await menuTextCut(menu)).toBe(0)
         expect(await menuOverflow(menu)).toEqual({ left: 0, right: 0, inside: 0 })
         // ショートカットは 1 行のまま
@@ -3345,6 +3348,8 @@ test.describe("menus with 200% text", { tag: "@webkit" }, () => {
           document.createTreeWalker(e, NodeFilter.SHOW_TEXT).nextNode()!.nodeValue = address
         }, address)
         await expect(text).toContainText(address)
+        // 上と同じ理由で、置き直した後に測る
+        await settledBox(menu)
         expect(await menuTextCut(text), part).toBe(0)
       }
       expect(await menuOverflow(menu)).toEqual({ left: 0, right: 0, inside: 0 })
