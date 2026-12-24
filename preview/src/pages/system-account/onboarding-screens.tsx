@@ -2,7 +2,7 @@ import { LocalizedDataRegionError } from "./locale"
 import { useSystemAccountText } from "./locale"
 import { T } from "./locale"
 import { usePreviewLocale } from "../../preview-locale"
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from "react"
 import { Search } from "lucide-react"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -192,6 +192,48 @@ export function useGettingStarted({
 export type GettingStartedState = ReturnType<typeof useGettingStarted>
 
 /**
+ * Checklist と再表示のボタンは、どちらか一方だけを表示する。入れ替わったときに、フォーカスを <body> に落とさない。
+ * 移すのは次の場合だけ。状態が届いただけの場合と、利用者がほかの操作へ移った後は、動かさない。
+ * - 表示の状態を変えるボタンを押した（Safari は、マウスで押したボタンにフォーカスを移さない）
+ * - フォーカスのある側が取り除かれた（保存に失敗して、押す前の表示に戻った）
+ */
+export function useChecklistFocus(hidden: boolean) {
+  const checklist = useRef<HTMLElement | null>(null)
+  const button = useRef<HTMLElement | null>(null)
+  const pressed = useRef(false)
+  const removedWithFocus = useRef<HTMLElement | null>(null)
+  const shown = useRef(hidden)
+  // ref の後始末は、要素を取り除く直前に呼ばれる。このときは、まだフォーカスの位置がわかる
+  const attach = (target: typeof checklist, node: HTMLElement | null) => {
+    if (!node) return
+    target.current = node
+    // 要素を残したまま ref だけを付け直した場合（StrictMode）は、取り除かれていない
+    if (removedWithFocus.current === node) removedWithFocus.current = null
+    return () => {
+      if (node.contains(document.activeElement)) removedWithFocus.current = node
+      target.current = null
+    }
+  }
+  const checklistRef = useCallback((node: HTMLElement | null) => attach(checklist, node), [])
+  const buttonRef = useCallback((node: HTMLElement | null) => attach(button, node), [])
+  useEffect(() => {
+    const move = shown.current !== hidden && (pressed.current || removedWithFocus.current !== null)
+    shown.current = hidden
+    pressed.current = false
+    removedWithFocus.current = null
+    if (move) (hidden ? button : checklist).current?.focus()
+  })
+  return {
+    checklistRef,
+    buttonRef,
+    /** 表示の状態を変えるボタンを押したときに、setVisibility の前に呼ぶ */
+    onPress: (next: ChecklistVisibility) => {
+      pressed.current = (next === "hidden") !== hidden
+    },
+  }
+}
+
+/**
  * Getting Started Checklist の接続。非表示にした場合も、完了していない必須の作業は Alert で示し続ける
  * （非表示を要件の達成として扱わない）。再表示の入口は、製品の決まった場所（ヘッダーなど）に置く。
  * 権限がなく Checklist に表示しない必須の作業が残っている場合は、ほかの利用者（管理者）が行うことを示す
@@ -201,12 +243,15 @@ export function GettingStartedConnected({
   state,
   onOpenTask,
   headingLevel = 2,
+  checklistRef,
   className,
 }: {
   state: GettingStartedState
   /** 作業の画面へ移る（製品のルーター）。完了にはしない */
   onOpenTask: (id: OnboardingTaskId) => void
   headingLevel?: 2 | 3
+  /** useChecklistFocus の checklistRef */
+  checklistRef: Ref<HTMLElement>
   className?: string
 }) {
   const locale = usePreviewLocale()
@@ -233,6 +278,7 @@ export function GettingStartedConnected({
       )}</T>
       {localizedChecklist && (
         <GettingStartedChecklist
+          ref={checklistRef}
           data-testid="onb-checklist"
           tabIndex={-1}
           className="outline-none"
@@ -630,20 +676,11 @@ export function OnboardingProduct({
   const changed = () => setVersion((v) => v + 1)
   const gs = useGettingStarted({ viewer, api, resultsVersion: version })
   const help = useDismissedHelp({ userId: viewer.userId, api })
-  const reopenRef = useRef<HTMLButtonElement>(null)
-  const rootRef = useRef<HTMLDivElement>(null)
-  const focusAfter = useRef<"reopen" | "checklist" | null>(null)
   const hidden = gs.checklist?.presentation === "hidden"
+  const checklistFocus = useChecklistFocus(hidden)
   const onChecklistRef = useRef(onChecklistChange)
   onChecklistRef.current = onChecklistChange
   useEffect(() => onChecklistRef.current?.(gs.checklist), [gs.checklist])
-
-  // 非表示にしたら再表示の入口へ、再表示したら Checklist へフォーカスを移す（<body> に落とさない）。
-  useEffect(() => {
-    if (focusAfter.current === "reopen" && hidden) reopenRef.current?.focus()
-    if (focusAfter.current === "checklist" && !hidden) rootRef.current?.querySelector<HTMLElement>("[data-slot=getting-started]")?.focus()
-    focusAfter.current = null
-  }, [hidden])
 
   const screens: ProductScreen[] = (
     [
@@ -660,7 +697,7 @@ export function OnboardingProduct({
   const state = {
     ...gs,
     setVisibility: (v: ChecklistVisibility) => {
-      if (v === "hidden") focusAfter.current = "reopen"
+      checklistFocus.onPress(v)
       gs.setVisibility(v)
     },
   }
@@ -668,7 +705,6 @@ export function OnboardingProduct({
 
   return (
     <div
-      ref={rootRef}
       className="@container/product flex min-w-0 flex-col gap-6"
       data-testid="onb-product"
       data-scope={scope}
@@ -686,15 +722,12 @@ export function OnboardingProduct({
         </nav>
         {hidden && (
           <Button
-            ref={reopenRef}
+            ref={checklistFocus.buttonRef}
             variant="ghost"
             size="sm"
             className="ms-auto"
             data-testid="onb-checklist-reopen"
-            onClick={() => {
-              focusAfter.current = "checklist"
-              gs.setVisibility("expanded")
-            }}
+            onClick={() => state.setVisibility("expanded")}
           >
             <T>利用開始の準備を表示</T>
           </Button>
@@ -703,6 +736,7 @@ export function OnboardingProduct({
 
       <GettingStartedConnected
         state={state}
+        checklistRef={checklistFocus.checklistRef}
         headingLevel={titleAs === "h1" ? 2 : 3}
         onOpenTask={(id) => {
           go(taskScreens[id] ?? "customers", "real")
