@@ -13,14 +13,15 @@ import { AnalysisRegion, AnalysisScopeNote, revealOrder } from "@/patterns/analy
 import { compareValues } from "@/patterns/comparison"
 import { DataRegionError } from "@/patterns/data-states"
 import { DrillDownLink, type AnalysisPosition } from "@/patterns/drill-down"
+import { RecheckReturn } from "@/patterns/list-detail"
 import { ComparisonValue, Metric, MetricDefinition, MetricGroup } from "@/patterns/metric"
 import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
 import { PageLayout } from "@/patterns/page-layout"
 import { SectionStack } from "@/patterns/section-layout"
 import { ViewSwitcher } from "@/patterns/view-switcher"
 
-import { AnalyticsConditions, AppliedConditionsText, BreakdownBars, ComparisonPlaceholder, DetailTable, Incomparable, RegionSelect, TrendChart, useLeaveLink, usePageRestore } from "./analytics-parts"
-import { baselineName, comparisonFor, comparisonShort, dateText, fmt, includesToday, pairFormat, pendingFreshness, regionError, shownComparisonPlacement, staleUnfairNote, unfairNote, unfairReason, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type BreakdownGroup, type DetailColumn, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
+import { AccessUnverified, AnalyticsConditions, AppliedConditionsText, BreakdownBars, ComparisonPlaceholder, DetailTable, Incomparable, RegionSelect, TrendChart, useLeaveLink, usePageRestore } from "./analytics-parts"
+import { baselineName, comparisonFor, comparisonShort, dateText, fmt, includesToday, pairFormat, pendingFreshness, regionError, shownComparisonPlacement, staleUnfairNote, unfairNote, unfairReason, withheld, type AccessUnverifiedState, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type BreakdownGroup, type DetailColumn, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
 
 // Flow Design Pages / Analytics / Analysis Overview（分析の概要）
 // 原因と根拠を確かめる画面。考える順：主要な指標 → 推移 → 内訳 → 明細と次の操作。定義は docs/web/pages/analysis-overview.md。
@@ -115,6 +116,8 @@ type AnalysisOverviewProps<M extends string, F extends AnalyticsFilterValues, D 
   /** 戻ったときに復元する位置（製品が、戻る操作のときだけ渡す） */
   restore?: AnalysisPosition | null
   onRestored?: () => void
+  /** 最新の権限の再確認に失敗した間に渡す。領域の代わりに、理由と再確認の操作を 1 つだけ示す（見出しと条件は動かさない） */
+  accessUnverified?: AccessUnverifiedState | null
   /** 明細へ進む直前の位置（製品が、履歴の項目に記録する） */
   onLeave?: (position: AnalysisPosition) => void
   scrollElement?: () => HTMLElement | null
@@ -145,17 +148,18 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
   view,
   onViewChange,
   crossFilter,
-  summary,
-  trend,
-  breakdown,
-  details,
+  summary: summaryState,
+  trend: trendState,
+  breakdown: breakdownState,
+  details: detailsState,
   detailColumns,
   detailRowKey,
   detailOrder,
   notice,
-  freshness,
+  freshness: resultFreshness,
   drillLink,
   comparisonLink,
+  accessUnverified,
   restore,
   onRestored,
   onLeave,
@@ -163,6 +167,12 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
   locale = "ja",
 }: AnalysisOverviewProps<M, F, D, R>) {
   const en = locale === "en"
+  // 最新の権限を確認できない間は、製品が値を渡していても使わない
+  const summary = withheld(summaryState, accessUnverified, locale)
+  const trend = withheld(trendState, accessUnverified, locale)
+  const breakdown = withheld(breakdownState, accessUnverified, locale)
+  const details = withheld(detailsState, accessUnverified, locale)
+  const freshness = accessUnverified ? null : resultFreshness
   const root = React.useRef<HTMLDivElement>(null)
   const leave = useLeaveLink({ root, onLeave, scrollElement })
   const link = (request: DrillRequest<M, F, D>) => {
@@ -170,7 +180,7 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
     return l ? leave(l) : null
   }
   const settled = (s: RegionState<unknown>) => s.status === "ready" || s.status === "error"
-  usePageRestore({ restore, ready: [summary, trend, breakdown, details].every(settled), root, scrollElement, onRestored })
+  usePageRestore({ restore, ready: !accessUnverified && [summary, trend, breakdown, details].every(settled), root, scrollElement, onRestored })
 
   const spec = metrics.find((m) => m.id === metric) ?? metrics[0]
   const selection = crossFilter.selection
@@ -197,6 +207,13 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
 
   return (
     <PageLayout width="wide" data-testid="analysis-overview">
+      <RecheckReturn
+        unverified={Boolean(accessUnverified)}
+        hidden={Boolean(accessUnverified) || [summary, trend, breakdown, details].some((s) => s.status === "loading")}
+        conditions={JSON.stringify([analysis.query, metric, dimension, view])}
+        root={root}
+        scrollElement={scrollElement}
+      />
       <div ref={root} className="flex min-w-0 flex-col gap-8">
         <PageHeader>
           <PageHeaderContent>
@@ -209,7 +226,7 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
 
         <AnalyticsConditions analysis={analysis} context={context} presets={periodPresets} comparisonOptions={comparisonOptions} fields={filterFields} min={dataStart} notice={notice} locale={locale} />
 
-        {analysis.status === "invalid" ? (
+        {analysis.status === "invalid" && !accessUnverified ? (
           <DataRegionError variant="warning" title={en ? "Invalid analysis conditions" : "分析の条件が正しくありません"} description={analysis.invalidReason ?? undefined} data-testid="overview-invalid" />
         ) : (
           <>
@@ -221,111 +238,115 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
                 data-testid="overview-out-of-range"
               />
             )}
-            <SectionStack spacing="section">
-              <SummaryRegion metrics={metrics} summary={summary} analysis={analysis} context={context} link={link} selectionNote={selectionNote} comparisonLink={comparison} requested={requested} locale={locale} />
+            {accessUnverified ? (
+              <AccessUnverified {...accessUnverified} locale={locale} />
+            ) : (
+              <SectionStack spacing="section">
+                <SummaryRegion metrics={metrics} summary={summary} analysis={analysis} context={context} link={link} selectionNote={selectionNote} comparisonLink={comparison} requested={requested} locale={locale} />
 
-              <AnalysisRegion
-                title={en ? `${spec.label} trend` : `${spec.label}の推移`}
-                stalePrefix={en ? "Showing: " : undefined}
-                refreshLabel={en ? "Refreshing" : undefined}
-                refreshFailedLabel={en ? "Not updated" : undefined}
-                retryLabel={en ? "Try again" : undefined}
-                retryWaitLabel={en ? "You can retry after the sections above load" : undefined}
-                divider
-                status={trend.status}
-                deferred={trendDeferred}
-                staleLabel={trend.staleLabel}
-                error={regionError(trend, en ? "Could not load trend" : "推移を取得できませんでした", locale)}
-                conditions={selectionNote ? <AnalysisScopeNote>{selectionNote}</AnalysisScopeNote> : null}
-                actions={
-                  <>
-                    <RegionSelect label={en ? "Metric" : "指標"} value={metric} options={metrics.map((m) => ({ value: m.id, label: m.label }))} onChange={onMetricChange} testId="overview-metric" />
-                    <GranularitySelect value={analysis.granularity} onValueChange={analysis.setGranularity} options={analysis.granularities} shown={granularityOptions} locale={en ? "en-US" : undefined} />
-                    <div className="flex flex-col gap-1">
-                      <span className="text-caption text-muted-foreground" aria-hidden="true">
-                        {en ? "View" : "表示"}
-                      </span>
-                      <ViewSwitcher label={en ? "Trend view" : "推移の表示"} value={view} onValueChange={onViewChange} options={en ? [{ value: "chart", label: "Chart" }, { value: "table", label: "Table" }] : viewOptions} data-testid="overview-view" />
-                    </div>
-                  </>
-                }
-                data-testid="overview-trend"
-              >
-                {trend.data ? (
-                  <TrendChart
-                    // 表示中のデータの指標の書式で描く（指標を変えた直後の再取得の間に、前の指標の値を新しい指標の書式で描かない）
-                    title={en ? `${trendSpec.label} trend` : `${trendSpec.label}の推移`}
-                    format={trendSpec.format}
-                    view={view}
-                    zeroBased={trendSpec.kind !== "point"}
-                    description={/[.。]$/.test(trendSpec.definition) ? trendSpec.definition : `${trendSpec.definition}${en ? "." : "。"}`}
-                    rows={trend.data.points.map((p) => ({
-                      key: p.key,
-                      label: p.label,
-                      fullLabel: p.fullLabel,
-                      current: p.value,
-                      status: p.status,
-                      partial: p.partial,
-                      drill: link({ metric: trend.data!.metric, range: { from: p.from, to: p.to }, filters: trend.data!.applied.filters, member: null }),
-                    }))}
-                    locale={locale}
-                    testId="overview-trend-content"
-                  />
-                ) : (
-                  // 読み込み中は、グラフと同じ高さ（h-64）の場所を確保する（期間の一部の区間の注記と、表の行の数は、応答で決まる）
-                  <Skeleton className="h-64 w-full" data-slot="trend-pending" />
-                )}
-              </AnalysisRegion>
+                <AnalysisRegion
+                  title={en ? `${spec.label} trend` : `${spec.label}の推移`}
+                  stalePrefix={en ? "Showing: " : undefined}
+                  refreshLabel={en ? "Refreshing" : undefined}
+                  refreshFailedLabel={en ? "Not updated" : undefined}
+                  retryLabel={en ? "Try again" : undefined}
+                  retryWaitLabel={en ? "You can retry after the sections above load" : undefined}
+                  divider
+                  status={trend.status}
+                  deferred={trendDeferred}
+                  staleLabel={trend.staleLabel}
+                  error={regionError(trend, en ? "Could not load trend" : "推移を取得できませんでした", locale)}
+                  conditions={selectionNote ? <AnalysisScopeNote>{selectionNote}</AnalysisScopeNote> : null}
+                  actions={
+                    <>
+                      <RegionSelect label={en ? "Metric" : "指標"} value={metric} options={metrics.map((m) => ({ value: m.id, label: m.label }))} onChange={onMetricChange} testId="overview-metric" />
+                      <GranularitySelect value={analysis.granularity} onValueChange={analysis.setGranularity} options={analysis.granularities} shown={granularityOptions} locale={en ? "en-US" : undefined} />
+                      <div className="flex flex-col gap-1">
+                        <span className="text-caption text-muted-foreground" aria-hidden="true">
+                          {en ? "View" : "表示"}
+                        </span>
+                        <ViewSwitcher label={en ? "Trend view" : "推移の表示"} value={view} onValueChange={onViewChange} options={en ? [{ value: "chart", label: "Chart" }, { value: "table", label: "Table" }] : viewOptions} data-testid="overview-view" />
+                      </div>
+                    </>
+                  }
+                  data-testid="overview-trend"
+                >
+                  {trend.data ? (
+                    <TrendChart
+                      // 表示中のデータの指標の書式で描く（指標を変えた直後の再取得の間に、前の指標の値を新しい指標の書式で描かない）
+                      title={en ? `${trendSpec.label} trend` : `${trendSpec.label}の推移`}
+                      format={trendSpec.format}
+                      view={view}
+                      zeroBased={trendSpec.kind !== "point"}
+                      description={/[.。]$/.test(trendSpec.definition) ? trendSpec.definition : `${trendSpec.definition}${en ? "." : "。"}`}
+                      rows={trend.data.points.map((p) => ({
+                        key: p.key,
+                        label: p.label,
+                        fullLabel: p.fullLabel,
+                        current: p.value,
+                        status: p.status,
+                        partial: p.partial,
+                        drill: link({ metric: trend.data!.metric, range: { from: p.from, to: p.to }, filters: trend.data!.applied.filters, member: null }),
+                      }))}
+                      locale={locale}
+                      testId="overview-trend-content"
+                    />
+                  ) : (
+                    // 読み込み中は、グラフと同じ高さ（h-64）の場所を確保する（期間の一部の区間の注記と、表の行の数は、応答で決まる）
+                    <Skeleton className="h-64 w-full" data-slot="trend-pending" />
+                  )}
+                </AnalysisRegion>
 
-              <AnalysisRegion
-                title={en ? `${spec.label} breakdown` : `${spec.label}の内訳`}
-                stalePrefix={en ? "Showing: " : undefined}
-                refreshLabel={en ? "Refreshing" : undefined}
-                refreshFailedLabel={en ? "Not updated" : undefined}
-                retryLabel={en ? "Try again" : undefined}
-                retryWaitLabel={en ? "You can retry after the sections above load" : undefined}
-                divider
-                // 区分を選べることと、選ぶと何が起きるかは、棒のボタンの表示と名前（「スタンダードで推移と明細を絞り込む」）で示し、常時の説明を置かない。
-                // 主要な指標が全体の値のままであることは、区分を選んでいる間だけ示す（selection の表示。README 原則 04）
-                status={breakdown.status}
-                deferred={breakdownDeferred}
-                staleLabel={breakdown.staleLabel}
-                error={regionError(breakdown, en ? "Could not load breakdown" : "内訳を取得できませんでした", locale)}
-                conditions={selection && <DataTableAppliedFilters filters={[{ id: "cross", label: dimensionLabel(selection.field), value: selection.label, onRemove: clearSelection }]} labels={en ? { group: "Applied filters", separator: ": ", remove: (label, value) => `Remove ${label}: ${value} filter` } : undefined} />}
-                actions={<RegionSelect label={en ? "Group by" : "区分"} value={dimension} options={dimensions} onChange={onDimensionChange} testId="overview-dimension" />}
-                data-testid="overview-breakdown"
-              >
-                {breakdown.data && (
-                  <BreakdownContent
-                    data={breakdown.data}
-                    spec={metrics.find((m) => m.id === breakdown.data!.metric) ?? spec}
-                    crossFilter={crossFilter}
-                    // 再取得の間と、区分を切り替えた直後（前の区分の棒が残っている間）は、選択を受け付けない
-                    selectDisabled={breakdown.status !== "ready" || breakdown.data.dimension !== dimension}
-                    link={link}
-                    locale={locale}
-                  />
-                )}
-              </AnalysisRegion>
+                <AnalysisRegion
+                  title={en ? `${spec.label} breakdown` : `${spec.label}の内訳`}
+                  stalePrefix={en ? "Showing: " : undefined}
+                  refreshLabel={en ? "Refreshing" : undefined}
+                  refreshFailedLabel={en ? "Not updated" : undefined}
+                  retryLabel={en ? "Try again" : undefined}
+                  retryWaitLabel={en ? "You can retry after the sections above load" : undefined}
+                  divider
+                  // 区分を選べることと、選ぶと何が起きるかは、棒のボタンの表示と名前（「スタンダードで推移と明細を絞り込む」）で示し、常時の説明を置かない。
+                  // 主要な指標が全体の値のままであることは、区分を選んでいる間だけ示す（selection の表示。README 原則 04）
+                  status={breakdown.status}
+                  deferred={breakdownDeferred}
+                  staleLabel={breakdown.staleLabel}
+                  error={regionError(breakdown, en ? "Could not load breakdown" : "内訳を取得できませんでした", locale)}
+                  conditions={selection && <DataTableAppliedFilters filters={[{ id: "cross", label: dimensionLabel(selection.field), value: selection.label, onRemove: clearSelection }]} labels={en ? { group: "Applied filters", separator: ": ", remove: (label, value) => `Remove ${label}: ${value} filter` } : undefined} />}
+                  actions={<RegionSelect label={en ? "Group by" : "区分"} value={dimension} options={dimensions} onChange={onDimensionChange} testId="overview-dimension" />}
+                  data-testid="overview-breakdown"
+                >
+                  {breakdown.data && (
+                    <BreakdownContent
+                      data={breakdown.data}
+                      spec={metrics.find((m) => m.id === breakdown.data!.metric) ?? spec}
+                      crossFilter={crossFilter}
+                      // 再取得の間と、区分を切り替えた直後（前の区分の棒が残っている間）は、選択を受け付けない
+                      selectDisabled={breakdown.status !== "ready" || breakdown.data.dimension !== dimension}
+                      link={link}
+                      locale={locale}
+                    />
+                  )}
+                </AnalysisRegion>
 
-              <AnalysisRegion
-                title={en ? `${spec.label} details` : `${spec.label}の明細`}
-                stalePrefix={en ? "Showing: " : undefined}
-                refreshLabel={en ? "Refreshing" : undefined}
-                refreshFailedLabel={en ? "Not updated" : undefined}
-                retryLabel={en ? "Try again" : undefined}
-                retryWaitLabel={en ? "You can retry after the sections above load" : undefined}
-                divider
-                status={details.status}
-                deferred={detailsDeferred}
-                staleLabel={details.staleLabel}
-                error={regionError(details, en ? "Could not load details" : "明細を取得できませんでした", locale)}
-                conditions={selectionNote ? <AnalysisScopeNote>{selectionNote}</AnalysisScopeNote> : null}
-                data-testid="overview-details"
-              >
-                {details.data && <DetailsContent data={details.data} spec={metrics.find((m) => m.id === details.data!.metric) ?? spec} columns={detailColumns} rowKey={detailRowKey} order={detailOrder} link={link} status={details.status} locale={locale} />}
-              </AnalysisRegion>
-            </SectionStack>
+                <AnalysisRegion
+                  title={en ? `${spec.label} details` : `${spec.label}の明細`}
+                  stalePrefix={en ? "Showing: " : undefined}
+                  refreshLabel={en ? "Refreshing" : undefined}
+                  refreshFailedLabel={en ? "Not updated" : undefined}
+                  retryLabel={en ? "Try again" : undefined}
+                  retryWaitLabel={en ? "You can retry after the sections above load" : undefined}
+                  divider
+                  status={details.status}
+                  deferred={detailsDeferred}
+                  staleLabel={details.staleLabel}
+                  error={regionError(details, en ? "Could not load details" : "明細を取得できませんでした", locale)}
+                  conditions={selectionNote ? <AnalysisScopeNote>{selectionNote}</AnalysisScopeNote> : null}
+                  data-testid="overview-details"
+                >
+                  {details.data && <DetailsContent data={details.data} spec={metrics.find((m) => m.id === details.data!.metric) ?? spec} columns={detailColumns} rowKey={detailRowKey} order={detailOrder} link={link} status={details.status} locale={locale} />}
+                </AnalysisRegion>
+              </SectionStack>
+            )}
           </>
         )}
       </div>

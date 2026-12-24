@@ -13,7 +13,7 @@ import type { RegionState } from "@/pages/analytics/analytics-format"
 
 import { referenceDataScopeKey, referenceScopeKey, toPeriodContext, type AnalysisContext, type PermissionId, type ReferenceBackend, type ReferenceGrants, type RequestScope } from "../.."
 import { useAccessSignal, useDataSignal, useMockNow } from "../../adapter"
-import { ContextDisplayFocus, useReloadOnWorkspaceDay, type ContextDisplay } from "../context-refresh"
+import { ContextDisplayFocus, registryOnly, useReloadOnWorkspaceDay, type ContextDisplay } from "../context-refresh"
 import { failureOf, type DimensionChoices } from "./analytics-data"
 
 // Analytics の個別のプレビューの、3 つの画面が共有する接続（プレビュー専用）。
@@ -24,7 +24,8 @@ import { failureOf, type DimensionChoices } from "./analytics-data"
 //    文脈のスコープは利用者と組織（認可の版を含めない。権限の変更だけで画面を作り直さないため）。各領域の取得したデータのスコープには、
 //    認可の版を含める。取得し直しに失敗したら、前の文脈と画面の内容を表示せず、最初の取得の失敗と同じ表示にする（再試行は URL の条件を保つ）。
 // 3. 認可の再確認の間（verifying）は、画面を外さずに、各領域の値を表示しない（読み込み中として示す）。
-//    再確認に失敗した場合（stale）は、「最新の権限を確認できませんでした」と「権限を再確認」を示す（permission-states.md）。
+//    再確認に失敗した場合（stale）は、「最新の権限を確認できませんでした」と「権限を再確認」を、
+//    隠した領域の場所に 1 つだけ示す（各画面の accessUnverified。見出しと条件は動かさない。permission-states.md）。
 
 export type AnalyticsBase = {
   context: AnalysisContext
@@ -37,6 +38,9 @@ export type AnalyticsAccess = AccessResult<PermissionId, string, ReferenceGrants
 
 /** 認可の確認の状態。pending：再確認の間。stale：再確認に失敗した。false：確認できている */
 export type Verifying = false | "pending" | "stale"
+
+/** 再確認に失敗した間だけ、画面に渡す再確認の操作（accessUnverified） */
+export const accessUnverifiedOf = (access: AnalyticsAccess) => (access.status === "stale" ? { onRetry: access.reload } : null)
 
 export function useAnalyticsAccess(backend: ReferenceBackend, scope: RequestScope) {
   const scopeKey = referenceScopeKey(scope)
@@ -175,21 +179,8 @@ export function AnalyticsGate({
   }
   return (
     <ContextDisplayFocus display={display} heading={heading}>
-      <>
-        {/* 権限の再確認に失敗した（stale）：画面の構造は残し、各領域の値は表示しない。再確認の操作を示す */}
-        {access.status === "stale" && (
-          <div className="mx-auto w-full max-w-(--page-width-wide,90rem) px-4 pt-4 md:px-6" data-testid="analytics-access-stale">
-            <DataRegionError
-              variant="warning"
-              title={locale === "en" ? "Could not verify current access" : "最新の権限を確認できませんでした"}
-              description={locale === "en" ? "Metrics and details remain hidden until access is verified." : "確認できるまで、集計の値と明細を表示しません。"}
-              onRetry={access.reload}
-              retryLabel={locale === "en" ? "Verify access again" : "権限を再確認"}
-            />
-          </div>
-        )}
-        {children({ base: base.data, access, scopeKey, dataScope, verifying })}
-      </>
+      {/* registryOnly の検品では、再確認に失敗した間も、値を隠さずに画面へ渡す（画面が accessUnverified だけで値を隠すことを確かめる） */}
+      {children({ base: base.data, access, scopeKey, dataScope, verifying: verifying === "stale" && registryOnly() ? false : verifying })}
     </ContextDisplayFocus>
   )
 }
@@ -225,7 +216,8 @@ type BrowseLike<T> = { status: RegionState<T>["status"]; data: T | undefined; er
  * - staleLabel は、表示中の結果の条件（再取得の間に示す）
  */
 export function toRegion<T>(r: BrowseLike<T>, failureTitle: string, label: (data: T | undefined) => ReactNode, verifying: Verifying, locale: "ja" | "en" = "ja"): RegionState<T> {
-  // 再確認に失敗した間は、読み込み中ではなく、確認できていないことを示す（再確認の操作は、画面の上部に置く）
+  // 再確認に失敗した間は、読み込み中ではなく、確認できていないことを示す。
+  // 画面は領域の代わりに accessUnverified の知らせを示し、値を使わない。それでも、確認できていない値は画面に渡さない
   if (verifying === "stale") return { status: "error", data: undefined, reload: r.reload, failure: { title: locale === "en" ? "Hidden until access is verified" : "権限を確認できるまで、表示しません", retry: false, kind: "restricted" } }
   if (verifying) return { status: "loading", data: undefined, reload: r.reload }
   return {

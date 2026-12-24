@@ -64,3 +64,26 @@ test("v0.1.2 latest catalog and changelog select the released archive after v0.1
   assert.throws(() => verify({ ...input, manifest: { ...selected, versions: { ...versions, "v0.1.3": versions["v0.1.2"] } } }))
   assert.throws(() => verify({ ...input, manifest: { ...selected, latest: "v0.1.3" } }))
 })
+
+test("v0.1.3 latest catalog and changelog select the released archive after the three earlier versions", () => {
+  const versions = { ...manifest.versions, "v0.1.1": { status: "released", release: { date: "2026-12-14" } },
+    "v0.1.2": { status: "released", release: { date: "2026-12-23" } }, "v0.1.3": { status: "released", release: { date: "2026-12-24" } } }
+  const selected = { ...manifest, latest: "v0.1.3", versions }
+  const latest = { ...latestCatalog, version: "v0.1.3", items: [
+    { ...latestCatalog.items[0], install: { ...latestCatalog.items[0].install, version: "v0.1.3" } },
+    latestCatalog.items[1],
+  ] }
+  const history = { ...changelog, releases: [{ version: "v0.1.3", date: "2026-12-24" }, { version: "v0.1.2", date: "2026-12-23" },
+    { version: "v0.1.1", date: "2026-12-14" }, changelog.releases[0]] }
+  const input = { manifest: selected, fixedCatalog: { ...fixedCatalog, version: "v0.1.3" }, latestCatalog: latest, changelog: history }
+  verify(input)
+  assert.throws(() => verify({ ...input, latestCatalog: { ...latest, items: [latestCatalog.items[0], latest.items[1]] } }), /install URLs/)
+  for (const name of ["v0.1.1", "v0.1.2"]) {
+    assert.throws(() => verify({ ...input, changelog: { ...history, releases: history.releases.filter(({ version }) => version !== name) } }), /changelog/)
+    const { [name]: _omitted, ...rest } = versions
+    assert.throws(() => verify({ ...input, manifest: { ...selected, versions: rest } }))
+    assert.throws(() => verify({ ...input, manifest: { ...selected, versions: { ...versions, [name]: { ...versions[name], status: "candidate" } } } }))
+  }
+  assert.throws(() => verify({ ...input, manifest: { ...selected, versions: { ...versions, "v0.1.4": versions["v0.1.3"] } } }))
+  assert.throws(() => verify({ ...input, manifest: { ...selected, latest: "v0.1.4", versions: { ...versions, "v0.1.4": versions["v0.1.3"] } } }))
+})

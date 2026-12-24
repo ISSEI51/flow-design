@@ -700,6 +700,8 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
 
 2026-12-21 の所有者判断により、v0.1.2 の Pages gate も v0.1.1 と同じ条件を使用する。正式 Linux 全件検品の扱いも v0.1.1 と同じで、失敗は v0.1.2 GitHub Release の補足で既知事項として開示する。v0.1.0 と v0.1.1 の両方の Release・tag・archive・manifest の記録が変わっていないことを確認する（[手順](../registry-gallery/release-preparation.md#v012-publication-condition)）。
 
+v0.1.3 の Pages gate も v0.1.2 と同じ条件を使用する。正式 Linux 全件検品の扱いも同じで、失敗は v0.1.3 GitHub Release の補足で既知事項として開示する。v0.1.0、v0.1.1、v0.1.2 のすべての Release・tag・archive・manifest の記録が変わっていないことを確認する（[手順](../registry-gallery/release-preparation.md#v013-publication-condition)）。
+
 ## 14. 担当ごとのファイル
 
 並行する担当が同じファイルを編集しないよう、次のように分ける。
