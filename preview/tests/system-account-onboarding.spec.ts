@@ -364,9 +364,18 @@ test.describe("Onboarding: checklist", () => {
   test("a failed save of the display state restores the saved state and says so", async ({ page }) => {
     await open(page)
     const demo = checklistDemo(page)
-    await server(page, (s) => (s.outcomeNext["save-visibility"] = "fail"))
+    await server(page, (s) => {
+      s.outcomeNext["save-visibility"] = "fail"
+      s.holdWhen = (r) => r.kind === "save-visibility"
+    })
     await checklistIn(demo).getByRole("button", { name: "非表示にする" }).click()
-    await expect(checklistIn(demo)).toBeVisible()
+    await expect(demo.getByTestId("onb-checklist-reopen")).toBeFocused()
+    await server(page, (s) => {
+      s.holdWhen = null
+      return s.releaseHeld()
+    })
+    // 再表示のボタンが消えるため、フォーカスは表示し直した Checklist へ移る（<body> に落ちない）
+    await expect(checklistIn(demo)).toBeFocused()
     await expect(demo.getByTestId("onb-checklist-notice")).toHaveText("表示の状態を保存できませんでした。もう一度お試しください。")
     expect((await snapshot(page)).visibility["u-sato:new"]).toBeUndefined()
   })
@@ -387,6 +396,8 @@ test.describe("Onboarding: checklist", () => {
       return s.releaseHeld()
     })
     await expect(demo.getByTestId("onb-checklist-notice")).toHaveText("表示の状態を保存できたかを確認できませんでした。保存されている状態を表示しています。")
+    // 不明の結果でいったん Checklist に戻り、保存されていた非表示が届いた。フォーカスは再表示のボタンへ戻る
+    await expect(demo.getByTestId("onb-checklist-reopen")).toBeFocused()
   })
 
   test("after all tasks are done: a short completion, closable, not shown again", async ({ page }) => {

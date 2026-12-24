@@ -3,7 +3,7 @@ import { usePreviewLocale } from "../../preview-locale"
 import { useSystemAccountText } from "./locale"
 import { T } from "./locale"
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
-import { Activity, Building2, ChevronsUpDown, House, ListChecks, LogOut, Settings, UserRound, Users } from "lucide-react"
+import { Activity, Building2, Check, ChevronsUpDown, House, ListChecks, LogOut, Settings, UserRound, Users } from "lucide-react"
 
 import { Avatar, AvatarFallback, getInitials } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -53,7 +53,7 @@ import { ProductMark } from "../app-structure/structure-sidebar"
 import { accountHref, pagePermission, type AccountPage, type AccountRoute } from "./account-route"
 import { AccountVerifyPanel } from "./account-verify"
 import { NotificationHeaderCenter, NotificationInbox, NotificationSettingsMatrix, useMockNotificationFeed, type BrowserPermission, type OnNavigate } from "./notification-screens"
-import { GettingStartedConnected, useGettingStarted } from "./onboarding-screens"
+import { GettingStartedConnected, useChecklistFocus, useGettingStarted } from "./onboarding-screens"
 import { contactText, CustomerEditor, RestrictedOperations, RoleManagement, usePermissionAccess, type OperationConditions, type PermissionAccess } from "./permission-screens"
 import { describeUnsavedSettings, useOrgSettingsVersion } from "./settings-parts"
 import { SettingsArea, type SettingsCategoryId } from "./settings-screens"
@@ -312,7 +312,8 @@ function SignedInAppContent({ userId, route, monitor, onRouteChange, onSignOut, 
     ...(can("customers.view") ? [{ items: [navItem("customers", Building2), navItem("jobs", ListChecks)] }] : []),
     ...(can("members.view") ? [{ label: "管理", items: [navItem("members", Users)] }] : []),
   ]
-  const currentNav = route.page === "customer" ? "customers" : route.page
+  // お知らせはヘッダーから、稼働状況はアカウントのメニューから開く。Sidebar に項目がないため、どの項目も現在地にしない
+  const currentNav = route.page === "customer" ? "customers" : route.page === "notifications" || route.page === "status" ? "" : route.page
 
   let body: ReactNode
   const needed = page ? pagePermission[page] : null
@@ -384,6 +385,7 @@ function SignedInAppContent({ userId, route, monitor, onRouteChange, onSignOut, 
         ws={ws}
         groups={groups}
         currentId={currentNav}
+        statusOpen={route.page === "status"}
         settingsHref={accountHref({ page: "settings", ws })}
         onNavigate={(id, e) => {
           e.preventDefault()
@@ -623,29 +625,21 @@ function HomePage(props: PageBodyProps) {
     enabled: confirmed,
   })
   const hidden = state.checklist?.presentation === "hidden"
-  // 押した後だけ、非表示にしたら再表示の入口へ、再表示したら Checklist へフォーカスを移す（<body> に落とさない）。状態が届いたときは動かさない
-  const showRef = useRef<HTMLButtonElement>(null)
-  const gettingStartedRef = useRef<HTMLDivElement>(null)
-  const focusAfter = useRef<"show" | "checklist" | null>(null)
-  useEffect(() => {
-    if (focusAfter.current === "show" && hidden) showRef.current?.focus()
-    if (focusAfter.current === "checklist" && !hidden) gettingStartedRef.current?.querySelector<HTMLElement>("[data-slot=getting-started]")?.focus()
-    focusAfter.current = null
-  }, [hidden])
+  const checklistFocus = useChecklistFocus(hidden)
   const setVisibility: typeof state.setVisibility = (next) => {
-    focusAfter.current = next === "hidden" ? "show" : hidden ? "checklist" : null
+    checklistFocus.onPress(next)
     state.setVisibility(next)
   }
   // 「最近の顧客」の下に置く。Checklist、取得の失敗、「はじめにやることを表示」のどれが後から届いても、顧客のリンクは動かない。
   // Checklist の取得が終わらない場合も、顧客のリンクは届いた時点で押せる
   const gettingStarted = (
-    <div ref={gettingStartedRef} className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3">
       {hidden && (
-        <Button ref={showRef} variant="outline" className="self-start" onClick={() => setVisibility("expanded")} data-testid="acct-checklist-show">
+        <Button ref={checklistFocus.buttonRef} variant="outline" className="self-start" onClick={() => setVisibility("expanded")} data-testid="acct-checklist-show">
           <T>はじめにやることを表示</T>
         </Button>
       )}
-      <GettingStartedConnected state={{ ...state, setVisibility }} onOpenTask={(id) => go(taskRoute[id] ?? { page: "home" })} />
+      <GettingStartedConnected checklistRef={checklistFocus.checklistRef} state={{ ...state, setVisibility }} onOpenTask={(id) => go(taskRoute[id] ?? { page: "home" })} />
     </div>
   )
   return (
@@ -824,6 +818,7 @@ function AccountSidebar({
   ws,
   groups,
   currentId,
+  statusOpen,
   settingsHref,
   onNavigate,
   onWorkspaceChange,
@@ -835,6 +830,8 @@ function AccountSidebar({
   ws: WorkspaceId
   groups: NavGroup[]
   currentId: string
+  /** 稼働状況のページを表示している（メニューの項目に現在地を示す） */
+  statusOpen: boolean
   settingsHref: string
   onNavigate: (id: AccountPage, event: MouseEvent) => void
   onWorkspaceChange: (ws: WorkspaceId) => void
@@ -912,6 +909,8 @@ function AccountSidebar({
                 </DropdownMenuItem>
                 {/* 権限を確認できない間も開ける所に置く */}
                 <DropdownMenuItem
+                  aria-current={statusOpen ? "page" : undefined}
+                  className={statusOpen ? "pr-10 font-semibold" : undefined}
                   onClick={() => {
                     onStatus()
                     if (isMobile) setOpenMobile(false)
@@ -919,6 +918,7 @@ function AccountSidebar({
                 >
                   <Activity />
                   <T>稼働状況</T>
+                  {statusOpen && <Check aria-hidden="true" className="absolute right-3" />}
                 </DropdownMenuItem>
                 {/* 通常のログアウトは確認せず、Destructive の色にしない。未保存の変更がある場合だけ確認する */}
                 <DropdownMenuItem onClick={onSignOut}>

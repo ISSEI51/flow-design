@@ -922,6 +922,7 @@ test.describe("Account app: loading the home page", { tag: "@webkit" }, () => {
     __fdSaPermissionServer: PermServer & { release: (kind: string, options?: { last?: boolean; outcome?: string }) => number }
     __fdSaOnboardingServer: {
       outcome: Record<string, string>
+      outcomeNext: Record<string, string>
       holdWhen: ((r: { kind: string }) => boolean) | null
       held: { kind: string }[]
       releaseHeld: () => Promise<number>
@@ -963,6 +964,13 @@ test.describe("Account app: loading the home page", { tag: "@webkit" }, () => {
       s.release(k)
     }, kind)
   const holdProgress = (page: Page) => page.evaluate(() => void ((window as unknown as HomeServers).__fdSaOnboardingServer.holdWhen = (r) => r.kind === "progress"))
+  /** 表示の状態の保存を保留し、解放したときに失敗させる */
+  const failNextSave = (page: Page) =>
+    page.evaluate(() => {
+      const s = (window as unknown as HomeServers).__fdSaOnboardingServer
+      s.outcomeNext["save-visibility"] = "fail"
+      s.holdWhen = (r) => r.kind === "save-visibility"
+    })
   const progressHeld = (page: Page) => page.evaluate(() => (window as unknown as HomeServers).__fdSaOnboardingServer.held.length)
   const releaseProgress = (page: Page) =>
     page.evaluate(async () => {
@@ -1101,6 +1109,61 @@ test.describe("Account app: loading the home page", { tag: "@webkit" }, () => {
       await expect(checklist).not.toBeFocused()
       expect(await page.evaluate(() => document.querySelector("[data-testid=onb-checklist]")!.contains(document.activeElement))).toBe(false)
     })
+
+  test("when saving the state of the checklist fails, the focus moves to the side that is shown again", async ({ page }) => {
+    await signInAs(page, sato)
+    const checklist = page.getByTestId("onb-checklist")
+    const failed = main(page).getByText("表示の状態を保存できませんでした。もう一度お試しください。").first()
+    // 表示の保存の失敗：Checklist が消え、再表示のボタンに戻る
+    await failNextSave(page)
+    await show(page).click()
+    await expect(checklist).toBeFocused()
+    await releaseProgress(page)
+    await expect(show(page)).toBeFocused()
+    await expect(failed).toBeVisible()
+    // 非表示の保存の失敗：再表示のボタンが消え、Checklist に戻る
+    await show(page).click()
+    await expect(checklist).toBeFocused()
+    await settle(page)
+    await failNextSave(page)
+    await checklist.getByRole("button", { name: "非表示にする" }).click()
+    await expect(show(page)).toBeFocused()
+    await releaseProgress(page)
+    await expect(checklist).toBeFocused()
+    await expect(failed).toBeVisible()
+    // 失敗が届く前にほかの操作へ移った場合は、フォーカスを動かさない
+    await failNextSave(page)
+    await checklist.getByRole("button", { name: "非表示にする" }).click()
+    await expect(show(page)).toBeFocused()
+    await recentLinks(page).first().focus()
+    await releaseProgress(page)
+    await expect(checklist).toBeVisible()
+    await settle(page)
+    await expect(recentLinks(page).first()).toBeFocused()
+  })
+
+  test("no Sidebar item is current on the pages opened from the header and the account menu, and the menu marks its open page", async ({ page }) => {
+    await signInAs(page, sato)
+    const status = page.getByRole("menuitem", { name: "稼働状況" })
+    const current = async () => (await sidebar(page)).locator("[aria-current]")
+    await expect(await current()).toHaveText("ホーム")
+    await (await accountMenu(page)).click()
+    await expect(status).toBeVisible()
+    await expect(status).not.toHaveAttribute("aria-current")
+    await status.click()
+    await expect(h1(page)).toHaveText("稼働状況")
+    await expect(await accountMenu(page)).toBeVisible()
+    await expect(await current()).toHaveCount(0)
+    await (await accountMenu(page)).click()
+    await expect(status).toHaveAttribute("aria-current", "page")
+    await page.keyboard.press("Escape")
+    await expect(status).toHaveCount(0)
+    await closeSidebar(page)
+    await go(page, "page=notifications&ws=hq")
+    await expect(h1(page)).toHaveText("お知らせ")
+    await expect(await accountMenu(page)).toBeVisible()
+    await expect(await current()).toHaveCount(0)
+  })
 
   for (const [locale, text] of [["ja", "表示できる顧客はありません"], ["en", "No customers to show"]] as const)
     test(`a reader without customers sees a sentence instead of an empty list (${locale})`, async ({ page }) => {
