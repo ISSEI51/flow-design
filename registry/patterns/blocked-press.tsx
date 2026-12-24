@@ -69,8 +69,9 @@ function MenuBlockedReason({ id, prefix = "", locale = "ja", children, className
     const element = openingRef.current
     if (!element) return
     const read = () => `${element.offsetWidth}x${element.offsetHeight}`
-    // 監視の開始の通知では選び直さない（上の比較と同じ大きさのため）
     let last = read()
+    // 監視するのは、理由が開いたときと違う間だけ。監視していない間に大きさが変わった場合も、前の大きさで選んだ文を使わない
+    setSize(last)
     const observer = new ResizeObserver(() => {
       if (read() === last) return
       last = read()
