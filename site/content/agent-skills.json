@@ -123,7 +123,8 @@
       "id": "registry",
       "title": "使用する Registry",
       "paragraphs": [
-        "この Skill は Registry v0.1.2 に固定しています。設計の説明は README と `docs/`、コードと公開アイテムの一覧は Registry を参照し、ハッシュは release manifest の値と比べます。"
+        "この Skill は Registry v0.1.2 に固定しています。設計の説明は README と `docs/`、コードと公開アイテムの一覧は Registry を参照し、ハッシュは release manifest の値と比べます。",
+        "「はじめる」の手順は最新の Registry を登録します。この Skill を使うプロジェクトでは、`components.json` の `@flow-design` の URL を `https://issei51.github.io/flow-design/r/v0.1.2/{name}.json` にしてください。"
       ],
       "links": [
         {
@@ -139,7 +140,7 @@
           "href": "https://github.com/ISSEI51/flow-design/blob/825ce4427ea4ca5b928672f6bac0c7926ec516eb/registry/releases/manifest.json"
         },
         {
-          "label": "Get Started",
+          "label": "はじめる",
           "target": "docs-get-started"
         }
       ]
@@ -290,7 +291,8 @@
       "id": "registry",
       "title": "Registry version",
       "paragraphs": [
-        "The Skill is pinned to Registry v0.1.2. It reads the design guidance in the README and `docs/`, takes code and the list of published items from the Registry, and compares hashes with the release manifest."
+        "The Skill is pinned to Registry v0.1.2. It reads the design guidance in the README and `docs/`, takes code and the list of published items from the Registry, and compares hashes with the release manifest.",
+        "Get Started registers the latest Registry. In a project that uses this Skill, set the `@flow-design` URL in `components.json` to `https://issei51.github.io/flow-design/r/v0.1.2/{name}.json`."
       ],
       "links": [
         {
