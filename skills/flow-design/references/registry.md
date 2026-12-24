@@ -5,7 +5,7 @@
 ## 固定 catalog を使った検索
 
 - 候補検索には固定 catalog `<registry>/catalog.json`（[SKILL.md の Registry pin](../SKILL.md#registry-pin)）の `items` の `name`、`layer`、`title`、`summary`、`aliases`、`document` を使う。`auxiliary: true` は補助依存であり、直接の画面候補ではない。
-- 用途、使わない場面、代替、状態、操作、アクセシビリティは、`document` が示す資料の記載で判断する。Component は [`docs/web/components/`](https://github.com/ISSEI51/flow-design/tree/cc30f80de8f6e5cf6aa1d4dd964a0edf3ec74dd7/docs/web/components)、Pattern は [`docs/web/patterns/`](https://github.com/ISSEI51/flow-design/tree/cc30f80de8f6e5cf6aa1d4dd964a0edf3ec74dd7/docs/web/patterns)、Page は [`docs/web/pages/`](https://github.com/ISSEI51/flow-design/tree/cc30f80de8f6e5cf6aa1d4dd964a0edf3ec74dd7/docs/web/pages)。Page 資料を通常の Button 選定のためには読まない。
+- 用途、使わない場面、代替、状態、操作、アクセシビリティは、`document` が示す資料の記載で判断する。Component は [`docs/web/components/`](https://github.com/ISSEI51/flow-design/tree/bdb3cdbd0049eb18463ef3a3ea85ffc29494975a/docs/web/components)、Pattern は [`docs/web/patterns/`](https://github.com/ISSEI51/flow-design/tree/bdb3cdbd0049eb18463ef3a3ea85ffc29494975a/docs/web/patterns)、Page は [`docs/web/pages/`](https://github.com/ISSEI51/flow-design/tree/bdb3cdbd0049eb18463ef3a3ea85ffc29494975a/docs/web/pages)。Page 資料を通常の Button 選定のためには読まない。
 - ファイル配置、npm 依存、Registry 依存は同じ catalog と、選んだ項目の `<registry>/{name}.json` で確かめる。ハッシュは Registry pin の release manifest に記録された値と比べる。ローカルに固定ソースと同じ SHA の repo があれば、先にその資料を読む。別 repo でネットが使えないときは、この節の通常の選定を行い、取得できなかった詳細と導入未実施を明記する。
 - `catalog.json` の `install` が `null` でも、固定版の配信可否は公開 URL と manifest で確かめる。`status` や概要だけから導入成功を推定しない。固定項目の取得 URL は `<registry>/{name}.json`。最新版 alias `/r/{name}.json` を固定版の根拠に使わない。
 
@@ -24,7 +24,7 @@
 
 ## 固定版の導入判断
 
-1. 製品の `components.json`、React/TypeScript、Tailwind CSS v4、既存コンポーネント、import alias、テーマ、テストを調べる。Flow Design の配布先は `src/flow-design/`。既存の `src/components/ui/` や `src/lib/` を自動で置換しない。[配布仕様](https://github.com/ISSEI51/flow-design/blob/cc30f80de8f6e5cf6aa1d4dd964a0edf3ec74dd7/docs/web/registry-gallery/distribution.md)を参照する。
+1. 製品の `components.json`、React/TypeScript、Tailwind CSS v4、既存コンポーネント、import alias、テーマ、テストを調べる。Flow Design の配布先は `src/flow-design/`。既存の `src/components/ui/` や `src/lib/` を自動で置換しない。[配布仕様](https://github.com/ISSEI51/flow-design/blob/bdb3cdbd0049eb18463ef3a3ea85ffc29494975a/docs/web/registry-gallery/distribution.md)を参照する。
 2. 固定 JSON と manifest の SHA-256 を比較し、対象の `registryDependencies`、`dependencies`、`files[].target` を確認する。依存は CLI が解決するが、追加ファイルと npm パッケージを導入前に確認する。特に Base UI の固定 tarball と第三者通知を含む項目がある。
 3. `components.json` が有効な製品で、まず `add <項目> --dry-run` で追加と変更のファイルを確かめ、既存ファイルとの差分は `--diff <計画されたファイルのパス>` で確かめる。`@flow-design` の登録がない場合や、登録の URL が `<registry>/{name}.json` と違う場合（版のない最新版の URL を含む）は、登録を変えずに固定項目の URL で追加し、登録すべき URL を最終報告に書く。dry run が既存ファイルを `overwrite` と表示したら、別の版のファイルか、製品が変更したファイルである。`add` を実行せずに `--diff` で差分を読み、ファイルと差分を示して、ユーザーに選択を求める。(a) 別の版の場合: 導入済みの項目を固定版にそろえてから追加する。導入済みの版のほうが新しい場合は、古い版に戻ることを伝える（手順 5）。(b) 製品が変更した場合: そのファイルを残し、ほかのファイルだけを追加する（手順 4）。答えを得られない場合は、(a) と (b) のどちらも自分で選ばない。その項目を追加せず、該当するファイルと (a)、(b) を最終報告に書き、追加が不要な作業だけを続ける。衝突する `registries`、配布先、CSS 変数、npm 依存があれば差分を検討してから導入する。
 4. 依頼された画面に必要な項目だけを `add` する。`--overwrite` を付けず、変更済みの配布ファイルを自動上書きしない。手順 3 の (b) では `yes n | npx shadcn@4.23.1 add <項目>` を使い、上書きの質問にすべて no と答える。質問に答えずに実行すると、npm 依存と一部のファイルだけを追加し、exit 0 で終わる。追加した後に、dry run が示したファイルがそろっていることと型検査を確かめる。`foundation/theme.css` は自動で製品の CSS に import されない。ブランドの変数と dark theme を確認し、製品が意図して import と上書きを決める。
