@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | 欄（`ComboboxTrigger`） | Select の欄と同じ。高さ 48px 以上、角丸 12px、余白 16px、文字 16px、1px の `input` | `min-h-control`、`rounded-md`、`px-4`、`text-body`、`border-input` |
 | 値（`ComboboxValue`） | 確定した値。未選択はプレースホルダーを `muted-foreground` で表示 | |
-| メニュー（`ComboboxContent`） | Select と同じ。角丸 20px、`border`、`shadow-menu`、高さは画面の空きと 384px の小さい方。幅は欄と同じで、256px 以上。ただし、メニューを開いた側で使える幅を超えない（v0.1.3 の次の版から）。メールアドレスのように切れ目のない長い語は、メニューの幅で折り返す（v0.1.3 の次の版から。Multi Select も同じ） | `rounded-xl`、`shadow-menu` |
+| メニュー（`ComboboxContent`） | Select と同じ。角丸 20px、`border`、`shadow-menu`、高さは画面の空きと 384px の小さい方。幅は欄と同じで、256px 以上。ただし、メニューを開いた側で使える幅を超えない（v0.1.4 から）。メールアドレスのように切れ目のない長い語は、メニューの幅で折り返す（v0.1.4 から。Multi Select も同じ） | `rounded-xl`、`shadow-menu` |
 | 検索欄（`ComboboxInput`） | 高さ 40px、角丸 12px、文字 16px。左に Lucide の Search（20px） | `h-10`、`rounded-md`、`text-body` |
 | 選択肢（`ComboboxItem`） | 高さ 40px 以上、角丸 12px、文字 16px。選択中は Check（20px）と太さ 500。ハイライトは `accent` の面、キーで移ったときは加えて内側に 2px の枠 | `min-h-10`、`rounded-md` |
 | 結果なし（`ComboboxEmpty`）、状態（`ComboboxStatus`） | 14px、`muted-foreground`。取得失敗は `destructive` とアイコン | `text-ui` |
