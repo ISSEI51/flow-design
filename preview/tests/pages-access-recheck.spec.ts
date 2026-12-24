@@ -13,7 +13,7 @@ import { collectPageErrors } from "./page-errors"
 collectPageErrors(test)
 
 type Locale = "ja" | "en"
-const retryName = /^(権限を再確認|Verify access again|Double check permissions)$/
+const retryName = /^(権限を再確認|Verify access again)$/
 const h1 = (page: Page) => page.locator("[data-testid=app-main] h1")
 
 async function open(page: Page, route: string, locale: Locale = "ja") {
@@ -105,6 +105,8 @@ test.describe("権限の再確認", { tag: "@webkit" }, () => {
     await failAccess(page)
     const error = page.getByTestId("record-edit-access-error")
     await expect(name).toHaveCount(0)
+    // 入力欄が見えないため、入力が残っていることを示す
+    await expect(error).toContainText("入力した内容は残っています。")
     await error.getByRole("button", { name: retryName }).click()
     await expect(error).toBeVisible()
     await serviceBack(page)
@@ -180,6 +182,120 @@ test.describe("権限の再確認", { tag: "@webkit" }, () => {
     await expect(name).toHaveValue("株式会社入力の保持")
     expect(await box(name)).toEqual(before)
   })
+})
+
+// 押した操作、開いていた Popover、閉じる途中の Dialog が、確認の始めか終わりに外れる場合
+test.describe("外れた操作の後のフォーカス", { tag: "@webkit" }, () => {
+  /** 動きと、続くフォーカスの戻し（microtask、次の描画）が終わった後も、フォーカスが見出しにある */
+  const staysOnHeading = async (page: Page) => {
+    await expect(h1(page)).toBeFocused()
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.requests().every((r) => r.settled))).toBe(true)
+    await page.waitForTimeout(400)
+    await expect(h1(page)).toBeFocused()
+  }
+  const chooseRegion = async (page: Page) => {
+    const region = page.locator("#record-create-region")
+    await region.click()
+    await page.getByRole("listbox").getByRole("option").nth(1).click()
+    await expect(page.getByRole("listbox")).toHaveCount(0)
+    await expect(region).toBeFocused()
+  }
+
+  // 修正の前は、地域の Select へ移り、次の下矢印キーが一覧を開いた
+  for (const input of ["mouse", "keyboard"] as const)
+    test(`Record Create（${input}）: after the retry the focus is on the heading, also when the region Select was used before`, async ({ page }) => {
+      await open(page, "data.create")
+      await chooseRegion(page)
+      await failAccess(page)
+      const state = page.getByTestId("record-create-access-unconfirmed")
+      const retry = page.getByTestId("record-create-access-retry")
+      await expect(state).toBeVisible()
+      await serviceBack(page)
+      if (input === "mouse") {
+        await state.click()
+        await openedOverlay(page.locator("[data-slot=popover-content]"))
+        await retry.click()
+      } else {
+        await pressWithKeyboard(page, state)
+        await expect(retry).toBeFocused()
+        await page.keyboard.press("Enter")
+      }
+      await expect(state).toHaveCount(0)
+      await staysOnHeading(page)
+      await page.keyboard.press("ArrowDown")
+      await expect(page.getByRole("listbox")).toHaveCount(0)
+    })
+
+  test("Record Create: Escape gives the focus back to the state, and a press on an input keeps the focus in the input", async ({ page }) => {
+    await open(page, "data.create")
+    await page.getByRole("button", { name: "連絡先とメモを入力" }).click()
+    const email = page.locator("#record-create-email")
+    await expect(email).toBeVisible()
+    await chooseRegion(page)
+    await failAccess(page)
+    const state = page.getByTestId("record-create-access-unconfirmed")
+    const popover = page.locator("[data-slot=popover-content]")
+    await pressWithKeyboard(page, state)
+    await openedOverlay(popover)
+    await page.keyboard.press("Escape")
+    await expect(popover).toHaveCount(0)
+    await expect(state).toBeFocused()
+    await pressWithKeyboard(page, state)
+    await openedOverlay(popover)
+    await email.click()
+    await expect(popover).toHaveCount(0)
+    await expect(email).toBeFocused()
+  })
+
+  // 修正の前は、フォームが外れた後に body に残った
+  test("Record Create: when the retry finds that the permission was removed, the focus is on the heading", async ({ page }) => {
+    await open(page, "data.create")
+    await chooseRegion(page)
+    await failAccess(page)
+    await page.evaluate(() => window.__fdReference!.control.setRolePermissions("rol_hq_owner", ["analytics.view"]))
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.requests().every((r) => r.settled))).toBe(true)
+    await serviceBack(page)
+    await pressWithKeyboard(page, page.getByTestId("record-create-access-unconfirmed"))
+    await page.getByTestId("record-create-access-retry").press("Enter")
+    await expect(page.getByTestId("record-create-forbidden")).toBeVisible()
+    await staysOnHeading(page)
+  })
+
+  // 修正の前は、確認が始まると、閉じる途中の Dialog の戻し先（その他の操作）が外れ、body に残った
+  test("Record Detail: when the check starts while the delete dialog is closing, the focus is on the heading", async ({ page }) => {
+    await open(page, screens["Record Detail"].route)
+    await page.getByTestId("record-detail-more").click()
+    await page.getByTestId("record-detail-delete").click()
+    const dialog = page.locator("[role=alertdialog], [role=dialog]")
+    await openedOverlay(dialog)
+    // Escape と、権限の変更の知らせの間に、時間を置かない
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.hold("access.get")
+      document.addEventListener("keyup", () => c.setRolePermissions("rol_hq_viewer", ["analytics.view"]), { once: true })
+    })
+    await page.keyboard.press("Escape")
+    await expect(dialog).toHaveCount(0)
+    await expect(h1(page)).toBeFocused()
+    await releaseAccess(page)
+    await expect(page.getByTestId("record-detail-edit")).toBeVisible()
+    await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(false)
+  })
+
+  // 画面を開いた時点の確認に失敗した場合
+  for (const [name, s] of Object.entries(screens))
+    test(`${name}: when the first check fails, the reader can verify access again and the focus goes to the heading`, async ({ page }) => {
+      await open(page, "dashboard.strategic")
+      await page.evaluate(() => window.__fdReference!.control.failAlways("access.get", "unavailable"))
+      await page.evaluate((route) => { location.hash = `#/reference-app?route=${route}` }, s.route)
+      const error = page.getByTestId(`${s.id}-access-error`)
+      await expect(error).toBeVisible()
+      await expect(page.locator(s.content).first()).toBeHidden()
+      await serviceBack(page)
+      await pressWithKeyboard(page, error.getByRole("button", { name: retryName }))
+      await expect(page.locator(s.content).first()).toBeVisible()
+      await staysOnHeading(page)
+    })
 })
 
 // 短い確認に成功した場合：確認の間はフォーカスを見出しに置き（body に落とさない）、内容が戻ったら、同じ操作へ戻す

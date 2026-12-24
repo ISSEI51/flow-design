@@ -56,8 +56,8 @@ export function RecordBreadcrumb({ items, current, testId }: { items: TrailLink[
 /** 最新の権限を確認できていない（確認中と失敗）。useAccess は、失敗の後に自分では取得し直さないため、画面から再確認できるようにする */
 export const accessFailed = (status: AccessInput["access"]["status"]) => status === "stale" || status === "error"
 
-/** 権限の確認中と、確認できなかった間に、内容の代わりに示す。確認できなかった場合は、理由と「権限を再確認」を置く */
-export function AccessPending({ access, subject, testId }: { access: AccessInput["access"]; subject: "list" | "record"; testId: string }) {
+/** 権限の確認中と、確認できなかった間に、内容の代わりに示す。確認できなかった場合は、「権限を再確認」を置く。inputKept：見えない入力が残っていることを示す */
+export function AccessPending({ access, subject, testId, inputKept = false }: { access: AccessInput["access"]; subject: "list" | "record"; testId: string; inputKept?: boolean }) {
   const t = usePageText()
   const list = subject === "list"
   return (
@@ -65,7 +65,7 @@ export function AccessPending({ access, subject, testId }: { access: AccessInput
       {accessFailed(access.status) ? (
         <DataRegionError
           title={access.status === "stale" ? t("最新の権限を確認できませんでした") : t("権限を確認できませんでした")}
-          description={list ? t("確認できるまで、顧客の一覧は表示しません。") : t("確認できるまで、顧客の情報は表示しません。")}
+          description={inputKept ? t("入力した内容は残っています。") : undefined}
           onRetry={access.reload}
           retryLabel={t("権限を再確認")}
           data-testid={`${testId}-access-error`}

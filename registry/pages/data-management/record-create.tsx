@@ -100,29 +100,42 @@ function RecordCreateBody(props: RecordCreateProps & { listLink: TrailLink }) {
  * - 題名と入力欄の間の余白に重ねて置く。題名の右に並べると、狭い画面と英語では次の行に折り返し、入力欄とボタンが下へ動く
  * - 押すと、理由と「権限を再確認」を示す（AnalysisRegion の「更新失敗」と同じ形）。useAccess は、失敗の後に自分では取得し直さない
  * - 入力は、確認の失敗、再確認、成功のどれでも残る（フォームは作り直さない）
- * - 再確認を始めると、この表示は外れる。フォーカスは RecheckReturn が見出しへ移す
+ * - 再確認を始めると、この表示は外れる。フォーカスは RecheckReturn が見出しへ移す。Popover も、外れるときのフォーカスの戻し先を見出しにする
+ *   （既定では、前に Popover か Select を開いた要素へ移し、次の矢印キーが地域の一覧を開く）
  */
 function AccessUnconfirmed({ access }: { access: AccessInput["access"] }) {
   const t = usePageText()
   const failed = accessFailed(access.status)
+  const root = React.useRef<HTMLDivElement>(null)
+  const trigger = React.useRef<HTMLButtonElement>(null)
+  // Escape や外側を押して閉じた場合は、この表示へ戻す。外側の入力欄を押して閉じた場合は、押した入力欄のままにする
+  const finalFocus = () => {
+    const active = document.activeElement
+    if (active && active !== document.body && !active.closest("[data-slot=popover-content]")) return false
+    if (trigger.current?.isConnected) return true
+    const title = root.current?.parentElement?.querySelector<HTMLElement>("h1, [data-slot=sheet-title]")
+    if (title && !title.hasAttribute("tabindex")) title.setAttribute("tabindex", "-1")
+    return title ?? false
+  }
   return (
-    <div className="absolute inset-x-0 top-full z-10 mt-0.5 flex text-caption">
+    <div ref={root} className="absolute inset-x-0 top-full z-10 mt-0.5 flex text-caption">
       <span role="status" className="sr-only">
         {failed ? t("権限を確認できません") : ""}
       </span>
       {failed && (
         <Popover>
           <PopoverTrigger
+            ref={trigger}
             className="group/unconfirmed relative inline-flex max-w-full min-w-0 items-center gap-1 rounded-sm font-medium outline-none after:absolute after:-inset-x-1 after:-inset-y-2 after:content-[''] focus-visible:focus-ring"
             data-testid="record-create-access-unconfirmed"
           >
             <CircleHelp aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
             <span className="truncate underline decoration-dotted underline-offset-4 group-hover/unconfirmed:decoration-solid">{t("権限を確認できません")}</span>
           </PopoverTrigger>
-          <PopoverContent align="start">
+          <PopoverContent align="start" finalFocus={finalFocus}>
             <PopoverHeader>
               <PopoverTitle className="text-ui font-medium">{access.status === "stale" ? t("最新の権限を確認できませんでした") : t("権限を確認できませんでした")}</PopoverTitle>
-              <PopoverDescription>{t("確認できるまで登録できません。入力した内容は残っています。")}</PopoverDescription>
+              <PopoverDescription>{t("確認できるまで登録できません。")}</PopoverDescription>
             </PopoverHeader>
             {access.reload && (
               <Button variant="outline" size="sm" className="self-start" onClick={access.reload} data-testid="record-create-access-retry">

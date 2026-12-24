@@ -464,7 +464,7 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
   }
 
   // 閲覧の権限を確かめている間は、入力欄（顧客の内容を含む）を描画しない。フォームの状態（入力と保存の処理）は保つ
-  if (hidden) return <AccessPending access={props.access} subject="record" testId="record-edit" />
+  if (hidden) return <AccessPending access={props.access} subject="record" testId="record-edit" inputKept={form.isDirty} />
   return (
     <form
       noValidate

@@ -208,9 +208,16 @@ function RecordDetailBody(props: RecordDetailProps) {
   const [deleteUnknown, setDeleteUnknown] = React.useState(false)
   // 認可の確認中と、権限の喪失では、開いている削除の確認を閉じる（確認の文に、保護された内容を残さない）
   // 顧客の内容を捨てた（拒否、見つからない）：開いていた確認と「その他の操作」が外れるため、フォーカスが <body> に落ちたら
-  // 見出しへ移す（1 秒の間）。権限を確認し直す間は、開いていた削除の確認が閉じる場合だけ行う。ほかのフォーカスは RecheckReturn が扱い、
+  // 見出しへ移す（1 秒の間）。権限を確認し直す間は、削除の確認が閉じる場合（利用者が閉じた直後を含む）だけ行う。ほかのフォーカスは RecheckReturn が扱い、
   // 読んでいるだけの利用者（フォーカスは <body>）のフォーカスを動かさない（動かすと、利用者の操作と区別できず、読んでいた場所へ戻せない）
   const hadRecord = React.useRef(false)
+  const deleteClosedAt = React.useRef(-Infinity)
+  React.useEffect(() => {
+    if (!deleteOpen) return
+    return () => {
+      deleteClosedAt.current = performance.now()
+    }
+  }, [deleteOpen])
   React.useEffect(() => {
     if (record) {
       hadRecord.current = true
@@ -218,7 +225,7 @@ function RecordDetailBody(props: RecordDetailProps) {
     }
     if (!hadRecord.current) return
     hadRecord.current = false
-    if (viewAccess === "pending" && !deleteOpen) return
+    if (viewAccess === "pending" && !deleteOpen && performance.now() - deleteClosedAt.current > 1000) return
     const until = performance.now() + 1000
     let frame = 0
     const check = () => {
