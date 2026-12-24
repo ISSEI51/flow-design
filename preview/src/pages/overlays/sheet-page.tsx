@@ -118,14 +118,14 @@ function CustomerList() {
               <td className="py-1 pr-4">
                 <Button
                   variant="link"
-                  className="min-h-10 text-left"
+                  className="min-h-10 justify-start text-left"
                   data-testid={`sheet-row-${c.id}`}
                   onClick={() => {
                     setSelectedId(c.id)
                     setMode("view")
                   }}
                 >
-                  {i18nText(c.name)}
+                  <span className="min-w-0 wrap-break-word">{i18nText(c.name)}</span>
                 </Button>
               </td>
               <td className="hidden py-1 pr-4 sm:table-cell">{i18nText(c.contact)}</td>

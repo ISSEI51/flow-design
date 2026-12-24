@@ -261,6 +261,29 @@ test.describe("外れた操作の後のフォーカス", { tag: "@webkit" }, () 
     await staysOnHeading(page)
   })
 
+  // 何も押していない場合。修正の前は、body に残った
+  test("Record Create: when the permission to view is removed while an input has the focus, the focus is on the heading", async ({ page }) => {
+    await open(page, "data.create")
+    const name = page.locator("#record-create-name")
+    await name.fill("検証")
+    await expect(name).toBeFocused()
+    await page.evaluate(() => window.__fdReference!.control.setRolePermissions("rol_hq_owner", ["analytics.view"]))
+    await expect(page.getByTestId("record-create-forbidden")).toBeVisible()
+    await staysOnHeading(page)
+  })
+
+  test("Record Create: when the permission to view is removed and no control has the focus, the focus is not moved", async ({ page }) => {
+    await open(page, "data.create")
+    await expect(page.locator("#record-create-name")).toBeVisible()
+    await page.evaluate(() => {
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      window.__fdReference!.control.setRolePermissions("rol_hq_owner", ["analytics.view"])
+    })
+    await expect(page.getByTestId("record-create-forbidden")).toBeVisible()
+    await page.waitForTimeout(400)
+    await expect(h1(page)).not.toBeFocused()
+  })
+
   // 修正の前は、確認が始まると、閉じる途中の Dialog の戻し先（その他の操作）が外れ、body に残った
   test("Record Detail: when the check starts while the delete dialog is closing, the focus is on the heading", async ({ page }) => {
     await open(page, screens["Record Detail"].route)
@@ -280,6 +303,37 @@ test.describe("外れた操作の後のフォーカス", { tag: "@webkit" }, () 
     await releaseAccess(page)
     await expect(page.getByTestId("record-detail-edit")).toBeVisible()
     await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(false)
+  })
+
+  // 修正の前は、閉じた後の 1 秒の間に確認が始まると、読んでいるだけの利用者（フォーカスは body）も見出しへ移し、位置が先頭に戻った
+  test("Record Detail: a check that starts after the delete dialog has closed keeps the place of a reader without a focused control", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 600 })
+    await open(page, screens["Record Detail"].route)
+    await page.getByTestId("record-detail-more").click()
+    await page.getByTestId("record-detail-delete").click()
+    const dialog = page.locator("[role=alertdialog], [role=dialog]")
+    await openedOverlay(dialog)
+    // 閉じる操作から 450 ms の後（閉じる動きは終わっている）に、フォーカスを外し、スクロールし、確認を始める
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.hold("access.get")
+      const w = window as unknown as { __placeN2?: number }
+      document.addEventListener("keyup", () => setTimeout(() => {
+        ;(document.activeElement as HTMLElement | null)?.blur()
+        const main = document.querySelector("[data-testid=app-main]")!
+        main.scrollTop = 150
+        w.__placeN2 = main.scrollTop
+        c.setRolePermissions("rol_hq_viewer", ["analytics.view"])
+      }, 450), { once: true })
+    })
+    await page.keyboard.press("Escape")
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __placeN2?: number }).__placeN2)).toBe(150)
+    await expect(page.getByTestId("record-detail-edit")).toHaveCount(0)
+    await releaseAccess(page)
+    await expect(page.getByTestId("record-detail-edit")).toBeVisible()
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.requests().every((r) => r.settled))).toBe(true)
+    await page.waitForTimeout(400)
+    expect(await page.evaluate(() => [document.activeElement === document.body, Math.round(document.querySelector("[data-testid=app-main]")!.scrollTop)])).toEqual([true, 150])
   })
 
   // 画面を開いた時点の確認に失敗した場合

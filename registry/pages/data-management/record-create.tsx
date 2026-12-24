@@ -51,7 +51,7 @@ export type RecordCreateProps = AccessInput & {
   onCancel: () => void
 }
 
-type CreateFormProps = RecordCreateProps & { idPrefix: string; variant: "page" | "sheet"; onStateChange?: (state: CreateFormState) => void; formRef?: React.RefObject<CreateFormHandle | null> }
+type CreateFormProps = RecordCreateProps & { idPrefix: string; variant: "page" | "sheet"; onStateChange?: (state: CreateFormState) => void; formRef?: React.RefObject<CreateFormHandle | null>; focusedAtRemoval?: React.RefObject<boolean> }
 type CreateFormHandle = { discard: () => void }
 /** フォームの状態（入力がある、結果が不明、登録中）。開いた Overlay を閉じる前の確認と、権限を失ったときの表示に使う */
 type CreateFormState = { dirty: boolean; unknown: boolean; submitting: boolean }
@@ -71,6 +71,15 @@ function RecordCreateBody(props: RecordCreateProps & { listLink: TrailLink }) {
   const engaged = state.dirty || state.unknown || state.submitting
   const noPermission = (props.access.status === "ready" && create.presentation.mode === "hidden") || (props.access.status === "ready" && !create.allowed && create.presentation.reason?.kind === "authorization")
   const forbidden = viewAccess === "denied" || (noPermission && !engaged)
+  // フォームが外れてフォーカスが <body> に落ちた場合は、見出しへ移す。操作にフォーカスがなかった場合は動かさない
+  const focusedAtRemoval = React.useRef(false)
+  React.useLayoutEffect(() => {
+    if (!forbidden || !focusedAtRemoval.current || (document.activeElement && document.activeElement !== document.body)) return
+    const title = pageRef.current?.querySelector<HTMLElement>("h1")
+    if (!title) return
+    title.tabIndex = -1
+    title.focus({ preventScroll: true })
+  }, [forbidden])
   return (
     <PageLayout ref={pageRef} width="focused" data-testid="record-create">
       {/* 押した「再確認」は、確認を始めると外れる。フォーカスを見出しへ移す（入力欄は外れないため、位置とほかのフォーカスは動かない） */}
@@ -89,7 +98,7 @@ function RecordCreateBody(props: RecordCreateProps & { listLink: TrailLink }) {
       {forbidden ? (
         <AccessState kind="forbidden" headingLevel={2} title={props.locale === "en" ? "Customer access denied" : undefined} description={t("顧客を登録する権限がありません。必要な場合は、組織の管理者に依頼してください。")} data-testid="record-create-forbidden" />
       ) : (
-        <CreateForm key={props.scopeKey} {...props} idPrefix="record-create" variant="page" onStateChange={setState} />
+        <CreateForm key={props.scopeKey} {...props} idPrefix="record-create" variant="page" onStateChange={setState} focusedAtRemoval={focusedAtRemoval} />
       )}
     </PageLayout>
   )
@@ -203,7 +212,7 @@ function RecordCreateSheetBody({ open, onOpenChange, ...props }: Omit<RecordCrea
 function CreateForm(props: CreateFormProps) {
   const t = usePageText()
   const locale = usePageLocale()
-  const { scopeKey, idPrefix, variant, regionOptions, ownerOptions, ownerOptionsFailed, initialValues, checkName, suggestRegion, create: createRecord, confirmUnknown, onCreated, onCancel, onStateChange, formRef } = props
+  const { scopeKey, idPrefix, variant, regionOptions, ownerOptions, ownerOptionsFailed, initialValues, checkName, suggestRegion, create: createRecord, confirmUnknown, onCreated, onCancel, onStateChange, formRef, focusedAtRemoval } = props
   const { toast } = useToast()
   const create = localizePermit(permitOf(props, "create"), t)
   const [initial] = React.useState<CustomerValues>(() => ({ ...emptyCustomerValues, ...initialValues }))
@@ -214,6 +223,13 @@ function CreateForm(props: CreateFormProps) {
   const [checking, setChecking] = React.useState(false)
   const unknown = form.status === "unknown"
 
+  // 後始末は、フォームの要素が文書から外れる前に実行される
+  React.useLayoutEffect(() => {
+    if (!focusedAtRemoval) return
+    return () => {
+      focusedAtRemoval.current = document.activeElement !== null && document.activeElement !== document.body
+    }
+  }, [focusedAtRemoval])
   React.useImperativeHandle(formRef, () => ({ discard: form.discard }), [form.discard])
   React.useEffect(() => {
     onStateChange?.({ dirty: form.isDirty, unknown, submitting: form.submitting })
