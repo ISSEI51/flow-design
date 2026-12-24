@@ -463,18 +463,27 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     await open(page, "data-table")
     const pagination = client(page).locator("[data-slot=pagination-controls]")
     const position = pagination.locator(":is([aria-current=page], [data-slot=pagination-compact-current]):visible")
-    // 移動のボタンがない並べ方では、番号を押す
-    const move = (name: string, number: RegExp) => pagination.getByRole("button", { name, exact: true }).or(pagination.getByRole("button", { name: number })).filter({ visible: true })
-    await move("最後のページ", /^\d+ページ目$/).last().focus()
-    await page.keyboard.press("Enter")
-    await expect(pagination.getByRole("button", { name: "次へ", exact: true })).toBeDisabled()
-    await expect(position).toBeFocused()
-    await expect(position).toBeInViewport({ ratio: 1 })
-    await move("最初のページ", /^1ページ目$/).first().focus()
-    await page.keyboard.press("Enter")
-    await expect(pagination.getByRole("button", { name: "前へ", exact: true })).toBeDisabled()
-    await expect(position).toBeFocused()
-    await expect(position).toBeInViewport({ ratio: 1 })
+    const button = (name: string) => pagination.getByRole("button", { name, exact: true })
+    // 最後と最初のページへの移動のボタンがない並べ方では、番号を押す
+    const edge = (name: string, number: string) => button(name).or(button(number)).filter({ visible: true }).first()
+    const last = await pagination.locator("[data-slot=pagination-range]").innerText().then((t) => Math.ceil(Number(t.match(/\/\s*([\d,]+)/)![1].replace(",", "")) / 50))
+    for (const [far, farNumber, back, forward] of [
+      ["最後のページ", `${last}ページ目`, "前へ", "次へ"],
+      ["最初のページ", "1ページ目", "次へ", "前へ"],
+    ]) {
+      await edge(far, farNumber).focus()
+      await page.keyboard.press("Enter")
+      await expect(button(forward)).toBeDisabled()
+      await button(back).focus()
+      await page.keyboard.press("Enter")
+      await expect(button(forward)).toBeEnabled()
+      // 押したボタンが使えなくなり、フォーカスは現在のページへ移る
+      await button(forward).focus()
+      await page.keyboard.press("Enter")
+      await expect(button(forward)).toBeDisabled()
+      await expect(position).toBeFocused()
+      await expect(position, far).toBeInViewport({ ratio: 1 })
+    }
   })
 
   // 行の選択の 2 つのテスト（並べ替え、ページ内の全選択）は、以前は 1 つのテストだった。
