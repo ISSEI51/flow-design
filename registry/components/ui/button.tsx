@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils"
 
 const buttonCva = cva(
   [
-    "group/button relative inline-flex max-w-full shrink-0 items-center justify-center",
+    "group/button relative inline-flex shrink-0 items-center justify-center",
     "border border-transparent text-center text-ui font-medium select-none [word-break:auto-phrase]",
     "transition-[color,background-color,border-color,opacity] duration-(--duration-fast) ease-standard",
     "outline-none focus-visible:focus-ring",
@@ -35,11 +35,14 @@ const buttonCva = cva(
         link:
           "text-primary underline decoration-1 underline-offset-4 hover:not-data-disabled:decoration-2",
       },
+      // 文字のあるボタンは、置いた場所の幅を超えない（狭い画面と 200% の文字で、文字を折り返す）。
+      // アイコンだけのボタンは、幅を制限しない。表の行の操作の列（64px）では、セルの左右の余白 16px に 8px ずつ重ねて置くため、
+      // 制限すると、押せる範囲が 40px から 32px に狭くなる
       size: {
-        xs: "min-h-8 gap-2 rounded-sm px-3 py-1 [&_svg:not([class*='size-'])]:size-4",
-        sm: "min-h-10 gap-2 rounded-md px-4 py-2",
-        default: "min-h-control gap-2 rounded-lg px-5 py-2",
-        lg: "min-h-14 gap-2 rounded-lg px-6 py-3 text-body",
+        xs: "min-h-8 max-w-full gap-2 rounded-sm px-3 py-1 [&_svg:not([class*='size-'])]:size-4",
+        sm: "min-h-10 max-w-full gap-2 rounded-md px-4 py-2",
+        default: "min-h-control max-w-full gap-2 rounded-lg px-5 py-2",
+        lg: "min-h-14 max-w-full gap-2 rounded-lg px-6 py-3 text-body",
         "icon-xs": "size-8 rounded-sm [&_svg:not([class*='size-'])]:size-4",
         "icon-sm": "size-10 rounded-md",
         icon: "size-control rounded-lg",
