@@ -96,13 +96,13 @@ function CustomerList() {
   }, [mode])
 
   return (
-    <div className="flex w-full flex-col gap-4">
+    <div className="@container/sheet-list flex w-full flex-col gap-4">
       <table className="w-full table-fixed text-left text-ui" data-testid="sheet-list">
         <thead className="text-muted-foreground">
           <tr className="border-b border-border">
             <th className="py-3 pr-4 font-medium">{i18nText("会社名")}</th>
             <th className="hidden w-32 py-3 pr-4 font-medium sm:table-cell">{i18nText("担当者")}</th>
-            <th className="w-20 py-3 pr-4 font-medium">{i18nText("状態")}</th>
+            <th className="w-20 py-3 pr-4 font-medium @max-[16rem]/sheet-list:hidden">{i18nText("状態")}</th>
             <th className="w-12 py-3">
               <span className="sr-only">{i18nText("操作")}</span>
             </th>
@@ -127,9 +127,11 @@ function CustomerList() {
                 >
                   <span className="min-w-0 wrap-break-word">{i18nText(c.name)}</span>
                 </Button>
+                {/* 文字を拡大して列が狭い場合は、状態を会社名の下に示す（会社名が 1 行に 1 文字になるため） */}
+                <span className="hidden @max-[16rem]/sheet-list:block">{i18nText(statusLabel[c.status])}</span>
               </td>
               <td className="hidden py-1 pr-4 sm:table-cell">{i18nText(c.contact)}</td>
-              <td className="py-1 pr-4">{i18nText(statusLabel[c.status])}</td>
+              <td className="py-1 pr-4 @max-[16rem]/sheet-list:hidden">{i18nText(statusLabel[c.status])}</td>
               <td className="py-1">
                 <CustomerActions name={i18nText(c.name)} />
               </td>

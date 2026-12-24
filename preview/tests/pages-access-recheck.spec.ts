@@ -305,6 +305,32 @@ test.describe("外れた操作の後のフォーカス", { tag: "@webkit" }, () 
     await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(false)
   })
 
+  // 遅い端末の代わりに、閉じる動きを 1.2 秒にする。閉じた時点から固定の時間（300 ms）で判断していたときは、body に残った
+  test("Record Detail: when the check starts late in a slow closing of the delete dialog, the focus is on the heading", async ({ page }) => {
+    await open(page, screens["Record Detail"].route)
+    await page.getByTestId("record-detail-more").click()
+    await page.getByTestId("record-detail-delete").click()
+    const dialog = page.locator("[data-slot=alert-dialog-content]")
+    await openedOverlay(dialog)
+    await page.addStyleTag({ content: "[data-slot=alert-dialog-content], [data-slot=alert-dialog-overlay] { transition-duration: 1.2s !important }" })
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      const w = window as unknown as { __dialogAtCheck?: boolean }
+      c.hold("access.get")
+      document.addEventListener("keyup", () => setTimeout(() => {
+        w.__dialogAtCheck = document.querySelector("[data-slot=alert-dialog-content]") !== null
+        c.setRolePermissions("rol_hq_viewer", ["analytics.view"])
+      }, 600), { once: true })
+    })
+    await page.keyboard.press("Escape")
+    await expect(dialog).toHaveCount(0)
+    expect(await page.evaluate(() => (window as unknown as { __dialogAtCheck?: boolean }).__dialogAtCheck)).toBe(true)
+    await expect(h1(page)).toBeFocused()
+    await releaseAccess(page)
+    await expect(page.getByTestId("record-detail-edit")).toBeVisible()
+    await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(false)
+  })
+
   // 修正の前は、閉じた後の 1 秒の間に確認が始まると、読んでいるだけの利用者（フォーカスは body）も見出しへ移し、位置が先頭に戻った
   test("Record Detail: a check that starts after the delete dialog has closed keeps the place of a reader without a focused control", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 600 })

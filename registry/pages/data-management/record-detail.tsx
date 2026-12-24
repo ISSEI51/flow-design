@@ -208,14 +208,26 @@ function RecordDetailBody(props: RecordDetailProps) {
   const [deleteUnknown, setDeleteUnknown] = React.useState(false)
   // 認可の確認中と、権限の喪失では、開いている削除の確認を閉じる（確認の文に、保護された内容を残さない）
   // 顧客の内容を捨てた（拒否、見つからない）：開いていた確認と「その他の操作」が外れるため、フォーカスが <body> に落ちたら
-  // 見出しへ移す（1 秒の間）。権限を確認し直す間は、削除の確認が閉じる場合（利用者が閉じた後の 300 ms。閉じる動き（--duration-slow、240 ms）が終わり、フォーカスが戻るまでの間を含む）だけ行う。ほかのフォーカスは RecheckReturn が扱い、
+  // 見出しへ移す（1 秒の間）。権限を確認し直す間は、削除の確認が閉じる場合（利用者が閉じた後、閉じる動きが終わって確認が文書から外れ、フォーカスが戻るまでの間を含む）だけ行う。ほかのフォーカスは RecheckReturn が扱い、
   // 読んでいるだけの利用者（フォーカスは <body>）のフォーカスを動かさない（動かすと、利用者の操作と区別できず、読んでいた場所へ戻せない）
   const hadRecord = React.useRef(false)
-  const deleteClosedAt = React.useRef(-Infinity)
+  // 閉じる動きにかかる時間は、端末の速さで変わる。固定の時間ではなく、確認が文書に残っているかで判断する
+  const deleteClosing = React.useRef(false)
   React.useEffect(() => {
     if (!deleteOpen) return
     return () => {
-      deleteClosedAt.current = performance.now()
+      deleteClosing.current = true
+      // 外れた後の 2 回の描画の間に、フォーカスが戻る
+      let left = 2
+      const wait = () => {
+        if (document.querySelector("[data-slot=alert-dialog-content]")) left = 2
+        else if (left-- === 0) {
+          deleteClosing.current = false
+          return
+        }
+        requestAnimationFrame(wait)
+      }
+      requestAnimationFrame(wait)
     }
   }, [deleteOpen])
   React.useEffect(() => {
@@ -225,7 +237,7 @@ function RecordDetailBody(props: RecordDetailProps) {
     }
     if (!hadRecord.current) return
     hadRecord.current = false
-    if (viewAccess === "pending" && !deleteOpen && performance.now() - deleteClosedAt.current > 300) return
+    if (viewAccess === "pending" && !deleteOpen && !deleteClosing.current) return
     const until = performance.now() + 1000
     let frame = 0
     const check = () => {
@@ -238,7 +250,7 @@ function RecordDetailBody(props: RecordDetailProps) {
         }
         return
       }
-      if (performance.now() < until) frame = requestAnimationFrame(check)
+      if (performance.now() < until || deleteClosing.current) frame = requestAnimationFrame(check)
     }
     frame = requestAnimationFrame(check)
     return () => cancelAnimationFrame(frame)
