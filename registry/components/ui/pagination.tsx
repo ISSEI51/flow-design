@@ -145,12 +145,13 @@ function useKeepFocus() {
   }
   React.useEffect(() => {
     if (!pending.current) return
-    pending.current = false
     const root = ref.current
     const active = document.activeElement as HTMLElement | null
+    // 処理中のボタン（aria-disabled）は、フォーカスを保つ。移動の結果が決まるまで待つ（決まる前の現在のページは、移動の前のページ）。
+    if (root && active && root.contains(active) && active.matches("[aria-disabled=true]")) return
+    pending.current = false
     // 無効になったボタンは、ブラウザが後からフォーカスを外す（その時点ではまだ activeElement のことがある）。
-    // 処理中のボタン（aria-disabled）はフォーカスを保てるが、移動した後の移り先は、処理中かどうかによらず同じにする。
-    if (!root || (active && root.contains(active) && !active.matches(":disabled, [aria-disabled=true]"))) return
+    if (!root || (active && root.contains(active) && !active.matches(":disabled"))) return
     // 表示していないボタン（狭い領域の並びで隠した番号）は、フォーカスを受け取れないため除く。
     const visible = (el: HTMLElement) => el.getClientRects().length > 0
     // 狭い領域の並び（番号を隠した状態）では、現在の位置の表示へ移す。表示中の最初のボタン（最初のページ）へ移すと、
@@ -227,6 +228,7 @@ function PageSizeSelect({
   unit,
   label = "表示件数",
   disabled = false,
+  disabledReasonId,
 }: {
   pageSize: number
   pageSizeOptions: readonly number[]
@@ -234,6 +236,7 @@ function PageSizeSelect({
   unit: string
   label?: string
   disabled?: boolean
+  disabledReasonId?: string
 }) {
   const id = React.useId()
   const items = pageSizeOptions.map((n) => ({ value: n, label: `${formatCount(n)}${unit}` }))
@@ -254,6 +257,7 @@ function PageSizeSelect({
           size="sm"
           aria-labelledby={id}
           aria-disabled={disabled || undefined}
+          aria-describedby={disabled ? disabledReasonId : undefined}
           data-disabled={disabled ? "" : undefined}
           className="w-auto min-w-28 text-ui pointer-coarse:min-h-12"
         >
@@ -261,7 +265,8 @@ function PageSizeSelect({
         </SelectTrigger>
         <SelectContent>
           {items.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
+            // 開いている間に処理中になった場合に、選べないことを示す
+            <SelectItem key={item.value} value={item.value} disabled={disabled}>
               {item.label}
             </SelectItem>
           ))}
@@ -305,6 +310,8 @@ type PaginationControlsProps = {
   labels?: PaginationLabels
   /** 処理中。移動の操作を受け付けない */
   disabled?: boolean
+  /** disabled の理由の文の id。すぐに終わらない理由（取得の失敗など）で止める場合に渡す。止めた操作の説明（aria-describedby）になる */
+  disabledReasonId?: string
   className?: string
   "aria-label"?: string
 }
@@ -323,6 +330,7 @@ function PaginationControls({
   unit = "件",
   labels,
   disabled = false,
+  disabledReasonId,
   className,
   "aria-label": ariaLabel,
 }: PaginationControlsProps) {
@@ -348,8 +356,9 @@ function PaginationControls({
   // なるため、ネイティブの disabled にすると、フォーカスが失われる。最初と最後のページに着いた場合は、ネイティブの disabled にする。
   const hasPrev = current > 1
   const hasNext = pageCount !== undefined ? current < pageCount : hasNextPage
-  const prev = { disabled: disabled || !hasPrev, focusableWhenDisabled: hasPrev }
-  const next = { disabled: disabled || !hasNext, focusableWhenDisabled: hasNext }
+  const describedBy = disabled ? disabledReasonId : undefined
+  const prev = { disabled: disabled || !hasPrev, focusableWhenDisabled: hasPrev, "aria-describedby": describedBy }
+  const next = { disabled: disabled || !hasNext, focusableWhenDisabled: hasNext, "aria-describedby": describedBy }
   const items = pageCount !== undefined && !empty ? getPaginationItems(current, pageCount, narrow ? 0 : siblingCount) : []
   const firstLast = (showFirstLast ?? (pageCount ?? 0) > 7) && !narrow
 
@@ -391,6 +400,7 @@ function PaginationControls({
             unit={unit}
             label={labels?.pageSize}
             disabled={disabled}
+            disabledReasonId={disabledReasonId}
             onPageSizeChange={(size) => onPageSizeChange(size, pageForPageSize(current, pageSize, size))}
           />
         )}
@@ -411,6 +421,7 @@ function PaginationControls({
                     isActive={item === current}
                     disabled={disabled && item !== current}
                     focusableWhenDisabled
+                    aria-describedby={item !== current ? describedBy : undefined}
                     aria-label={labels?.page?.(item) ?? `${item}ページ目`}
                     onClick={() => item !== current && go(item)}
                   >

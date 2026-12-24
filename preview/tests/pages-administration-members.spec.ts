@@ -740,6 +740,8 @@ test.describe("member management", () => {
     await page.evaluate(() => window.__fdReference!.control.failNext("members.list", "unavailable"))
     await page.getByTestId("members-sheet-status").getByRole("button", { name: "状態を確認" }).click()
     await expect(page.getByText("メンバーの一覧を取得できませんでした")).toBeVisible()
+    // 止めたページ送りはフォーカスできるため、理由を説明にする
+    await expect(page.getByRole("combobox", { name: "表示件数" })).toHaveAccessibleDescription("メンバーの一覧を取得できませんでした")
     await page.getByRole("button", { name: "再試行" }).click()
     // 行が戻っても、開いた後に出た照会の結果は Sheet に示したまま
     await expect(page.getByTestId("members-sheet").getByRole("heading", { name: "高橋 健" })).toBeVisible()

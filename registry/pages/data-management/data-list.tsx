@@ -1052,7 +1052,7 @@ function DataListBody(props: DataListProps) {
           {data.refreshFailed && (
             <DataRegionError retryLabel={t("再試行")}
               variant="warning"
-              title={t("最新の一覧を取得できませんでした")}
+              title={<span id="data-list-load-error">{t("最新の一覧を取得できませんでした")}</span>}
               description={locale === "en" ? `${data.fetchedAt ? `Showing the list retrieved at ${formatDateTime(data.fetchedAt, timeZone, true, locale)}.` : "Showing the previously retrieved list."} Changes are unavailable until you retry.` : `${data.fetchedAt ? `${formatDateTime(data.fetchedAt, timeZone, true)}の時点の一覧を表示しています。` : "前回取得した一覧を表示しています。"}再試行するまで、変更の操作はできません。`}
               onRetry={reload}
               data-testid="data-list-refresh-failed"
@@ -1096,7 +1096,7 @@ function DataListBody(props: DataListProps) {
               error={
                 <DataTableMessage
                   status="error"
-                  title={t("顧客の一覧を取得できませんでした")}
+                  title={<span id="data-list-load-error">{t("顧客の一覧を取得できませんでした")}</span>}
                   description={(data.error !== undefined && errorMessage?.(data.error)) || t("時間をおいて、もう一度お試しください。")}
                   action={
                     <div className="flex flex-wrap justify-center gap-2">
@@ -1124,7 +1124,7 @@ function DataListBody(props: DataListProps) {
             }}
             data-testid="data-list-pagination"
           >
-            <DataTablePagination table={table} pageSizeOptions={pageSizes} disabled={locked} {...(locale === "en" ? { "aria-label": "Customer pages", unit: " items", labels: { pageSize: "Rows per page", previous: "Previous page", next: "Next page", first: "First page", last: "Last page", page: (page: number) => `Page ${page}`, compactPage: (page: number, count: number) => `Page ${page} of ${count}`, range: (from: number, to: number, total?: number) => ({ text: total === undefined ? `${fmt(from)}–${fmt(to)}` : `${fmt(from)}–${fmt(to)} of ${fmt(total)}`, label: total === undefined ? `Rows ${fmt(from)} through ${fmt(to)}` : `Rows ${fmt(from)} through ${fmt(to)} of ${fmt(total)}` }), shownCount: (count: number) => `${fmt(count)} rows shown` } } : {})} />
+            <DataTablePagination table={table} pageSizeOptions={pageSizes} disabled={locked} disabledReasonId={data.status === "error" || data.refreshFailed ? "data-list-load-error" : undefined} {...(locale === "en" ? { "aria-label": "Customer pages", unit: " items", labels: { pageSize: "Rows per page", previous: "Previous page", next: "Next page", first: "First page", last: "Last page", page: (page: number) => `Page ${page}`, compactPage: (page: number, count: number) => `Page ${page} of ${count}`, range: (from: number, to: number, total?: number) => ({ text: total === undefined ? `${fmt(from)}–${fmt(to)}` : `${fmt(from)}–${fmt(to)} of ${fmt(total)}`, label: total === undefined ? `Rows ${fmt(from)} through ${fmt(to)}` : `Rows ${fmt(from)} through ${fmt(to)} of ${fmt(total)}` }), shownCount: (count: number) => `${fmt(count)} rows shown` } } : {})} />
           </div>
           {mobile && selection.hasSelection && (
             <div ref={mobileBarRef} className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-background px-4 py-3" data-testid="data-list-mobile-bar">

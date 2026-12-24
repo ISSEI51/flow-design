@@ -210,6 +210,51 @@ test.describe("成功した権限の確認の後の、読んでいた場所", { 
     })
   }
 
+  // 前のページの番号へ移すと、続けて押した Enter で前のページへ戻る。2 ページ目は最後のページで、「次へ」は使えなくなる
+  test("Drill-down Detail: after the next page is requested, the focus stays on the button until the page arrives", async ({ page }) => {
+    await open(page, screens["Drill-down Detail"].route)
+    await next(page).focus()
+    await page.evaluate(() => window.__fdReference!.control.hold("analytics.details"))
+    await page.keyboard.press("Enter")
+    await expect(next(page)).toHaveAttribute("aria-disabled", "true")
+    await frames(page)
+    await expect(next(page)).toBeFocused()
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("analytics.details")
+      await c.release({ kind: "analytics.details" })
+    })
+    await ready(page)
+    await expect(next(page)).toHaveAttribute("disabled")
+    // 狭い画面では、番号の代わりに現在の位置を示す
+    await expect(page.locator("[data-testid=drill-results] :is([aria-current=page], [data-slot=pagination-compact-current]):visible")).toBeFocused()
+    await expect(page.locator(":focus")).toHaveText(/2/)
+  })
+
+  test("Drill-down Detail: when a refresh starts while the list of the number of rows is open, the options show that they are stopped", async ({ page }) => {
+    await open(page, screens["Drill-down Detail"].route)
+    await pageSize(page).focus()
+    await page.keyboard.press("Enter")
+    const options = page.getByRole("listbox").getByRole("option")
+    await expect(options.first()).toBeVisible()
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.hold("analytics.details")
+      c.updateCustomer(c.data().customers.find((x) => x.workspaceId === "ws_hq")!.id, { note: "changed" })
+    })
+    await expect(options.last()).toHaveAttribute("aria-disabled", "true")
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("analytics.details")
+      await c.release({ kind: "analytics.details" })
+    })
+    await expect(options.last()).not.toHaveAttribute("aria-disabled", "true")
+    await page.keyboard.press("End")
+    await page.keyboard.press("Enter")
+    await expect(page).toHaveURL(/size=/)
+    await expect(pageSize(page)).toBeFocused()
+  })
+
   // 1 番目の領域の見出しは、件数を含む（「対応が必要な事項 2件」）ため、読み込み中と異なる。値が戻る時点のスクロールの量は、隠す前と同じ。
   // 修正の前は、WebKit だけが、1 番目の領域が高くなった分（1440px で 102px、390px で 204px）動かした
   test("Operational Dashboard: near the top, where the title of the region has a count, the reader sees the same place as before", async ({ page }) => {
@@ -395,6 +440,8 @@ test.describe("Sheet の中の RecheckReturn", { tag: "@webkit" }, () => {
     const sheet = page.locator("[data-slot=sheet-content]")
     await expect(sheet).toBeVisible()
     await expect.poll(() => sheet.evaluate((e) => e.getAnimations().length + e.getBoundingClientRect().right - innerWidth)).toBe(0)
+    // Sheet は、開いた後に最初の入力欄へフォーカスを移す。その前にスクロールの位置を設定すると、ブラウザが先頭へ戻す
+    await expect(page.getByRole("textbox", { name: "連絡先の名前" })).toBeFocused()
     return { scroller: page.getByTestId("recheck-scroller"), title: page.locator("[data-slot=sheet-title]"), input: page.getByRole("textbox", { name: "契約の名前" }) }
   }
 

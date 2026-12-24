@@ -1033,7 +1033,7 @@ function MemberList<P extends string, F extends string, R extends string>({
               error={
                 <DataTableMessage
                   status="error"
-                  title={t("メンバーの一覧を取得できませんでした")}
+                  title={<span id={`${idPrefix}-load-error`}>{t("メンバーの一覧を取得できませんでした")}</span>}
                   description={t("時間をおいて、もう一度お試しください。")}
                   action={
                     <Button variant="outline" size="sm" onClick={members.reload}>{t("再試行")}</Button>
@@ -1044,7 +1044,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           </TableScrollArea>
         </LoadingReveal>
         <div className={cn("transition-opacity duration-(--duration-fast)", showLoading && members.status === "refreshing" && "opacity-60")}>
-          <DataTablePagination table={table} pageSizeOptions={pageSizeOptions} disabled={tableStatus === "loading" || members.status === "error"} labels={locale === "en" ? englishPaginationLabels : undefined} unit={locale === "en" ? " members" : undefined} aria-label={locale === "en" ? "Member pages" : undefined} />
+          <DataTablePagination table={table} pageSizeOptions={pageSizeOptions} disabled={tableStatus === "loading" || members.status === "error"} disabledReasonId={members.status === "error" ? `${idPrefix}-load-error` : undefined} labels={locale === "en" ? englishPaginationLabels : undefined} unit={locale === "en" ? " members" : undefined} aria-label={locale === "en" ? "Member pages" : undefined} />
         </div>
       </div>
 
