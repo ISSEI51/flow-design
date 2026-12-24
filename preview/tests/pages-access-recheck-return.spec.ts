@@ -231,6 +231,59 @@ test.describe("成功した権限の確認の後の、読んでいた場所", { 
     await expect(page.locator(":focus")).toHaveText(/2/)
   })
 
+  // 待つ間に、利用者がページ送りから離れたら、ページが届いてもフォーカスとスクロールを戻さない
+  const paged = {
+    "Drill-down Detail": { route: screens["Drill-down Detail"].route, kind: "analytics.details", area: "[data-testid=drill-results]", search: "[data-slot=drill-search] input", outside: "[data-testid=drill-back]" },
+    "Data List": { route: "data.list", kind: "customers.list", area: "main", search: "[data-testid=data-list-search]", outside: "[data-testid=data-list-search]" },
+  } as const
+  for (const [name, s] of Object.entries(paged))
+    for (const action of ["moves the focus", "presses an empty place", "opens the notifications", "scrolls", "types in the search field"] as const)
+      test(`${name}: when the reader ${action} after the next page is requested, the focus and the page do not go back to the pagination`, async ({ page }) => {
+        await open(page, s.route)
+        await page.setViewportSize({ width: page.viewportSize()!.width, height: 500 })
+        const button = page.locator(s.area).getByRole("button", { name: "次へ", exact: true })
+        await button.focus()
+        await button.scrollIntoViewIfNeeded()
+        await page.evaluate((kind) => window.__fdReference!.control.hold(kind), s.kind)
+        await page.keyboard.press("Enter")
+        await expect(button).toHaveAttribute("aria-disabled", "true")
+        await frames(page)
+        await expect(button).toBeFocused()
+        const popup = page.locator("[role=dialog]:visible")
+        if (action === "moves the focus") await page.locator(s.outside).focus()
+        if (action === "presses an empty place") {
+          const box = (await page.locator("[data-slot=pagination-range]").boundingBox())!
+          await page.mouse.click(box.x + 4, box.y + box.height / 2)
+        }
+        if (action === "opens the notifications") {
+          await page.locator('[data-slot=app-shell-header] button[aria-label^="お知らせ"]').click()
+          await expect(popup).toBeVisible()
+        }
+        if (action === "scrolls") await page.locator("main").evaluate((main) => (main.scrollTop = 0))
+        if (action === "types in the search field") {
+          await page.locator(s.search).focus()
+          // 検索は、入力が止まってから適用する。応答は、その前に返す
+          await page.keyboard.type("株")
+        }
+        await frames(page)
+        const inside = () => page.evaluate(() => Boolean(document.activeElement?.closest("[data-slot=pagination]")))
+        if (action !== "scrolls") expect(await inside(), "before the page arrives").toBe(false)
+        const top = await mainTop(page)
+        const focused = await page.evaluateHandle(() => document.activeElement)
+        await page.evaluate(async (kind) => {
+          const c = window.__fdReference!.control
+          c.unhold(kind)
+          await c.release({ kind })
+        }, s.kind)
+        await ready(page)
+        // 行が減ると、ブラウザが範囲の端まで戻すことがある。下へは動かない
+        expect(await mainTop(page)).toBeLessThanOrEqual(top)
+        if (action === "scrolls") return
+        expect(await inside(), "after the page arrives").toBe(false)
+        expect(await focused.evaluate((e) => e === document.activeElement)).toBe(true)
+        if (action === "opens the notifications") await expect(popup).toBeVisible()
+      })
+
   test("Drill-down Detail: when a refresh starts while the list of the number of rows is open, the options show that they are stopped", async ({ page }) => {
     await open(page, screens["Drill-down Detail"].route)
     await pageSize(page).focus()

@@ -143,6 +143,12 @@ function useKeepFocus() {
   const mark = () => {
     pending.current = Boolean(ref.current?.contains(document.activeElement))
   }
+  // 処理が終わるまでの間に、利用者がページ送りからフォーカスを移したら（何もない場所の押下も含む）、戻さない。
+  // 無効になったボタンからブラウザが外した場合と、ウィンドウを替えた場合（activeElement は変わらない）は、利用者が移したのではない。
+  const onBlur = (event: React.FocusEvent<HTMLElement>) => {
+    if (event.target.matches(":disabled") || event.target === document.activeElement) return
+    if (!event.currentTarget.contains(event.relatedTarget)) pending.current = false
+  }
   React.useEffect(() => {
     if (!pending.current) return
     const root = ref.current
@@ -150,6 +156,7 @@ function useKeepFocus() {
     // 処理中のボタン（aria-disabled）は、フォーカスを保つ。移動の結果が決まるまで待つ（決まる前の現在のページは、移動の前のページ）。
     if (root && active && root.contains(active) && active.matches("[aria-disabled=true]")) return
     pending.current = false
+    if (active && active !== document.body && !root?.contains(active)) return
     // 無効になったボタンは、ブラウザが後からフォーカスを外す（その時点ではまだ activeElement のことがある）。
     if (!root || (active && root.contains(active) && !active.matches(":disabled"))) return
     // 表示していないボタン（狭い領域の並びで隠した番号）は、フォーカスを受け取れないため除く。
@@ -160,9 +167,10 @@ function useKeepFocus() {
       [...root.querySelectorAll<HTMLElement>("[aria-current=page]")].find(visible) ??
       [...root.querySelectorAll<HTMLElement>("[data-slot=pagination-compact-current]")].find(visible) ??
       [...root.querySelectorAll<HTMLElement>("button:not(:disabled), a[href]")].find(visible)
-    target?.focus()
+    // 待つ間に利用者がスクロールした場合に、ページ送りの場所へ戻さない
+    target?.focus({ preventScroll: true })
   })
-  return { ref, mark }
+  return { ref, mark, onBlur }
 }
 
 type PaginationItemValue = number | "ellipsis-start" | "ellipsis-end"
@@ -404,7 +412,7 @@ function PaginationControls({
             onPageSizeChange={(size) => onPageSizeChange(size, pageForPageSize(current, pageSize, size))}
           />
         )}
-        <Pagination aria-label={ariaLabel} ref={keep.ref as React.Ref<HTMLElement>}>
+        <Pagination aria-label={ariaLabel} ref={keep.ref as React.Ref<HTMLElement>} onBlur={keep.onBlur}>
           <PaginationContent>
             {(firstLast || (pageCount !== undefined && !empty)) && (
               <PaginationItem className={firstLast ? undefined : compactOnly}>
@@ -520,7 +528,7 @@ function CursorPagination({
             onPageSizeChange={onPageSizeChange}
           />
         )}
-        <Pagination aria-label={ariaLabel} ref={keep.ref as React.Ref<HTMLElement>}>
+        <Pagination aria-label={ariaLabel} ref={keep.ref as React.Ref<HTMLElement>} onBlur={keep.onBlur}>
           <PaginationContent>
             <PaginationItem>
               <PaginationPrevious
