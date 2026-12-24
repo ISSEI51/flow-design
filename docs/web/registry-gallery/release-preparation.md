@@ -159,8 +159,14 @@ The gate does not read `preview-full-run1`, `preview-full-review`, or `preview-f
 
 v0.1.4 reaches `main` in two pull requests:
 
-1. The first one contains everything except the release metadata: the sources, the documents, both gates, and the archive. The manifest records v0.1.4 as `candidate`, and `latest` stays v0.1.3. While v0.1.4 is a candidate, `release-v014.test.mjs` builds the archive again from the sources of the checkout and requires the same files, and checks that the site, the changelog, the published files, and both gates do not offer v0.1.4. A site update is not possible in this state.
-2. The second one changes only `registry/releases/manifest.json` and `registry/releases/v0.1.4-release-notes.md`. These are the only two paths that `scripts/quality/full-reuse.mjs` treats as release metadata, so its Quality runs can reuse the complete Linux result of the first pull request on `main`. The reuse also requires equal Preview builds. Tailwind CSS reads the text files of the repository, so a class name in the notes that is used nowhere else changes the Preview build, and all lanes run again.
+1. The first one contains everything except the release metadata: the sources, the documents, both gates, and the archive. The manifest records v0.1.4 as `candidate`, and `latest` stays v0.1.3. While v0.1.4 is a candidate, `release-v014.test.mjs` builds the archive again from the sources of the checkout and requires the same files, and checks that the site, the changelog, the published files, and both gates do not offer v0.1.4. A site update is not possible in this state. `check-release-http.mjs` checks the released versions and requires HTTP 404 for the files of the candidate.
+2. The second one changes only `registry/releases/manifest.json` and `registry/releases/v0.1.4-release-notes.md`. These are the only two paths that `scripts/quality/full-reuse.mjs` treats as release metadata, so its Quality runs can reuse the complete Linux result of the first pull request on `main`. The run of the second commit on `main` reuses it only under these conditions, otherwise all lanes run again:
+
+   - `main`'s own run of the first pull request passed without a failed test. The run of the pull request itself is not enough, and a failure that was reviewed and accepted is not a pass.
+   - The runner image is the same, and the result is less than 7 days old.
+   - The Preview builds of both commits are identical. For the Preview, Tailwind CSS reads the text files in `preview/` and `registry/`, including the notes and the manifest. A class name in the notes that is used nowhere else therefore changes the Preview build.
+
+   Do not run the Quality run of the first pull request on `main` again after the merge: the reuse does not notice a new attempt that has no result yet. Before the publication, check that its latest attempt is the reused one, completed and successful.
 
 After v0.1.4 is published, the next version needs the v0.1.4 Release ID and commit in `publication-gate.mjs` and `site-update-gate.mjs`, and its own version in the lists of these two files, `site-update-artifact.mjs`, and `pages-manual.yml`.
 

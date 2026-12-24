@@ -89,12 +89,17 @@ export async function verifyReleaseHttp({ baseUrl, publicRoot, manifest, request
     assert.equal(response.url, url, `${path}: redirect or origin changed`)
     return Buffer.from(await response.arrayBuffer())
   }
+  // The archive of the next version can be on main before its release, as a candidate. It is not public: it is not in the built files, the
+  // host answers 404 for it, and the changelog does not name it. Only versions after the latest one can be a candidate.
+  const newer = (name) => name.localeCompare(version, undefined, { numeric: true }) > 0
+  const candidates = Object.entries(manifest.versions).filter(([name, record]) => record.status === "candidate" && record.release === null && newer(name)).map(([name]) => name)
+  const published = Object.entries(manifest.versions).filter(([name]) => !candidates.includes(name))
   let latestCount = 0
   let fileCount = 0
   let packageCount = 0
   let itemCount = 0
   let selectedCatalog
-  for (const [fixedVersion, record] of Object.entries(manifest.versions ?? {})) {
+  for (const [fixedVersion, record] of published) {
     assert.match(fixedVersion, /^v\d+\.\d+\.\d+$/, "Invalid fixed release version")
     assert.equal(record.status, "released", `${fixedVersion} must be released`)
     const names = Object.keys(record.files).sort()
@@ -147,13 +152,16 @@ export async function verifyReleaseHttp({ baseUrl, publicRoot, manifest, request
   assert.deepEqual(changelogBytes, await readFile(join(publicRoot, "r/changelog.json")), "Latest changelog: built artifact bytes")
   const changelog = JSON.parse(changelogBytes.toString("utf8"))
   assert.equal(changelog.source, "registry/releases/manifest.json", "Changelog source")
-  assert.deepEqual(changelog.releases, Object.entries(manifest.versions).map(([fixedVersion, record]) => ({ version: fixedVersion, ...record.release }))
+  assert.deepEqual(changelog.releases, published.map(([fixedVersion, record]) => ({ version: fixedVersion, ...record.release }))
     .sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true })), "Changelog differs from manifest")
-  for (const path of ["/r/candidate/button.json", ...Object.keys(manifest.versions).flatMap((fixedVersion) => [`/r/${fixedVersion}/missing-item.json`, `/r/${fixedVersion}/missing-package.tgz`])]) {
+  const builtDirectories = (await readdir(join(publicRoot, "r"), { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => entry.name)
+  for (const name of candidates) assert.ok(!builtDirectories.includes(name), `${name} is a candidate and must not be in the built files`)
+  const candidateFiles = candidates.flatMap((name) => [...Object.keys(manifest.versions[name].files), ...Object.keys(manifest.versions[name].packages ?? {})].map((file) => `/r/${name}/${file}`))
+  for (const path of ["/r/candidate/button.json", ...candidateFiles, ...Object.keys(manifest.versions).flatMap((fixedVersion) => [`/r/${fixedVersion}/missing-item.json`, `/r/${fixedVersion}/missing-package.tgz`])]) {
     const response = await request(`${baseUrl}${path}`, { redirect: "error" })
-    assert.equal(response.status, 404, `${path}: missing item must return HTTP 404`)
+    assert.equal(response.status, 404, candidateFiles.includes(path) ? `${path}: a candidate must return HTTP 404` : `${path}: missing item must return HTTP 404`)
   }
-  return { version, cli: manifest.cli, items: itemCount, files: fileCount, checkedLatest: latestCount, packages: packageCount }
+  return { version, cli: manifest.cli, items: itemCount, files: fileCount, checkedLatest: latestCount, packages: packageCount, ...(candidates.length ? { notPublic: candidates } : {}) }
 }
 
 async function isolatedServer(publicRoot) {

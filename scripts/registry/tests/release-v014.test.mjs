@@ -100,7 +100,14 @@ test("the publication gate and the site update gate refuse the v0.1.4 candidate"
     await assert.rejects(verifySiteUpdate({ env, head: sha, tagCommit: sha, initialTagCommit: "48d9cdaaa0dd567de38aa4855a76e673c882f67d", historicalUnchanged: true,
       previous: {}, registryUnchanged: true, lockUnchanged: true, manifest: selected, taggedManifest: selected, get }), /Site update requires the published/)
   }
-  for (const latest of ["v0.1.3", version]) assert.throws(() => verifySiteUpdateMetadata({ manifest: { ...manifest, latest }, fixedCatalog: { items: [] }, latestCatalog: { items: [] }, changelog: {} }), { code: "ERR_ASSERTION" })
+  // The input fits the manifest in everything except the candidate: the same input passes when only the status is another one, or without v0.1.4.
+  const verifyMetadata = (selected) => verifySiteUpdateMetadata({ manifest: selected, fixedCatalog: { items: [] }, latestCatalog: { items: [] },
+    changelog: { source: "registry/releases/manifest.json", releases: Object.entries(selected.versions).map(([name, { release }]) => ({ version: name, ...release })).reverse() } })
+  assert.throws(() => verifyMetadata({ ...manifest, latest: version }), { code: "ERR_ASSERTION", actual: "candidate", expected: "released" })
+  verifyMetadata({ ...manifest, latest: version, versions: { ...manifest.versions, [version]: { ...record, status: "released" } } })
+  assert.throws(() => verifyMetadata(manifest), { code: "ERR_ASSERTION" })
+  const { [version]: _candidate, ...published } = manifest.versions
+  verifyMetadata({ ...manifest, versions: published })
 })
 
 test("v0.1.4 is the latest released version, after v0.1.0, v0.1.1, v0.1.2, and v0.1.3", inRelease, () => {
