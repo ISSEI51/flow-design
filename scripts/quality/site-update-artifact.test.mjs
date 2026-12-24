@@ -89,7 +89,7 @@ test("v0.1.3 latest catalog and changelog select the released archive after the 
 })
 
 test("v0.1.4 latest catalog and changelog select the released archive after the four earlier versions", () => {
-  const dates = { "v0.1.1": "2026-12-14", "v0.1.2": "2026-12-23", "v0.1.3": "2026-12-24", "v0.1.4": "2026-12-25" }
+  const dates = { "v0.1.1": "2026-12-14", "v0.1.2": "2026-12-23", "v0.1.3": "2026-12-24", "v0.1.4": "2099-01-01" }
   const versions = { ...manifest.versions, ...Object.fromEntries(Object.entries(dates).map(([name, date]) => [name, { status: "released", release: { date } }])) }
   const selected = { ...manifest, latest: "v0.1.4", versions }
   const latest = { ...latestCatalog, version: "v0.1.4", items: [

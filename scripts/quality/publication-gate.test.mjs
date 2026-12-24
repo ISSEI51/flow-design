@@ -457,7 +457,7 @@ const archives014 = [...archive, ...publishedArchive, ...latestArchive, ...archi
 const manifest014 = { ...manifest, latest: "v0.1.4",
   versions: { "v0.1.0": oldRecord, "v0.1.1": publishedRecord, "v0.1.2": latestRecord, "v0.1.3": record013, "v0.1.4": { status: "released" } } }
 const release014 = { ...release013,
-  "/releases/tags/v0.1.4": { tag_name: "v0.1.4", draft: false, prerelease: false, published_at: "2026-12-25T00:00:00Z" },
+  "/releases/tags/v0.1.4": { tag_name: "v0.1.4", draft: false, prerelease: false, published_at: "2099-01-01T00:00:00Z" },
   "/git/ref/tags/v0.1.4": { ref: "refs/tags/v0.1.4", object: { type: "commit", sha } },
   "/releases/tags/v0.1.3": { ...release013["/releases/tags/v0.1.3"], id: 495598602, target_commitish: commit013 },
   "/git/ref/tags/v0.1.3": { ref: "refs/tags/v0.1.3", object: { type: "commit", sha: commit013 } },

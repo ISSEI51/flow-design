@@ -157,6 +157,11 @@ The gate does not read `preview-full-run1`, `preview-full-review`, or `preview-f
 
 `registry/releases/v0.1.4/` contains the Registry sources of the commit from which it was generated. A change to `registry/` source files merged after that is not in v0.1.4. `scripts/registry/tests/release-v014.test.mjs` compares the archive with the manifest hashes, and compares the affected items in the notes with the items whose files differ from v0.1.3. `release-v011.test.mjs`, `release-v012.test.mjs`, and `release-v013.test.mjs` in the same directory keep the records and archived bytes of v0.1.0 to v0.1.3 fixed.
 
+v0.1.4 reaches `main` in two pull requests:
+
+1. The first one contains everything except the release metadata: the sources, the documents, both gates, and the archive. The manifest records v0.1.4 as `candidate`, and `latest` stays v0.1.3. While v0.1.4 is a candidate, `release-v014.test.mjs` builds the archive again from the sources of the checkout and requires the same files, and checks that the site, the changelog, the published files, and both gates do not offer v0.1.4. A site update is not possible in this state.
+2. The second one changes only `registry/releases/manifest.json` and `registry/releases/v0.1.4-release-notes.md`. These are the only two paths that `scripts/quality/full-reuse.mjs` treats as release metadata, so its Quality runs can reuse the complete Linux result of the first pull request on `main`. The reuse also requires equal Preview builds. Tailwind CSS reads the text files of the repository, so a class name in the notes that is used nowhere else changes the Preview build, and all lanes run again.
+
 After v0.1.4 is published, the next version needs the v0.1.4 Release ID and commit in `publication-gate.mjs` and `site-update-gate.mjs`, and its own version in the lists of these two files, `site-update-artifact.mjs`, and `pages-manual.yml`.
 
 ## After deployment and stopping publication
