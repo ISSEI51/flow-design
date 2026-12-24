@@ -3,18 +3,21 @@
 import * as React from "react"
 import { usePageLocale, usePageText } from "./locale"
 
+import { CircleHelp } from "lucide-react"
+
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { useToast } from "@/components/ui/toast"
 import { AccessState } from "@/patterns/access-state"
+import { BlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 import { FormActions, SaveBlockerNotice, focusFormControl } from "@/patterns/form-layout"
 import { submitOnEnter, useFormState, type FormSaveResult } from "@/patterns/form-state"
 import { PageHeader, PageHeaderContent, PageHeaderTitle } from "@/patterns/page-header"
 import { PageLayout } from "@/patterns/page-layout"
 import { DiscardChangesAlert, useUnsavedChanges } from "@/patterns/unsaved-changes"
 
-import { emptyCustomerValues, permitLatest, permitOf, transientReason, viewAccessOf, type AccessInput, type CustomerValues, type MutationOutcome, type Option, type OwnerOption, type UnknownResolution } from "./customer-data"
+import { emptyCustomerValues, localizePermit, permitLatest, permitOf, restrictionKindOf, transientReason, viewAccessOf, type AccessInput, type CustomerValues, type MutationOutcome, type Option, type OwnerOption, type UnknownResolution } from "./customer-data"
 import { CustomerFormFields, customerFormFields } from "./customer-form"
 import { RecordBreadcrumb, type TrailLink } from "./record-parts"
 import { PageLocaleProvider } from "./locale"
@@ -58,7 +61,7 @@ export function RecordCreate(props: RecordCreateProps & { listLink: TrailLink })
 function RecordCreateBody(props: RecordCreateProps & { listLink: TrailLink }) {
   const t = usePageText()
   const viewAccess = viewAccessOf(props.access, props.permissions)
-  const create = permitOf(props, "create")
+  const create = localizePermit(permitOf(props, "create"), t)
   // 入力を始めた後（結果が不明の場合を含む）に登録の権限を失った場合は、フォームを外さない（入力と照会の手段を残し、登録できない理由を示す）。
   // 閲覧の権限を失った場合だけ外す
   const [state, setState] = React.useState<CreateFormState>({ dirty: false, unknown: false, submitting: false })
@@ -72,7 +75,10 @@ function RecordCreateBody(props: RecordCreateProps & { listLink: TrailLink }) {
           <RecordBreadcrumb items={[props.listLink]} current={t("顧客の登録")} />
         </div>
         <PageHeaderContent>
-          <PageHeaderTitle>{t("顧客を登録")}</PageHeaderTitle>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-4">
+            <PageHeaderTitle>{t("顧客を登録")}</PageHeaderTitle>
+            <AccessUnconfirmed status={props.access.status} />
+          </div>
         </PageHeaderContent>
       </PageHeader>
       {forbidden ? (
@@ -81,6 +87,21 @@ function RecordCreateBody(props: RecordCreateProps & { listLink: TrailLink }) {
         <CreateForm key={props.scopeKey} {...props} idPrefix="record-create" variant="page" onStateChange={setState} />
       )}
     </PageLayout>
+  )
+}
+
+/**
+ * 権限を確かめられなかったことの表示（題名の右の空き。下の入力欄とボタンを動かさない）。登録のボタンは、確かめられるまで止まる。
+ * 確認中は、登録のボタンの読み込みの表示で示す
+ */
+function AccessUnconfirmed({ status }: { status: AccessInput["access"]["status"] }) {
+  const locale = usePageLocale()
+  if (status !== "error" && status !== "stale") return null
+  return (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap text-caption font-medium" data-testid="record-create-access-unconfirmed">
+      <CircleHelp aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+      {locale === "en" ? "Permission not confirmed" : "権限を確認できません"}
+    </span>
   )
 }
 
@@ -106,7 +127,10 @@ function RecordCreateSheetBody({ open, onOpenChange, ...props }: Omit<RecordCrea
       <Sheet mode="edit" open={open} onOpenChange={(o) => (o ? onOpenChange(true) : requestClose())} unsavedChanges={guarded || state.submitting} onDiscardRequest={requestClose}>
         <SheetContent data-testid="record-create-sheet" closeLabel={t("登録をやめる")}>
           <SheetHeader>
-            <SheetTitle>{t("顧客を登録")}</SheetTitle>
+            <div className="flex min-w-0 flex-wrap items-center gap-x-4">
+              <SheetTitle>{t("顧客を登録")}</SheetTitle>
+              <AccessUnconfirmed status={props.access.status} />
+            </div>
           </SheetHeader>
           {open && <CreateForm key={props.scopeKey} {...props} idPrefix="record-create-sheet" variant="sheet" onStateChange={setState} formRef={handle} onCancel={requestClose} />}
         </SheetContent>
@@ -135,7 +159,7 @@ function CreateForm(props: CreateFormProps) {
   const locale = usePageLocale()
   const { scopeKey, idPrefix, variant, regionOptions, ownerOptions, ownerOptionsFailed, initialValues, checkName, suggestRegion, create: createRecord, confirmUnknown, onCreated, onCancel, onStateChange, formRef } = props
   const { toast } = useToast()
-  const create = permitOf(props, "create")
+  const create = localizePermit(permitOf(props, "create"), t)
   const [initial] = React.useState<CustomerValues>(() => ({ ...emptyCustomerValues, ...initialValues }))
   const fields = React.useMemo(() => customerFormFields(checkName, locale), [checkName, locale])
   const form = useFormState<CustomerValues>({ initialValues: initial, fields, scopeKey, locale })
@@ -155,7 +179,7 @@ function CreateForm(props: CreateFormProps) {
     async (_submitted, { values }): Promise<FormSaveResult<CustomerValues>> => {
       if (registered) return { status: "failed", formError: t("この内容は登録済みです。顧客の一覧で確かめてください。") }
       // 送信の直前に、最新の権限と接続で確かめる（ボタンの無効化だけに頼らない）
-      const latest = permitLatest(props, "create")
+      const latest = localizePermit(permitLatest(props, "create"), t)
       if (!latest.allowed) return { status: "failed", formError: `${latest.reason ?? t("顧客を登録できません")}。` }
       setNotice(null)
       const result = await createRecord(values)
@@ -218,6 +242,7 @@ function CreateForm(props: CreateFormProps) {
     if (form.formError) errorRef.current?.scrollIntoView({ block: "nearest" })
   }, [form.formError])
   const canPress = form.canSubmit && create.allowed && !registered
+  const { pressProps, pressReason } = useBlockedPress()
   const noticeId = `${idPrefix}-notice`
   const blockedId = `${idPrefix}-blocked`
 
@@ -256,12 +281,12 @@ function CreateForm(props: CreateFormProps) {
         onFocusField={(name) => focusFormControl(`${idPrefix}-${name}`)}
       />
       {!create.allowed && create.reason && (
-        // 権限の確認中（読み込みの間だけの理由）は、見える行に置かない（確認が終わると消え、下のボタンを動かすため）。
-        // 登録のボタンの aria-describedby から読めるよう、配置に加わらない読み上げ用の文として置く。
-        // 確認中であることは、登録のボタンの読み込みの表示（loading、aria-busy）で示す
-        <p id={blockedId} className={transientReason(create) ? "sr-only" : "text-ui text-muted-foreground"} data-testid={`${idPrefix}-blocked`}>
+        // 権限の確認中と接続の理由（利用者が何もしなくても現れて消える）は、見える行に置かない（下のボタンを動かすため）。
+        // 登録のボタンの説明にし、押したときに、ボタンの近くで示す（blocked-press.tsx）。
+        // 権限の確認中であることは、登録のボタンの読み込みの表示（loading、aria-busy）でも示す
+        <BlockedReason id={blockedId} kind={restrictionKindOf(create)} data-testid={`${idPrefix}-blocked`}>
           {create.reason}
-        </p>
+        </BlockedReason>
       )}
     </>
   )
@@ -293,10 +318,11 @@ function CreateForm(props: CreateFormProps) {
             {messages}
           </form>
         </SheetBody>
-        <SheetFooter className="flex-col items-stretch gap-3 sm:flex-col">
+        <SheetFooter className="flex-col items-stretch gap-3 sm:flex-col" {...pressProps}>
           <div className="text-ui">{notices}</div>
           <div className="flex flex-wrap justify-end gap-2">{buttons}</div>
         </SheetFooter>
+        {pressReason}
       </>
     )
   }
@@ -304,9 +330,10 @@ function CreateForm(props: CreateFormProps) {
     <form {...formProps} className="flex min-w-0 flex-col gap-8">
       {fieldsNode}
       {messages}
-      <FormActions sticky notice={notices}>
+      <FormActions sticky notice={notices} {...pressProps}>
         {buttons}
       </FormActions>
+      {pressReason}
     </form>
   )
 }

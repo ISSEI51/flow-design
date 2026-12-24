@@ -98,6 +98,7 @@
 - 確認の表示中に権限を失った、接続が切れたなど、いまは実行できない場合は、`blockedReason` に理由と次の操作を渡す（「削除する権限がなくなりました。管理者に権限を確認してください。」）。
 - 指定している間は、実行のボタンを Focusable Disabled（`aria-disabled="true"`）にし、理由の文（Alert の warning）を `aria-describedby` で関連付ける。クリック、Enter、Space で実行しない（`onConfirm` を呼ばない）。キャンセルはそのまま使える。
 - 表示を閉じずに理由を示すのは、利用者が対象と影響を読み終えた後に、実行できない理由を同じ場所で知るためである。権限を失った後に保護された情報を表示し続けない場合は、製品が Dialog を閉じる（[permission-states.md](permission-states.md)）。
+- 理由の種類（`decideAccess` の `reason.kind`）がわかる場合は、`blockedReasonKind` も渡す。接続など、利用者が何もしなくても現れて消える種類（`isTemporaryRestriction`）では、理由は見える行にせず、実行のボタンの説明と、押したときの Popover で示す。確認の表示中に状態が変わっても、キャンセルと実行のボタンは動かない。権限を失った場合など、続く理由は、見える Alert で示す。`blockedReasonKind` を省略した場合も、見える Alert で示す（[一時的な理由](permission-states.md#一時的な理由)）。
 - `blockedReason` は表示の制御であり、実行の時点の権限の検証（バックエンド）の代わりにならない。
 - 検品：「blockedReason: the confirm button is focusable disabled with the reason and cannot run by click, Enter or Space」。
 - 変更の記録（Patterns Integration Review）：追加の API。権限と接続の状態で実行を止める手段がなく、製品が `confirmLabel` と `onConfirm` を独自に差し替える必要があったため加えた。代替案（製品が Dialog を閉じて理由を別の場所に示す）は、確認の途中で理由が見えなくなるため、標準にしない。

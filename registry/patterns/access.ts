@@ -163,6 +163,7 @@ export {
   decideAccess,
   diffPermissions,
   isAccessVerified,
+  isTemporaryRestriction,
   pageAccessFromStatus,
   presentAction,
   resolveContentAccess,

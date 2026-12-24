@@ -46,6 +46,7 @@ const english: Record<string, string> = {
   "連絡先の氏名": "Contact name",
   "メールアドレス": "email address",
   "更新日時": "Update date and time",
+  "一覧を取得し直すまで操作できません": "Operations are unavailable until the list has been retrieved again.",
   "一覧を取得し終えるまで、エクスポートできません": "You cannot export until you have finished retrieving the list.",
   "エクスポートする顧客がありません": "No customers to export",
   "書き出していません": "Not exported",
@@ -293,10 +294,10 @@ const english: Record<string, string> = {
   "有効": "Valid",
   "確認できません": "Unable to confirm",
   "円": "yen",
-  "オフラインのため操作できません。接続が戻ると操作できます": "Cannot operate because it is offline. You can operate once the connection is restored.",
-  "接続を確認しています。確認できるまで操作できません": "Checking connection. Cannot be operated until confirmed",
-  "障害のため、いまは操作できません": "Due to a problem, it cannot be operated at this time.",
-  "メンテナンス中のため、いまは操作できません": "Due to maintenance, it is currently unavailable.",
+  "オフラインのため操作できません。接続が戻ると操作できます": "Unavailable offline. Available again when the connection returns.",
+  "接続を確認しています。確認できるまで操作できません": "Checking the connection. Unavailable until confirmed.",
+  "障害のため、いまは操作できません": "Temporarily unavailable because of a service issue.",
+  "メンテナンス中のため、いまは操作できません": "Temporarily unavailable because of maintenance.",
   "結果を受け取れませんでした。処理されている場合があります。": "I did not receive my results. It may be processed."
 }
 
@@ -352,8 +353,8 @@ Object.assign(english, {
   "入力した内容を受け付けられませんでした。": "The submitted values were rejected.",
   "版の指定が正しくありません。": "The record version is invalid.",
   "顧客を閲覧": "View customers", "顧客をアーカイブ・削除": "Archive or delete customers", "顧客を書き出す": "Export customers", "契約を閲覧": "View contracts", "契約を登録・変更・解約": "Manage contracts", "顧客を取り込む": "Import customers",
-  "権限を確認できませんでした。確認できるまで、この操作は行えません": "Permissions could not be verified. This operation is unavailable until verification succeeds.",
-  "最新の権限を確認できませんでした。確認できるまで、この操作は行えません": "Current permissions could not be verified. This operation is unavailable until verification succeeds.",
+  "権限を確認できませんでした。確認できるまで、この操作は行えません": "Permissions could not be verified. Unavailable until verification succeeds.",
+  "最新の権限を確認できませんでした。確認できるまで、この操作は行えません": "Current permissions could not be verified. Unavailable until verification succeeds.",
   "最新の権限を確認しています": "Checking current permissions.",
   "この操作は利用できません": "This operation is unavailable.",
   "障害のため、この機能は一時的に利用できません": "This feature is temporarily unavailable due to a service error.",

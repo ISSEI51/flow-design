@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
-import { expectHeaderButtonsFixed, HEADER_CASES, openedOverlay, recordHeaderButtons, replaceText, visibleText } from "./helpers"
+import { brokenWords, expectHeaderButtonsFixed, HEADER_CASES, openedOverlay, recordHeaderButtons, replaceText, visibleText } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { expectSamePosition } from "./refetch-layout"
 
@@ -449,7 +449,12 @@ test.describe("loading does not move pressable controls @webkit", () => {
       expect([after.x, after.y]).toEqual([before.x, before.y])
       await page.evaluate(() => window.__fdReference!.control.setConnection(false))
       await expect(banner.locator("[data-slot=system-banner-item]")).toHaveAttribute("data-condition", "offline")
-      await expect.poll(() => visibleText(banner)).toContain("オフライン")
+      // 状態の語が、語の途中で切れずに見える。200% では「オフライン」が 1 行に収まらないため、短い語で示す
+      await expect.poll(() => visibleText(banner)).toContain(size.text === "200%" ? "未接続" : "オフライン")
+      if (size.width !== null) {
+        await expect(banner.locator("[data-slot=system-banner-label]")).toBeVisible()
+        expect(await brokenWords(banner)).toEqual([])
+      }
       await expectHeaderButtonsFixed(page, "Banner が現れた後")
       const box = (await reopen.boundingBox())!
       expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width)

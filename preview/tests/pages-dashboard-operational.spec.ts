@@ -135,12 +135,12 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
       // 描画の途中に押すと、押してから離すまでの間に配置が変わり、離す位置が summary の外になって開かない（WebKit で発生）。
       // 接続の表示（ops-connection）がないことは、描画の前にも成り立つため、確認が終わった根拠にしない。
       // - 描画：4 つの領域（AnalysisRegion）の data-status が ready（取得を終えて内容を描画した）
-      // - 疎通の確認：「10:00 に更新」（ops-updated）は、接続を確認できた（online）間だけ示す。この画面の online は、
+      // - 疎通の確認：data-connection が online（接続を確認できた）。この画面の online は、
       //   疎通の確認（system.probe）の成功でだけ決まる（製品の要求の成功では online にしない）
       // - 要求の記録：疎通の確認の要求がすべて完了している（保留の前に送られ、後から完了して配置を変える確認が残っていない）
       await step("wait for initial dashboard", async () => {
         for (const region of ["ops-issues", "ops-workload", "ops-queue", "ops-jobs"]) await expect(page.getByTestId(region)).toHaveAttribute("data-status", "ready")
-        await expect(page.getByTestId("ops-updated")).toBeVisible()
+        await expect(page.getByTestId("operational-dashboard")).toHaveAttribute("data-connection", "online")
       })
       await step("wait for initial probe settled", () =>
         expect
@@ -157,7 +157,7 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
       const panel = await step("open verification panel", () => openVerify(page))
       await step("select workspace ws_kyushu", () => panel.getByTestId("reference-verify-workspace").selectOption("ws_kyushu"))
       await step("wait for job list", () => expect(page.getByTestId("ops-job-list")).toBeVisible())
-      await step("expect connection checking", () => expect(page.getByTestId("ops-connection")).toContainText("接続を確認しています"))
+      await step("expect connection checking", () => expect(page.getByTestId("ops-connection")).toHaveText("接続を確認中"))
       await step("expect unverified indicator", () => expect(page.getByTestId("ops-unverified")).toBeVisible())
       await step("expect no empty issues state", () => expect(page.getByTestId("ops-no-issues")).toHaveCount(0))
       await step("unhold and release system.probe", () => page.evaluate(async () => {
@@ -167,20 +167,24 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
       }))
       await step("expect no issues after probe", () => expect(page.getByTestId("ops-no-issues")).toHaveText("対応が必要な事項はありません。"))
       await step("expect connection indicator absent", () => expect(page.getByTestId("ops-connection")).toHaveCount(0))
-      // 接続を失う：重大な事項として先頭に示し、処理の操作を止める（佐藤は、九州支店では閲覧者のため、本社営業部で確かめる）
+      // 接続を失う：題名の右の確保した場所に示し（一覧に行を加えない）、処理の操作を止める（佐藤は、九州支店では閲覧者のため、本社営業部で確かめる）
       await step("select workspace ws_hq", () => panel.getByTestId("reference-verify-workspace").selectOption("ws_hq"))
       await step("expect approval enabled before offline", () => expect(page.getByTestId("ops-queue-list").getByRole("button", { name: "承認" }).first()).toBeEnabled())
       await step("request offline connection", () => page.evaluate(() => window.__fdReference!.control.setConnection(false)))
-      await step("expect connection issue first", () => expect(page.getByTestId("ops-issue-list").locator("li").first()).toContainText("サービスに接続できません"))
-      await step("expect offline connection indicator", () => expect(page.getByTestId("ops-connection")).toContainText("接続できません"))
-      // 切断の間は、事項の「状態を確認」は、接続の事項の説明を理由として参照する（同じ趣旨の文を重ねない）
-      const offlineDescription = page.getByTestId("ops-issue-list").locator('li[data-issue-id="connection"] p[id]')
-      await step("expect offline reason association", async () => expect(page.getByTestId("ops-issue-check-job_0005")).toHaveAttribute("aria-describedby", (await offlineDescription.getAttribute("id")) as string))
-      await step("expect no duplicate block reason", () => expect(page.getByTestId("ops-issues").getByTestId("ops-block-reason")).toHaveCount(0))
+      await step("expect offline connection indicator", () => expect(page.getByTestId("ops-connection")).toHaveText("接続できません"))
+      await step("expect connection absent from the issue list", () => expect(page.getByTestId("ops-issue-list")).not.toContainText("サービスに接続できません"))
+      await step("open connection detail", () => page.getByTestId("ops-connection").click())
+      await step("expect connection detail and retry", async () => {
+        await expect(page.getByTestId("ops-state-detail")).toContainText("サービスに接続できません")
+        await expect(page.getByTestId("ops-state-detail")).toContainText("接続を確認するまで、処理の操作はできません。")
+        await expect(page.getByTestId("ops-state-detail").getByRole("button", { name: "再接続を試す" })).toBeEnabled()
+      })
+      await step("expect offline reason association", () => expect(page.getByTestId("ops-issue-check-job_0005")).toHaveAccessibleDescription("接続できないため、処理できません。接続を確かめてから、もう一度操作してください。"))
       const approve = page.getByTestId("ops-queue-list").getByRole("button", { name: "承認" }).first()
       await step("expect approval disabled offline", () => expect(approve).toBeDisabled())
       await step("request online connection", () => page.evaluate(() => window.__fdReference!.control.setConnection(true)))
-      await step("expect connection issue absent", () => expect(page.getByTestId("ops-issue-list")).not.toContainText("サービスに接続できません"))
+      await step("expect connection detail closed", () => expect(page.getByTestId("ops-state-detail")).toHaveCount(0))
+      await step("expect connection state absent", () => expect(page.getByTestId("ops-connection")).toHaveCount(0))
       await step("expect approval enabled after online", () => expect(approve).toBeEnabled())
     })
   })
@@ -188,13 +192,30 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
   test("a partial outage affects only its region; other regions keep working", async ({ page }) => {
     await open(page)
     await page.evaluate(() => window.__fdReference!.control.setServiceHealth("applications", "outage"))
-    await expect(page.getByTestId("ops-issue-list")).toContainText("申込：停止中")
-    await expect(page.getByTestId("ops-queue").getByTestId("ops-region-unavailable")).toBeVisible()
-    await expect(page.getByTestId("ops-queue-list")).toHaveCount(0)
+    // 機能の問題は、題名の右の確保した場所に示し、影響を Popover に置く（一覧に行を加えない）
+    await expect(page.getByTestId("ops-service-state")).toHaveText("機能の問題 1件")
+    await page.getByTestId("ops-service-state").click()
+    await expect(page.getByTestId("ops-service-issues")).toContainText("申込：停止中")
+    await page.keyboard.press("Escape")
+    // 前に取得した申込は残し、現在の一覧ではないことを見出しの右に示し、処理を止める
+    const queue = page.getByTestId("ops-queue")
+    const approve = page.getByTestId("ops-queue-list").getByRole("button", { name: "承認" }).first()
+    await expect(queue.locator("[data-slot=analysis-region-refresh-failed]")).toHaveText("更新停止")
+    await expect(queue.getByRole("alert")).toContainText("申込を利用できないため、処理を待っている申込を更新していません")
+    await expect(approve).toHaveAttribute("aria-disabled", "true")
+    await expect(approve).toHaveAccessibleDescription("申込を利用できないため、操作できません。")
     await expect(page.getByTestId("ops-job-list")).toBeVisible()
+    await expect(page.getByTestId("ops-job-check-job_0005")).toBeEnabled()
     await expect(page.getByTestId("ops-workload").getByTestId("ops-pending")).toBeVisible()
+    // 影響を開いたまま回復したら、閉じて、フォーカスをページのタイトルへ移す
+    await page.getByTestId("ops-service-state").click()
+    await expect(page.getByTestId("ops-service-issues").getByRole("listitem")).toHaveCount(1)
     await page.evaluate(() => window.__fdReference!.control.setServiceHealth("applications", "operational"))
-    await expect(page.getByTestId("ops-queue-list")).toBeVisible()
+    await expect(page.getByTestId("ops-state-detail")).toHaveCount(0)
+    await expect(page.getByTestId("operational-dashboard").locator("h1")).toBeFocused()
+    await expect(page.getByTestId("ops-service-state")).toBeHidden()
+    await expect(approve).toBeEnabled()
+    await expect(queue.locator("[data-slot=analysis-region-refresh-failed]")).toBeHidden()
   })
 
   test("an unknown job is queried, not re-run; the result is shown after the server confirms it", async ({ page }) => {
@@ -359,7 +380,7 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("ops-issues").getByRole("heading", { level: 2 })).toBeFocused()
   })
 
-  test("while the connection is not confirmed, processing is blocked with the reason next to the actions", async ({ page }) => {
+  test("while the connection is not confirmed, processing is blocked with the reason as the description of the actions", async ({ page }) => {
     await open(page)
     await expect(page.getByTestId("ops-queue-list").getByRole("button", { name: "承認" }).first()).toBeEnabled()
     // 疎通の確認を保留し、確かめ直させる（組織を切り替えて戻ると、接続先が変わり、確認をやり直す）
@@ -367,16 +388,15 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     const panel = await openVerify(page)
     await panel.getByTestId("reference-verify-workspace").selectOption("ws_kyushu")
     await panel.getByTestId("reference-verify-workspace").selectOption("ws_hq")
-    await expect(page.getByTestId("ops-connection")).toContainText("接続を確認しています")
+    await expect(page.getByTestId("ops-connection")).toHaveText("接続を確認中")
     const approve = page.getByTestId("ops-queue-list").getByRole("button", { name: "承認" }).first()
     await expect(approve).toHaveAttribute("aria-disabled", "true")
-    // 理由は、操作のある領域ごとに、操作の近くに示す。止めた操作は、同じ領域の理由を参照する
-    const reason = page.getByTestId("ops-queue").getByTestId("ops-block-reason")
-    await expect(reason).toHaveText("接続を確認しています。確認できるまで、処理できません。")
-    await expect(approve).toHaveAttribute("aria-describedby", new RegExp(await reason.getAttribute("id") as string))
-    const jobReason = page.getByTestId("ops-jobs").getByTestId("ops-block-reason")
-    await expect(page.getByTestId("ops-job-list").getByRole("button", { name: /状態を確認/ })).toHaveAttribute("aria-describedby", (await jobReason.getAttribute("id")) as string)
-    await expect(page.getByTestId("ops-job-list").getByRole("button", { name: /状態を確認/ })).toHaveAttribute("aria-disabled", "true")
+    // 理由は、見える行にせず、止めた操作の説明にする（押したときの表示は pages-temporary-reason.spec.ts で確かめる）
+    const reason = "接続を確認しています。確認できるまで、処理できません。"
+    await expect(approve).toHaveAccessibleDescription(reason)
+    const jobCheck = page.getByTestId("ops-job-list").getByRole("button", { name: /状態を確認/ })
+    await expect(jobCheck).toHaveAccessibleDescription(reason)
+    await expect(jobCheck).toHaveAttribute("aria-disabled", "true")
     await page.evaluate(async () => {
       const c = window.__fdReference!.control
       c.unhold("system.probe")
@@ -868,14 +888,14 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
       await open(page)
       // 部分的な障害（申込の機能だけが停止）と、切断を、別の画像にする
       await page.evaluate(() => window.__fdReference!.control.setServiceHealth("applications", "outage"))
-      await expect(page.getByTestId("ops-queue").getByTestId("ops-region-unavailable")).toBeVisible()
+      await expect(page.getByTestId("ops-queue").locator("[data-slot=analysis-region-refresh-failed]")).toBeVisible()
       await shot("operational-outage")
       await page.evaluate(() => {
         const c = window.__fdReference!.control
         c.setServiceHealth("applications", "operational")
         c.setConnection(false)
       })
-      await expect(page.getByTestId("ops-issue-list")).toContainText("サービスに接続できません")
+      await expect(page.getByTestId("ops-connection")).toHaveText("接続できません")
       await shot("operational-offline", false)
     }
   })

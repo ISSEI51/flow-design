@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 
 import { DEMO_PASSWORD } from "../src/reference"
-import { expectOfflineWordInHeader, openedOverlay, visibleText } from "./helpers"
+import { brokenWords, expectOfflineWordInHeader, replaceText, openedOverlay, visibleText } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { expectRoute, expectSidebarItems, hashOf, openAccountMenu, openApp, openAppAs, openFromSidebar, routeOf, signInWithForm } from "./pages-app-helpers"
 
@@ -337,6 +337,35 @@ test.describe("system states and session", () => {
     await expect(banner.locator("[data-slot=system-banner-item]")).toHaveAttribute("data-condition", "offline")
     await expectOfflineWordInHeader(page, banner, page.getByTestId("app-header-workspace"))
   })
+
+  for (const locale of ["ja", "en"] as const)
+    test(`the header shows "checking the connection" in words that are not broken, with a long workspace name and with 200% text (${locale})`, { tag: "@webkit" }, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      if (locale === "en") {
+        await page.addInitScript(() => {
+          if (location.pathname === "/" && !location.search) history.replaceState(null, "", `/?locale=en${location.hash}`)
+        })
+      }
+      await openAppAs(page, "usr_sato", "?route=data.list")
+      await expect(page.getByTestId("data-list-create")).toBeVisible()
+      await page.evaluate(() => {
+        window.__fdReference!.control.hold("system.probe")
+        window.__fdReference!.control.setConnection(false)
+      })
+      const banner = page.getByTestId("app-banner")
+      const shown = banner.locator("[data-slot=system-banner-item]")
+      await expect(shown).toHaveAttribute("data-condition", "offline")
+      await page.evaluate(() => window.__fdReference!.control.setConnection(true))
+      await expect(shown).toHaveAttribute("data-condition", "connecting")
+      await replaceText(page.getByTestId("app-header-workspace"), "東日本エンタープライズ営業本部 首都圏第一営業部")
+      for (const [width, size] of [[390, "100%"], [320, "100%"], [390, "200%"]] as const) {
+        await page.setViewportSize({ width, height: 844 })
+        await page.evaluate((size) => (document.documentElement.style.fontSize = size), size)
+        await expect.poll(() => visibleText(shown), `${width}px, ${size}`).toMatch(locale === "en" ? /^(Checkingconnection|Onlinecheck)$/ : /^接続確認中$/)
+        expect(await brokenWords(banner), `${width}px, ${size}`).toEqual([])
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+      }
+    })
 
   test("signing out with unsaved changes asks first, then shows the sign-in screen without the previous page", async ({ page }) => {
     await openAppAs(page, "usr_sato", "?route=data.edit&customerId=cus_0002")

@@ -112,9 +112,43 @@ export async function expectOfflineWordInHeader(page: Page, banner: Locator, nam
   }
   await page.setViewportSize({ width: 390, height: 844 })
   await page.evaluate(() => (document.documentElement.style.fontSize = "200%"))
-  await expect.poll(() => visibleText(banner), { message: "390px, 200%" }).toContain("オフライン")
+  // 「オフライン」は 1 行に収まらないため、短い語で示す
+  await expect.poll(() => visibleText(banner), { message: "390px, 200%" }).toContain("未接続")
+  expect(await brokenWords(banner), "390px, 200%").toEqual([])
   expect(await noOverflow()).toBe(true)
 }
+
+/**
+ * System Banner（placement="header"）の、狭い場所の分類の語のうち、語の途中で改行しているものと、行が切れて見えないもの。
+ * 改行できる位置は、空白と、決めた位置（部品が分けた文字の要素の境目）
+ */
+export const brokenWords = (banner: Locator) =>
+  banner.locator("[data-slot=system-banner-label]").evaluate((label) => {
+    const found: string[] = []
+    const area = label.getBoundingClientRect()
+    const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      // ほかの問題の件数（+1）は、語ではない
+      if (node.parentElement!.closest("[aria-hidden=true]")) continue
+      const text = node.nodeValue!
+      let line: number | null = null
+      for (let i = 0; i < text.length; i++) {
+        if (!text[i].trim()) {
+          line = null
+          continue
+        }
+        const range = document.createRange()
+        range.setStart(node, i)
+        range.setEnd(node, i + 1)
+        const box = range.getBoundingClientRect()
+        if (box.width === 0) continue
+        if (line !== null && Math.abs(box.top - line) > 4) found.push(`${text}: broken before ${text[i]}`)
+        if (box.bottom > area.bottom + 4 || box.right > area.right + 1) found.push(`${text}: cut at ${text[i]}`)
+        line = box.top
+      }
+    }
+    return found
+  })
 
 /** ヘッダーのボタンの位置を確かめる画面の幅（null は project の幅）と、文字の拡大 */
 export const HEADER_CASES = [

@@ -20,7 +20,7 @@ button-page.tsx	button-page.tsx:90	direct i18nText literal	compared at direct ca
 button-page.tsx	button-page.tsx:93	direct i18nText literal	compared at direct call	Tab キーで移動する	Move with Tab key
 button-page.tsx	button-page.tsx:93	direct i18nText literal	compared at direct call	フォーカス	Focus
 button-page.tsx	button-page.tsx:94	direct i18nText literal	compared at direct call	前へ	Previous
-button-page.tsx	button-page.tsx:97	direct i18nText literal	corrected in this pass	押せない理由を、近くの文字で示す	Explain nearby why the button is disabled.
+button-page.tsx	button-page.tsx:97	direct i18nText literal	corrected in this pass	続く理由は近くの文字で示す。接続など、現れて消える理由は、押したときに示す	Explain lasting reasons nearby. Show reasons that come and go, such as the connection, when the button is pressed.
 button-page.tsx	button-page.tsx:101	direct i18nText literal	corrected in this pass	必須の項目を入力すると押せる	Available after required fields are completed.
 button-page.tsx	button-page.tsx:103	source substring or JSX sample; no active literal key	not an active dictionary call	 秒	Seconds
 button-page.tsx	button-page.tsx:103	direct i18nText literal	corrected in this pass	押すと 2 秒間処理中になる。幅は変わらない	Pressing shows a processing state for 2 seconds without changing the button width.

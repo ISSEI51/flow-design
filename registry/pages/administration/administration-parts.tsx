@@ -53,9 +53,9 @@ export function administrationRestrictionText<P extends string, F extends string
     case "unresolved":
       return {
         loading: "Checking permissions",
-        error: "Could not check permissions. This action is unavailable until the check succeeds",
+        error: "Could not check permissions. Unavailable until the check succeeds",
         refreshing: "Checking current permissions",
-        stale: "Could not check current permissions. This action is unavailable until the check succeeds",
+        stale: "Could not check current permissions. Unavailable until the check succeeds",
       }[reason.status]
     case "entitlement":
       if (reason.missing.length > 0) return "This action is unavailable"
@@ -70,8 +70,8 @@ export function administrationRestrictionText<P extends string, F extends string
       return "This feature is temporarily unavailable because of a service issue"
     case "connectivity":
       return reason.status === "unconfirmed"
-        ? "Checking the connection. This action is unavailable until the check succeeds"
-        : "This action is unavailable offline. It will be available when the connection returns"
+        ? "Checking the connection. Unavailable until confirmed"
+        : "Unavailable offline. Available again when the connection returns"
     case "pending":
       return "Wait for the current operation to finish"
   }

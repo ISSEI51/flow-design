@@ -61,7 +61,8 @@ async function signInAs(page: Page, email: string, query = "") {
 /**
  * 検証用の操作を開く。上のページの読み込みが終わるまで待ってから、1 回だけ押す。読み込みの途中では、内容が加わるたびにボタンが下へ動く。
  * 押してから離すまでの間に動くと、ブラウザは click を発生させない（CI の run 51402630922：y 434 → 684）。
- * 押しても開かない場合は失敗にする（押し直さない）
+ * 押しても開かない場合は失敗にする（押し直さない）。
+ * ホームで使う条件：ロールが customers.view を持ち、顧客の取得が成功すること。どちらかを満たさない場合は、最近の顧客が現れず、ここで時間切れになる
  */
 async function openVerify(page: Page) {
   const toggle = page.getByTestId("acct-verify-toggle")

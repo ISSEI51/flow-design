@@ -11,6 +11,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/components/ui/toast"
 import { MinimalShell } from "@/patterns/app-shell"
 import { useBrowseData } from "@/patterns/browse-data"
+import type { RestrictionKind } from "@/patterns/access-decision"
+import { BlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 import { JobStatusItem, JobStatusList } from "@/patterns/job-status"
 import { useScopeGuard } from "@/patterns/scope-guard"
 import { SystemBanner, type SystemBannerIssue, type SystemBannerNotice } from "@/patterns/system-banner"
@@ -340,7 +342,7 @@ export function buildSystemIssues(
       condition: "connecting",
       scope: "product",
       // 一度も接続を確認していない場合は「再接続」としない
-      title: c.confirmedAt === null ? "サービスに接続しています" : "再接続しています",
+      title: c.confirmedAt === null ? "サービスへの接続を確認しています" : "再接続しています",
       impact: "接続を確認できるまで、保存と削除はできません。",
       // 回数は画面にだけ示す。読み上げは問題の分類が変わったときだけ（SystemBanner）
       action: c.attempt > 0 ? `自動で確認しています（${c.attempt} 回失敗しました）。` : undefined,
@@ -950,6 +952,7 @@ function ExportAction({ monitor, workspace }: { monitor: SystemMonitor; workspac
         kinds={["export"]}
         compact
         unavailableReason={!availability.allowed ? mutationReason(availability.reason, "書き出しを開始") : undefined}
+        unavailableKind="connectivity"
       />
       {/* 閉じられるお知らせを閉じた後も、重大な制限は操作の近くで確認できるようにする */}
       <T>{maintenance.map((m) => (
@@ -1041,6 +1044,7 @@ export function BackgroundJobsPanel({
   notifyWith = "live-region",
   compact = false,
   unavailableReason,
+  unavailableKind,
   canStart,
 }: {
   monitor: SystemMonitor
@@ -1052,6 +1056,8 @@ export function BackgroundJobsPanel({
   compact?: boolean
   /** 開始できない理由（オフライン、メンテナンスなど）。渡すと開始の操作を無効にする */
   unavailableReason?: string
+  /** 理由の種類。接続とサービスの状態（現れて消える理由）は、見える行にせず、押したときに示す */
+  unavailableKind?: RestrictionKind | null
   /**
    * 開始の直前に、最新の状態（権限など）で開始してよいかを確かめる（製品の関数）。開始できない理由を返すと始めない。
    * 描画の時点の unavailableReason だけでは、権限の変更の知らせの後、画面の更新の前に押された場合を止められないため
@@ -1216,10 +1222,11 @@ export function BackgroundJobsPanel({
   }
 
   const disabled = Boolean(unavailableReason) || starting
+  const { pressProps, pressReason } = useBlockedPress()
   const reasonId = `sys-jobs-reason-${workspace}-${compact ? "c" : "f"}`
   return (
     <div data-testid={compact ? "sys-export-jobs" : "sys-jobs"} data-workspace={workspace} className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2" {...pressProps}>
         <T>{kinds.map((kind) => (
           <Button
             key={kind}
@@ -1227,6 +1234,7 @@ export function BackgroundJobsPanel({
             size="sm"
             disabled={disabled}
             loading={starting}
+            focusableWhenDisabled
             aria-describedby={unavailableReason ? reasonId : undefined}
             onClick={() => start(kind)}
           >
@@ -1240,10 +1248,11 @@ export function BackgroundJobsPanel({
         )}
       </div>
       <T>{unavailableReason && (
-        <p id={reasonId} className="text-ui text-muted-foreground" data-testid="sys-jobs-reason">
+        <BlockedReason id={reasonId} kind={unavailableKind} data-testid="sys-jobs-reason">
           <T>{unavailableReason}</T>
-        </p>
+        </BlockedReason>
       )}</T>
+      {pressReason}
       <T>{current.message && (
         <p className="text-ui text-muted-foreground" data-testid="sys-jobs-message">
           <T>{current.message}</T>
@@ -2040,20 +2049,15 @@ function CallConnectionPanel({ api, target, mode }: { api: SystemApi; target: Ca
     c.status === "offline" ? "offline" : c.status === "connecting" ? "connecting" : c.status === "unknown" ? "unknown" : "operational"
   const label = locale === "en"
     ? condition === "operational" ? `Connected to ${systemAccountText(callTargets[target], locale)}`
-      : condition === "connecting" ? c.confirmedAt === null ? "Connecting" : "Reconnecting"
-      : condition === "offline" ? "Disconnected" : c.checking ? "Checking connection" : "Connection not checked"
+      : condition === "offline" ? "Disconnected" : condition === "connecting" || c.checking ? "Checking connection" : "Connection not checked"
     :
     condition === "operational"
       ? `${callTargets[target]}に接続しています`
-      : condition === "connecting"
-        ? c.confirmedAt === null
-          ? "接続しています"
-          : "再接続しています"
-        : condition === "offline"
-          ? "接続していません"
-          : c.checking
-            ? "接続を確認しています"
-            : "接続を確認していません"
+      : condition === "offline"
+        ? "接続していません"
+        : condition === "connecting" || c.checking
+          ? "接続を確認しています"
+          : "接続を確認していません"
   // 通話の開始は、接続を確認できた間だけ（確認していない接続を確認済みとして扱わない）
   const call = getMutationAvailability({ connectivity: c.status })
   // 業務の要求（疎通の確認の API がない製品）。始めたときの接続先を渡し、変わった後の応答を反映しない

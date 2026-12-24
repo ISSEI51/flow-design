@@ -86,6 +86,8 @@ export const PAGES_CHROMIUM_SHARDS = Object.freeze({
   "pages-settings-organization.spec.ts": 1,
   "pages-settings-profile.spec.ts": 2,
   "pages-settings-screenshots.spec.ts": 2,
+  // Added after the measurement (item 70): pages-chromium-2, because the spec file added before it went to pages-chromium-1.
+  "pages-temporary-reason.spec.ts": 2,
   "pages-workflows-import.spec.ts": 1,
   "pages-workflows-registration.spec.ts": 1,
   "pages-workflows-screenshots.spec.ts": 2,
