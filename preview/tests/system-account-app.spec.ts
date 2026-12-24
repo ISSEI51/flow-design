@@ -926,6 +926,7 @@ test.describe("Account app: loading the home page", { tag: "@webkit" }, () => {
       holdWhen: ((r: { kind: string }) => boolean) | null
       held: { kind: string }[]
       releaseHeld: () => Promise<number>
+      snapshot: () => { visibility: Record<string, string> }
     }
     __fdSaSystemServer: { latency: Record<string, number> }
     __moves: Record<string, string[]>
@@ -1124,6 +1125,7 @@ test.describe("Account app: loading the home page", { tag: "@webkit" }, () => {
     // 非表示の保存の失敗：再表示のボタンが消え、Checklist に戻る
     await show(page).click()
     await expect(checklist).toBeFocused()
+    await expect.poll(() => page.evaluate(() => (window as unknown as HomeServers).__fdSaOnboardingServer.snapshot().visibility["u-sato:hq"])).toBe("expanded")
     await settle(page)
     await failNextSave(page)
     await checklist.getByRole("button", { name: "非表示にする" }).click()
@@ -1152,6 +1154,8 @@ test.describe("Account app: loading the home page", { tag: "@webkit" }, () => {
     await expect(status).not.toHaveAttribute("aria-current")
     await status.click()
     await expect(h1(page)).toHaveText("稼働状況")
+    // モバイルの Sidebar は、項目を押すと閉じる。閉じ終わってから開き直す
+    await expect(page.locator("[data-slot=sidebar][data-mobile=true]")).toHaveCount(0)
     await expect(await accountMenu(page)).toBeVisible()
     await expect(await current()).toHaveCount(0)
     await (await accountMenu(page)).click()

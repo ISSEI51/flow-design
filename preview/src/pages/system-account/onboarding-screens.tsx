@@ -201,24 +201,26 @@ export function useChecklistFocus(hidden: boolean) {
   const checklist = useRef<HTMLElement | null>(null)
   const button = useRef<HTMLElement | null>(null)
   const pressed = useRef(false)
-  const removedWithFocus = useRef(false)
+  const removedWithFocus = useRef<HTMLElement | null>(null)
   const shown = useRef(hidden)
   // ref の後始末は、要素を取り除く直前に呼ばれる。このときは、まだフォーカスの位置がわかる
   const attach = (target: typeof checklist, node: HTMLElement | null) => {
     if (!node) return
     target.current = node
+    // 要素を残したまま ref だけを付け直した場合（StrictMode）は、取り除かれていない
+    if (removedWithFocus.current === node) removedWithFocus.current = null
     return () => {
-      if (node.contains(document.activeElement)) removedWithFocus.current = true
+      if (node.contains(document.activeElement)) removedWithFocus.current = node
       target.current = null
     }
   }
   const checklistRef = useCallback((node: HTMLElement | null) => attach(checklist, node), [])
   const buttonRef = useCallback((node: HTMLElement | null) => attach(button, node), [])
   useEffect(() => {
-    const move = shown.current !== hidden && (pressed.current || removedWithFocus.current)
+    const move = shown.current !== hidden && (pressed.current || removedWithFocus.current !== null)
     shown.current = hidden
     pressed.current = false
-    removedWithFocus.current = false
+    removedWithFocus.current = null
     if (move) (hidden ? button : checklist).current?.focus()
   })
   return {
