@@ -1160,6 +1160,8 @@ test.describe("Account app: loading the home page", { tag: "@webkit" }, () => {
     await expect(await current()).toHaveCount(0)
     await (await accountMenu(page)).click()
     await expect(status).toHaveAttribute("aria-current", "page")
+    // メニューは、表示した後にフォーカスを受け取る。その前の Escape は、メニューに届かない
+    await expect(page.getByRole("menu")).toBeFocused()
     await page.keyboard.press("Escape")
     await expect(status).toHaveCount(0)
     await closeSidebar(page)
