@@ -34,7 +34,7 @@ function DropdownMenuTrigger(props: MenuPrimitive.Trigger.Props) {
 //   Safari のタッチも止まると考えられる（推測。iPhone では確かめていない）。スクロールの途中で端に達した操作は止められない
 //   ため、overscroll-contain も残す。docs/web/components/dropdown-menu.md の 5 章。
 const popupClassName = cn(
-  "max-h-(--available-height) max-w-(--available-width) min-w-48 overflow-x-hidden overflow-y-auto overscroll-contain p-2",
+  "max-h-(--available-height) max-w-(--available-width) min-w-[min(12rem,var(--available-width))] overflow-x-hidden overflow-y-auto overscroll-contain p-2",
   "rounded-md border border-border bg-popover text-ui text-popover-foreground shadow-menu outline-none",
   "origin-(--transform-origin) transition-[opacity,scale] duration-(--duration-normal) ease-enter data-ending-style:ease-exit",
   "data-starting-style:opacity-0 data-ending-style:opacity-0",

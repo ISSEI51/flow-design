@@ -988,7 +988,7 @@
     {
       "title": "Variants and anatomy",
       "sourceHeading": "3. Anatomy",
-      "text": "Menu (DropdownMenuContent): 12px rounded corners, 8px margins, 1px border, popover, and shadow. Width 192px or more: rounded-md, p-2, border-border, shadow-menu, min-w-48 Item (DropdownMenuItem): Height 40px or more, rounded corners 8px, left and right margins 12px, text 14px: min-h-10, rounded-sm, px-3, text-ui Icon: 20px, spacing between text 8px: size-5, gap-2 Highlight (hover): accent surface: data-highlighted:bg-accent Focus (keypress): accent surface and 2px frame inside the item: focus-visible:focus-ring, offset −2px Dangerous operation: Destructive of text and icons. Highlight side is accent: text-destructive Divider: 1px border, top and bottom 8px: h-px, my-2 Group name (DropdownMenuLabel): 12px, muted-foreground: text-caption"
+      "text": "Menu (DropdownMenuContent): 12px rounded corners, 8px margins, 1px border, popover, and shadow. Width 192px or more (up to the width of the window when enlarged text does not fit): rounded-md, p-2, border-border, shadow-menu, min-w-[min(12rem,var(--available-width))] Item (DropdownMenuItem): Height 40px or more, rounded corners 8px, left and right margins 12px, text 14px: min-h-10, rounded-sm, px-3, text-ui Icon: 20px, spacing between text 8px: size-5, gap-2 Highlight (hover): accent surface: data-highlighted:bg-accent Focus (keypress): accent surface and 2px frame inside the item: focus-visible:focus-ring, offset −2px Dangerous operation: Destructive of text and icons. Highlight side is accent: text-destructive Divider: 1px border, top and bottom 8px: h-px, my-2 Group name (DropdownMenuLabel): 12px, muted-foreground: text-caption"
     },
     {
       "title": "Variant rules",

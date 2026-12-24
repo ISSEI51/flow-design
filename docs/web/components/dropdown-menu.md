@@ -37,7 +37,7 @@
 
 | 部分 | 値 | トークン |
 | --- | --- | --- |
-| メニュー（`DropdownMenuContent`） | 角丸 12px、余白 8px、1px の `border`、`popover`、影。幅 192px 以上 | `rounded-md`、`p-2`、`border-border`、`shadow-menu`、`min-w-48` |
+| メニュー（`DropdownMenuContent`） | 角丸 12px、余白 8px、1px の `border`、`popover`、影。幅 192px 以上（文字を拡大して画面に収まらない場合は、画面の幅まで） | `rounded-md`、`p-2`、`border-border`、`shadow-menu`、`min-w-[min(12rem,var(--available-width))]` |
 | 項目（`DropdownMenuItem`） | 高さ 40px 以上、角丸 8px、左右の余白 12px、文字 14px | `min-h-10`、`rounded-sm`、`px-3`、`text-ui` |
 | アイコン | 20px、文字との間隔 8px | `size-5`、`gap-2` |
 | ハイライト（ホバー） | `accent` の面 | `data-highlighted:bg-accent` |

@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { openedOverlay } from "./helpers"
+import { menuOverflow, openedOverlay } from "./helpers"
 import { openAppAs } from "./pages-app-helpers"
 import { collectPageErrors } from "./page-errors"
 
@@ -516,5 +516,22 @@ test.describe("200% の文字", { tag: "@webkit" }, () => {
           expect(await overflow(), `${state}, ${width}px`).toBe(0)
         }
       }
+    })
+
+  // 修正の前：最小の幅（15rem）が 480px になり、390px の画面でメニューの右が外に出た
+  for (const [name, route, trigger] of [
+    ["Customer list", "data.customers", "app-account-menu"],
+    ["Settings", "settings.profile", "settings-account-menu"],
+  ] as const)
+    test(`${name}: with 200 % text the account menu stays inside the window`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await open(page, route)
+      await page.evaluate(() => { document.documentElement.style.fontSize = "200%" })
+      await page.locator("[data-slot=sidebar-trigger]").first().click()
+      await openedOverlay(page.locator("[data-slot=sidebar][data-mobile=true]"))
+      await page.getByTestId(trigger).click()
+      const menu = page.locator("[data-slot=dropdown-menu-content]")
+      await openedOverlay(menu)
+      expect(await menuOverflow(menu)).toEqual({ left: 0, right: 0, inside: 0 })
     })
 })

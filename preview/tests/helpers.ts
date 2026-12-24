@@ -292,6 +292,13 @@ export async function openedOverlay(l: Locator) {
   await animationsDone(l)
 }
 
+/** 開いたメニューの端が画面の外に出ず、中の文字とアイコンが横に切れていない（値は、はみ出した長さ px） */
+export const menuOverflow = (menu: Locator) =>
+  menu.evaluate((e) => {
+    const r = e.getBoundingClientRect()
+    return { left: Math.max(0, Math.round(-r.left)), right: Math.max(0, Math.round(r.right - innerWidth)), inside: e.scrollWidth - e.clientWidth }
+  })
+
 // Chromium の CDP でタッチの操作を送る（(x, y) から指を dy 動かして離す。12 回に分けて 16ms ごと）。Playwright は WebKit に
 // タッチのスクロールを送れない。
 export async function touchDrag(page: Page, x: number, y: number, dy: number) {

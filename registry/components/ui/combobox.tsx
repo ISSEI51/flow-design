@@ -359,7 +359,7 @@ function ComboboxContent({
         <ComboboxPrimitive.Popup
           data-slot="combobox-content"
           className={cn(
-            "group/combobox-content relative flex max-h-[min(var(--available-height),24rem)] w-(--anchor-width) max-w-(--available-width) min-w-64 flex-col overflow-hidden",
+            "group/combobox-content relative flex max-h-[min(var(--available-height),24rem)] w-(--anchor-width) max-w-(--available-width) min-w-[min(16rem,var(--available-width))] flex-col overflow-hidden",
             "rounded-xl border border-border bg-popover text-popover-foreground shadow-menu outline-none",
             "origin-(--transform-origin) transition-[opacity,scale] duration-(--duration-normal) ease-enter",
             "data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:ease-exit",
