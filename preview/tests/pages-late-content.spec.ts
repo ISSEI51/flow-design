@@ -95,6 +95,12 @@ const recheckAccess = (page: Page) =>
     c.setRolePermissions("rol_hq_viewer", [...c.data().roles.find((r) => r.id === "rol_hq_viewer")!.permissions])
   })
 
+/** kind のほかの要求がすべて終わるまで待つ */
+const settledExcept = async (page: Page, kind: string) => {
+  await expect.poll(() => page.evaluate((k) => window.__fdReference!.control.requests().filter((r) => !r.settled && !r.aborted && r.kind !== k).length, kind)).toBe(0)
+  await frames(page)
+}
+
 type Place = { name: string; x: number; y: number; hit: boolean }
 /** 開いた時点の、すべての操作。以後は同じ要素の位置を比べる */
 const watch = (popup: Locator) => popup.evaluate((d) => { window.__fdControls = [d, ...d.querySelectorAll("button,a[href],input:not([aria-hidden=true]),[role=radio]")] })
@@ -883,6 +889,38 @@ test.describe("conditions of the Data List", { tag: "@webkit" }, () => {
         const texts = await chips.allInnerTexts()
         const names = texts.filter((t) => /[:：]/.test(t))
         expect(names.at(-1), names.join(" / ")).toContain(owner)
+      }
+    })
+})
+
+test.describe("confirmation of the role editor", { tag: "@webkit" }, () => {
+  for (const locale of LOCALES)
+    test(`${locale}: the effect that is requested again keeps every control in its place`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" })
+      await page.goto(`/${locale === "en" ? "?locale=en" : ""}#/pages-role-management?route=admin.roles&roleId=rol_hq_lead&mode=edit`)
+      await page.getByTestId("roles-editor-perm-check-audit.view").click()
+      const dialog = page.getByTestId("roles-impact-dialog")
+      const action = dialog.locator("[data-slot=alert-dialog-footer] button").last()
+      for (const size of SIZES) {
+        await setSize(page, size)
+        await page.getByTestId("roles-editor-save").click()
+        await openedOverlay(dialog)
+        await expect(action).not.toHaveAttribute("aria-disabled", "true")
+        await watch(dialog)
+        const before = await places(page)
+        await hold(page, "roles.impact")
+        // ほかの人の変更：影響を取得し直す
+        await recheckAccess(page)
+        await expect.poll(() => heldCount(page, "roles.impact")).toBeGreaterThan(0)
+        await settledExcept(page, "roles.impact")
+        await expectSamePlaces(page, before, label(size, "the effect is requested again"))
+        await expect(action).toHaveAttribute("aria-disabled", "true")
+        await expect(action).toHaveAccessibleDescription(locale === "en" ? "Checking the impact" : "影響を確認しています")
+        await release(page, "roles.impact")
+        await expect(action).not.toHaveAttribute("aria-disabled", "true")
+        await expectSamePlaces(page, before, label(size, "the effect arrives"))
+        await page.keyboard.press("Escape")
+        await expect(dialog).toHaveCount(0)
       }
     })
 })

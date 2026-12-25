@@ -1132,7 +1132,8 @@ function RoleEditor<P extends string, F extends string, R extends string>({
           }
           confirmLabel={t("保存する")}
           targetKey={impactShown ? JSON.stringify([impactShown.impactKey, granted]) : undefined}
-          blockedReasonKind={impactReady ? blockedKind : null}
+          // 影響を取得し直している間は、前の影響を残し、理由の行を加えない（操作の位置を変えない）。取得の失敗は、見える文で示す
+          blockedReasonKind={impactReady ? blockedKind : impact.status === "error" || impact.refreshFailed ? null : "pending"}
           blockedReason={t(!impactReady ? (impact.status === "error" || impact.refreshFailed ? "影響を確認できませんでした" : "影響を確認しています") : (blockedReason ?? undefined))}
           onConfirm={async () => {
             if (!impactShown || !impactReady) return { error: "影響を確認できていません。" }
