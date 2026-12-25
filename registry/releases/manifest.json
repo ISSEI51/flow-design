@@ -1,5 +1,5 @@
 {
-  "latest": "v0.1.5",
+  "latest": "v0.2.0",
   "cli": "4.23.1",
   "versions": {
     "v0.1.0": {
@@ -1522,7 +1522,7 @@
       }
     },
     "v0.2.0": {
-      "status": "candidate",
+      "status": "released",
       "files": {
         "accordion.json": "3c69c52c81e640c80a44e5f8897e9776553c69dcaf0e527c2f6b8d23eda9a610",
         "account-recovery.json": "0f91c828e52353ee22d250adc8b1b362e297cef0ee324c1b730064614c1f2c1b",
@@ -1650,7 +1650,137 @@
           "integrity": "sha512-9xYfIb7f+ppoOSQoMNKOxwg22Ly80P6TzkB58JDLbY4H1ob2ZtogeTAyEYVCSJaOHFI7fhT1HZHRGm7mrxXm2Q=="
         }
       },
-      "release": null
+      "release": {
+        "date": "2026-12-25",
+        "affectedItems": [
+          "alert-dialog",
+          "app-shell",
+          "authentication",
+          "button",
+          "checkbox",
+          "combobox",
+          "command",
+          "date-picker",
+          "dialog",
+          "drawer",
+          "drill-down",
+          "dropdown-menu",
+          "file-upload",
+          "form-layout",
+          "glass",
+          "input",
+          "list-and-detail",
+          "multi-select",
+          "navigation",
+          "page-header",
+          "pagination",
+          "popover",
+          "radio-group",
+          "select",
+          "sheet",
+          "sidebar",
+          "support-hooks-use-cover-height",
+          "support-lib-surface",
+          "switch",
+          "tabs",
+          "textarea",
+          "toast",
+          "tooltip",
+          "view-switching"
+        ],
+        "added": {
+          "ja": [
+            "新しい項目 glass：Sidebar、ヘッダー、メニューと Dialog、操作部品の面を、背後の内容がぼけて透けるガラスの面で表示します。使うかどうかは製品が選びます。項目 glass をインストールし、メニュー、Dialog、Toast を出す部品を含めて、アプリケーション全体を GlassProvider で囲みます。追加の npm パッケージはありません。GlassProvider がない場合、ガラスの追加による DOM、見た目、動作の変化はありません。使い方の例は、公式サイトの Glass のページ（/docs/glass/）にあります。",
+            "glass：一部だけをガラスにする場合は、GlassProvider の parts に sidebar、header、menu、control から選んで渡します。省略すると、すべてがガラスになります。sidebar は Sidebar、header はヘッダーと Bottom Navigation、menu はメニュー、選択肢の一覧、Popover、Tooltip、Toast、Dialog、Drawer、Sheet、control は Button、入力欄、Tabs、Switch などの操作部品です。1 つの部品だけを変える場合は、その部品に surface=\"solid\" または surface=\"glass\" を指定します。surface=\"glass\" は、GlassProvider の中だけで効きます。MultiSelect、Combobox、DatePicker、DateRangePicker の surface は、欄と、欄から開くパネルの両方に効きます。Select では、SelectTrigger と SelectContent のそれぞれに指定します。",
+            "glass：GlassProvider は配置を変えません。デスクトップの Sidebar は variant=\"floating\"、ヘッダーと Bottom Navigation は App Shell の overlay を指定した場合だけガラスになります。モバイルで Sheet に表示する Sidebar は、これらの指定がなくてもガラスになります。表、カード、ページの内容は、不透明の面のままです。",
+            "glass：Registry の部品の位置と大きさ、キーボード操作、フォーカスは、ガラスにしても変わりません。透明を減らす設定、コントラストを上げる設定、強制カラーモード、印刷と、backdrop-filter のないブラウザーでは、標準の面で表示します。透明を減らす設定は、この設定に対応するブラウザーだけで効きます。",
+            "glass：ガラスの面の背後に置く GlassBackground を加えました。灰色の薄い面を描く背景で、使わなくてもかまいません。",
+            "App Shell：overlay を加えました。main を画面全体に広げ、浮かぶ Sidebar、ヘッダー、Bottom Navigation を上に重ねます。main は、パネルが覆う大きさと同じ余白とスクロールの余白を取ります。大きさは、CSS 変数 --app-shell-cover-start、--app-shell-cover-top、--app-shell-cover-bottom で読めます。Sidebar は、variant=\"floating\" を指定し、AppShell の直接の子として置いてください。overlay を指定しない場合の表示は変わりません。",
+            "App Shell：AppShellHeader に variant（auto、bar、buttons）を加えました。overlay でのヘッダーの形を選びます。bar は 1 つのパネル、buttons はボタンごとの丸いパネルです。auto（既定）は、768px 未満で bar、それ以上で buttons になります。buttons では、ヘッダーに直接置いた nav が、すべてのリンクを囲む 1 つのパネルになります。ボタンと nav 以外の文字には面が付かないため、文字を見せるヘッダーでは bar を使ってください。詳しくは、リポジトリの docs/web/patterns/app-shell.md にあります。",
+            "List & Detail：TableScrollArea に underPanel を加えました。App Shell の overlay で、横にスクロールする表を、浮かぶ Sidebar の下まで広げます。始めの側に列を固定した表と、外枠のある表は広げません。",
+            "公式サイトに Glass のページを加えました。Gallery の各ページでは、プレビューの面を「標準」と「ガラス」から選べます。最初は「標準」です。"
+          ],
+          "en": [
+            "New item glass: it shows the surfaces of the Sidebar, the header, menus and dialogs, and the controls as glass: the content behind them shows through, blurred. Each product decides whether to use it. Install the item glass and wrap the whole application in GlassProvider, including the parts that show menus, dialogs and toasts. It needs no additional npm package. Without GlassProvider, the added glass changes nothing in the DOM, the look or the behaviour. The Glass page of the official site (/docs/glass/) has examples.",
+            "glass: to use glass for some groups only, pass a selection of sidebar, header, menu and control to the parts property of GlassProvider. Without parts, all groups are glass. sidebar is the Sidebar; header is the header and the Bottom Navigation; menu is menus, lists of options, Popover, Tooltip, Toast, Dialog, Drawer and Sheet; control is Button, fields, Tabs, Switch and the other controls. To change one component only, set surface=\"solid\" or surface=\"glass\" on it. surface=\"glass\" works only inside GlassProvider. On MultiSelect, Combobox, DatePicker and DateRangePicker, surface applies to the field and to the panel that opens from it. For Select, set it on SelectTrigger and on SelectContent.",
+            "glass: GlassProvider does not change the layout. The Sidebar on the desktop becomes glass only with variant=\"floating\"; the header and the Bottom Navigation only with overlay on the App Shell. The Sidebar in the Sheet on mobile becomes glass without these options. Tables, cards and the content of the page keep the opaque surface.",
+            "glass: with glass, the position and size of the parts of the Registry, the keyboard operation and the focus stay the same. The standard surface is shown with reduced transparency, higher contrast, forced colours, in print, and in browsers without backdrop-filter. The setting for reduced transparency takes effect only in browsers that support it.",
+            "glass: added GlassBackground, a background of light grey planes behind the glass surfaces. Its use is optional.",
+            "App Shell: added overlay. Main fills the window, and the floating Sidebar, the header and the Bottom Navigation lie over it. Main takes padding and scroll padding of the size that the panels cover. The CSS variables --app-shell-cover-start, --app-shell-cover-top and --app-shell-cover-bottom give this size. Set variant=\"floating\" on the Sidebar and place it as a direct child of AppShell. Without overlay, nothing changes.",
+            "App Shell: added variant (auto, bar, buttons) to AppShellHeader. It selects the form of the header with overlay. bar is one panel; buttons gives each button its own round panel. auto, the default, is bar below 768px and buttons from 768px. With buttons, a nav placed directly in the header becomes one panel around all its links. Text outside buttons and nav has no panel; use bar for a header with visible text. The details are in docs/web/patterns/app-shell.md of the repository.",
+            "List & Detail: added underPanel to TableScrollArea. With overlay on the App Shell, a table that scrolls sideways extends below the floating Sidebar. A table with a column pinned at the start and a table with an outer border are not extended.",
+            "The official site has a new page, Glass. On the pages of the Gallery, the surface of the preview can be set to \"Standard\" or \"Glass\". It starts with \"Standard\"."
+          ]
+        },
+        "improved": {
+          "ja": [
+            "公式サイトのヘッダー、ページ内の目次、操作部品を、この版の glass で表示します。プレビューの中の部品は、選ばない限り標準の面のままです。",
+            "公式サイトの Agent Skills のページは、Agent Skills v0.1.1 の導入方法を示します。この Skill は Registry v0.1.3 を使います。v0.2.0 とは組み合わせて検品していません。",
+            "Registry の内部依存と、同梱する Base UI の参照を v0.2.0 の固定 URL に更新しました。"
+          ],
+          "en": [
+            "The header, the lists of the sections of a page and the controls of the official site are shown with the glass of this version. The parts inside the previews keep the standard surface unless glass is selected.",
+            "The Agent Skills page of the official site shows how to install Agent Skills v0.1.1. This Skill uses Registry v0.1.3. It was not verified with v0.2.0.",
+            "Registry internal dependencies and the vendored Base UI reference now use immutable v0.2.0 URLs."
+          ]
+        },
+        "fixed": {
+          "ja": [],
+          "en": []
+        },
+        "breaking": {
+          "ja": [
+            "Sidebar：variant=\"floating\" の形を変えました。画面の端から 8px 離し、角丸を 28px にして、影を付けたパネルです。パネルは標準の Sidebar の幅の中に収まります。そのため、内容の始まる位置は、展開時が 256px から 240px に、折りたたみ時が 80px から 64px に変わります。標準の Sidebar（variant の指定なし）と inset は変わりません。",
+            "Sidebar：variant=\"floating\" のパネルの幅は、展開時が 240px から 224px に、折りたたみ時が 64px から 48px に変わります。項目の幅は 216px から 198px になります。そのため、これまで 1 行に収まっていた長い名前が、折り返すか省略されることがあります。",
+            "Sidebar：variant=\"floating\" の項目の角丸は 8px から 24px に変わり、1 行の項目は両端が半円になります。パネルの中の開閉ボタン、項目の操作のボタン、モバイルの Sheet を閉じるボタンも丸くなります。パネルの角丸は、これまで 20px で、影はありませんでした。",
+            "Sidebar：variant=\"floating\" と collapsible=\"none\" を組み合わせた Sidebar は、標準と同じ見た目から、余白と角丸のあるパネルに変わります。collapsible=\"offcanvas\" で閉じた時は、画面の端に残っていた 18px の空きがなくなり、内容は 0px から始まります。モバイルの Sheet は、画面の端に接する面から、端から 8px 離したパネルに変わります。"
+          ],
+          "en": [
+            "Sidebar: variant=\"floating\" has a new form: a panel 8px from the edges of the screen, with a radius of 28px and a shadow. The panel lies inside the width of the standard Sidebar. The content therefore starts at 240px instead of 256px when the Sidebar is expanded, and at 64px instead of 80px when it is collapsed. The standard Sidebar (without variant) and inset do not change.",
+            "Sidebar: with variant=\"floating\", the panel is 224px wide instead of 240px when it is expanded, and 48px instead of 64px when it is collapsed. An entry is 198px wide instead of 216px. Long names that fitted on one line can therefore wrap or be shortened.",
+            "Sidebar: with variant=\"floating\", the radius of an entry changes from 8px to 24px, so both ends of a one-line entry are half circles. The button that opens and closes the Sidebar, the action buttons of the entries and the close button of the Sheet on mobile are also round inside the panel. Until now, the panel had a radius of 20px and no shadow.",
+            "Sidebar: with variant=\"floating\" and collapsible=\"none\", the Sidebar looked like the standard one; it is now a panel with a margin and a radius. When a Sidebar with collapsible=\"offcanvas\" is closed, the empty space of 18px at the edge of the screen is gone, and the content starts at 0px. The Sheet on mobile no longer touches the edge of the screen; it is a panel 8px from the edge."
+          ]
+        },
+        "migration": {
+          "ja": [
+            "部品のファイルを手作業でコピーして更新する場合は、ガラスを使わなくても、lib/surface.tsx を加えてください。app-shell と navigation には、hooks/use-cover-height.ts も必要です。Registry からインストールする場合は、自動で加わります。",
+            "Sidebar：次の 3 点は、variant=\"floating\" をすでに使っている製品だけに関係します。これまでの値と新しい値の一覧は、リポジトリの docs/web/components/sidebar.md にあります。",
+            "Sidebar：内容の位置を 256px などの固定の値で合わせている場合は、代わりに CSS 変数 --sidebar-width（展開時）と --sidebar-width-icon（折りたたみ時）を使ってください。",
+            "Sidebar：collapsible=\"none\" をこれまでの見た目で使う場合は、variant=\"floating\" を外してください。",
+            "Sidebar：展開した Sidebar で、長い名前の項目の折り返しと省略を、製品の画面で確かめてください。",
+            "App Shell：この点は、overlay を使う製品だけに関係します。app-shell と一緒に、使っている次の項目も v0.2.0 に更新してください：drill-down, form-layout, list-and-detail, navigation, page-header, sidebar。古い版の部品は、重なるパネルの下も見えている範囲として扱うか、浮かぶパネルの形になりません。",
+            "glass：次の点は、ガラスを使う製品だけに関係します。Registry の部品を変更せずに使っている場合は、ガラスにする部品を v0.2.0 に更新し、項目 glass をインストールしてください。古い版の部品は、中で使う Button や Input を更新した場合を除き、GlassProvider の中でも標準の面のままです。対象の項目：alert-dialog, app-shell, authentication, button, checkbox, combobox, command, date-picker, dialog, drawer, dropdown-menu, file-upload, input, multi-select, navigation, pagination, popover, radio-group, select, sheet, sidebar, switch, tabs, textarea, toast, tooltip, view-switching",
+            "glass：部品のファイルを製品で変更している場合は、lib/surface.tsx を加え、部品に surface の指定を加え、面を持つ要素に useSurface または SurfaceElement で data-surface を付けてください。面の背景のクラスは残してください。ガラスの CSS は、このクラスと data-surface で面を決めるため、背景の色を変えた部品は製品の色のまま表示します。data-slot、data-variant、data-overlay と、Button の group/button のクラスも残してください。ガラスの CSS は、これらも使います。",
+            "glass：製品だけの部品と、buttonVariants のクラスを付けたリンクは、標準の面のままです。ガラスにする場合は、useSurface にグループの名前（sidebar、header、menu、control）を渡し、その値を data-surface に付けてください。背景のクラスには、浮く面では bg-popover、操作部品では bg-background、bg-primary、bg-secondary などを使ってください。ほかの背景のクラスでは、ガラスになりません。",
+            "glass：画像や濃い色の面の上に置く Button と入力欄には、surface=\"solid\" を指定してください。muted の色の面の上に置く Outline の Button にも指定してください。ガラスのままでは、文字が読めなくなるか、押せる範囲がわかりにくくなります。",
+            "glass：ガラスの Dialog、Sheet、Popover などの中に position: fixed の要素がある場合、その要素の位置は、画面ではなく、ガラスの面が基準になります。画面を基準にする要素は、Portal で面の外に表示してください。",
+            "glass：className で枠の色、影、文字の色を変えた部品では、ガラスにするとその指定が効かないことがあります。製品の指定で表示する場合は、surface=\"solid\" を付けてください。",
+            "glass：濃さ、ぼかし、色の強さは、--glass- で始まる CSS 変数で変えられます。変えた場合は、文字のコントラストを製品の画面で確かめてください。",
+            "glass：GlassBackground は、position: relative と isolation: isolate を指定した要素の、最初の子として置いてください。始めの側に Sidebar がある画面では side=\"start\" を指定してください。背景の上に直接置く文字には foreground の色を使い、補助の文字は、ライトでは #505050 か、それより濃い灰色にしてください。"
+          ],
+          "en": [
+            "If you update the parts by copying their files by hand, add lib/surface.tsx, even if you do not use glass. app-shell and navigation also need hooks/use-cover-height.ts. An installation from the Registry adds these files automatically.",
+            "Sidebar: the next three points concern only products that already use variant=\"floating\". The list of the previous and the new values is in docs/web/components/sidebar.md of the repository.",
+            "Sidebar: if your product aligns content with a fixed value such as 256px, use the CSS variables --sidebar-width (expanded) and --sidebar-width-icon (collapsed) instead.",
+            "Sidebar: to keep the previous look of a Sidebar with collapsible=\"none\", remove variant=\"floating\".",
+            "Sidebar: on the pages of your product, check how entries with long names wrap or are shortened in the expanded Sidebar.",
+            "App Shell: this point concerns only products that use overlay. Together with app-shell, also update those of the following items that you use to v0.2.0: drill-down, form-layout, list-and-detail, navigation, page-header, sidebar. Parts of an older version treat the area below the panels as visible, or do not have the form of the floating panels.",
+            "glass: this point and the next ones concern only products that use glass. If you use the parts of the Registry unchanged, update the parts that shall be glass to v0.2.0 and install the item glass. Parts of an older version keep the standard surface inside GlassProvider, except where they contain an updated Button or Input. Affected items: alert-dialog, app-shell, authentication, button, checkbox, combobox, command, date-picker, dialog, drawer, dropdown-menu, file-upload, input, multi-select, navigation, pagination, popover, radio-group, select, sheet, sidebar, switch, tabs, textarea, toast, tooltip, view-switching",
+            "glass: if your product has changed the files of the parts, add lib/surface.tsx, add the surface property to the part, and set data-surface with useSurface or SurfaceElement on the element that has the surface. Keep the class of the background. The CSS of the glass selects a surface by this class and by data-surface, so a part with another background colour keeps the colour of the product. Also keep data-slot, data-variant and data-overlay, and the class group/button of Button. The CSS of the glass uses them too.",
+            "glass: parts that exist only in your product, and links with the class of buttonVariants, keep the standard surface. To make them glass, pass the name of the group (sidebar, header, menu or control) to useSurface and set data-surface to the result. As the background class, use bg-popover for a floating surface, and bg-background, bg-primary or bg-secondary for a control. With other background classes, the part does not become glass.",
+            "glass: set surface=\"solid\" on Buttons and fields that stand on images or strongly coloured areas, and on Outline Buttons that stand on an area with the muted colour. With glass, their text can become unreadable, or the area to press is hard to see.",
+            "glass: an element with position: fixed inside a glass Dialog, Sheet or Popover is placed relative to that glass surface, not to the screen. To place it relative to the screen, render it outside the surface with a Portal.",
+            "glass: if a part has its own border colour, shadow or text colour in className, glass can override it. To show the colours of your product, set surface=\"solid\" on that part.",
+            "glass: the CSS variables whose names start with --glass- set the density, the amount of blurring and the strength of the colours. If you change them, check the contrast of the text on the pages of your product.",
+            "glass: place GlassBackground as the first child of an element with position: relative and isolation: isolate. On a page with a Sidebar at the start, set side=\"start\". For text directly on the background, use the foreground colour; for secondary text, use #505050 or a darker grey in light mode."
+          ]
+        },
+        "security": {
+          "ja": [],
+          "en": []
+        }
+      }
     }
   }
 }
