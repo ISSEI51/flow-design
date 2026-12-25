@@ -28,7 +28,7 @@
 .layer-list li { border-top: 1px solid var(--border); }
 .layer-list a { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 2rem; align-items: baseline; min-height: 44px; padding: 1.5rem 0; }
 .layer-list a:hover > span:first-child { text-decoration: underline; text-underline-offset: 5px; }
-.layer-list a > span:first-child { font-size: clamp(1.6rem, 2.8vw, 2.8rem); letter-spacing: -.05em; }
+.layer-list a > span:first-child { overflow-wrap: anywhere; font-size: clamp(1.6rem, 2.8vw, 2.8rem); letter-spacing: -.05em; }
 .layer-arrow { font-size: 1.25rem; }
 .layer-list p { margin: 0; }
 .closing-section { padding-bottom: 10rem; }
