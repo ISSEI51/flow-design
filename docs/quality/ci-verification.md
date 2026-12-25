@@ -114,7 +114,14 @@ Chromiumの5 laneを2にし、`pages-chromium` を2つのrunnerに分けた根�
 
 - 計算: 同時に始まる2本のrunでは、現在の構成は28 jobになり、8 jobがrunnerを待つ。先に作られたrunは1本だけの場合と同じ（中央値57分、60分以内が92%）で、後のrunが遅くなる。2本目が30分遅れて始まる場合、2本目の中央値は58分、60分以内の割合は81%である。
 - 計算: 3つずつに分けた後にrunの所要を決めるのは、`components-webkit`、`patterns-webkit`、`patterns-chromium-desktop` である（EPYC 7763の速さでどれも約51分）。
-- 測っていないこと: 分けた後のlaneの実際の所要と、partの間の違い、runnerを待つ時間。最初の全件のrunで測る。
+- 実測（12 laneの全件のrun 2本。2026-12-25。所要は `run_started_at` から `preview-full` のjobの終わりまで）: 2本だけの値であり、所要は割り当てられたrunnerの速さで変わる。2本とも1件のtestの失敗で不合格になった。
+
+| run | head | 所要 | Pagesの6 laneのjob | 最も長いlaneのjob | 失敗した1件のtestと原因 |
+| --- | --- | ---: | ---: | --- | --- |
+| 51713230618 | 55f469f6 | 55.2分 | 27.3–40.2分 | `components-chromium` 48.2分 | `data-display.spec.ts` [mobile] の右から左の表示での区切りの操作のtestが、30秒の期限を超えた（30.6秒、EPYC 7763）。traceではすべての確認が合格していた。1つのtestの操作が多く、遅いrunnerで期限に収まらなかった。このtestを2つに分けた |
+| 51721393762 | d58f830d | 57.2分 | 28.0–40.9分 | `patterns-chromium-desktop` 49.6分 | `pages-access-recheck.spec.ts:453` [webkit]（「a control that the reader chose during the check keeps the focus」）で、確認の間に見出しへフォーカスが移らなかった。Reference Appの枠は、自分の権限の取得が終わるまで画面を `inert` にする。testがその前に検索の欄へ `focus()` を実行したため、欄はフォーカスを受けていなかった。testが、枠の `inert` がなくなるまで待つようにした |
+
+- 測っていないこと: 同時に始まる2本のrunの所要。
 
 `pages-webkit-1`〜`pages-webkit-3` の分け方は、`pages-chromium` と同じく、spec file単位の固定の表（`scripts/quality/parallel-selection.mjs` の `PAGES_WEBKIT_SHARDS`）である。1つのspec fileの `webkit` と `webkit-mobile` のtestは同じpartに入る。重みは、run 51503027039、51535371515、51556289521、51562416516、51569448648のtestごとの所要を、上の比で割ってから平均し、fileごとに足した値である。重みの大きいfileから順に、その時点で重みの和が最も小さいpartへ入れた。その後、Playwrightがfileを実行する順（project、file名の順。1つのfileの1つのprojectのtestは1つのworkerが続けて実行する。`mode: "parallel"` の `pages-access-recheck-return.spec.ts` だけは1 testずつ割り当てる）を2つのworkerで再現する計算をし、最も長いpartを最も短くする2 fileの交換か1 fileの移動を、短縮が0.05分未満になるまで行った（3回）。重みの和をそろえるだけでは足りない。長いfileが最後に始まると、もう1つのworkerが実行するtestがなくなるためである（交換の前の表では、part 1の最後の約8分がこの状態になる計算だった）。再現の計算は、分ける前の `pages-webkit`、`pages-chromium-1`、`pages-chromium-2` の15 laneの実測と0.5分以内で一致した。交換の後の計算の実行の時間は、Xeon 6975P-Cの速さで27.1分、26.5分、27.1分である。fileは各13件である。最も大きいfile（`pages-temporary-reason.spec.ts` と `pages-loading-layout.spec.ts`）は1つのpartの約3分の1なので、spec fileは分割しない。測定の後に加わった12 test（`pages-access-recheck.spec.ts`）は、そのfileの平均で数えた。表にないspec fileは、file名のSHA-256の先頭1 byteを3で割った余りに1を加えた番号のpartに入る（`pagesWebkitLaneOf`）。表のfileの集合は、台帳のPages区分から `-ssr.spec.ts` のfileを除き、本文に `@webkit` を含むfileだけにした集合と一致させる。`@webkit` のtestを持つPagesのspec fileを加えるPR、名前を変えるPR、消すPRは、同じPRで `PAGES_WEBKIT_SHARDS` も更新する。unit test（`scripts/quality/parallel-webkit-lanes.test.mjs`）が、この一致と、欠けたpart、余分なpart、重複したpart、分ける前の `pages-webkit` laneを判定器が拒むことを確かめる。testのIDと選択、期待値、timeout、retry、workers、traceは変えない。
 
