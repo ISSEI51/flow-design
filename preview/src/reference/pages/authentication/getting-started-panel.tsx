@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
-import { useAccess } from "@/patterns/access"
+import { useAccess, type AccessResult } from "@/patterns/access"
 import { useBrowseData } from "@/patterns/browse-data"
 import { DataRegionError } from "@/patterns/data-states"
 import { GettingStartedChecklist } from "@/patterns/getting-started"
@@ -63,18 +63,21 @@ export type GettingStarted = ReturnType<typeof useGettingStarted>
 
 /**
  * Checklist の状態。layout（再表示の入口）と画面の上部（Checklist）の両方で使うため、hook にしている。
- * scope が null（組織に所属していない）の間は取得しない
+ * scope が null（組織に所属していない）の間は取得しない。
+ * shared：置く側（Reference Application の枠）が取得した権限。別に取得すると、応答の順序によって、枠がホームを決める前に Checklist の状態が
+ * 決まり、Checklist が後から入って、ページの操作が動く。省略した場合は、ここで取得する
  */
-export function useGettingStarted(backend: ReferenceBackend, scope: RequestScope | null) {
+export function useGettingStarted(backend: ReferenceBackend, scope: RequestScope | null, shared?: AccessResult<string, string, ReferenceGrants>) {
   const scopeKey = scope ? referenceScopeKey(scope) : "none"
   const accessSignal = useAccessSignal(scope?.workspaceId ?? null)
   const dataSignal = useDataSignal(scope?.workspaceId ?? null)
-  const access = useAccess<string, string, ReferenceGrants>({
+  const own = useAccess<string, string, ReferenceGrants>({
     scopeKey,
     revision: accessSignal,
-    enabled: scope !== null,
+    enabled: scope !== null && !shared,
     fetcher: ({ signal }) => backend.api.access.get(scope!, { signal }),
   })
+  const access = shared ?? own
   const dataScope = scope ? referenceDataScopeKey({ ...scope, authzRevision: access.grants?.revision ?? "unverified" }) : "none"
   const data = useBrowseData<number, Loaded>({
     query: dataSignal,

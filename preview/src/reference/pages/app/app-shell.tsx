@@ -152,8 +152,10 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
   const access = useAccess<string, string, ReferenceGrants>({ scopeKey, revision: accessSignal, fetcher: ({ signal }) => backend.api.access.get(scope, { signal }) })
   const grants = access.grants ?? null
   const verified = access.status === "ready" && access.verified
-  const home = homeDestination(grants)
-  const onHome = shown.route === home.route
+  // ホームは、権限の取得が終わるまで決まらない（null）。権限のない利用者のホーム（プロフィール）として扱わない。
+  // 最初の取得に失敗した場合は、どの利用者も開けるプロフィールにする
+  const home = grants === null && access.status !== "error" ? null : homeDestination(grants)
+  const onHome = shown.route === home?.route
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [centerOpen, setCenterOpen] = useState(false)
   const { dismiss, toasts } = useToast()
@@ -172,11 +174,11 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
   }, [scopeKey, dismiss])
 
   const { feed, targetSignal } = useAppNotificationFeed({ backend, scope, revision: grants?.revision ?? null, verified: grants !== null, holdIncoming: centerOpen, locale })
-  const gettingStarted = useGettingStarted(backend, scope)
+  const gettingStarted = useGettingStarted(backend, scope, access)
   // ホームのページの上の Checklist は、置くかが取得の後に決まる（完了して閉じた場合と、作業がない場合は置かない）。
   // 決まるまでは、ページを描画したまま（ページの取得は並行して進める）、押せる要素のない読み込み中の状態にする
   // （Checklist が入ったときに、押せる要素を下へ動かさない）。権限の取得中はホームが決まらないため、ホームになりうる画面を同じように扱う
-  const layoutPending = gettingStarted.pending && (grants === null ? homeRoutes.has(shown.route) : onHome)
+  const layoutPending = home === null ? homeRoutes.has(shown.route) : onHome && gettingStarted.pending
   // 接続は、枠で 1 つだけ確かめ、ヘッダーとページで同じ状態を使う（reference-connectivity.tsx）
   const connectivity = useReferenceConnectivity(backend)
   const status = useSystemIssues(backend, connectivity, scopeKey, locale)
@@ -251,19 +253,21 @@ function AppSidebar({
   scope: RequestScope
   shown: ReferenceDestination
   grants: ReferenceGrants | null
-  home: ReferenceDestination
+  home: ReferenceDestination | null
   workspaceName: string
   locale: "ja" | "en"
 }) {
   const { isMobile, setOpenMobile } = useSidebar()
   const [menuWorkspace, setMenuWorkspace] = useState(scope.workspaceId)
   useEffect(() => setMenuWorkspace(scope.workspaceId), [scope.workspaceId])
-  const currentId = shown.route === home.route ? "home" : (currentOf[shown.route] ?? "")
+  const currentId = shown.route === home?.route ? "home" : (currentOf[shown.route] ?? "")
   const entries = useMemo(() => {
+    // ホームが決まるまで、入口を示さない（ほかの入口と同じ。別の画面へ移動する入口を、ホームとして示さない）
+    if (home === null) return []
     const homeEntry: NavEntry = { id: "home", label: locale === "en" ? "Home" : "ホーム", icon: House, route: home.route, needs: [] }
     const labels: Record<string, string> = { operations: "Operations", customers: "Customers", analytics: "Analytics", import: "Import", members: "Members", roles: "Roles" }
     return [homeEntry, ...workItems, ...adminItems].filter((e) => has(grants, e.needs) || e.needs.length === 0).map((e) => locale === "en" ? { ...e, label: labels[e.id] ?? e.label } : e)
-  }, [grants, home.route, locale])
+  }, [grants, home?.route, locale])
   if (!session) return null
   const go = (target: ReferenceDestination, options?: Parameters<typeof router.navigate>[1]) => {
     if (isMobile) setOpenMobile(false)

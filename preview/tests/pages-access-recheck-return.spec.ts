@@ -32,6 +32,8 @@ async function open(page: Page, route: string, user = "usr_sato") {
   })
   await openAppAs(page, user, `?route=${route}`)
   await expect(h1(page)).toBeVisible()
+  // ホームになり得る画面は、利用開始の準備の状態が決まるまで操作できない（inert）。フォーカスを置く前に、終わるまで待つ
+  await expect(page.locator("[data-layout-pending]")).toHaveCount(0)
   await ready(page)
 }
 /** 読み込み中の領域と要求がなく、main の高さと位置が続けて同じ */
@@ -442,6 +444,7 @@ test.describe("確認の間のフォーカス", { tag: "@webkit" }, () => {
       await open(page, screens[name].route)
       const chart = page.locator("main svg[role=application]").first()
       await chart.focus()
+      await expect(chart).toBeFocused()
       await startCheck(page)
       await expect(h1(page)).toBeFocused()
       await finishCheck(page)
