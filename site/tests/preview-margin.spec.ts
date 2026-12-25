@@ -46,7 +46,10 @@ for (const locale of ["ja", "en"]) test(`the previews of components, patterns an
 
 test("a preview of a whole application screen reaches the frame, also the examples inside a page", { tag: "@webkit" }, async ({ page }) => {
   const reaches = (element: Element) => {
-    const { left, top, right, bottom } = element.firstElementChild!.firstElementChild!.getBoundingClientRect()
+    // The frame is empty until its script has drawn the screen.
+    const screen = element.firstElementChild?.firstElementChild
+    if (!screen) return false
+    const { left, top, right, bottom } = screen.getBoundingClientRect()
     return left === 0 && top === 0 && right === document.documentElement.clientWidth && bottom >= innerHeight
   }
   for (const path of ["en/gallery/data-list/", "en/gallery/reference-application/", "en/gallery/sign-in/", "en/docs/pages/data-list/"]) {
