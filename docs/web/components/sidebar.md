@@ -116,7 +116,27 @@ shadcn/ui の既定は `offcanvas` である。Flow Design は、折りたたん
 
 ### 配置（`variant`）
 
-`sidebar` を標準とする。`floating` と `inset` は shadcn/ui との互換のために残している。どちらも影を付けない。
+| 値 | 形 |
+| --- | --- |
+| `sidebar`（標準） | 画面の端に接する面。メインとは背景の色で区別する |
+| `floating` | 画面の端から 8px 離した角丸のパネル |
+| `inset` | shadcn/ui との互換のために残している。影を付けない |
+
+`floating` の値は次のとおり。記載のない値は標準と同じである。
+
+| 項目 | 値 |
+| --- | --- |
+| 余白 | 上下左右 8px。標準の幅（240px、折りたたみ 64px）の中に取るため、メインの内容の位置は標準と変わらない。パネルの幅は 224px と 48px |
+| 角丸 | 28px |
+| 枠と影 | 1px の `sidebar-border`、`shadow-popover`。印刷では影を付けない |
+| 項目の角丸 | 24px。1 行の項目（高さ 44px、タッチ操作では 48px）では両端が半円になる |
+| 折りたたみ時の項目 | 幅 40px で、パネルの中央に置く。フォーカスの枠は項目から 1px 離す（標準は 2px）。`--sidebar-width-icon` を変えても中央に置く |
+| モバイルの Sheet | 画面の端と Safe Area から 8px 以上離したパネル。閉じるボタンも丸くする |
+| 強制カラー | 現在位置を 1px の枠でも示す |
+
+- 開閉のボタン（`SidebarTrigger`）は、`SidebarProvider` の中であればパネルの外に置ける。ヘッダーに置く場合は、`SidebarHeader` には置かない。
+- 右から左の画面では、パネルは標準の Sidebar と同じく行の始めの側（右）に置かれる。モバイルの Sheet の側は `side` で指定する。
+- メインの内容をパネルの下まで広げる場合は、[App Shell](../patterns/app-shell.md#パネルの下まで広げる構成overlay) の `overlay` を使う。
 
 ## 5. Behavior
 

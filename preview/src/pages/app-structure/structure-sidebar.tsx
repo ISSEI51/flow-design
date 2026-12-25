@@ -62,6 +62,8 @@ export function StructureSidebar({
   profileUnavailableLabel,
   onSignOut,
   showProduct = true,
+  variant,
+  showTrigger = true,
   className,
 }: {
   groups: NavGroup[]
@@ -77,6 +79,9 @@ export function StructureSidebar({
   onSignOut: () => void
   /** 製品名をヘッダーに置く画面（Hybrid Shell）では false にし、同じ表示を重ねない */
   showProduct?: boolean
+  variant?: "sidebar" | "floating"
+  /** 開閉するボタンを Sidebar の外（ヘッダー）に置く画面では false にする */
+  showTrigger?: boolean
   className?: string
 }) {
   const locale = usePreviewLocale()
@@ -84,7 +89,7 @@ export function StructureSidebar({
   const { isMobile, setOpenMobile } = useSidebar()
   const { toast } = useToast()
   return (
-    <Sidebar collapsible="icon" mobileTitle={localizedCopy("メニュー", "Menu")} className={className}>
+    <Sidebar collapsible="icon" variant={variant} mobileTitle={localizedCopy("メニュー", "Menu")} className={className}>
       <SidebarHeader className="flex-row items-center group-data-[collapsible=icon]/sidebar:flex-col">
         {showProduct && (
         <a
@@ -95,14 +100,14 @@ export function StructureSidebar({
             onNavigate("home", e)
             if (isMobile) setOpenMobile(false)
           }}
-          className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-sm px-2 outline-none focus-visible:focus-ring group-data-[collapsible=icon]/sidebar:w-10 group-data-[collapsible=icon]/sidebar:flex-none group-data-[collapsible=icon]/sidebar:justify-center group-data-[collapsible=icon]/sidebar:px-0"
+          className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-sm px-2 outline-none focus-visible:focus-ring group-data-[variant=floating]/sidebar:rounded-full group-data-[collapsible=icon]/sidebar:w-10 group-data-[collapsible=icon]/sidebar:flex-none group-data-[collapsible=icon]/sidebar:justify-center group-data-[collapsible=icon]/sidebar:px-0"
         >
           <ProductMark />
           <span className="truncate text-ui font-semibold group-data-[collapsible=icon]/sidebar:sr-only">{productName}</span>
         </a>
         )}
         {/* モバイルの Sheet には閉じるボタンがあるため、折りたたみのボタンはデスクトップだけに置く */}
-        {!isMobile && <SidebarTrigger aria-label={localizedCopy("メニュー", "Menu")} data-testid="sidebar-collapse" className={cn(!showProduct && "ml-auto group-data-[collapsible=icon]/sidebar:ml-0")} />}
+        {!isMobile && showTrigger && <SidebarTrigger aria-label={localizedCopy("メニュー", "Menu")} data-testid="sidebar-collapse" className={cn(!showProduct && "ml-auto group-data-[collapsible=icon]/sidebar:ml-0")} />}
       </SidebarHeader>
       <SidebarContent>
         <SidebarNav aria-label={localizedCopy("メインメニュー", "Main menu")} groups={localizedStructureNav(groups, locale)} currentId={currentId} onNavigate={onNavigate} />

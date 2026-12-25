@@ -237,7 +237,9 @@ function useListPositionRestore({
         if (scroller) {
           const a = target.getBoundingClientRect()
           const b = scroller.getBoundingClientRect()
-          if (a.top < b.top || a.bottom > b.bottom) target.scrollIntoView({ block: "nearest" })
+          // App Shell の overlay では、上下に重なるパネルの下も範囲の外とみなす
+          const cover = (name: string) => parseFloat(getComputedStyle(scroller).getPropertyValue(name)) || 0
+          if (a.top < b.top + cover("--app-shell-cover-top") || a.bottom > b.bottom - cover("--app-shell-cover-bottom")) target.scrollIntoView({ block: "nearest" })
         }
       }
       restoredRef.current?.()

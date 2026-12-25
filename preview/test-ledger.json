@@ -9,6 +9,7 @@
       "date.spec.ts",
       "feedback-v01.spec.ts",
       "feedback.spec.ts",
+      "floating-sidebar.spec.ts",
       "forms.spec.ts",
       "glass.spec.ts",
       "integration.spec.ts",
@@ -21,6 +22,7 @@
       "standalone-locale.spec.ts"
     ],
     "Patterns": [
+      "app-shell-overlay.spec.ts",
       "app-structure-checks.spec.ts",
       "app-structure.spec.ts",
       "data-analysis-granularity.spec.ts",
