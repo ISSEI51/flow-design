@@ -1612,9 +1612,9 @@ function MemberDetailSheet({
   const blocked = manageReason !== null || locked || busy
   const self = item?.kind === "member" && item.isSelf
   const lastOwner = item?.kind === "member" && impact?.isLastOwner === true
-  // 無効にした操作の理由（操作の近くに 1 つだけ示し、無効の操作から aria-describedby で関連付ける）
+  // 無効にした操作の理由（1 つだけ示し、無効の操作から aria-describedby で関連付ける）
   // 一時的な理由（接続、取得し直し、処理中など）は、見える行にしない。押したときに、操作の近くで示す（blocked-press.tsx）。
-  // 対象の性質による理由は、見える行に示す。一時的な理由がある間も外さない（ボタンの位置を変えない）
+  // 対象の性質による理由は、内容の最後に、見える文で示す。一時的な理由がある間も外さない
   const { pressProps, pressReason } = useBlockedPress()
   const reasonId = `${idPrefix}-sheet-reason`
   const blockedId = `${idPrefix}-sheet-blocked`
@@ -1704,9 +1704,13 @@ function MemberDetailSheet({
               {t(canEdit && self && (
                 <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-sheet-self`}>{t("自分のロールと所属は、ほかの管理者が変更します。")}</p>
               ))}
+              {/* 対象の性質による理由は、内容の最後に置く（影響の取得の後に現れても、下端の操作を動かさない） */}
+              {t(canEdit && !self && reason && (
+                <p id={reasonId} className="text-ui text-muted-foreground [word-break:auto-phrase]" data-testid={`${idPrefix}-sheet-reason`}>{t(reason)}</p>
+              ))}
             </SheetBody>
             {t(canEdit && !self && (
-              <SheetFooter className="flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-start" {...pressProps}>
+              <SheetFooter className="flex-col flex-nowrap items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-start" {...pressProps}>
                 {t(item.kind === "member" ? (
                   <>
                     <Button
@@ -1731,12 +1735,7 @@ function MemberDetailSheet({
                     <Button variant="ghost" className="text-destructive" disabled={blocked} focusableWhenDisabled aria-describedby={blocked ? blockedId : undefined} onClick={() => handlers.confirm({ kind: "revoke", item })} data-testid={`${idPrefix}-sheet-revoke`}>{t("招待を取り消す")}</Button>
                   </>
                 ))}
-                {t(reason && (
-                  <p id={reasonId} className="basis-full! text-ui text-muted-foreground [word-break:auto-phrase]" data-testid={`${idPrefix}-sheet-reason`}>
-                    {t(reason)}
-                  </p>
-                ))}
-                {t(blockedReason && <BlockedReason id={blockedId} kind={blockedKind} className="basis-full!" data-testid={`${idPrefix}-sheet-blocked-reason`}>{t(blockedReason)}</BlockedReason>)}
+                {t(blockedReason && <BlockedReason id={blockedId} kind={blockedKind} className="sm:basis-full!" data-testid={`${idPrefix}-sheet-blocked-reason`}>{t(blockedReason)}</BlockedReason>)}
                 {pressReason}
               </SheetFooter>
             ))}

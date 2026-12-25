@@ -56,7 +56,14 @@ async function open(page: Page, locale: Locale, { user, before }: { user?: strin
 }
 // 行は、画面の言語で変わらないメールアドレスで選ぶ
 const TAKAHASHI = "ken.takahashi@example.com"
+const SATO = "hanako.sato@example.com"
 const row = (page: Page, email: string) => page.getByTestId("members-list").getByRole("row").filter({ hasText: email })
+const fromMenu = async (page: Page, email: string, item: string | number) => {
+  await row(page, email).locator("button[aria-haspopup=menu]").click()
+  const menu = page.getByRole("menu")
+  await (typeof item === "string" ? page.getByTestId(item) : menu.getByRole("menuitem").nth(item)).click()
+}
+
 const hold = (page: Page, ...kinds: string[]) => page.evaluate((list) => list.forEach((k) => window.__fdReference!.control.hold(k)), kinds)
 const heldCount = (page: Page, kind: string) => page.evaluate((k) => window.__fdReference!.control.held().filter((h) => h.kind === k).length, kind)
 /** 保留していた要求を解放し、続く要求がすべて終わるまで待つ */
@@ -262,4 +269,44 @@ test.describe("invitation", { tag: "@webkit" }, () => {
       await expectNotShown(dialog, roleNames, "no permission to view roles")
     })
   }
+})
+
+test.describe("member details", { tag: "@webkit" }, () => {
+  for (const locale of LOCALES)
+    test(`${locale}: the reason of the last owner does not move the actions and can be read completely`, async ({ page }) => {
+      await open(page, locale, { user: "usr_suzuki" })
+      const sheet = page.getByTestId("members-sheet")
+      const remove = sheet.getByTestId("members-sheet-remove")
+      const reason = sheet.getByTestId("members-sheet-reason")
+      for (const size of SIZES) {
+        await setSize(page, size)
+        await hold(page, "members.impact")
+        await fromMenu(page, SATO, 0)
+        await openedOverlay(sheet)
+        await expect.poll(() => heldCount(page, "members.impact")).toBeGreaterThan(0)
+        await expect(remove).toBeVisible()
+        await frames(page)
+        await watch(sheet)
+        const before = await places(page)
+        await release(page, "members.impact")
+        await expect(reason).toHaveCount(1)
+        await expect(remove).toHaveAttribute("aria-disabled", "true")
+        await expectSamePlaces(page, before, label(size, "the impact arrives"))
+        await expect(remove).toHaveAccessibleDescription((await reason.textContent())!.trim())
+        // 理由の文が、左右とも Sheet の中にある
+        await reason.scrollIntoViewIfNeeded()
+        await expect(reason).toBeInViewport()
+        // 200% の文字では、内容の領域をスクロールして、最後の行まで読める
+        const end = await reason.evaluate((e) => {
+          const body = e.closest("[data-slot=sheet-body]")!
+          body.scrollTop = body.scrollHeight
+          return body.getBoundingClientRect().bottom - e.getBoundingClientRect().bottom
+        })
+        expect(end, label(size, "end of the reason")).toBeGreaterThanOrEqual(0)
+        const outside = await reason.evaluate((e) => { const range = document.createRange(); range.selectNodeContents(e); return [...range.getClientRects()].filter((r) => r.left < 0 || r.right > document.documentElement.clientWidth).length })
+        expect(outside, label(size, "text outside the screen")).toBe(0)
+        await page.keyboard.press("Escape")
+        await expect(sheet).toHaveCount(0)
+      }
+    })
 })
