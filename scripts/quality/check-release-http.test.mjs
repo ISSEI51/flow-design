@@ -256,7 +256,7 @@ test("the published check repeats only temporary failures, and accepts the same 
   assert.ok(usual.files >= 5, "the fixture has more files than the limit")
   assert.deepEqual((await check({})).log, [])
 
-  for (const [answer, text] of [[502, "HTTP 502"], [503, "HTTP 503"], [504, "HTTP 504"], ["break", "connection failed ("], ["break in the body", "connection failed ("]]) {
+  for (const [answer, text] of [[408, "HTTP 408"], [502, "HTTP 502"], [503, "HTTP 503"], [504, "HTTP 504"], ["break", "connection failed ("], ["break in the body", "connection failed ("]]) {
     const { result, log, summary } = await check({ [path]: { once: [answer] } })
     assert.deepEqual(result, usual, String(answer))
     assert.equal(log.length, 1, String(answer))
@@ -277,8 +277,17 @@ test("the published check repeats only temporary failures, and accepts the same 
   assert.match(always.error.message, /foundation\.json: HTTP status/)
   assert.equal(requests.get(path), 4)
   assert.equal(always.log.length, 4)
+  const timeouts = await check({ [path]: { always: 408 } })
+  assert.match(timeouts.error.message, /foundation\.json: HTTP status/)
+  assert.equal(requests.get(path), 4)
+  assert.deepEqual(timeouts.log, [1, 2, 3, 4].map((attempt) => `temporary failure: ${path}: HTTP 408, attempt ${attempt} of 4`))
   assert.ok((await check({ [path]: { always: "break" } })).error)
   assert.equal(requests.get(path), 4)
+  // HTTP 408 is not accepted for a path that must answer 404: it is repeated, and only a 404 passes.
+  const missing = "/flow-design/r/candidate/button.json"
+  assert.match((await check({ [missing]: { always: 408 } })).error.message, /candidate\/button\.json: missing item must return HTTP 404/)
+  assert.equal(requests.get(missing), 4)
+  assert.deepEqual((await check({ [missing]: { once: [408] } })).result, usual)
 
   // Many files: the check stops at the first file above the limit.
   const failing = (count) => Object.fromEntries([...served.keys()].slice(0, count).map((name) => [name, { once: [503] }]))
@@ -288,13 +297,15 @@ test("the published check repeats only temporary failures, and accepts the same 
   assert.equal(many.summary, "repeated requests: 3 for 4 files")
 
   // Everything else fails at once, also when the next answer would be right, and also as the answer to a repeat.
-  for (const [answer, message] of [[404, /HTTP status/], [403, /HTTP status/], [500, /HTTP status/], [429, /HTTP status/], ["redirect", /fetch failed|redirect/], ["wrong bytes", /manifest SHA-256/], ["wrong type", /JSON MIME/]]) {
+  for (const [answer, message] of [[404, /HTTP status/], [400, /HTTP status/], [403, /HTTP status/], [410, /HTTP status/], [500, /HTTP status/], [429, /HTTP status/], ["redirect", /fetch failed|redirect/], ["wrong bytes", /manifest SHA-256/], ["wrong type", /JSON MIME/]]) {
     const { error, log } = await check({ [path]: { once: [answer] } })
     assert.match(error?.message ?? "passed", message, String(answer))
     assert.equal(requests.get(path), 1, String(answer))
     assert.deepEqual(log, [], String(answer))
     assert.match((await check({ [path]: { once: [503, answer] } })).error?.message ?? "passed", message, `503, then ${answer}`)
     assert.equal(requests.get(path), 2, `503, then ${answer}`)
+    assert.match((await check({ [path]: { once: [408, answer] } })).error?.message ?? "passed", message, `408, then ${answer}`)
+    assert.equal(requests.get(path), 2, `408, then ${answer}`)
   }
 
   // Without repeatingRequest (the isolated mode), one temporary failure fails the check.
