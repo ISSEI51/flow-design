@@ -64,6 +64,7 @@ function BottomNav({
   "aria-label": ariaLabel = "メインメニュー",
   hideWhileTyping = true,
   surface,
+  ref: productRef,
   ...props
 }: React.ComponentProps<"nav"> & SurfaceProps & {
   /** タッチ操作の端末で文字を入力している間は隠す */
@@ -72,6 +73,8 @@ function BottomNav({
   const typing = useTextEntryFocused()
   const hidden = hideWhileTyping && typing
   const ref = React.useRef<HTMLElement>(null)
+  // 高さを測る ref と、製品の ref の両方に要素を渡す
+  React.useImperativeHandle(productRef, () => ref.current as HTMLElement, [])
   useCoverHeight(ref, "--app-shell-cover-bottom")
   const dataSurface = useSurface("header", surface)
   return (

@@ -302,6 +302,22 @@ async function openShell(page: Page, query: string) {
   await page.waitForSelector("html[data-ready]")
   await animationsDone(page.locator("body"))
 }
+/** 文字とアイコンを除いた、面の中央の画素の色 */
+async function middles(page: Page, targets: Locator[]) {
+  const points = await Promise.all(targets.map((target) => target.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })))
+  const style = await page.addStyleTag({ content: "* { color: transparent !important; transition: none !important } svg { visibility: hidden !important }" })
+  const shot = (await page.screenshot({ scale: "css" })).toString("base64")
+  await style.evaluate((el) => (el as HTMLElement).remove())
+  return page.evaluate(async ({ shot, points }) => {
+    const image = new Image()
+    image.src = `data:image/png;base64,${shot}`
+    await image.decode()
+    const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height })
+    const context = canvas.getContext("2d", { willReadFrequently: true })!
+    context.drawImage(image, 0, 0)
+    return points.map(([x, y]) => [...context.getImageData(Math.floor(x), Math.floor(y), 1, 1).data].slice(0, 3))
+  }, { shot, points })
+}
 const isPhone = (page: Page) => page.viewportSize()!.width < 768
 
 test.describe("Sidebar and header", { tag: "@webkit" }, () => {
@@ -314,15 +330,17 @@ test.describe("Sidebar and header", { tag: "@webkit" }, () => {
         })
       )
     for (const header of ["bar", "buttons"]) {
-      await openShell(page, `header=${header}`)
+      await openShell(page, `header=${header}&nav=1`)
       const solid = await read()
       expect(solid.length).toBeGreaterThan(10)
-      await openShell(page, `header=${header}&surface=glass`)
+      await openShell(page, `header=${header}&nav=1&surface=glass`)
       expect(await read()).toEqual(solid)
       const panels = [header === "bar" ? page.locator("[data-slot=app-shell-header-bar]") : page.getByTestId("fl-search"), isPhone(page) ? page.locator("[data-slot=bottom-nav] > ul") : page.locator("[data-slot=sidebar-container]")]
       for (const panel of panels) expect(await css(panel, "backdrop-filter")).toContain("blur")
       // バーの中のボタンは、ガラスを重ねない
       if (header === "bar") expect(await css(page.getByTestId("fl-search"), "backdrop-filter")).toBe("none")
+      // リンクを囲む nav と無効なボタンも、ボタンの形ではそれぞれ 1 つの面になる
+      if (!isPhone(page)) for (const id of ["fl-header-nav", "fl-disabled"]) expect(await css(page.getByTestId(id), "backdrop-filter"), id).toContain(header === "bar" ? "none" : "blur")
     }
   })
 
@@ -345,6 +363,27 @@ test.describe("Sidebar and header", { tag: "@webkit" }, () => {
           expect(results.length).toBeGreaterThan(2)
           for (const { text, limit, ratio } of results) expect.soft(ratio, `${color}: ${text}`).toBeGreaterThanOrEqual(limit)
         }
+      }
+    })
+  }
+
+  for (const theme of ["light", "dark"]) {
+    test(`header with links: the links reach 4.5:1, and a disabled button is as dense as the others, ${theme}`, async ({ page }) => {
+      test.skip(isPhone(page), "狭い画面のヘッダーは 1 つのバー")
+      await openShell(page, `header=buttons&nav=1&surface=glass&theme=${theme}`)
+      const behind = await page.locator("[data-slot=app-shell-main]").evaluateHandle((main) => {
+        const area = document.createElement("div")
+        area.style.cssText = "position:absolute;inset:0;z-index:1"
+        main.parentElement!.insertBefore(area, main.nextSibling)
+        return area
+      })
+      for (const color of ["#000", "#fff"]) {
+        await behind.evaluate((el, value) => { el.style.background = value }, color)
+        const links = await worstContrast(page, page.getByTestId("fl-header-nav"))
+        expect(links.map(({ text }) => text)).toEqual(["営業", "請求", "分析"])
+        for (const { text, limit, ratio } of links) expect.soft(ratio, `${color}: ${text}`).toBeGreaterThanOrEqual(limit)
+        const [enabled, disabled] = await middles(page, [page.getByTestId("fl-search"), page.getByTestId("fl-disabled")])
+        for (const i of [0, 1, 2]) expect.soft(Math.abs(enabled[i] - disabled[i]), `${color}: ${enabled} / ${disabled}`).toBeLessThanOrEqual(6)
       }
     })
   }
