@@ -40,6 +40,8 @@ async function open(page: Page, locale: Locale, route: string) {
   }
   await openAppAs(page, "usr_sato", `?route=${route}`)
   await expect(page.locator(`${MAIN} h1`)).toBeVisible()
+  // Reference App の枠が画面を inert にしている間は、操作は見えていても、押しても何も起きない（pages-access-recheck.spec.ts の open と同じ）
+  await expect(page.locator("[data-layout-pending]")).toHaveCount(0)
 }
 
 /**

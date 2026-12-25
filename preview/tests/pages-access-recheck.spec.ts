@@ -23,6 +23,9 @@ async function open(page: Page, route: string, locale: Locale = "ja") {
   }, locale === "en")
   await openAppAs(page, "usr_sato", `?route=${route}`)
   await expect(h1(page)).toBeVisible()
+  // Reference App の枠は、自分の権限の取得が終わるまで、ホームになりうる画面（顧客の一覧など）を inert にする（app-shell.tsx の LayoutPending）。
+  // 画面の権限の取得が先に終わると、操作は見えていてもフォーカスを受けず、focus() は何もしない
+  await expect(page.locator("[data-layout-pending]")).toHaveCount(0)
 }
 /** 権限の変更の知らせ（この利用者の権限は変わらない）を送り、最新の権限の取得を、serviceBack を呼ぶまで失敗させる */
 const failAccess = (page: Page) =>
@@ -454,6 +457,7 @@ test.describe("確認の間のフォーカス", { tag: "@webkit" }, () => {
     await open(page, "data.list")
     const search = page.getByTestId("data-list-search")
     await search.focus()
+    await expect(search).toBeFocused()
     await holdAccess(page)
     await expect(h1(page)).toBeFocused()
     const bell = page.locator('[data-slot=app-shell-header] button[aria-label^="お知らせ"]')
@@ -468,6 +472,7 @@ test.describe("確認の間のフォーカス", { tag: "@webkit" }, () => {
     await open(page, "data.list")
     const search = page.getByTestId("data-list-search")
     await search.focus()
+    await expect(search).toBeFocused()
     await failAccess(page)
     await expect(page.getByTestId("data-list-access-error")).toBeVisible()
     await expect(h1(page)).toBeFocused()
