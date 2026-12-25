@@ -11,6 +11,7 @@ import { SidebarTrigger } from "@/components/ui/sidebar"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { ToastProvider } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { GlassProvider } from "@/glass/glass"
 import { AppShell, AppShellBody, AppShellHeader, AppShellMain } from "@/patterns/app-shell"
 import { BottomNav, BottomNavItem } from "@/patterns/bottom-nav"
 import { FormActions } from "@/patterns/form-layout"
@@ -19,12 +20,14 @@ import { PageLayout } from "@/patterns/page-layout"
 import { TableScrollArea } from "@/patterns/table-scroll-area"
 
 import { structureNav, structureSettingsItem, structureUser } from "../data/app-structure"
+import { surfaceParts } from "../preview-surface"
 import { StructureSidebar } from "../pages/app-structure/structure-sidebar"
 
 // 浮かぶ Sidebar（variant="floating"）と、App Shell の overlay（main をパネルの下まで広げる）の検品用の画面
 // （preview/tests/floating-sidebar.spec.ts、app-shell-overlay.spec.ts）。preview/ssr.html の client のスクリプトを、このファイルに置き換えて開く。
 // ?variant=sidebar|floating、?overlay=1、?header=auto|bar|buttons|none、?bottom=1（Bottom Navigation）、?sticky=1（固定する Page Header）、
-// ?table=wide|pinned、?form=1（固定する操作ボタン）、?open=0（折りたたみ）、?dir=rtl、?theme=dark（製品が暗い色を設定した場合）
+// ?table=wide|pinned、?form=1（固定する操作ボタン）、?open=0（折りたたみ）、?dir=rtl、?theme=dark（製品が暗い色を設定した場合）、
+// ?surface=glass（GlassProvider。preview-surface.ts）
 
 const q = new URLSearchParams(window.location.search)
 const overlay = q.has("overlay")
@@ -172,10 +175,12 @@ function Harness() {
   )
 }
 
-createRoot(document.getElementById("root")!).render(
+const parts = surfaceParts(window.location.search)
+const app = (
   <ToastProvider>
     <TooltipProvider>
       <Harness />
     </TooltipProvider>
   </ToastProvider>
 )
+createRoot(document.getElementById("root")!).render(parts ? <GlassProvider parts={parts}>{app}</GlassProvider> : app)

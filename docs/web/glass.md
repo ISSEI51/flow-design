@@ -89,7 +89,7 @@ import { GlassBackground } from "@/flow-design/glass/glass-background"
 | `--glass-header-density` | ヘッダーと Bottom Navigation の面の濃さ | 46% | 62% |
 | `--glass-menu-density` | メニュー、Dialog などの面の濃さ | 58% | 72% |
 | `--glass-foreground` | 浮く面の上の文字とアイコン | `#000` | `#fff` |
-| `--glass-destructive-share`、`--glass-destructive-highlighted-share` | 破壊的な操作とエラーの文字で、`--destructive` を残す割合。後の値は、ハイライトした項目 | 42%、30% | 36%、12% |
+| `--glass-destructive-share`、`--glass-destructive-highlighted-share` | 破壊的な操作とエラーの文字で、`--destructive` を残す割合。後の値は、ハイライトした項目 | 42%、30% | 36%、8% |
 | `--glass-blur` | 背後のぼかし | 10px | 10px |
 | `--glass-sidebar-saturation`、`--glass-saturation` | 背後の色の強さ | 2.4、1.7 | 1.9、1.8 |
 | `--glass-surface-rim`、`--glass-rim`、`--glass-tint-rim` | 縁の光と影 | | |

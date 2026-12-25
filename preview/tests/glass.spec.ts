@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { contrast, css, parseColor, type Rgb } from "./helpers"
+import { animationsDone, contrast, css, parseColor, type Rgb } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // 捕捉されなかった例外と、製品のコードから出たコンソールのエラーを失敗にする（page-errors.ts）。
@@ -284,5 +284,70 @@ test.describe("states", () => {
       el.append(red)
     })
     await expect.poll(async () => { const [red, , blue] = await color(); return red - blue }).toBeGreaterThan(40)
+  })
+})
+
+// 浮かぶ Sidebar、ヘッダー、Bottom Navigation。画面は preview/src/ssr/floating-layout-harness.tsx
+async function openShell(page: Page, query: string) {
+  await page.unroute("**/ssr.html*")
+  await page.route("**/ssr.html*", async (route) => {
+    const res = await route.fetch()
+    await route.fulfill({ response: res, body: (await res.text()).replace("/src/ssr/client.tsx", "/src/ssr/floating-layout-harness.tsx") })
+  })
+  await page.goto(`/ssr.html?overlay=1&bottom=1&table=wide&${query}`)
+  await page.waitForSelector("html[data-ready]")
+  await animationsDone(page.locator("body"))
+}
+const isPhone = (page: Page) => page.viewportSize()!.width < 768
+
+test.describe("Sidebar and header", { tag: "@webkit" }, () => {
+  test("every part keeps its position and size, and the panels filter what lies behind them", async ({ page }) => {
+    const read = () =>
+      page.locator("[data-slot=sidebar-wrapper]").evaluate((root) =>
+        [...root.querySelectorAll<HTMLElement>("[data-slot]")].map((el) => {
+          const { x, y, width, height } = el.getBoundingClientRect()
+          return `${el.dataset.slot} ${[x, y, width, height].map((v) => v.toFixed(2)).join(" ")}`
+        })
+      )
+    for (const header of ["bar", "buttons"]) {
+      await openShell(page, `header=${header}`)
+      const solid = await read()
+      expect(solid.length).toBeGreaterThan(10)
+      await openShell(page, `header=${header}&surface=glass`)
+      expect(await read()).toEqual(solid)
+      const panels = [header === "bar" ? page.locator("[data-slot=app-shell-header-bar]") : page.getByTestId("fl-search"), isPhone(page) ? page.locator("[data-slot=bottom-nav] > ul") : page.locator("[data-slot=sidebar-container]")]
+      for (const panel of panels) expect(await css(panel, "backdrop-filter")).toContain("blur")
+      // バーの中のボタンは、ガラスを重ねない
+      if (header === "bar") expect(await css(page.getByTestId("fl-search"), "backdrop-filter")).toBe("none")
+    }
+  })
+
+  test("without the overlay, and with parts that do not name them, the panels stay opaque", async ({ page }) => {
+    await openShell(page, "surface=menu,control")
+    for (const panel of ["[data-slot=app-shell-header]", "[data-slot=sidebar-container]", "[data-slot=bottom-nav] > ul"]) {
+      for (const el of await page.locator(panel).all()) await expect(el).not.toHaveAttribute("data-surface")
+    }
+    // ヘッダーが内容に重ならない構成と、浮かばない Sidebar では、背後に内容がない
+    await page.unroute("**/ssr.html*")
+    await page.route("**/ssr.html*", async (route) => {
+      const res = await route.fetch()
+      await route.fulfill({ response: res, body: (await res.text()).replace("/src/ssr/client.tsx", "/src/ssr/floating-layout-harness.tsx") })
+    })
+    await page.goto("/ssr.html?variant=sidebar&surface=glass")
+    await page.waitForSelector("html[data-ready]")
+    await expect(page.locator("[data-slot=app-shell-header]")).not.toHaveAttribute("data-surface")
+    if (!isPhone(page)) await expect(page.locator("[data-slot=sidebar-container]")).not.toHaveAttribute("data-surface")
+  })
+
+  test("phone: the Sidebar in the Sheet shows the page behind it", async ({ page }) => {
+    test.skip(!isPhone(page), "モバイルの幅だけの構成")
+    await openShell(page, "surface=glass")
+    await page.getByTestId("fl-trigger").click()
+    const sheet = page.locator("[data-slot=sidebar][data-mobile=true]")
+    await expect(sheet).toHaveAttribute("data-surface", "glass")
+    await animationsDone(sheet)
+    const filter = await css(sheet, "backdrop-filter")
+    expect(filter).toContain("blur")
+    expect(filter).toContain("brightness")
   })
 })

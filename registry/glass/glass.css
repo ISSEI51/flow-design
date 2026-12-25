@@ -58,7 +58,7 @@
   --glass-saturation: 1.8;
   --glass-foreground: #fff;
   --glass-destructive-share: 36%;
-  --glass-destructive-highlighted-share: 12%;
+  --glass-destructive-highlighted-share: 8%;
   --glass-surface-rim: inset 0 0 0 0.5px rgb(255 255 255 / 0.12), inset 0 1px 1px rgb(255 255 255 / 0.18),
     inset 0 -1px 1px rgb(255 255 255 / 0.08), inset 0 0 14px rgb(255 255 255 / 0.04), 0 0 0 0.5px rgb(0 0 0 / 0.4),
     0 8px 40px rgb(0 0 0 / 0.22);
