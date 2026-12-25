@@ -1,14 +1,8 @@
-.site-header .desktop-nav { align-items: center; gap: clamp(1rem, 1.8vw, 1.75rem); }
-.site-header .desktop-nav a { display: inline-flex; align-items: center; min-height: 44px; }
-.site-header .mobile-nav a { min-height: 44px; box-sizing: border-box; }
-.site-header .github-nav-link { display: inline-flex; align-items: center; gap: .4rem; }
+.site-header .github-nav-link { gap: .4rem; }
 .github-mark { display: inline-flex; width: 18px; height: 18px; flex: none; }
 .github-mark img { display: block; width: 18px; height: 18px; object-fit: contain; }
 .github-mark-dark, .dark .github-mark-light { display: none !important; }
 .dark .github-mark-dark { display: block !important; }
-.hero-home .hero-links a:first-child { min-height: 48px; padding: 0 1.3rem; border: 0; border-radius: .4rem; background: var(--foreground); color: var(--background); }
-.hero-home .hero-links a:first-child:hover { opacity: .82; }
-.site-header :is(.desktop-nav, .mobile-nav) a:focus-visible, .hero-links a:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; }
 
 .site-section, .idea-section { border-top: 1px solid var(--border); padding: clamp(4.5rem, 8vw, 8rem) 0; }
 .site-section h2, .idea-section h2 { max-width: 18ch; margin: 0; font-size: clamp(2rem, 3.8vw, 4rem); line-height: 1.12; letter-spacing: -.06em; font-weight: 600; text-wrap: balance; }
@@ -39,8 +33,7 @@
 .layer-list p { margin: 0; }
 .closing-section { padding-bottom: 10rem; }
 .closing-section p { margin: 1.75rem 0 0; }
-.primary-link { display: inline-flex; align-items: center; min-height: 48px; margin-top: 2rem; padding: 0 1.3rem; border-radius: .4rem; background: var(--foreground); color: var(--background); font-size: .9rem; font-weight: 600; }
-.primary-link:hover { opacity: .82; }
+.primary-link { margin-top: 2rem; }
 .philosophy-diagram { margin: clamp(2.5rem, 5vw, 5rem) 0 0; }
 .philosophy-diagram img { display: block; width: 100%; height: auto; }
 .philosophy-diagram .diagram-dark, .dark .philosophy-diagram .diagram-light { display: none; }
@@ -52,7 +45,7 @@
 .diagram-scroll-hint { display: none; }
 .idea-section { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); gap: clamp(3rem, 7vw, 7rem); }
 .idea-section .docs-figures { grid-column: 1 / -1; margin: 0; }
-.idea-section h2 { position: sticky; top: 2rem; align-self: start; }
+.idea-section h2 { position: sticky; top: calc(var(--site-header-height) + 1rem); align-self: start; }
 .idea-list { margin: 0; padding: 0; list-style: none; }
 .idea-list li { display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: 1rem; padding: 1.25rem 0; border-bottom: 1px solid var(--border); font-size: clamp(1.05rem, 1.6vw, 1.6rem); letter-spacing: -.03em; }
 .idea-list li:first-child { border-top: 1px solid var(--border); }

@@ -1,4 +1,5 @@
 import { Fragment, useLayoutEffect, useState, type ComponentType } from "react"
+import { SurfaceElement } from "@/lib/surface"
 import { pages, pageUrl, type Locale, type SitePage } from "./content"
 import { CopyButton } from "./copy-button"
 import { DiagramFigures } from "./diagram-figure"
@@ -6,6 +7,7 @@ import diagramManifest from "../content/diagrams.json"
 import { firstHtmlShown, usePageData, type GuideSection } from "./page-data"
 import type { SiteTheme } from "./preferences"
 import { ManagedPreview } from "./managed-preview"
+import { SiteSelect } from "./site-select"
 import "./docs.css"
 
 type PreviewProps = { id: string; locale: Locale; theme: "light" | "dark"; brand?: "neutral" | "blue" | "violet"; width?: number; onStatus?: (status: "loading" | "ready" | "error") => void }
@@ -100,15 +102,21 @@ function Installation({ locale }: { locale: Locale }) {
   </section>
 }
 
+type PreviewWidth = "960" | "768" | "390" | "320"
+const previewWidths: Record<Locale, { value: PreviewWidth; label: string }[]> = {
+  ja: [{ value: "960", label: "デスクトップ · 960px" }, { value: "768", label: "タブレット · 768px" }, { value: "390", label: "モバイル · 390px" }, { value: "320", label: "モバイル · 320px" }],
+  en: [{ value: "960", label: "Desktop · 960px" }, { value: "768", label: "Tablet · 768px" }, { value: "390", label: "Mobile · 390px" }, { value: "320", label: "Mobile · 320px" }],
+}
+
 function Preview({ page, locale, theme }: { page: SitePage; locale: Locale; theme: SiteTheme }) {
   const isDirect = componentPreviewIds.has(page.docs?.previewId ?? "")
   const Component: ComponentType<PreviewProps> | undefined = isDirect ? ComponentPreview : ManagedPreview
   const [status, setStatus] = useState<"loading" | "ready" | "error">(isDirect ? "ready" : "loading")
   const [brand, setBrand] = useState<"neutral" | "blue" | "violet">("neutral")
-  const [width, setWidth] = useState(960)
+  const [width, setWidth] = useState<PreviewWidth>("960")
   if (!page.docs?.previewId || !Component) return null
   return <section className="docs-section" aria-labelledby="docs-preview" data-needs-js data-missing={locale === "ja" ? "プレビューを読み込めませんでした。" : "Preview could not load."}><h2 id="docs-preview">{locale === "ja" ? "プレビュー" : "Preview"}</h2>
-    <div className="docs-preview-controls">{!isDirect && <label>{locale === "ja" ? "表示幅" : "Preview width"}<select value={width} onChange={(event) => setWidth(Number(event.target.value))}><option value={960}>{locale === "ja" ? "デスクトップ" : "Desktop"} · 960px</option><option value={768}>{locale === "ja" ? "タブレット" : "Tablet"} · 768px</option><option value={390}>{locale === "ja" ? "モバイル" : "Mobile"} · 390px</option><option value={320}>{locale === "ja" ? "モバイル" : "Mobile"} · 320px</option></select></label>}<label>{locale === "ja" ? "ブランド" : "Brand"}<select value={brand} onChange={(event) => setBrand(event.target.value as typeof brand)}><option value="neutral">{locale === "ja" ? "ニュートラル" : "Neutral"}</option><option value="blue">{locale === "ja" ? "青" : "Blue"}</option><option value="violet">{locale === "ja" ? "紫" : "Violet"}</option></select></label></div><p className="docs-status" role={status === "error" ? "alert" : "status"}>{status === "ready" ? (locale === "ja" ? "プレビューを操作できます。" : "Preview ready.") : status === "error" ? (locale === "ja" ? "プレビューを読み込めませんでした。" : "Preview could not be loaded.") : (locale === "ja" ? "プレビューを読み込み中です。" : "Loading preview.")}</p><Component id={page.docs.previewId} locale={locale} theme={theme} brand={brand} {...(isDirect ? {} : { width, onStatus: setStatus })}/>
+    <div className="docs-preview-controls">{!isDirect && <SiteSelect label={locale === "ja" ? "表示幅" : "Preview width"} value={width} onValueChange={setWidth} options={previewWidths[locale]}/>}<SiteSelect label={locale === "ja" ? "ブランド" : "Brand"} value={brand} onValueChange={setBrand} options={[{ value: "neutral", label: locale === "ja" ? "ニュートラル" : "Neutral" }, { value: "blue", label: locale === "ja" ? "青" : "Blue" }, { value: "violet", label: locale === "ja" ? "紫" : "Violet" }]}/></div><p className="docs-status" role={status === "error" ? "alert" : "status"}>{status === "ready" ? (locale === "ja" ? "プレビューを操作できます。" : "Preview ready.") : status === "error" ? (locale === "ja" ? "プレビューを読み込めませんでした。" : "Preview could not be loaded.") : (locale === "ja" ? "プレビューを読み込み中です。" : "Loading preview.")}</p><Component id={page.docs.previewId} locale={locale} theme={theme} brand={brand} {...(isDirect ? {} : { width: Number(width), onStatus: setStatus })}/>
   </section>
 }
 
@@ -127,7 +135,7 @@ function ItemPage({ page, locale, theme }: { page: SitePage; locale: Locale; the
       <SourceSections page={page} locale={locale}/>
       <section className="docs-section" aria-labelledby="docs-api"><h2 id="docs-api">{page.docs?.layer === "page" ? (locale === "ja" ? "統合" : "Integration") : (locale === "ja" ? "API リファレンス" : "API Reference")}</h2><p>{page.docs?.layer === "page" ? (locale === "ja" ? "Page は型付きのデータ、コールバック、状態を受け取ります。認証、API、ルーターは製品側の責務です。" : "Pages receive typed data, callbacks, and state. Authentication, APIs, and routing belong to the product.") : (locale === "ja" ? "公開 props と型は Registry のソースで確認してください。" : "Use the Registry source as the authority for public props and types.")}</p><ApiSources locale={locale}/><a href={`${repo}${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "API と利用条件の資料 ↗" : "API and usage specification (Japanese) ↗"}</a></section>
       <section className="docs-section" aria-labelledby="docs-related"><h2 id="docs-related">{locale === "ja" ? "関連項目" : "Related"}</h2>{references.length > 0 && <><h3>{locale === "ja" ? "資料で参照する部品と構成" : "Components and patterns referenced by the source"}</h3><ul className="docs-related">{references.map((candidate) => <li key={candidate.id}><a href={pageUrl(locale, candidate.id)}>{candidate[locale].heading} <span aria-hidden="true">→</span></a></li>)}</ul></>}<h3>{locale === "ja" ? "同じ分類" : "In the same group"}</h3><ul className="docs-related">{related.map((candidate) => <li key={candidate.id}><a href={pageUrl(locale, candidate.id)}>{candidate[locale].heading} <span aria-hidden="true">→</span></a></li>)}</ul></section>
-    </div><aside className="docs-aside"><p>{locale === "ja" ? "このページ" : "On this page"}</p><a href="#docs-overview">{locale === "ja" ? "利用判断" : "When to use"}</a>{page.docs?.previewId && <a href="#docs-preview" data-needs-js>{locale === "ja" ? "プレビュー" : "Preview"}</a>}<a href="#docs-installation">{locale === "ja" ? "導入" : "Installation"}</a><a href="#docs-specification">{locale === "ja" ? "設計仕様" : "Specification"}</a><a href="#docs-api">{page.docs?.layer === "page" ? (locale === "ja" ? "統合" : "Integration") : (locale === "ja" ? "API リファレンス" : "API Reference")}</a><a href="#docs-related">{locale === "ja" ? "関連項目" : "Related"}</a></aside></div>
+    </div><SurfaceElement as="aside" group="sidebar" className="docs-aside border bg-popover shadow-popover"><p>{locale === "ja" ? "このページ" : "On this page"}</p><a href="#docs-overview">{locale === "ja" ? "利用判断" : "When to use"}</a>{page.docs?.previewId && <a href="#docs-preview" data-needs-js>{locale === "ja" ? "プレビュー" : "Preview"}</a>}<a href="#docs-installation">{locale === "ja" ? "導入" : "Installation"}</a><a href="#docs-specification">{locale === "ja" ? "設計仕様" : "Specification"}</a><a href="#docs-api">{page.docs?.layer === "page" ? (locale === "ja" ? "統合" : "Integration") : (locale === "ja" ? "API リファレンス" : "API Reference")}</a><a href="#docs-related">{locale === "ja" ? "関連項目" : "Related"}</a></SurfaceElement></div>
   </article>
 }
 

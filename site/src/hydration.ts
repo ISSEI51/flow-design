@@ -10,19 +10,25 @@ const noopSubscribe = () => () => {}
  */
 export const useHydrated = () => useSyncExternalStore(noopSubscribe, () => true, () => false)
 
+/** The same conditions as in GlassProvider: with them, it shows the standard surfaces. */
+const solidQueries = ["(prefers-reduced-transparency: reduce)", "(prefers-contrast: more)", "(prefers-contrast: custom)", "(forced-colors: active)"]
+
 /**
  * In the head of the first HTML: sets the values that depend on the browser as soon as their elements are read, before the browser paints
  * them, so that they do not change visibly when React starts. Each entry is a selector and its change. The selector is of an element
  * after the changed one, which is then complete. A script beside the element would not do: it waits for the CSS, and the browser then
- * paints the part of the page above it first.
+ * paints the part of the page above it first. The first HTML has the glass surfaces; where GlassProvider shows the standard ones, the
+ * script removes the attribute from each element.
  */
 export const setBrowserValues = `{const values=[
 [".search-trigger+*",()=>{if(/mac|iphone|ipad/i.test(navigator.userAgentData?.platform??navigator.platform))document.querySelector(".search-trigger kbd").textContent="⌘K"}],
 [".mobile-menu-button",()=>{if(document.documentElement.classList.contains("dark"))document.querySelector(".header-actions [aria-pressed]").setAttribute("aria-pressed","true")}],
 [".gallery-viewport-size",()=>{if(matchMedia("${narrowGallery}").matches)document.querySelectorAll(".gallery-segment button").forEach((button,index)=>button.setAttribute("aria-pressed",String(index===2)))}],
-[".gallery-toolbar-actions",()=>{if(document.documentElement.classList.contains("dark"))document.querySelector(".gallery-toolbar-selects select").value="dark"}],
+[".gallery-toolbar-actions",()=>{if(document.documentElement.classList.contains("dark"))document.querySelector(".gallery-toolbar-selects [data-slot=select-value]").textContent="Dark"}],
 [".tb-preview-status",()=>{if(innerWidth<600)document.getElementById("tb-preview-width").value="auto"}]];
-const observer=new MutationObserver(()=>{for(const value of [...values])if(document.querySelector(value[0])){values.splice(values.indexOf(value),1);value[1]()}});
+const solid=!(CSS.supports("backdrop-filter","blur(1px)")||CSS.supports("-webkit-backdrop-filter","blur(1px)"))||${JSON.stringify(solidQueries)}.some((query)=>matchMedia(query).matches);
+const observer=new MutationObserver(()=>{if(solid)for(const element of document.querySelectorAll("[data-surface]"))element.removeAttribute("data-surface");
+for(const value of [...values])if(document.querySelector(value[0])){values.splice(values.indexOf(value),1);value[1]()}});
 observer.observe(document,{childList:true,subtree:true});
 document.addEventListener("readystatechange",()=>observer.disconnect(),{once:true})}`.replaceAll("\n", "")
 

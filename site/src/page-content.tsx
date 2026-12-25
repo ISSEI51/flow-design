@@ -1,4 +1,5 @@
 import { StrictMode } from "react"
+import { GlassProvider } from "@/glass/glass"
 import { App, type PageContent } from "./app"
 import type { Locale, SitePage } from "./content"
 import { PageDataProvider, type PageData } from "./page-data"
@@ -24,5 +25,5 @@ export async function loadPageContent(page?: SitePage): Promise<PageContent | un
 
 /** The whole page. The build renders it to the first HTML, and the browser hydrates the same tree. */
 export function Site({ route, PageContent, data }: { route: Route; PageContent?: PageContent; data: PageData }) {
-  return <StrictMode><PageDataProvider value={data}><App route={route} PageContent={PageContent}/></PageDataProvider></StrictMode>
+  return <StrictMode><GlassProvider><PageDataProvider value={data}><App route={route} PageContent={PageContent}/></PageDataProvider></GlassProvider></StrictMode>
 }

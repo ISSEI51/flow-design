@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react"
 import { Check } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { SurfaceElement } from "@/lib/surface"
 import type { Locale } from "./content"
 import "./copy-button.css"
 
@@ -44,8 +46,8 @@ export function CopyButton({ code, label, name, locale }: { code: string; label:
   }, [result])
   const ja = locale === "ja"
   return <>
-    <button type="button" className="copy-button" data-needs-js data-copied={result === "copied" || undefined} aria-label={name} onClick={() => { void copy() }}><span>{label}</span>{result === "copied" && <Check size={14} aria-hidden="true"/>}</button>
+    <Button variant="outline" size="xs" className="copy-button rounded-full" data-needs-js data-copied={result === "copied" || undefined} aria-label={name} onClick={() => { void copy() }}><span>{label}</span>{result === "copied" && <Check size={14} aria-hidden="true"/>}</Button>
     <span className="sr-only" role="status">{result === "copied" ? ja ? "コピーしました" : "Copied" : ""}</span>
-    {result === "failed" && <p ref={placeMessage} className="copy-error" role="alert">{ja ? "コピーできませんでした。テキストを選択して手動でコピーしてください。" : "Could not copy. Select the text and copy it manually."}</p>}
+    {result === "failed" && <SurfaceElement as="p" group="menu" ref={placeMessage} className="copy-error border bg-popover shadow-popover" role="alert">{ja ? "コピーできませんでした。テキストを選択して手動でコピーしてください。" : "Could not copy. Select the text and copy it manually."}</SurfaceElement>}
   </>
 }

@@ -16,8 +16,6 @@
 .gallery-collection-heading h2 { margin: 0; font-size: clamp(2rem, 3vw, 3.5rem); letter-spacing: -.05em; font-weight: 600; }
 .gallery-collection-heading span { color: var(--muted-foreground); font-size: .9rem; }
 .gallery-filters { display: flex; flex-wrap: wrap; gap: .5rem; padding: 1.5rem 0 2.5rem; }
-.gallery-filters button { min-height: 42px; border: 1px solid var(--border); border-radius: 100px; padding: .45rem 1rem; background: transparent; color: var(--foreground); cursor: pointer; font-size: .84rem; }
-.gallery-filters button[aria-pressed="true"] { background: var(--foreground); color: var(--background); border-color: var(--foreground); }
 .gallery-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(2rem, 4vw, 4rem) clamp(1rem, 2.5vw, 2.5rem); }
 .gallery-card { display: block; min-width: 0; }
 /* The listing images are 1440x900 (16:10), and the image box keeps that shape, so the card shows the whole image. The shape is on the
@@ -37,16 +35,12 @@
 .gallery-detail-heading { padding: clamp(2.5rem, 5vw, 5rem) 0 2.5rem; }
 .gallery-detail-heading h1 { margin: 0; font-size: clamp(3rem, 5vw, 6rem); line-height: 1.08; letter-spacing: -.065em; font-weight: 600; }
 .gallery-detail-heading p { max-width: 600px; color: var(--muted-foreground); line-height: 1.7; }
-.gallery-toolbar { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .8rem 1.5rem; padding: 1rem 0; border-top: 1px solid var(--border); }
-.gallery-segment { display: flex; padding: .2rem; border: 1px solid var(--border); border-radius: .55rem; }
-.gallery-segment button { min-height: 38px; padding: .3rem .8rem; border: 0; border-radius: .35rem; background: transparent; color: var(--foreground); cursor: pointer; font-size: .8rem; white-space: nowrap; }
-.gallery-segment button[aria-pressed="true"] { background: var(--foreground); color: var(--background); }
+.gallery-toolbar { --glass-density: var(--glass-header-density); display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .8rem 1.5rem; padding: 1rem 0; }
+.gallery-segment { display: flex; padding: 1px; border-radius: 100px; }
+.gallery-segment button { min-height: 36px; padding: .3rem .9rem; border: 0; border-radius: 100px; background: transparent; color: var(--foreground); cursor: pointer; font-size: .8rem; white-space: nowrap; }
+.gallery-segment button[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); }
 .gallery-viewport, .gallery-toolbar-selects, .gallery-toolbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .7rem; }
 .gallery-viewport-size { color: var(--muted-foreground); font-size: .8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.gallery-toolbar-selects label { display: flex; align-items: center; gap: .4rem; color: var(--muted-foreground); font-size: .8rem; }
-.gallery-toolbar-selects select { min-height: 38px; max-width: 130px; padding: 0 .4rem; border: 1px solid var(--border); border-radius: .3rem; background: var(--background); color: var(--foreground); }
-.gallery-toolbar-actions button { display: inline-flex; align-items: center; gap: .4rem; min-height: 38px; padding: .25rem .45rem; border: 0; border-radius: .35rem; background: transparent; color: var(--foreground); cursor: pointer; font-size: .8rem; }
-.gallery-toolbar-actions .gallery-zoom[aria-pressed="true"]:not([aria-disabled]) { background: var(--foreground); color: var(--background); }
 .gallery-toolbar-actions .gallery-zoom[aria-disabled="true"] { color: var(--muted-foreground); cursor: default; }
 /* The stage is the only frame and spans the .main box: the negative margin equals the .main side padding in style.css.
    Its content box, without the top and bottom rules, is the area available to the preview. */
@@ -80,7 +74,7 @@ body.gallery-fullscreen-open .site-header, body.gallery-fullscreen-open .footer 
 /* Below the search and its message. Full screen gives the stage every row that the top line, toolbar, and status do not use. */
 .gallery-fullscreen { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; overflow: auto; padding: 0; background: var(--background); }
 .gallery-fullscreen .gallery-detail-top { flex: none; padding: .75rem clamp(1rem, 2vw, 2rem) 0; }
-.gallery-fullscreen .gallery-toolbar { flex: none; padding: .6rem clamp(1rem, 2vw, 2rem); border-top: 0; }
+.gallery-fullscreen .gallery-toolbar { flex: none; margin: .5rem clamp(.5rem, 1.25vw, 1.25rem); padding: .4rem clamp(.5rem, .75vw, .75rem); border-radius: 1.75rem; }
 .gallery-fullscreen .gallery-stage { flex: 1 1 0; height: auto; min-height: 12rem; margin-inline: 0; }
 .gallery-fullscreen .gallery-status { flex: none; margin: 0; padding: .4rem clamp(1rem, 2vw, 2rem) .5rem; }
 .gallery-fullscreen .gallery-status:empty { min-height: 0; padding: 0; }

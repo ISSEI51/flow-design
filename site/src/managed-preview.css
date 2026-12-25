@@ -1,8 +1,6 @@
 .managed-preview { border: 1px solid var(--border); border-radius: .75rem; overflow: hidden; background: var(--background); }
 .managed-preview:fullscreen { border: 0; border-radius: 0; display: flex; flex-direction: column; }
 .managed-preview-actions { min-height: 48px; display: flex; align-items: center; justify-content: flex-end; gap: .5rem; padding: .4rem .75rem; border-bottom: 1px solid var(--border); }
-.managed-preview-actions button, .managed-preview-status button { min-height: 36px; border: 1px solid var(--border); border-radius: .4rem; padding: .3rem .75rem; background: var(--background); color: var(--foreground); cursor: pointer; }
-.managed-preview-actions button:disabled { opacity: .5; cursor: default; }
 .managed-preview-viewport { position: relative; min-height: 440px; overflow: auto; }
 .managed-preview:fullscreen .managed-preview-viewport { flex: 1; }
 /* The space has the size of the iframe that replaces it near the viewport, so the content below does not move. */

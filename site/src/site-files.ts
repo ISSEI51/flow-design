@@ -173,7 +173,8 @@ export function recoverFiles(search: string[]) {
     const place = document.createElement("div")
     place.className = "search-failure-place"
     const box = document.createElement("div")
-    box.className = "search-failure"
+    box.className = "search-failure border bg-popover shadow-popover"
+    if (document.querySelector(".header-inner")?.hasAttribute("data-surface")) box.dataset.surface = "glass"
     box.role = "alert"
     box.textContent = ja ? "操作するにはページを再読み込みしてください。入力や選択は失われる場合があります。" : "Reload the page to use its controls. What you entered here may be lost."
     const button = document.createElement("button")
