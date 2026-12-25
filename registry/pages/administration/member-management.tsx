@@ -224,10 +224,13 @@ type Confirm = { kind: "deactivate" | "reactivate" | "remove" | "revoke"; item: 
 /** 影響が届くのを待っている確認。source は、押した場所（行のメニューか、簡易の詳細） */
 type WaitingDialog = { kind: "role" | "remove"; id: string; source: "menu" | "sheet" }
 
+/** 開いている Dialog、Sheet、Popover（製品のものを含む） */
+const openDialogs = () => [...document.querySelectorAll<HTMLElement>("[role=dialog][data-open],[role=alertdialog][data-open]")]
+
 type RowHandlers = {
   open: (id: string) => void
   /** 行のメニューを開いた（影響を先に取得する）、閉じた */
-  menu: (id: string, open: boolean) => void
+  menu: (item: MemberItem, open: boolean) => void
   changeRole: (item: Extract<MemberItem, { kind: "member" }>, source: WaitingDialog["source"]) => void
   remove: (item: Extract<MemberItem, { kind: "member" }>, source: WaitingDialog["source"]) => void
   confirm: (confirm: Confirm) => void
@@ -616,7 +619,9 @@ function MemberList<P extends string, F extends string, R extends string>({
   // Dialog は、影響が届くか、取得に失敗してから開く（開いた後に文が加わって、Dialog の大きさと操作の位置が変わることを防ぐ）。
   // 待つ間は、押したメニューのボタン（簡易の詳細では、押したボタン）を処理中にする
   const [menuId, setMenuId] = React.useState<string | null>(null)
-  const [waitingState, setWaiting] = React.useState<(WaitingDialog & { snapshot: ScopeSnapshot; openId: string | null }) | null>(null)
+  // 開いているメニューが行と一緒になくなった場合は、閉じたことが知らされない。残した記録で、影響を取得し続けない
+  if (menuId !== null && (concealed || !rows.some((r) => r.id === menuId))) setMenuId(null)
+  const [waitingState, setWaiting] = React.useState<(WaitingDialog & { snapshot: ScopeSnapshot; openId: string | null; dialogs: Element[] }) | null>(null)
   const waiting = waitingState && operations.isCurrent(waitingState.snapshot) ? waitingState : null
   const openImpact = roleTarget?.id ?? (confirm?.item.kind === "member" ? confirm.item.id : null)
   const actionId = openImpact ?? waiting?.id ?? menuId
@@ -645,16 +650,18 @@ function MemberList<P extends string, F extends string, R extends string>({
   const removeHeld = confirm?.kind === "remove" && impactHeld
 
   const requestDialog = (kind: WaitingDialog["kind"], item: MemberItem, source: WaitingDialog["source"]) => {
-    // 待っている間に、別の確認を重ねて始めない
-    if (item.kind === "member" && !waiting) setWaiting({ kind, id: item.id, source, snapshot: operations.capture(), openId })
+    // 待っている間に別の操作を押した場合は、後から押した操作だけを待つ（どの押下も、処理中か Dialog を示す）
+    if (item.kind === "member") setWaiting({ kind, id: item.id, source, snapshot: operations.capture(), openId, dialogs: openDialogs() })
   }
   const impactSettled = impact.isCurrent || impact.status === "error"
-  // 待っている間に、利用者がほかの操作を始めたか、対象がなくなった場合は、後から Dialog を開かない
+  // 待っている間に、利用者がほかの操作を始めたか、対象がなくなった場合は、後から Dialog を開かない。
+  // やめるのは、押した後に変わったことだけによる（押す前から残っている状態でやめると、押しても何も起きない）。
+  // このページの中のほかの操作（行のメニュー、利用の停止など）は、その操作を始めた時点でやめる（handlers）
   React.useLayoutEffect(() => {
     if (!waitingState) return
     const item = rows.find((r) => r.id === waitingState.id)
-    const others = [...document.querySelectorAll<HTMLElement>("[role=dialog][data-open],[role=alertdialog][data-open]")].some((d) => d.dataset.memberSheet !== idPrefix)
-    if (!waiting || item?.kind !== "member" || concealed || !canEdit || openId !== waitingState.openId || (menuId !== null && menuId !== waitingState.id) || others) {
+    const others = openDialogs().some((d) => !waitingState.dialogs.includes(d) && d.dataset.memberSheet !== idPrefix)
+    if (!waiting || item?.kind !== "member" || concealed || !canEdit || openId !== waitingState.openId || others) {
       setWaiting(null)
       return
     }
@@ -796,10 +803,16 @@ function MemberList<P extends string, F extends string, R extends string>({
 
   const handlers: RowHandlers = {
     open: (id) => onOpenChange(id),
-    menu: (id, open) => setMenuId((current) => (open ? id : current === id ? null : current)),
+    menu: (item, open) => {
+      if (open) setWaiting(null)
+      if (item.kind === "member") setMenuId((current) => (open ? item.id : current === item.id ? null : current))
+    },
     changeRole: (item, source) => requestDialog("role", item, source),
     remove: (item, source) => requestDialog("remove", item, source),
-    confirm: (c) => setConfirm({ snapshot: operations.capture(), confirm: c }),
+    confirm: (c) => {
+      setWaiting(null)
+      setConfirm({ snapshot: operations.capture(), confirm: c })
+    },
     resend,
   }
 
@@ -1503,7 +1516,7 @@ function RowMenu({ item }: { item: MemberItem }) {
   // 自分の行には、自分のロールと所属を変える操作を置かない（簡易の詳細に理由を示す）
   if (self) return null
   return (
-    <DropdownMenu onOpenChange={(open) => item.kind === "member" && handlers.menu(item.id, open)}>
+    <DropdownMenu onOpenChange={(open) => handlers.menu(item, open)}>
       <DropdownMenuTrigger
         disabled={locked || waiting}
         render={<Button variant="ghost" size="icon-sm" loading={waiting} aria-label={t(`${nameOf(item)}の操作`)} className="pointer-coarse:size-12" data-testid={`${idPrefix}-row-menu-${item.id}`} />}
