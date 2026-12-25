@@ -503,6 +503,7 @@ export const englishCopy: Record<string, string> = {
   "もう一度実行": "run again",
   "もう一度確認": "Check again",
   "ロールの一覧": "List of roles",
+  "ロールの一覧を取得できませんでした": "Could not load the roles",
   "ロールの削除": "Delete role",
   "ロールの名前": "Role name",
   "ロールの変更": "Change role",

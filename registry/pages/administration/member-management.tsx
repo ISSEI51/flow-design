@@ -277,7 +277,9 @@ function MemberManagementContent<P extends string, F extends string, R extends s
               reason={t(invitePresentation.mode === "disabled" ? inviteReason : undefined)}
             >
               {t((control) => (
-                <Button {...control} onClick={() => setInviteOpen(true)} data-testid={`${idPrefix}-invite`}>{t("メンバーを招待")}</Button>
+                // 最初のロールの一覧が届くまでは処理中とする（開いた後に一覧が届いて、Dialog の中の操作が動くことを防ぐ）。
+                // 取得に失敗した場合と、ロールを表示できない場合は待たずに開き、Dialog の中で示す
+                <Button {...control} loading={invitePresentation.mode === "enabled" && props.roles.status === "loading" && props.roles.items.length === 0} onClick={() => setInviteOpen(true)} data-testid={`${idPrefix}-invite`}>{t("メンバーを招待")}</Button>
               ))}
             </RestrictedAction>
           </PageHeaderActions>
@@ -1261,7 +1263,8 @@ function MemberList<P extends string, F extends string, R extends string>({
           key={scopeKey}
           scopeKey={scopeKey}
           roles={roleOptions}
-          rolesReady={rolesReady}
+          rolesStatus={roles.status}
+          concealed={concealed}
           assignable={assignable}
           notice={t(invitationNotice)}
           blockedReason={manageReason}
@@ -1480,6 +1483,49 @@ function FilterSelect({
       </SelectContent>
     </Select>
   )
+}
+
+// ---------------------------------------------------------------- 確認と取得の間の、内容の場所
+
+/**
+ * 内容を示せない間（held：最新の権限の確認中、前の内容を使えない取得中）も、最後に示した内容の場所を残す（Dialog の大きさと、操作の位置を変えない）。
+ * 残した内容は、見えず、操作できず、読み上げない（visibility: hidden と inert）。notice は、その場所に代わりに示す。
+ * 中の操作がフォーカスを持っていた場合は、held の間は Dialog に置き、終わったら同じ操作へ戻す（利用者がほかへ移した場合は動かさない）
+ */
+function HeldContent({ held, notice, className, children }: { held: boolean; notice?: React.ReactNode; className?: string; children: React.ReactNode }) {
+  const [shown, setShown] = React.useState<React.ReactNode>(held ? null : children)
+  if (!held && shown !== children) setShown(children)
+  const ref = React.useRef<HTMLDivElement>(null)
+  const focused = React.useRef<HTMLElement | null>(null)
+  React.useLayoutEffect(() => {
+    const content = ref.current
+    const popup = content?.closest<HTMLElement>("[role=dialog],[role=alertdialog]")
+    if (!content || !popup) return
+    const active = document.activeElement
+    if (held) {
+      if (!(active instanceof HTMLElement) || !content.contains(active)) return
+      focused.current = active
+      popup.focus({ preventScroll: true })
+      return
+    }
+    const target = focused.current
+    focused.current = null
+    if (target?.isConnected && (active === popup || active === document.body)) target.focus({ preventScroll: true })
+  }, [held])
+  return (
+    <div className="grid min-w-0 grid-cols-1">
+      <div ref={ref} inert={held} aria-hidden={held || undefined} className={cn("col-start-1 row-start-1 min-w-0", className, held && "invisible")}>
+        {held ? shown : children}
+      </div>
+      {held && notice && <div className="col-start-1 row-start-1 min-w-0">{notice}</div>}
+    </div>
+  )
+}
+
+/** ロールの一覧を示せない間に、その場所に示す文 */
+function rolesNotice(status: "loading" | "ready" | "unavailable" | "error", concealed: boolean, t: (value: string) => string) {
+  if (!concealed && (status === "error" || status === "unavailable")) return <p role="alert" className="text-ui text-destructive">{t("ロールの一覧を取得できませんでした")}</p>
+  return <p className="text-ui text-muted-foreground">{t(concealed ? "最新の権限を確認しています" : "ロールを読み込んでいます")}</p>
 }
 
 // ---------------------------------------------------------------- 簡易の詳細
@@ -1875,7 +1921,8 @@ const emailShort: Record<Exclude<EmailCheck, { ok: true }>["reason"], string> = 
 function InviteDialog<P extends string, R extends string>({
   scopeKey,
   roles,
-  rolesReady,
+  rolesStatus,
+  concealed,
   assignable,
   notice,
   blockedReason,
@@ -1889,7 +1936,9 @@ function InviteDialog<P extends string, R extends string>({
 }: {
   scopeKey: string
   roles: readonly MemberRoleOption<P, R>[]
-  rolesReady: boolean
+  rolesStatus: MemberManagementProps<P, string, R>["roles"]["status"]
+  /** 最新の権限を確認している（ロールの一覧の場所だけを残し、内容を示さない） */
+  concealed: boolean
   assignable: (role: MemberRoleOption<P, R>) => RoleAssignability
   notice?: React.ReactNode
   blockedReason: string | null
@@ -1903,6 +1952,7 @@ function InviteDialog<P extends string, R extends string>({
   idPrefix: string
 }) {
   const { pressProps, pressReason } = useBlockedPress()
+  const rolesReady = rolesStatus === "ready"
   const t = usePageText()
   const locale = usePageLocale()
   const fields = React.useMemo<FormFields<InviteValues>>(
@@ -2025,24 +2075,21 @@ function InviteDialog<P extends string, R extends string>({
                   render={<RadioGroup value={form.values.roleId} onValueChange={(v) => form.setValue("roleId", v as string, { commit: true })} />}
                 >
                   <FieldLegend variant="label">{t("ロール")}</FieldLegend>
-                  {t(rolesReady ? (
-                    <div className="flex flex-col gap-1">
-                      {t(roles.map((r) => {
-                        const a = assignable(r)
-                        return (
-                          <FieldItem key={r.id} className="items-start" data-testid={`${idPrefix}-invite-role-${r.id}`}>
-                            <RadioGroupItem value={r.id} disabled={!a.allowed} className="mt-3" />
-                            <FieldLabel className="flex-col items-start gap-0.5 py-2">
-                              <span>{r.name}</span>
-                              <span className="text-caption font-normal text-muted-foreground">{a.allowed ? r.description : t(a.reason)}</span>
-                            </FieldLabel>
-                          </FieldItem>
-                        )
-                      }))}
-                    </div>
-                  ) : (
-                    <p className="text-ui text-muted-foreground">{t("ロールを読み込んでいます")}</p>
-                  ))}
+                  {/* 開いている間の取得し直しでは、前の一覧を同じ場所に残し、選べない状態にする */}
+                  <HeldContent held={concealed || (!rolesReady && (rolesStatus !== "loading" || roles.length === 0))} notice={rolesNotice(rolesStatus, concealed, t)} className="flex flex-col gap-1">
+                    {t(roles.map((r) => {
+                      const a = assignable(r)
+                      return (
+                        <FieldItem key={r.id} className="items-start" data-testid={`${idPrefix}-invite-role-${r.id}`}>
+                          <RadioGroupItem value={r.id} disabled={!a.allowed || !rolesReady} className="mt-3" />
+                          <FieldLabel className="flex-col items-start gap-0.5 py-2">
+                            <span>{r.name}</span>
+                            <span className="text-caption font-normal text-muted-foreground">{a.allowed ? r.description : t(a.reason)}</span>
+                          </FieldLabel>
+                        </FieldItem>
+                      )
+                    }))}
+                  </HeldContent>
                 </FieldSet>
                 {t(roleError && <FieldError>{t(roleError)}</FieldError>)}
               </Field>
