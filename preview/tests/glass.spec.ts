@@ -736,7 +736,7 @@ test.describe("every part", { tag: "@webkit" }, () => {
   for (const theme of ["light", "dark"]) {
     test(`on every floating surface text reaches 4.5:1, icons and edges 3:1, over black and white, ${theme}`, async ({ page, browserName, isMobile }) => {
       test.skip(browserName !== "chromium" || isMobile, "WebKit のスクリーンショットは backdrop-filter を描画しない。部品は幅 1280px の画面に並べる")
-      test.slow()
+      test.setTimeout(90_000)
       await openParts(page)
       // 主の色が中間の明るさの製品。リンクの文字は、この色のままでは読めない。ダークの主の色は明るい色のため、そのまま測る
       if (theme === "light") await page.addStyleTag({ content: ":root { --primary: #6d28d9 !important; --primary-foreground: #fff !important }" })
