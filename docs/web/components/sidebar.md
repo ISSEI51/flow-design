@@ -149,7 +149,7 @@ v0.1.5 までの `floating` から、次の点が変わる。`sidebar`（標準�
 | 項目の幅 | 216px | 198px。長い名前は、早く折り返すか省略する |
 | 角丸（パネル / 項目） | 20px / 8px | 28px / 24px |
 | 影 | なし | `shadow-popover` |
-| `collapsible="offcanvas"` で閉じた状態 | 2px の線が残り、内容は 18px から | 何も残らず、内容は 0px から |
+| `collapsible="offcanvas"` で閉じた状態 | 画面の端に幅 18px の空きが残り、内容は 18px から | 空きは残らず、内容は 0px から |
 | `collapsible="none"` | 標準と同じ見た目 | 余白と角丸のあるパネル |
 | モバイルの Sheet | 画面の端に接する（0〜288px） | 端から 8px 離したパネル（8〜296px） |
 

@@ -7,7 +7,7 @@ import { Check, ChevronDown, CircleAlert, LoaderCircle, Plus, Search } from "luc
 import { Button } from "@/components/ui/button"
 import { useOverscrollContain } from "@/hooks/use-overscroll-contain"
 import { searchItemFilter } from "@/lib/search"
-import { useSurface, type SurfaceProps } from "@/lib/surface"
+import { useSurface, type Surface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Combobox
@@ -26,15 +26,19 @@ import { cn } from "@/lib/utils"
 const ComboboxTriggerRefContext = React.createContext<React.RefObject<HTMLElement | null> | null>(null)
 // ComboboxTrigger が、自身の要素を Combobox に登録する関数（外したときは null を渡す）。
 const ComboboxTriggerRegisterContext = React.createContext<((node: HTMLElement | null) => void) | null>(null)
+// Combobox の surface を、欄（ComboboxTrigger）とメニュー（ComboboxContent）に伝える
+const ComboboxSurfaceContext = React.createContext<Surface | undefined>(undefined)
 
 /**
  * Base UI の Combobox.Root。filter を指定しないときは、項目の label と keywords の部分一致で絞り込む
  * （大文字と小文字、全角と半角、カタカナとひらがなを区別しない）。
  * サーバー側で検索するときは filter={null} にする。
+ * surface は、欄とメニューの両方に効く。
  */
-function Combobox<Value, Multiple extends boolean | undefined = false>(
-  props: ComboboxPrimitive.Root.Props<Value, Multiple>
-) {
+function Combobox<Value, Multiple extends boolean | undefined = false>({
+  surface,
+  ...props
+}: ComboboxPrimitive.Root.Props<Value, Multiple> & SurfaceProps) {
   const triggerRef = React.useRef<HTMLElement | null>(null)
   // ComboboxTrigger が描画されているか。描画されていない場合（ComboboxTrigger を使わず、検索欄をメニューの外に置く構成など）は、
   // ComboboxContent にトリガーを渡さない。メニューは Base UI の既定の基準
@@ -58,12 +62,14 @@ function Combobox<Value, Multiple extends boolean | undefined = false>(
   return (
     <ComboboxTriggerRegisterContext.Provider value={registerTrigger}>
       <ComboboxTriggerRefContext.Provider value={hasTrigger ? triggerRef : null}>
-        <ComboboxPrimitive.Root
-          filter={searchItemFilter}
-          {...props}
-          onOpenChange={handleOpenChange}
-          open={props.readOnly ? false : props.open}
-        />
+        <ComboboxSurfaceContext.Provider value={surface}>
+          <ComboboxPrimitive.Root
+            filter={searchItemFilter}
+            {...props}
+            onOpenChange={handleOpenChange}
+            open={props.readOnly ? false : props.open}
+          />
+        </ComboboxSurfaceContext.Provider>
       </ComboboxTriggerRefContext.Provider>
     </ComboboxTriggerRegisterContext.Provider>
   )
@@ -147,6 +153,7 @@ const triggerClassName = cn(
 
 function ComboboxTrigger({ className, children, ref, surface, ...props }: ComboboxPrimitive.Trigger.Props & SurfaceProps) {
   const registerTrigger = React.useContext(ComboboxTriggerRegisterContext)
+  const rootSurface = React.useContext(ComboboxSurfaceContext)
   // 渡された ref と Combobox への登録を、1 つの ref にまとめる。描画のたびに関数を作り直さない（作り直すと、React が描画の
   // たびに ref を外して付け直す）。後始末の関数を返すため、React は外すときに null で呼ばず、この関数を呼ぶ。渡された ref が
   // 後始末の関数を返した場合（React 19）はそれを呼び、返さなかった場合は null を渡す（React が ref を直接扱う場合と同じ）。
@@ -173,7 +180,7 @@ function ComboboxTrigger({ className, children, ref, surface, ...props }: Combob
     <ComboboxPrimitive.Trigger
       ref={mergedRef}
       data-slot="combobox-trigger"
-      data-surface={useSurface("control", surface)}
+      data-surface={useSurface("control", surface ?? rootSurface)}
       className={cn(triggerClassName, className)}
       {...props}
     >
@@ -318,7 +325,8 @@ function ComboboxContent({
 }: ComboboxPrimitive.Popup.Props &
   SurfaceProps &
   Pick<ComboboxPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset">) {
-  const dataSurface = useSurface("menu", surface)
+  const rootSurface = React.useContext(ComboboxSurfaceContext)
+  const dataSurface = useSurface("menu", surface ?? rootSurface)
   // メニューの基準（anchor）。useMenuAnchor（上を参照。SelectContent と同じ）。
   // 外側の Overlay（Dialog など）の拡大の動き（scale）の途中で開くと、トリガーの表示上の幅は一時的に狭い。Floating UI の
   // autoUpdate は、この動き（transform）による大きさの変化を ResizeObserver では受け取らない。IntersectionObserver は、前回の計測の
