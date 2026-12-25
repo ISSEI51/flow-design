@@ -43,7 +43,7 @@ const groups: readonly { id: SurfaceGroup; ja: string; en: string }[] = [
   { id: "control", ja: "操作部品", en: "Controls" },
 ]
 
-const behindClass = { none: "", rings: "", parts: "", black: "bg-black", white: "bg-white", chart: "bg-[repeating-linear-gradient(90deg,#2563eb_0_3rem,transparent_3rem_5rem)]" }
+const behindClass = { none: "", planes: "", parts: "", black: "bg-black", white: "bg-white", chart: "bg-[repeating-linear-gradient(90deg,#2563eb_0_3rem,transparent_3rem_5rem)]" }
 type Behind = keyof typeof behindClass
 
 export function GlassPage() {
@@ -53,7 +53,7 @@ export function GlassPage() {
   const [behind, setBehind] = useState<Behind>("none")
   const behindNames: Record<Behind, string> = {
     none: t("なし", "None"),
-    rings: t("輪の背景", "Rings"),
+    planes: t("灰色の面", "Grey planes"),
     parts: t("部品", "Parts"),
     chart: t("グラフの棒", "Chart bars"),
     black: t("黒", "Black"),
@@ -119,7 +119,7 @@ function GlassParts({ t, behind }: { t: (ja: string, english: string) => string;
     <>
       <Section title={t("操作部品", "Controls")}>
         <div data-testid="glass-controls" className="relative isolate flex flex-col gap-6 overflow-hidden rounded-xl border border-border p-6">
-          {behind === "rings" && <GlassBackground />}
+          {behind === "planes" && <GlassBackground />}
           <div className="flex flex-wrap items-center gap-3">
             <Button><Plus />{t("登録", "Add")}</Button>
             <Button variant="secondary"><Download />{t("書き出す", "Export")}</Button>
@@ -161,7 +161,7 @@ function GlassParts({ t, behind }: { t: (ja: string, english: string) => string;
       </Section>
       <Section title={t("メニューと Dialog", "Menus and dialogs")}>
         <div data-testid="glass-menus" className={`relative isolate flex min-h-[26rem] flex-wrap content-start items-start gap-3 overflow-hidden rounded-xl border border-border p-6 ${behindClass[behind]}`}>
-          {behind === "rings" && <GlassBackground />}
+          {behind === "planes" && <GlassBackground />}
           {behind === "parts" && <PartsBehind t={t} />}
           <Popover>
             <PopoverTrigger render={<Button variant="secondary" />}>{t("絞り込み", "Filters")}</PopoverTrigger>
