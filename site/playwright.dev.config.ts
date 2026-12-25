@@ -17,6 +17,7 @@ export default defineConfig({
     cwd: fileURLToPath(new URL("../", import.meta.url)),
     url: `http://127.0.0.1:${port}/flow-design/preview-contract.js`,
     reuseExistingServer: false,
-    timeout: 30_000,
+    // The first request builds the preview artifacts; the start took 17 to 31 s on the runners of GitHub.
+    timeout: 120_000,
   },
 })
