@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react"
-import { connectPreview, previewFormIds, previewPath, type PreviewOptions, type PreviewTheme, type PreviewTokens } from "./preview-contract"
+import { connectPreview, previewFormIds, previewPath, type PreviewOptions, type PreviewSurface, type PreviewTheme, type PreviewTokens } from "./preview-contract"
 import type { Locale } from "./content"
 import { fileFailed } from "./site-files"
 import "./managed-preview.css"
@@ -13,6 +13,7 @@ export type ManagedPreviewProps = {
   width?: number
   state?: string
   brand?: "neutral" | "blue" | "violet"
+  surface?: PreviewSurface
   tokens?: PreviewTokens
   title?: string
   onStatus?: (status: ManagedPreviewStatus) => void
@@ -38,7 +39,7 @@ export const ManagedPreview = forwardRef<ManagedPreviewHandle, ManagedPreviewPro
   const focusBeforeFullscreen = useRef<HTMLElement | null>(null)
   callback.current = props.onStatus
   const tokens = JSON.stringify({ ...previewBrandTokens[props.brand ?? "neutral"], ...props.tokens })
-  options.current = { locale: props.locale, theme: props.theme, state: props.state, width: props.width, tokens: JSON.parse(tokens) as PreviewTokens }
+  options.current = { locale: props.locale, theme: props.theme, surface: props.surface, state: props.state, width: props.width, tokens: JSON.parse(tokens) as PreviewTokens }
 
   const update = (next: ManagedPreviewStatus) => { setStatus(next); callback.current?.(next) }
   const fail = () => { clearTimer(); update("error"); void fileFailed("file").then((failure) => setNewVersion(failure === "updated")) }
@@ -49,7 +50,7 @@ export const ManagedPreview = forwardRef<ManagedPreviewHandle, ManagedPreviewPro
     if (!current?.isReady()) return
     clearTimer()
     update("loading")
-    try { current.request(type, type === "reset" ? { ...options.current, tokens: undefined, state: undefined } : options.current) }
+    try { current.request(type, type === "reset" ? { ...options.current, tokens: undefined, state: undefined, surface: undefined } : options.current) }
     catch { update("error"); return }
     timer.current = setTimeout(() => update("error"), 15_000)
   }
@@ -81,7 +82,7 @@ export const ManagedPreview = forwardRef<ManagedPreviewHandle, ManagedPreviewPro
     checks.push(setTimeout(() => { if (!current.isReady()) fetch(previewPath, { method: "HEAD", cache: "no-store" }).catch(failUnlessReady) }, 3_000))
     return () => { clearTimer(); checks.forEach(clearTimeout); current.disconnect(); if (connection.current === current) connection.current = null }
   }, [active, props.id, attempt])
-  useEffect(() => { if (connection.current?.isReady()) send("configure") }, [props.locale, props.theme, props.state, props.width, tokens])
+  useEffect(() => { if (connection.current?.isReady()) send("configure") }, [props.locale, props.theme, props.surface, props.state, props.width, tokens])
   useEffect(() => {
     const onChange = () => { if (!document.fullscreenElement) { setFullscreen(false); focusBeforeFullscreen.current?.focus() } }
     document.addEventListener("fullscreenchange", onChange)

@@ -156,7 +156,7 @@ function IndexPage({ page, locale }: { page: SitePage; locale: Locale }) {
     return () => { window.removeEventListener("hashchange", onHashChange); window.cancelAnimationFrame(frame) }
   }, [])
   return <div className="docs-index"><header><h1>{locale === "ja" ? "設計から実装まで。" : "From design to implementation."}</h1><p>{page[locale].body}</p></header>
-    <nav id="foundation" className="docs-entry-links" aria-label={locale === "ja" ? "導入と基礎" : "Start and foundation"}>{(["docs-get-started", "docs-design-tokens", "docs-registry", "changelog"] as const).map((id) => <a key={id} href={pageUrl(locale, id)}><span>{pages.find((page) => page.id === id)?.[locale].heading}</span><span aria-hidden="true">→</span></a>)}{hasThemeBuilderRoute && <a href={pageUrl(locale, "theme-builder")}><span>Theme Builder</span><span aria-hidden="true">→</span></a>}<a href={pageUrl(locale, "docs-agent-skills")}><span>Agent Skills</span><span aria-hidden="true">→</span></a></nav>
+    <nav id="foundation" className="docs-entry-links" aria-label={locale === "ja" ? "導入と基礎" : "Start and foundation"}>{(["docs-get-started", "docs-design-tokens", "docs-glass", "docs-registry", "changelog"] as const).map((id) => <a key={id} href={pageUrl(locale, id)}><span>{pages.find((page) => page.id === id)?.[locale].heading}</span><span aria-hidden="true">→</span></a>)}{hasThemeBuilderRoute && <a href={pageUrl(locale, "theme-builder")}><span>Theme Builder</span><span aria-hidden="true">→</span></a>}<a href={pageUrl(locale, "docs-agent-skills")}><span>Agent Skills</span><span aria-hidden="true">→</span></a></nav>
     {groups.map((group) => {
       const items = pages.filter((page) => page.docs?.layer === group)
       const sections = [...new Set(items.map((page) => page.docs!.group))]
@@ -183,11 +183,35 @@ function ChangelogContent({ locale }: { locale: Locale }) {
   return <div className="docs-releases">{releases.map((release) => <section key={release.version} className="docs-release"><header><h2>{release.version}</h2><time dateTime={release.date}>{release.date}</time></header>{releaseSections.map(({ key, ja, en }) => release[key].length > 0 && <div key={key}><h3>{locale === "ja" ? ja : en}</h3><ul>{release[key].map((entry, index) => <li key={index}>{entry}</li>)}</ul></div>)}{release.affectedItems.length > 0 && <div><h3>{locale === "ja" ? "影響する Registry アイテム" : "Affected Registry items"}</h3><p>{release.affectedItems.join(", ")}</p></div>}<a href={`https://github.com/ISSEI51/flow-design/releases/tag/${encodeURIComponent(release.version)}`} target="_blank" rel="noreferrer">{locale === "ja" ? "GitHub Release を開く ↗" : "Open GitHub Release ↗"}</a></section>)}</div>
 }
 
-function GeneralPage({ page, locale }: { page: SitePage; locale: Locale }) {
+const glassCode = {
+  provider: `import { GlassProvider } from "@/flow-design/glass/glass"
+
+<GlassProvider>
+  <App />
+</GlassProvider>`,
+  parts: `<GlassProvider parts={["sidebar", "header"]}>`,
+  solid: `<PopoverContent surface="solid">`,
+}
+function GlassContent({ page, locale, theme }: { page: SitePage; locale: Locale; theme: SiteTheme }) {
+  const ja = locale === "ja"
+  return <>
+    <h2>{ja ? "プレビュー" : "Preview"}</h2><div data-needs-js data-missing={ja ? "プレビューを読み込めませんでした。" : "Preview could not load."}><ManagedPreview id="glass" locale={locale} theme={theme}/></div>
+    <h2>{ja ? "使い方" : "Usage"}</h2>
+    <p>{ja ? "アプリケーション全体を GlassProvider で囲む。" : "Wrap the whole application in GlassProvider."}</p><CopyBlock code={glassCode.provider} locale={locale}/>
+    <p>{ja ? "一部のグループだけをガラスで表示する。" : "Use glass for some of the groups."}</p><CopyBlock code={glassCode.parts} locale={locale}/>
+    <p>{ja ? "1 つの部品だけを標準の面で表示する。" : "Keep one part on the standard surface."}</p><CopyBlock code={glassCode.solid} locale={locale}/>
+    <h2>{ja ? "標準の面で表示する場合" : "When the standard surface is shown"}</h2>
+    <p>{ja ? "透明を減らす設定、コントラストを上げる設定、強制カラーモード、印刷、backdrop-filter のないブラウザーでは、標準の面で表示する。位置と大きさは変わらない。" : "The standard surface is used with reduced transparency, higher contrast, forced colors, in print, and in browsers without backdrop-filter. Positions and sizes stay the same."}</p>
+    <a href={`${repo}${page.source}`} target="_blank" rel="noreferrer">{ja ? "Glass の仕様 ↗" : "Glass specification (Japanese) ↗"}</a>
+  </>
+}
+
+function GeneralPage({ page, locale, theme }: { page: SitePage; locale: Locale; theme: SiteTheme }) {
   const copy = page[locale]
   return <article className="docs-general"><p className="section-index">DOCUMENTATION</p><h1>{copy.heading}</h1>{page.id !== "changelog" && <p className="docs-lead">{copy.body}</p>}
     {page.id === "docs-get-started" && copy.steps && <><h2>{locale === "ja" ? "導入する" : "Install"}</h2>{releasedCli ? <ol className="docs-steps">{copy.steps.map((step, index) => <li key={step.code}><p><InlineCode text={step.text}/></p><CopyBlock code={step.code.replaceAll("{cli}", releasedCli)} locale={locale} step={index + 1}/></li>)}</ol> : <p>{locale === "ja" ? "導入手順は、Registry の版を公開してから表示します。" : "The install steps appear after a Registry version is released."}</p>}</>}
     {page.id === "docs-design-tokens" && <><h2>Foundation</h2><p>{locale === "ja" ? "Spacing、Typography、Radius、Color、Border、Elevation、Motion、Sizing の 8 分野を定義しています。ブランド変更後は文字と操作の各状態でコントラストを確かめます。" : "The Foundation defines spacing, typography, radius, color, borders, elevation, motion, and sizing. Check contrast in every interactive state after changing brand colors."}</p><DiagramFigures source={page.source} locale={locale} diagrams={diagramManifest.diagrams}/><a href={`${repo}${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "Design Tokens の仕様 ↗" : "Design Tokens specification (Japanese) ↗"}</a>{hasThemeBuilderRoute && <p><a href={pageUrl(locale, "theme-builder")}>{locale === "ja" ? "Theme Builder で試す →" : "Try Theme Builder →"}</a></p>}</>}
+    {page.id === "docs-glass" && <GlassContent page={page} locale={locale} theme={theme}/>}
     {page.id === "docs-registry" && <><h2>Registry</h2><p>{locale === "ja" ? "公開版の導入コマンドは、CLI で検品済みのアイテムに表示します。利用条件と公開 API を確認してから導入してください。" : "Install commands appear for items validated with the CLI. Review the usage conditions and public API before installing."}</p><a href={`${repo}docs/web/registry-gallery/foundation.md`} target="_blank" rel="noreferrer">{locale === "ja" ? "Registry 契約 ↗" : "Registry contract ↗"}</a></>}
     {page.id === "changelog" && <><ChangelogContent locale={locale}/><a href="https://github.com/ISSEI51/flow-design/releases" target="_blank" rel="noreferrer">GitHub Releases ↗</a></>}
     {page.id === "docs-get-started" && <section className="docs-agent-skills-link"><h2>{locale === "ja" ? "Agent Skill を使う" : "Use the Agent Skill"}</h2><p><a href={pageUrl(locale, "docs-agent-skills")}>Agent Skills →</a></p></section>}
@@ -201,5 +225,5 @@ export default function Docs({ page, locale, theme }: { page: SitePage; locale: 
   if (page.id === "docs") return <IndexPage page={page} locale={locale}/>
   if (page.id === "docs-agent-skills") return <AgentSkillsPage page={page} locale={locale}/>
   if (page.docs) return <ItemPage page={page} locale={locale} theme={theme}/>
-  return <GeneralPage page={page} locale={locale}/>
+  return <GeneralPage page={page} locale={locale} theme={theme}/>
 }

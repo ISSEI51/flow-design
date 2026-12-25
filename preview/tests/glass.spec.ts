@@ -1,0 +1,245 @@
+import { expect, test, type Locator, type Page } from "@playwright/test"
+
+import { contrast, css, parseColor, type Rgb } from "./helpers"
+import { collectPageErrors } from "./page-errors"
+
+// 捕捉されなかった例外と、製品のコードから出たコンソールのエラーを失敗にする（page-errors.ts）。
+collectPageErrors(test)
+
+async function open(page: Page, id: string, surface?: string, heading?: string) {
+  await page.goto(`/${surface ? `?surface=${surface}` : ""}#/${id}`)
+  await page.getByRole("heading", { level: 1, name: heading, exact: true }).waitFor()
+}
+const openGlass = (page: Page) => open(page, "glass", undefined, "Glass")
+
+/** 動き（transition、animation）が終わるまで待つ */
+const settled = (target: Locator) =>
+  expect.poll(() => target.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity).length)).toBe(0)
+
+/** main の中の data-slot を持つ要素の、位置と大きさ */
+const boxes = (page: Page) =>
+  page.locator("main").evaluate((main) =>
+    [...main.querySelectorAll<HTMLElement>("[data-slot]")].map((el) => {
+      const { x, y, width, height } = el.getBoundingClientRect()
+      return `${el.dataset.slot} ${[x, y + window.scrollY, width, height].map((v) => v.toFixed(2)).join(" ")}`
+    })
+  )
+
+/** 面の中の文字ごとに、文字の色と、その背後の画素とのコントラストの最小値を求める */
+async function worstTextContrast(page: Page, surface: Locator) {
+  await settled(surface)
+  const texts = await surface.evaluate((root) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    const found: { text: string; color: string; x: number; y: number; width: number; height: number }[] = []
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent?.trim()) continue
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      const { x, y, width, height } = range.getBoundingClientRect()
+      if (width > 1 && height > 1) found.push({ text: node.textContent.trim(), color: getComputedStyle(node.parentElement!).color, x, y, width, height })
+    }
+    return found
+  })
+  const style = await page.addStyleTag({ content: "* { color: transparent !important; caret-color: transparent !important; transition: none !important } svg { visibility: hidden !important }" })
+  const shot = (await page.screenshot({ scale: "css" })).toString("base64")
+  await style.evaluate((el) => (el as HTMLElement).remove())
+  const behind = await page.evaluate(
+    async ({ shot, texts }) => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${shot}`
+      await image.decode()
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height })
+      const context = canvas.getContext("2d", { willReadFrequently: true })!
+      context.drawImage(image, 0, 0)
+      return texts.map(({ x, y, width, height }) => {
+        const { data } = context.getImageData(Math.floor(x), Math.floor(y), Math.ceil(width), Math.ceil(height))
+        const colors = new Map<string, [number, number, number]>()
+        for (let i = 0; i < data.length; i += 4) colors.set(`${data[i]},${data[i + 1]},${data[i + 2]}`, [data[i], data[i + 1], data[i + 2]])
+        return [...colors.values()]
+      })
+    },
+    { shot, texts }
+  )
+  return texts.map(({ text, color }, i) => {
+    const { rgb, alpha } = parseColor(color)
+    const ratios = behind[i].map((under) => contrast(rgb.map((v, k) => v * alpha + under[k] * (1 - alpha)) as Rgb, under))
+    return { text, ratio: Math.min(...ratios) }
+  })
+}
+
+test.describe("without the provider", () => {
+  for (const [id, heading] of [["button", "Button"], ["select", "Select"], ["date-picker", "Date Picker"], ["file-upload", "File Upload"], ["pagination", "Pagination"]] as const) {
+    test(`${id}: no data-surface and no backdrop filter`, async ({ page }) => {
+      await open(page, id, undefined, heading)
+      expect(await page.locator("[data-surface]").count()).toBe(0)
+      const filtered = await page.locator("main [data-slot]").evaluateAll((all) => all.filter((el) => (getComputedStyle(el).backdropFilter || "none") !== "none").length)
+      expect(filtered).toBe(0)
+    })
+  }
+})
+
+test.describe("layout", () => {
+  for (const [id, heading] of [["button", "Button"], ["input", "Input"], ["select", "Select"], ["checkbox", "Checkbox"], ["tabs", "Tabs"], ["date-picker", "Date Picker"], ["file-upload", "File Upload"], ["pagination", "Pagination"], ["view-switching", "View Switching"]] as const) {
+    test(`${id}: every part keeps its position and size`, async ({ page }) => {
+      await open(page, id, undefined, heading)
+      const solid = await boxes(page)
+      await page.goto("about:blank")
+      await open(page, id, "glass", heading)
+      await expect(page.locator("main [data-surface=glass]").first()).toBeAttached()
+      expect(solid.length).toBeGreaterThan(0)
+      expect(await boxes(page)).toEqual(solid)
+    })
+  }
+})
+
+test.describe("groups", () => {
+  test("parts can change while the page is open", { tag: "@webkit" }, async ({ page }) => {
+    await openGlass(page)
+    const input = page.getByRole("textbox", { name: "会社名" })
+    const controls = page.getByRole("checkbox", { name: "操作部品" })
+    await expect(input).toHaveAttribute("data-surface", "glass")
+    await input.fill("変更した名前")
+    await controls.click()
+    await expect(input).not.toHaveAttribute("data-surface")
+    expect(await css(input, "box-shadow")).toBe("none")
+    // 面を変えても、部品を作り直さない（入力した内容を保つ）
+    await expect(input).toHaveValue("変更した名前")
+    // 選んでいるグループは変わらない
+    await page.getByRole("combobox", { name: "地域" }).click()
+    await expect(page.locator("[data-slot=select-content]")).toHaveAttribute("data-surface", "glass")
+    await page.keyboard.press("Escape")
+    await controls.click()
+    await expect(input).toHaveAttribute("data-surface", "glass")
+  })
+
+  test("surface=solid keeps one part opaque", async ({ page }) => {
+    await openGlass(page)
+    await page.getByRole("button", { name: "標準の面" }).click()
+    const popover = page.getByRole("dialog", { name: "標準の面" })
+    await expect(popover).toBeVisible()
+    await expect(popover).not.toHaveAttribute("data-surface")
+    await page.keyboard.press("Escape")
+    await page.getByRole("button", { name: "絞り込み" }).click()
+    await expect(page.getByRole("dialog", { name: "絞り込み" })).toHaveAttribute("data-surface", "glass")
+  })
+})
+
+test.describe("fallback to the opaque surface", () => {
+  // 標準の面の計算済みの値と比べる（"操作部品" を外した状態が標準の面）
+  const faces = (page: Page) =>
+    page.getByTestId("glass-controls").evaluate((root) =>
+      [...root.querySelectorAll<HTMLElement>("[data-slot]")].map((el) => {
+        const s = getComputedStyle(el)
+        return [el.dataset.slot, s.backgroundColor, s.backgroundImage, s.borderColor, s.boxShadow, s.backdropFilter || "none"].join(" | ")
+      })
+    )
+  const solidFaces = async (page: Page) => {
+    await page.getByRole("checkbox", { name: "操作部品" }).click()
+    await expect(page.getByTestId("glass-controls").locator("[data-surface]")).toHaveCount(0)
+    await expect.poll(async () => (await faces(page)).join()).not.toContain("blur")
+    const target = page.getByTestId("glass-controls")
+    await settled(target)
+    const solid = await faces(page)
+    await page.getByRole("checkbox", { name: "操作部品" }).click()
+    await expect(page.getByRole("textbox", { name: "会社名" })).toHaveAttribute("data-surface", "glass")
+    return solid
+  }
+
+  test("higher contrast, also while the page is open", async ({ page }) => {
+    await openGlass(page)
+    const solid = await solidFaces(page)
+    const before = await boxes(page)
+    await page.emulateMedia({ contrast: "more" })
+    await expect(page.locator("[data-surface]")).toHaveCount(0)
+    await settled(page.getByTestId("glass-controls"))
+    expect(await faces(page)).toEqual(solid)
+    expect(await boxes(page)).toEqual(before)
+    await page.emulateMedia({ contrast: "no-preference" })
+    await expect(page.getByRole("textbox", { name: "会社名" })).toHaveAttribute("data-surface", "glass")
+  })
+
+  test("forced colors", async ({ page }) => {
+    await page.emulateMedia({ forcedColors: "active" })
+    await openGlass(page)
+    await expect(page.locator("[data-surface]")).toHaveCount(0)
+  })
+
+  test("reduced transparency", async ({ page }) => {
+    const session = await page.context().newCDPSession(page)
+    await openGlass(page)
+    const solid = await solidFaces(page)
+    await session.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-transparency", value: "reduce" }] })
+    await expect(page.locator("[data-surface]")).toHaveCount(0)
+    await settled(page.getByTestId("glass-controls"))
+    expect(await faces(page)).toEqual(solid)
+  })
+
+  test("print", async ({ page }) => {
+    await openGlass(page)
+    const solid = await solidFaces(page)
+    await page.emulateMedia({ media: "print" })
+    await settled(page.getByTestId("glass-controls"))
+    expect(await faces(page)).toEqual(solid)
+  })
+})
+
+test.describe("legibility", () => {
+  for (const dark of [false, true]) {
+    test(`text on a menu surface reaches 4.5:1 over every content, ${dark ? "dark" : "light"}`, { tag: "@webkit" }, async ({ page }) => {
+      await openGlass(page)
+      await page.evaluate((on) => {
+        document.documentElement.classList.toggle("dark", on)
+        // プレビューのダークの配色（site/src/preview-theme.css）のうち、文字と面の色
+        if (on) for (const [name, value] of Object.entries({ "--background": "#151515", "--foreground": "#f5f5f5", "--popover": "#242424", "--popover-foreground": "#f5f5f5", "--accent-foreground": "#f5f5f5" })) document.documentElement.style.setProperty(name, value)
+      }, dark)
+      for (const behind of ["黒", "白", "グラフの棒", "輪の背景"]) {
+        await page.getByRole("tab", { name: behind }).click()
+        await page.getByRole("button", { name: "絞り込み" }).click()
+        const popover = page.getByRole("dialog", { name: "絞り込み" })
+        await expect(popover).toHaveAttribute("data-surface", "glass")
+        const results = await worstTextContrast(page, popover)
+        expect(results.length).toBeGreaterThan(3)
+        for (const { text, ratio } of results) expect(ratio, `${behind}: ${text}`).toBeGreaterThanOrEqual(4.5)
+        await page.keyboard.press("Escape")
+        await expect(popover).toBeHidden()
+      }
+    })
+  }
+})
+
+test.describe("states", () => {
+  test("error, read-only and focus stay as on the opaque surface", async ({ page }) => {
+    await openGlass(page)
+    const read = () =>
+      page.evaluate(() => {
+        const of = (label: string) => getComputedStyle(document.querySelector(`[aria-label="${label}"]`)!)
+        return { error: of("メール").borderColor, edge: of("会社名").borderColor, readOnly: of("契約番号").backgroundColor }
+      })
+    const glass = await read()
+    await page.getByRole("textbox", { name: "会社名" }).focus()
+    const ring = await css(page.getByRole("textbox", { name: "会社名" }), "outline")
+    await page.getByRole("checkbox", { name: "操作部品" }).click()
+    await expect(page.getByRole("textbox", { name: "会社名" })).not.toHaveAttribute("data-surface")
+    await settled(page.getByTestId("glass-controls"))
+    expect(await read()).toEqual(glass)
+    await page.getByRole("textbox", { name: "会社名" }).focus()
+    expect(await css(page.getByRole("textbox", { name: "会社名" }), "outline")).toBe(ring)
+    expect(ring).toContain("solid")
+  })
+
+  test("a glass surface does not filter the backdrop again for the parts inside it", async ({ page }) => {
+    await openGlass(page)
+    await page.getByRole("button", { name: "Dialog", exact: true }).click()
+    const dialog = page.getByRole("dialog", { name: "担当者を変更" })
+    await expect(dialog).toHaveAttribute("data-surface", "glass")
+    const trigger = dialog.getByRole("combobox", { name: "担当の地域" })
+    await expect(trigger).toHaveAttribute("data-surface", "glass")
+    expect(await css(trigger, "backdrop-filter")).toBe("none")
+    // Dialog の中から開いたメニューは、Dialog の外（Portal）に置かれ、自分の背後をぼかす
+    await trigger.click()
+    const menu = page.locator("[data-slot=select-content]")
+    await expect(menu).toHaveAttribute("data-surface", "glass")
+    expect(await css(menu, "backdrop-filter")).toContain("blur")
+    expect(await menu.evaluate((el) => el.closest("[data-slot=dialog-content]"))).toBeNull()
+  })
+})

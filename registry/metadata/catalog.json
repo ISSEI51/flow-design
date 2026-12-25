@@ -132,6 +132,7 @@
       "registryDependencies": [
         "button",
         "foundation",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -300,6 +301,7 @@
         "button",
         "foundation",
         "input",
+        "support-lib-surface",
         "support-lib-utils"
       ],
       "npmDependencies": [
@@ -506,6 +508,7 @@
       "document": "docs/web/components/button.md",
       "registryDependencies": [
         "foundation",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -650,6 +653,7 @@
       "document": "docs/web/components/checkbox.md",
       "registryDependencies": [
         "foundation",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -689,6 +693,7 @@
         "foundation",
         "support-hooks-use-overscroll-contain",
         "support-lib-search",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -729,6 +734,7 @@
         "foundation",
         "support-components-ui-command-shortcut",
         "support-lib-search",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -1084,6 +1090,7 @@
         "popover",
         "support-hooks-use-mobile",
         "support-lib-date",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -1121,6 +1128,7 @@
       "registryDependencies": [
         "button",
         "foundation",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -1158,6 +1166,7 @@
       "registryDependencies": [
         "button",
         "foundation",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -1281,6 +1290,7 @@
       "registryDependencies": [
         "foundation",
         "support-hooks-use-overscroll-contain",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -1392,6 +1402,7 @@
         "button",
         "foundation",
         "progress",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -1468,6 +1479,48 @@
           "path": "registry/foundation/theme.css",
           "type": "registry:file",
           "target": "src/flow-design/foundation/theme.css"
+        }
+      ]
+    },
+    {
+      "name": "glass",
+      "layer": "foundation",
+      "title": {
+        "ja": "Glass",
+        "en": "Glass"
+      },
+      "summary": {
+        "ja": "部品の面を、背後の内容がぼけて透けるガラスの面で表示する。",
+        "en": "Optional glass surfaces for the Sidebar, header, menus, dialogs and controls."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/glass.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-surface"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/glass/glass.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/glass/glass.tsx"
+        },
+        {
+          "path": "registry/glass/glass-background.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/glass/glass-background.tsx"
+        },
+        {
+          "path": "registry/glass/glass.css",
+          "type": "registry:file",
+          "target": "src/flow-design/glass/glass.css"
         }
       ]
     },
@@ -1630,6 +1683,7 @@
       "document": "docs/web/components/input.md",
       "registryDependencies": [
         "foundation",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -1843,6 +1897,7 @@
         "combobox",
         "foundation",
         "support-lib-search",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -2311,6 +2366,7 @@
         "button",
         "foundation",
         "select",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -2438,6 +2494,7 @@
       "registryDependencies": [
         "foundation",
         "support-hooks-use-overscroll-contain",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -2551,6 +2608,7 @@
       "document": "docs/web/components/radio-group.md",
       "registryDependencies": [
         "foundation",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -2857,6 +2915,7 @@
       "registryDependencies": [
         "foundation",
         "support-hooks-use-overscroll-contain",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -2983,6 +3042,7 @@
       "registryDependencies": [
         "button",
         "foundation",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -3361,6 +3421,37 @@
           "path": "registry/lib/search.ts",
           "type": "registry:file",
           "target": "src/flow-design/lib/search.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-lib-surface",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-lib-surface"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/lib/surface.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/lib/surface.tsx"
         }
       ]
     },
@@ -4141,6 +4232,7 @@
       "document": "docs/web/components/switch.md",
       "registryDependencies": [
         "foundation",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -4267,6 +4359,7 @@
       "document": "docs/web/components/tabs.md",
       "registryDependencies": [
         "foundation",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -4304,6 +4397,7 @@
       "registryDependencies": [
         "foundation",
         "input",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -4371,6 +4465,7 @@
       "registryDependencies": [
         "button",
         "foundation",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -4407,6 +4502,7 @@
       "document": "docs/web/components/tooltip.md",
       "registryDependencies": [
         "foundation",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
       ],
@@ -4477,6 +4573,7 @@
         "button",
         "dropdown-menu",
         "foundation",
+        "support-lib-surface",
         "support-lib-utils",
         "tooltip"
       ],

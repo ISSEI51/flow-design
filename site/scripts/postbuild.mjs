@@ -84,7 +84,7 @@ for (const page of pages) {
     await mkdir(dirname(file), { recursive: true })
     await writeFile(file, html)
     if (page.published) sitemap.push(`<url><loc>${canonical}</loc><xhtml:link rel="alternate" hreflang="ja" href="${origin}${url("ja", page)}"/><xhtml:link rel="alternate" hreflang="en" href="${origin}${url("en", page)}"/></url>`)
-    if (!(locale === "ja" && (page.docs || page.id === "changelog" || page.id === "docs-get-started" || page.id === "docs-design-tokens" || page.id === "docs-registry"))) {
+    if (!(locale === "ja" && (page.docs || page.id === "changelog" || page.id === "docs-get-started" || page.id === "docs-design-tokens" || page.id === "docs-glass" || page.id === "docs-registry"))) {
       const sections = page.docs && locale === "en" ? englishGuidance[page.source] ?? [] : []
       const guideKeywords = sections.flatMap((section) => [
         section.title,
@@ -113,7 +113,7 @@ async function scan(dir) {
       if (!headings.length) continue
       markdownHeadingCount += headings.length
       const document = `docs/${relative}`
-      const routed = pages.find((candidate) => candidate.source === document && (candidate.docs || candidate.id === "changelog" || candidate.id === "docs-get-started" || candidate.id === "docs-design-tokens" || candidate.id === "docs-registry"))
+      const routed = pages.find((candidate) => candidate.source === document && (candidate.docs || candidate.id === "changelog" || candidate.id === "docs-get-started" || candidate.id === "docs-design-tokens" || candidate.id === "docs-glass" || candidate.id === "docs-registry"))
       entries.push({ value: `source:${relative}`, label: headings[0], keywords: headings.slice(1), ...(routed ? { title: routed.ja.heading, ...searchNames(routed, "ja"), text: [...new Set([routed.ja.description, routed.ja.body, ...(routed.ja.usage ? [routed.ja.usage] : [])])] } : {}), href: routed ? url("ja", routed) : `https://github.com/ISSEI51/flow-design/blob/main/docs/${relative}`, locale: "ja" })
     }
   }

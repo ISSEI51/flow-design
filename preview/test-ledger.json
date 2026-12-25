@@ -10,6 +10,7 @@
       "feedback-v01.spec.ts",
       "feedback.spec.ts",
       "forms.spec.ts",
+      "glass.spec.ts",
       "integration.spec.ts",
       "navigation.spec.ts",
       "overlay-opening-order.spec.ts",

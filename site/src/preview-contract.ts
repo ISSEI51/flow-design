@@ -3,11 +3,12 @@ import type { Locale } from "./content"
 export const previewChannel = "flow-design-preview"
 export const previewPath = "/flow-design/preview-frame/"
 export type PreviewTheme = "light" | "dark"
+export type PreviewSurface = "solid" | "glass"
 export type PreviewSignal = { channel: typeof previewChannel; version: 1; type: "ready"; id: string; generation: string }
 export type PreviewTokens = Partial<Record<PreviewTokenName, string>>
-export type PreviewRequest = { channel: typeof previewChannel; version: 1; type: "configure" | "reset"; id: string; generation: string; requestId: string; locale: Locale; theme: PreviewTheme; state?: string; width?: number; tokens?: PreviewTokens }
+export type PreviewRequest = { channel: typeof previewChannel; version: 1; type: "configure" | "reset"; id: string; generation: string; requestId: string; locale: Locale; theme: PreviewTheme; surface?: PreviewSurface; state?: string; width?: number; tokens?: PreviewTokens }
 export type PreviewResponse = { channel: typeof previewChannel; version: 1; type: "applied" | "error"; id: string; generation: string; requestId: string; message?: string }
-export type PreviewOptions = Pick<PreviewRequest, "locale" | "theme" | "state" | "width" | "tokens">
+export type PreviewOptions = Pick<PreviewRequest, "locale" | "theme" | "surface" | "state" | "width" | "tokens">
 
 // Catalog IDs whose controlled demos contain native forms handled by React.
 export const previewFormIds = new Set([
@@ -67,7 +68,7 @@ export function isPreviewSignal(value: unknown): value is PreviewSignal {
 }
 export function isPreviewRequest(value: unknown): value is PreviewRequest {
   const item = record(value)
-  return !!item && envelope(item) && token(item.requestId) && (item.type === "configure" || item.type === "reset") && (item.locale === "ja" || item.locale === "en") && (item.theme === "light" || item.theme === "dark") && (item.state === undefined || (typeof item.state === "string" && item.state.length <= 128)) && (item.width === undefined || (typeof item.width === "number" && Number.isInteger(item.width) && item.width >= 320 && item.width <= 2560)) && (item.tokens === undefined || isPreviewTokens(item.tokens))
+  return !!item && envelope(item) && token(item.requestId) && (item.type === "configure" || item.type === "reset") && (item.locale === "ja" || item.locale === "en") && (item.theme === "light" || item.theme === "dark") && (item.surface === undefined || item.surface === "solid" || item.surface === "glass") && (item.state === undefined || (typeof item.state === "string" && item.state.length <= 128)) && (item.width === undefined || (typeof item.width === "number" && Number.isInteger(item.width) && item.width >= 320 && item.width <= 2560)) && (item.tokens === undefined || isPreviewTokens(item.tokens))
 }
 export function isPreviewResponse(value: unknown): value is PreviewResponse {
   const item = record(value)
