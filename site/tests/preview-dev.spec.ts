@@ -91,7 +91,7 @@ test("direct Registry preview keeps its theme scoped and updates the code exampl
   await expect.poll(() => page.evaluate(() => !!window.__mountComponentPreview)).toBe(true)
   await page.evaluate(() => window.__mountComponentPreview?.({ id: "button", locale: "en", theme: "dark", tokens: { "--primary": "#123456" } }))
   const preview = page.locator("#component-preview-test")
-  await expect(preview.locator('[data-slot="button"]')).toBeVisible()
+  await expect(preview.locator('.component-preview-shadow [data-slot="button"]')).toBeVisible()
   const host = preview.locator(".component-preview-shadow")
   await expect(host).toHaveClass(/dark/)
   expect(await host.evaluate((element) => getComputedStyle(element).getPropertyValue("--primary").trim())).toBe("#123456")
