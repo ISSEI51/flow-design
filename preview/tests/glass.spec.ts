@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { animationsDone, contrast, css, parseColor, type Rgb } from "./helpers"
@@ -415,6 +418,100 @@ test.describe("Sidebar and header", { tag: "@webkit" }, () => {
     const filter = await css(sheet, "backdrop-filter")
     expect(filter).toContain("blur")
     expect(filter).toContain("brightness")
+  })
+})
+
+// 画面を暗くする Overlay（黒 40%）の上に表示する部品。画面は preview/src/ssr/glass-harness.tsx
+test.describe("above an overlay", { tag: "@webkit" }, () => {
+  /** 面の data-slot と、表示する幅。phone は、狭い画面だけで Overlay の上に表示する部品 */
+  const surfaces: Record<string, { phone?: boolean; open?: (page: Page) => Promise<void> }> = {
+    "dialog-content": {},
+    "command-dialog": {},
+    "alert-dialog-content": {},
+    "confirm-action-dialog": {},
+    "unsaved-changes-dialog": { open: (page) => page.getByTestId("open").click() },
+    "discard-changes-alert": {},
+    "sheet-content": {},
+    "drawer-popup": {},
+    "date-picker-drawer": { phone: true, open: (page) => page.locator("[data-slot=date-picker-trigger]").click() },
+    sidebar: { phone: true, open: (page) => page.getByTestId("open").click() },
+  }
+
+  async function openPart(page: Page, part: string) {
+    await page.route("**/ssr.html*", async (route) => {
+      const res = await route.fetch()
+      await route.fulfill({ response: res, body: (await res.text()).replace("/src/ssr/client.tsx", "/src/ssr/glass-harness.tsx") })
+    })
+    await page.goto(`/ssr.html?part=${part}`)
+    // 面だけの画面では、html に高さがないため、見えることを条件にしない
+    await page.waitForSelector("html[data-ready]", { state: "attached" })
+  }
+
+  /** 縁の光を除いた内側で、最も多い画素の色。面の色になる */
+  async function panelColor(page: Page, surface: Locator) {
+    await settled(page.locator("body"))
+    const { x, y, width, height } = (await surface.boundingBox())!
+    const shot = (await page.screenshot({ scale: "css" })).toString("base64")
+    return page.evaluate(async ({ shot, box }) => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${shot}`
+      await image.decode()
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height })
+      const context = canvas.getContext("2d", { willReadFrequently: true })!
+      context.drawImage(image, 0, 0)
+      const { data } = context.getImageData(...(box as [number, number, number, number]))
+      const count = new Map<string, number>()
+      for (let i = 0; i < data.length; i += 4) { const key = `${data[i]},${data[i + 1]},${data[i + 2]}`; count.set(key, (count.get(key) ?? 0) + 1) }
+      return [...count].sort((a, b) => b[1] - a[1])[0][0].split(",").map(Number)
+    }, { shot, box: [x + 20, y + 20, width - 40, height - 40].map(Math.round) })
+  }
+
+  // WebKit のスクリーンショットは backdrop-filter を描画しないため、指定した値だけを確かめる
+  async function expectBright(page: Page, surface: Locator, browserName: string) {
+    await expect(surface).toHaveAttribute("data-surface", "glass")
+    expect(await css(surface, "backdrop-filter")).toContain("brightness(1.6667)")
+    if (browserName === "chromium") for (const value of await panelColor(page, surface)) expect(value).toBeGreaterThanOrEqual(250)
+  }
+
+  for (const [slot, { phone, open }] of Object.entries(surfaces)) {
+    test(`${slot}: the panel is white over a white page`, async ({ page, browserName }) => {
+      test.skip(!!phone && !isPhone(page), "狭い画面だけで Overlay の上に表示する")
+      await openPart(page, slot)
+      await open?.(page)
+      const surface = page.locator(`[data-slot=${slot}][role=dialog], [data-slot=${slot}][role=alertdialog]`)
+      await expect(surface).toBeVisible()
+      expect(await page.locator("[data-slot$=-overlay]").count()).toBe(1)
+      await expectBright(page, surface, browserName)
+    })
+  }
+
+  test("a dialog opened from a sheet has no overlay of its own, and is white too", async ({ page, browserName }) => {
+    await openPart(page, "nested")
+    expect(await page.locator("[data-slot$=-overlay]").count()).toBe(1)
+    await expectBright(page, page.getByTestId("nested"), browserName)
+  })
+
+  test("a sheet that is not modal has no overlay, and what lies behind it is not made brighter", async ({ page }) => {
+    await openPart(page, "sheet-not-modal")
+    const sheet = page.locator("[data-slot=sheet-content]")
+    await expect(sheet).toHaveAttribute("data-surface", "glass")
+    expect(await page.locator("[data-slot$=-overlay]").count()).toBe(0)
+    const filter = await css(sheet, "backdrop-filter")
+    expect(filter).toContain("blur")
+    expect(filter).not.toContain("brightness")
+  })
+
+  test("the list above names every surface of the Registry that stands above an overlay", async ({ browserName, isMobile }) => {
+    test.skip(browserName !== "chromium" || isMobile, "ソースだけを読むため、1 つの環境で足りる")
+    const root = join(import.meta.dirname, "../../registry")
+    const found = new Set<string>()
+    for (const file of readdirSync(root, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".tsx"))) {
+      const source = readFileSync(join(root, file), "utf8")
+      // Overlay を描画する部品の面と、その部品を使って data-slot を書き換えた面
+      if (/<\w*Overlay \/>/.test(source)) for (const [tag] of source.matchAll(/<\w+Primitive\.Popup\b[^>]*/g)) found.add(/data-slot="([^"]+)"/.exec(tag)![1])
+      for (const [tag] of source.matchAll(/<(?:Alert)?(?:Dialog|Sheet|Drawer)Content\b[^>]*/g)) { const slot = /data-slot="([^"]+)"/.exec(tag); if (slot) found.add(slot[1]) }
+    }
+    expect([...found].sort()).toEqual(Object.keys(surfaces).sort())
   })
 })
 
