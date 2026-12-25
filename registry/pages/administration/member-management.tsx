@@ -432,6 +432,8 @@ function MemberList<P extends string, F extends string, R extends string>({
   // 止めた理由と、その種類。一時的な理由（接続、機能の停止、結果の確認の前、権限の確認中）は見える行にせず、続く理由（確認の間に
   // 権限がなくなった場合など）は見える文にする。どちらにするかは、種類から blocked-press.tsx の BlockedReason と ConfirmActionDialog が決める
   const manageKind = manage.allowed ? null : manage.reason.kind
+  // 権限の確認の間に、隠した内容の場所に示す文。確認に失敗した場合は、失敗を示す（確認中のまま残さない）
+  const concealNotice = t(access.status === "stale" ? "最新の権限を確認できませんでした" : "最新の権限を確認しています")
   const { pressProps, pressReason } = useBlockedPress()
   const bulkReasonId = `${idPrefix}-bulk-reason`
   /** 実行の直前に、最新の認可で判断し直す。許可されない場合は、理由を示して送らない */
@@ -570,6 +572,16 @@ function MemberList<P extends string, F extends string, R extends string>({
   React.useEffect(() => {
     if (bulkPending && (selection.count ?? 0) === 0) setBulkRole(null)
   }, [bulkPending, selection.count])
+  // 一括の確認の内容（対象の名前と、増減する操作）を示せない理由。示せない間は、実行もできない。
+  // ロールの一覧がない場合は増減を示せないため、取得に失敗した場合と、閲覧の権限がなくなった場合も、その理由を示して止める
+  const bulkHeld = concealed
+    ? concealNotice
+    : roleOptions.length === 0 && !rolesReady
+      ? rolesNoticeText(roles.status, t)
+      : rows.length === 0 && locked
+        ? t(members.status === "error" ? "最新の一覧を取得できませんでした" : "読み込み中")
+        : null
+  const bulkHeldError = access.status === "stale" || (!concealed && (roles.status === "error" || (roles.status !== "unavailable" && members.status === "error")))
   const bulkTargetKey = JSON.stringify([scopeKey, [...selection.selectedIds].sort(), bulkPending?.id ?? null])
 
   // ---------------------------------------------------------------- 簡易の詳細、確認、ロールの変更
@@ -604,14 +616,14 @@ function MemberList<P extends string, F extends string, R extends string>({
     keepPreviousData: false,
     fetcher: (id, { signal }) => fetchImpact(id!, { signal }),
   })
-  const currentImpact = impact.isCurrent ? impact.data : undefined
-  // 開いている対象の、最後に届いた影響。取得し直す間も、Dialog の文と操作の位置を変えないために残す（対象を閉じたら捨てる）
-  const [lastImpact, setLastImpact] = React.useState<{ id: string; scope: string; data: MemberImpact } | null>(null)
-  if (openImpact === null || impact.status === "error" ? lastImpact !== null : lastImpact !== null && lastImpact.id !== openImpact) setLastImpact(null)
-  else if (openImpact !== null && currentImpact && (lastImpact?.data !== currentImpact || lastImpact.scope !== dataScopeKey)) setLastImpact({ id: openImpact, scope: dataScopeKey, data: currentImpact })
-  const knownImpact = currentImpact ?? (lastImpact?.id === openImpact ? lastImpact?.data : undefined)
-  // 認可の版が変わった後は、前の版で取得した件数を、取得し直すまで示さない
-  const impactHeld = !currentImpact && knownImpact !== undefined && lastImpact?.scope !== dataScopeKey
+  const known = useLastImpact(openImpact ?? openId, impact, dataScopeKey)
+  const knownImpact = known.data
+  // 認可の版が変わった後は、前の版で取得した件数を示さない。取得し直している間だけ、文の場所を残す（取得しない場合と失敗した場合は、件数のない文を示す）
+  const impactStale = known.stale
+  const impactHeld = impactStale && (impact.status === "loading" || impact.status === "refreshing")
+  const confirmImpact = impactStale ? undefined : knownImpact
+
+  const removeHeld = confirm?.kind === "remove" && confirm.item.id === openImpact && impactHeld
 
   const afterChange = () => {
     members.reload()
@@ -1093,6 +1105,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         open={openId !== null}
         openId={openId}
         concealed={concealed}
+        concealNotice={concealNotice}
         item={openRow}
         listReady={members.isCurrent}
         onClose={() => onOpenChange(null)}
@@ -1100,7 +1113,9 @@ function MemberList<P extends string, F extends string, R extends string>({
         manageReason={manageReason}
         manageKind={manageKind}
         locked={locked}
-        impact={currentImpact}
+        // 取得し直す間も、最後の所有者の理由と、操作の停止を保つ。件数は、前の認可の版のものを示さない
+        impact={known.stale ? undefined : knownImpact}
+        lastOwner={knownImpact?.isLastOwner === true}
         impactStatus={impact.status}
         busy={operations.busy !== null}
         operations={operations}
@@ -1124,7 +1139,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           blockedReason={manageReason}
           blockedKind={manageKind}
           busy={operations.busy === `role:${roleTarget.id}`}
-          concealed={concealed}
+          conceal={concealed ? { notice: concealNotice, failed: access.status === "stale" } : null}
           unknownActive={operations.unknown !== null}
           checking={operations.checking}
           onCheck={() => void operations.check()}
@@ -1193,13 +1208,14 @@ function MemberList<P extends string, F extends string, R extends string>({
         onOpenChange={(open) => !open && setConfirm(null)}
         variant={confirm?.kind === "remove" || confirm?.kind === "revoke" ? "destructive" : "default"}
         // 最新の権限を確認している間は、対象の名前と影響を示さない（確認の表示は閉じず、文の場所を残す。実行は blockedReason で止める）
-        title={confirm ? <HeldText held={concealed} notice={t("最新の権限を確認しています")}>{t(confirmTitle(confirm))}</HeldText> : ""}
-        description={confirm ? <HeldText held={concealed || (confirm.item.id === openImpact && impactHeld)}>{confirmDescription(confirm, confirm.item.id === openImpact ? knownImpact : undefined, roleNameOf(confirm.item), locale, t)}</HeldText> : undefined}
+        title={confirm ? <HeldText held={concealed} notice={concealNotice} alert={access.status === "stale"}>{t(confirmTitle(confirm))}</HeldText> : ""}
+        description={confirm ? <HeldText held={concealed || removeHeld} notice={concealed ? undefined : confirmDescription(confirm, undefined, roleNameOf(confirm.item), locale, t)}>{confirmDescription(confirm, removeHeld || concealed ? knownImpact : confirmImpact, roleNameOf(confirm.item), locale, t)}</HeldText> : undefined}
         confirmLabel={t(confirm ? confirmLabel[confirm.kind] : "")}
         // 結果が不明の後に照会で解いた場合は、同じ対象でも実行のボタンを示し直す（resolved を含める）
         targetKey={confirm ? `${scopeKey}:${confirm.kind}:${confirm.item.id}:${confirm.item.version}:${operations.resolved}` : undefined}
-        blockedReason={manageReason ?? undefined}
-        blockedReasonKind={manageKind}
+        // 除外の影響を示せない間は、実行もできない
+        blockedReason={manageReason ?? (removeHeld ? t("読み込み中") : undefined)}
+        blockedReasonKind={manageKind ?? (removeHeld ? "pending" : null)}
         onConfirm={async () => {
           if (!confirm) return
           if (!allowedNow()) return { error: t("最新の権限では、この操作はできません。") }
@@ -1250,10 +1266,11 @@ function MemberList<P extends string, F extends string, R extends string>({
         title={bulkPending ? locale === "en" ? `Change the roles of ${selection.count ?? 0} people to ${bulkPending.name}?` : `${selection.count ?? 0}人のロールを${bulkPending.name}に変更しますか？` : ""}
         confirmLabel={bulkPending ? t(`${selection.count ?? 0}人のロールを変更`) : ""}
         targetKey={bulkTargetKey}
-        // 一覧の取得し直しは、処理中と同じ、終わると解ける理由
-        blockedReasonKind={manageKind ?? (locked ? "pending" : null)}
+        // 一覧の取得し直しは、処理中と同じ、終わると解ける理由。内容を示せない理由は、内容の場所に見える文で示すため、行を加えない
+        blockedReasonKind={manageKind ?? (bulkHeld !== null || locked ? "pending" : null)}
         blockedReason={
           manageReason ??
+          bulkHeld ??
           (locked ? t("一覧を取得し直すまで実行できません") : undefined) ??
           (selectedOwners.length > 0 ? t(`所有者（${selectedOwners.map(labelOf).join("、")}）は、一括では変更しません。1 人ずつ変更してください`) : undefined)
         }
@@ -1265,7 +1282,7 @@ function MemberList<P extends string, F extends string, R extends string>({
       >
         {bulkPending && (
           // 確認の後も、一覧とロールが届くまでは、前の内容の場所を残す
-          <HeldContent held={concealed || (rows.length === 0 && locked) || (roleOptions.length === 0 && !rolesReady)} notice={<p className="text-ui text-muted-foreground">{t(concealed ? "最新の権限を確認しています" : members.status === "error" ? "最新の一覧を取得できませんでした" : "読み込み中")}</p>}>
+          <HeldContent held={bulkHeld !== null} notice={<p role={bulkHeldError ? "alert" : undefined} className={cn("text-ui", bulkHeldError ? "text-destructive" : "text-muted-foreground")}>{bulkHeld}</p>}>
             <BulkRoleImpact ids={[...selection.selectedIds]} rows={rows} labelOf={labelOf} roles={roleOptions} next={bulkPending} catalog={catalog} idPrefix={idPrefix} />
           </HeldContent>
         )}
@@ -1277,7 +1294,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           scopeKey={scopeKey}
           roles={roleOptions}
           rolesStatus={roles.status}
-          concealed={concealed}
+          conceal={concealed ? { notice: concealNotice, failed: access.status === "stale" } : null}
           assignable={assignable}
           notice={t(invitationNotice)}
           blockedReason={manageReason}
@@ -1315,6 +1332,20 @@ function MemberList<P extends string, F extends string, R extends string>({
   )
 }
 
+
+/**
+ * 対象の、最後に届いた影響。取得し直す間も、文と操作の位置を変えず、止めた操作を止めたままにするために残す（対象が変わるか、取得に失敗したら捨てる）。
+ * 一覧を取得し直して行が一時的にない間は、開いている対象の ID を渡し、残す。
+ * stale は、前の認可の版で取得した値（件数を示さない）
+ */
+function useLastImpact(id: string | null, impact: { data: MemberImpact | undefined; isCurrent: boolean; status: string }, scope: string) {
+  const current = impact.isCurrent ? impact.data : undefined
+  const [last, setLast] = React.useState<{ id: string; scope: string; data: MemberImpact } | null>(null)
+  if (id === null || impact.status === "error" ? last !== null : last !== null && last.id !== id) setLast(null)
+  else if (id !== null && current && (last?.data !== current || last.scope !== scope)) setLast({ id, scope, data: current })
+  const data = current ?? (last?.id === id && impact.status !== "error" ? last?.data : undefined)
+  return { data, stale: !current && data !== undefined && last?.scope !== scope }
+}
 
 const confirmLabel: Record<Confirm["kind"], string> = { deactivate: "利用を停止", reactivate: "利用を再開", remove: "組織から除外", revoke: "招待を取り消す" }
 
@@ -1505,7 +1536,7 @@ function FilterSelect({
  * 残した内容は、見えず、操作できず、読み上げない（visibility: hidden と inert）。notice は、その場所に代わりに示す。
  * 中の操作がフォーカスを持っていた場合は、held の間は Dialog に置き、終わったら同じ操作へ戻す（利用者がほかへ移した場合は動かさない）
  */
-function HeldContent({ held, notice, className, children }: { held: boolean; notice?: React.ReactNode; className?: string; children: React.ReactNode }) {
+function HeldContent({ held, notice, className, children, ...props }: { held: boolean; notice?: React.ReactNode } & React.ComponentProps<"div">) {
   const [shown, setShown] = React.useState<React.ReactNode>(held ? null : children)
   if (!held && shown !== children) setShown(children)
   const ref = React.useRef<HTMLDivElement>(null)
@@ -1526,7 +1557,7 @@ function HeldContent({ held, notice, className, children }: { held: boolean; not
     if (target?.isConnected && (active === popup || active === document.body)) target.focus({ preventScroll: true })
   }, [held])
   return (
-    <div className="grid min-w-0 grid-cols-1">
+    <div className="grid min-w-0 grid-cols-1" {...props}>
       <div ref={ref} inert={held} aria-hidden={held || undefined} className={cn("col-start-1 row-start-1 min-w-0", className, held && "invisible")}>
         {held ? shown : children}
       </div>
@@ -1536,21 +1567,26 @@ function HeldContent({ held, notice, className, children }: { held: boolean; not
 }
 
 /** HeldContent の、1 つの文のための形。notice は文の場所に重ね、配置に加えない */
-function HeldText({ held, notice, children }: { held: boolean; notice?: string; children: string }) {
+function HeldText({ held, notice, alert = false, children }: { held: boolean; notice?: string; alert?: boolean; children: string }) {
   if (!held) return <>{children}</>
   return (
     <span className="relative block">
       <span aria-hidden="true" className="invisible">{children}</span>
-      {notice && <span className="absolute inset-x-0 top-0">{notice}</span>}
+      {notice && <span role={alert ? "alert" : undefined} className="absolute inset-x-0 top-0">{notice}</span>}
     </span>
   )
 }
 
 /** ロールの一覧を示せない間に、その場所に示す文 */
-function rolesNotice(status: "loading" | "ready" | "unavailable" | "error", concealed: boolean, t: (value: string) => string) {
-  if (!concealed && (status === "error" || status === "unavailable")) return <p role="alert" className="text-ui text-destructive">{t("ロールの一覧を取得できませんでした")}</p>
-  return <p className="text-ui text-muted-foreground">{t(concealed ? "最新の権限を確認しています" : "ロールを読み込んでいます")}</p>
+function rolesNotice(status: "loading" | "ready" | "unavailable" | "error", conceal: Conceal | null, t: (value: string) => string) {
+  // 権限がないことは、失敗ではない（もう一度試しても変わらない）ため、エラーの色で示さない
+  const failed = conceal ? conceal.failed : status === "error"
+  return <p role={failed ? "alert" : undefined} className={cn("text-ui", failed ? "text-destructive" : "text-muted-foreground")}>{conceal?.notice ?? rolesNoticeText(status, t)}</p>
 }
+const rolesNoticeText = (status: "loading" | "ready" | "unavailable" | "error", t: (value: string) => string) =>
+  t(status === "error" ? "ロールの一覧を取得できませんでした" : status === "unavailable" ? "ロールを表示する権限がありません。必要な場合は、組織の管理者に依頼してください。" : "ロールを読み込んでいます")
+/** 最新の権限を確認している（確認に失敗した）間に、隠した内容の場所に示す文 */
+type Conceal = { notice: string; failed: boolean }
 
 // ---------------------------------------------------------------- 簡易の詳細
 
@@ -1558,6 +1594,7 @@ function MemberDetailSheet({
   open,
   openId,
   concealed,
+  concealNotice,
   item,
   listReady,
   onClose,
@@ -1566,6 +1603,7 @@ function MemberDetailSheet({
   manageKind,
   locked,
   impact,
+  lastOwner: ownerIsLast,
   impactStatus,
   busy,
   operations,
@@ -1581,6 +1619,7 @@ function MemberDetailSheet({
   openId: string | null
   /** 最新の権限を確認している間は、内容を表示しない（Sheet は閉じずに、フォーカスを保つ） */
   concealed: boolean
+  concealNotice: string
   item: MemberItem | null
   listReady: boolean
   onClose: () => void
@@ -1590,6 +1629,8 @@ function MemberDetailSheet({
   manageKind: RestrictionKind | null
   locked: boolean
   impact: MemberImpact | undefined
+  /** 組織の最後の所有者（影響を取得し直している間は、最後に届いた値） */
+  lastOwner: boolean
   impactStatus: string
   /** 変更の操作を実行している（重ねて送らない） */
   busy: boolean
@@ -1635,7 +1676,7 @@ function MemberDetailSheet({
   }
   const blocked = manageReason !== null || locked || busy
   const self = item?.kind === "member" && item.isSelf
-  const lastOwner = item?.kind === "member" && impact?.isLastOwner === true
+  const lastOwner = item?.kind === "member" && ownerIsLast
   // 無効にした操作の理由（1 つだけ示し、無効の操作から aria-describedby で関連付ける）
   // 一時的な理由（接続、取得し直し、処理中など）は、見える行にしない。押したときに、操作の近くで示す（blocked-press.tsx）。
   // 対象の性質による理由は、内容の最後に、見える文で示す。一時的な理由がある間も外さない
@@ -1653,7 +1694,7 @@ function MemberDetailSheet({
         {t(concealed ? (
           <SheetHeader>
             <SheetTitle>{t("メンバーの詳細")}</SheetTitle>
-            <SheetDescription aria-busy="true">{t("最新の権限を確認しています")}</SheetDescription>
+            <SheetDescription aria-busy="true">{concealNotice}</SheetDescription>
           </SheetHeader>
         ) : item ? (
           <>
@@ -1789,7 +1830,7 @@ function ChangeRoleDialog<P extends string, R extends string>({
   blockedReason,
   blockedKind,
   busy,
-  concealed,
+  conceal,
   unknownActive,
   checking,
   onCheck,
@@ -1808,7 +1849,7 @@ function ChangeRoleDialog<P extends string, R extends string>({
   blockedKind: RestrictionKind | null
   busy: boolean
   /** 最新の権限を確認している（対象と影響を示さない） */
-  concealed: boolean
+  conceal: Conceal | null
   /** 結果が不明の要求がある（照会で解かれたら、もう一度変更できる） */
   unknownActive: boolean
   checking: boolean
@@ -1834,9 +1875,13 @@ function ChangeRoleDialog<P extends string, R extends string>({
   const lastOwner = impact?.isLastOwner === true
   const { pressProps, pressReason } = useBlockedPress()
   const reasonId = `${idPrefix}-role-reason`
+  const concealed = conceal !== null
+  // ロールを示せない間は、変更もできない。理由は、ロールの場所に見える文で示す
+  const rolesMissing = rolesStatus !== "ready" && roles.length === 0
+  const stopReason = blockedReason ?? (rolesMissing ? rolesNoticeText(rolesStatus, t) : null)
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (!changed || !next || busy || blockedReason) return
+    if (!changed || !next || busy || stopReason) return
     setError(null)
     const message = await onSubmit(next)
     if (message === "unknown") setUnknown(true)
@@ -1848,11 +1893,11 @@ function ChangeRoleDialog<P extends string, R extends string>({
         <form noValidate onSubmit={(e) => void submit(e)} className="contents">
           <DialogHeader>
             <DialogTitle><HeldText held={concealed} notice={t("ロールを変更")}>{t(`${item.name}のロールを変更`)}</HeldText></DialogTitle>
-            <DialogDescription><HeldText held={concealed} notice={t("最新の権限を確認しています")}>{t(`変更すると、${item.name}のできる操作がすぐに変わります。`)}</HeldText></DialogDescription>
+            <DialogDescription><HeldText held={concealed} notice={conceal?.notice} alert={conceal?.failed}>{t(`変更すると、${item.name}のできる操作がすぐに変わります。`)}</HeldText></DialogDescription>
           </DialogHeader>
           <DialogBody>
             {/* 確認の後も、ロールの一覧が届くまでは、前の内容の場所を残す */}
-            <HeldContent held={concealed || (rolesStatus !== "ready" && roles.length === 0)} notice={!concealed && rolesNotice(rolesStatus, concealed, t)} className="flex flex-col gap-6">
+            <HeldContent held={concealed || rolesMissing} notice={!concealed && rolesNotice(rolesStatus, null, t)} className="flex flex-col gap-6">
               <Field>
                 <FieldSet render={<RadioGroup value={selected} onValueChange={(v) => setSelected(v as R)} />}>
                   <FieldLegend variant="label">{t("ロール")}</FieldLegend>
@@ -1904,7 +1949,7 @@ function ChangeRoleDialog<P extends string, R extends string>({
             </HeldContent>
           </DialogBody>
           <DialogFooter {...pressProps}>
-            {t(blockedReason && !unknown && <BlockedReason id={reasonId} kind={blockedKind} className="basis-full!">{t(blockedReason)}</BlockedReason>)}
+            {t(stopReason && !unknown && <BlockedReason id={reasonId} kind={blockedReason ? blockedKind : "pending"} className="basis-full!">{t(stopReason)}</BlockedReason>)}
             {pressReason}
             <Button type="button" variant="secondary" onClick={onClose} disabled={busy || checking}>
               {t(unknown ? "閉じる" : "キャンセル")}
@@ -1912,9 +1957,9 @@ function ChangeRoleDialog<P extends string, R extends string>({
             {t(!unknown && <Button
               type="submit"
               loading={busy}
-              disabled={!changed || !!blockedReason || lastOwner}
+              disabled={!changed || !!stopReason || lastOwner}
               focusableWhenDisabled
-              aria-describedby={[blockedReason ? reasonId : null, lastOwner ? `${idPrefix}-role-last-owner` : null].filter(Boolean).join(" ") || undefined}
+              aria-describedby={[stopReason ? reasonId : null, lastOwner ? `${idPrefix}-role-last-owner` : null].filter(Boolean).join(" ") || undefined}
               data-testid={`${idPrefix}-role-submit`}
             >{t("ロールを変更")}</Button>)}
           </DialogFooter>
@@ -1950,7 +1995,7 @@ function InviteDialog<P extends string, R extends string>({
   scopeKey,
   roles,
   rolesStatus,
-  concealed,
+  conceal,
   assignable,
   notice,
   blockedReason,
@@ -1966,7 +2011,7 @@ function InviteDialog<P extends string, R extends string>({
   roles: readonly MemberRoleOption<P, R>[]
   rolesStatus: MemberManagementProps<P, string, R>["roles"]["status"]
   /** 最新の権限を確認している（ロールの一覧の場所だけを残し、内容を示さない） */
-  concealed: boolean
+  conceal: Conceal | null
   assignable: (role: MemberRoleOption<P, R>) => RoleAssignability
   notice?: React.ReactNode
   blockedReason: string | null
@@ -1982,6 +2027,8 @@ function InviteDialog<P extends string, R extends string>({
   const { pressProps, pressReason } = useBlockedPress()
   const rolesReady = rolesStatus === "ready"
   const t = usePageText()
+  // ロールを選べない間は、送信もできない。理由は、ロールの場所に見える文で示す
+  const stopReason = blockedReason ?? (rolesReady ? null : rolesNoticeText(rolesStatus, t))
   const locale = usePageLocale()
   const fields = React.useMemo<FormFields<InviteValues>>(
     () => ({
@@ -2104,7 +2151,7 @@ function InviteDialog<P extends string, R extends string>({
                 >
                   <FieldLegend variant="label">{t("ロール")}</FieldLegend>
                   {/* 開いている間の取得し直しでは、前の一覧を同じ場所に残し、選べない状態にする */}
-                  <HeldContent held={concealed || (!rolesReady && (rolesStatus !== "loading" || roles.length === 0))} notice={rolesNotice(rolesStatus, concealed, t)} className="flex flex-col gap-1">
+                  <HeldContent held={conceal !== null || (!rolesReady && (rolesStatus !== "loading" || roles.length === 0))} notice={rolesNotice(rolesStatus, conceal, t)} className="flex flex-col gap-1">
                     {t(roles.map((r) => {
                       const a = assignable(r)
                       return (
@@ -2149,15 +2196,15 @@ function InviteDialog<P extends string, R extends string>({
               </div>
             </DialogBody>
             <DialogFooter {...pressProps}>
-              {t(blockedReason && <BlockedReason id={`${idPrefix}-invite-blocked`} kind={blockedKind} className="basis-full!">{t(blockedReason)}</BlockedReason>)}
+              {t(stopReason && <BlockedReason id={`${idPrefix}-invite-blocked`} kind={blockedReason ? blockedKind : "pending"} className="basis-full!">{t(stopReason)}</BlockedReason>)}
               {pressReason}
               <Button type="button" variant="secondary" onClick={close} disabled={form.submitting}>{t("キャンセル")}</Button>
               <Button
                 type="submit"
                 loading={form.submitting}
-                disabled={!form.canSubmit || !!blockedReason || !rolesReady}
+                disabled={!form.canSubmit || !!stopReason}
                 focusableWhenDisabled
-                aria-describedby={[`${idPrefix}-invite-notice`, blockedReason ? `${idPrefix}-invite-blocked` : null].filter(Boolean).join(" ")}
+                aria-describedby={[`${idPrefix}-invite-notice`, stopReason ? `${idPrefix}-invite-blocked` : null].filter(Boolean).join(" ")}
                 data-testid={`${idPrefix}-invite-submit`}
               >{t("招待する")}</Button>
             </DialogFooter>

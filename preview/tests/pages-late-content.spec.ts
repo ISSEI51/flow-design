@@ -21,6 +21,8 @@ declare global {
 
 type Locale = "ja" | "en"
 const LOCALES: Locale[] = ["ja", "en"]
+/** ロールを閲覧する権限がない人に示す文 */
+const NO_PERMISSION = { ja: "ロールを表示する権限がありません。必要な場合は、組織の管理者に依頼してください。", en: "You do not have permission to view roles. If you need it, ask your organization's administrator." }
 const SIZES = [
   { width: 390, height: 844, text: "100%" },
   { width: 390, height: 844, text: "200%" },
@@ -29,6 +31,8 @@ const SIZES = [
 const setSize = async (page: Page, size: (typeof SIZES)[number]) => {
   await page.setViewportSize({ width: size.width, height: size.height })
   await page.evaluate((text) => (document.documentElement.style.fontSize = text), size.text)
+  // 幅で配置が変わる部分（一覧の行など）を描画し直すまで待つ
+  await frames(page)
 }
 
 async function open(page: Page, locale: Locale, { user, before }: { user?: string; before?: { hold?: string; fail?: string } } = {}) {
@@ -256,7 +260,7 @@ test.describe("invitation", { tag: "@webkit" }, () => {
       await expect(dialog.getByRole("alert").filter({ hasText: /Could not load|取得できませんでした/ })).toHaveCount(0)
     })
 
-    test(`${locale}: when the permission to view roles is removed while it is open, the error replaces the roles in the same place`, async ({ page }) => {
+    test(`${locale}: when the permission to view roles is removed while it is open, the reason replaces the roles in the same place`, async ({ page }) => {
       await open(page, locale, { user: "usr_suzuki" })
       await page.getByTestId("members-invite").click()
       const dialog = page.getByTestId("members-invite-dialog")
@@ -267,9 +271,13 @@ test.describe("invitation", { tag: "@webkit" }, () => {
         const c = window.__fdReference!.control
         c.setRolePermissions("rol_hq_admin", c.data().roles.find((r) => r.id === "rol_hq_admin")!.permissions.filter((p) => p !== "roles.view"))
       })
-      await expect(dialog.getByRole("alert").filter({ hasText: locale === "en" ? "Could not load the roles" : "ロールの一覧を取得できませんでした" })).toBeVisible()
+      await expect(dialog.getByText(NO_PERMISSION[locale]).first()).toBeVisible()
+      // 失敗ではないため、エラーとして示さない
+      await expect(dialog.getByRole("alert")).toHaveCount(0)
       await expectSamePlaces(page, before, "no permission to view roles", { covered: true })
-      await expectNotShown(dialog, roleNames, "no permission to view roles")
+      // 「管理者」は、理由の文にも含まれる
+      await expectNotShown(dialog, roleNames.filter((name) => !NO_PERMISSION[locale].includes(name)), "no permission to view roles")
+      await expect(dialog.getByRole("radio")).toHaveCount(0)
     })
   }
 })
@@ -389,11 +397,187 @@ test.describe("dialogs during a check of access", { tag: "@webkit" }, () => {
           for (const kind of c.later) await expect.poll(() => heldCount(page, kind)).toBeGreaterThan(0)
           await frames(page)
           await expectSamePlaces(page, before, label(size, "after the check, before the other answers"), { covered: true })
+          await expectNotShown(popup, c.hidden, label(size, "after the check, before the other answers"))
           await release(page, ...c.later)
           await expect(c.shown(popup)).toBeVisible()
           await expectSamePlaces(page, before, label(size, "after the check"))
           if (c.focus) await expect(c.focus(popup)).toBeFocused()
         }
       })
+  }
+})
+
+// 変更する内容を読めない間は、実行もできない。隠した状態は、内容か、読める理由か、エラーで必ず終わる
+const requested = (page: Page, kind: string) => page.evaluate((k) => window.__fdReference!.control.requests(k).length, kind)
+/** 権限の変更。role の人から、権限を外す（最新の権限を確認し直す） */
+const removePermission = (page: Page, permission: string) =>
+  page.evaluate((id) => {
+    const c = window.__fdReference!.control
+    c.setRolePermissions("rol_hq_admin", c.data().roles.find((r) => r.id === "rol_hq_admin")!.permissions.filter((p) => p !== id))
+  }, permission)
+const failAlways = (page: Page, kind: string) => page.evaluate((k) => window.__fdReference!.control.failAlways(k, "unavailable"), kind)
+const checkEnded = (page: Page) => expect(page.getByTestId("members-access-pending")).toHaveCount(0)
+/** 止まっている。押しても、要求を送らない */
+async function expectStopped(page: Page, action: Locator, kind: string, label: string) {
+  await expect(action, label).toHaveAttribute("aria-disabled", "true")
+  await action.click({ force: true })
+  await frames(page)
+  expect(await requested(page, kind), `${label}: requests`).toBe(0)
+}
+
+test.describe("an action is available only while its effect can be read", { tag: "@webkit" }, () => {
+  for (const locale of LOCALES) {
+    const text = (ja: string, en: string) => (locale === "en" ? en : ja)
+    const checkFailed = text("最新の権限を確認できませんでした", "Could not check latest permissions")
+    const rolesFailed = text("ロールの一覧を取得できませんでした", "Could not load the roles")
+    const noPermission = NO_PERMISSION[locale]
+
+    test.describe(`${locale}: bulk change of roles`, () => {
+      const openBulk = async (page: Page) => {
+        await open(page, locale, { user: "usr_suzuki" })
+        // この Dialog は、名前を登録のまま示す
+        const names = ["高橋 健", "田中 美咲"]
+        await row(page, TAKAHASHI).getByRole("checkbox").click()
+        await row(page, TANAKA).getByRole("checkbox").click()
+        await page.getByTestId("members-bulk-role").first().click()
+        await page.locator("[data-testid^=members-bulk-role-rol_hq_lead]").click()
+        const popup = page.getByTestId("members-bulk-confirm")
+        for (const name of names) await expect(popup).toContainText(name)
+        await openedOverlay(popup)
+        const action = popup.locator("[data-slot=alert-dialog-footer] button").last()
+        await expect(action).not.toHaveAttribute("aria-disabled", "true")
+        await watch(popup)
+        return { popup, action, names, before: await places(page) }
+      }
+      const KIND = "members.bulk-change-role"
+
+      test("while the roles are loading after a check", async ({ page }) => {
+        const { popup, action, names, before } = await openBulk(page)
+        await hold(page, "roles.list")
+        await recheckAccess(page)
+        await expect.poll(() => heldCount(page, "roles.list")).toBeGreaterThan(0)
+        await checkEnded(page)
+        await expectStopped(page, action, KIND, "roles are loading")
+        // 押した人には、止めた理由を示す
+        await expect(page.locator("[data-slot=blocked-press-reason]")).toBeVisible()
+        await release(page, "roles.list")
+        for (const name of names) await expect(popup.getByTestId("members-bulk-targets")).toContainText(name)
+        await expect(action).not.toHaveAttribute("aria-disabled", "true")
+        await expectSamePlaces(page, before, "the roles arrive")
+      })
+      for (const [name, act, reason, isError] of [
+        ["when the check ends without the permission to view roles", (page: Page) => removePermission(page, "roles.view"), noPermission, false],
+        ["when the roles cannot be loaded after a check", async (page: Page) => (await failAlways(page, "roles.list"), recheckAccess(page)), rolesFailed, true],
+      ] as const)
+        test(name, async ({ page }) => {
+          const { popup, action, before } = await openBulk(page)
+          await act(page)
+          await expect(popup.locator("p").filter({ hasText: reason }).first()).toBeVisible()
+          await expect(popup.getByRole("alert")).toHaveCount(isError ? 1 : 0)
+          await checkEnded(page)
+          await expectSamePlaces(page, before, name, { covered: true })
+          await expectStopped(page, action, KIND, name)
+          await expect(action).toHaveAccessibleDescription(reason)
+        })
+      test("when the check fails", async ({ page }) => {
+        const { popup, action, before } = await openBulk(page)
+        await failAlways(page, "access.get")
+        await recheckAccess(page)
+        await expect(popup.getByRole("alert").filter({ hasText: checkFailed })).toBeVisible()
+        // 確認中の文を残さない
+        await expect(popup).not.toContainText(text("最新の権限を確認しています", "Checking current permissions"))
+        await expectSamePlaces(page, before, "the check fails", { covered: true })
+        await expectStopped(page, action, KIND, "the check fails")
+      })
+      test("when the check ends without the permission to manage members", async ({ page }) => {
+        const { popup, action, names } = await openBulk(page)
+        await removePermission(page, "members.manage")
+        for (const name of names) await expect(popup.getByTestId("members-bulk-targets")).toContainText(name)
+        await expect(popup.locator("[data-slot=confirm-action-blocked]")).toBeVisible()
+        await expectStopped(page, action, KIND, "no permission to manage members")
+      })
+    })
+
+    test.describe(`${locale}: removal`, () => {
+      const openRemoval = async (page: Page) => {
+        await open(page, locale, { user: "usr_suzuki" })
+        await fromMenu(page, TAKAHASHI, "members-menu-remove")
+        const popup = page.getByTestId("members-confirm")
+        await expect(popup).toContainText("149")
+        await openedOverlay(popup)
+        const action = popup.locator("[data-slot=alert-dialog-footer] button").last()
+        await watch(popup)
+        return { popup, action, before: await places(page) }
+      }
+      const sentence = text("アカウントは削除されません", "account")
+      const KIND = "members.remove"
+
+      test("while the effect is loading after a check", async ({ page }) => {
+        const { popup, action, before } = await openRemoval(page)
+        await hold(page, "members.impact")
+        await recheckAccess(page)
+        await expect.poll(() => heldCount(page, "members.impact")).toBeGreaterThan(0)
+        await checkEnded(page)
+        // 件数のない文を、同じ場所に示す
+        await expect(popup.getByText(new RegExp(sentence, "i")).last()).toBeVisible()
+        await expectNotShown(popup, ["149"], "the effect is loading")
+        await expectSamePlaces(page, before, "the effect is loading")
+        await expectStopped(page, action, KIND, "the effect is loading")
+        await release(page, "members.impact")
+        await expect(popup.getByText(/149/)).toBeVisible()
+        await expect(action).not.toHaveAttribute("aria-disabled", "true")
+        await expectSamePlaces(page, before, "the effect arrives")
+      })
+      test("when the check ends without the permission to manage members", async ({ page }) => {
+        const { popup, action } = await openRemoval(page)
+        await removePermission(page, "members.manage")
+        await expect(popup.locator("[data-slot=confirm-action-blocked]")).toBeVisible()
+        await expect(popup.getByText(new RegExp(sentence, "i"))).toBeVisible()
+        await expect(popup).not.toContainText("149")
+        await expectStopped(page, action, KIND, "no permission to manage members")
+      })
+      test("when the check fails", async ({ page }) => {
+        const { popup, action, before } = await openRemoval(page)
+        await failAlways(page, "access.get")
+        await recheckAccess(page)
+        await expect(popup.getByRole("alert").filter({ hasText: checkFailed })).toBeVisible()
+        await expectSamePlaces(page, before, "the check fails", { covered: true })
+        await expectNotShown(popup, ["149"], "the check fails")
+        await expectStopped(page, action, KIND, "the check fails")
+      })
+    })
+
+    test(`${locale}: change of role: the error of a check that fails replaces the content`, async ({ page }) => {
+      await open(page, locale, { user: "usr_suzuki" })
+      await fromMenu(page, TAKAHASHI, "members-menu-role")
+      const popup = page.getByTestId("members-role-dialog")
+      await popup.getByTestId("members-role-option-rol_hq_viewer").getByRole("radio").click()
+      await failAlways(page, "access.get")
+      await recheckAccess(page)
+      await expect(popup.getByRole("alert").filter({ hasText: checkFailed })).toBeVisible()
+      await expectStopped(page, popup.getByTestId("members-role-submit"), "members.change-role", "the check fails")
+    })
+  }
+})
+
+test("member details of the last owner: the reason stays, and the actions stay stopped, while the effect is requested again @webkit", async ({ page }) => {
+  await open(page, "ja", { user: "usr_suzuki" })
+  await fromMenu(page, SATO, 0)
+  const sheet = page.getByTestId("members-sheet")
+  const reason = sheet.getByTestId("members-sheet-reason")
+  await expect(reason).toBeVisible()
+  await openedOverlay(sheet)
+  await watch(sheet.locator("[data-slot=sheet-footer]"))
+  const before = await places(page)
+  for (const change of [changeData, recheckAccess]) {
+    await hold(page, "members.impact")
+    await change(page)
+    await expect.poll(() => heldCount(page, "members.impact")).toBeGreaterThan(0)
+    await frames(page)
+    await expect(reason).toBeVisible()
+    for (const id of ["members-sheet-role", "members-sheet-deactivate", "members-sheet-remove"]) await expect(sheet.getByTestId(id)).toHaveAttribute("aria-disabled", "true")
+    if (change === changeData) await expectSamePlaces(page, before, "the effect is requested again")
+    await release(page, "members.impact")
+    await expect(reason).toBeVisible()
   }
 })
