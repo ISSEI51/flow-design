@@ -16,6 +16,7 @@ declare global {
   interface Window {
     __fdReference?: ReferenceBackend
     __fdControls?: Element[]
+    __fdFirst?: { text: string; height: number } | null
   }
 }
 
@@ -686,4 +687,155 @@ test.describe("a press that begins on a stopped control does not act", { tag: "@
     await submit.click()
     await expect(dialog).toHaveCount(0)
   })
+})
+
+// ロールの変更と除外の Dialog は、影響（担当の件数、最後の所有者か）が届くか、取得に失敗してから開く
+/** Dialog が最初に描画されたときの文を記録する */
+const recordFirst = (page: Page, testId: string) =>
+  page.evaluate((id) => {
+    window.__fdFirst = null
+    new MutationObserver(() => {
+      const d = document.querySelector<HTMLElement>(`[data-testid=${id}]`)
+      if (d && !window.__fdFirst) window.__fdFirst = { text: d.textContent ?? "", height: d.offsetHeight }
+    }).observe(document.body, { childList: true, subtree: true })
+  }, testId)
+const menuButton = (page: Page, email: string) => row(page, email).locator("button[aria-haspopup=menu]")
+const settledImpact = (page: Page) => expect.poll(() => page.evaluate(() => { const r = window.__fdReference!.control.requests("members.impact"); return r.every((x) => x.settled || x.aborted) })).toBe(true)
+
+test.describe("a Dialog opens with the effect of the action", { tag: "@webkit" }, () => {
+  for (const locale of LOCALES) {
+    const failed = locale === "en" ? "The number of assigned items could not be checked." : "担当の件数を確認できませんでした。"
+    const cases = [
+      { name: "removal", user: undefined, email: TAKAHASHI, item: "members-menu-remove", popup: "members-confirm", text: /149/ },
+      { name: "change of role of the last owner", user: "usr_suzuki", email: SATO, item: "members-menu-role", popup: "members-role-dialog", text: locale === "en" ? /last owner/i : /最後の所有者/ },
+    ]
+    for (const c of cases)
+      test(`${locale}: ${c.name}: the menu button waits for a slow answer, and nothing moves`, async ({ page }) => {
+        await open(page, locale, { user: c.user })
+        const button = menuButton(page, c.email)
+        const popup = page.getByTestId(c.popup)
+        for (const size of SIZES) {
+          await setSize(page, size)
+          await hold(page, "members.impact")
+          await button.scrollIntoViewIfNeeded()
+          await watch(page.getByTestId("members-list"))
+          const list = await places(page)
+          // 行のメニューを開いた時点で、影響を取得する
+          await button.click()
+          await expect.poll(() => heldCount(page, "members.impact")).toBe(1)
+          await recordFirst(page, c.popup)
+          await page.getByTestId(c.item).click()
+          await expect(page.getByRole("menu")).toHaveCount(0)
+          await frames(page)
+          await expect(popup).toHaveCount(0)
+          await expect(button).toHaveAttribute("aria-busy", "true")
+          await expect(button).toBeFocused()
+          await expectSamePlaces(page, list, label(size, "during the wait"))
+          // もう一度押しても、メニューも 2 つ目の Dialog も開かない
+          await button.click({ force: true })
+          await page.keyboard.press("Enter")
+          await frames(page)
+          await expect(page.getByRole("menu")).toHaveCount(0)
+          await release(page, "members.impact")
+          await openedOverlay(popup)
+          await expect(popup).toHaveCount(1)
+          expect((await page.evaluate(() => window.__fdFirst))!.text, "the first content").toMatch(c.text)
+          expect((await page.evaluate(() => window.__fdFirst))!.height).toBe(await popup.evaluate((d) => (d as HTMLElement).offsetHeight))
+          expect(await popup.evaluate((d) => d.contains(document.activeElement)), "the focus is in the Dialog").toBe(true)
+          await page.keyboard.press("Escape")
+          await expect(popup).toHaveCount(0)
+          await expect(button).toBeFocused()
+          await expect(button).not.toHaveAttribute("aria-busy", "true")
+        }
+      })
+
+    test(`${locale}: removal: an answer that fails is shown from the first content, in the place of the number`, async ({ page }) => {
+      await open(page, locale)
+      const popup = page.getByTestId("members-confirm")
+      for (const size of SIZES) {
+        await setSize(page, size)
+        await failAlways(page, "members.impact")
+        await recordFirst(page, "members-confirm")
+        await fromMenu(page, TAKAHASHI, "members-menu-remove")
+        await openedOverlay(popup)
+        expect((await page.evaluate(() => window.__fdFirst))!.text).toContain(failed)
+        await expect(popup).toContainText(failed)
+        expect((await page.evaluate(() => window.__fdFirst))!.height).toBe(await popup.evaluate((d) => (d as HTMLElement).offsetHeight))
+        await expect(popup.locator("[data-slot=alert-dialog-footer] button").last()).not.toHaveAttribute("aria-disabled", "true")
+        await page.keyboard.press("Escape")
+        await expect(popup).toHaveCount(0)
+      }
+    })
+
+    test(`${locale}: member details: the pressed button waits, and nothing moves`, async ({ page }) => {
+      await open(page, locale)
+      const sheet = page.getByTestId("members-sheet")
+      const popup = page.getByTestId("members-confirm")
+      const remove = sheet.getByTestId("members-sheet-remove")
+      for (const size of SIZES) {
+        await setSize(page, size)
+        await hold(page, "members.impact")
+        await fromMenu(page, TAKAHASHI, 0)
+        await openedOverlay(sheet)
+        await expect.poll(() => heldCount(page, "members.impact")).toBeGreaterThan(0)
+        await watch(sheet)
+        const before = await places(page)
+        await recordFirst(page, "members-confirm")
+        await remove.click()
+        await frames(page)
+        await expect(popup).toHaveCount(0)
+        await expect(remove).toHaveAttribute("aria-busy", "true")
+        await expectSamePlaces(page, before, label(size, "during the wait"))
+        await release(page, "members.impact")
+        await openedOverlay(popup)
+        expect((await page.evaluate(() => window.__fdFirst))!.text).toContain("149")
+        await page.keyboard.press("Escape")
+        await expect(popup).toHaveCount(0)
+        await expect(remove).toBeFocused()
+        await expectSamePlaces(page, before, label(size, "after the Dialog"))
+        await page.keyboard.press("Escape")
+        await expect(sheet).toHaveCount(0)
+      }
+    })
+  }
+
+  test("member details of the last owner: the reason appears instead of the Dialog", async ({ page }) => {
+    await open(page, "ja", { user: "usr_suzuki" })
+    await hold(page, "members.impact")
+    await fromMenu(page, SATO, 0)
+    const sheet = page.getByTestId("members-sheet")
+    await openedOverlay(sheet)
+    const remove = sheet.getByTestId("members-sheet-remove")
+    await remove.click()
+    await expect(remove).toHaveAttribute("aria-busy", "true")
+    await release(page, "members.impact")
+    await expect(sheet.getByTestId("members-sheet-reason")).toBeVisible()
+    await expect(remove).toHaveAttribute("aria-disabled", "true")
+    await expect(remove).toBeFocused()
+    await expect(page.getByTestId("members-confirm")).toHaveCount(0)
+  })
+
+  // 待っている間に利用者がほかの操作を始めた場合と、対象がなくなった場合は、後から Dialog を開かない
+  const others: [string, (page: Page) => Promise<void>][] = [
+    ["the menu of another row is opened", async (page) => { await menuButton(page, TANAKA).click(); await expect(menuButton(page, TANAKA)).toHaveAttribute("aria-expanded", "true") }],
+    ["the details of another row are opened", async (page) => { await fromMenu(page, TANAKA, 0); await expect(page.getByTestId("members-sheet")).toBeVisible() }],
+    ["the invitation is opened", async (page) => { await page.getByTestId("members-invite").click(); await expect(page.getByTestId("members-invite-dialog")).toBeVisible() }],
+    ["the row disappears", async (page) => { await page.getByTestId("members-search").locator("input").or(page.locator("input[data-testid=members-search]")).first().fill("misaki"); await expect(row(page, TAKAHASHI)).toHaveCount(0) }],
+    ["the page is left", async (page) => { await page.evaluate(() => { location.hash = "#/pages-role-management" }); await expect(page.getByTestId("members-list")).toHaveCount(0) }],
+    ["access is checked again", async (page) => { await hold(page, "access.get"); await recheckAccess(page); await expect(page.getByTestId("members-access-pending")).toBeAttached(); await release(page, "access.get"); await checkEnded(page) }],
+  ]
+  for (const [name, act] of others)
+    test(`the Dialog does not open later when ${name}`, async ({ page }) => {
+      await open(page, "ja")
+      await hold(page, "members.impact")
+      await fromMenu(page, TAKAHASHI, "members-menu-remove")
+      await expect(menuButton(page, TAKAHASHI)).toHaveAttribute("aria-busy", "true")
+      await expect(page.getByRole("menu")).toHaveCount(0)
+      await act(page)
+      await release(page, "members.impact")
+      await settledImpact(page)
+      await frames(page)
+      await expect(page.getByTestId("members-confirm")).toHaveCount(0)
+      await expect(page.locator("[aria-haspopup=menu][aria-busy=true]")).toHaveCount(0)
+    })
 })

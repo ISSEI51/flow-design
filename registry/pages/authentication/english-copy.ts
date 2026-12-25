@@ -551,6 +551,7 @@ export const englishCopy: Record<string, string> = {
   "変更を破棄": "Discard changes",
   "小林 直樹": "Naoki Kobayashi",
   "担当の顧客": "assigned customer",
+  "担当の件数を確認できませんでした。": "The number of assigned items could not be checked.",
   "招待した人": "the person you invited",
   "数字を含む": "Contains a number",
   "文書を公開": "Publish document",
