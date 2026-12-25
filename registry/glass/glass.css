@@ -12,12 +12,12 @@
   --glass-warning: var(--warning);
   --glass-info: var(--info);
   --glass-destructive: var(--destructive);
-  /* 浮く面の濃さ（--popover の割合）、ぼかし、彩度。どの内容の上にも開くメニューと Dialog は、背後が真っ黒でも真っ白でも文字が 4.5:1 以上になる濃さ。製品で変える場合は、この値を変える */
-  --glass-sidebar-density: 40%;
-  --glass-header-density: 46%;
+  /* 浮く面の濃さ（--popover の割合）、ぼかし、彩度。背後が真っ黒でも真っ白でも、文字が 4.5:1 以上になる濃さ。製品で変える場合は、この値を変える */
+  --glass-sidebar-density: 52%;
+  --glass-header-density: 52%;
   --glass-menu-density: 58%;
   --glass-blur: 10px;
-  --glass-sidebar-saturation: 2.4;
+  --glass-sidebar-saturation: 3;
   --glass-saturation: 1.7;
   /* 面の上の文字とアイコン。背後が見えるため、標準の文字の色より濃くする */
   --glass-foreground: #000;
@@ -51,10 +51,10 @@
 }
 
 .dark {
-  --glass-sidebar-density: 62%;
-  --glass-header-density: 62%;
+  --glass-sidebar-density: 71%;
+  --glass-header-density: 71%;
   --glass-menu-density: 72%;
-  --glass-sidebar-saturation: 1.9;
+  --glass-sidebar-saturation: 2.5;
   --glass-saturation: 1.8;
   --glass-foreground: #fff;
   --glass-destructive-share: 36%;

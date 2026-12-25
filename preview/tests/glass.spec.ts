@@ -322,6 +322,29 @@ test.describe("Sidebar and header", { tag: "@webkit" }, () => {
     }
   })
 
+  for (const theme of ["light", "dark"]) {
+    test(`text reaches 4.5:1 and icons 3:1 over a black and a white area, ${theme}`, async ({ page }) => {
+      await openShell(page, `header=bar&surface=glass&theme=${theme}`)
+      // 現在位置の項目を含めて、パネルの背後の全体を 1 色にする
+      const behind = await page.locator("[data-slot=app-shell-main]").evaluateHandle((main) => {
+        const area = document.createElement("div")
+        area.style.cssText = "position:absolute;inset:0;z-index:1"
+        main.parentElement!.insertBefore(area, main.nextSibling)
+        if (document.querySelector("[data-slot=sidebar-container]")) area.style.left = "-300px"
+        return area
+      })
+      const panels = isPhone(page) ? [page.getByTestId("fl-header"), page.locator("[data-slot=bottom-nav] > ul")] : [page.locator("[data-slot=sidebar-container]"), page.getByTestId("fl-header")]
+      for (const color of ["#000", "#fff"]) {
+        await behind.evaluate((el, value) => { el.style.background = value }, color)
+        for (const panel of panels) {
+          const results = await worstContrast(page, panel)
+          expect(results.length).toBeGreaterThan(2)
+          for (const { text, limit, ratio } of results) expect.soft(ratio, `${color}: ${text}`).toBeGreaterThanOrEqual(limit)
+        }
+      }
+    })
+  }
+
   test("without the overlay, and with parts that do not name them, the panels stay opaque", async ({ page }) => {
     await openShell(page, "surface=menu,control")
     for (const panel of ["[data-slot=app-shell-header]", "[data-slot=sidebar-container]", "[data-slot=bottom-nav] > ul"]) {

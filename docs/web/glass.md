@@ -30,8 +30,8 @@ import { GlassProvider } from "@/flow-design/glass/glass"
 
 | グループ | 部品 |
 | --- | --- |
-| `sidebar` | デスクトップの Sidebar、モバイルで Sheet に表示する Sidebar |
-| `header` | App Shell のヘッダー、モバイルの Bottom Navigation |
+| `sidebar` | デスクトップの浮かぶ Sidebar（`variant="floating"`）、モバイルで Sheet に表示する Sidebar |
+| `header` | App Shell の `overlay` のヘッダー（1 つのバー、または 1 つずつの丸いボタン）、モバイルの Bottom Navigation |
 | `menu` | Dropdown Menu、Select、Combobox、Multi Select の一覧、Popover、Date Picker のカレンダー、Command、Tooltip、Toast、Dialog、Alert Dialog、Drawer、Sheet |
 | `control` | Button、Input、Textarea、Password Input、Verification Code Input、Select、Combobox、Multi Select、Date Picker の入力欄、Tabs（塗りつぶし型）、View Switcher、Switch、Checkbox、Radio Group、Pagination、File Upload |
 
@@ -52,6 +52,24 @@ import { GlassProvider } from "@/flow-design/glass/glass"
 - 画像や濃い色の面の上に置く Button と入力欄には、`surface="solid"` を付ける。ガラスの面では、背後の色によって文字が読めなくなる。
 - 製品が `className` で背景の色を変えた Button などは、製品の色のまま表示する。
 
+### 浮かぶ Sidebar とヘッダー
+
+`GlassProvider` は、部品の配置を変えない。Sidebar とヘッダーを内容の上に重ねる場合は、`Sidebar` の `variant="floating"` と `AppShell` の `overlay` を製品が指定する（[App Shell](patterns/app-shell.md#パネルの下まで広げる構成overlay)）。
+
+```tsx
+<GlassProvider>
+  <AppShell overlay>
+    <Sidebar variant="floating">…</Sidebar>
+    <AppShellBody>
+      <AppShellHeader>…</AppShellHeader>
+      <AppShellMain>…</AppShellMain>
+    </AppShellBody>
+  </AppShell>
+</GlassProvider>
+```
+
+標準の `Sidebar` と、`overlay` のない App Shell のヘッダーは、背後に内容がないため、`GlassProvider` の中でも標準の面で表示する。モバイルで Sheet に表示する Sidebar は、どちらの形でもガラスになる。
+
 ### 背景（任意）
 
 `GlassBackground` は、ガラスの面の背後に置く静かな背景である。使わなくてもよい。`position: relative` と `isolation: isolate` を持つ要素の、最初の子として置く。
@@ -64,6 +82,8 @@ import { GlassBackground } from "@/flow-design/glass/glass-background"
   <App />
 </div>
 ```
+
+App Shell に置く場合は、`AppShell` に `isolate`、`AppShellBody` に `bg-transparent` を付ける。
 
 表、グラフ、フォームは、背景の上に直接置かず、`Card` などの不透明に近い面に置く。
 
@@ -85,16 +105,16 @@ import { GlassBackground } from "@/flow-design/glass/glass-background"
 
 | 変数 | 内容 | ライト | ダーク |
 | --- | --- | --- | --- |
-| `--glass-sidebar-density` | Sidebar の面の濃さ（`--popover` の割合） | 40% | 62% |
-| `--glass-header-density` | ヘッダーと Bottom Navigation の面の濃さ | 46% | 62% |
+| `--glass-sidebar-density` | Sidebar の面の濃さ（`--popover` の割合） | 52% | 71% |
+| `--glass-header-density` | ヘッダーと Bottom Navigation の面の濃さ | 52% | 71% |
 | `--glass-menu-density` | メニュー、Dialog などの面の濃さ | 58% | 72% |
 | `--glass-foreground` | 浮く面の上の文字とアイコン | `#000` | `#fff` |
 | `--glass-destructive-share`、`--glass-destructive-highlighted-share` | 破壊的な操作とエラーの文字で、`--destructive` を残す割合。後の値は、ハイライトした項目 | 42%、30% | 36%、8% |
 | `--glass-blur` | 背後のぼかし | 10px | 10px |
-| `--glass-sidebar-saturation`、`--glass-saturation` | 背後の色の強さ | 2.4、1.7 | 1.9、1.8 |
+| `--glass-sidebar-saturation`、`--glass-saturation` | 背後の色の強さ | 3、1.7 | 2.5、1.8 |
 | `--glass-surface-rim`、`--glass-rim`、`--glass-tint-rim` | 縁の光と影 | | |
 
-メニューと Dialog はどの内容の上にも開くため、背後が真っ黒でも真っ白でも文字が 4.5:1 以上になる濃さにしている。濃さを下げる場合は、製品の画面で文字のコントラストを確かめる。
+浮く面は動く内容の上に重なるため、背後が真っ黒でも真っ白でも、選択中の項目の文字が 4.5:1 以上になる濃さにしている。Sidebar の背後にいつも静かな背景だけがある製品では、`--glass-sidebar-density` を下げてよい（例：ライト 40%、ダーク 62%）。下げる場合は、製品の画面で文字のコントラストを確かめる。
 
 - 浮く面の上では、補助の文字（`muted-foreground`）も `--glass-foreground` で表示し、選択中の面と線を半透明にする。
 - 入力欄の枠、選択中の Tab の枠、エラーの枠は、標準の色（3:1 以上）のまま。
