@@ -1,5 +1,5 @@
 {
-  "latest": "v0.1.3",
+  "latest": "v0.1.4",
   "cli": "4.23.1",
   "versions": {
     "v0.1.0": {
@@ -1017,7 +1017,7 @@
       }
     },
     "v0.1.4": {
-      "status": "candidate",
+      "status": "released",
       "files": {
         "accordion.json": "7e2baf9a24df7dfe80621b1ce66ffb082c854880ba80126b764108ffb0ea5956",
         "account-recovery.json": "d4bae2358e7731ec1646f451f53aa0156832999d9f089a2a955de23317b4d36d",
@@ -1142,7 +1142,179 @@
           "integrity": "sha512-9xYfIb7f+ppoOSQoMNKOxwg22Ly80P6TzkB58JDLbY4H1ob2ZtogeTAyEYVCSJaOHFI7fhT1HZHRGm7mrxXm2Q=="
         }
       },
-      "release": null
+      "release": {
+        "date": "2026-12-25",
+        "affectedItems": [
+          "alert",
+          "analysis-overview",
+          "button",
+          "combobox",
+          "comparison-report",
+          "confirmation",
+          "data-list",
+          "data-states",
+          "data-table",
+          "drill-down-detail",
+          "dropdown-menu",
+          "list-and-detail",
+          "member-management",
+          "multi-select",
+          "operational-dashboard",
+          "pagination",
+          "permission-states",
+          "popover",
+          "record-create",
+          "record-detail",
+          "record-edit",
+          "role-management",
+          "select",
+          "strategic-dashboard",
+          "support-pages-administration-administration-parts",
+          "support-pages-analytics-analytics-parts",
+          "support-pages-authentication-english-copy",
+          "support-pages-data-management-customer-data",
+          "support-pages-data-management-customer-form",
+          "support-pages-data-management-locale",
+          "support-pages-data-management-record-parts",
+          "support-patterns-access-decision",
+          "support-patterns-blocked-press",
+          "system-states"
+        ],
+        "added": {
+          "ja": [
+            "support-patterns-blocked-press（BlockedReason、MenuBlockedReason、useBlockedPress）を追加しました。止めた操作を押したときに、操作を実行せず、その近くに理由を示します。",
+            "support-patterns-access-decision を追加しました。permission-states に含まれていた access-decision.ts を分けたものです。ファイルの場所は変わりません。",
+            "ConfirmActionDialog に blockedReasonKind、JobStatusItem に cancelBlockedBy、Operational Dashboard に systemStateInHeader と connection.checkingAccess、PopoverContent に anchor を加えました（どれも省略できます）。",
+            "List & Detail：RecheckReturn に checking を加えました。最新の権限の確認に成功し、知らせを示さなかった場合も、確認の前と同じ場所を見せ、フォーカスを同じ操作へ戻します。同じ操作と確かめられない場合は、ページの見出しに置きます。確認の間に利用者が操作した場合は、動かしません。",
+            "Analysis Overview、Comparison Report、Drill-down Detail、Strategic Dashboard、Operational Dashboard に accessChecking を加えました。画面に同じ動作を加えます。",
+            "Pagination、Data Table のページ送りに disabledReasonId を加えました。止めた理由の文を、止めた操作に関連付けます。",
+            "Data List、Record Detail、Record Edit、Record Create：最新の権限を確認できない場合に、画面で「権限を再確認」を押せるようにしました（access.reload を渡した場合）。Record Create と Record Edit の入力は、確認の失敗、再確認、成功のどれでも残ります。"
+          ],
+          "en": [
+            "Added support-patterns-blocked-press (BlockedReason, MenuBlockedReason, useBlockedPress). Pressing a stopped control does not run its action and shows the reason beside it.",
+            "Added support-patterns-access-decision. It contains access-decision.ts, which was part of permission-states. The path of the file does not change.",
+            "Added blockedReasonKind to ConfirmActionDialog, cancelBlockedBy to JobStatusItem, systemStateInHeader and connection.checkingAccess to Operational Dashboard, and anchor to PopoverContent. All are optional.",
+            "List & Detail: added checking to RecheckReturn. When the latest permissions are verified and no notice was shown, the reader now also sees the same place as before, and the focus returns to the same control. If it is not certain that a control is the same one, the focus stays on the page heading. Nothing moves if the reader acted during the check.",
+            "Added accessChecking to Analysis Overview, Comparison Report, Drill-down Detail, Strategic Dashboard and Operational Dashboard. It gives the page the same behavior.",
+            "Added disabledReasonId to Pagination and to the pagination of Data Table. It connects the text with the reason to the stopped controls.",
+            "Data List, Record Detail, Record Edit and Record Create: when the latest access cannot be verified, the page offers \"Verify access again\" (when access.reload is passed). The input of Record Create and Record Edit stays after the failure, the retry and the success."
+          ]
+        },
+        "improved": {
+          "ja": [
+            "Operational Dashboard：接続と、停止している機能を、ページのタイトルの右に示します。停止した領域は、前の結果を「更新停止」と示して残します。権限が変わった後は、前の結果を残しません。",
+            "Data List、Record Detail、Member Management のメニュー：止めた項目の理由を、メニューの先頭に 1 回だけ示します。メニューを開いている間は、項目が動きません。",
+            "System States：接続を確認している状態の語を「接続確認中」に変えました（これまでは「接続中」）。英語は \"Checking connection\" です（これまでは \"Connecting\"）。狭いヘッダーで語が収まらない場合は、語の途中で改行せずに、短い語を示します。",
+            "RecheckReturn：scrollElement を渡さない場合は、root の外側の、スクロールしている最も近い要素（文書を含む）を使います。見出しのない Sheet の中では、Sheet の題名へフォーカスを移します。",
+            "Record Create：権限を確認できないことを、題名のすぐ下に示します。フォームの位置は動きません。押すと、理由と再確認の操作を示します。",
+            "Member Management、Role Management：再確認の操作の英語の文を \"Verify access again\" にしました（これまでは \"Double check permissions\"）。",
+            "公式サイトの Reference Application：ホームで、最近の顧客を最初に示します。「利用開始の準備」はその下にあり、後から届いても、顧客へのリンクは動きません。「お知らせ」はヘッダーのベルから、「稼働状況」はアカウントのメニューから開きます。",
+            "公式サイトの Agent Skills のページは、Agent Skills v0.1.1 の導入方法を示します。この Skill は Registry v0.1.3 を使います。v0.1.4 とは組み合わせて検品していません。",
+            "Registry の内部依存と、同梱する Base UI の参照を v0.1.4 の固定 URL に更新しました。"
+          ],
+          "en": [
+            "Operational Dashboard: the connection and stopped features appear beside the page title. A stopped region keeps its last result, marked \"Not updated\". After a change of permissions, the earlier result is not kept.",
+            "Menus of Data List, Record Detail and Member Management: the reason of stopped items is shown once, at the top of the menu. The items do not move while the menu is open.",
+            "System States: the word for the state in which the connection is being checked is now \"Checking connection\" (before: \"Connecting\"). The Japanese word is 「接続確認中」 (before: 「接続中」). In a narrow header a word no longer breaks in the middle; a shorter word is shown when it does not fit.",
+            "RecheckReturn: without scrollElement, it uses the nearest scrolled element around root, including the document. In a Sheet without a page heading, the focus moves to the title of the Sheet.",
+            "Record Create: when access cannot be verified, this is shown directly under the title. The form does not move. Pressing it shows the reason and the retry.",
+            "Member Management and Role Management: the English label of the retry is now \"Verify access again\" (before: \"Double check permissions\").",
+            "Reference Application on the official site: the home page shows the recent customers first. The getting-started checklist is below them, so the links to the customers do not move when it arrives later. Notifications open from the bell in the header, and the service status opens from the account menu.",
+            "The Agent Skills page of the official site shows how to install Agent Skills v0.1.1. This Skill uses Registry v0.1.3. It was not verified with v0.1.4.",
+            "Registry internal dependencies and the vendored Base UI reference now use immutable v0.1.4 URLs."
+          ]
+        },
+        "fixed": {
+          "ja": [
+            "Data List、Record Detail、Record Edit、Record Create、Member Management、Role Management、Operational Dashboard：接続が切れたとき、機能が停止したとき、その状態が終わったときに、操作の位置が動き、押した操作が実行されないことがありました。操作の位置は動かなくなりました。止めた操作を押すと、その近くに理由を示します。",
+            "上の画面とそのメニュー：止まっている操作を押し始めた場合は、離す前に操作が使えるようになっても、実行しません。これまでは、止まっていると示した操作が実行されることがありました。",
+            "Member Management：Dialog を開いている間に権限がなくなった場合は、理由を Dialog の中に示します。",
+            "Data List、Record Detail、Record Edit、Record Create：止めた操作の理由を、画面の言語で示します。英語の画面でも、日本語の文を示していました。",
+            "RecheckReturn、Analysis Overview、Comparison Report：権限を確認できない知らせの後に内容が戻るとき、見えている範囲の上端が 2 つの領域の間にあると、上の領域の見出しへ移動していました。同じ場所を見せます。",
+            "Pagination、Data Table、Analysis Overview：データを取得し直す間に、ページ送り、表示件数、内訳のボタンからフォーカスが失われていました。止めている間もフォーカスを保ち、押しても何もしません。ページを移った後も、押したボタンがフォーカスを保ちます。使えなくなった場合は、現在のページのボタンへ移します。",
+            "Member Management：ほかのページを取得している間、人数とページの番号が消えていました。残すようにしました。",
+            "Dropdown Menu、Combobox、Multi Select、Select：メールアドレスのように切れ目のない長い語の終わりが、メニューの端で切れることがありました。メニューの幅で折り返します。Combobox の状態の文も同じです。文字の大きさが 100% でも、文の列より数 px だけ長い語は折り返すようになり、その項目が 1 行分高くなります。",
+            "Select：文字を 200% に拡大したときに、メニューが狭い画面の外にはみ出さなくなりました。閉じた欄でも、切れ目のない長い語は欄の中で折り返し、欄がその分だけ高くなります。以前は、開閉のアイコンに重なり、欄の外に出ることがありました。",
+            "Data List、Record Detail、Record Edit、Record Create、Member Management、Role Management：権限の確認で、フォーカスのある操作が画面から外れると、フォーカスが失われていました。確認に成功した場合は同じ操作へ、再確認を押した場合はページの見出しへ移します。ページと表の中の、見ていた場所も戻します。",
+            "Operational Dashboard：権限の確認の間に接続が切れ、確認には成功した場合に、接続が戻って領域を取得し直した後、見ていた場所とフォーカスを戻します。",
+            "Button：文字のあるボタンが、置いた場所の幅を超えなくなりました。長い文字は、文字の大きさが 100% の場合も折り返します。アイコンだけのボタンの大きさは変わりません。",
+            "Alert、Pagination、Data States、Role Management、顧客のフォーム：狭い画面で文字を 200% に拡大しても、操作がページの幅に収まります。ページ送りのボタンは、領域が 18rem より狭い場合だけ、次の行に送ります。",
+            "Dropdown Menu、Combobox：文字を 200% に拡大したときに、メニューが画面の外にはみ出さなくなりました。"
+          ],
+          "en": [
+            "Data List, Record Detail, Record Edit, Record Create, Member Management, Role Management and Operational Dashboard: when the connection was lost, a feature stopped, or the state ended, controls moved and a press could have no effect. The controls no longer move. Pressing a stopped control shows the reason beside it.",
+            "On these pages and in their menus, a press that begins on a stopped control does not run the action, also when the control becomes available before the release. Before, an action that was shown as stopped could run.",
+            "Member Management: when a permission is lost while a dialog is open, the reason is shown in the dialog.",
+            "Data List, Record Detail, Record Edit and Record Create: the reason of a stopped control is shown in the language of the page. English pages showed the Japanese text.",
+            "RecheckReturn, Analysis Overview and Comparison Report: when the content returned after the notice that access cannot be verified, and the top edge of the view was between two sections, the page moved to the heading of the section above. The reader now sees the same place.",
+            "Pagination, Data Table and Analysis Overview: while data was loaded again, the page buttons, the number of rows and the breakdown buttons lost the focus. They now keep it while they are stopped, and a press does nothing. After a page change, the pressed button also keeps the focus; if it can no longer be used, the button of the current page takes it.",
+            "Member Management: the number of members and the page numbers disappeared while another page was loading. They now stay.",
+            "Dropdown Menu, Combobox, Multi Select and Select: the end of a long word without a break, such as an email address, could be cut at the edge of the menu. It now wraps inside the menu. The same applies to the status text of Combobox. At 100% text too, a word that is a few px longer than its column now wraps, and the item becomes one line higher.",
+            "Select: with text enlarged to 200%, the menu no longer extends outside a narrow window. In the closed field too, a long word without a break now wraps, and the field becomes higher. Before, the text could cover the arrow and leave the field.",
+            "Data List, Record Detail, Record Edit, Record Create, Member Management and Role Management: the focus was lost when an access check removed the focused control. After a successful check it returns to the same control; after a press on the retry it goes to the page heading. The place that the reader saw in the page and in its table also returns.",
+            "Operational Dashboard: when the connection ends during an access check that then succeeds, the place and the focus return after the connection is back and the regions have loaded again.",
+            "Button: a button with text is no longer wider than its place. A long label wraps, also with text at 100%. Buttons with only an icon keep their size.",
+            "Alert, Pagination, Data States, Role Management and the customer forms: the controls stay inside the page with text enlarged to 200% on narrow screens. The page buttons go to a second row only when their area is narrower than 18rem.",
+            "Dropdown Menu and Combobox: with text enlarged to 200%, the menu no longer extends outside the window."
+          ]
+        },
+        "breaking": {
+          "ja": [
+            "Data List、Record Detail、Record Edit、Record Create、Member Management、Role Management、Operational Dashboard、RestrictedAction：オフライン、接続の確認中、機能の停止、権限の確認中、権限の確認の失敗、処理中の理由を、見える行で示さなくなりました。型のエラーにはなりません。",
+            "Operational Dashboard：接続と機能の問題は、「対応が必要な事項」の行と件数に含まれなくなりました。"
+          ],
+          "en": [
+            "Data List, Record Detail, Record Edit, Record Create, Member Management, Role Management, Operational Dashboard and RestrictedAction: these reasons are no longer a visible line: offline, connection being checked, a stopped service, a permission check, a failed permission check, and work in progress. TypeScript does not report this.",
+            "Operational Dashboard: connection and service problems are no longer rows of \"Needs attention\" and are not in its count."
+          ]
+        },
+        "migration": {
+          "ja": [
+            "最初に、製品のヘッダーが接続と機能の状態を示しているかを確かめてください。示していない場合、利用者には、押すまで説明の見えない、止まった操作が見えます。接続の確認中を含めて、ヘッダーの System Banner で示してください（system-states.md）。",
+            "Operational Dashboard：製品のヘッダーが接続と機能の問題の両方を示す場合だけ、systemStateInHeader を渡してください。権限を確かめ直している間は connection.checkingAccess を渡してください。領域が unavailable の間も、前の data を渡し続けてください。data がない場合は、結果の代わりに知らせを示し、機能が回復した後も、利用者が「表示」を押すまで残します。",
+            "止めた操作の理由の一部の文を変えました。例えば英語の \"This action is unavailable offline. It will be available when the connection returns\" は、\"Unavailable offline. Available again when the connection returns\" になりました。テストでこのような文を選んでいる場合は、新しい文に合わせてください。",
+            "RestrictedAction：見える行を残す場合は resolution を渡してください。その行を読むテストやスタイルは、操作の説明（aria-describedby）を読むように変えてください。",
+            "ConfirmActionDialog：理由の種類（decideAccess の reason.kind）を blockedReasonKind に渡してください。渡さない場合は、理由は見える行のままです。",
+            "JobStatusItem：「キャンセル」を一時的に止める場合は、onCancel を外さずに、理由の文の id を cancelBlockedBy に渡してください。",
+            "useBlockedPress を自分の画面で使う場合は、pressProps を、操作を含む要素にすべて渡してください。その要素に同じイベントの処理がある場合は、Base UI の mergeProps で合わせてください。メニューでは、MenuBlockedReason を置くだけで足ります（英語の画面では locale=\"en\" を渡します）。",
+            "conditionLabels.connecting の「接続中」を読むテストや、「接続中」をキーにした翻訳の表がある場合は、「接続確認中」に変えてください。",
+            "権限を確認していて、読み込み中の表示にしている間は、画面に accessChecking（RecheckReturn を直接使う場合は checking）を渡してください。渡さないと、確認に成功した後に、位置とフォーカスは戻りません。型のエラーにはなりません。",
+            "RecheckReturn を使う画面の行には data-row-id を付けてください（DataTable は付けます）。再確認の操作には、button、a、role=\"button\" の要素を使ってください。画面が要素の中でスクロールする場合は、scrollElement を渡してください。",
+            "Analysis Overview：権限を確認している間も、確認の前に利用者が使えたリンクは、drillLink から返し続けてください。null を返すと、確認の間、主要な指標の高さが低くなります。",
+            "データを取得し直す間のページ送りのボタン、表示件数、内訳のボタンを、スタイルやテストで :disabled で選んでいる場合は、[aria-disabled=true] に変えてください。",
+            "取得の失敗など、すぐに終わらない理由でページ送りを止める場合は、理由の文の id を disabledReasonId に渡してください。",
+            "operational-dashboard は、Registry の list-and-detail も使うようになりました。CLI で追加すると、list-and-detail も追加されます。",
+            "Data List、Record Detail、Record Edit、Record Create：access に、useAccess の reload を渡してください（useAccess の結果をそのまま渡せば足ります）。渡さないと、再確認の操作を示しません。型のエラーにはなりません。",
+            "Data List、Record Detail、Record Edit、Record Create、Member Management、Role Management を更新する場合は、list-and-detail も同じ版に更新してください。Record Create、Record Edit、Role Management は、新しく list-and-detail を使います。Record Create は popover も使います。CLI で追加すると、これらも追加されます。",
+            "自分の画面で DropdownMenuContent、ComboboxContent、SelectContent に固定の最小の幅（例：15rem）を渡している場合は、min-w-[min(15rem,var(--available-width))] のように、使える幅を上限にしてください。",
+            "Member Management、Role Management のテストで、再確認の操作を \"Double check permissions\" で選んでいる場合は、\"Verify access again\" に変えてください。"
+          ],
+          "en": [
+            "Check first that the header of your product shows the state of the connection and of the services. If it does not, users see stopped controls without a visible explanation until they press one. Show these states, including the connection being checked, in a System Banner in the header (system-states.md).",
+            "Operational Dashboard: pass systemStateInHeader only if the header of your product shows both the connection and the service problems. Pass connection.checkingAccess while permissions are checked again. Keep passing the last data while a region is unavailable. Without data, a notice is shown instead of the result, and it stays after the recovery until the user presses \"Show\".",
+            "Some texts of the reasons for stopped controls have changed. For example, \"This action is unavailable offline. It will be available when the connection returns\" is now \"Unavailable offline. Available again when the connection returns\". If a test selects such a text, adapt it to the new one.",
+            "RestrictedAction: pass resolution to keep a visible line. If a test or a style reads that line, read the description of the control (aria-describedby) instead.",
+            "ConfirmActionDialog: pass the kind of the reason (reason.kind of decideAccess) in blockedReasonKind. Without it, the reason stays a visible line.",
+            "JobStatusItem: to stop \"Cancel\" temporarily, keep onCancel and pass the id of the text with the reason in cancelBlockedBy.",
+            "If you use useBlockedPress in your own pages, pass all of pressProps to the element that contains the control. If that element has handlers of its own for the same events, combine them with mergeProps of Base UI. In a menu, MenuBlockedReason is enough; pass locale=\"en\" on English pages.",
+            "If a test reads 「接続中」 of conditionLabels.connecting, or your translation table has 「接続中」 as a key, change it to 「接続確認中」. If a test reads \"Connecting\", change it to \"Checking connection\".",
+            "While you verify access and show placeholders, pass accessChecking to the page, or checking if you use RecheckReturn directly. Without it, the place and the focus are not restored after a check that succeeds. TypeScript does not report this.",
+            "On pages that use RecheckReturn, give the rows a data-row-id (DataTable sets it). Use a button, an a, or an element with role=\"button\" for the retry. If the page scrolls inside an element, pass scrollElement.",
+            "Analysis Overview: while you verify access, keep returning a link from drillLink if the reader could use it before the check. If you return null, the key metrics become lower during the check.",
+            "If your styles or tests use :disabled for the page buttons, the number of rows or the breakdown buttons while data is loaded again, change it to [aria-disabled=true].",
+            "If you stop the pagination for a reason that does not end by itself, such as a failed load, pass the id of the text with the reason in disabledReasonId.",
+            "operational-dashboard now also needs the Registry item list-and-detail. The CLI adds it.",
+            "Data List, Record Detail, Record Edit and Record Create: pass reload of useAccess in access (passing the whole result of useAccess is enough). Without it, no retry is shown. TypeScript does not report this.",
+            "When you update Data List, Record Detail, Record Edit, Record Create, Member Management or Role Management, update list-and-detail to the same version. Record Create, Record Edit and Role Management now also need list-and-detail, and Record Create also needs popover. The CLI adds them.",
+            "If you pass a fixed minimum width (for example 15rem) to DropdownMenuContent, ComboboxContent or SelectContent, limit it to the available width, for example min-w-[min(15rem,var(--available-width))].",
+            "If your tests of Member Management or Role Management select the retry by \"Double check permissions\", change it to \"Verify access again\"."
+          ]
+        },
+        "security": {
+          "ja": [],
+          "en": []
+        }
+      }
     }
   }
 }
