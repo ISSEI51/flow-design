@@ -94,8 +94,12 @@
     --glass-density: var(--glass-sidebar-density);
     --glass-filter: blur(var(--glass-blur)) saturate(var(--glass-sidebar-saturation)) var(--glass-behind-overlay,);
   }
-  /* 画面を暗くする面（Dialog などの Overlay。黒 40%）の上では、背後の絵を暗くする前の明るさに戻す（1 ÷ 0.6） */
-  [data-surface="glass"]:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="drawer-popup"], [data-slot="date-picker-drawer"], [data-slot="sidebar"][data-mobile]) {
+  /* 画面を暗くする面（Dialog などの Overlay。黒 40%）の上では、背後の絵を暗くする前の明るさに戻す（1 ÷ 0.6）。
+     data-slot は使う側が書き換えるため、面の名前ではなく、同じ Portal の中で Overlay の後に続くことで決める。
+     モーダルでない Sheet は Overlay がないため、含まない。3 つ目は、開いた面の中から開く Dialog（自分の Overlay を持たない） */
+  [data-slot$="-overlay"] ~ [data-surface="glass"],
+  [data-slot$="-overlay"] ~ * > [data-surface="glass"],
+  [data-slot$="-overlay"] ~ * [data-surface="glass"][data-nested]:is([role="dialog"], [role="alertdialog"]) {
     --glass-behind-overlay: brightness(1.6667);
   }
   [data-overlay] [data-slot="bottom-nav"] > [data-surface="glass"],
