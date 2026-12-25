@@ -31,7 +31,7 @@ import { GlassProvider } from "@/flow-design/glass/glass"
 | グループ | 部品 |
 | --- | --- |
 | `sidebar` | デスクトップの浮かぶ Sidebar（`variant="floating"`）、モバイルで Sheet に表示する Sidebar |
-| `header` | App Shell の `overlay` のヘッダー（1 つのバー、または 1 つずつの丸いボタン）、モバイルの Bottom Navigation |
+| `header` | App Shell の `overlay` のヘッダー（1 つのバー、または 1 つずつの丸いボタンと、リンクを囲む `nav` の面）、モバイルの Bottom Navigation |
 | `menu` | Dropdown Menu、Select、Combobox、Multi Select の一覧、Popover、Date Picker のカレンダー、Command、Tooltip、Toast、Dialog、Alert Dialog、Drawer、Sheet |
 | `control` | Button、Input、Textarea、Password Input、Verification Code Input、Select、Combobox、Multi Select、Date Picker の入力欄、Tabs（塗りつぶし型）、View Switcher、Switch、Checkbox、Radio Group、Pagination、File Upload |
 

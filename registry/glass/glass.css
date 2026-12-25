@@ -202,29 +202,34 @@
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  /* ヘッダーのボタンを 1 つずつ丸い面にする形。主のボタンと破壊的な操作は、塗りの面のまま */
-  [data-slot="app-shell-header"][data-surface="glass"][data-variant="buttons"] > :is(button, [data-slot="button"], [class~="group/button"]):not(.bg-primary, .bg-destructive, [role="tab"], [role="radio"]),
-  [data-slot="app-shell-header"][data-surface="glass"][data-variant="buttons"] > div > :is(button, [data-slot="button"], [class~="group/button"]):not(.bg-primary, .bg-destructive, [role="tab"], [role="radio"]) {
+  /* ヘッダーのボタンを 1 つずつ丸い面にする形と、リンクを囲む nav の面。主のボタンと破壊的な操作は、塗りの面のまま。
+     無効なボタンは、app-shell.tsx の ::after が面の色を半分重ねる。重ねた後の濃さがほかのボタンと同じになるよう、面を薄くする */
+  [data-slot="app-shell-header"][data-surface="glass"][data-variant="buttons"] > :is(button, [data-slot="button"], [class~="group/button"], nav):not(.bg-primary, .bg-destructive, [role="tab"], [role="radio"]),
+  [data-slot="app-shell-header"][data-surface="glass"][data-variant="buttons"] > div > :is(button, [data-slot="button"], [class~="group/button"], nav):not(.bg-primary, .bg-destructive, [role="tab"], [role="radio"]) {
     --glass-state: transparent;
+    --glass-own-density: var(--glass-header-density);
     background: linear-gradient(var(--glass-state), var(--glass-state)) border-box,
-      color-mix(in srgb, var(--popover) var(--glass-header-density), transparent) border-box;
+      color-mix(in srgb, var(--popover) var(--glass-own-density), transparent) border-box;
     -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
     backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
     border-color: transparent;
     box-shadow: var(--glass-surface-rim);
-    &:is(:hover, :active, [aria-expanded="true"]):not([data-disabled]) { --glass-state: var(--accent); }
+    &:is(:hover, :active, [aria-expanded="true"]):not(nav, [data-disabled]) { --glass-state: var(--accent); }
+    &[data-disabled]:not([data-loading]) { --glass-own-density: max(0%, 2 * var(--glass-header-density) - 100%); }
   }
   @media (min-width: 48rem) {
-    [data-slot="app-shell-header"][data-surface="glass"][data-variant="auto"] > :is(button, [data-slot="button"], [class~="group/button"]):not(.bg-primary, .bg-destructive, [role="tab"], [role="radio"]),
-    [data-slot="app-shell-header"][data-surface="glass"][data-variant="auto"] > div > :is(button, [data-slot="button"], [class~="group/button"]):not(.bg-primary, .bg-destructive, [role="tab"], [role="radio"]) {
+    [data-slot="app-shell-header"][data-surface="glass"][data-variant="auto"] > :is(button, [data-slot="button"], [class~="group/button"], nav):not(.bg-primary, .bg-destructive, [role="tab"], [role="radio"]),
+    [data-slot="app-shell-header"][data-surface="glass"][data-variant="auto"] > div > :is(button, [data-slot="button"], [class~="group/button"], nav):not(.bg-primary, .bg-destructive, [role="tab"], [role="radio"]) {
       --glass-state: transparent;
+      --glass-own-density: var(--glass-header-density);
       background: linear-gradient(var(--glass-state), var(--glass-state)) border-box,
-        color-mix(in srgb, var(--popover) var(--glass-header-density), transparent) border-box;
+        color-mix(in srgb, var(--popover) var(--glass-own-density), transparent) border-box;
       -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
       backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
       border-color: transparent;
       box-shadow: var(--glass-surface-rim);
-      &:is(:hover, :active, [aria-expanded="true"]):not([data-disabled]) { --glass-state: var(--accent); }
+      &:is(:hover, :active, [aria-expanded="true"]):not(nav, [data-disabled]) { --glass-state: var(--accent); }
+      &[data-disabled]:not([data-loading]) { --glass-own-density: max(0%, 2 * var(--glass-header-density) - 100%); }
     }
   }
   .dark [data-surface="glass"]:where(.bg-popover, .bg-sidebar, .bg-background[role="dialog"], [data-slot="toast"], [data-slot="app-shell-header"]) {

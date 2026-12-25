@@ -138,6 +138,21 @@ shadcn/ui の既定は `offcanvas` である。Flow Design は、折りたたん
 - 右から左の画面では、パネルは標準の Sidebar と同じく行の始めの側（右）に置かれる。モバイルの Sheet の側は `side` で指定する。
 - メインの内容をパネルの下まで広げる場合は、[App Shell](../patterns/app-shell.md#パネルの下まで広げる構成overlay) の `overlay` を使う。
 
+#### すでに `floating` を使っている製品での変更
+
+v0.1.5 までの `floating` から、次の点が変わる。`sidebar`（標準）と `inset` は変わらない。
+
+| 項目 | v0.1.5 まで | 変更後 |
+| --- | --- | --- |
+| 内容の始まる位置（展開 / 折りたたみ） | 256px / 80px | 240px / 64px |
+| パネルの幅（展開 / 折りたたみ） | 240px / 64px | 224px / 48px |
+| 項目の幅 | 216px | 198px。長い名前は、早く折り返すか省略する |
+| 角丸（パネル / 項目） | 20px / 8px | 28px / 24px |
+| 影 | なし | `shadow-popover` |
+| `collapsible="offcanvas"` で閉じた状態 | 2px の線が残り、内容は 18px から | 何も残らず、内容は 0px から |
+| `collapsible="none"` | 標準と同じ見た目 | 余白と角丸のあるパネル |
+| モバイルの Sheet | 画面の端に接する（0〜288px） | 端から 8px 離したパネル（8〜296px） |
+
 ## 5. Behavior
 
 ### 開閉と状態の保存

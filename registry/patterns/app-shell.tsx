@@ -159,15 +159,16 @@ const safeAreaVars =
   "[--app-safe-top:env(safe-area-inset-top,0px)] [--app-safe-right:env(safe-area-inset-right,0px)] [--app-safe-bottom:env(safe-area-inset-bottom,0px)] [--app-safe-left:env(safe-area-inset-left,0px)]"
 
 // overlay：main を画面全体に広げ、浮かぶ Sidebar（variant="floating"）、ヘッダー、Bottom Navigation を上に重ねる。
+// 重ねる Sidebar は、AppShell の直接の子だけ。ほかの要素で囲んだ Sidebar は、overlay を使わない場合と同じく main の横に並ぶ。
 // 次の CSS 変数が、パネルが main を覆う幅と高さを示す。main は同じ大きさの余白とスクロールの余白を取る。
 // - --app-shell-cover-start：行の始めの側（左から右の画面では左）。Sidebar の幅。折りたたみと、Sidebar を表示しない幅に追従する
 // - --app-shell-cover-top、--app-shell-cover-bottom：ヘッダーと Bottom Navigation の高さ。下の値は、測る前（サーバーでの描画）の
 //   値で、useCoverHeight が測った高さに置き換える
 const overlayVars = [
   "[--app-shell-cover-start:0px] [--app-shell-cover-top:0px] [--app-shell-cover-bottom:0px]",
-  "md:has-[[data-slot=sidebar][data-variant=floating]]:[--app-shell-cover-start:var(--sidebar-width)]",
-  "md:has-[[data-slot=sidebar][data-variant=floating][data-collapsible=icon]]:[--app-shell-cover-start:var(--sidebar-width-icon)]",
-  "md:has-[[data-slot=sidebar][data-variant=floating][data-collapsible=offcanvas]]:[--app-shell-cover-start:0px]",
+  "md:has-[>[data-slot=sidebar][data-variant=floating]]:[--app-shell-cover-start:var(--sidebar-width)]",
+  "md:has-[>[data-slot=sidebar][data-variant=floating][data-collapsible=icon]]:[--app-shell-cover-start:var(--sidebar-width-icon)]",
+  "md:has-[>[data-slot=sidebar][data-variant=floating][data-collapsible=offcanvas]]:[--app-shell-cover-start:0px]",
   "has-[[data-slot=app-shell-header]]:[--app-shell-cover-top:calc(4rem+var(--app-safe-top))]",
   "max-md:has-[[data-slot=bottom-nav]]:[--app-shell-cover-bottom:calc(5rem+var(--app-safe-bottom))]",
   // 浮かぶ Sidebar を、レイアウトの流れから外して main の上に重ねる
@@ -187,7 +188,7 @@ function AppShell({
   ...props
 }: Omit<React.ComponentProps<"div">, "dir"> & {
   /**
-   * main を、浮かぶ Sidebar（variant="floating"。AppShellBody の前に置く）、ヘッダー、Bottom Navigation の下まで広げる。
+   * main を、浮かぶ Sidebar（variant="floating"。AppShell の直接の子として、AppShellBody の前に置く）、ヘッダー、Bottom Navigation の下まで広げる。
    * パネルが覆う幅と高さは、CSS 変数 --app-shell-cover-start、--app-shell-cover-top、--app-shell-cover-bottom で読める
    */
   overlay?: boolean
@@ -282,15 +283,30 @@ function AppShellBody({ className, ...props }: React.ComponentProps<"div">) {
 // AppShell の overlay では、main の上に重ねる。形は variant で選ぶ。
 // - bar：1 つのパネル。狭い画面では、ページの操作がボタンの間を通ると読み分けにくいため、こちらを使う。
 // - buttons：直接置いた（または 1 つの div でまとめた）ボタンを、1 つずつ丸いパネルにする。ボタンの間は押せず、下の内容を操作できる。
-//   main の上端は、下を通る内容が薄くなる。ボタン以外の文字は面を持たないため、md:sr-only などで視覚的に隠す。
+//   同じ位置に置いた nav は、すべてのリンクを囲む 1 つのパネルにする。main の上端は、下を通る内容が薄くなる。
+//   ボタンと nav 以外の文字とリンクは面を持たないため、md:sr-only などで視覚的に隠すか、bar を使う。
 // - auto（既定）：768px 未満は bar、以上は buttons。
 type AppShellHeaderVariant = "auto" | "bar" | "buttons"
 
 // 面の色と影は、ボタンの種類の色（Primary など）を上書きしないよう、詳細度のない :where で付ける
-const headerButtons =
-  "[&>:is(button,[data-slot=button])]:rounded-full [&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio])]:rounded-full [:where(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))]:bg-popover [:where(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))]:shadow-[0_0_0_1px_var(--border),0_4px_16px_rgb(0_0_0/0.08)]"
-const headerButtonsWide =
-  "md:[&>:is(button,[data-slot=button])]:rounded-full md:[&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio])]:rounded-full md:[:where(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))]:bg-popover md:[:where(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))]:shadow-[0_0_0_1px_var(--border),0_4px_16px_rgb(0_0_0/0.08)]"
+const headerButtons = [
+  "[&>:is(button,[data-slot=button])]:rounded-full [&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio])]:rounded-full",
+  "[:where(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))]:bg-popover [:where(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))]:shadow-[0_0_0_1px_var(--border),0_4px_16px_rgb(0_0_0/0.08)]",
+  // 無効なボタン：Button の半透明（opacity 50%）では下の内容が透けるため、不透明な面の上に、面の色を半分重ねて同じ薄さにする
+  "[:is(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))[data-disabled]:not([data-loading])]:opacity-100 [:is(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))[data-disabled]:not([data-loading])]:after:absolute [:is(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))[data-disabled]:not([data-loading])]:after:-inset-px [:is(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))[data-disabled]:not([data-loading])]:after:rounded-[inherit] [:is(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))[data-disabled]:not([data-loading])]:after:bg-popover/50",
+  // nav：1 つのパネル。リンクの現在地の面は、製品のままで、両端を丸くする。余白と高さは、製品が指定しない場合だけ付ける
+  "[:is(&>nav,&>div>nav)]:pointer-events-auto [:is(&>nav,&>div>nav)]:rounded-3xl [:is(&>nav,&>div>nav)]:bg-popover [:is(&>nav,&>div>nav)]:p-1 [:is(&>nav,&>div>nav)]:shadow-[0_0_0_1px_var(--border),0_4px_16px_rgb(0_0_0/0.08)]",
+  "[:is(&>nav_:is(a,button),&>div>nav_:is(a,button))]:rounded-full [:where(&>nav_a,&>div>nav_a)]:inline-flex [:where(&>nav_a,&>div>nav_a)]:min-h-10 [:where(&>nav_a,&>div>nav_a)]:items-center [:where(&>nav_a,&>div>nav_a)]:px-3",
+]
+const headerButtonsWide = [
+  "md:[&>:is(button,[data-slot=button])]:rounded-full md:[&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio])]:rounded-full",
+  "md:[:where(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))]:bg-popover md:[:where(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))]:shadow-[0_0_0_1px_var(--border),0_4px_16px_rgb(0_0_0/0.08)]",
+  // 無効なボタン：Button の半透明（opacity 50%）では下の内容が透けるため、不透明な面の上に、面の色を半分重ねて同じ薄さにする
+  "md:[:is(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))[data-disabled]:not([data-loading])]:opacity-100 md:[:is(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))[data-disabled]:not([data-loading])]:after:absolute md:[:is(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))[data-disabled]:not([data-loading])]:after:-inset-px md:[:is(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))[data-disabled]:not([data-loading])]:after:rounded-[inherit] md:[:is(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))[data-disabled]:not([data-loading])]:after:bg-popover/50",
+  // nav：1 つのパネル。リンクの現在地の面は、製品のままで、両端を丸くする。余白と高さは、製品が指定しない場合だけ付ける
+  "md:[:is(&>nav,&>div>nav)]:pointer-events-auto md:[:is(&>nav,&>div>nav)]:rounded-3xl md:[:is(&>nav,&>div>nav)]:bg-popover md:[:is(&>nav,&>div>nav)]:p-1 md:[:is(&>nav,&>div>nav)]:shadow-[0_0_0_1px_var(--border),0_4px_16px_rgb(0_0_0/0.08)]",
+  "md:[:is(&>nav_:is(a,button),&>div>nav_:is(a,button))]:rounded-full md:[:where(&>nav_a,&>div>nav_a)]:inline-flex md:[:where(&>nav_a,&>div>nav_a)]:min-h-10 md:[:where(&>nav_a,&>div>nav_a)]:items-center md:[:where(&>nav_a,&>div>nav_a)]:px-3",
+]
 
 const overlayHeader = [
   "pointer-events-none absolute inset-x-0 top-0 z-10 min-h-[calc(4rem+var(--app-safe-top))] bg-transparent",
@@ -300,7 +316,9 @@ const overlayHeader = [
   "rtl:pl-[max(1.25rem,calc(var(--app-safe-left)+0.75rem))] rtl:pr-[max(calc(var(--app-shell-cover-start)+1.25rem),calc(var(--app-safe-right)+0.75rem))]",
   "ltr:md:pr-[max(1.5rem,var(--app-safe-right))] ltr:md:pl-[max(calc(var(--app-shell-cover-start)+1.5rem),var(--app-safe-left))]",
   "rtl:md:pl-[max(1.5rem,var(--app-safe-left))] rtl:md:pr-[max(calc(var(--app-shell-cover-start)+1.5rem),var(--app-safe-right))]",
-  "transition-[padding] duration-(--duration-layout) ease-standard",
+  // 上下に、バーとヘッダーの端の間（6px）と同じ余白を取る。拡大した文字で高くなっても、文字がバーの外に出ない
+  "pt-[calc(var(--app-safe-top)+0.375rem)] pb-1.5",
+  "transition-[padding-left,padding-right] duration-(--duration-layout) ease-standard",
 ]
 
 function AppShellHeader({
