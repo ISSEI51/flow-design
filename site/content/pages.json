@@ -4701,6 +4701,29 @@
     }
   },
   {
+    "id": "docs-glass",
+    "published": false,
+    "path": "docs/glass",
+    "source": "docs/web/glass.md",
+    "searchTerms": { "ja": ["ガラス", "半透明", "背景のぼかし"], "en": ["glass", "translucent", "backdrop blur"] },
+    "ja": {
+      "title": "Glass | Flow Design",
+      "description": "Sidebar、ヘッダー、メニュー、Dialog、操作部品を、背後の内容が透けるガラスの面で表示する。",
+      "eyebrow": "DOCUMENTATION",
+      "heading": "Glass",
+      "body": "Sidebar、ヘッダー、メニュー、Dialog、操作部品を、背後の内容が透けるガラスの面で表示する。",
+      "links": [{ "label": "Docs 一覧", "target": "docs" }]
+    },
+    "en": {
+      "title": "Glass | Flow Design",
+      "description": "Show the sidebar, header, menus, dialogs, and controls as glass that lets the content behind them through.",
+      "eyebrow": "DOCUMENTATION",
+      "heading": "Glass",
+      "body": "Show the sidebar, header, menus, dialogs, and controls as glass that lets the content behind them through.",
+      "links": [{ "label": "All docs", "target": "docs" }]
+    }
+  },
+  {
     "id": "docs-design-tokens",
     "published": false,
     "path": "docs/design-tokens",

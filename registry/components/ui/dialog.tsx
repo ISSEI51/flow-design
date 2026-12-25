@@ -5,6 +5,7 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 import { X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Dialog
@@ -125,13 +126,15 @@ function DialogContent({
   size = "default",
   showCloseButton = true,
   closeLabel = "閉じる",
+  surface,
   ...props
-}: DialogPrimitive.Popup.Props & {
+}: DialogPrimitive.Popup.Props & SurfaceProps & {
   size?: keyof typeof dialogSizes
   showCloseButton?: boolean
   /** 閉じるボタンのアクセシブルな名前 */
   closeLabel?: string
 }) {
+  const dataSurface = useSurface("menu", surface)
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -142,6 +145,7 @@ function DialogContent({
       >
         <DialogPrimitive.Popup
           data-slot="dialog-content"
+          data-surface={dataSurface}
           data-size={size}
           data-close-button={showCloseButton || undefined}
           className={cn(

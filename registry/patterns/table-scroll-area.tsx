@@ -134,16 +134,42 @@ function Cues({ edges }: { edges: Edges }) {
 
 const findTableContainer = (root: HTMLElement) => root.querySelector<HTMLElement>("[data-slot=table-container]")
 
-function TableScrollArea({ className, children, ...props }: React.ComponentProps<"div">) {
+// underPanel：App Shell の overlay で、表の始めの側を、浮かぶ Sidebar の下まで広げる。スクロールした列が、パネルの端で切れずに下を通る。
+// 最初の列は、スクロールする前はパネルの横から始まる。フォーカスした要素も、パネルの横まで表示する（scroll-padding）。
+// 始めの側に列を固定した表と、外枠のある表は広げない（固定した列は、パネルの横にとどまる）。Sidebar が覆わない幅では広げない。
+// overlay のない App Shell と、App Shell の外では、何も変えない。
+// スクロールバーはパネルの横から始める（::-webkit-scrollbar-track の余白。Firefox では、パネルの下から始まる）。
+const underPanelTable = [
+  "[--table-under-panel:calc(var(--app-shell-cover-start,0px)+min(var(--app-shell-cover-start,0px),var(--page-padding-x,0px)))]",
+  "has-[thead_th[data-pinned=start]]:[--table-under-panel:0px] has-[[data-slot=table-container][data-bordered]]:[--table-under-panel:0px]",
+  "[&_[data-slot=table-container]]:ms-[calc(-1*var(--table-under-panel))] [&_[data-slot=table-container]]:w-[calc(100%+var(--table-under-panel))] [&_[data-slot=table-container]]:ps-(--table-under-panel)",
+  // 始めの側の影（続きがあることの表示）は、パネルが表を覆う間だけ、パネルの下に隠れるか、パネルと画面の端の間に出るため、表示しない。
+  // 条件は、--app-shell-cover-start（app-shell.tsx）と同じ：AppShell の直接の子の、浮かぶ Sidebar が、閉じて（offcanvas）いない
+  "not-has-[thead_th[data-pinned=start]]:not-has-[[data-slot=table-container][data-bordered]]:group-data-overlay/app-shell:group-has-[>[data-slot=sidebar][data-variant=floating]:not([data-collapsible=offcanvas])]/app-shell:md:[&>[data-edge=start]]:hidden",
+  "not-has-[thead_th[data-pinned=start]]:[&_[data-slot=table-container]]:scroll-ps-(--table-under-panel)",
+  "group-data-overlay/app-shell:pointer-fine:[&_[data-slot=table-container]::-webkit-scrollbar]:h-2.5 group-data-overlay/app-shell:pointer-fine:[&_[data-slot=table-container]::-webkit-scrollbar-track]:ms-(--table-under-panel)",
+  "group-data-overlay/app-shell:pointer-fine:[&_[data-slot=table-container]::-webkit-scrollbar-thumb]:rounded-full group-data-overlay/app-shell:pointer-fine:[&_[data-slot=table-container]::-webkit-scrollbar-thumb]:border-2 group-data-overlay/app-shell:pointer-fine:[&_[data-slot=table-container]::-webkit-scrollbar-thumb]:border-transparent group-data-overlay/app-shell:pointer-fine:[&_[data-slot=table-container]::-webkit-scrollbar-thumb]:bg-muted-foreground/60 group-data-overlay/app-shell:pointer-fine:[&_[data-slot=table-container]::-webkit-scrollbar-thumb]:bg-clip-content",
+]
+
+function TableScrollArea({
+  underPanel = false,
+  className,
+  children,
+  ...props
+}: React.ComponentProps<"div"> & {
+  /** App Shell の overlay で、横にスクロールする表を、浮かぶ Sidebar の下まで広げる。ページの始めの端から始まる表だけに使う。overlay を使わない場合は効かない */
+  underPanel?: boolean
+}) {
   const ref = React.useRef<HTMLDivElement>(null)
   const edges = useScrollEdges(ref, findTableContainer, "thead th[data-pinned=start]")
   return (
     <div
       ref={ref}
       data-slot="table-scroll-area"
+      data-under-panel={underPanel || undefined}
       data-scroll-start={edges.start || undefined}
       data-scroll-end={edges.end || undefined}
-      className={cn("relative min-w-0", className)}
+      className={cn("relative min-w-0", underPanel && underPanelTable, className)}
       {...props}
     >
       {children}

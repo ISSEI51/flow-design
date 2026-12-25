@@ -16,6 +16,7 @@ import {
 
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
+import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design File Upload
@@ -216,8 +217,9 @@ function FileUploadDropzone({
   description,
   buttonLabel = "ファイルを選択",
   icon,
+  surface,
   ...props
-}: FileSelectProps & {
+}: FileSelectProps & SurfaceProps & {
   className?: string
   title?: React.ReactNode
   /** 制限の説明。省略時は accept、maxSize、maxFiles から作る。 */
@@ -226,11 +228,13 @@ function FileUploadDropzone({
   icon?: React.ReactNode
 }) {
   const { open, inputProps, dropzoneProps, dragging } = useFileSelect(props)
+  const dataSurface = useSurface("control", surface)
   const descriptionId = React.useId()
   const text = description ?? describeFileLimits(props)
   return (
     <div
       data-slot="file-upload-dropzone"
+      data-surface={dataSurface}
       data-dragging={dragging || undefined}
       data-disabled={props.disabled || undefined}
       onClick={open}
@@ -277,8 +281,9 @@ function FileUploadButton({
   children = "ファイルを選択",
   variant = "outline",
   className,
+  surface,
   ...props
-}: FileSelectProps & {
+}: FileSelectProps & SurfaceProps & {
   children?: React.ReactNode
   variant?: React.ComponentProps<typeof Button>["variant"]
   className?: string
@@ -293,6 +298,7 @@ function FileUploadButton({
         disabled={props.disabled}
         aria-describedby={props["aria-describedby"]}
         onClick={open}
+        surface={surface}
         className={className}
       >
         <Upload aria-hidden="true" />

@@ -4,6 +4,7 @@ import * as React from "react"
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog"
 
 import { Button } from "@/components/ui/button"
+import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Alert Dialog
@@ -47,8 +48,10 @@ function AlertDialogContent({
   size = "default",
   initialFocus,
   ref,
+  surface,
   ...props
-}: AlertDialogPrimitive.Popup.Props & { size?: "sm" | "default" }) {
+}: AlertDialogPrimitive.Popup.Props & { size?: "sm" | "default" } & SurfaceProps) {
+  const dataSurface = useSurface("menu", surface)
   const popupRef = React.useRef<HTMLDivElement | null>(null)
   // 製品が渡した ref と、初期フォーカスを探すための ref を両方に設定する。
   const setRef = React.useCallback(
@@ -74,6 +77,7 @@ function AlertDialogContent({
       >
         <AlertDialogPrimitive.Popup
           data-slot="alert-dialog-content"
+          data-surface={dataSurface}
           data-size={size}
           ref={setRef}
           initialFocus={initialFocus ?? focusCancel}

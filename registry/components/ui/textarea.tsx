@@ -2,6 +2,7 @@ import type * as React from "react"
 import { Field as FieldPrimitive } from "@base-ui/react/field"
 
 import { controlClassName } from "@/components/ui/input"
+import { SurfaceElement, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Textarea
@@ -9,9 +10,11 @@ import { cn } from "@/lib/utils"
 // Base UI の Field.Control として描画し、Field の中ではラベル、説明、エラーと関連付けられる。
 // 定義は docs/web/components/textarea.md を参照。
 
-function Textarea({ className, rows, cols, wrap, ...props }: React.ComponentProps<"textarea">) {
+function Textarea({ className, rows, cols, wrap, ...props }: React.ComponentProps<"textarea"> & SurfaceProps) {
   return (
-    <FieldPrimitive.Control
+    <SurfaceElement
+      as={FieldPrimitive.Control}
+      group="control"
       data-slot="textarea"
       // id、value、onChange などは Field.Control に渡し、ラベルとの関連付けを Base UI に任せる。
       // textarea に固有の属性だけを描画する要素に渡す。

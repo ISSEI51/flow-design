@@ -4,6 +4,8 @@ import * as React from "react"
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
 
+import { useCoverHeight } from "@/hooks/use-cover-height"
+import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Bottom Navigation（Patterns / App Structure / Navigation）
@@ -13,6 +15,7 @@ import { cn } from "@/lib/utils"
 //
 // - AppShellBody の最後（AppShellMain の後）に置く。position: fixed で内容に重ねず、レイアウトの中に置くため、
 //   メインの領域の操作対象を隠さない。
+// - App Shell の overlay では、main の下端に重ねる浮かぶバーになる。App Shell が、main の下の余白とスクロールの余白を同じ高さにする。
 // - 下端に Safe Area の余白（--app-safe-bottom。既定は env(safe-area-inset-bottom)）を取る。
 // - 項目はアイコンと短いラベル。現在地は aria-current="page"、ニュートラルの面（アイコンの背景）、文字の太さ 600 で示す。
 //   ブランドカラーで塗らない。
@@ -60,26 +63,45 @@ function BottomNav({
   children,
   "aria-label": ariaLabel = "メインメニュー",
   hideWhileTyping = true,
+  surface,
+  ref: productRef,
   ...props
-}: React.ComponentProps<"nav"> & {
+}: React.ComponentProps<"nav"> & SurfaceProps & {
   /** タッチ操作の端末で文字を入力している間は隠す */
   hideWhileTyping?: boolean
 }) {
   const typing = useTextEntryFocused()
   const hidden = hideWhileTyping && typing
+  const ref = React.useRef<HTMLElement>(null)
+  // 高さを測る ref と、製品の ref の両方に要素を渡す
+  React.useImperativeHandle(productRef, () => ref.current as HTMLElement, [])
+  useCoverHeight(ref, "--app-shell-cover-bottom")
+  const dataSurface = useSurface("header", surface)
   return (
     <nav
+      ref={ref}
       aria-label={ariaLabel}
       data-slot="bottom-nav"
       data-hidden={hidden || undefined}
       className={cn(
         "shrink-0 bg-sidebar text-sidebar-foreground md:hidden data-hidden:hidden",
         "pr-(--app-safe-right) pb-(--app-safe-bottom) pl-(--app-safe-left)",
+        // App Shell の overlay：バー（ul）だけに面を付け、バーの外側は下の内容を操作できる
+        "group-data-overlay/app-shell:pointer-events-none group-data-overlay/app-shell:absolute group-data-overlay/app-shell:inset-x-0 group-data-overlay/app-shell:bottom-0 group-data-overlay/app-shell:z-10 group-data-overlay/app-shell:bg-transparent",
+        "group-data-overlay/app-shell:pt-1.5 group-data-overlay/app-shell:pb-[max(0.5rem,calc(var(--app-safe-bottom)-0.375rem))]",
         className
       )}
       {...props}
     >
-      <ul className="grid auto-cols-fr grid-flow-col">{children}</ul>
+      <ul
+        data-surface={dataSurface}
+        className={cn(
+          "grid auto-cols-fr grid-flow-col",
+          "group-data-overlay/app-shell:pointer-events-auto group-data-overlay/app-shell:mx-2 group-data-overlay/app-shell:rounded-[2rem] group-data-overlay/app-shell:border group-data-overlay/app-shell:bg-popover group-data-overlay/app-shell:px-2 group-data-overlay/app-shell:shadow-[0_4px_16px_rgb(0_0_0/0.08)]"
+        )}
+      >
+        {children}
+      </ul>
     </nav>
   )
 }

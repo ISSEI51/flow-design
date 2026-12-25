@@ -5,6 +5,7 @@ import { Select as SelectPrimitive } from "@base-ui/react/select"
 import { Check, ChevronDown, ChevronUp } from "lucide-react"
 
 import { useOverscrollContain } from "@/hooks/use-overscroll-contain"
+import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Select
@@ -78,8 +79,9 @@ function SelectTrigger({
   size = "default",
   children,
   ref,
+  surface,
   ...props
-}: SelectPrimitive.Trigger.Props & { size?: "sm" | "default" }) {
+}: SelectPrimitive.Trigger.Props & { size?: "sm" | "default" } & SurfaceProps) {
   const registerTrigger = React.useContext(SelectTriggerRegisterContext)
   // 渡された ref と Select への登録を、1 つの ref にまとめる（ComboboxTrigger と同じ）。描画のたびに関数を
   // 作り直さない（作り直すと、React が描画のたびに ref を外して付け直す）。後始末の関数を返すため、React は外すときに null で
@@ -108,6 +110,7 @@ function SelectTrigger({
     <SelectPrimitive.Trigger
       ref={mergedRef}
       data-slot="select-trigger"
+      data-surface={useSurface("control", surface)}
       data-size={size}
       className={cn(
         "group/select flex w-full min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-background px-4 py-2 text-left text-body text-foreground select-none",
@@ -251,9 +254,12 @@ function SelectContent({
   alignItemWithTrigger = false,
   onPointerMove,
   onKeyDown,
+  surface,
   ...props
 }: SelectPrimitive.Popup.Props &
+  SurfaceProps &
   Pick<SelectPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset" | "alignItemWithTrigger">) {
+  const dataSurface = useSurface("menu", surface)
   const triggerRef = React.useContext(SelectTriggerRefContext)
   const open = React.useContext(SelectOpenContext)
   // メニューの基準（anchor）。useMenuAnchor（上を参照）。閉じた後（閉じる動きの途中を含む）は、外側の動きが終わっても
@@ -302,6 +308,7 @@ function SelectContent({
       >
         <SelectPrimitive.Popup
           data-slot="select-content"
+          data-surface={dataSurface}
           className={cn(
             "relative flex max-h-[min(var(--available-height),24rem)] w-(--anchor-width) max-w-(--available-width) min-w-[min(12rem,var(--available-width))] flex-col overflow-hidden",
             "rounded-xl border border-border bg-popover text-popover-foreground shadow-menu outline-none",

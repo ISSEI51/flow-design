@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test"
+import { chooseOption } from "./choose-option"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
@@ -32,7 +33,7 @@ test("localized route, editing, persisted modes, reset, and site isolation", asy
   expect(await page.evaluate(() => localStorage.getItem("flow-design-theme-builder-v1"))).toBeNull()
   await page.reload()
   await expect(page.getByLabel("primary", { exact: true })).not.toHaveValue("#aabbcc")
-  await page.getByRole("combobox", { name: "Language" }).selectOption("ja")
+  await chooseOption(page.getByRole("combobox", { name: "Language" }), "日本語")
   await expect(page).toHaveURL(/\/ja\/theme-builder\/$/)
   await expect(page.getByRole("heading", { name: "製品らしさを、確かな基準から。" })).toBeVisible()
 })

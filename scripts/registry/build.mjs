@@ -7,7 +7,7 @@ import { packageUrl, vendoredPackages } from "./validate-artifact-set.mjs"
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const registryRoot = join(root, "registry")
-const version = "v0.1.5"
+const version = "v0.2.0"
 const namespace = "@flow-design"
 const schema = "https://ui.shadcn.com/schema/registry-item.json"
 const normalized = (value) => value.replaceAll("\\", "/")
@@ -26,6 +26,8 @@ async function sourceCatalog() {
   const pageDoc = await readFile(join(root, "docs/web/pages/overview.md"), "utf8")
   const items = []
   items.push({ name: "foundation", layer: "foundation", title: "Foundation", document: "docs/web/tokens.md", paths: ["registry/foundation/theme.css"] })
+  // Optional. No other item depends on it, so a product without glass receives none of its styles.
+  items.push({ name: "glass", layer: "foundation", title: "Glass", document: "docs/web/glass.md", paths: ["registry/glass/glass.tsx", "registry/glass/glass-background.tsx", "registry/glass/glass.css"] })
   for (const [title, link] of rows(componentDoc, "| コンポーネント | 資料 | 状態 |", "## ファイルの配置")) {
     if (!link?.startsWith("[")) continue
     const name = link.match(/\]\(([^)]+)\)/)?.[1]?.replace(/\.md$/, "")
@@ -224,7 +226,7 @@ async function build() {
     const summaryLine = docContent.split("\n").slice(1).find((line) => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(line) && line.length > 10 && !/^\s*(?:[-|#<`]|\d+\.)/.test(line) && !/^(状態|実装|プレビュー|資料)/.test(line)) ?? heading
     const summaryText = summaryLine.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replaceAll("`", "").trim()
     const japaneseSummary = summaryText.match(/^.{1,180}?[。.!?]/u)?.[0] ?? summaryText.slice(0, 180)
-    const englishSummary = item.auxiliary ? "Internal source required by other Registry items." : item.layer === "foundation" ? "Design tokens and shared styles for React products." : `Flow Design ${item.title} ${item.layer === "page" ? "reference page" : item.layer === "pattern" ? "pattern" : "component"} for React.`
+    const englishSummary = item.auxiliary ? "Internal source required by other Registry items." : item.name === "glass" ? "Optional glass surfaces for the Sidebar, header, menus, dialogs and controls." : item.layer === "foundation" ? "Design tokens and shared styles for React products." : `Flow Design ${item.title} ${item.layer === "page" ? "reference page" : item.layer === "pattern" ? "pattern" : "component"} for React.`
     items.push({
       name: item.name, layer: item.layer, title: { ja: heading, en: item.title },
       summary: { ja: japaneseSummary.trim(), en: englishSummary }, aliases: { ja: [], en: [] },

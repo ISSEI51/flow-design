@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
+import { chooseOption } from "./choose-option"
 import { mkdir } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 
@@ -27,14 +28,14 @@ test("localized Gallery detail offers responsive and full screen controls", asyn
   await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
   const frame = page.frameLocator(".managed-preview iframe")
   expect(await frame.locator("html").evaluate(() => innerWidth)).toBe(390)
-  await page.locator(".gallery-toolbar-selects").getByLabel("テーマ").selectOption("dark")
+  await chooseOption(page.locator(".gallery-toolbar-selects").getByLabel("テーマ"), "Dark")
   await expect(frame.locator("html")).toHaveClass(/dark/)
   await expect(frame.locator(".min-h-dvh").first()).not.toHaveCSS("background-color", "rgb(255, 255, 255)")
-  await page.locator(".gallery-toolbar-selects").getByLabel("色").selectOption("blue")
+  await chooseOption(page.locator(".gallery-toolbar-selects").getByLabel("色"), "Blue")
   expect(await frame.locator("html").evaluate((element) => element.style.getPropertyValue("--primary"))).toBe("#1e40af")
   await page.getByRole("button", { name: "初期化" }).click()
   await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
-  await expect(page.locator(".gallery-toolbar-selects").getByLabel("色")).toHaveValue("neutral")
+  await expect(page.locator(".gallery-toolbar-selects").getByLabel("色")).toHaveText("Neutral")
   await expect.poll(() => frame.locator("html").evaluate((element) => element.style.getPropertyValue("--primary"))).not.toBe("#1e40af")
   await page.getByRole("button", { name: "全画面" }).click()
   await expect(page.locator(".gallery-fullscreen")).toBeVisible()
@@ -50,9 +51,37 @@ test("localized Gallery detail offers responsive and full screen controls", asyn
   await expect(page.locator(".docs-heading > p:last-child")).toHaveText("経営の判断のために、事業の現在の状況、推移、増減の要因を、考える順に示す画面。")
 })
 
+test("the surface selector shows the preview with glass and keeps its state", async ({ page }) => {
+  await page.goto("/flow-design/ja/gallery/data-list/")
+  await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  const frame = page.frameLocator(".managed-preview iframe")
+  const surface = page.locator(".gallery-toolbar-selects").getByLabel("面")
+  const search = frame.getByRole("searchbox").or(frame.getByRole("textbox")).first()
+  await expect(search).toBeVisible()
+  await expect(surface).toHaveText("標準")
+  await expect(frame.locator("[data-surface]")).toHaveCount(0)
+  await search.fill("A")
+  await chooseOption(surface, "ガラス")
+  await expect(search).toHaveAttribute("data-surface", "glass")
+  await expect(search).toHaveValue("A")
+  await page.getByRole("button", { name: "初期化" }).click()
+  await expect(surface).toHaveText("標準")
+  await expect(frame.locator("[data-surface]")).toHaveCount(0)
+})
+
+test("the Glass page shows the preview and the usage", async ({ page }) => {
+  for (const [locale, usage] of [["ja", "使い方"], ["en", "Usage"]] as const) {
+    await page.goto(`/flow-design/${locale}/docs/glass/`)
+    await expect(page.getByRole("heading", { level: 1, name: "Glass" })).toBeVisible()
+    await expect(page.getByRole("heading", { level: 2, name: usage })).toBeVisible()
+    await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+    await expect(page.frameLocator(".managed-preview iframe").locator("[data-surface=glass]").first()).toBeAttached()
+  }
+})
+
 test("Gallery language selector remains on the same Page", async ({ page }) => {
   await page.goto("/flow-design/ja/gallery/data-list/")
-  await page.getByRole("combobox", { name: "言語" }).selectOption("en")
+  await chooseOption(page.getByRole("combobox", { name: "言語" }), "English")
   await expect(page).toHaveURL("/flow-design/en/gallery/data-list/")
   await expect(page.getByRole("heading", { name: "Data List" })).toBeVisible()
 })
@@ -284,7 +313,7 @@ test("Gallery detail applies a real tablet viewport at 1280 and narrow desktop w
   await page.getByRole("button", { name: "Tablet" }).click()
   await expect(page.locator(".gallery-stage-inner")).toHaveCSS("width", "768px")
   expect(await frame.locator("html").evaluate(() => innerWidth)).toBe(768)
-  await page.locator(".gallery-toolbar-selects").getByLabel("Theme").selectOption("dark")
+  await chooseOption(page.locator(".gallery-toolbar-selects").getByLabel("Theme"), "Dark")
   await expect(frame.locator("html")).toHaveClass(/dark/)
   await page.screenshot({ path: `${screenshotDir}/gallery-operations-en-dark-tablet-1280.png`, fullPage: true })
   await page.setViewportSize({ width: 900, height: 900 })

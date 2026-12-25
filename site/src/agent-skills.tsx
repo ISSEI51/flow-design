@@ -1,4 +1,5 @@
 import agentSkillsCopy from "../content/agent-skills.json"
+import { SurfaceElement } from "@/lib/surface"
 import { pageUrl, type Locale, type SitePage } from "./content"
 import { CopyBlock, InlineCode } from "./docs"
 
@@ -65,7 +66,8 @@ export default function AgentSkillsPage({ page, locale }: { page: SitePage; loca
       <p className="section-index">DOCUMENTATION</p>
       <h1>{page[locale].heading}</h1>
       <p className="docs-lead">{page[locale].body}</p>
-      <nav aria-label={locale === "ja" ? "このページ" : "On this page"}>
+      <div className="docs-skills-body">
+      <SurfaceElement as="nav" group="sidebar" className="border bg-popover shadow-popover" aria-label={locale === "ja" ? "このページ" : "On this page"}>
         <ul>
           {sections.map((section) => (
             <li key={section.id}>
@@ -73,7 +75,8 @@ export default function AgentSkillsPage({ page, locale }: { page: SitePage; loca
             </li>
           ))}
         </ul>
-      </nav>
+      </SurfaceElement>
+      <div>
       {sections.map((section) => (
         <section key={section.id} id={section.id} className="docs-section">
           <h2 id={`${section.id}-title`}>{section.title}</h2>
@@ -98,6 +101,7 @@ export default function AgentSkillsPage({ page, locale }: { page: SitePage; loca
       <p className="docs-back">
         <a href={pageUrl(locale, "docs")}>{locale === "ja" ? "← Docs 一覧へ" : "← All docs"}</a>
       </p>
+      </div></div>
     </article>
   )
 }

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
+import { chooseOption } from "./choose-option"
 import { readFile } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 
@@ -147,8 +148,10 @@ for (const view of views) {
 
       await page.unrouteAll()
       release = await openFirstHtml(page, "en/changelog/")
-      await page.getByRole("combobox", { name: "Language" }).selectOption("ja")
+      // The list opens when React starts.
+      await page.getByRole("combobox", { name: "Language" }).click()
       release()
+      await page.getByRole("option", { name: "日本語" }).click()
       await expect(page).toHaveURL(/\/ja\/changelog\/$/)
     })
   })
@@ -259,7 +262,7 @@ test("the first HTML shows the shortcut and theme of the browser", { tag: "@webk
       icon: await page.locator(".header-actions svg[class*=theme-icon]:visible").getAttribute("class"),
       pressed: await page.getByRole("button", { name: "Dark mode" }).getAttribute("aria-pressed"),
       device: await page.locator(".gallery-segment button[aria-pressed=true]").textContent(),
-      theme: await page.getByRole("combobox", { name: "Theme" }).inputValue(),
+      theme: await (await page.getByRole("combobox", { name: "Theme" }).innerText()).trim().toLowerCase(),
     })
     const first = await values()
     expect(first).toEqual({ label, icon: expect.stringContaining(`theme-icon-${colorScheme}`), pressed: String(colorScheme === "dark"), device: "Mobile", theme: colorScheme })

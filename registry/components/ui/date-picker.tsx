@@ -22,6 +22,7 @@ import {
   type DateRange,
   type DateRangePreset,
 } from "@/lib/date"
+import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Date Picker
@@ -134,7 +135,8 @@ function CalendarOverlay({
   disabled,
   children,
   className,
-}: {
+  surface,
+}: SurfaceProps & {
   open: boolean
   onOpenChange: (open: boolean) => void
   narrow: boolean
@@ -166,7 +168,7 @@ function CalendarOverlay({
         {trigger}
         <Drawer open={open} onOpenChange={onOpenChange}>
           {/* Drawer はトリガーの外で開くため、閉じた後のフォーカスの戻り先を指定する。 */}
-          <DrawerContent data-slot="date-picker-drawer" finalFocus={triggerRef}>
+          <DrawerContent data-slot="date-picker-drawer" surface={surface} finalFocus={triggerRef}>
             <DrawerHeader>
               <DrawerTitle>{title}</DrawerTitle>
             </DrawerHeader>
@@ -182,6 +184,7 @@ function CalendarOverlay({
         align="end"
         aria-label={title}
         data-slot="date-picker-content"
+        surface={surface}
         className="w-auto max-w-[min(var(--available-width),48rem)] p-3"
       >
         {children}
@@ -284,7 +287,8 @@ const validDate = (d: Date | null | undefined) => (isValidDate(d) ? d : undefine
 
 // ---- 単一の日付
 
-type DatePickerProps = DateConstraints & {
+/** surface は、入力欄と、カレンダーを表示する面（Popover、Drawer）の両方に効く */
+type DatePickerProps = DateConstraints & SurfaceProps & {
   /** 確定した日付。Invalid Date は null として扱う。 */
   value?: Date | null
   /** 初期値。フォームの reset でもこの値に戻る。 */
@@ -331,6 +335,7 @@ function DatePicker({
   min,
   max,
   isDateDisabled,
+  surface,
   ...aria
 }: DatePickerProps) {
   const [rawValue, setValue] = useControllable<Date | null>(
@@ -396,6 +401,7 @@ function DatePicker({
         aria-invalid={aria["aria-invalid"] || error !== null || undefined}
         aria-describedby={aria["aria-describedby"]}
         data-slot="date-picker-input"
+        surface={surface}
         className={cn("tabular-nums", clearable && value ? "pr-24" : "pr-14")}
       />
       <DateValueInput
@@ -435,6 +441,7 @@ function DatePicker({
             narrow={narrow}
             title={labels?.title ?? "日付を選択"}
             triggerLabel={labels?.open ?? "カレンダーから選ぶ"}
+            surface={surface}
             disabled={disabled}
           >
             <Calendar
@@ -463,7 +470,7 @@ function DatePicker({
 
 type DateRangeErrors = { from: DateError | null; to: DateError | null; range: "end-before-start" | null }
 
-type DateRangePickerProps = DateConstraints & {
+type DateRangePickerProps = DateConstraints & SurfaceProps & {
   value?: DateRange
   /** 初期値。フォームの reset でもこの値に戻る。 */
   defaultValue?: DateRange
@@ -508,8 +515,10 @@ function DateRangePicker({
   min,
   max,
   isDateDisabled,
+  surface,
   ...aria
 }: DateRangePickerProps) {
+  const dataSurface = useSurface("control", surface)
   const [rawValue, setValue] = useControllable<DateRange>(valueProp, defaultValue, onValueChange)
   const value: DateRange = { from: validDate(rawValue.from), to: validDate(rawValue.to) }
   const [fromText, setFromText, markOwnFrom] = useDateText(value.from, locale)
@@ -617,6 +626,7 @@ function DateRangePicker({
           aria-invalid={invalid || undefined}
           aria-describedby={aria["aria-describedby"]}
           data-slot={`date-range-${side}`}
+          data-surface={dataSurface}
           className={cn(controlClassName, "h-control px-4 tabular-nums")}
         />
       </div>
@@ -702,6 +712,7 @@ function DateRangePicker({
             narrow={narrow}
             title={labels?.title ?? "期間を選択"}
             triggerLabel={labels?.open ?? "カレンダーから期間を選ぶ"}
+            surface={surface}
             disabled={disabled}
             className="size-control rounded-md border border-input text-foreground"
           >

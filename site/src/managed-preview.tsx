@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react"
-import { connectPreview, previewFormIds, previewPath, type PreviewOptions, type PreviewTheme, type PreviewTokens } from "./preview-contract"
+import { connectPreview, previewFormIds, previewPath, type PreviewOptions, type PreviewSurface, type PreviewTheme, type PreviewTokens } from "./preview-contract"
+import { Button } from "@/components/ui/button"
 import type { Locale } from "./content"
 import { fileFailed } from "./site-files"
 import "./managed-preview.css"
@@ -13,6 +14,7 @@ export type ManagedPreviewProps = {
   width?: number
   state?: string
   brand?: "neutral" | "blue" | "violet"
+  surface?: PreviewSurface
   tokens?: PreviewTokens
   title?: string
   onStatus?: (status: ManagedPreviewStatus) => void
@@ -38,7 +40,7 @@ export const ManagedPreview = forwardRef<ManagedPreviewHandle, ManagedPreviewPro
   const focusBeforeFullscreen = useRef<HTMLElement | null>(null)
   callback.current = props.onStatus
   const tokens = JSON.stringify({ ...previewBrandTokens[props.brand ?? "neutral"], ...props.tokens })
-  options.current = { locale: props.locale, theme: props.theme, state: props.state, width: props.width, tokens: JSON.parse(tokens) as PreviewTokens }
+  options.current = { locale: props.locale, theme: props.theme, surface: props.surface, state: props.state, width: props.width, tokens: JSON.parse(tokens) as PreviewTokens }
 
   const update = (next: ManagedPreviewStatus) => { setStatus(next); callback.current?.(next) }
   const fail = () => { clearTimer(); update("error"); void fileFailed("file").then((failure) => setNewVersion(failure === "updated")) }
@@ -49,7 +51,7 @@ export const ManagedPreview = forwardRef<ManagedPreviewHandle, ManagedPreviewPro
     if (!current?.isReady()) return
     clearTimer()
     update("loading")
-    try { current.request(type, type === "reset" ? { ...options.current, tokens: undefined, state: undefined } : options.current) }
+    try { current.request(type, type === "reset" ? { ...options.current, tokens: undefined, state: undefined, surface: undefined } : options.current) }
     catch { update("error"); return }
     timer.current = setTimeout(() => update("error"), 15_000)
   }
@@ -81,7 +83,7 @@ export const ManagedPreview = forwardRef<ManagedPreviewHandle, ManagedPreviewPro
     checks.push(setTimeout(() => { if (!current.isReady()) fetch(previewPath, { method: "HEAD", cache: "no-store" }).catch(failUnlessReady) }, 3_000))
     return () => { clearTimer(); checks.forEach(clearTimeout); current.disconnect(); if (connection.current === current) connection.current = null }
   }, [active, props.id, attempt])
-  useEffect(() => { if (connection.current?.isReady()) send("configure") }, [props.locale, props.theme, props.state, props.width, tokens])
+  useEffect(() => { if (connection.current?.isReady()) send("configure") }, [props.locale, props.theme, props.surface, props.state, props.width, tokens])
   useEffect(() => {
     const onChange = () => { if (!document.fullscreenElement) { setFullscreen(false); focusBeforeFullscreen.current?.focus() } }
     document.addEventListener("fullscreenchange", onChange)
@@ -95,10 +97,10 @@ export const ManagedPreview = forwardRef<ManagedPreviewHandle, ManagedPreviewPro
   }
   const text = props.locale === "ja" ? { loading: "プレビューを読み込んでいます", error: "プレビューを表示できません", retry: "再読み込み", newVersion: "プレビューを表示するにはページを再読み込みしてください。入力や選択は失われる場合があります。", reload: "再読み込み", reset: "初期化", fullscreen: "全画面", exit: "全画面を終了" } : { loading: "Loading preview", error: "Preview unavailable", retry: "Reload preview", newVersion: "Reload the page to show the preview. What you entered here may be lost.", reload: "Reload", reset: "Reset", fullscreen: "Full screen", exit: "Exit full screen" }
   return <div className="managed-preview" ref={wrapper} data-status={status}>
-    <div className="managed-preview-actions"><button type="button" onClick={() => send("reset")} disabled={status !== "ready"}>{text.reset}</button><button type="button" onClick={toggleFullscreen}>{fullscreen ? text.exit : text.fullscreen}</button></div>
+    <div className="managed-preview-actions"><Button variant="outline" size="sm" className="rounded-full" onClick={() => send("reset")} disabled={status !== "ready"}>{text.reset}</Button><Button variant="outline" size="sm" className="rounded-full" onClick={toggleFullscreen}>{fullscreen ? text.exit : text.fullscreen}</Button></div>
     <div className="managed-preview-viewport">
       {active ? <iframe key={`${props.id}-${attempt}`} ref={frame} sandbox={previewFormIds.has(props.id) ? "allow-scripts allow-forms" : "allow-scripts"} loading="lazy" title={props.title ?? (props.locale === "ja" ? `${props.id} のプレビュー` : `${props.id} preview`)} style={{ width: props.width ?? "100%" }} /> : <div className="managed-preview-space" style={{ width: props.width ?? "100%" }} />}
-      {active && status !== "ready" && <div className="managed-preview-status" role={status === "error" ? "alert" : "status"}>{status === "error" && newVersion ? <>{text.newVersion}<button type="button" onClick={() => window.flowFiles?.reload(false)}>{text.reload}</button></> : <>{text[status]}{status === "error" && <button type="button" onClick={retry}>{text.retry}</button>}</>}</div>}
+      {active && status !== "ready" && <div className="managed-preview-status" role={status === "error" ? "alert" : "status"}>{status === "error" && newVersion ? <>{text.newVersion}<Button variant="outline" size="sm" className="rounded-full" onClick={() => window.flowFiles?.reload(false)}>{text.reload}</Button></> : <>{text[status]}{status === "error" && <Button variant="outline" size="sm" className="rounded-full" onClick={retry}>{text.retry}</Button>}</>}</div>}
     </div>
   </div>
 })

@@ -17,6 +17,7 @@ import {
   type ComboboxSearchStatus,
 } from "@/components/ui/combobox"
 import { matchesSearch } from "@/lib/search"
+import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Multi Select
@@ -69,6 +70,8 @@ type MultiSelectProps = {
   disabled?: boolean
   readOnly?: boolean
   className?: string
+  /** 欄とメニューの面。省略すると GlassProvider の設定に従う */
+  surface?: SurfaceProps["surface"]
   /** 文言。ロケールに合わせて変える。 */
   labels?: Partial<{
     more: (count: number) => string
@@ -110,8 +113,10 @@ function MultiSelect({
   disabled,
   readOnly,
   className,
+  surface,
   labels: labelsProp,
 }: MultiSelectProps) {
+  const dataSurface = useSurface("control", surface)
   const labels = { ...defaultLabels, ...labelsProp }
   const [uncontrolled, setUncontrolled] = React.useState<string[]>(defaultValue)
   const value = valueProp ?? uncontrolled
@@ -199,6 +204,7 @@ function MultiSelect({
     >
       <div
         data-slot="multi-select-control"
+        data-surface={dataSurface}
         data-disabled={disabled || undefined}
         className={cn(
           "group/multi-select relative flex min-h-control w-full min-w-0 flex-wrap items-center gap-2 rounded-md border border-input bg-background py-1.5 pr-12 pl-2 text-body text-foreground",
@@ -268,7 +274,7 @@ function MultiSelect({
       </div>
       {/* メニューの位置と幅の基準は、このトリガー（combobox.tsx の ComboboxContent を参照） */}
       <ComboboxTriggerRefContext.Provider value={triggerRef}>
-        <ComboboxContent>
+        <ComboboxContent surface={surface}>
           <ComboboxInput placeholder={searchPlaceholder} aria-label={searchLabel ?? searchPlaceholder} />
           {value.length > 0 && (
             <div data-slot="multi-select-summary" className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-5 pt-3 pb-1 text-ui text-muted-foreground">

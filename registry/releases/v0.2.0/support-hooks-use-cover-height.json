@@ -1,0 +1,19 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "support-hooks-use-cover-height",
+  "type": "registry:lib",
+  "title": "support-hooks-use-cover-height",
+  "description": "Internal source required by other Registry items.",
+  "dependencies": [],
+  "registryDependencies": [
+    "https://issei51.github.io/flow-design/r/v0.2.0/foundation.json"
+  ],
+  "files": [
+    {
+      "path": "registry/hooks/use-cover-height.ts",
+      "type": "registry:file",
+      "target": "src/flow-design/hooks/use-cover-height.ts",
+      "content": "import * as React from \"react\"\n\nconst useIsomorphicLayoutEffect = typeof window === \"undefined\" ? React.useEffect : React.useLayoutEffect\n\n// App Shell の overlay で、main に重ねる要素（AppShellHeader、BottomNav）の高さを、App Shell の CSS 変数に設定する。\n// main は、この値を上下の余白とスクロールの余白に使い、内容とフォーカスした要素をパネルの下に隠さない。\n// 要素が表示されない間（display: none）は 0px にする。overlay のない App Shell と、App Shell の外では何もしない。\nexport function useCoverHeight(ref: React.RefObject<HTMLElement | null>, name: \"--app-shell-cover-top\" | \"--app-shell-cover-bottom\") {\n  const [shell, setShell] = React.useState<HTMLElement | null>(null)\n  // overlay は App Shell の再描画で変わる。描画のたびに調べ、同じ場合は描画し直さない\n  useIsomorphicLayoutEffect(() => {\n    setShell(ref.current?.closest<HTMLElement>(\"[data-app-shell][data-overlay]\") ?? null)\n  })\n  useIsomorphicLayoutEffect(() => {\n    const el = ref.current\n    if (!shell || !el) return\n    let frame = 0\n    const apply = () => shell.style.setProperty(name, `${Math.ceil(el.getBoundingClientRect().height)}px`)\n    apply()\n    // 変数を変えると main の余白も変わる。通知の中で変えると、main の内容を観察する処理への通知が同じ描画に収まらず、\n    // ブラウザが window の error を発生させるため、次の描画の前に設定する\n    const size = new ResizeObserver(() => {\n      cancelAnimationFrame(frame)\n      frame = requestAnimationFrame(apply)\n    })\n    // 枠と余白を含む高さの変化（Safe Area の余白だけが変わる場合）にも追従する\n    size.observe(el, { box: \"border-box\" })\n    return () => {\n      cancelAnimationFrame(frame)\n      size.disconnect()\n      shell.style.removeProperty(name)\n    }\n  }, [shell, ref, name])\n}\n"
+    }
+  ]
+}

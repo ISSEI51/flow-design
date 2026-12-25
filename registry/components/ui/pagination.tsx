@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Ellipsis } from
 
 import { Button, buttonVariants, type ButtonProps } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { useSurface } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Pagination
@@ -42,7 +43,8 @@ type PaginationLinkProps = Omit<ButtonProps, "size" | "variant"> & {
   href?: string
 }
 
-function PaginationLink({ className, isActive = false, href, disabled, children, ...props }: PaginationLinkProps) {
+function PaginationLink({ className, isActive = false, href, disabled, surface, children, ...props }: PaginationLinkProps) {
+  const dataSurface = useSurface("control", surface)
   const classes = cn(controlClass, "tabular-nums", className)
   const variant = isActive ? "default" : "ghost"
   // URL でページを表す場合はリンクとして描画する（Base UI の Button に描画させると role="button" になるため）。
@@ -51,6 +53,7 @@ function PaginationLink({ className, isActive = false, href, disabled, children,
     const { "aria-label": ariaLabel, onClick, id, title } = props as React.ComponentProps<"a">
     return (
       <a
+        data-surface={dataSurface}
         href={disabled ? undefined : href}
         aria-label={ariaLabel}
         aria-current={isActive ? "page" : undefined}
@@ -73,6 +76,7 @@ function PaginationLink({ className, isActive = false, href, disabled, children,
   return (
     <Button
       {...(props as ButtonProps)}
+      surface={surface}
       variant={variant}
       size="sm"
       data-slot="pagination-link"

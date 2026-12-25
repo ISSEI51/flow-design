@@ -38,7 +38,9 @@ const publishedVersion = mode === "published" ? (process.env.QUALITY_RELEASE_VER
 if (mode === "published") assert.equal(manifest.latest, publishedVersion, "Published latest differs from the requested release")
 const catalog = JSON.parse(await readFile(mode === "published" ? join(repo, "registry/releases", publishedVersion, "catalog.json") : join(output, "r/catalog.json"), "utf8"))
 const names = catalog.items.filter((item) => !item.auxiliary && item.name !== "foundation").map((item) => item.name)
-assert.equal(names.length, 86, "Expected all 39 Components, 27 Patterns, and 20 Pages")
+// Glass is a Foundation item of its own. The releases up to v0.1.5 do not have it.
+assert.equal(names.filter((name) => name !== "glass").length, 86, "Expected all 39 Components, 27 Patterns, and 20 Pages")
+if (mode === "candidate") assert.ok(names.includes("glass"), "Expected the item glass")
 const notice = await readFile(join(repo, "registry/THIRD_PARTY_NOTICES.md"))
 // npm tarballs that the items reference by their fixed Registry URL (the same bytes the Preview installs from vendor/).
 const vendored = await vendoredPackages(repo)
@@ -495,6 +497,11 @@ try {
   await writeFile(join(next, "app/globals.css"), nextCss.css)
   console.log(`next: step 4 for an existing project removed ${nextCss.removed.join(", ")} from app/globals.css`)
   assert.match(await readFile(join(next, "tsconfig.json"), "utf8"), /"strict": true/, "Next's standard strict TypeScript setting must remain enabled")
+  // A Server Component that uses the item glass, whose client file imports its own CSS file.
+  if (names.includes("glass")) {
+    await mkdir(join(next, "app/registry-glass"), { recursive: true })
+    await writeFile(join(next, "app/registry-glass/page.tsx"), await readFile(join(repo, "scripts/quality/fixtures/next-glass.tsx")))
+  }
   await timed("next-build", () => command("next-build", "npm", ["run", "build"], next))
   const nextPort = await freePort()
   await timed("next-browser", () => browserRun("next-browser", next, process.execPath, [join(next, "node_modules/next/dist/bin/next"), "start", "--hostname", "127.0.0.1", "--port", String(nextPort)], `http://127.0.0.1:${nextPort}/registry-demo`, async (page) => {
@@ -511,6 +518,12 @@ try {
     await page.getByTestId("sign-in-password").fill("candidate-password")
     await page.getByTestId("sign-in-submit").click()
     await expect(page.getByTestId("sign-in-error")).toContainText("入力した内容を確かめて、もう一度お試しください。")
+    if (names.includes("glass")) {
+      await page.goto(`http://127.0.0.1:${nextPort}/registry-glass`)
+      const glass = page.getByRole("button", { name: "Glass button" })
+      await expect(glass).toHaveAttribute("data-surface", "glass")
+      await expect(glass).toHaveCSS("background-image", /linear-gradient/)
+    }
   }, async (page) => {
     const button = page.getByRole("button", { name: "Count 0" })
     await expect(button).toBeVisible()

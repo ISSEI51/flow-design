@@ -5,6 +5,8 @@ import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
 
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
+import { useCoverHeight } from "@/hooks/use-cover-height"
+import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design App Shell（Patterns / App Structure）
@@ -30,6 +32,8 @@ import { cn } from "@/lib/utils"
 // - viewport の meta の viewport-fit=cover（Safe Area の値を使うために製品の HTML で指定する）。
 
 type AppShellContextValue = {
+  /** main を、浮かぶ Sidebar、ヘッダー、Bottom Navigation の下まで広げている（AppShell の overlay） */
+  overlay: boolean
   /** <main> の id。スキップリンクの移動先 */
   mainId: string
   /** スクロールの領域（<main>）。スクロールの復元など、製品の処理で使う */
@@ -154,7 +158,25 @@ function useStableScrollRange(ref: React.RefObject<HTMLElement | null>) {
 const safeAreaVars =
   "[--app-safe-top:env(safe-area-inset-top,0px)] [--app-safe-right:env(safe-area-inset-right,0px)] [--app-safe-bottom:env(safe-area-inset-bottom,0px)] [--app-safe-left:env(safe-area-inset-left,0px)]"
 
+// overlay：main を画面全体に広げ、浮かぶ Sidebar（variant="floating"）、ヘッダー、Bottom Navigation を上に重ねる。
+// 重ねる Sidebar は、AppShell の直接の子だけ。ほかの要素で囲んだ Sidebar は、overlay を使わない場合と同じく main の横に並ぶ。
+// 次の CSS 変数が、パネルが main を覆う幅と高さを示す。main は同じ大きさの余白とスクロールの余白を取る。
+// - --app-shell-cover-start：行の始めの側（左から右の画面では左）。Sidebar の幅。折りたたみと、Sidebar を表示しない幅に追従する
+// - --app-shell-cover-top、--app-shell-cover-bottom：ヘッダーと Bottom Navigation の高さ。下の値は、測る前（サーバーでの描画）の
+//   値で、useCoverHeight が測った高さに置き換える
+const overlayVars = [
+  "[--app-shell-cover-start:0px] [--app-shell-cover-top:0px] [--app-shell-cover-bottom:0px]",
+  "md:has-[>[data-slot=sidebar][data-variant=floating]]:[--app-shell-cover-start:var(--sidebar-width)]",
+  "md:has-[>[data-slot=sidebar][data-variant=floating][data-collapsible=icon]]:[--app-shell-cover-start:var(--sidebar-width-icon)]",
+  "md:has-[>[data-slot=sidebar][data-variant=floating][data-collapsible=offcanvas]]:[--app-shell-cover-start:0px]",
+  "has-[[data-slot=app-shell-header]]:[--app-shell-cover-top:calc(4rem+var(--app-safe-top))]",
+  "max-md:has-[[data-slot=bottom-nav]]:[--app-shell-cover-bottom:calc(5rem+var(--app-safe-bottom))]",
+  // 浮かぶ Sidebar を、レイアウトの流れから外して main の上に重ねる
+  "md:[&>[data-slot=sidebar][data-variant=floating]]:absolute md:[&>[data-slot=sidebar][data-variant=floating]]:inset-y-0 md:[&>[data-slot=sidebar][data-variant=floating]]:start-0 md:[&>[data-slot=sidebar][data-variant=floating]]:z-20",
+]
+
 function AppShell({
+  overlay = false,
   sidebarOpen,
   defaultSidebarOpen = true,
   onSidebarOpenChange,
@@ -165,6 +187,11 @@ function AppShell({
   children,
   ...props
 }: Omit<React.ComponentProps<"div">, "dir"> & {
+  /**
+   * main を、浮かぶ Sidebar（variant="floating"。AppShell の直接の子として、AppShellBody の前に置く）、ヘッダー、Bottom Navigation の下まで広げる。
+   * パネルが覆う幅と高さは、CSS 変数 --app-shell-cover-start、--app-shell-cover-top、--app-shell-cover-bottom で読める
+   */
+  overlay?: boolean
   /** Sidebar の展開の状態（制御する場合） */
   sidebarOpen?: boolean
   defaultSidebarOpen?: boolean
@@ -198,8 +225,8 @@ function AppShell({
     return true
   }, [])
   const value = React.useMemo(
-    () => ({ mainId, mainRef, focusMain, focusHeading, pendingHeading, focusedHeading }),
-    [mainId, focusMain, focusHeading]
+    () => ({ overlay, mainId, mainRef, focusMain, focusHeading, pendingHeading, focusedHeading }),
+    [overlay, mainId, focusMain, focusHeading]
   )
 
   return (
@@ -207,12 +234,13 @@ function AppShell({
       <SidebarProvider
         // data-slot は SidebarProvider の sidebar-wrapper を残す（キーボードの操作が参照する）。
         data-app-shell=""
+        data-overlay={overlay || undefined}
         open={sidebarOpen}
         defaultOpen={defaultSidebarOpen}
         onOpenChange={onSidebarOpenChange}
         keyboardShortcut={keyboardShortcut}
         // 画面の高さに固定し、document をスクロールさせない。dvh はモバイルのブラウザの表示領域の変化に追従する。
-        className={cn("group/app-shell relative h-dvh min-h-0 overflow-hidden bg-background", safeAreaVars, className)}
+        className={cn("group/app-shell relative h-dvh min-h-0 overflow-hidden bg-background", safeAreaVars, overlay && overlayVars, className)}
         {...props}
       >
         <a
@@ -251,22 +279,98 @@ function AppShellBody({ className, ...props }: React.ComponentProps<"div">) {
 
 // グローバルヘッダー。全画面で共通の操作（検索、お知らせ、機能群の切り替えなど）がある場合と、
 // モバイルでメニューを開くボタンを置く場合だけ使う。デスクトップで不要な場合は className="md:hidden" にする。
-function AppShellHeader({ className, render, ...props }: useRender.ComponentProps<"header">) {
+//
+// AppShell の overlay では、main の上に重ねる。形は variant で選ぶ。
+// - bar：1 つのパネル。狭い画面では、ページの操作がボタンの間を通ると読み分けにくいため、こちらを使う。
+// - buttons：直接置いた（または 1 つの div でまとめた）ボタンを、1 つずつ丸いパネルにする。ボタンの間は押せず、下の内容を操作できる。
+//   同じ位置に置いた nav は、すべてのリンクを囲む 1 つのパネルにする。main の上端は、下を通る内容が薄くなる。
+//   ボタンと nav 以外の文字とリンクは面を持たないため、md:sr-only などで視覚的に隠すか、bar を使う。
+// - auto（既定）：768px 未満は bar、以上は buttons。
+type AppShellHeaderVariant = "auto" | "bar" | "buttons"
+
+// 面の色と影は、ボタンの種類の色（Primary など）を上書きしないよう、詳細度のない :where で付ける
+const headerButtons = [
+  "[&>:is(button,[data-slot=button])]:rounded-full [&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio])]:rounded-full",
+  "[:where(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))]:bg-popover [:where(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))]:shadow-[0_0_0_1px_var(--border),0_4px_16px_rgb(0_0_0/0.08)]",
+  // 無効なボタン：Button の半透明（opacity 50%）では下の内容が透けるため、不透明な面の上に、面の色を半分重ねて同じ薄さにする
+  "[:is(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))[data-disabled]:not([data-loading])]:opacity-100 [:is(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))[data-disabled]:not([data-loading])]:after:absolute [:is(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))[data-disabled]:not([data-loading])]:after:-inset-px [:is(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))[data-disabled]:not([data-loading])]:after:rounded-[inherit] [:is(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))[data-disabled]:not([data-loading])]:after:bg-popover/50",
+  // nav：1 つのパネル。リンクの現在地の面は、製品のままで、両端を丸くする。余白と高さは、製品が指定しない場合だけ付ける
+  "[:is(&>nav,&>div>nav)]:pointer-events-auto [:is(&>nav,&>div>nav)]:rounded-3xl [:is(&>nav,&>div>nav)]:bg-popover [:is(&>nav,&>div>nav)]:p-1 [:is(&>nav,&>div>nav)]:shadow-[0_0_0_1px_var(--border),0_4px_16px_rgb(0_0_0/0.08)]",
+  "[:is(&>nav_:is(a,button),&>div>nav_:is(a,button))]:rounded-full [:where(&>nav_a,&>div>nav_a)]:inline-flex [:where(&>nav_a,&>div>nav_a)]:min-h-10 [:where(&>nav_a,&>div>nav_a)]:items-center [:where(&>nav_a,&>div>nav_a)]:px-3",
+]
+const headerButtonsWide = [
+  "md:[&>:is(button,[data-slot=button])]:rounded-full md:[&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio])]:rounded-full",
+  "md:[:where(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))]:bg-popover md:[:where(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))]:shadow-[0_0_0_1px_var(--border),0_4px_16px_rgb(0_0_0/0.08)]",
+  // 無効なボタン：Button の半透明（opacity 50%）では下の内容が透けるため、不透明な面の上に、面の色を半分重ねて同じ薄さにする
+  "md:[:is(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))[data-disabled]:not([data-loading])]:opacity-100 md:[:is(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))[data-disabled]:not([data-loading])]:after:absolute md:[:is(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))[data-disabled]:not([data-loading])]:after:-inset-px md:[:is(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))[data-disabled]:not([data-loading])]:after:rounded-[inherit] md:[:is(&>:is(button,[data-slot=button]),&>div>:is(button,[data-slot=button]):not([role=tab],[role=radio]))[data-disabled]:not([data-loading])]:after:bg-popover/50",
+  // nav：1 つのパネル。リンクの現在地の面は、製品のままで、両端を丸くする。余白と高さは、製品が指定しない場合だけ付ける
+  "md:[:is(&>nav,&>div>nav)]:pointer-events-auto md:[:is(&>nav,&>div>nav)]:rounded-3xl md:[:is(&>nav,&>div>nav)]:bg-popover md:[:is(&>nav,&>div>nav)]:p-1 md:[:is(&>nav,&>div>nav)]:shadow-[0_0_0_1px_var(--border),0_4px_16px_rgb(0_0_0/0.08)]",
+  "md:[:is(&>nav_:is(a,button),&>div>nav_:is(a,button))]:rounded-full md:[:where(&>nav_a,&>div>nav_a)]:inline-flex md:[:where(&>nav_a,&>div>nav_a)]:min-h-10 md:[:where(&>nav_a,&>div>nav_a)]:items-center md:[:where(&>nav_a,&>div>nav_a)]:px-3",
+]
+
+const overlayHeader = [
+  "pointer-events-none absolute inset-x-0 top-0 z-10 min-h-[calc(4rem+var(--app-safe-top))] bg-transparent",
+  // 操作できる要素だけがポインターを受ける
+  "[&_:is(a,button,input,select,textarea,label,summary,[tabindex],[role=button])]:pointer-events-auto",
+  "ltr:pr-[max(1.25rem,calc(var(--app-safe-right)+0.75rem))] ltr:pl-[max(calc(var(--app-shell-cover-start)+1.25rem),calc(var(--app-safe-left)+0.75rem))]",
+  "rtl:pl-[max(1.25rem,calc(var(--app-safe-left)+0.75rem))] rtl:pr-[max(calc(var(--app-shell-cover-start)+1.25rem),calc(var(--app-safe-right)+0.75rem))]",
+  "ltr:md:pr-[max(1.5rem,var(--app-safe-right))] ltr:md:pl-[max(calc(var(--app-shell-cover-start)+1.5rem),var(--app-safe-left))]",
+  "rtl:md:pl-[max(1.5rem,var(--app-safe-left))] rtl:md:pr-[max(calc(var(--app-shell-cover-start)+1.5rem),var(--app-safe-right))]",
+  // 上下に、バーとヘッダーの端の間（6px）と同じ余白を取る。拡大した文字で高くなっても、文字がバーの外に出ない
+  "pt-[calc(var(--app-safe-top)+0.375rem)] pb-1.5",
+  "transition-[padding-left,padding-right] duration-(--duration-layout) ease-standard",
+]
+
+function AppShellHeader({
+  className,
+  render,
+  variant = "auto",
+  surface,
+  children,
+  ...props
+}: useRender.ComponentProps<"header"> & SurfaceProps & {
+  /** AppShell の overlay での形。overlay を使わない場合は効かない */
+  variant?: AppShellHeaderVariant
+}) {
+  const overlay = React.useContext(AppShellContext)?.overlay ?? false
+  const ref = React.useRef<HTMLElement>(null)
+  useCoverHeight(ref, "--app-shell-cover-top")
+  const dataSurface = useSurface("header", surface)
   return useRender({
+    ref: overlay ? ref : undefined,
     defaultTagName: "header",
     props: mergeProps<"header">(
       {
         className: cn(
           "flex min-h-16 shrink-0 items-center gap-2 bg-background",
           "pt-(--app-safe-top) pr-[max(1rem,var(--app-safe-right))] pl-[max(1rem,var(--app-safe-left))]",
-          "md:pr-[max(1.5rem,var(--app-safe-right))] md:pl-[max(1.5rem,var(--app-safe-left))]",
+          !overlay && "md:pr-[max(1.5rem,var(--app-safe-right))] md:pl-[max(1.5rem,var(--app-safe-left))]",
+          overlay && [overlayHeader, variant === "buttons" && headerButtons, variant === "auto" && headerButtonsWide],
           className
+        ),
+        children: overlay ? (
+          <>
+            {variant !== "buttons" && (
+              <div
+                aria-hidden="true"
+                data-slot="app-shell-header-bar"
+                className={cn(
+                  "pointer-events-auto absolute top-[calc(var(--app-safe-top)+0.375rem)] bottom-1.5 -z-1 rounded-full border bg-popover shadow-[0_4px_16px_rgb(0_0_0/0.08)] print:shadow-none",
+                  "start-[max(0.5rem,var(--app-shell-cover-start))] end-2 transition-[inset-inline-start] duration-(--duration-layout) ease-standard",
+                  variant === "auto" && "md:hidden"
+                )}
+              />
+            )}
+            {children}
+          </>
+        ) : (
+          children
         ),
       },
       props
     ),
     render,
-    state: { slot: "app-shell-header" },
+    state: overlay ? { slot: "app-shell-header", variant, surface: dataSurface } : { slot: "app-shell-header" },
   })
 }
 
@@ -314,6 +418,21 @@ function afterMobileMenuClosed(callback: () => void) {
 // main のスクロールの余白のうち、通知（Toast）の並びの分（AppShellMain が設定する）
 const TOAST_SCROLL_PADDING = "--toast-scroll-padding"
 
+// overlay の main。パネルが覆う幅と高さと同じ余白を取り、最初と最後の内容、フォーカスした要素、アンカーの移動先をパネルの下に隠さない。
+const overlayMain = [
+  // Sticky の Page Header（z-20）などを、上に重ねるパネル（z-10、z-20）より前に出さない
+  "isolate",
+  "pt-(--app-shell-cover-top) pb-(--app-shell-cover-bottom)",
+  "scroll-pt-[calc(var(--app-shell-cover-top)+var(--app-shell-sticky-top,0px))] scroll-pb-[max(var(--app-shell-cover-bottom),var(--toast-scroll-padding,0px))]",
+  "ltr:pr-(--app-safe-right) ltr:pl-[max(var(--app-shell-cover-start),var(--app-safe-left))]",
+  "rtl:pr-[max(var(--app-shell-cover-start),var(--app-safe-right))] rtl:pl-(--app-safe-left)",
+  // Sidebar の折りたたみの動きに合わせる
+  "transition-[padding-left,padding-right] duration-(--duration-layout) ease-standard",
+  // 丸いボタンのヘッダーの下を通る内容を薄くし、ボタンと読み分けられるようにする
+  "not-print:not-forced-colors:group-has-[[data-slot=app-shell-header][data-variant=buttons]]/app-shell:mask-[linear-gradient(rgb(0_0_0/0.2),#000_calc(var(--app-shell-cover-top)*1.06))]",
+  "not-print:not-forced-colors:md:group-has-[[data-slot=app-shell-header][data-variant=auto]]/app-shell:mask-[linear-gradient(rgb(0_0_0/0.2),#000_calc(var(--app-shell-cover-top)*1.06))]",
+]
+
 function AppShellMain({
   pageKey,
   focusOnNavigate = "heading",
@@ -332,7 +451,7 @@ function AppShellMain({
   /** 移動の後のスクロール。top は先頭に戻す。false は製品が復元する */
   scrollOnNavigate?: "top" | false
 }) {
-  const { mainId, mainRef, pendingHeading, focusedHeading } = useAppShell()
+  const { overlay, mainId, mainRef, pendingHeading, focusedHeading } = useAppShell()
   useStableScrollRange(mainRef)
   const previousKey = React.useRef(pageKey)
   // 設定は最新の値を読む。effect は pageKey の変化だけで動かし、待っている間に設定が変わってもフォーカスの処理を取り消さない。
@@ -479,9 +598,10 @@ function AppShellMain({
       className={cn(
         "relative min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain outline-none",
         // 固定した要素（Sticky の Page Header）と通知（Toast）の並びの下にフォーカスした要素が隠れないよう、スクロールの余白を取る。
-        "scroll-pt-(--app-shell-sticky-top,0px) scroll-pb-(--toast-scroll-padding,0px)",
+        !overlay && "scroll-pt-(--app-shell-sticky-top,0px) scroll-pb-(--toast-scroll-padding,0px)",
         // 左右の Safe Area。デスクトップの Sidebar が左端にある場合は、左の余白を Sidebar の側に任せる。
-        "pr-(--app-safe-right) pl-(--app-safe-left) md:group-has-[[data-slot=sidebar-container]]/app-shell:pl-0",
+        !overlay && "pr-(--app-safe-right) pl-(--app-safe-left) md:group-has-[[data-slot=sidebar-container]]/app-shell:pl-0",
+        overlay && overlayMain,
         className
       )}
       {...props}

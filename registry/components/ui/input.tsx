@@ -1,6 +1,7 @@
 import type * as React from "react"
 import { Input as InputPrimitive } from "@base-ui/react/input"
 
+import { SurfaceElement, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Input
@@ -17,9 +18,11 @@ const controlClassName = cn(
   "aria-invalid:border-destructive data-invalid:border-destructive"
 )
 
-function Input({ className, type, ...props }: React.ComponentProps<"input">) {
+function Input({ className, type, ...props }: React.ComponentProps<"input"> & SurfaceProps) {
   return (
-    <InputPrimitive
+    <SurfaceElement
+      as={InputPrimitive}
+      group="control"
       type={type}
       data-slot="input"
       className={cn(

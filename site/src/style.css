@@ -1,25 +1,43 @@
 @import "./preview-theme.css";
 
 :root { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-html { scroll-behavior: smooth; }
+/* The height of the header at the top of the window: anchors, focus and sticky elements stay below it. */
+:root { --site-header-height: 4.875rem; }
+@media (max-width: 600px) { :root { --site-header-height: 4.0625rem; } }
+/* --site-header-height and .5rem, in em: WebKit does not follow an enlarged root font size with rem here. */
+html { scroll-behavior: smooth; scroll-padding-top: 5.375em; }
+@media (max-width: 600px) { html { scroll-padding-top: 4.5625em; } }
 body { margin: 0; background: var(--background); color: var(--foreground); }
-button, select { font: inherit; }
-a { color: inherit; text-decoration: none; }
-:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; }
+#root { position: relative; isolation: isolate; }
+/* In the base layer, so that the classes of the Registry parts take precedence. */
+@layer base {
+  button, select { font: inherit; }
+  a { color: inherit; text-decoration: none; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; }
+}
 .skip-link { position: fixed; top: -5rem; left: 1rem; z-index: 100; padding: .75rem 1rem; background: var(--background); }
 .skip-link:focus { top: 1rem; }
-.site-header { border-bottom: 1px solid var(--border); }
-.header-inner { min-height: 78px; max-width: 1440px; margin: auto; padding: 0 clamp(1.25rem, 4vw, 4rem); display: flex; align-items: center; gap: clamp(1rem, 3vw, 3rem); }
+/* The bar lies over the page. The header keeps its height, so the page starts below the bar.
+   The rules for its width are container queries in em, so that they also apply when the reader enlarges only the text. */
+.site-header { container: site-header / inline-size; position: sticky; top: 0; z-index: 40; pointer-events: none; }
+.header-inner { --glass-density: var(--glass-header-density); --bar-side: clamp(.75rem, 1.5vw, 1.5rem); pointer-events: auto; isolation: isolate; box-sizing: border-box; min-height: 3.5rem; max-width: calc(1440px - 2 * (4rem - var(--bar-side))); margin-inline: max(calc(clamp(1.25rem, 4vw, 4rem) - var(--bar-side)), calc((100% - 1440px) / 2 + 4rem - var(--bar-side))); padding: 0 .5rem 0 var(--bar-side); display: flex; align-items: center; gap: clamp(1rem, 3vw, 3rem); }
+.site-header::before { content: ""; display: block; height: calc((var(--site-header-height) - 3.5rem) / 2); }
+.site-header { min-height: var(--site-header-height); }
 .wordmark { font-weight: 700; letter-spacing: -.045em; font-size: 1.18rem; white-space: nowrap; }
-.wordmark-sub { font-weight: 400; font-size: .74rem; letter-spacing: 0; color: var(--muted-foreground); }
-.desktop-nav { display: flex; gap: clamp(1.25rem, 2vw, 2rem); margin-left: auto; font-size: .86rem; }
-.desktop-nav a { color: var(--muted-foreground); white-space: nowrap; }
+.desktop-nav { --nav-gap: clamp(1rem, 1.8vw, 1.75rem); display: flex; align-items: center; gap: var(--nav-gap); margin-left: auto; font-size: .86rem; }
+.desktop-nav a { position: relative; display: inline-flex; align-items: center; min-height: 40px; color: var(--muted-foreground); white-space: nowrap; }
+/* The surface of the current page and of the pointer lies in the space between the links. */
+.desktop-nav a::before { content: ""; position: absolute; z-index: -1; inset: 0 calc(var(--nav-gap) / -2); border-radius: 100px; }
 .desktop-nav a:hover, .desktop-nav a[aria-current] { color: var(--foreground); }
-.desktop-nav a[aria-current] { text-decoration: underline; text-underline-offset: 8px; }
-.header-actions { display: flex; align-items: center; gap: .8rem; }
-.header-actions button { cursor: pointer; }
-.search-trigger { display: flex; align-items: center; gap: .55rem; min-height: 40px; padding: 0 .8rem; border: 0; border-radius: .45rem; background: var(--muted); color: var(--foreground); font-size: .8rem; }
-.search-trigger kbd { margin-left: .5rem; color: var(--muted-foreground); font-size: .7rem; }
+.desktop-nav a:hover::before, .desktop-nav a[aria-current]::before { background: var(--accent); }
+.desktop-nav a[aria-current], .mobile-nav a[aria-current] { font-weight: 700; }
+.header-actions { display: flex; align-items: center; gap: .35rem; }
+.site-select-field { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem; max-width: 100%; }
+.site-select-label { color: var(--muted-foreground); font-size: .8rem; white-space: nowrap; }
+.site-select { width: auto; border-radius: 100px; padding: 0 .75rem 0 1rem; font-size: .8rem; }
+.search-trigger kbd { margin-left: .25rem; color: var(--muted-foreground); font-size: .7rem; }
+.site-header .site-select { gap: .35rem; padding: 0 .75rem; white-space: nowrap; }
+.site-header .site-select [data-slot="select-icon"] svg { width: 1rem; height: 1rem; }
 /* Site search. DOM focus stays in the input: the field has a contour that turns border-strong (3:1 or more) while focused, so the
    keyboard position is visible without results. The current option (aria-activedescendant, aria-selected) is a filled row with
    at least 3:1 against the dialog and 4.5:1 for its text, so it needs no extra line. Hover is the quieter accent surface. */
@@ -36,10 +54,7 @@ html.dark .site-search { --site-search-current: color-mix(in srgb, var(--foregro
 @media (forced-colors: active) { .site-search [data-slot="command-item"][data-highlighted] { forced-color-adjust: none; background: Highlight; color: HighlightText; } }
 .site-search-context, .site-search-language { margin-left: auto; padding-left: 1rem; color: var(--muted-foreground); font-size: .75rem; white-space: nowrap; }
 .site-search-context + .site-search-language { margin-left: 0; padding-left: .5rem; }
-.locale-control { display: flex; align-items: center; gap: .3rem; }
-.locale-control select { max-width: 6rem; border: 0; background: transparent; color: var(--foreground); font-size: .8rem; cursor: pointer; }
-.icon-button { min-width: 40px; min-height: 40px; display: grid; place-items: center; border: 0; background: transparent; color: var(--foreground); }
-.mobile-menu-button, .mobile-nav { display: none; }
+.site-header :is(.mobile-menu-button, .mobile-nav) { display: none; }
 .main { max-width: 1440px; margin: auto; padding: 0 clamp(1.25rem, 4vw, 4rem); }
 .hero { padding: clamp(6rem, 12vw, 11rem) 0 clamp(7rem, 12vw, 12rem); }
 .eyebrow { display: flex; align-items: center; gap: 1.5rem; font-size: .68rem; font-weight: 700; letter-spacing: .22em; }
@@ -48,12 +63,15 @@ html.dark .site-search { --site-search-current: color-mix(in srgb, var(--foregro
 .hero-line { display: block; }
 .hero-home h1 { margin-top: 0; }
 html[lang="ja"] .hero h1:has(.hero-line) { max-width: none; font-size: clamp(1.85rem, 9.2vw, 5.5rem); line-height: 1.16; letter-spacing: -.065em; }
-html[lang="ja"] .hero-line { white-space: nowrap; }
+/* A phrase breaks only when it does not fit the window, which enlarged text can cause. */
+.main :is(h1, h2) { overflow-wrap: break-word; }
+html[lang="ja"] .hero-line { word-break: keep-all; }
 html[lang="en"] .hero h1 { letter-spacing: -.04em; }
 html[lang="en"] .hero-home h1 { max-width: 1120px; font-size: clamp(3rem, 7.2vw, 7.5rem); line-height: 1.04; letter-spacing: -.035em; }
 .intro { max-width: 570px; color: var(--muted-foreground); font-size: clamp(1.08rem, 1.5vw, 1.35rem); line-height: 1.8; }
 .hero-links { margin-top: 2.8rem; display: flex; flex-wrap: wrap; gap: .9rem 2rem; }
-.hero-links a { display: inline-flex; gap: 1.5rem; align-items: center; min-height: 48px; border-bottom: 1px solid var(--foreground); font-size: .9rem; font-weight: 600; }
+.hero-home .hero-links { gap: .75rem; }
+.hero-links a:not([class]) { display: inline-flex; gap: 1.5rem; align-items: center; min-height: 48px; border-bottom: 1px solid var(--foreground); font-size: .9rem; font-weight: 600; }
 .foundation { border-top: 1px solid var(--border); display: grid; grid-template-columns: 1fr 2fr; gap: 2rem; padding: 3rem 0 8rem; }
 .section-index { font-size: .7rem; letter-spacing: .15em; color: var(--muted-foreground); }
 .foundation h2 { margin: 0; font-size: clamp(2rem, 3vw, 3.5rem); letter-spacing: -.055em; }
@@ -62,19 +80,50 @@ html[lang="en"] .hero-home h1 { max-width: 1120px; font-size: clamp(3rem, 7.2vw,
 .foundation li { padding: 1.3rem 0; border-bottom: 1px solid var(--border); font-size: clamp(1.3rem, 2vw, 2.1rem); letter-spacing: -.04em; }
 .footer { max-width: 1440px; margin: auto; padding: 2rem clamp(1.25rem, 4vw, 4rem); display: flex; justify-content: space-between; gap: 1rem; border-top: 1px solid var(--border); font-size: .75rem; color: var(--muted-foreground); }
 html.dark .theme-icon-light, html:not(.dark) .theme-icon-dark { display: none; }
-@media (max-width: 60em) { .desktop-nav { display: none; } .header-actions { margin-left: auto; } .mobile-menu-button { display: block; font-size: .75rem; } .mobile-nav:not([hidden]) { display: flex; flex-direction: column; gap: 0; padding: 0 1.25rem 1rem; } .mobile-nav a { padding: .8rem 0; border-top: 1px solid var(--border); } .mobile-nav a[aria-current] { font-weight: 700; } }
-@media (max-width: 600px) { .header-inner { min-height: 65px; gap: .3rem; } .wordmark-sub, .search-trigger span, .search-trigger kbd { display: none; } .search-trigger { padding: 0; min-width: 40px; justify-content: center; } .header-actions { gap: .1rem; } .locale-control select { max-width: 4.5rem; font-size: .72rem; } .hero { padding: 5rem 0 6rem; } .hero h1 { font-size: clamp(3.1rem, 12vw, 4.8rem); } html[lang="ja"] .hero h1 { font-size: clamp(2.7rem, 10vw, 4.4rem); } .foundation { display: block; padding-bottom: 5rem; } .section-index { margin-bottom: 2.5rem; } .footer { flex-direction: column; } }
-/* The language select has its natural width, because its arrow is wider in WebKit and a limit cuts the language name. The menu button's
-   empty side lies in the page margin, so that the row fits and the menu icon ends where the content ends. These rules start at 370 px:
-   with the wider row, the header was 361 px wide in WebKit on Linux, and other fonts can need a few pixels more. */
-@media (max-width: 370px) { .header-actions { gap: 0; } .wordmark { font-size: 1rem; } .locale-control svg { display: none; } .locale-control select { max-width: none; } .mobile-menu-button { margin-right: -.7rem; } }
+/* Beside the links there is little space for a wide font, so the search shows its icon and its keys. Its name stays for assistive technology. */
+@container site-header (max-width: 66em) { .search-trigger-label { display: none; } }
+@container site-header (max-width: 60em) {
+  .desktop-nav { display: none; }
+  /* If a font is wider than expected, the controls take a second line instead of leaving the bar. */
+  .header-inner { flex-wrap: wrap; }
+  .header-actions { margin-left: auto; }
+  .site-header .mobile-menu-button { display: inline-flex; }
+  .site-header .mobile-nav:not([hidden]) { --bar-side: .75rem; pointer-events: auto; position: absolute; top: calc(var(--site-header-height) - .125rem); right: 0; left: 0; display: flex; flex-direction: column; margin-inline: calc(clamp(1.25rem, 4vw, 4rem) - var(--bar-side)); padding: .5rem; border-radius: 1.75rem; max-height: calc(100dvh - var(--site-header-height) - .5rem); overflow-y: auto; overscroll-behavior: contain; }
+  .mobile-nav a { display: flex; align-items: center; min-height: 48px; padding: 0 1rem; border-radius: 100px; }
+  .mobile-nav a:hover, .mobile-nav a[aria-current] { background: var(--accent); }
+  .site-header noscript .mobile-nav:not([hidden]) { position: static; max-height: none; }
+}
+/* Without JavaScript the menu is always open, so it takes its own space and the header leaves with the page. */
+@media (max-width: 60em) { .site-header:has(noscript > nav) { position: static; } }
+@container site-header (max-width: 37.5em) { .header-inner { gap: .3rem; padding-right: .4rem; } .search-trigger :is(.search-trigger-label, kbd) { display: none; } .site-header .search-trigger { width: 40px; padding: 0; border: 0; background: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; } .header-actions { gap: 0; } .site-header .site-select { gap: .2rem; padding: 0 .4rem; font-size: .75rem; } }
+@media (max-width: 600px) { .hero { padding: 5rem 0 6rem; } .hero h1 { font-size: clamp(3.1rem, 12vw, 4.8rem); } html[lang="ja"] .hero h1 { font-size: clamp(2.7rem, 10vw, 4.4rem); } .foundation { display: block; padding-bottom: 5rem; } .section-index { margin-bottom: 2.5rem; } .footer { flex-direction: column; } }
+/* Space for a font that is wider than those of macOS. */
+@container site-header (max-width: 26em) { .wordmark { font-size: 1rem; } }
+@container site-header (max-width: 21em) { .header-inner { padding-right: .125rem; } .wordmark { font-size: .9375rem; } }
+/* Up to 384 px the language select shows only its icon. Its name and value stay for assistive technology. */
+@container site-header (max-width: 24em) {
+  .site-header :is(.icon-button, .search-trigger, .site-select) { width: 44px; height: 44px; min-height: 0; }
+  .site-header .site-select { justify-content: center; padding: 0; }
+  .site-header .site-select [data-slot="select-value"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .site-header .site-select [data-slot="select-icon"] { display: none; }
+}
+/* Enlarged text on a phone: the controls take a second line in the bar. Both lines fit in the height that the bar has with one line. */
+@container site-header (max-width: 19em) { .header-inner { gap: 0; padding: .25rem .5rem .25rem .75rem; } .wordmark { width: 100%; line-height: 1.2; } .header-actions { flex: 1; justify-content: space-between; margin-left: -.25rem; } }
 @media (max-width: 600px) { html[lang="en"] .hero-home h1 { font-size: clamp(1.9rem, 9.4vw, 2.5rem); } }
 @media (max-width: 600px) { html[lang="en"] .hero-philosophy h1 { font-size: clamp(2.1rem, 10.7vw, 3.5rem); } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+/* The quiet background of the first screen. It fades out before the long texts. On it, the quiet texts have the colour of the others. */
+.page-background { position: absolute; z-index: -1; inset: 0 0 auto; height: max(40rem, min(100vh, 64rem)); overflow: hidden; mask-image: linear-gradient(#000 55%, transparent 98%); }
+.page-background + .site-header ~ .main :is(.hero .intro, .gallery-heading > p, .gallery-detail-heading p, .gallery-detail-top, .gallery-toolbar .site-select-label, .gallery-viewport-size, .docs-skills > :is(.section-index, .docs-lead)) { color: var(--foreground); }
+/* The text of the Agent Skills page starts in the first screen. */
+.page-background:has(~ .main .docs-skills) { height: 33rem; }
+/* A setting for more contrast or for the colours of the system: no pattern behind the texts. */
+@media (prefers-contrast: more), (forced-colors: active) { .page-background { display: none; } }
+@media print { :is(.page-background, .skip-link) { display: none; } .site-header { position: static; } }
 .hero-builder { padding: clamp(4rem, 7vw, 7rem) 0 clamp(3rem, 5vw, 5rem); }
 .hero-builder h1 { font-size: clamp(3.4rem, 6vw, 6rem); max-width: 860px; }
 /* The search did not open. The message lies over the page below the header and its open menu, or at the top of the window when these are
    further up or hidden. Its place has no height, so nothing moves. In the dialog it is the text of the empty list. */
-.search-failure-place { position: sticky; z-index: 50; top: 0; height: 0; }
-.search-failure { position: absolute; top: 5px; right: max(clamp(1.25rem, 4vw, 4rem), calc((100vw - 1440px) / 2 + 4rem)); max-width: min(24rem, calc(100vw - 2.5rem)); box-sizing: border-box; padding: .6rem .9rem; border: 1px solid var(--border-strong); border-radius: .55rem; background: var(--background); color: var(--foreground); font-size: .82rem; line-height: 1.65; text-wrap: balance; word-break: auto-phrase; }
+.search-failure-place { position: sticky; z-index: 50; top: var(--site-header-height); height: 0; }
+.search-failure { position: absolute; top: 5px; right: max(clamp(1.25rem, 4vw, 4rem), calc((100vw - 1440px) / 2 + 4rem)); max-width: min(24rem, calc(100vw - 2.5rem)); box-sizing: border-box; padding: .75rem 1.1rem; border-radius: 1.25rem; color: var(--foreground); font-size: .82rem; line-height: 1.65; text-wrap: balance; word-break: auto-phrase; }
 :is(.search-failure, .site-search [data-slot="command-empty"]) button { margin-left: .5rem; padding: 0; border: 0; background: none; color: var(--foreground); font-size: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }

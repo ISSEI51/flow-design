@@ -1,6 +1,7 @@
 import { Radio as RadioPrimitive } from "@base-ui/react/radio"
 import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group"
 
+import { SurfaceElement, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Radio Group
@@ -12,9 +13,11 @@ function RadioGroup({ className, ...props }: RadioGroupPrimitive.Props) {
   return <RadioGroupPrimitive data-slot="radio-group" className={cn("flex flex-col", className)} {...props} />
 }
 
-function RadioGroupItem({ className, ...props }: RadioPrimitive.Root.Props) {
+function RadioGroupItem({ className, ...props }: RadioPrimitive.Root.Props & SurfaceProps) {
   return (
-    <RadioPrimitive.Root
+    <SurfaceElement
+      as={RadioPrimitive.Root}
+      group="control"
       data-slot="radio-group-item"
       className={cn(
         "peer relative flex size-5 shrink-0 items-center justify-center rounded-full border border-input bg-background",
@@ -32,7 +35,7 @@ function RadioGroupItem({ className, ...props }: RadioPrimitive.Root.Props) {
       {...props}
     >
       <RadioPrimitive.Indicator data-slot="radio-group-indicator" className="size-2.5 rounded-full bg-primary" />
-    </RadioPrimitive.Root>
+    </SurfaceElement>
   )
 }
 
