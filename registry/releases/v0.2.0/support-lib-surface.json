@@ -1,0 +1,19 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "support-lib-surface",
+  "type": "registry:lib",
+  "title": "support-lib-surface",
+  "description": "Internal source required by other Registry items.",
+  "dependencies": [],
+  "registryDependencies": [
+    "https://issei51.github.io/flow-design/r/v0.2.0/foundation.json"
+  ],
+  "files": [
+    {
+      "path": "registry/lib/surface.tsx",
+      "type": "registry:file",
+      "target": "src/flow-design/lib/surface.tsx",
+      "content": "\"use client\"\n\nimport * as React from \"react\"\n\n// Flow Design の面（surface）の選択\n// 部品の面を、標準の不透明の面と、ガラスの面のどちらで表示するかを決める。ガラスの見た目は Registry の項目 glass が持つ。\n// このファイルは、色もライブラリも持たない。\n// - GlassProvider（項目 glass）がない場合、部品は標準の面のまま。DOM にも属性を加えない。\n// - GlassProvider がある場合、選んだグループの部品に data-surface=\"glass\" が付く。\n// - 部品の surface で、その部品だけを変えられる。surface=\"glass\" は GlassProvider の中だけで効く。\n// 定義は docs/web/glass.md を参照。\n\n/** 面の種類で分けた部品のグループ */\ntype SurfaceGroup = \"sidebar\" | \"header\" | \"menu\" | \"control\"\n\n/** 部品の面。glass はガラス、solid は標準の不透明の面 */\ntype Surface = \"glass\" | \"solid\"\n\ntype SurfaceProps = {\n  /** この部品だけの面。省略すると GlassProvider の設定に従う */\n  surface?: Surface\n}\n\n/** ガラスで表示するグループ。GlassProvider がない場合は null */\nconst SurfaceContext = React.createContext<ReadonlySet<SurfaceGroup> | null>(null)\n\n/** 面を持つ要素の data-surface の値。標準の面では undefined（属性を付けない） */\nfunction useSurface(group: SurfaceGroup, surface?: Surface): \"glass\" | undefined {\n  const groups = React.useContext(SurfaceContext)\n  if (!groups) return undefined\n  return (surface ?? (groups.has(group) ? \"glass\" : \"solid\")) === \"glass\" ? \"glass\" : undefined\n}\n\n/**\n * as の部品に data-surface を付けて描画する。フックを使えない部品（\"use client\" のない Button、Input など）で使う。\n * \"use client\" のある部品は useSurface を使う。\n */\nfunction SurfaceElement<T extends React.ElementType>({\n  as,\n  group,\n  surface,\n  ...props\n}: SurfaceProps & { as: T; group: SurfaceGroup } & Omit<React.ComponentPropsWithRef<T>, \"as\" | \"group\" | \"surface\">) {\n  const Component = as as React.ElementType\n  return <Component data-surface={useSurface(group, surface)} {...props} />\n}\n\nexport { SurfaceContext, SurfaceElement, useSurface }\nexport type { Surface, SurfaceGroup, SurfaceProps }\n"
+    }
+  ]
+}
