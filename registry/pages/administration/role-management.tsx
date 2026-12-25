@@ -847,6 +847,11 @@ function RoleEditor<P extends string, F extends string, R extends string>({
   // 表示する影響：取得し直している間は、前に確かめた影響を示したままにする（取得できたら、確認の表示が変わったことを示す）
   const impactShown = impact.data
   const impactReady = impact.isCurrent && !impact.refreshFailed
+  const impactFailed = impact.status === "error" || impact.refreshFailed
+  const showsAccessReason = concealed && blockedReason !== null
+  const impactText = impactShown && impactShown.memberCount > 0
+    ? `保存すると、${impactShown.memberCount}人のメンバーのできる操作がすぐに変わります。`
+    : "このロールの有効なメンバーはいません。"
   const lastResult = React.useRef<AdminResult<{ id: R }> | null>(null)
   const pendingCheck = React.useRef<(() => Promise<AdminCheckResult<unknown>>) | null>(null)
   const [checking, setChecking] = React.useState(false)
@@ -1126,15 +1131,24 @@ function RoleEditor<P extends string, F extends string, R extends string>({
           }}
           title={locale === "en" ? `Do you want to change the permissions of role "${roleName(role, locale)}"?` : `ロール「${role.name}」の権限を変更しますか？`}
           description={
-            t(impactShown && impactShown.memberCount > 0
-              ? `保存すると、${impactShown.memberCount}人のメンバーのできる操作がすぐに変わります。`
-              : "このロールの有効なメンバーはいません。")
+            concealed ? (
+              // 名前を隠した理由（確認中、確認の失敗）を、文の場所に重ねて示す。文の大きさは変えない
+              <span className="relative block">
+                <span aria-hidden="true" className="invisible">{t(impactText)}</span>
+                <span role={access.status === "stale" ? "alert" : undefined} className="absolute inset-x-0 top-0">
+                  {t(access.status === "stale" ? "最新の権限を確認できませんでした" : "最新の権限を確認しています")}
+                </span>
+              </span>
+            ) : (
+              t(impactText)
+            )
           }
           confirmLabel={t("保存する")}
           targetKey={impactShown ? JSON.stringify([impactShown.impactKey, granted]) : undefined}
-          // 影響を取得し直している間は、前の影響を残し、理由の行を加えない（操作の位置を変えない）。取得の失敗は、見える文で示す
-          blockedReasonKind={impactReady ? blockedKind : impact.status === "error" || impact.refreshFailed ? null : "pending"}
-          blockedReason={t(!impactReady ? (impact.status === "error" || impact.refreshFailed ? "影響を確認できませんでした" : "影響を確認しています") : (blockedReason ?? undefined))}
+          // 影響を取得し直している間は、前の影響を残し、理由の行を加えない（操作の位置を変えない）。取得の失敗は、見える文で示す。
+          // 権限を確認している間は、影響の取得より先に、文の場所に示したものと同じ理由を示す
+          blockedReasonKind={showsAccessReason || impactReady ? blockedKind : impactFailed ? null : "pending"}
+          blockedReason={t(showsAccessReason || impactReady ? (blockedReason ?? undefined) : impactFailed ? "影響を確認できませんでした" : "影響を確認しています")}
           onConfirm={async () => {
             if (!impactShown || !impactReady) return { error: "影響を確認できていません。" }
             const ok = await send(impactShown.impactKey)()
@@ -1152,10 +1166,11 @@ function RoleEditor<P extends string, F extends string, R extends string>({
         >
           {t(impactShown && (
             <div className="flex flex-col gap-4">
-              {t(impactShown.memberCount > 0 && !concealed && (
+              {t(impactShown.memberCount > 0 && (
                 <div className="text-ui">
                   <p className="font-medium">{locale === "en" ? `Affected members (${impactShown.memberCount.toLocaleString("en-US")})` : `影響を受けるメンバー（${impactShown.memberCount}人）`}</p>
-                  <p className="mt-1 text-muted-foreground [word-break:auto-phrase]" data-testid={`${idPrefix}-impact-members`}>
+                  {/* 権限を確認している間も、名前の場所を残す（操作の位置を変えない）。名前は、見えず、読み上げない */}
+                  <p className={cn("mt-1 text-muted-foreground [word-break:auto-phrase]", concealed && "invisible")} data-testid={`${idPrefix}-impact-members`}>
                     {t(impactShown.memberNames.join("、"))}
                   </p>
                 </div>
