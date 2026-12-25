@@ -12,10 +12,10 @@
   --glass-warning: var(--warning);
   --glass-info: var(--info);
   --glass-destructive: var(--destructive);
-  /* 浮く面の濃さ（--popover の割合）、ぼかし、彩度。製品で変える場合は、この値を変える */
+  /* 浮く面の濃さ（--popover の割合）、ぼかし、彩度。どの内容の上にも開くメニューと Dialog は、背後が真っ黒でも真っ白でも文字が 4.5:1 以上になる濃さ。製品で変える場合は、この値を変える */
   --glass-sidebar-density: 40%;
   --glass-header-density: 46%;
-  --glass-menu-density: 46%;
+  --glass-menu-density: 58%;
   --glass-blur: 10px;
   --glass-sidebar-saturation: 2.4;
   --glass-saturation: 1.7;
@@ -24,8 +24,6 @@
   /* 破壊的な操作とエラーの文字で、--destructive を残す割合。後の値は、ハイライトした項目 */
   --glass-destructive-share: 42%;
   --glass-destructive-highlighted-share: 30%;
-  /* 背後の絵の明るさの下限（37%）。色を重ねる前に暗い所だけを明るくする。明るい所は変わらない。Safari には効かない（下の @supports） */
-  --glass-limit: invert(1) brightness(1.5873) brightness(0.63) invert(1);
   --glass-surface-rim: inset 0 0 0 1px rgb(255 255 255 / 0.4), inset 0 1px 2px rgb(255 255 255 / 0.7),
     inset 0 0 14px 1px rgb(255 255 255 / 0.18), 0 0 0 0.5px rgb(0 0 0 / 0.22), 0 8px 40px rgb(0 0 0 / 0.12);
   /* 入力欄、枠のあるボタン、切り替えの面 */
@@ -55,14 +53,12 @@
 .dark {
   --glass-sidebar-density: 62%;
   --glass-header-density: 62%;
-  --glass-menu-density: 62%;
+  --glass-menu-density: 72%;
   --glass-sidebar-saturation: 1.9;
   --glass-saturation: 1.8;
   --glass-foreground: #fff;
   --glass-destructive-share: 36%;
   --glass-destructive-highlighted-share: 12%;
-  /* 背後の絵の明るさの上限（72%） */
-  --glass-limit: brightness(1.3889) brightness(0.72);
   --glass-surface-rim: inset 0 0 0 0.5px rgb(255 255 255 / 0.12), inset 0 1px 1px rgb(255 255 255 / 0.18),
     inset 0 -1px 1px rgb(255 255 255 / 0.08), inset 0 0 14px rgb(255 255 255 / 0.04), 0 0 0 0.5px rgb(0 0 0 / 0.4),
     0 8px 40px rgb(0 0 0 / 0.22);
@@ -85,20 +81,11 @@
   --glass-background-3: #4a3b24;
 }
 
-/*
- * Safari（WebKit）は backdrop-filter の brightness() で明るさを制限しない。どの内容の上にも開くメニューと Dialog だけを、
- * 背後が真っ黒でも真っ白でも文字が 4.5:1 以上になる濃さにする。hanging-punctuation は WebKit だけが対応する。
- */
-@supports (hanging-punctuation: first) {
-  :root { --glass-limit: ; --glass-menu-density: 58%; }
-  .dark { --glass-limit: ; --glass-menu-density: 72%; }
-}
-
 @media screen and (prefers-contrast: no-preference) and (forced-colors: none) {
   /* ---- 浮く面 */
   [data-surface="glass"]:where(.bg-popover, .bg-sidebar, .bg-background[role="dialog"], [data-slot="toast"]) {
     --glass-density: var(--glass-menu-density);
-    --glass-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation)) var(--glass-limit);
+    --glass-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
     background: color-mix(in srgb, var(--popover) var(--glass-density), transparent);
     -webkit-backdrop-filter: var(--glass-filter);
     backdrop-filter: var(--glass-filter);
@@ -127,7 +114,7 @@
   }
   [data-surface="glass"]:where(.bg-sidebar) {
     --glass-density: var(--glass-sidebar-density);
-    --glass-filter: blur(var(--glass-blur)) saturate(var(--glass-sidebar-saturation)) var(--glass-limit);
+    --glass-filter: blur(var(--glass-blur)) saturate(var(--glass-sidebar-saturation));
   }
   [data-surface="glass"]:where([data-slot="tooltip-content"].bg-foreground) {
     background: color-mix(in srgb, var(--foreground) 82%, transparent);

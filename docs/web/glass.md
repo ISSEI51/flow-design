@@ -49,6 +49,7 @@ import { GlassProvider } from "@/flow-design/glass/glass"
 - ガラスの面の中の部品は、ガラスを重ねず、半透明の色と縁だけで表示する。`glass.css` が処理するため、製品の指定は要らない。
 - 表の中のボタンと Checkbox も、背後をぼかさない。
 - 背景に模様や画像を置かなくても使える。背景を置く場合も、文字の背後に強い模様を置かない。
+- 画像や濃い色の面の上に置く Button と入力欄には、`surface="solid"` を付ける。ガラスの面では、背後の色によって文字が読めなくなる。
 - 製品が `className` で背景の色を変えた Button などは、製品の色のまま表示する。
 
 ### 背景（任意）
@@ -86,19 +87,14 @@ import { GlassBackground } from "@/flow-design/glass/glass-background"
 | --- | --- | --- | --- |
 | `--glass-sidebar-density` | Sidebar の面の濃さ（`--popover` の割合） | 40% | 62% |
 | `--glass-header-density` | ヘッダーと Bottom Navigation の面の濃さ | 46% | 62% |
-| `--glass-menu-density` | メニュー、Dialog などの面の濃さ | 46%（Safari は 58%） | 62%（Safari は 72%） |
+| `--glass-menu-density` | メニュー、Dialog などの面の濃さ | 58% | 72% |
 | `--glass-foreground` | 浮く面の上の文字とアイコン | `#000` | `#fff` |
 | `--glass-destructive-share`、`--glass-destructive-highlighted-share` | 破壊的な操作とエラーの文字で、`--destructive` を残す割合。後の値は、ハイライトした項目 | 42%、30% | 36%、12% |
 | `--glass-blur` | 背後のぼかし | 10px | 10px |
 | `--glass-sidebar-saturation`、`--glass-saturation` | 背後の色の強さ | 2.4、1.7 | 1.9、1.8 |
-| `--glass-limit` | 背後の明るさの制限（Safari にはない） | 37% 以上 | 72% 以下 |
 | `--glass-surface-rim`、`--glass-rim`、`--glass-tint-rim` | 縁の光と影 | | |
 
-背後の絵は、面の色を重ねる前に明るさを制限する。ライトでは暗い所だけを明るくし、ダークでは明るい所だけを暗くする。これにより、背後が黒（ライト）または白（ダーク）の場合にも、面の色を濃くせずに文字が 4.5:1 を満たす。
-
-Safari（WebKit）では、`backdrop-filter` の `brightness()` が効かないため、明るさを制限しない。代わりに、どの内容の上にも開くメニューと Dialog の面だけを濃くする。
-
-濃さを下げるか `--glass-limit` を外す場合は、製品の画面で文字のコントラストを確かめる。
+メニューと Dialog はどの内容の上にも開くため、背後が真っ黒でも真っ白でも文字が 4.5:1 以上になる濃さにしている。濃さを下げる場合は、製品の画面で文字のコントラストを確かめる。
 
 - 浮く面の上では、補助の文字（`muted-foreground`）も `--glass-foreground` で表示し、選択中の面と線を半透明にする。
 - 入力欄の枠、選択中の Tab の枠、エラーの枠は、標準の色（3:1 以上）のまま。

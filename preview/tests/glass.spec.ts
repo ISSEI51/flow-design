@@ -204,6 +204,7 @@ test.describe("legibility", () => {
           await expect(surface).toHaveAttribute("data-surface", "glass")
           // 最後の項目（破壊的な操作）は、ハイライトした状態で測る
           if (name === "操作") {
+            await expect.poll(() => surface.evaluate((el) => el.contains(document.activeElement))).toBe(true)
             await page.keyboard.press("End")
             await expect(surface.getByRole("menuitem", { name: "削除" })).toHaveAttribute("data-highlighted")
           }
@@ -262,10 +263,10 @@ test.describe("states", () => {
     const menu = page.locator("[data-slot=select-content]")
     await expect(menu).toHaveAttribute("data-surface", "glass")
     await settled(menu)
-    // 一覧の右下の、文字のない位置の色。Dialog の内側に赤い面を置き、色が変わることを確かめる
+    // 一覧の上端の、Dialog と重なる位置（文字のない余白）の色。Dialog の内側に赤い面を置き、色が変わることを確かめる
     const color = async () => {
       const box = (await menu.boundingBox())!
-      const shot = (await page.screenshot({ scale: "css", clip: { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + 24), width: 4, height: 4 } })).toString("base64")
+      const shot = (await page.screenshot({ scale: "css", clip: { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + 3), width: 4, height: 4 } })).toString("base64")
       return page.evaluate(async (data) => {
         const image = new Image()
         image.src = `data:image/png;base64,${data}`
@@ -279,8 +280,7 @@ test.describe("states", () => {
     expect(Math.abs(r - b)).toBeLessThan(12)
     await dialog.evaluate((el) => {
       const red = document.createElement("div")
-      // 一覧は Dialog の下端より下にも伸びるため、下へ広げる
-      red.style.cssText = "position:fixed;inset:0;background:#d00;pointer-events:none"
+      red.style.cssText = "position:absolute;inset:0;background:#d00;pointer-events:none"
       el.append(red)
     })
     await expect.poll(async () => { const [red, , blue] = await color(); return red - blue }).toBeGreaterThan(40)
