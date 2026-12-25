@@ -88,7 +88,12 @@
   - ネイティブのスクロールバーは隠さない。影はスクロールバーに重ねない（高さは `clientHeight`）。
   - 影は `pointer-events: none` と `aria-hidden` の装飾で、クリック、文字の選択、フォーカスを妨げない。
   - 内容の幅（列の表示・非表示、列の幅、行の差し替え）と、領域の幅（Sidebar の開閉、画面の幅）の変化に追従する（ResizeObserver と MutationObserver）。
-- Table と DataTable は変更していない。`TableScrollArea` が、中の `data-slot="table-container"` を探して測る。
+- App Shell の [`overlay`](app-shell.md#パネルの下まで広げる構成overlay) では、`underPanel` を指定すると、表を浮かぶ Sidebar の下まで広げる。ページの始めの端から始まる表だけに使う（Card や列の中の表には使わない）。
+  - スクロールする前の最初の列は、広げない場合と同じ位置にある。スクロールした列は、パネルの端で切れずに下を通る。
+  - フォーカスした要素は、パネルの横まで表示する。
+  - 始めの側に列を固定した表と、外枠のある表（`bordered`）は広げない。固定した列は、パネルの横にとどまる。
+  - スクロールバーはパネルの横から始まる。マウスの画面では、常に見える高さ 10px のスクロールバーになる。Firefox ではパネルの下から始まる（未計測。`::-webkit-scrollbar` に対応していないため）。
+- `TableScrollArea` が、中の `data-slot="table-container"` を探して測る。
 - 表ではない、横に並ぶ内容（Kanban の列など）には `HorizontalScrollArea` を使う。自身がスクロールの領域になり、同じ規則で影を示す（[view-switching.md](view-switching.md#レスポンシブ)）。
 
 ### 固定列

@@ -51,7 +51,7 @@ const columnDefs = helper.columns(columns.map((c, j) => helper.accessor((r) => r
 
 function WideTable() {
   return (
-    <TableScrollArea data-testid="fl-table">
+    <TableScrollArea underPanel data-testid="fl-table">
       <Table className="min-w-[1700px]">
         <TableHeader>
           <TableRow>
@@ -81,7 +81,7 @@ function WideTable() {
 function PinnedTable() {
   const table = useTable({ ...dataTableDefaults, features: dataTableFeatures, data: rows, columns: columnDefs, getRowId: (r) => r.id, state: { columnPinning: { start: ["c0"], end: [] } } })
   return (
-    <TableScrollArea data-testid="fl-table">
+    <TableScrollArea underPanel data-testid="fl-table">
       <DataTable table={table} className="min-w-[1700px]" />
     </TableScrollArea>
   )
@@ -93,7 +93,7 @@ function Harness() {
     document.documentElement.dataset.ready = "true"
   }, [])
   return (
-    <AppShell defaultSidebarOpen={q.get("open") !== "0"} mainId="fl-main">
+    <AppShell overlay={overlay} defaultSidebarOpen={q.get("open") !== "0"} mainId="fl-main">
       {q.get("variant") !== "none" && (
         <StructureSidebar
           variant={(q.get("variant") ?? "floating") as "sidebar" | "floating"}
@@ -112,7 +112,7 @@ function Harness() {
       )}
       <AppShellBody>
         {header !== "none" && (
-          <AppShellHeader data-testid="fl-header">
+          <AppShellHeader variant={header} data-testid="fl-header">
             <SidebarTrigger data-testid="fl-trigger" className="-ml-2 rtl:-mr-2 rtl:ml-0" />
             <span className={header === "auto" && overlay ? "text-ui font-semibold md:sr-only" : header === "buttons" ? "sr-only" : "text-ui font-semibold"}>Flow 営業管理</span>
             <div className="ms-auto flex gap-2">

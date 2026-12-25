@@ -49,6 +49,7 @@ Minimal Shell の画面を含め、すべてのページの最初に 1 つ置く
 
 - スクロールの領域の上端に固定する。ページの上の余白を Page Header の内側に含め、内容が上の余白に見えないようにする。
 - 固定している間（ページの上の余白を越えてスクロールした後）だけ、下に細い境界線（`border`）を引く。
+- App Shell の [`overlay`](app-shell.md#パネルの下まで広げる構成overlay) では、上に重なるヘッダーのすぐ下に固定する。固定している間は、ヘッダーの範囲も Page Header と同じ背景で覆う。
 - 1 つのスクロールの領域に置く Sticky の Page Header は 1 つまで（`scroll-padding-top` を 1 つの値で設定するため）。
 - Page Header の高さが変わる場合（補足の説明の表示、文字の折り返し、文字の大きさの設定）は、`ResizeObserver` で `scroll-padding-top` と `--app-shell-sticky-top` を更新する。
 - Sticky をやめた場合（`sticky` を false にする、Page Header を取り除く）は、`scroll-padding-top` と `--app-shell-sticky-top` を取り除く。

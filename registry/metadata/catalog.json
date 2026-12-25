@@ -263,6 +263,7 @@
       "registryDependencies": [
         "foundation",
         "sidebar",
+        "support-hooks-use-cover-height",
         "support-lib-utils"
       ],
       "npmDependencies": [
@@ -1967,6 +1968,7 @@
         "dropdown-menu",
         "foundation",
         "sidebar",
+        "support-hooks-use-cover-height",
         "support-lib-utils"
       ],
       "npmDependencies": [
@@ -3234,6 +3236,37 @@
           "path": "registry/components/ui/command-shortcut.ts",
           "type": "registry:file",
           "target": "src/flow-design/components/ui/command-shortcut.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-hooks-use-cover-height",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-hooks-use-cover-height"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/hooks/use-cover-height.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/hooks/use-cover-height.ts"
         }
       ]
     },

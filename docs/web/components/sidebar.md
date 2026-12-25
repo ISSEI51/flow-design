@@ -136,6 +136,7 @@ shadcn/ui の既定は `offcanvas` である。Flow Design は、折りたたん
 
 - 開閉のボタン（`SidebarTrigger`）は、`SidebarProvider` の中であればパネルの外に置ける。ヘッダーに置く場合は、`SidebarHeader` には置かない。
 - 右から左の画面では、パネルは標準の Sidebar と同じく行の始めの側（右）に置かれる。モバイルの Sheet の側は `side` で指定する。
+- メインの内容をパネルの下まで広げる場合は、[App Shell](../patterns/app-shell.md#パネルの下まで広げる構成overlay) の `overlay` を使う。
 
 ## 5. Behavior
 

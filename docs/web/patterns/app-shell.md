@@ -53,7 +53,47 @@
   - 位置の調整を持つ新しい WebKit（Playwright WebKit 27.2 で確認）：見ていた内容を置き換えると、位置が大きく先へ進むことがある。また、この要素の高さが変わった前後のスクロールでは、ブラウザの位置の調整が働かないことがある。Reference Application の 16 画面で 1000 回ずつ読み込みの完了を測ると、文がこの要素を置かない場合より大きく動いたのは、macOS で 4 回（置いた場合と置かない場合：787px と 467px、766px と 645px、156px と 121px、123px と 74px）、Linux で 6 回（788px と 468px、766px と 645px、156px と 121px、156px と 23px、123px と 74px、123px と 0px）だった。
   - main ではなく document や製品の要素がスクロールする場合は、WebKit で位置が戻る。
   - WebKit で、次の変化によって内容が短くなった場合は、次に main の中が変わるまで、末尾に空白の範囲が残ることがある：DOM も main の子の大きさも変えない変化（高さを固定した要素の中の内容や、絶対配置のパネルを、`:hover` やメディアクエリで消すなど）、`element.animate()` によるアニメーションの終わり。CSS の transition と animation の終わりと中止では、範囲を合わせ直す。
-- ナビゲーションとヘッダーは `position: fixed` で内容に重ねず、レイアウトの中に置く。そのため、メインの内容の操作対象を隠さない。
+- ナビゲーションとヘッダーは `position: fixed` で内容に重ねず、レイアウトの中に置く。そのため、メインの内容の操作対象を隠さない。内容をパネルの下まで広げる場合だけ、`overlay` を使う（[パネルの下まで広げる構成](#パネルの下まで広げる構成overlay)）。
+
+### パネルの下まで広げる構成（overlay）
+
+`<AppShell overlay>` は、`main` を画面全体に広げ、浮かぶ Sidebar（`<Sidebar variant="floating">`）、`AppShellHeader`、`BottomNav` を上に重ねる。既定は `false` で、指定しない場合の表示と動作は変わらない。Sidebar は `AppShellBody` の前に置く。
+
+`main` は、パネルが覆う大きさと同じ余白とスクロールの余白を取る。スクロールする前の内容は、パネルの横と下から始まる。大きさは、次の CSS 変数で読める。
+
+| CSS 変数 | 値 |
+| --- | --- |
+| `--app-shell-cover-start` | 行の始めの側（左から右の画面では左）を覆う幅。展開時 240px、折りたたみ時 64px（`--sidebar-width`、`--sidebar-width-icon`）。768px 未満と、浮かぶ Sidebar がない場合は 0px |
+| `--app-shell-cover-top` | `AppShellHeader` の高さ（64px と `--app-safe-top` 以上）。表示しない場合は 0px |
+| `--app-shell-cover-bottom` | `BottomNav` が覆う高さ（Safe Area を含む）。表示しない場合と、入力中に隠す間は 0px |
+
+`main` の中に置く製品の `sticky` の要素は、`top: 0` と `bottom: 0` のままで、パネルのすぐ横にとどまる。`main` が同じ大きさの余白を取り、`sticky` の位置は余白の内側から計算されるため。変数の値を `top` や `bottom` に加えると、2 回分ずれる。`fixed` と `absolute` の要素には、変数の値を使う。`main` の中に縦のスクロールの領域を別に置く場合は、その要素で 3 つの変数を `0px` にする。
+
+ヘッダーの形は `AppShellHeader` の `variant` で選ぶ。
+
+| 値 | 形 |
+| --- | --- |
+| `auto`（既定） | 768px 未満は `bar`、以上は `buttons` |
+| `bar` | 角丸の 1 つのパネル。狭い画面では、ページの操作がボタンの間を通ると読み分けにくいため、こちらを使う |
+| `buttons` | ボタンを 1 つずつ丸いパネルにする。ボタンの間は押せず、下の内容を操作できる。下を通る内容は上端で薄くなる。印刷と強制カラーでは薄くしない |
+
+- `buttons` で丸いパネルになるのは、`AppShellHeader` に直接置いたボタンと、`div` でまとめたボタンである。ボタン以外の文字は面を持たないため、`md:sr-only`（`auto`）か `sr-only`（`buttons`）で視覚的に隠し、支援技術には残す。
+- `BottomNav` は、画面の端から 8px 離したバーになる。下端は、8px か、Safe Area から 6px を引いた値の大きい方だけ離す。
+- 横にスクロールする表は、`TableScrollArea` の `underPanel` で浮かぶ Sidebar の下まで広げられる（[List & Detail](list-and-detail.md#table-の横スクロール)）。
+- `useStableScrollRange`、移動の後のフォーカス、`100dvh` の動作は変わらない。
+
+```tsx
+<AppShell overlay>
+  <Sidebar variant="floating">…</Sidebar>
+  <AppShellBody>
+    <AppShellHeader>
+      <SidebarTrigger />
+      <span className="text-ui font-semibold md:sr-only">Flow 営業管理</span>
+    </AppShellHeader>
+    <AppShellMain pageKey={pathname}>…</AppShellMain>
+  </AppShellBody>
+</AppShell>
+```
 
 ## 設計の判断基準
 
@@ -173,7 +213,7 @@ Minimal Shell：
 
 | 避けること | 理由 |
 | --- | --- |
-| ヘッダーとフッターを `position: fixed` で内容に重ねる | 内容とフォーカスした要素が隠れる。Safe Area とキーボードの扱いも難しくなる |
+| ヘッダーとフッターを `position: fixed` で内容に重ねる | 内容とフォーカスした要素が隠れる。Safe Area とキーボードの扱いも難しくなる。重ねる場合は、余白とスクロールの余白を合わせる `overlay` を使う |
 | ページの中に縦のスクロールの領域を増やす（入れ子の領域） | ホイールやスワイプがどこに効くかわからなくなる |
 | 同じナビゲーションを Sidebar とヘッダーに重ねて置く | 移動先の候補が 2 か所に増え、選ぶ負荷が増える |
 | 業務アプリのモバイルに、6 個以上の項目の Bottom Navigation を置く | 項目が入りきらず、アイコンだけの項目になる。Sheet のメニューを使う |
