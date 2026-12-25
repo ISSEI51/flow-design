@@ -438,16 +438,19 @@ test.describe("loading does not move pressable controls @webkit", () => {
           for (const [key, box] of Object.entries(await pressable(page))) if (!first.has(key)) first.set(key, box)
         }
         const release = (seq: number) => page.evaluate((seq) => window.__fdReference!.control.release({ seq }), seq)
-        // ページが中止した要求（開発時の effect の二重の実行）は数えない
+        // 開発用サーバーでは、React の StrictMode が effect を 2 回実行し、ページは 1 回目の要求を中止する。中止した要求も保留に残る。
+        // 最後に答える要求は、中止していない要求から選ぶ。中止した要求も、ほかの要求と一緒に先に解放する
         const access = await page.evaluate(() => {
           const c = window.__fdReference!.control
           c.unhold("access.get")
           const aborted = c.requests("access.get").filter((r) => r.aborted).map((r) => r.seq)
-          return c.held().map((h) => h.seq).filter((seq) => !aborted.includes(seq))
+          return c.held().map((h) => ({ seq: h.seq, aborted: aborted.includes(h.seq) }))
         })
-        expect(access.length).toBeGreaterThanOrEqual(2)
-        const late = access[access.length - fromEnd]
-        for (const seq of access) if (seq !== late) await release(seq)
+        const waiting = access.filter((r) => !r.aborted).map((r) => r.seq)
+        expect(waiting.length).toBeGreaterThanOrEqual(2)
+        const late = waiting[waiting.length - fromEnd]
+        for (const { seq } of access) if (seq !== late) await release(seq)
+        expect((await held(page)).map((h) => h.seq), "最後に答える要求だけが残る").toEqual([late])
         await expect.poll(() => unsettled(page).then(async (n) => n - (await held(page)).length)).toBe(0)
         await record()
         await release(late)
