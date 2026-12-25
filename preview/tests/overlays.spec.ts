@@ -3334,6 +3334,34 @@ test.describe("menus with 200% text", { tag: "@webkit" }, () => {
       expect(await menuOverflow(field)).toEqual({ left: 0, right: 0, inside: 0 })
     })
 
+  // Combobox の閉じた欄。修正の前は、文字が欄より 335px（320px の画面）広く、開閉のアイコンに重なった
+  for (const [width, text] of [[320, "100%"], [390, "100%"], [390, "200%"], [1440, "200%"]] as const)
+    test(`Combobox: a long word without a break stays inside the closed field and beside the icon in a ${width} px window with ${text} text`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await open(page, "combobox")
+      await page.evaluate((text) => { document.documentElement.style.fontSize = text }, text)
+      const field = page.getByTestId("combobox-pref")
+      const { width: fieldWidth } = await box(field)
+      const lines = await field.evaluate((e, address) => {
+        const value = e.querySelector("[data-slot=combobox-value]")!
+        value.textContent = `${address} ${address} ${address}`
+        const range = document.createRange()
+        range.selectNodeContents(value)
+        const rects = [...range.getClientRects()]
+        const icon = e.querySelector("[data-slot=combobox-icon]")!.getBoundingClientRect()
+        const inside = e.getBoundingClientRect()
+        return { gap: icon.left - Math.max(...rects.map((r) => r.right)), above: Math.min(...rects.map((r) => r.top)) - inside.top, below: inside.bottom - Math.max(...rects.map((r) => r.bottom)), count: new Set(rects.map((r) => Math.round(r.top))).size, height: Math.max(...rects.map((r) => r.bottom)) - Math.min(...rects.map((r) => r.top)), field: inside.height }
+      }, address)
+      expect(lines.gap, "space between the text and the icon").toBeGreaterThanOrEqual(0)
+      // 文字は省かず、欄が行の分だけ高くなる。幅は変わらない
+      expect(lines.count).toBeGreaterThan(1)
+      expect(lines.above).toBeGreaterThan(0)
+      expect(lines.below).toBeGreaterThan(0)
+      expect(lines.field).toBeGreaterThan(lines.height)
+      expect((await box(field)).width).toBe(fieldWidth)
+      expect(await menuOverflow(field)).toEqual({ left: 0, right: 0, inside: 0 })
+    })
+
   // Select は、100% の文字でも同じ語が切れた（390px の画面で 269px）。選択肢とグループの名前の両方を確かめる
   for (const width of [320, 390])
     test(`Select: a long word without a break is not cut in a ${width} px window`, async ({ page }) => {

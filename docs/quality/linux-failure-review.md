@@ -35,3 +35,7 @@ v0.1.3 の Pages gate は v0.1.2 と同じ条件を使用する。正式 Linux �
 ## v0.1.4 公開での扱い
 
 v0.1.4 の Pages gate は v0.1.3 と同じ条件を使用する。正式 Linux 全件検品は承認SHAで起動し、原票の保全、失敗の記録、公開の手順を止める条件は、上の v0.1.1 と同じに扱う。失敗ごとの記録は、既知事項として v0.1.4 GitHub Release の補足に開示する。[手順](../web/registry-gallery/release-preparation.md#v014-publication-condition)を参照する。
+
+## v0.1.5 公開での扱い
+
+v0.1.5 の Pages gate は v0.1.4 と同じ条件を使用する。正式 Linux 全件検品は承認SHAで起動し、原票の保全、失敗の記録、公開の手順を止める条件は、上の v0.1.1 と同じに扱う。失敗ごとの記録は、既知事項として v0.1.5 GitHub Release の補足に開示する。[手順](../web/registry-gallery/release-preparation.md#v015-publication-condition)を参照する。

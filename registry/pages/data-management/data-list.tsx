@@ -685,10 +685,11 @@ function DataListBody(props: DataListProps) {
   const moreKeys: (keyof CustomerFilters)[] = ["regions", "planIds", "status"]
   const applied: AppliedFilter[] = []
   if (hiddenKeys.includes("standing")) for (const s of q.filters.standing) applied.push({ id: `standing:${s}`, label: t("契約の状態"), value: t(standingLabels[s]), onRemove: () => browse.setFilters({ standing: q.filters.standing.filter((x) => x !== s) }) })
-  if (hiddenKeys.includes("ownerIds")) for (const o of q.filters.ownerIds) applied.push({ id: `owner:${o}`, label: t("担当者"), value: optionLabel(ownerFilterOptions, o) ?? (ownerOptionsFailed ? t("取得できませんでした") : ownerOptions === null ? t("取得中") : t("選べないメンバー")), onRemove: () => browse.setFilters({ ownerIds: q.filters.ownerIds.filter((x) => x !== o) }) })
   for (const r of q.filters.regions) applied.push({ id: `region:${r}`, label: t("地域"), value: labelOf(regionOptions, r), onRemove: () => browse.setFilters({ regions: q.filters.regions.filter((x) => x !== r) }) })
   for (const p of q.filters.planIds) applied.push({ id: `plan:${p}`, label: t("プラン"), value: labelOf(planOptions, p), onRemove: () => browse.setFilters({ planIds: q.filters.planIds.filter((x) => x !== p) }) })
   if (q.filters.status !== "active") applied.push({ id: "status", label: t("表示する顧客"), value: q.filters.status === "all" ? t("アーカイブ済みを含む") : statusLabels.archived, onRemove: () => browse.setFilters({ status: "active" }) })
+  // Drawer と同じ順に並べる
+  if (hiddenKeys.includes("ownerIds")) for (const o of q.filters.ownerIds) applied.push({ id: `owner:${o}`, label: t("担当者"), value: optionLabel(ownerFilterOptions, o) ?? (ownerOptionsFailed ? t("取得できませんでした") : ownerOptions === null ? t("取得中") : t("選べないメンバー")), onRemove: () => browse.setFilters({ ownerIds: q.filters.ownerIds.filter((x) => x !== o) }) })
   const moreCount = countActiveFilters(q.filters, defaultCustomerFilters, moreKeys)
   const draft = useFilterDraft<CustomerFilters>({ value: q.filters, onApply: (f) => browse.setFilters(f), defaultValue: defaultCustomerFilters })
   const allCount = countActiveFilters(q.filters, defaultCustomerFilters)
@@ -1237,8 +1238,9 @@ function DataListBody(props: DataListProps) {
                 {contractsVisible && (
                   <CheckboxGroup legend={t("契約の状態")} options={standingOrder.map((s) => ({ value: s, label: t(standingLabels[s]) }))} value={draft.draft.standing} onChange={(v) => draft.set({ standing: v as CustomerStanding[] })} />
                 )}
-                <CheckboxGroup legend={t("担当者")} options={ownerFilterOptions} value={draft.draft.ownerIds} onChange={(v) => draft.set({ ownerIds: v })} />
                 <MoreFilterFields draft={draft.draft} set={draft.set} regionOptions={regionOptions} planOptions={contractsVisible ? planOptions : []} />
+                {/* 担当者の候補は、Drawer を開いた後に届くことがある。後から増えても、ほかの条件が動かないよう、最後に置く */}
+                <CheckboxGroup legend={t("担当者")} options={ownerFilterOptions} value={draft.draft.ownerIds} onChange={(v) => draft.set({ ownerIds: v })} />
               </div>
             </DrawerBody>
             <DrawerFooter>
