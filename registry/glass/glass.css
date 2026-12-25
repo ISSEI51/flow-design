@@ -250,6 +250,21 @@
       --glass-veil-hover: rgb(255 255 255 / 0.1);
       --glass-veil-press: rgb(255 255 255 / 0.13);
     }
+    /* 面の中で、下に固定した操作ボタン（FormActions の sticky）。下を通る内容が透けないよう不透明にし、面の左右と下の端まで塗る。
+       面の中の backdrop-filter は、面の背後を受け取れないため使わない。border-image の外側の塗りは、位置とスクロールの範囲を変えない */
+    @media (min-width: 40rem) {
+      [data-surface="glass"]:where(.bg-popover, .bg-background[role="dialog"]) [data-slot="form-actions"][data-sticky]:not([data-typing]) {
+        background: var(--popover);
+        border-image: linear-gradient(color-mix(in srgb, var(--foreground) 14%, var(--popover)) 1px, var(--popover) 0) 0 fill / 0 / 0 1.5rem 1.5rem;
+      }
+      /* Dialog は、スクロールする領域の下にも余白を持つ */
+      [data-surface="glass"]:has(> [data-slot="dialog-body"] [data-slot="form-actions"][data-sticky]:not([data-typing])) {
+        background-image: linear-gradient(var(--popover), var(--popover));
+        background-repeat: no-repeat;
+        background-position: bottom;
+        background-size: 100% 1.5rem;
+      }
+    }
     /* 半透明の色を 2 重に重ねない */
     [data-surface="glass"] [data-slot="avatar"]:has([data-slot="avatar-fallback"]) { background: none; }
     [data-surface="glass"] [data-slot="command"] { background: none; box-shadow: none; }

@@ -7,7 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList, ComboboxTrigger, ComboboxValue } from "@/components/ui/combobox"
 import { Command, CommandDialog, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { DatePicker, DateRangePicker } from "@/components/ui/date-picker"
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Drawer, DrawerBody, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { FileUploadButton, FileUploadDropzone } from "@/components/ui/file-upload"
@@ -26,6 +26,7 @@ import { Toaster, ToastProvider, useToast } from "@/components/ui/toast"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { Surface, SurfaceGroup } from "@/lib/surface"
 import { GlassProvider } from "@/glass/glass"
+import { FormActions } from "@/patterns/form-layout"
 import { PasswordInput } from "@/patterns/password-input"
 import { VerificationCodeInput } from "@/patterns/verification-code-input"
 import { ViewSwitcher } from "@/patterns/view-switcher"
@@ -103,6 +104,9 @@ function Toasts() {
   return null
 }
 
+/** 画面の下に固定した操作ボタンの下を、内容が通る */
+const form = <><Content /><Content /><FormActions sticky><Button variant="secondary">戻る</Button><Button variant="outline">確認</Button><Button>保存</Button></FormActions></>
+
 const command = <Command items={options}><CommandInput /><CommandList>{(item: (typeof options)[0]) => <CommandItem key={item.value} value={item}>{item.label}</CommandItem>}</CommandList></Command>
 
 /** 同じ画面に置く部品は、互いに重ならない位置に置く */
@@ -129,6 +133,8 @@ const steps: Record<string, (surface?: Surface) => React.ReactNode> = {
   controls: () => <div data-testid="controls" className="grid w-[60rem] grid-cols-2 items-start gap-4 p-6"><Controls /></div>,
   table: () => <Table><TableBody><TableRow><TableCell data-testid="cell"><Controls /></TableCell></TableRow></TableBody></Table>,
   combobox: (surface) => <div className="absolute top-4 left-4 w-80"><Combobox open items={options} defaultValue={options[0]} surface={surface}><ComboboxTrigger aria-label="担当の地域"><ComboboxValue /></ComboboxTrigger><ComboboxContent><ComboboxInput aria-label="検索" /></ComboboxContent></Combobox></div>,
+  actions: (surface) => <Dialog open><DialogContent surface={surface} className="h-[36rem]"><DialogTitle>条件</DialogTitle><DialogBody data-testid="scroll">{form}</DialogBody></DialogContent></Dialog>,
+  "sheet-actions": (surface) => <Sheet open><SheetContent surface={surface}><SheetHeader><SheetTitle>条件</SheetTitle></SheetHeader><SheetBody data-testid="scroll">{form}</SheetBody></SheetContent></Sheet>,
   upload: (surface) => <FileUploadButton surface={surface} onFilesSelected={() => {}} />,
 }
 
