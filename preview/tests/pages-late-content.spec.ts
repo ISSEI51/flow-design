@@ -56,8 +56,11 @@ async function open(page: Page, locale: Locale, { user, before }: { user?: strin
 }
 // 行は、画面の言語で変わらないメールアドレスで選ぶ
 const TAKAHASHI = "ken.takahashi@example.com"
+const TANAKA = "misaki.tanaka@example.com"
 const SATO = "hanako.sato@example.com"
 const row = (page: Page, email: string) => page.getByTestId("members-list").getByRole("row").filter({ hasText: email })
+/** 行に示している名前 */
+const nameIn = async (page: Page, email: string) => (await row(page, email).innerText()).split(email)[0].trim().split("\n")[0].replace(/[（(].*$/, "").trim()
 const fromMenu = async (page: Page, email: string, item: string | number) => {
   await row(page, email).locator("button[aria-haspopup=menu]").click()
   const menu = page.getByRole("menu")
@@ -309,4 +312,88 @@ test.describe("member details", { tag: "@webkit" }, () => {
         await expect(sheet).toHaveCount(0)
       }
     })
+})
+
+test.describe("dialogs during a check of access", { tag: "@webkit" }, () => {
+  for (const locale of LOCALES) {
+    const cases: { name: string; open: (page: Page) => Promise<Locator>; user?: string; later: string[]; people: string[]; hidden: string[]; shown: (popup: Locator) => Locator; focus?: (popup: Locator) => Locator }[] = [
+      {
+        name: "change of role",
+        open: async (page) => (await fromMenu(page, TAKAHASHI, "members-menu-role"), page.getByTestId("members-role-dialog")),
+        later: ["roles.list"],
+        people: [TAKAHASHI], hidden: [...(locale === "en" ? ["Owner", "Viewer"] : ["所有者", "閲覧者"])],
+        shown: (popup) => popup.getByTestId("members-role-option-rol_hq_viewer"),
+        focus: (popup) => popup.getByRole("radio", { checked: true }),
+      },
+      {
+        name: "change of role of the last owner",
+        user: "usr_suzuki",
+        open: async (page) => {
+          await fromMenu(page, SATO, "members-menu-role")
+          await expect(page.getByTestId("members-role-last-owner")).toBeVisible()
+          return page.getByTestId("members-role-dialog")
+        },
+        later: ["roles.list", "members.impact"],
+        people: [SATO], hidden: [...(locale === "en" ? ["Viewer"] : ["閲覧者", "最後の所有者"])],
+        shown: (popup) => popup.getByTestId("members-role-last-owner"),
+      },
+      {
+        name: "removal",
+        open: async (page) => {
+          await fromMenu(page, TAKAHASHI, "members-menu-remove")
+          await expect(page.getByTestId("members-confirm")).toContainText("149")
+          return page.getByTestId("members-confirm")
+        },
+        later: ["members.impact"],
+        people: [TAKAHASHI], hidden: ["149"],
+        shown: (popup) => popup.getByText(/149/),
+      },
+      {
+        name: "bulk change of roles",
+        open: async (page) => {
+          await row(page, TAKAHASHI).getByRole("checkbox").click()
+          await row(page, TANAKA).getByRole("checkbox").click()
+          await page.getByTestId("members-bulk-role").first().click()
+          await page.locator("[data-testid^=members-bulk-role-rol_hq_lead]").click()
+          return page.getByTestId("members-bulk-confirm")
+        },
+        later: ["roles.list", "members.list"],
+        people: [], hidden: ["高橋 健", "田中 美咲"],
+        shown: (popup) => popup.getByTestId("members-bulk-targets"),
+      },
+    ]
+    for (const c of cases)
+      test(`${locale}: ${c.name}: the content keeps its place and is not shown`, async ({ page }) => {
+        await open(page, locale, { user: c.user })
+        const people = await Promise.all(c.people.map((email) => nameIn(page, email)))
+        for (const name of people) expect(name).not.toBe("")
+        const popup = await c.open(page)
+        for (const text of [...people, ...c.hidden]) await expect(popup).toContainText(text)
+        await openedOverlay(popup)
+        for (const size of SIZES) {
+          await setSize(page, size)
+          await c.focus?.(popup).focus()
+          await frames(page)
+          await watch(popup)
+          const before = await places(page)
+          await hold(page, "access.get", ...c.later)
+          await recheckAccess(page)
+          await expect(page.getByTestId("members-access-pending")).toBeAttached()
+          await frames(page)
+          await expectSamePlaces(page, before, label(size, "during the check"), { covered: true })
+          await expectNotShown(popup, [...people, ...c.hidden], label(size, "during the check"))
+          await expect(popup.getByText(locale === "en" ? "Checking current permissions" : "最新の権限を確認しています", { exact: true }).first()).toBeVisible()
+          expect(await popup.evaluate((d) => d.contains(document.activeElement)), "the focus stays in the Dialog").toBe(true)
+          await release(page, "access.get")
+          await expect(page.getByTestId("members-access-pending")).toHaveCount(0)
+          for (const kind of c.later) await expect.poll(() => heldCount(page, kind)).toBeGreaterThan(0)
+          await frames(page)
+          await expectSamePlaces(page, before, label(size, "after the check, before the other answers"), { covered: true })
+          await release(page, ...c.later)
+          await expect(c.shown(popup)).toBeVisible()
+          await expectSamePlaces(page, before, label(size, "after the check"))
+          if (c.focus) await expect(c.focus(popup)).toBeFocused()
+        }
+      })
+  }
 })

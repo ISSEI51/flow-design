@@ -605,6 +605,13 @@ function MemberList<P extends string, F extends string, R extends string>({
     fetcher: (id, { signal }) => fetchImpact(id!, { signal }),
   })
   const currentImpact = impact.isCurrent ? impact.data : undefined
+  // 開いている対象の、最後に届いた影響。取得し直す間も、Dialog の文と操作の位置を変えないために残す（対象を閉じたら捨てる）
+  const [lastImpact, setLastImpact] = React.useState<{ id: string; scope: string; data: MemberImpact } | null>(null)
+  if (openImpact === null || impact.status === "error" ? lastImpact !== null : lastImpact !== null && lastImpact.id !== openImpact) setLastImpact(null)
+  else if (openImpact !== null && currentImpact && (lastImpact?.data !== currentImpact || lastImpact.scope !== dataScopeKey)) setLastImpact({ id: openImpact, scope: dataScopeKey, data: currentImpact })
+  const knownImpact = currentImpact ?? (lastImpact?.id === openImpact ? lastImpact?.data : undefined)
+  // 認可の版が変わった後は、前の版で取得した件数を、取得し直すまで示さない
+  const impactHeld = !currentImpact && knownImpact !== undefined && lastImpact?.scope !== dataScopeKey
 
   const afterChange = () => {
     members.reload()
@@ -1110,9 +1117,10 @@ function MemberList<P extends string, F extends string, R extends string>({
           key={`${scopeKey}:${roleTarget.id}`}
           item={roleTarget}
           roles={roleOptions}
+          rolesStatus={roles.status}
           catalog={catalog}
           assignable={assignable}
-          impact={roleTarget.id === openImpact ? currentImpact : undefined}
+          impact={roleTarget.id === openImpact ? knownImpact : undefined}
           blockedReason={manageReason}
           blockedKind={manageKind}
           busy={operations.busy === `role:${roleTarget.id}`}
@@ -1184,9 +1192,9 @@ function MemberList<P extends string, F extends string, R extends string>({
         changedNotice={t("表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。")}
         onOpenChange={(open) => !open && setConfirm(null)}
         variant={confirm?.kind === "remove" || confirm?.kind === "revoke" ? "destructive" : "default"}
-        // 最新の権限を確認している間は、対象の名前と影響を示さない（確認の表示は閉じない。実行は blockedReason で止める）
-        title={t(!confirm ? "" : concealed ? "最新の権限を確認しています" : confirmTitle(confirm))}
-        description={confirm && !concealed ? confirmDescription(confirm, confirm.item.id === openImpact ? currentImpact : undefined, roleNameOf(confirm.item), locale, t) : undefined}
+        // 最新の権限を確認している間は、対象の名前と影響を示さない（確認の表示は閉じず、文の場所を残す。実行は blockedReason で止める）
+        title={confirm ? <HeldText held={concealed} notice={t("最新の権限を確認しています")}>{t(confirmTitle(confirm))}</HeldText> : ""}
+        description={confirm ? <HeldText held={concealed || (confirm.item.id === openImpact && impactHeld)}>{confirmDescription(confirm, confirm.item.id === openImpact ? knownImpact : undefined, roleNameOf(confirm.item), locale, t)}</HeldText> : undefined}
         confirmLabel={t(confirm ? confirmLabel[confirm.kind] : "")}
         // 結果が不明の後に照会で解いた場合は、同じ対象でも実行のボタンを示し直す（resolved を含める）
         targetKey={confirm ? `${scopeKey}:${confirm.kind}:${confirm.item.id}:${confirm.item.version}:${operations.resolved}` : undefined}
@@ -1255,7 +1263,12 @@ function MemberList<P extends string, F extends string, R extends string>({
         }}
         data-testid={`${idPrefix}-bulk-confirm`}
       >
-        {t(bulkPending && !concealed && <BulkRoleImpact ids={[...selection.selectedIds]} rows={rows} labelOf={labelOf} roles={roleOptions} next={bulkPending} catalog={catalog} idPrefix={idPrefix} />)}
+        {bulkPending && (
+          // 確認の後も、一覧とロールが届くまでは、前の内容の場所を残す
+          <HeldContent held={concealed || (rows.length === 0 && locked) || (roleOptions.length === 0 && !rolesReady)} notice={<p className="text-ui text-muted-foreground">{t(concealed ? "最新の権限を確認しています" : members.status === "error" ? "最新の一覧を取得できませんでした" : "読み込み中")}</p>}>
+            <BulkRoleImpact ids={[...selection.selectedIds]} rows={rows} labelOf={labelOf} roles={roleOptions} next={bulkPending} catalog={catalog} idPrefix={idPrefix} />
+          </HeldContent>
+        )}
       </ConfirmActionDialog>
 
       {t(inviteOpen && (
@@ -1522,6 +1535,17 @@ function HeldContent({ held, notice, className, children }: { held: boolean; not
   )
 }
 
+/** HeldContent の、1 つの文のための形。notice は文の場所に重ね、配置に加えない */
+function HeldText({ held, notice, children }: { held: boolean; notice?: string; children: string }) {
+  if (!held) return <>{children}</>
+  return (
+    <span className="relative block">
+      <span aria-hidden="true" className="invisible">{children}</span>
+      {notice && <span className="absolute inset-x-0 top-0">{notice}</span>}
+    </span>
+  )
+}
+
 /** ロールの一覧を示せない間に、その場所に示す文 */
 function rolesNotice(status: "loading" | "ready" | "unavailable" | "error", concealed: boolean, t: (value: string) => string) {
   if (!concealed && (status === "error" || status === "unavailable")) return <p role="alert" className="text-ui text-destructive">{t("ロールの一覧を取得できませんでした")}</p>
@@ -1758,6 +1782,7 @@ function MemberDetailSheet({
 function ChangeRoleDialog<P extends string, R extends string>({
   item,
   roles,
+  rolesStatus,
   catalog,
   assignable,
   impact,
@@ -1774,6 +1799,7 @@ function ChangeRoleDialog<P extends string, R extends string>({
 }: {
   item: Extract<MemberItem<R>, { kind: "member" }>
   roles: readonly MemberRoleOption<P, R>[]
+  rolesStatus: MemberManagementProps<P, string, R>["roles"]["status"]
   catalog: PermissionCatalog<P>
   assignable: (role: MemberRoleOption<P, R>) => RoleAssignability
   impact: MemberImpact | undefined
@@ -1821,58 +1847,61 @@ function ChangeRoleDialog<P extends string, R extends string>({
       <DialogContent size="default" data-testid={`${idPrefix}-role-dialog`}>
         <form noValidate onSubmit={(e) => void submit(e)} className="contents">
           <DialogHeader>
-            <DialogTitle>{t(concealed ? "ロールを変更" : `${item.name}のロールを変更`)}</DialogTitle>
-            <DialogDescription>{t(concealed ? "最新の権限を確認しています" : `変更すると、${item.name}のできる操作がすぐに変わります。`)}</DialogDescription>
+            <DialogTitle><HeldText held={concealed} notice={t("ロールを変更")}>{t(`${item.name}のロールを変更`)}</HeldText></DialogTitle>
+            <DialogDescription><HeldText held={concealed} notice={t("最新の権限を確認しています")}>{t(`変更すると、${item.name}のできる操作がすぐに変わります。`)}</HeldText></DialogDescription>
           </DialogHeader>
-          <DialogBody className="flex flex-col gap-6" hidden={concealed}>
-            <Field>
-              <FieldSet render={<RadioGroup value={selected} onValueChange={(v) => setSelected(v as R)} />}>
-                <FieldLegend variant="label">{t("ロール")}</FieldLegend>
-                <div className="flex flex-col gap-1">
-                  {t(roles.map((r) => {
-                    const a = assignable(r)
-                    const disabled = !a.allowed && r.id !== item.roleId
-                    return (
-                      <FieldItem key={r.id} className="items-start" data-testid={`${idPrefix}-role-option-${r.id}`}>
-                        <RadioGroupItem value={r.id} disabled={disabled} className="mt-3" />
-                        <FieldLabel className="flex-col items-start gap-0.5 py-2">
-                          <span>
-                            {r.name}
-                            {t(r.id === item.roleId && <span className="font-normal text-muted-foreground">{t("（現在のロール）")}</span>)}
-                          </span>
-                          <span className="text-caption font-normal text-muted-foreground">{disabled && !a.allowed ? t(a.reason) : r.description}</span>
-                        </FieldLabel>
-                      </FieldItem>
-                    )
-                  }))}
-                </div>
-              </FieldSet>
-            </Field>
-            {t(changed && next && (
-              <section aria-label={t("変更の影響")} className="flex flex-col gap-2" data-testid={`${idPrefix}-role-impact`}>
-                <h3 className="text-ui font-medium">
-                  {locale === "en" ? `Changing from ${current?.name ?? item.roleName} to ${next.name}` : `${current?.name ?? item.roleName}から${next.name}に変わると`}</h3>
-                <PermissionChanges catalog={catalog} added={added} removed={removed} data-testid={`${idPrefix}-role-changes`} />
-              </section>
-            ))}
-            {t(lastOwner && (
-              <p id={`${idPrefix}-role-last-owner`} className="text-ui text-muted-foreground" data-testid={`${idPrefix}-role-last-owner`}>{t("最後の所有者のため、ロールを変更できません。")}</p>
-            ))}
-            {t(error && (
-              <Alert variant="destructive" role="alert" data-testid={`${idPrefix}-role-error`}>
-                <AlertTitle>{t("ロールを変更できませんでした")}</AlertTitle>
-                <AlertDescription>{t(error)}</AlertDescription>
-              </Alert>
-            ))}
-            {t(unknown && (
-              <Alert variant="warning" role="alert" data-testid={`${idPrefix}-role-unknown`}>
-                <AlertTitle>{t("ロールが変更されたかを確認できていません")}</AlertTitle>
-                <AlertDescription>{t("応答を受け取れませんでした。変更されている場合があります。")}</AlertDescription>
-                <AlertAction>
-                  <Button type="button" size="sm" variant="secondary" onClick={onCheck} loading={checking} data-testid={`${idPrefix}-role-check`}>{t("状態を確認")}</Button>
-                </AlertAction>
-              </Alert>
-            ))}
+          <DialogBody>
+            {/* 確認の後も、ロールの一覧が届くまでは、前の内容の場所を残す */}
+            <HeldContent held={concealed || (rolesStatus !== "ready" && roles.length === 0)} notice={!concealed && rolesNotice(rolesStatus, concealed, t)} className="flex flex-col gap-6">
+              <Field>
+                <FieldSet render={<RadioGroup value={selected} onValueChange={(v) => setSelected(v as R)} />}>
+                  <FieldLegend variant="label">{t("ロール")}</FieldLegend>
+                  <div className="flex flex-col gap-1">
+                    {t(roles.map((r) => {
+                      const a = assignable(r)
+                      const disabled = !a.allowed && r.id !== item.roleId
+                      return (
+                        <FieldItem key={r.id} className="items-start" data-testid={`${idPrefix}-role-option-${r.id}`}>
+                          <RadioGroupItem value={r.id} disabled={disabled} className="mt-3" />
+                          <FieldLabel className="flex-col items-start gap-0.5 py-2">
+                            <span>
+                              {r.name}
+                              {t(r.id === item.roleId && <span className="font-normal text-muted-foreground">{t("（現在のロール）")}</span>)}
+                            </span>
+                            <span className="text-caption font-normal text-muted-foreground">{disabled && !a.allowed ? t(a.reason) : r.description}</span>
+                          </FieldLabel>
+                        </FieldItem>
+                      )
+                    }))}
+                  </div>
+                </FieldSet>
+              </Field>
+              {t(changed && next && (
+                <section aria-label={t("変更の影響")} className="flex flex-col gap-2" data-testid={`${idPrefix}-role-impact`}>
+                  <h3 className="text-ui font-medium">
+                    {locale === "en" ? `Changing from ${current?.name ?? item.roleName} to ${next.name}` : `${current?.name ?? item.roleName}から${next.name}に変わると`}</h3>
+                  <PermissionChanges catalog={catalog} added={added} removed={removed} data-testid={`${idPrefix}-role-changes`} />
+                </section>
+              ))}
+              {t(lastOwner && (
+                <p id={`${idPrefix}-role-last-owner`} className="text-ui text-muted-foreground" data-testid={`${idPrefix}-role-last-owner`}>{t("最後の所有者のため、ロールを変更できません。")}</p>
+              ))}
+              {t(error && (
+                <Alert variant="destructive" role="alert" data-testid={`${idPrefix}-role-error`}>
+                  <AlertTitle>{t("ロールを変更できませんでした")}</AlertTitle>
+                  <AlertDescription>{t(error)}</AlertDescription>
+                </Alert>
+              ))}
+              {t(unknown && (
+                <Alert variant="warning" role="alert" data-testid={`${idPrefix}-role-unknown`}>
+                  <AlertTitle>{t("ロールが変更されたかを確認できていません")}</AlertTitle>
+                  <AlertDescription>{t("応答を受け取れませんでした。変更されている場合があります。")}</AlertDescription>
+                  <AlertAction>
+                    <Button type="button" size="sm" variant="secondary" onClick={onCheck} loading={checking} data-testid={`${idPrefix}-role-check`}>{t("状態を確認")}</Button>
+                  </AlertAction>
+                </Alert>
+              ))}
+            </HeldContent>
           </DialogBody>
           <DialogFooter {...pressProps}>
             {t(blockedReason && !unknown && <BlockedReason id={reasonId} kind={blockedKind} className="basis-full!">{t(blockedReason)}</BlockedReason>)}
