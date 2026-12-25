@@ -40,8 +40,6 @@ body { margin: 0; background: var(--background); color: var(--foreground); }
    at least 3:1 against the dialog and 4.5:1 for its text, so it needs no extra line. Hover is the quieter accent surface. */
 .site-search { --site-search-current: color-mix(in srgb, var(--foreground) 64%, var(--popover)); --site-search-current-foreground: var(--popover); }
 html.dark .site-search { --site-search-current: color-mix(in srgb, var(--foreground) 37%, var(--popover)); --site-search-current-foreground: var(--foreground); }
-/* glass.css restores the brightness behind a dialog by its data-slot, but does not name command-dialog yet. */
-.site-search { --glass-behind-overlay: brightness(1.6667); }
 .site-search [data-slot="command"] { flex: 1 1 auto; }
 .site-search [data-slot="command-input-wrapper"] { margin: .75rem .75rem .25rem; padding: 0 1rem; border: 1px solid var(--border); border-radius: .75rem; }
 .site-search [data-slot="command-input-wrapper"]:focus-within { border-color: var(--border-strong); }
