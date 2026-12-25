@@ -32,12 +32,14 @@ for (const [name, locale, saved, expected] of [
     await page.goto("docs/glass/?from=notes&x=%E3%81%82#install")
     await page.waitForURL(`**/flow-design/${expected}/docs/glass/?from=notes&x=%E3%81%82#install`)
     await expect(page.getByRole("heading", { level: 1, name: "Glass" })).toBeVisible()
-    // The slash at the end can be missing, and the root page has the same rule.
+    // The slash at the end can be missing, index.html can follow it, and the root page has the same rule.
     await page.goto("docs/components/table")
+    await page.waitForURL(`**/flow-design/${expected}/docs/components/table/`)
+    await page.goto("docs/components/table/index.html")
     await page.waitForURL(`**/flow-design/${expected}/docs/components/table/`)
     await page.goto("")
     await page.waitForURL(`**/flow-design/${expected}/`)
-    expect(documents).toEqual(["/flow-design/docs/glass/", `/flow-design/${expected}/docs/glass/`, "/flow-design/docs/components/table", `/flow-design/${expected}/docs/components/table/`, "/flow-design/", `/flow-design/${expected}/`])
+    expect(documents).toEqual(["/flow-design/docs/glass/", `/flow-design/${expected}/docs/glass/`, "/flow-design/docs/components/table", `/flow-design/${expected}/docs/components/table/`, "/flow-design/docs/components/table/index.html", `/flow-design/${expected}/docs/components/table/`, "/flow-design/", `/flow-design/${expected}/`])
   })
 })
 
@@ -46,6 +48,42 @@ test("blocked storage does not stop the redirect", async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(window, "localStorage", { get() { throw new DOMException("blocked", "SecurityError") } }))
   await page.goto("docs/glass/")
   await page.waitForURL("**/flow-design/en/docs/glass/")
+})
+
+test("Page not found stays hidden during a redirect, and appears when the page does not load", { tag: "@webkit" }, async ({ page }) => {
+  await likeGitHubPages(page)
+  let answer = () => {}
+  const held = new Promise<void>((done) => { answer = done })
+  await page.route("**/flow-design/en/docs/glass/", async (route) => { await held; await route.fallback() })
+  // A locator waits for the end of the navigation, so the page itself reports what it shows.
+  const shown: { text: string; time: number }[] = []
+  page.on("console", (message) => { if (message.text().startsWith("shown:")) shown.push({ text: message.text().slice(6), time: Date.now() }) })
+  await page.addInitScript(() => {
+    let last: string | undefined
+    setInterval(() => {
+      const main = location.pathname === "/flow-design/docs/glass/" && document.querySelector("main")
+      const text = main ? main.getClientRects().length ? main.innerText.replace(/\s+/g, " ") : "nothing" : undefined
+      if (text !== last && text) console.log(`shown:${text}`)
+      last = text
+    }, 20)
+  })
+  await page.goto("docs/glass/", { waitUntil: "commit" })
+  await expect.poll(() => shown.map(({ text }) => text), { timeout: 10_000 })
+    .toEqual(["nothing", "Page not found The requested page does not exist. English home · 日本語ホーム"])
+  expect(shown[1].time - shown[0].time).toBeGreaterThan(4000)
+  // A late answer still leads to the page.
+  answer()
+  await page.waitForURL("**/flow-design/en/docs/glass/")
+})
+
+test("Back leads to the page before the address without a language", { tag: "@webkit" }, async ({ page }) => {
+  await likeGitHubPages(page)
+  await page.goto("en/docs/")
+  await page.evaluate(() => { location.href = "/flow-design/docs/glass/" })
+  await page.waitForURL("**/flow-design/en/docs/glass/")
+  await page.goBack()
+  await expect(page).toHaveURL(/\/flow-design\/en\/docs\/$/)
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
 })
 
 test("every page has an address without a language", async ({ page }) => {
@@ -60,7 +98,7 @@ test("every page has an address without a language", async ({ page }) => {
 test("an address that exists in no language shows Page not found, without a loop", { tag: "@webkit" }, async ({ page }) => {
   const documents = await likeGitHubPages(page)
   await save(page, "ja")
-  const addresses = ["docs/no-such-page/", "ja/docs/no-such-page/", "ja/en/docs/glass/", "fr/docs/glass/", "docs/glass/more/", "constructor", "404.html"]
+  const addresses = ["docs/no-such-page/", "ja/docs/no-such-page/", "ja/en/docs/glass/", "fr/docs/glass/", "docs/glass/more/", "docs/glass/more/index.html", "docs//glass/", "constructor", "404.html"]
   for (const address of addresses) {
     await page.goto(address)
     await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible()

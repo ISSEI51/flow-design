@@ -9,19 +9,16 @@ async function openPreview(page: Page, path: string) {
   await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
   return page.frameLocator(".managed-preview iframe").locator("#preview-root")
 }
-/** The distances from the frame to the first visible text (start and top) and to the sections of the page (end). */
+/** The distances from the frame to the first visible text (start and top) and to the sections of the page (end); null until the preview is drawn. */
 const margins = (root: Awaited<ReturnType<typeof openPreview>>) => root.evaluate((element) => {
-  const text = [...element.querySelectorAll("h1, h2, p")].find((item) => item.getBoundingClientRect().width > 1)!.getBoundingClientRect()
+  const text = [...element.querySelectorAll("h1, h2, p")].find((item) => item.getBoundingClientRect().width > 1)?.getBoundingClientRect()
   const ends = [...element.querySelectorAll("section")].filter((section) => !section.parentElement!.closest("section")).map((section) => section.getBoundingClientRect().right)
+  if (!text || !ends.length) return null
   const { clientWidth } = document.documentElement
   return { frame: innerWidth, start: text.left, top: text.top + scrollY, end: clientWidth - Math.max(...ends) }
 })
 const expectMargin = async (root: Awaited<ReturnType<typeof openPreview>>, frame: number, margin: number) => {
-  await expect.poll(async () => (await margins(root)).frame).toBe(frame)
-  const measured = await margins(root)
-  expect({ start: measured.start, end: measured.end }).toEqual({ start: margin, end: margin })
-  expect(measured.top).toBeGreaterThanOrEqual(margin)
-  expect(measured.top).toBeLessThan(margin + 8)
+  await expect.poll(() => margins(root)).toEqual({ frame, start: margin, top: margin, end: margin })
 }
 
 for (const locale of ["ja", "en"]) test(`the previews of components, patterns and Glass have a margin inside the selected width (${locale})`, { tag: "@webkit" }, async ({ page }) => {
