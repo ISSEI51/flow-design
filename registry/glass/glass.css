@@ -83,15 +83,33 @@
 
 @media screen and (prefers-contrast: no-preference) and (forced-colors: none) {
   /* ---- 浮く面 */
-  [data-surface="glass"]:where(.bg-popover, .bg-sidebar, .bg-background[role="dialog"], [data-slot="toast"]) {
+  [data-surface="glass"]:where(.bg-popover, .bg-sidebar, .bg-background[role="dialog"], [data-slot="toast"]),
+  [data-overlay] [data-slot="bottom-nav"] > [data-surface="glass"],
+  [data-slot="app-shell-header"][data-surface="glass"] > [data-slot="app-shell-header-bar"] {
     --glass-density: var(--glass-menu-density);
-    --glass-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+    --glass-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation)) var(--glass-behind-overlay,);
     background: color-mix(in srgb, var(--popover) var(--glass-density), transparent);
     -webkit-backdrop-filter: var(--glass-filter);
     backdrop-filter: var(--glass-filter);
     border-color: transparent;
     box-shadow: var(--glass-surface-rim);
-    /* 面の上の色。背後が見えるため、補助の文字を濃くし、ハイライトと線を半透明にする */
+  }
+  [data-surface="glass"]:where(.bg-sidebar) {
+    --glass-density: var(--glass-sidebar-density);
+    --glass-filter: blur(var(--glass-blur)) saturate(var(--glass-sidebar-saturation)) var(--glass-behind-overlay,);
+  }
+  /* 画面を暗くする面（Dialog などの Overlay。黒 40%）の上では、背後の絵を暗くする前の明るさに戻す（1 ÷ 0.6） */
+  [data-surface="glass"]:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="drawer-popup"], [data-slot="date-picker-drawer"], [data-slot="sidebar"][data-mobile]) {
+    --glass-behind-overlay: brightness(1.6667);
+  }
+  [data-overlay] [data-slot="bottom-nav"] > [data-surface="glass"],
+  [data-slot="app-shell-header"][data-surface="glass"] > [data-slot="app-shell-header-bar"] {
+    --glass-density: var(--glass-header-density);
+  }
+
+  /* 浮く面の上の色。背後が見えるため、補助の文字を濃くし、ハイライトと線を半透明にする */
+  [data-surface="glass"]:where(.bg-popover, .bg-sidebar, .bg-background[role="dialog"], [data-slot="toast"], [data-slot="app-shell-header"]),
+  [data-overlay] [data-slot="bottom-nav"] > [data-surface="glass"] {
     color: var(--glass-foreground);
     --foreground: var(--glass-foreground);
     --popover-foreground: var(--glass-foreground);
@@ -112,10 +130,8 @@
     --warning: color-mix(in srgb, var(--glass-warning) 50%, var(--foreground));
     --info: color-mix(in srgb, var(--glass-info) 50%, var(--foreground));
   }
-  [data-surface="glass"]:where(.bg-sidebar) {
-    --glass-density: var(--glass-sidebar-density);
-    --glass-filter: blur(var(--glass-blur)) saturate(var(--glass-sidebar-saturation));
-  }
+  [data-overlay] [data-slot="bottom-nav"] > [data-surface="glass"] { --sidebar: transparent; }
+
   [data-surface="glass"]:where([data-slot="tooltip-content"].bg-foreground) {
     background: color-mix(in srgb, var(--foreground) 82%, transparent);
     -webkit-backdrop-filter: blur(var(--glass-blur));
@@ -186,7 +202,32 @@
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  .dark [data-surface="glass"]:where(.bg-popover, .bg-sidebar, .bg-background[role="dialog"], [data-slot="toast"]) {
+  /* ヘッダーのボタンを 1 つずつ丸い面にする形。主のボタンと破壊的な操作は、塗りの面のまま */
+  [data-slot="app-shell-header"][data-surface="glass"][data-variant="buttons"] > :is(button, [data-slot="button"], [class~="group/button"]):not(.bg-primary, .bg-destructive, [role="tab"], [role="radio"]),
+  [data-slot="app-shell-header"][data-surface="glass"][data-variant="buttons"] > div > :is(button, [data-slot="button"], [class~="group/button"]):not(.bg-primary, .bg-destructive, [role="tab"], [role="radio"]) {
+    --glass-state: transparent;
+    background: linear-gradient(var(--glass-state), var(--glass-state)) border-box,
+      color-mix(in srgb, var(--popover) var(--glass-header-density), transparent) border-box;
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+    border-color: transparent;
+    box-shadow: var(--glass-surface-rim);
+    &:is(:hover, :active, [aria-expanded="true"]):not([data-disabled]) { --glass-state: var(--accent); }
+  }
+  @media (min-width: 48rem) {
+    [data-slot="app-shell-header"][data-surface="glass"][data-variant="auto"] > :is(button, [data-slot="button"], [class~="group/button"]):not(.bg-primary, .bg-destructive, [role="tab"], [role="radio"]),
+    [data-slot="app-shell-header"][data-surface="glass"][data-variant="auto"] > div > :is(button, [data-slot="button"], [class~="group/button"]):not(.bg-primary, .bg-destructive, [role="tab"], [role="radio"]) {
+      --glass-state: transparent;
+      background: linear-gradient(var(--glass-state), var(--glass-state)) border-box,
+        color-mix(in srgb, var(--popover) var(--glass-header-density), transparent) border-box;
+      -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+      backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+      border-color: transparent;
+      box-shadow: var(--glass-surface-rim);
+      &:is(:hover, :active, [aria-expanded="true"]):not([data-disabled]) { --glass-state: var(--accent); }
+    }
+  }
+  .dark [data-surface="glass"]:where(.bg-popover, .bg-sidebar, .bg-background[role="dialog"], [data-slot="toast"], [data-slot="app-shell-header"]) {
     --glass-field: rgb(0 0 0 / 0.2);
     --glass-field-hover: rgb(0 0 0 / 0.1);
     --glass-field-press: transparent;

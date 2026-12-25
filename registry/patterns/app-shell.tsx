@@ -6,6 +6,7 @@ import { useRender } from "@base-ui/react/use-render"
 
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { useCoverHeight } from "@/hooks/use-cover-height"
+import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design App Shell（Patterns / App Structure）
@@ -306,15 +307,17 @@ function AppShellHeader({
   className,
   render,
   variant = "auto",
+  surface,
   children,
   ...props
-}: useRender.ComponentProps<"header"> & {
+}: useRender.ComponentProps<"header"> & SurfaceProps & {
   /** AppShell の overlay での形。overlay を使わない場合は効かない */
   variant?: AppShellHeaderVariant
 }) {
   const overlay = React.useContext(AppShellContext)?.overlay ?? false
   const ref = React.useRef<HTMLElement>(null)
   useCoverHeight(ref, "--app-shell-cover-top")
+  const dataSurface = useSurface("header", surface)
   return useRender({
     ref: overlay ? ref : undefined,
     defaultTagName: "header",
@@ -349,7 +352,7 @@ function AppShellHeader({
       props
     ),
     render,
-    state: overlay ? { slot: "app-shell-header", variant } : { slot: "app-shell-header" },
+    state: overlay ? { slot: "app-shell-header", variant, surface: dataSurface } : { slot: "app-shell-header" },
   })
 }
 

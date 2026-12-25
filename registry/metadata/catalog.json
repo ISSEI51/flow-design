@@ -265,6 +265,7 @@
         "foundation",
         "sidebar",
         "support-hooks-use-cover-height",
+        "support-lib-surface",
         "support-lib-utils"
       ],
       "npmDependencies": [
@@ -2024,6 +2025,7 @@
         "foundation",
         "sidebar",
         "support-hooks-use-cover-height",
+        "support-lib-surface",
         "support-lib-utils"
       ],
       "npmDependencies": [
@@ -3087,6 +3089,7 @@
         "sheet",
         "skeleton",
         "support-hooks-use-mobile",
+        "support-lib-surface",
         "support-lib-utils",
         "third-party-notices",
         "tooltip"

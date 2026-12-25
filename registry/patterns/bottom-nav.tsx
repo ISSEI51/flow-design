@@ -5,6 +5,7 @@ import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
 
 import { useCoverHeight } from "@/hooks/use-cover-height"
+import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Bottom Navigation（Patterns / App Structure / Navigation）
@@ -62,8 +63,9 @@ function BottomNav({
   children,
   "aria-label": ariaLabel = "メインメニュー",
   hideWhileTyping = true,
+  surface,
   ...props
-}: React.ComponentProps<"nav"> & {
+}: React.ComponentProps<"nav"> & SurfaceProps & {
   /** タッチ操作の端末で文字を入力している間は隠す */
   hideWhileTyping?: boolean
 }) {
@@ -71,6 +73,7 @@ function BottomNav({
   const hidden = hideWhileTyping && typing
   const ref = React.useRef<HTMLElement>(null)
   useCoverHeight(ref, "--app-shell-cover-bottom")
+  const dataSurface = useSurface("header", surface)
   return (
     <nav
       ref={ref}
@@ -88,6 +91,7 @@ function BottomNav({
       {...props}
     >
       <ul
+        data-surface={dataSurface}
         className={cn(
           "grid auto-cols-fr grid-flow-col",
           "group-data-overlay/app-shell:pointer-events-auto group-data-overlay/app-shell:mx-2 group-data-overlay/app-shell:rounded-[2rem] group-data-overlay/app-shell:border group-data-overlay/app-shell:bg-popover group-data-overlay/app-shell:px-2 group-data-overlay/app-shell:shadow-[0_4px_16px_rgb(0_0_0/0.08)]"

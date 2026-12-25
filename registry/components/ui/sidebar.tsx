@@ -13,6 +13,7 @@ import { Separator } from "@/components/ui/separator"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Sidebar
@@ -225,13 +226,14 @@ function Sidebar({
   side = "left",
   variant = "sidebar",
   collapsible = "icon",
+  surface,
   className,
   children,
   mobileTitle = "メニュー",
   mobileDescription = "主要な機能へ移動する",
   mobileCloseLabel = `${mobileTitle}を閉じる`,
   ...props
-}: React.ComponentProps<"div"> & {
+}: React.ComponentProps<"div"> & SurfaceProps & {
   side?: "left" | "right"
   /**
    * sidebar が標準。floating は、画面の端から 8px 離した角丸のパネル（標準と同じ幅の中に収まり、メインの内容の位置は変わらない）。
@@ -250,6 +252,7 @@ function Sidebar({
   const { isMobile, state, openMobile, setOpenMobile, sidebarId } = useSidebar()
 
   const floating = variant === "floating"
+  const dataSurface = useSurface("sidebar", surface)
 
   if (collapsible === "none") {
     return (
@@ -257,6 +260,7 @@ function Sidebar({
         id={sidebarId}
         data-slot="sidebar"
         data-variant={floating ? variant : undefined}
+        data-surface={floating ? dataSurface : undefined}
         className={cn(
           "flex h-full w-(--sidebar-width) flex-col bg-sidebar text-sidebar-foreground",
           floating && ["group/sidebar m-2 h-[calc(100%-1rem)] w-[calc(var(--sidebar-width)-1rem)] shrink-0 overflow-hidden", floatingPanel],
@@ -278,6 +282,7 @@ function Sidebar({
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
+          surface={dataSurface ?? "solid"}
           data-variant={floating ? variant : undefined}
           data-sidebar-id={sidebarId}
           id={sidebarId}
@@ -324,6 +329,7 @@ function Sidebar({
         id={sidebarId}
         data-slot="sidebar-container"
         data-side={side}
+        data-surface={floating ? dataSurface : undefined}
         className={cn(
           "sticky top-0 flex h-svh w-(--sidebar-width) overflow-hidden bg-sidebar",
           "transition-[width,visibility] duration-(--duration-layout) ease-standard",
