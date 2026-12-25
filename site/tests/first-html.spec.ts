@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
+import { chooseOption } from "./choose-option"
 import { readFile } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 
@@ -147,7 +148,7 @@ for (const view of views) {
 
       await page.unrouteAll()
       release = await openFirstHtml(page, "en/changelog/")
-      await page.getByRole("combobox", { name: "Language" }).selectOption("ja")
+      await chooseOption(page.getByRole("combobox", { name: "Language" }), "日本語")
       release()
       await expect(page).toHaveURL(/\/ja\/changelog\/$/)
     })

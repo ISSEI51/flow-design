@@ -21,7 +21,7 @@ export function SiteSelect<V extends string>({ label, hideLabel = false, value, 
         {/* setBrowserValues can write the value for the current theme into the first HTML. */}
         <SelectValue suppressHydrationWarning/>
       </SelectTrigger>
-      <SelectContent align="end">{options.map((option) => <SelectItem key={option.value} value={option.value} lang={option.lang}>{option.label}</SelectItem>)}</SelectContent>
+      <SelectContent align="end">{options.map((option) => <SelectItem key={option.value} className="pointer-coarse:min-h-11" value={option.value} lang={option.lang}>{option.label}</SelectItem>)}</SelectContent>
     </Select>
   </span>
 }

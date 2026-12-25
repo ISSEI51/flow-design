@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { chooseOption } from "./choose-option"
 import { readFile } from "node:fs/promises"
 
 const locations = [
@@ -125,7 +126,7 @@ test("theme, search, locale and keyboard focus remain usable", async ({ page }) 
   await expect(page.getByRole("combobox", { name: "Search documentation" })).toBeFocused()
   await page.keyboard.press("Escape")
   await expect(page.getByRole("button", { name: "Search" })).toBeFocused()
-  await page.getByRole("combobox", { name: "Language" }).selectOption("ja")
+  await chooseOption(page.getByRole("combobox", { name: "Language" }), "日本語")
   await expect(page).toHaveURL(/\/ja\/docs\/components\/button\/$/)
   const link = page.getByRole("navigation", { name: "メインナビゲーション" }).getByRole("link", { name: "Docs" })
   await link.focus()

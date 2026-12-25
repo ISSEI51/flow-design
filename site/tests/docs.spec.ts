@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { chooseOption } from "./choose-option"
 import { access, mkdir, readFile, readdir } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { resolve } from "node:path"
@@ -181,7 +182,7 @@ test("Docs index exposes every established item and localized routes", async ({ 
     await expect(command).toBeVisible()
     await expect(installation.getByText(pendingMessage, { exact: true })).toHaveCount(0)
   }
-  await page.getByRole("combobox", { name: "Language" }).selectOption("ja")
+  await chooseOption(page.getByRole("combobox", { name: "Language" }), "日本語")
   await expect(page).toHaveURL(/\/ja\/docs\/components\/button\/$/)
   await expect(page.getByText("処理を実行するための操作。ページの移動にはリンクを使う。").first()).toBeVisible()
   for (const heading of ["プレビュー", "導入", "設計仕様", "API リファレンス", "関連項目"]) await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible()

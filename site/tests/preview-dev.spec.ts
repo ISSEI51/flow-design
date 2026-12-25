@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "@playwright/test"
+import { chooseOption } from "./choose-option"
 import { createCustomerFromList, editCustomerFromDetail } from "./preview-form-routes"
 
 test("Docs direct Avatar preview uses initials and an accessible name without demo photos", async ({ page }) => {
@@ -95,7 +96,7 @@ test("direct Registry preview keeps its theme scoped and updates the code exampl
   await expect(host).toHaveClass(/dark/)
   expect(await host.evaluate((element) => getComputedStyle(element).getPropertyValue("--primary").trim())).toBe("#123456")
   expect(await page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(false)
-  await preview.getByLabel("Variant").selectOption("secondary")
+  await chooseOption(preview.getByLabel("Variant"), "secondary")
   await preview.getByRole("tab", { name: "Code" }).click()
   await expect(preview.locator("pre")).toContainText('variant="secondary"')
   await preview.getByRole("tab", { name: "Preview" }).click()

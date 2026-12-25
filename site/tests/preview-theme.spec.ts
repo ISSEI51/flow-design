@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test"
+import { chooseOption } from "./choose-option"
 import { readFile } from "node:fs/promises"
 import { evaluateContrastPair, hex, pairs } from "../../scripts/tokens/contrast-core.mjs"
 
@@ -48,14 +49,14 @@ test("the Gallery theme switch moves the preview Sidebar between the light and d
   await expect(sidebar).toBeVisible()
   expect(await colors(sidebar)).toEqual({ background: "rgb(245, 245, 245)", color: "rgb(32, 32, 32)" })
   const theme = page.locator(".gallery-toolbar-selects").getByLabel("Theme")
-  await theme.selectOption("dark")
+  await chooseOption(theme, "Dark")
   await expect(frame.locator("html")).toHaveClass(/\bdark\b/)
   await expect(preview).toHaveAttribute("data-status", "ready")
   // --sidebar #272727 with --sidebar-foreground #f5f5f5; the current item uses --sidebar-accent #303030.
   await expect.poll(() => colors(sidebar)).toEqual({ background: "rgb(39, 39, 39)", color: "rgb(245, 245, 245)" })
   // The menu button animates color changes; wait for the end values.
   await expect.poll(() => colors(current)).toEqual({ background: "rgb(48, 48, 48)", color: "rgb(245, 245, 245)" })
-  await theme.selectOption("light")
+  await chooseOption(theme, "Light")
   await expect(frame.locator("html")).not.toHaveClass(/\bdark\b/)
   await expect.poll(() => colors(sidebar)).toEqual({ background: "rgb(245, 245, 245)", color: "rgb(32, 32, 32)" })
 })

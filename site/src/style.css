@@ -95,7 +95,7 @@ html.dark .theme-icon-light, html:not(.dark) .theme-icon-dark { display: none; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 /* The quiet background of the first screen. It fades out before the long texts. On it, the quiet texts have the colour of the others. */
 .page-background { position: absolute; z-index: -1; inset: 0 0 auto; height: max(40rem, min(100vh, 64rem)); overflow: hidden; mask-image: linear-gradient(#000 45%, transparent); }
-.page-background + .site-header ~ .main :is(.hero .intro, .gallery-heading > p, .gallery-detail-heading p, .gallery-detail-top, .gallery-toolbar .site-select-label, .gallery-viewport-size) { color: var(--foreground); }
+.page-background + .site-header ~ .main :is(.hero .intro, .gallery-heading > p, .gallery-detail-heading p, .gallery-detail-top, .gallery-toolbar .site-select-label, .gallery-viewport-size, .docs-skills > :is(.section-index, .docs-lead)) { color: var(--foreground); }
 @media print { .page-background { display: none; } .site-header { position: static; } }
 .hero-builder { padding: clamp(4rem, 7vw, 7rem) 0 clamp(3rem, 5vw, 5rem); }
 .hero-builder h1 { font-size: clamp(3.4rem, 6vw, 6rem); max-width: 860px; }

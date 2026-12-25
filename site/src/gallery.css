@@ -41,7 +41,7 @@
 .gallery-segment button[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); }
 .gallery-viewport, .gallery-toolbar-selects, .gallery-toolbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .7rem; }
 .gallery-viewport-size { color: var(--muted-foreground); font-size: .8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.gallery-toolbar-actions .gallery-zoom[aria-disabled="true"] { color: var(--muted-foreground); cursor: default; }
+.gallery-toolbar-actions .gallery-zoom[aria-disabled="true"] { opacity: .5; cursor: default; }
 /* The stage is the only frame and spans the .main box: the negative margin equals the .main side padding in style.css.
    Its content box, without the top and bottom rules, is the area available to the preview. */
 .gallery-stage { margin-inline: calc(-1 * clamp(1.25rem, 4vw, 4rem)); overflow: auto; height: clamp(26rem, calc(100vh - 9rem), 64rem); height: clamp(26rem, calc(100dvh - 9rem), 64rem); background: var(--muted); border-block: 1px solid var(--border); }

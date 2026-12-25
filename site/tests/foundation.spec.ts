@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test"
+import { chooseOption } from "./choose-option"
 import { mkdir } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { isPreviewRequest, isPreviewResponse, isControlledPreviewUrl, isTrustedSiteOrigin } from "../src/preview-contract"
@@ -25,7 +26,7 @@ test("explicit localized HTML and same-page language switch", async ({ page, req
   expect(html).toContain('<h1>設計から実装まで。</h1>')
   expect(html).toContain('rel="canonical" href="https://issei51.github.io/flow-design/ja/docs/"')
   await page.goto("ja/docs/")
-  await page.getByRole("combobox", { name: "言語" }).selectOption("en")
+  await chooseOption(page.getByRole("combobox", { name: "言語" }), "English")
   await expect(page).toHaveURL(/\/en\/docs\/$/)
   await expect(page.getByRole("heading", { name: "From design to implementation." })).toBeVisible()
 })

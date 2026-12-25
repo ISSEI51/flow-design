@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
+import { chooseOption } from "./choose-option"
 import { readdirSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 
@@ -108,13 +109,13 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
     const loads = countLoads(page)
     await page.goto("en/gallery/data-list/")
     await ready(page)
-    await page.getByRole("combobox", { name: "Color" }).selectOption("violet")
+    await chooseOption(page.getByRole("combobox", { name: "Color" }), "Violet")
     await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
     deploy()
     const before = await layout(page)
     await page.getByRole("button", { name: "Search", exact: true }).click()
     await expect(message(page)).toHaveText("Reload the page to search. What you entered here may be lost.Reload")
-    await expect(page.getByRole("combobox", { name: "Color" })).toHaveValue("violet")
+    await expect(page.getByRole("combobox", { name: "Color" })).toHaveText("Violet")
     expect(await layout(page)).toBe(before)
     expect(loads).toHaveLength(1)
     await page.getByRole("button", { name: "Reload", exact: true }).click()
@@ -182,7 +183,7 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
     const deploy = await twoVersions(page)
     await page.goto("en/gallery/data-list/?fullscreen=1")
     await ready(page)
-    await page.getByRole("combobox", { name: "Color" }).selectOption("violet")
+    await chooseOption(page.getByRole("combobox", { name: "Color" }), "Violet")
     const isOnTop = (locator: ReturnType<typeof message>) => locator.evaluate((element) => {
       const { x, y, width, height } = element.getBoundingClientRect()
       return element.contains(document.elementFromPoint(x + width / 2, y + height / 2))
@@ -300,7 +301,7 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
     await page.route("**/preview-frame/**", async (route) => { await held; await route.fulfill({ status: 404 }) })
     await page.goto("en/gallery/data-list/", { waitUntil: "commit" })
     await ready(page)
-    await page.getByRole("combobox", { name: "Theme" }).selectOption("dark")
+    await chooseOption(page.getByRole("combobox", { name: "Theme" }), "Dark")
     deploy()
     answer()
     const preview = page.locator(".managed-preview")
@@ -310,7 +311,7 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
     await expect(preview).toHaveAttribute("data-status", "loading")
     await expect(preview).toHaveAttribute("data-status", "error")
     expect(loads).toHaveLength(1)
-    await expect(page.getByRole("combobox", { name: "Theme" })).toHaveValue("dark")
+    await expect(page.getByRole("combobox", { name: "Theme" })).toHaveText("Dark")
     await expect(preview).toContainText("Reload the page to show the preview. What you entered here may be lost.")
     // The only instruction.
     await expect(page.locator(".gallery-status")).toHaveText("The screen could not load.")

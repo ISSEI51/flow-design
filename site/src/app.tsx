@@ -25,7 +25,7 @@ const heroLines: Partial<Record<SitePage["id"], Partial<Record<Locale, string[]>
 }
 
 const languages = [{ value: "ja", label: "日本語", lang: "ja" }, { value: "en", label: "English", lang: "en" }] as const
-const hasBackground = (id: SitePage["id"]) => id === "home" || id.startsWith("gallery")
+const hasBackground = (id: SitePage["id"]) => ["home", "philosophy", "docs-agent-skills"].includes(id) || id.startsWith("gallery")
 
 type NavPage = "philosophy" | "docs" | "gallery" | "docs-agent-skills"
 function navCurrent(pageId: SitePage["id"], id: NavPage): "page" | "location" | undefined {
