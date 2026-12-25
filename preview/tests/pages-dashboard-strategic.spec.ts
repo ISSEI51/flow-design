@@ -933,6 +933,8 @@ test.describe("Reference Application: the analysis context of Strategic Dashboar
     await page.waitForFunction(() => window.__fdReference !== undefined)
     await page.evaluate(() => window.__fdReference!.control.signInAs("usr_sato" as never))
     await expect(page.getByTestId("strategic-dashboard")).toBeVisible({ timeout: 10_000 })
+    // ホームになり得る画面は、利用開始の準備の状態が決まるまで操作できない（inert）。フォーカスを置く前に、終わるまで待つ
+    await expect(page.locator("[data-layout-pending]")).toHaveCount(0)
     await settle(page)
   }
   const frames = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
@@ -1131,6 +1133,8 @@ test.describe("Reference Application: the analysis context of Strategic Dashboar
     })
     const failure = failureOf(page)
     await expect(failure).toBeVisible({ timeout: 10_000 })
+    // openApp と同じく、画面を操作できるようになるまで待つ
+    await expect(page.locator("[data-layout-pending]")).toHaveCount(0)
     await retryWithKeyboard(page, failure, false)
     await expect(page.locator("main h1")).toBeFocused()
     await releaseContext(page)
