@@ -25,8 +25,8 @@ async function bundle(entry, plugin) {
 }
 const legacyItems = await previewLegacyInventory()
 const legacyImports = legacyItems.map((item, index) => `import { ${item.imported} as Preview${index} } from ${JSON.stringify(item.path)};`).join("\n")
-const legacyMap = legacyItems.map((item, index) => `[${JSON.stringify(item.id)}, Preview${index}]`).join(",")
-const legacyCode = `${legacyImports}\nimport { mountPreview } from ${JSON.stringify(bootstrap)}; const id = location.pathname === "/flow-design/preview-embed/" ? new URLSearchParams(location.search).get("id") : new URLSearchParams(location.hash.slice(1)).get("id"); const Page = new Map([${legacyMap}]).get(id); if (!Page) throw new Error("Unknown preview item"); mountPreview(Page);`
+const legacyMap = legacyItems.map((item, index) => `[${JSON.stringify(item.id)}, [Preview${index}, ${item.fullscreen}]]`).join(",")
+const legacyCode = `${legacyImports}\nimport { mountPreview } from ${JSON.stringify(bootstrap)}; const id = location.pathname === "/flow-design/preview-embed/" ? new URLSearchParams(location.search).get("id") : new URLSearchParams(location.hash.slice(1)).get("id"); const item = new Map([${legacyMap}]).get(id); if (!item) throw new Error("Unknown preview item"); mountPreview(...item);`
 const virtualEntry = (code) => ({
   name: "flow-design-preview-item-entry",
   resolveId(id) { if (id.endsWith("virtual:preview-item")) return "\0preview-item" },
@@ -41,7 +41,7 @@ const siteDemos = { "pages-initial-setup": { imported: "InitialSetupDemo", path:
 const pageJs = {}
 for (const page of await previewPageInventory()) {
   const item = { ...page, ...siteDemos[page.id] }
-  const entryCode = `import { ${item.imported} as Page } from ${JSON.stringify(item.path)}; import { mountPreview } from ${JSON.stringify(bootstrap)}; mountPreview(Page);`
+  const entryCode = `import { ${item.imported} as Page } from ${JSON.stringify(item.path)}; import { mountPreview } from ${JSON.stringify(bootstrap)}; mountPreview(Page, ${item.fullscreen});`
   const itemOutputs = await bundle("virtual:preview-item", virtualEntry(entryCode))
   const code = itemOutputs.find((output) => output.type === "chunk")?.code
   if (!code) throw new Error(`Preview Page bundle missing: ${item.id}`)
