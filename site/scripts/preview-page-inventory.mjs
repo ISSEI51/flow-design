@@ -24,7 +24,8 @@ async function catalogEntries(catalogPath, mainCatalog = false) {
     if (!imported) throw new Error(`Missing Preview import for ${match[1]}`)
     const closing = entries.indexOf("}", match.index)
     if (closing < 0) throw new Error(`Unclosed Preview entry: ${match[1]}`)
-    if (!/\bhidden:\s*true\b/.test(entries.slice(match.index, closing))) items.push({ id: match[1], ...imported })
+    const entry = entries.slice(match.index, closing)
+    if (!/\bhidden:\s*true\b/.test(entry)) items.push({ id: match[1], ...imported, fullscreen: /\bfullscreen:\s*true\b/.test(entry) })
   }
   if (parsed !== [...entries.matchAll(/\{\s*id:\s*"[a-z0-9-]+"/g)].length) throw new Error(`Unsupported Preview catalog shape: ${catalogPath}`)
   return items

@@ -9,7 +9,10 @@ import type { Locale } from "./content"
 import "../../preview/src/app.css"
 import "./preview-frame.css"
 
-export function mountPreview(Page: ComponentType<{ locale?: Locale }>) {
+/** fullscreen is the field of the preview catalogs (preview/src/catalog.ts): the item shows a whole application screen, which reaches the
+ * frame. Every other item gets the page margin of Page Layout. The margin lies inside the frame, so the frame, and with it the media
+ * queries of the item, keeps the selected width. */
+export function mountPreview(Page: ComponentType<{ locale?: Locale }>, fullscreen: boolean) {
   const mount = document.getElementById("preview-root")
   if (!mount) throw new Error("Missing preview root")
   const root = createRoot(mount)
@@ -18,7 +21,7 @@ export function mountPreview(Page: ComponentType<{ locale?: Locale }>) {
   let locale: Locale = "ja"
   // Without glass the provider stays with no groups, so switching the surface keeps the state of the page.
   let glass = false
-  const render = () => root.render(<PreviewLocaleProvider key={locale} locale={locale}><GlassProvider parts={glass ? undefined : []}><ToastProvider key={revision}><TooltipProvider><div className="min-h-dvh bg-background text-foreground"><Page locale={locale} /></div><Toaster aria-label={locale === "en" ? "Notifications" : undefined} closeLabel={locale === "en" ? "Close notification" : undefined} /></TooltipProvider></ToastProvider></GlassProvider></PreviewLocaleProvider>)
+  const render = () => root.render(<PreviewLocaleProvider key={locale} locale={locale}><GlassProvider parts={glass ? undefined : []}><ToastProvider key={revision}><TooltipProvider><div className={`min-h-dvh bg-background text-foreground${fullscreen ? "" : " p-4 md:p-6"}`}><Page locale={locale} /></div><Toaster aria-label={locale === "en" ? "Notifications" : undefined} closeLabel={locale === "en" ? "Close notification" : undefined} /></TooltipProvider></ToastProvider></GlassProvider></PreviewLocaleProvider>)
   window.__fdPreviewRender = (request: PreviewRequest) => {
     const html = document.documentElement
     for (const name of activeTokenNames) html.style.removeProperty(name)
