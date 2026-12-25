@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test"
 
 for (const locale of ["ja", "en"] as const) for (const theme of ["light", "dark"] as const) {
-  test(`${locale} ${theme}: a narrow header shows the whole language name on one line`, { tag: "@webkit" }, async ({ page }) => {
+  test(`${locale} ${theme}: a narrow header shows the whole language name, or up to 384 px its icon, on one line`, { tag: "@webkit" }, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem("flow-design-theme", value), theme)
-    for (const width of [320, 350, 390]) {
+    for (const width of [320, 350, 384, 385, 390]) {
       await page.setViewportSize({ width, height: 700 })
       await page.goto(`${locale}/`)
       await page.evaluate(() => document.fonts.ready)
@@ -20,10 +20,15 @@ for (const locale of ["ja", "en"] as const) for (const theme of ["light", "dark"
         const needed = natural.getBoundingClientRect().width
         natural.remove()
         const mark = document.querySelector(".wordmark")!
-        return { boxes, needed, markLines: mark.getBoundingClientRect().height / parseFloat(getComputedStyle(mark).fontSize), sideways: document.documentElement.scrollWidth - innerWidth }
+        return { boxes, needed, name: select.querySelector("[data-slot=select-value]")!.getBoundingClientRect().width, icon: select.querySelector("svg")!.checkVisibility(), markLines: mark.getBoundingClientRect().height / parseFloat(getComputedStyle(mark).fontSize), sideways: document.documentElement.scrollWidth - innerWidth }
       })
       const [mark, search, select, themeButton, menu] = header.boxes
       expect(select.width, `${width} px: the select has room for the name`).toBeGreaterThanOrEqual(header.needed - 0.1)
+      expect(header.icon).toBe(true)
+      if (width <= 384) expect(header.name, `${width} px: only the icon`).toBeLessThanOrEqual(1)
+      else expect(header.name, `${width} px: the name`).toBeGreaterThan(20)
+      // The name of the control and its value stay for assistive technology.
+      await expect(page.getByRole("combobox", { name: locale === "ja" ? "言語" : "Language", exact: true })).toHaveText(locale === "ja" ? "日本語" : "English")
       for (const [index, box] of header.boxes.entries()) {
         expect(Math.abs(box.middle - mark.middle), `${width} px: item ${index} is on the line`).toBeLessThanOrEqual(2)
         if (index > 0) expect(box.left, `${width} px: item ${index} does not cover the one before it`).toBeGreaterThanOrEqual(header.boxes[index - 1].right - 0.1)
@@ -31,7 +36,8 @@ for (const locale of ["ja", "en"] as const) for (const theme of ["light", "dark"
       expect(header.markLines, `${width} px: Flow Design is one line`).toBeLessThan(2)
       expect(menu.right).toBeLessThanOrEqual(width)
       expect(header.sideways).toBe(0)
-      for (const button of [search, themeButton, menu]) { expect(button.width).toBeGreaterThanOrEqual(40); expect(button.height).toBeGreaterThanOrEqual(40) }
+      const size = width <= 384 ? 44 : 40
+      for (const button of [search, select, themeButton, menu]) { expect(button.width).toBeGreaterThanOrEqual(size); expect(button.height).toBeGreaterThanOrEqual(size) }
     }
   })
 }
@@ -101,5 +107,35 @@ for (const locale of ["ja", "en"] as const) test(`${locale}: text of 200 % leave
     await button.click()
     expect(await page.locator("#mobile-nav").evaluate((menu) => menu.getBoundingClientRect().top), `${width} px`).toBeGreaterThanOrEqual(end - 2)
     await button.click()
+  }
+})
+
+// The fonts of Linux draw the texts wider than those of macOS, so a header that fits on one can leave the window on the other.
+const widerText = "body * { letter-spacing: .055em !important } body .wordmark { letter-spacing: .01em !important }"
+for (const locale of ["ja", "en"] as const) test(`${locale}: text that is about 10 % wider leaves the header on one line and every control in the window`, { tag: "@webkit" }, async ({ page }) => {
+  for (const path of ["docs/components/button/", "gallery/data-list/", "theme-builder/"]) {
+    await page.goto(`${locale}/${path}`)
+    const mark = () => page.locator(".wordmark").evaluate((element) => element.getBoundingClientRect().width)
+    const before = await mark()
+    await page.addStyleTag({ content: widerText })
+    expect(await mark()).toBeGreaterThan(before * 1.08)
+    // The header is the same on every page; the pages after the first only need the widths of their own steps.
+    const widths = path.startsWith("docs") ? [...Array.from({ length: 41 }, (_, index) => 320 + index * 4), 600, 768, 960, 961, 976, 1024, 1280, 1440] : [320, 360, 390, 480, 600, 768, 961, 1024, 1440]
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 800 })
+      const state = await page.evaluate(() => {
+        const bar = document.querySelector(".header-inner")!.getBoundingClientRect()
+        const items = [...document.querySelectorAll(".wordmark, .desktop-nav > a, .header-actions > *")].filter((element) => element.checkVisibility()).map((element) => element.getBoundingClientRect())
+        const controls = [...document.querySelectorAll("main :is(button, a, input, select, [role=combobox]), .docs-aside a")].filter((element) => element.checkVisibility() && !element.closest("pre, table, .docs-props, .gallery-stage"))
+        return {
+          sideways: document.documentElement.scrollWidth - innerWidth,
+          outside: items.filter((item) => item.left < bar.left || item.right > bar.right).length,
+          lines: items.filter((item) => Math.abs((item.top + item.bottom) / 2 - (items[0].top + items[0].bottom) / 2) > 2).length,
+          overlaps: items.filter((item, index) => index > 0 && item.left < items[index - 1].right - 0.1).length,
+          cut: controls.filter((element) => { const { left, right } = element.getBoundingClientRect(); return left < -1 || right > innerWidth + 1 }).map((element) => element.textContent),
+        }
+      })
+      expect(state, `${path} ${width} px`).toEqual({ sideways: 0, outside: 0, lines: 0, overlaps: 0, cut: [] })
+    }
   }
 })
