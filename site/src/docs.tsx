@@ -210,6 +210,7 @@ function GlassContent({ page, locale, theme }: { page: SitePage; locale: Locale;
     <p>{ja ? "一部のグループだけをガラスで表示する。" : "Use glass for some of the groups."}</p><CopyBlock code={glassCode.parts} locale={locale}/>
     <p>{ja ? "1 つの部品だけを標準の面で表示する。" : "Keep one part on the standard surface."}</p><CopyBlock code={glassCode.solid} locale={locale}/>
     <p>{ja ? "画像や濃い色の面の上に置く Button と入力欄には、surface=\"solid\" を付ける。" : "Use surface=\"solid\" for buttons and fields on images and strongly coloured areas."}</p>
+    <p>{ja ? "muted の面の上に置く Outline の Button にも、surface=\"solid\" を付ける。" : "Use it also for outline buttons on a muted surface."}</p>
     <p>{ja ? "Sidebar とヘッダーを内容の上に重ねる。" : "Let the content pass below the Sidebar and the header."}</p><CopyBlock code={glassCode.shell} locale={locale}/>
     <h2>{ja ? "標準の面で表示する場合" : "When the standard surface is shown"}</h2>
     <p>{ja ? "透明を減らす設定、コントラストを上げる設定、強制カラーモード、印刷、backdrop-filter のないブラウザーでは、標準の面で表示する。位置と大きさは変わらない。" : "The standard surface is used with reduced transparency, higher contrast, forced colors, in print, and in browsers without backdrop-filter. Positions and sizes stay the same."}</p>

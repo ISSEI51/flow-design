@@ -50,6 +50,7 @@ import { GlassProvider } from "@/flow-design/glass/glass"
 - 表の中のボタンと Checkbox も、背後をぼかさない。
 - 背景に模様や画像を置かなくても使える。背景を置く場合も、文字の背後に強い模様を置かない。
 - 画像や濃い色の面の上に置く Button と入力欄には、`surface="solid"` を付ける。ガラスの面では、背後の色によって文字が読めなくなる。
+- `muted` の面の上に置く Outline の Button にも、`surface="solid"` を付ける。ガラスの Outline は縁の光だけで表示し、枠と面のコントラストが 3:1 に届かないため、押せる範囲がわかりにくくなる。
 - 製品が `className` で背景の色を変えた Button などは、製品の色のまま表示する。
 
 ### 浮かぶ Sidebar とヘッダー
