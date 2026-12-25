@@ -209,7 +209,7 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
 
   return (
     <AppShell overlay={glass} className={cn(glass && "isolate", background && "[&_[data-slot=page-layout]]:rounded-3xl [&_[data-slot=page-layout]]:bg-background") || undefined} sidebarOpen={sidebarOpen} onSidebarOpenChange={setSidebarOpen} keyboardShortcut={false} skipLinkLabel={locale === "en" ? "Skip to main content" : undefined} data-testid="app-shell" data-user={scope.userId} data-workspace={scope.workspaceId} data-access={verified ? "verified" : grants ? "checking" : "pending"}>
-      {background && <GlassBackground />}
+      {background && <GlassBackground side="start" />}
       <AppSidebar floating={glass} router={router} session={session} scope={scope} setWorkspace={setWorkspace} backend={backend} shown={shown} grants={grants} home={home} workspaceName={workspaceName} locale={locale} />
       <AppShellBody className={background ? "bg-transparent" : undefined}>
         <AppShellHeader className="@container/app-header">

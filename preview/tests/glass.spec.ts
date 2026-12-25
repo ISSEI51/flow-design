@@ -201,7 +201,7 @@ test.describe("legibility", () => {
         if (on) for (const [name, value] of Object.entries({ "--background": "#151515", "--foreground": "#f5f5f5", "--popover": "#242424", "--popover-foreground": "#f5f5f5", "--accent-foreground": "#f5f5f5", "--destructive": "#ff8585", "--primary": "#ededed", "--primary-foreground": "#151515" })) document.documentElement.style.setProperty(name, value)
       }, dark)
       const surfaces = [["絞り込み", page.getByRole("dialog", { name: "絞り込み" })], ["操作", page.getByRole("menu")]] as const
-      for (const behind of ["黒", "白", "グラフの棒", "輪の背景", "部品"]) {
+      for (const behind of ["黒", "白", "グラフの棒", "灰色の面", "部品"]) {
         await page.getByRole("tab", { name: behind, exact: true }).click()
         for (const [name, surface] of surfaces) {
           await page.getByTestId("glass-menus").getByRole("button", { name, exact: true }).click()
@@ -416,4 +416,94 @@ test.describe("Sidebar and header", { tag: "@webkit" }, () => {
     expect(filter).toContain("blur")
     expect(filter).toContain("brightness")
   })
+})
+
+test.describe("grey planes", { tag: "@webkit" }, () => {
+  // 暗い色は、サイトの Gallery が使う値（site/src/preview-theme.css）と、サイトの値（site/src/site-theme.css）
+  const themes: Record<string, Record<string, string>> = {
+    light: {},
+    "dark, preview": { "--background": "#151515", "--foreground": "#f5f5f5", "--muted-foreground": "#b4b4b4" },
+    "dark, site": { "--background": "#000000", "--foreground": "#f5f5f5", "--muted-foreground": "#bdbdbd" },
+  }
+  for (const [theme, colors] of Object.entries(themes)) {
+    test(`text reaches 4.5:1 everywhere on the planes, ${theme}`, async ({ page }) => {
+      await page.route("**/ssr.html*", async (route) => {
+        const res = await route.fetch()
+        await route.fulfill({ response: res, body: (await res.text()).replace("/src/ssr/client.tsx", "/src/ssr/glass-harness.tsx") })
+      })
+      await page.goto("/ssr.html?part=background")
+      await page.waitForSelector("html[data-ready]")
+      await expect(page.locator("[data-slot=glass-background]")).toHaveCount(2)
+      // 2 つの背景の gradient の id は重ならず、それぞれの面が自分の gradient を使う
+      const uses = await page.locator("[data-slot=glass-background]").evaluateAll((all) => all.map((svg) => ({
+        ids: [...svg.querySelectorAll("radialGradient")].map((el) => el.id),
+        fills: [...svg.querySelectorAll("circle")].map((el) => /url\("?#([^")]+)/.exec(el.getAttribute("fill")!)?.[1]).filter(Boolean),
+      })))
+      for (const { ids, fills } of uses) expect(fills).toEqual(ids)
+      expect(new Set(uses.flatMap(({ ids }) => ids)).size).toBe(12)
+
+      await page.evaluate((values) => {
+        document.documentElement.classList.toggle("dark", Object.keys(values).length > 0)
+        for (const [name, value] of Object.entries(values)) document.documentElement.style.setProperty(name, value)
+      }, colors)
+      const shot = (await page.screenshot({ scale: "css" })).toString("base64")
+      const pixels = await page.evaluate(async (data) => {
+        const image = new Image()
+        image.src = `data:image/png;base64,${data}`
+        await image.decode()
+        const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height })
+        const context = canvas.getContext("2d", { willReadFrequently: true })!
+        context.drawImage(image, 0, 0)
+        const bytes = context.getImageData(0, 0, image.width, image.height).data
+        const colors = new Map<string, [number, number, number]>()
+        for (let i = 0; i < bytes.length; i += 4) colors.set(`${bytes[i]},${bytes[i + 1]},${bytes[i + 2]}`, [bytes[i], bytes[i + 1], bytes[i + 2]])
+        return [...colors.values()]
+      }, shot)
+      expect(pixels.length, "面の濃さが変わる").toBeGreaterThan(5)
+      // 補助の文字は、ライトでは #505050（docs/web/glass.md）、ダークでは muted-foreground
+      for (const name of ["var(--foreground)", theme === "light" ? "#505050" : "var(--muted-foreground)"]) {
+        const { rgb } = parseColor(await page.evaluate((value) => {
+          const el = document.body.appendChild(document.createElement("i"))
+          el.style.color = value
+          const { color } = getComputedStyle(el)
+          el.remove()
+          return color
+        }, name))
+        expect(Math.min(...pixels.map((pixel) => contrast(rgb, pixel))), name).toBeGreaterThanOrEqual(4.5)
+      }
+    })
+  }
+
+  for (const dir of ["ltr", "rtl"]) {
+    test(`the centre lies at the end side, and with side="start" at the start side, ${dir}`, async ({ page }) => {
+      await page.route("**/ssr.html*", async (route) => {
+        const res = await route.fetch()
+        await route.fulfill({ response: res, body: (await res.text()).replace("/src/ssr/client.tsx", "/src/ssr/glass-harness.tsx") })
+      })
+      await page.goto("/ssr.html?part=background")
+      await page.waitForSelector("html[data-ready]")
+      await page.evaluate((value) => { document.documentElement.dir = value }, dir)
+      for (const side of ["end", "start"]) {
+        const shot = (await page.getByTestId(side).screenshot({ scale: "css" })).toString("base64")
+        // 左と右の 3 分の 1 の、灰色の平均の濃さ
+        const [left, right] = await page.evaluate(async (data) => {
+          const image = new Image()
+          image.src = `data:image/png;base64,${data}`
+          await image.decode()
+          const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height })
+          const context = canvas.getContext("2d", { willReadFrequently: true })!
+          context.drawImage(image, 0, 0)
+          const third = Math.floor(image.width / 3)
+          return [0, image.width - third].map((x) => {
+            const { data: bytes } = context.getImageData(x, 0, third, image.height)
+            let sum = 0
+            for (let i = 0; i < bytes.length; i += 4) sum += 255 - bytes[i]
+            return sum / (bytes.length / 4)
+          })
+        }, shot)
+        const centre = (side === "end") === (dir === "ltr") ? right : left
+        expect(centre, side).toBeGreaterThan((centre === right ? left : right) + 5)
+      }
+    })
+  }
 })

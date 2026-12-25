@@ -9,5 +9,5 @@ export function surfaceParts(search: string): SurfaceGroup[] | undefined {
   return value === "glass" ? [...groups] : groups.filter((group) => value.split(",").includes(group))
 }
 
-/** URL の ?background=rings で、業務アプリの例の背後に GlassBackground を置く */
-export const previewBackground = () => new URLSearchParams(window.location.search).get("background") === "rings"
+/** URL の ?background=planes で、業務アプリの例の背後に GlassBackground を置く */
+export const previewBackground = () => new URLSearchParams(window.location.search).get("background") === "planes"

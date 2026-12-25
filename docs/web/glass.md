@@ -73,7 +73,7 @@ import { GlassProvider } from "@/flow-design/glass/glass"
 
 ### 背景（任意）
 
-`GlassBackground` は、ガラスの面の背後に置く静かな背景である。使わなくてもよい。`position: relative` と `isolation: isolate` を持つ要素の、最初の子として置く。
+`GlassBackground` は、ガラスの面の背後に置く静かな背景である。灰色の薄い面を 6 枚重ねて描き、中心は、行の終わりの側（左から右の画面では右）の下に置く。使わなくてもよい。`position: relative` と `isolation: isolate` を持つ要素の、最初の子として置く。
 
 ```tsx
 import { GlassBackground } from "@/flow-design/glass/glass-background"
@@ -83,6 +83,12 @@ import { GlassBackground } from "@/flow-design/glass/glass-background"
   <App />
 </div>
 ```
+
+行の始めの側に Sidebar がある画面では、`side="start"` を指定する。中心が Sidebar の側に移り、面の縁が Sidebar の背後を通るため、ガラスが見えやすくなる。
+
+面の上に直接置く文字には `foreground` を使う。補助の文字を直接置く場合は、ライトでは `#505050` か、それより濃い灰色を使う。`muted-foreground` は、ライトでは面の濃い所で 4.5:1 に届かないため、不透明の面かガラスの面の上だけで使う。
+
+下端を薄くするなどの調整は、使う側が行う。
 
 App Shell に置く場合は、`AppShell` に `isolate`、`AppShellBody` に `bg-transparent` を付ける。
 
@@ -113,6 +119,8 @@ App Shell に置く場合は、`AppShell` に `isolate`、`AppShellBody` に `bg
 | `--glass-destructive-share`、`--glass-destructive-highlighted-share` | 破壊的な操作とエラーの文字で、`--destructive` を残す割合。後の値は、ハイライトした項目 | 42%、30% | 36%、8% |
 | `--glass-blur` | 背後のぼかし | 10px | 10px |
 | `--glass-sidebar-saturation`、`--glass-saturation` | 背後の色の強さ | 3、1.7 | 2.5、1.8 |
+| `--glass-background` | `GlassBackground` の地の色 | `--background` | `--background` |
+| `--glass-background-plane` | `GlassBackground` の面の灰色 | `#8f949c` | `#55585e` |
 | `--glass-surface-rim`、`--glass-rim`、`--glass-tint-rim` | 縁の光と影 | | |
 
 浮く面は動く内容の上に重なるため、背後が真っ黒でも真っ白でも、選択中の項目の文字が 4.5:1 以上になる濃さにしている。Sidebar の背後にいつも静かな背景だけがある製品では、`--glass-sidebar-density` を下げてよい（例：ライト 40%、ダーク 62%）。下げる場合は、製品の画面で文字のコントラストを確かめる。

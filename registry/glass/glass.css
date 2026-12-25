@@ -43,11 +43,9 @@
   --glass-tint: linear-gradient(180deg, rgb(0 0 0 / 0.16), rgb(0 0 0 / 0.08));
   --glass-tint-line: rgb(255 255 255 / 0.3);
   --glass-tint-rim: inset 0 0 5px rgb(255 255 255 / 0.3), 0 2px 7px rgb(0 0 0 / 0.1);
-  /* GlassBackground の色 */
-  --glass-background: #f3f5f9;
-  --glass-background-1: #b3c8f0;
-  --glass-background-2: #bfdedd;
-  --glass-background-3: #f0dfc6;
+  /* GlassBackground の色。面の上に直接置く文字の色は、docs/web/glass.md の「背景」を参照 */
+  --glass-background: var(--background);
+  --glass-background-plane: #8f949c;
 }
 
 .dark {
@@ -75,10 +73,8 @@
   --glass-tint: linear-gradient(180deg, rgb(20 20 40 / 0.16), rgb(20 20 40 / 0.04));
   --glass-tint-line: rgb(0 0 0 / 0.2);
   --glass-tint-rim: inset 0 0 5px rgb(0 0 0 / 0.28), 0 2px 7px rgb(0 0 0 / 0.2);
-  --glass-background: #14171d;
-  --glass-background-1: #24406e;
-  --glass-background-2: #1f4d52;
-  --glass-background-3: #4a3b24;
+  --glass-background: var(--background);
+  --glass-background-plane: #55585e;
 }
 
 @media screen and (prefers-contrast: no-preference) and (forced-colors: none) {

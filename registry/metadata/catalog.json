@@ -1502,7 +1502,8 @@
       "document": "docs/web/glass.md",
       "registryDependencies": [
         "foundation",
-        "support-lib-surface"
+        "support-lib-surface",
+        "support-lib-utils"
       ],
       "npmDependencies": [],
       "status": "verified",
