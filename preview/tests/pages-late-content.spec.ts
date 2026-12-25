@@ -824,6 +824,7 @@ test.describe("a Dialog opens with the effect of the action", { tag: "@webkit" }
   // 待っている間に利用者がほかの操作を始めた場合と、対象がなくなった場合は、後から Dialog を開かない
   const others: [string, (page: Page) => Promise<void>][] = [
     ["the menu of another row is opened", async (page) => { await menuButton(page, TANAKA).click(); await expect(menuButton(page, TANAKA)).toHaveAttribute("aria-expanded", "true") }],
+    ["the menu of an invitation is opened", async (page) => { const other = page.getByTestId("members-list").getByRole("row").filter({ has: page.locator("[data-status=invited]") }).first().locator("button[aria-haspopup=menu]"); await other.click(); await expect(other).toHaveAttribute("aria-expanded", "true") }],
     ["the details of another row are opened", async (page) => { await fromMenu(page, TANAKA, 0); await expect(page.getByTestId("members-sheet")).toBeVisible() }],
     ["the invitation is opened", async (page) => { await page.getByTestId("members-invite").click(); await expect(page.getByTestId("members-invite-dialog")).toBeVisible() }],
     ["the row disappears", async (page) => { await page.getByTestId("members-search").locator("input").or(page.locator("input[data-testid=members-search]")).first().fill("misaki"); await expect(row(page, TAKAHASHI)).toHaveCount(0) }],
@@ -844,6 +845,67 @@ test.describe("a Dialog opens with the effect of the action", { tag: "@webkit" }
       await expect(page.getByTestId("members-confirm")).toHaveCount(0)
       await expect(page.locator("[aria-haspopup=menu][aria-busy=true]")).toHaveCount(0)
     })
+
+  // 押す前から残っている状態で、押した操作を止めない
+  const actions = [["members-sheet-remove", "members-menu-remove", "members-confirm"], ["members-sheet-role", "members-menu-role", "members-role-dialog"]]
+  const opensDialog = async (page: Page, press: () => Promise<void>, popup: string) => {
+    await press()
+    await openedOverlay(page.getByTestId(popup))
+    await page.keyboard.press("Escape")
+    await expect(page.getByTestId(popup)).toHaveCount(0)
+  }
+  test("the actions of the details work after an open menu of another row disappeared", async ({ page }) => {
+    await open(page, "ja")
+    const sheet = page.getByTestId("members-sheet")
+    for (const [item, , popup] of actions) {
+      await menuButton(page, TAKAHASHI).click()
+      await expect(page.getByRole("menu")).toBeVisible()
+      await hold(page, "access.get")
+      await recheckAccess(page)
+      await expect(page.getByTestId("members-access-pending")).toBeAttached()
+      await expect(page.getByRole("menu")).toHaveCount(0)
+      await release(page, "access.get")
+      await checkEnded(page)
+      await row(page, TANAKA).getByRole("button", { name: await nameIn(page, TANAKA) }).first().click()
+      await openedOverlay(sheet)
+      await opensDialog(page, () => sheet.getByTestId(item).click(), popup)
+      await page.keyboard.press("Escape")
+      await expect(sheet).toHaveCount(0)
+    }
+  })
+
+  test("the actions work while a dialog of the product that was open before stays open", async ({ page }) => {
+    await open(page, "ja")
+    await page.evaluate(() => {
+      const other = document.createElement("div")
+      other.setAttribute("role", "dialog")
+      other.setAttribute("aria-label", "view")
+      other.setAttribute("data-open", "")
+      document.body.append(other)
+    })
+    const sheet = page.getByTestId("members-sheet")
+    for (const [, item, popup] of actions) await opensDialog(page, () => fromMenu(page, TAKAHASHI, item), popup)
+    await fromMenu(page, TANAKA, 0)
+    await openedOverlay(sheet)
+    for (const [item, , popup] of actions) await opensDialog(page, () => sheet.getByTestId(item).click(), popup)
+  })
+
+  test("a second action that is pressed during the wait replaces the first", async ({ page }) => {
+    await open(page, "ja")
+    await hold(page, "members.impact")
+    await fromMenu(page, TANAKA, 0)
+    const sheet = page.getByTestId("members-sheet")
+    await openedOverlay(sheet)
+    const [remove, role] = [sheet.getByTestId("members-sheet-remove"), sheet.getByTestId("members-sheet-role")]
+    await remove.click()
+    await expect(remove).toHaveAttribute("aria-busy", "true")
+    await role.click()
+    await expect(role).toHaveAttribute("aria-busy", "true")
+    await expect(remove).not.toHaveAttribute("aria-busy", "true")
+    await release(page, "members.impact")
+    await openedOverlay(page.getByTestId("members-role-dialog"))
+    await expect(page.getByTestId("members-confirm")).toHaveCount(0)
+  })
 })
 
 // Data List の条件の Drawer（狭い幅だけで使う）。担当者の候補は、開いた後に届くことがある
