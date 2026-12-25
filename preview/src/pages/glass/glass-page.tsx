@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Download, Plus } from "lucide-react"
 
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -42,7 +43,7 @@ const groups: readonly { id: SurfaceGroup; ja: string; en: string }[] = [
   { id: "control", ja: "操作部品", en: "Controls" },
 ]
 
-const behindClass = { none: "", rings: "", black: "bg-black", white: "bg-white", chart: "bg-[repeating-linear-gradient(90deg,#2563eb_0_3rem,transparent_3rem_5rem)]" }
+const behindClass = { none: "", rings: "", parts: "", black: "bg-black", white: "bg-white", chart: "bg-[repeating-linear-gradient(90deg,#2563eb_0_3rem,transparent_3rem_5rem)]" }
 type Behind = keyof typeof behindClass
 
 export function GlassPage() {
@@ -53,6 +54,7 @@ export function GlassPage() {
   const behindNames: Record<Behind, string> = {
     none: t("なし", "None"),
     rings: t("輪の背景", "Rings"),
+    parts: t("部品", "Parts"),
     chart: t("グラフの棒", "Chart bars"),
     black: t("黒", "Black"),
     white: t("白", "White"),
@@ -89,6 +91,26 @@ export function GlassPage() {
   )
 }
 
+/** ガラスの背後に置く部品。面が大きく、色の濃いもの */
+function PartsBehind({ t }: { t: (ja: string, english: string) => string }) {
+  return (
+    <GlassProvider parts={[]}>
+      <div inert className="absolute inset-0 -z-1 grid grid-cols-2 content-start gap-2 overflow-hidden px-2 pt-20">
+        <Button className="h-20">{t("登録", "Add")}</Button>
+        <Button variant="destructive" className="h-20">{t("削除", "Delete")}</Button>
+        {(["success", "warning", "destructive", "info"] as const).map((variant) => (
+          <Alert key={variant} variant={variant}>
+            <AlertTitle>{t("取り込みの結果", "Import result")}</AlertTitle>
+            <AlertDescription>{t("12 件を確認してください。", "Check 12 records.")}</AlertDescription>
+          </Alert>
+        ))}
+        <div className="h-20 bg-primary" />
+        <div className="h-20 bg-foreground" />
+      </div>
+    </GlassProvider>
+  )
+}
+
 function GlassParts({ t, behind }: { t: (ja: string, english: string) => string; behind: Behind }) {
   const { toast } = useToast()
   const [view, setView] = useState("table")
@@ -115,7 +137,7 @@ function GlassParts({ t, behind }: { t: (ja: string, english: string) => string;
               <SelectTrigger aria-label={t("地域", "Region")}><SelectValue /></SelectTrigger>
               <SelectContent>{regions.map((name, i) => <SelectItem key={i} value={`${i}`}>{name}</SelectItem>)}</SelectContent>
             </Select>
-            <DatePicker />
+            <div><DatePicker /></div>
             <Textarea aria-label={t("メモ", "Notes")} placeholder={t("メモ", "Notes")} />
           </div>
           <div className="flex flex-wrap items-center gap-6">
@@ -140,6 +162,7 @@ function GlassParts({ t, behind }: { t: (ja: string, english: string) => string;
       <Section title={t("メニューと Dialog", "Menus and dialogs")}>
         <div data-testid="glass-menus" className={`relative isolate flex min-h-[26rem] flex-wrap content-start items-start gap-3 overflow-hidden rounded-xl border border-border p-6 ${behindClass[behind]}`}>
           {behind === "rings" && <GlassBackground />}
+          {behind === "parts" && <PartsBehind t={t} />}
           <Popover>
             <PopoverTrigger render={<Button variant="secondary" />}>{t("絞り込み", "Filters")}</PopoverTrigger>
             <PopoverContent align="start" aria-label={t("絞り込み", "Filters")}>

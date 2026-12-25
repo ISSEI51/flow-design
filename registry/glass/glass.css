@@ -11,6 +11,7 @@
   --glass-success: var(--success);
   --glass-warning: var(--warning);
   --glass-info: var(--info);
+  --glass-destructive: var(--destructive);
   /* 浮く面の濃さ（--popover の割合）、ぼかし、彩度。製品で変える場合は、この値を変える */
   --glass-sidebar-density: 40%;
   --glass-header-density: 46%;
@@ -18,7 +19,12 @@
   --glass-blur: 10px;
   --glass-sidebar-saturation: 2.4;
   --glass-saturation: 1.7;
-  /* 背後の絵の明るさの下限（37%）。色を重ねる前に暗い所だけを明るくし、背後が黒でも文字を 4.5:1 以上にする。明るい所は変わらない */
+  /* 面の上の文字とアイコン。背後が見えるため、標準の文字の色より濃くする */
+  --glass-foreground: #000;
+  /* 破壊的な操作とエラーの文字で、--destructive を残す割合。後の値は、ハイライトした項目 */
+  --glass-destructive-share: 42%;
+  --glass-destructive-highlighted-share: 30%;
+  /* 背後の絵の明るさの下限（37%）。色を重ねる前に暗い所だけを明るくする。明るい所は変わらない。Safari には効かない（下の @supports） */
   --glass-limit: invert(1) brightness(1.5873) brightness(0.63) invert(1);
   --glass-surface-rim: inset 0 0 0 1px rgb(255 255 255 / 0.4), inset 0 1px 2px rgb(255 255 255 / 0.7),
     inset 0 0 14px 1px rgb(255 255 255 / 0.18), 0 0 0 0.5px rgb(0 0 0 / 0.22), 0 8px 40px rgb(0 0 0 / 0.12);
@@ -52,6 +58,9 @@
   --glass-menu-density: 62%;
   --glass-sidebar-saturation: 1.9;
   --glass-saturation: 1.8;
+  --glass-foreground: #fff;
+  --glass-destructive-share: 36%;
+  --glass-destructive-highlighted-share: 12%;
   /* 背後の絵の明るさの上限（72%） */
   --glass-limit: brightness(1.3889) brightness(0.72);
   --glass-surface-rim: inset 0 0 0 0.5px rgb(255 255 255 / 0.12), inset 0 1px 1px rgb(255 255 255 / 0.18),
@@ -76,6 +85,15 @@
   --glass-background-3: #4a3b24;
 }
 
+/*
+ * Safari（WebKit）は backdrop-filter の brightness() で明るさを制限しない。どの内容の上にも開くメニューと Dialog だけを、
+ * 背後が真っ黒でも真っ白でも文字が 4.5:1 以上になる濃さにする。hanging-punctuation は WebKit だけが対応する。
+ */
+@supports (hanging-punctuation: first) {
+  :root { --glass-limit: ; --glass-menu-density: 58%; }
+  .dark { --glass-limit: ; --glass-menu-density: 72%; }
+}
+
 @media screen and (prefers-contrast: no-preference) and (forced-colors: none) {
   /* ---- 浮く面 */
   [data-surface="glass"]:where(.bg-popover, .bg-sidebar, .bg-background[role="dialog"], [data-slot="toast"]) {
@@ -87,14 +105,22 @@
     border-color: transparent;
     box-shadow: var(--glass-surface-rim);
     /* 面の上の色。背後が見えるため、補助の文字を濃くし、ハイライトと線を半透明にする */
+    color: var(--glass-foreground);
+    --foreground: var(--glass-foreground);
+    --popover-foreground: var(--glass-foreground);
+    --accent-foreground: var(--glass-foreground);
+    --secondary-foreground: var(--glass-foreground);
+    --sidebar-foreground: var(--glass-foreground);
+    --sidebar-accent-foreground: var(--glass-foreground);
+    --muted-foreground: var(--glass-foreground);
     --accent: color-mix(in srgb, var(--foreground) 9%, transparent);
     --secondary: var(--accent);
     --muted: var(--accent);
     --sidebar-accent: color-mix(in srgb, var(--foreground) 11%, transparent);
     --border: color-mix(in srgb, var(--foreground) 14%, transparent);
     --sidebar-border: var(--border);
-    --muted-foreground: color-mix(in srgb, var(--foreground) 92%, transparent);
-    /* 状態のアイコンを 3:1 以上にする */
+    /* 状態のアイコンを 3:1 以上、破壊的な操作とエラーの文字を 4.5:1 以上にする */
+    --destructive: color-mix(in srgb, var(--glass-destructive) var(--glass-destructive-share), var(--foreground));
     --success: color-mix(in srgb, var(--glass-success) 50%, var(--foreground));
     --warning: color-mix(in srgb, var(--glass-warning) 50%, var(--foreground));
     --info: color-mix(in srgb, var(--glass-info) 50%, var(--foreground));
@@ -110,7 +136,12 @@
     box-shadow: var(--glass-tint-rim);
   }
 
-  /* ---- 塗りの面 */
+  [data-surface="glass"] [data-variant="destructive"][data-highlighted] {
+    --destructive: color-mix(in srgb, var(--glass-destructive) var(--glass-destructive-highlighted-share), var(--foreground));
+  }
+
+  /* ---- 塗りの面。面の中の破壊的な操作のボタンは、標準の赤のまま */
+  [data-surface="glass"] .bg-destructive { --destructive: var(--glass-destructive); }
   [data-surface="glass"]:where(.bg-primary, .bg-destructive) {
     background-image: var(--glass-tint);
     background-origin: border-box;

@@ -50,6 +50,34 @@ test("localized Gallery detail offers responsive and full screen controls", asyn
   await expect(page.locator(".docs-heading > p:last-child")).toHaveText("経営の判断のために、事業の現在の状況、推移、増減の要因を、考える順に示す画面。")
 })
 
+test("the surface selector shows the preview with glass and keeps its state", async ({ page }) => {
+  await page.goto("/flow-design/ja/gallery/data-list/")
+  await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  const frame = page.frameLocator(".managed-preview iframe")
+  const surface = page.locator(".gallery-toolbar-selects").getByLabel("面")
+  const search = frame.getByRole("searchbox").or(frame.getByRole("textbox")).first()
+  await expect(search).toBeVisible()
+  await expect(surface).toHaveValue("solid")
+  await expect(frame.locator("[data-surface]")).toHaveCount(0)
+  await search.fill("A")
+  await surface.selectOption("glass")
+  await expect(search).toHaveAttribute("data-surface", "glass")
+  await expect(search).toHaveValue("A")
+  await page.getByRole("button", { name: "初期化" }).click()
+  await expect(surface).toHaveValue("solid")
+  await expect(frame.locator("[data-surface]")).toHaveCount(0)
+})
+
+test("the Glass page shows the preview and the usage", async ({ page }) => {
+  for (const [locale, usage] of [["ja", "使い方"], ["en", "Usage"]] as const) {
+    await page.goto(`/flow-design/${locale}/docs/glass/`)
+    await expect(page.getByRole("heading", { level: 1, name: "Glass" })).toBeVisible()
+    await expect(page.getByRole("heading", { level: 2, name: usage })).toBeVisible()
+    await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+    await expect(page.frameLocator(".managed-preview iframe").locator("[data-surface=glass]").first()).toBeAttached()
+  }
+})
+
 test("Gallery language selector remains on the same Page", async ({ page }) => {
   await page.goto("/flow-design/ja/gallery/data-list/")
   await page.getByRole("combobox", { name: "言語" }).selectOption("en")

@@ -16,27 +16,31 @@ const openGlass = (page: Page) => open(page, "glass", undefined, "Glass")
 const settled = (target: Locator) =>
   expect.poll(() => target.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity).length)).toBe(0)
 
-/** main の中の data-slot を持つ要素の、位置と大きさ */
+/** main の中の data-slot を持つ要素の、位置と大きさ。progress-indicator は、割合がない場合に動き続けるため除く */
 const boxes = (page: Page) =>
   page.locator("main").evaluate((main) =>
-    [...main.querySelectorAll<HTMLElement>("[data-slot]")].map((el) => {
+    [...main.querySelectorAll<HTMLElement>("[data-slot]:not([data-slot=progress-indicator])")].map((el) => {
       const { x, y, width, height } = el.getBoundingClientRect()
       return `${el.dataset.slot} ${[x, y + window.scrollY, width, height].map((v) => v.toFixed(2)).join(" ")}`
     })
   )
 
-/** 面の中の文字ごとに、文字の色と、その背後の画素とのコントラストの最小値を求める */
-async function worstTextContrast(page: Page, surface: Locator) {
+/** 面の中の文字と SVG のアイコンごとに、その色と、背後の画素とのコントラストの最小値を求める */
+async function worstContrast(page: Page, surface: Locator) {
   await settled(surface)
   const texts = await surface.evaluate((root) => {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-    const found: { text: string; color: string; x: number; y: number; width: number; height: number }[] = []
+    const found: { text: string; icon?: boolean; color: string; x: number; y: number; width: number; height: number }[] = []
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (!node.textContent?.trim()) continue
       const range = document.createRange()
       range.selectNodeContents(node)
       const { x, y, width, height } = range.getBoundingClientRect()
       if (width > 1 && height > 1) found.push({ text: node.textContent.trim(), color: getComputedStyle(node.parentElement!).color, x, y, width, height })
+    }
+    for (const icon of root.querySelectorAll("svg")) {
+      const { x, y, width, height } = icon.getBoundingClientRect()
+      if (width > 1 && height > 1 && getComputedStyle(icon).visibility === "visible") found.push({ text: "icon", icon: true, color: getComputedStyle(icon).color, x, y, width, height })
     }
     return found
   })
@@ -60,10 +64,10 @@ async function worstTextContrast(page: Page, surface: Locator) {
     },
     { shot, texts }
   )
-  return texts.map(({ text, color }, i) => {
+  return texts.map(({ text, icon, color }, i) => {
     const { rgb, alpha } = parseColor(color)
     const ratios = behind[i].map((under) => contrast(rgb.map((v, k) => v * alpha + under[k] * (1 - alpha)) as Rgb, under))
-    return { text, ratio: Math.min(...ratios) }
+    return { text, limit: icon ? 3 : 4.5, ratio: Math.min(...ratios) }
   })
 }
 
@@ -185,23 +189,30 @@ test.describe("fallback to the opaque surface", () => {
 
 test.describe("legibility", () => {
   for (const dark of [false, true]) {
-    test(`text on a menu surface reaches 4.5:1 over every content, ${dark ? "dark" : "light"}`, { tag: "@webkit" }, async ({ page }) => {
+    test(`text on a menu surface reaches 4.5:1 and icons 3:1 over every content, ${dark ? "dark" : "light"}`, { tag: "@webkit" }, async ({ page }) => {
       await openGlass(page)
       await page.evaluate((on) => {
         document.documentElement.classList.toggle("dark", on)
         // プレビューのダークの配色（site/src/preview-theme.css）のうち、文字と面の色
-        if (on) for (const [name, value] of Object.entries({ "--background": "#151515", "--foreground": "#f5f5f5", "--popover": "#242424", "--popover-foreground": "#f5f5f5", "--accent-foreground": "#f5f5f5" })) document.documentElement.style.setProperty(name, value)
+        if (on) for (const [name, value] of Object.entries({ "--background": "#151515", "--foreground": "#f5f5f5", "--popover": "#242424", "--popover-foreground": "#f5f5f5", "--accent-foreground": "#f5f5f5", "--destructive": "#ff8585", "--primary": "#ededed", "--primary-foreground": "#151515" })) document.documentElement.style.setProperty(name, value)
       }, dark)
-      for (const behind of ["黒", "白", "グラフの棒", "輪の背景"]) {
-        await page.getByRole("tab", { name: behind }).click()
-        await page.getByRole("button", { name: "絞り込み" }).click()
-        const popover = page.getByRole("dialog", { name: "絞り込み" })
-        await expect(popover).toHaveAttribute("data-surface", "glass")
-        const results = await worstTextContrast(page, popover)
-        expect(results.length).toBeGreaterThan(3)
-        for (const { text, ratio } of results) expect(ratio, `${behind}: ${text}`).toBeGreaterThanOrEqual(4.5)
-        await page.keyboard.press("Escape")
-        await expect(popover).toBeHidden()
+      const surfaces = [["絞り込み", page.getByRole("dialog", { name: "絞り込み" })], ["操作", page.getByRole("menu")]] as const
+      for (const behind of ["黒", "白", "グラフの棒", "輪の背景", "部品"]) {
+        await page.getByRole("tab", { name: behind, exact: true }).click()
+        for (const [name, surface] of surfaces) {
+          await page.getByTestId("glass-menus").getByRole("button", { name, exact: true }).click()
+          await expect(surface).toHaveAttribute("data-surface", "glass")
+          // 最後の項目（破壊的な操作）は、ハイライトした状態で測る
+          if (name === "操作") {
+            await page.keyboard.press("End")
+            await expect(surface.getByRole("menuitem", { name: "削除" })).toHaveAttribute("data-highlighted")
+          }
+          const results = await worstContrast(page, surface)
+          expect(results.length).toBeGreaterThan(2)
+          for (const { text, limit, ratio } of results) expect.soft(ratio, `${behind}, ${name}: ${text}`).toBeGreaterThanOrEqual(limit)
+          await page.keyboard.press("Escape")
+          await expect(surface).toBeHidden()
+        }
       }
     })
   }
@@ -241,5 +252,37 @@ test.describe("states", () => {
     await expect(menu).toHaveAttribute("data-surface", "glass")
     expect(await css(menu, "backdrop-filter")).toContain("blur")
     expect(await menu.evaluate((el) => el.closest("[data-slot=dialog-content]"))).toBeNull()
+  })
+
+  test("a menu over a glass Dialog shows the Dialog behind it", { tag: "@webkit" }, async ({ page }) => {
+    await openGlass(page)
+    await page.getByTestId("glass-menus").getByRole("button", { name: "Dialog", exact: true }).click()
+    const dialog = page.getByRole("dialog", { name: "担当者を変更" })
+    await dialog.getByRole("combobox", { name: "担当の地域" }).click()
+    const menu = page.locator("[data-slot=select-content]")
+    await expect(menu).toHaveAttribute("data-surface", "glass")
+    await settled(menu)
+    // 一覧の右下の、文字のない位置の色。Dialog の内側に赤い面を置き、色が変わることを確かめる
+    const color = async () => {
+      const box = (await menu.boundingBox())!
+      const shot = (await page.screenshot({ scale: "css", clip: { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + 24), width: 4, height: 4 } })).toString("base64")
+      return page.evaluate(async (data) => {
+        const image = new Image()
+        image.src = `data:image/png;base64,${data}`
+        await image.decode()
+        const context = Object.assign(document.createElement("canvas"), { width: 4, height: 4 }).getContext("2d")!
+        context.drawImage(image, 0, 0)
+        return [...context.getImageData(1, 1, 1, 1).data]
+      }, shot)
+    }
+    const [r, , b] = await color()
+    expect(Math.abs(r - b)).toBeLessThan(12)
+    await dialog.evaluate((el) => {
+      const red = document.createElement("div")
+      // 一覧は Dialog の下端より下にも伸びるため、下へ広げる
+      red.style.cssText = "position:fixed;inset:0;background:#d00;pointer-events:none"
+      el.append(red)
+    })
+    await expect.poll(async () => { const [red, , blue] = await color(); return red - blue }).toBeGreaterThan(40)
   })
 })
