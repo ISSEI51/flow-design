@@ -5,6 +5,7 @@ import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer"
 import { X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Drawer
@@ -144,14 +145,16 @@ function DrawerContent({
   showCloseButton = true,
   showHandle = true,
   closeLabel = "閉じる",
+  surface,
   ...props
-}: DrawerPrimitive.Popup.Props & {
+}: DrawerPrimitive.Popup.Props & SurfaceProps & {
   showCloseButton?: boolean
   /** 上部のハンドル。下から開くときだけ表示する */
   showHandle?: boolean
   /** 閉じるボタンのアクセシブルな名前 */
   closeLabel?: string
 }) {
+  const dataSurface = useSurface("menu", surface)
   const { modal } = React.useContext(DrawerContext)
   return (
     <DrawerPrimitive.VirtualKeyboardProvider>
@@ -164,6 +167,7 @@ function DrawerContent({
         >
           <DrawerPrimitive.Popup
             data-slot="drawer-popup"
+            data-surface={dataSurface}
             data-close-button={showCloseButton || undefined}
             className={cn(
               "group/drawer-popup pointer-events-auto relative flex w-full flex-col bg-background text-body text-foreground outline-none",

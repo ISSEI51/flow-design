@@ -5,6 +5,7 @@ import { Dialog as SheetPrimitive } from "@base-ui/react/dialog"
 import { X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Sheet
@@ -144,8 +145,9 @@ function SheetContent({
   size = "default",
   showCloseButton = true,
   closeLabel = "閉じる",
+  surface,
   ...props
-}: SheetPrimitive.Popup.Props & {
+}: SheetPrimitive.Popup.Props & SurfaceProps & {
   side?: "top" | "right" | "bottom" | "left"
   /** 左右に開くときの幅。sm 360px、default 480px、lg 640px。画面が狭いときは画面の幅になる */
   size?: "sm" | "default" | "lg"
@@ -153,12 +155,14 @@ function SheetContent({
   /** 閉じるボタンのアクセシブルな名前 */
   closeLabel?: string
 }) {
+  const dataSurface = useSurface("menu", surface)
   const { mode, modal } = React.useContext(SheetModeContext)
   return (
     <SheetPortal>
       {modal === true && <SheetOverlay />}
       <SheetPrimitive.Popup
         data-slot="sheet-content"
+        data-surface={dataSurface}
         data-side={side}
         data-size={size}
         data-mode={mode}

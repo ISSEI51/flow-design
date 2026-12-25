@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test"
+import { chooseOption } from "./choose-option"
 
 test("Docs direct preview controls and accessible names follow the selected language", async ({ page }) => {
   await page.goto("en/docs/components/button/")
   await expect(page.getByRole("region", { name: "button preview" })).toBeVisible()
   await expect(page.getByRole("checkbox", { name: "Focusable disabled" })).toBeVisible()
-  await page.getByRole("combobox", { name: "Language" }).selectOption("ja")
+  await chooseOption(page.getByRole("combobox", { name: "Language" }), "日本語")
   const preview = page.getByRole("region", { name: "button のプレビュー" })
   await expect(preview.getByRole("tab", { name: "プレビュー" })).toBeVisible()
   await expect(preview.getByRole("checkbox", { name: "無効時もフォーカス可能" })).toBeVisible()
@@ -22,7 +23,7 @@ test("Reference Page preview passes English to its verification controls and res
   let frame = page.frameLocator(".managed-preview iframe")
   await expect(frame.getByTestId("reference-verify").locator("summary")).toHaveText("Verification controls (demo data; outside the product UI)")
   await expect(frame.getByTestId("reference-verify-user").locator('option[value="usr_sato"]')).toHaveAttribute("title", "HQ Sales owner; Kyushu branch viewer")
-  await page.getByRole("combobox", { name: "Language" }).selectOption("ja")
+  await chooseOption(page.getByRole("combobox", { name: "Language" }), "日本語")
   await expect(page).toHaveURL(/\/ja\/docs\/pages\/data-list\/$/)
   await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
   await expect(page.locator(".managed-preview iframe")).toHaveAttribute("title", "pages-data-list のプレビュー")

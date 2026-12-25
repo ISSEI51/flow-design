@@ -161,7 +161,7 @@ const currentId = pathname.startsWith("/customers") ? "customers" : pathname.sli
 | --- | --- |
 | 項目 | アイコン（24px）と短いラベル（12px）を併用する。高さ 64px 以上 |
 | 現在地 | `aria-current="page"`、アイコンの背景のニュートラルの面（`sidebar-accent`）、文字の太さ 600。ブランドカラーで塗らない |
-| 置き方 | `AppShellBody` の最後（`AppShellMain` の後）。`position: fixed` にせず、メインの内容を隠さない |
+| 置き方 | `AppShellBody` の最後（`AppShellMain` の後）。`position: fixed` にせず、メインの内容を隠さない。App Shell の [`overlay`](app-shell.md#パネルの下まで広げる構成overlay) では、main の下端に重なる浮かぶバーになり、main が同じ高さの余白を取る |
 | Safe Area | 下端に `--app-safe-bottom`（既定は `env(safe-area-inset-bottom)`）の余白、左右にも余白 |
 | 幅 | 768px 以上では表示しない。デスクトップでは上部のナビゲーション（Header Shell）を使う |
 | ソフトウェアキーボード | タッチ操作の端末（`pointer: coarse`）で文字の入力欄にフォーカスがある間は隠す（`hideWhileTyping`、既定は true）。キーボードそのものは検出しない（下記） |

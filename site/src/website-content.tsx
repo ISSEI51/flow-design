@@ -1,3 +1,5 @@
+import { buttonVariants } from "@/components/ui/button"
+import { SurfaceElement } from "@/lib/surface"
 import { base, pageUrl, type Locale } from "./content"
 import { DiagramFigures } from "./diagram-figure"
 import { scrollDiagramWithArrow } from "./diagram-keyboard"
@@ -145,7 +147,7 @@ export function HomeContent({ locale }: { locale: Locale }) {
     <section className="site-section journey-section" aria-labelledby="journey-title"><div className="section-side"><h2 id="journey-title"><JourneyHeading locale={locale}/></h2><p>{copy.journeyBody}</p></div><ol className="journey-steps">{copy.journey.map((step) => <li key={step}>{step}</li>)}</ol></section>
     <section className="site-section product-section" aria-labelledby="product-title"><div className="section-heading"><h2 id="product-title">{copy.realTitle}</h2><p>{copy.realBody}</p></div><figure className="product-figure"><ProductPicture locale={locale} theme="light"/><ProductPicture locale={locale} theme="dark"/><figcaption>{copy.realCaption}</figcaption></figure><a className="text-link" href={pageUrl(locale, "gallery-reference-application")}>{copy.realLink}<span aria-hidden="true"> →</span></a></section>
     <section className="site-section layer-section" aria-labelledby="layers-title"><h2 id="layers-title">{locale === "ja" ? ["思想を", "実装までつなぐ、", "4つの層。"].map((part) => <span className="heading-phrase" key={part}>{part}</span>) : copy.layersTitle}</h2><ol className="layer-list">{layers.map((layer, index) => <li key={layer}><a href={`${pageUrl(locale, "docs")}#${layer.toLowerCase()}`}><span>{layer}</span><p>{copy.layerText[index]}</p><span className="layer-arrow" aria-hidden="true">→</span></a></li>)}</ol></section>
-    <section className="site-section closing-section" aria-labelledby="start-title"><h2 id="start-title">{copy.startTitle}</h2><p>{copy.startBody}</p><a className="primary-link" href={pageUrl(locale, "docs-get-started")}>{copy.startLink}<span aria-hidden="true"> →</span></a></section>
+    <section className="site-section closing-section" aria-labelledby="start-title"><h2 id="start-title">{copy.startTitle}</h2><p>{copy.startBody}</p><SurfaceElement as="a" group="control" className={buttonVariants({ className: "primary-link rounded-full" })} href={pageUrl(locale, "docs-get-started")}>{copy.startLink}<span aria-hidden="true"> →</span></SurfaceElement></section>
   </>
 }
 

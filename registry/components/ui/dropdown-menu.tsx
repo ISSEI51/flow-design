@@ -5,6 +5,7 @@ import { Menu as MenuPrimitive } from "@base-ui/react/menu"
 import { Check, ChevronRight } from "lucide-react"
 
 import { useOverscrollContain } from "@/hooks/use-overscroll-contain"
+import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Dropdown Menu
@@ -57,9 +58,12 @@ function DropdownMenuContent({
   className,
   onPointerMove,
   onKeyDown,
+  surface,
   ...props
 }: MenuPrimitive.Popup.Props &
+  SurfaceProps &
   Pick<MenuPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset" | "collisionPadding">) {
+  const dataSurface = useSurface("menu", surface)
   const overscrollContain = useOverscrollContain<HTMLDivElement>()
   return (
     <MenuPrimitive.Portal>
@@ -74,6 +78,7 @@ function DropdownMenuContent({
       >
         <MenuPrimitive.Popup
           data-slot="dropdown-menu-content"
+          data-surface={dataSurface}
           className={cn(popupClassName, className)}
           onPointerMove={(event) => {
             event.currentTarget.setAttribute("data-pointer", "")

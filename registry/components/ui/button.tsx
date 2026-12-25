@@ -2,6 +2,7 @@ import { Button as ButtonPrimitive } from "@base-ui/react/button"
 import { cva, type VariantProps } from "class-variance-authority"
 import { LoaderCircle } from "lucide-react"
 
+import { SurfaceElement, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Button
@@ -76,7 +77,7 @@ type ButtonBaseProps = Omit<ButtonPrimitive.Props, "className"> & {
   variant?: VariantProps<typeof buttonCva>["variant"]
   /** 処理中。押せない状態にし、フォーカスは保つ。幅は変えない。 */
   loading?: boolean
-}
+} & SurfaceProps
 
 // アイコンだけのボタンは、aria-label か aria-labelledby を必須にする。
 type ButtonProps = ButtonBaseProps &
@@ -96,7 +97,9 @@ function Button({
   ...props
 }: ButtonProps) {
   return (
-    <ButtonPrimitive
+    <SurfaceElement
+      as={ButtonPrimitive}
+      group="control"
       data-slot="button"
       data-loading={loading || undefined}
       aria-busy={loading || undefined}
@@ -123,7 +126,7 @@ function Button({
           <LoaderCircle className="motion-safe:animate-spin" />
         </span>
       )}
-    </ButtonPrimitive>
+    </SurfaceElement>
   )
 }
 

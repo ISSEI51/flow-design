@@ -1,8 +1,8 @@
 /* The hidden label keeps the size and the name of the button while the check mark is shown. */
 .copy-button { position: relative; }
-.copy-button[data-copied] > span { opacity: 0; }
-.copy-button > svg { position: absolute; inset: 0; margin: auto; }
+.copy-button[data-copied] > span > span { opacity: 0; }
+.copy-button svg { position: absolute; inset: 0; margin: auto; }
 /* Two classes, so that the rules for the paragraphs of a page do not change the message. */
-.copy-button ~ .copy-error { position: absolute; z-index: 1; top: calc(100% + 6px); right: 0; max-width: 100%; margin: 0; padding: .6rem .9rem; border: 1px solid var(--border-strong); border-radius: .55rem; background: var(--background); color: var(--foreground); font-size: .82rem; line-height: 1.65; }
+.copy-button ~ .copy-error { position: absolute; z-index: 1; top: calc(100% + 6px); right: 0; max-width: 100%; margin: 0; padding: .75rem 1.1rem; border-radius: 1.25rem; color: var(--foreground); font-size: .82rem; line-height: 1.65; }
 .copy-error[data-place="above"] { top: auto; bottom: calc(100% + 6px); }
 .copy-error[data-place="window"] { position: fixed; top: auto; right: 1rem; bottom: 6px; max-width: calc(100% - 2rem); }

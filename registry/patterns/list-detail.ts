@@ -65,6 +65,11 @@ const ROW = "[data-row-id]"
 // 行の中でフォーカスを戻す要素。優先する順に探す。
 const ROW_FOCUS = ["[data-row-focus]", "[data-slot=data-table-row-trigger]", "a[href]", "button:not([disabled])"]
 
+/** App Shell の overlay で、スクロールする要素の上下に重なるパネルの高さ。その下は、見える範囲に含めない。overlay がない場合は 0 */
+function coverOf(scroller: HTMLElement, side: "top" | "bottom") {
+  return parseFloat(getComputedStyle(scroller).getPropertyValue(`--app-shell-cover-${side}`)) || 0
+}
+
 function rowsIn(root: ParentNode) {
   return Array.from(root.querySelectorAll<HTMLElement>(ROW))
 }
@@ -237,7 +242,7 @@ function useListPositionRestore({
         if (scroller) {
           const a = target.getBoundingClientRect()
           const b = scroller.getBoundingClientRect()
-          if (a.top < b.top || a.bottom > b.bottom) target.scrollIntoView({ block: "nearest" })
+          if (a.top < b.top + coverOf(scroller, "top") || a.bottom > b.bottom - coverOf(scroller, "bottom")) target.scrollIntoView({ block: "nearest" })
         }
       }
       restoredRef.current?.()
@@ -475,9 +480,9 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     return areas.find((el) => el.scrollTop > 0) ?? areas[0] ?? null
   }
 
-  /** その要素の、見える範囲の上端 */
+  /** その要素の、見える範囲の上端（App Shell の overlay では、上に重なるヘッダーの下端） */
   private edge(element: HTMLElement | null) {
-    return element && element !== document.scrollingElement ? element.getBoundingClientRect().top : 0
+    return element && element !== document.scrollingElement ? element.getBoundingClientRect().top + coverOf(element, "top") : 0
   }
 
   /**

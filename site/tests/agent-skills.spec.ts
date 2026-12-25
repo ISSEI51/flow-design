@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { chooseOption } from "./choose-option"
 import { readFile } from "node:fs/promises"
 import { resolve } from "node:path"
 
@@ -29,7 +30,7 @@ test("Agent Skills Docs retain locale, installation guidance, and Get Started li
       "href",
       "https://issei51.github.io/flow-design/r/v0.1.3/catalog.json",
     )
-    await page.getByRole("combobox", { name: locale === "ja" ? "言語" : "Language" }).selectOption(locale === "ja" ? "en" : "ja")
+    await chooseOption(page.getByRole("combobox", { name: locale === "ja" ? "言語" : "Language" }), locale === "ja" ? "English" : "日本語")
     await expect(page).toHaveURL(new RegExp(`/${locale === "ja" ? "en" : "ja"}/docs/agent-skills/$`))
   }
 })

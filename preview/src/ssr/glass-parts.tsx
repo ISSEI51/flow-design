@@ -1,0 +1,155 @@
+import { useEffect, useRef, useState } from "react"
+
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from "@/components/ui/alert-dialog"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList, ComboboxTrigger, ComboboxValue } from "@/components/ui/combobox"
+import { Command, CommandDialog, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
+import { DatePicker, DateRangePicker } from "@/components/ui/date-picker"
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { Drawer, DrawerBody, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { FileUploadButton, FileUploadDropzone } from "@/components/ui/file-upload"
+import { Input } from "@/components/ui/input"
+import { MultiSelect } from "@/components/ui/multi-select"
+import { Pagination, PaginationContent, PaginationItem, PaginationLink } from "@/components/ui/pagination"
+import { Popover, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { Switch } from "@/components/ui/switch"
+import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Textarea } from "@/components/ui/textarea"
+import { Toaster, ToastProvider, useToast } from "@/components/ui/toast"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import type { Surface, SurfaceGroup } from "@/lib/surface"
+import { GlassProvider } from "@/glass/glass"
+import { FormActions } from "@/patterns/form-layout"
+import { PasswordInput } from "@/patterns/password-input"
+import { VerificationCodeInput } from "@/patterns/verification-code-input"
+import { ViewSwitcher } from "@/patterns/view-switcher"
+
+import { setDark } from "./dark-palette"
+
+// docs/web/glass.md の表の部品をすべて表示する検品用の画面（preview/tests/glass.spec.ts の「every part」）。
+// window.showParts() で、ページを読み込み直さずに、表示する部品、グループ、配色、背後の色を変える。
+
+const options = [{ value: "a", label: "北海道" }, { value: "b", label: "東北" }, { value: "c", label: "関東" }]
+const items = Object.fromEntries(options.map(({ value, label }) => [value, label]))
+const day = new Date(2026, 11, 8)
+
+/** 浮く面の中に置く部品。状態の色の文字、リンク、枠のある部品を含む */
+function Content() {
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-ui">通常の文字</p>
+      <p className="text-caption text-muted-foreground">補助の文字</p>
+      <p className="text-ui text-destructive">エラーの文字</p>
+      <div className="flex flex-wrap gap-2">{(["neutral", "success", "warning", "destructive", "info"] as const).map((v) => <Badge key={v} variant={v}>{v}</Badge>)}</div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm">主</Button><Button size="sm" variant="secondary">副</Button><Button size="sm" variant="outline">枠</Button><Button size="sm" variant="ghost">弱</Button><Button size="sm" variant="link">リンク</Button><Button size="sm" variant="destructive">削除</Button>
+      </div>
+      <Input aria-label="会社名" defaultValue="青葉システム" />
+      <Select items={items} defaultValue="a"><SelectTrigger aria-label="中の地域"><SelectValue /></SelectTrigger></Select>
+      <div className="flex items-center gap-4">
+        <Checkbox aria-label="オフ" />
+        <Checkbox aria-label="オン" defaultChecked />
+        <RadioGroup defaultValue="1" aria-label="種類" className="flex-row gap-3"><RadioGroupItem value="1" aria-label="一つ目" /><RadioGroupItem value="2" aria-label="二つ目" /></RadioGroup>
+      </div>
+      <Tabs defaultValue="1"><TabsList variant="default" aria-label="期間"><TabsTrigger value="1">今月</TabsTrigger><TabsTrigger value="2">先月</TabsTrigger></TabsList></Tabs>
+    </div>
+  )
+}
+
+function Controls() {
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button>主</Button><Button variant="secondary">副</Button><Button variant="outline">枠</Button><Button variant="link">リンク</Button><Button variant="destructive">削除</Button>
+      </div>
+      <Input aria-label="会社名" defaultValue="青葉システム" />
+      <Textarea aria-label="備考" defaultValue="備考の文字" />
+      <PasswordInput aria-label="パスワード" defaultValue="secret" />
+      <VerificationCodeInput aria-label="確認コード" value="12" onValueChange={() => {}} />
+      <Select items={items} defaultValue="a"><SelectTrigger aria-label="地域"><SelectValue /></SelectTrigger></Select>
+      <Combobox items={options} defaultValue={options[0]}><ComboboxTrigger aria-label="担当の地域"><ComboboxValue /></ComboboxTrigger></Combobox>
+      <MultiSelect options={options} defaultValue={["a"]} aria-label="対象の地域" />
+      <DatePicker defaultValue={day} aria-describedby="none" />
+      <DateRangePicker defaultValue={{ from: day, to: day }} />
+      <Tabs defaultValue="1"><TabsList variant="default" aria-label="期間"><TabsTrigger value="1">今月</TabsTrigger><TabsTrigger value="2">先月</TabsTrigger></TabsList></Tabs>
+      <ViewSwitcher label="表示" value="table" onValueChange={() => {}} options={[{ value: "table", label: "表" }, { value: "list", label: "一覧" }]} />
+      <div className="flex items-center gap-4">
+        <Switch aria-label="通知" defaultChecked />
+        <Checkbox aria-label="オフ" />
+        <Checkbox aria-label="オン" defaultChecked />
+        <RadioGroup defaultValue="1" aria-label="種類" className="flex-row gap-3"><RadioGroupItem value="1" aria-label="一つ目" /><RadioGroupItem value="2" aria-label="二つ目" /></RadioGroup>
+      </div>
+      <Pagination><PaginationContent><PaginationItem><PaginationLink href="#1" isActive>1</PaginationLink></PaginationItem><PaginationItem><PaginationLink href="#2">2</PaginationLink></PaginationItem></PaginationContent></Pagination>
+      <FileUploadButton onFilesSelected={() => {}} />
+      <FileUploadDropzone onFilesSelected={() => {}} />
+    </>
+  )
+}
+
+function Toasts() {
+  const { toast } = useToast()
+  const shown = useRef(false)
+  useEffect(() => {
+    if (shown.current) return
+    shown.current = true
+    for (const variant of ["success", "warning", "destructive", "info"] as const) toast({ variant, title: `通知 ${variant}`, description: "説明の文字", timeout: 0 })
+  }, [toast])
+  return null
+}
+
+/** 画面の下に固定した操作ボタンの下を、内容が通る */
+const form = <><Content /><Content /><FormActions sticky><Button variant="secondary">戻る</Button><Button variant="outline">確認</Button><Button>保存</Button></FormActions></>
+
+const command = <Command items={options}><CommandInput /><CommandList>{(item: (typeof options)[0]) => <CommandItem key={item.value} value={item}>{item.label}</CommandItem>}</CommandList></Command>
+
+/** 同じ画面に置く部品は、互いに重ならない位置に置く */
+const steps: Record<string, (surface?: Surface) => React.ReactNode> = {
+  menus: () => (
+    <>
+      <div className="absolute top-4 left-4"><Popover open><PopoverTrigger render={<Button variant="secondary" />}>条件</PopoverTrigger><PopoverContent align="start"><PopoverTitle>条件</PopoverTitle><PopoverDescription>説明の文字</PopoverDescription><Content /></PopoverContent></Popover></div>
+      <div className="absolute top-4 left-[28rem]"><DropdownMenu open modal={false}><DropdownMenuTrigger render={<Button variant="secondary" />}>操作</DropdownMenuTrigger><DropdownMenuContent align="start"><DropdownMenuItem>編集</DropdownMenuItem><DropdownMenuItem variant="destructive">削除</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
+      <div className="absolute top-4 left-[44rem] w-48"><Select open modal={false} items={items} defaultValue="b"><SelectTrigger aria-label="地域"><SelectValue /></SelectTrigger><SelectContent>{options.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div>
+      <div className="absolute top-4 left-[60rem] w-64"><Combobox open items={options} defaultValue={options[0]}><ComboboxTrigger aria-label="担当の地域"><ComboboxValue /></ComboboxTrigger><ComboboxContent><ComboboxInput aria-label="検索" placeholder="検索" /><ComboboxList>{(item: (typeof options)[0]) => <ComboboxItem key={item.value} value={item}>{item.label}</ComboboxItem>}</ComboboxList></ComboboxContent></Combobox></div>
+      <div className="absolute top-[28rem] left-[32rem]"><Tooltip open><TooltipTrigger render={<Button variant="secondary" />}>対象</TooltipTrigger><TooltipContent>補足の文字</TooltipContent></Tooltip></div>
+      <div className="absolute top-[36rem] left-[28rem] w-80">{command}</div>
+      <Toasts />
+    </>
+  ),
+  multi: (surface) => <div className="absolute top-4 left-4 w-80"><MultiSelect options={options} defaultValue={["a"]} aria-label="対象の地域" surface={surface} /></div>,
+  date: (surface) => <div className="absolute top-4 left-4 w-80"><DatePicker defaultValue={day} surface={surface} /></div>,
+  range: (surface) => <div className="absolute top-4 left-4 w-[40rem]"><DateRangePicker defaultValue={{ from: day, to: day }} surface={surface} /></div>,
+  dialog: () => <Dialog open><DialogContent><DialogTitle>担当者を変更</DialogTitle><DialogDescription>説明の文字</DialogDescription><Content /></DialogContent></Dialog>,
+  alert: () => <AlertDialog open><AlertDialogContent><AlertDialogTitle>削除しますか</AlertDialogTitle><AlertDialogDescription>説明の文字</AlertDialogDescription><Content /><AlertDialogFooter><AlertDialogCancel>戻る</AlertDialogCancel><AlertDialogAction>削除する</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>,
+  drawer: () => <Drawer open><DrawerContent><DrawerHeader><DrawerTitle>条件</DrawerTitle><DrawerDescription>説明の文字</DrawerDescription></DrawerHeader><DrawerBody><Content /></DrawerBody></DrawerContent></Drawer>,
+  sheet: () => <Sheet open><SheetContent><SheetHeader><SheetTitle>詳細</SheetTitle><SheetDescription>説明の文字</SheetDescription></SheetHeader><SheetBody><Content /></SheetBody></SheetContent></Sheet>,
+  command: (surface) => <CommandDialog open surface={surface}>{command}</CommandDialog>,
+  controls: () => <div data-testid="controls" className="grid w-[60rem] grid-cols-2 items-start gap-4 p-6"><Controls /></div>,
+  table: () => <Table><TableBody><TableRow><TableCell data-testid="cell"><Controls /></TableCell></TableRow></TableBody></Table>,
+  combobox: (surface) => <div className="absolute top-4 left-4 w-80"><Combobox open items={options} defaultValue={options[0]} surface={surface}><ComboboxTrigger aria-label="担当の地域"><ComboboxValue /></ComboboxTrigger><ComboboxContent><ComboboxInput aria-label="検索" /></ComboboxContent></Combobox></div>,
+  actions: (surface) => <Dialog open><DialogContent surface={surface} className="h-[36rem]"><DialogTitle>条件</DialogTitle><DialogBody data-testid="scroll">{form}</DialogBody></DialogContent></Dialog>,
+  "sheet-actions": (surface) => <Sheet open><SheetContent surface={surface}><SheetHeader><SheetTitle>条件</SheetTitle></SheetHeader><SheetBody data-testid="scroll">{form}</SheetBody></SheetContent></Sheet>,
+  upload: (surface) => <FileUploadButton surface={surface} onFilesSelected={() => {}} />,
+}
+
+type View = { step: string; parts?: SurfaceGroup[]; surface?: Surface; dark?: boolean; behind?: string }
+
+export function GlassParts() {
+  const [{ step, parts, surface, dark, behind }, setView] = useState<View>({ step: "" })
+  useEffect(() => { Object.assign(window, { showParts: setView }) }, [])
+  useEffect(() => setDark(!!dark), [dark])
+  return (
+    <GlassProvider parts={parts}>
+      <ToastProvider key={step} limit={4}>
+        <div data-step={step} className="relative min-h-dvh" style={{ background: behind }}>{steps[step]?.(surface)}</div>
+        <Toaster />
+      </ToastProvider>
+    </GlassProvider>
+  )
+}

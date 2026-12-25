@@ -4,6 +4,7 @@ import type * as React from "react"
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
 
 import { useOverscrollContain } from "@/hooks/use-overscroll-contain"
+import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Popover
@@ -44,9 +45,12 @@ function PopoverContent({
   side = "bottom",
   sideOffset = 4,
   collisionPadding = 8,
+  surface,
   ...props
 }: PopoverPrimitive.Popup.Props &
+  SurfaceProps &
   Pick<PopoverPrimitive.Positioner.Props, "anchor" | "align" | "alignOffset" | "side" | "sideOffset" | "collisionPadding">) {
+  const dataSurface = useSurface("menu", surface)
   const overscrollContain = useOverscrollContain<HTMLDivElement>()
   return (
     <PopoverPrimitive.Portal>
@@ -62,6 +66,7 @@ function PopoverContent({
       >
         <PopoverPrimitive.Popup
           data-slot="popover-content"
+          data-surface={dataSurface}
           className={cn(
             "flex w-max max-w-[min(var(--available-width),22.5rem)] max-h-(--available-height) flex-col gap-4 overflow-y-auto overscroll-contain p-4",
             "rounded-md border border-border bg-popover text-ui text-popover-foreground shadow-popover outline-none",

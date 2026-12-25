@@ -37,7 +37,8 @@ function useStickyHeader(ref: React.RefObject<HTMLElement | null>, sentinel: Rea
     // 固定した高さの分だけ、スクロールの領域の上端に余白を取る（WCAG 2.4.11 Focus Not Obscured）。
     const resize = new ResizeObserver(() => {
       target.style.setProperty("--app-shell-sticky-top", `${el.offsetHeight}px`)
-      target.style.scrollPaddingTop = `${el.offsetHeight}px`
+      // App Shell の overlay では、上に重なるヘッダーの高さも加える
+      target.style.scrollPaddingTop = `calc(${el.offsetHeight}px + var(--app-shell-cover-top, 0px))`
     })
     resize.observe(el)
     // Page Header の元の位置（sentinel）が領域の上端より上に出たら、固定している状態とみなす。
@@ -76,7 +77,7 @@ function PageHeader({
           ref={sentinel}
           aria-hidden="true"
           data-slot="page-header-sentinel"
-          className="pointer-events-none absolute -top-(--page-padding-top,0px) h-px w-px"
+          className="pointer-events-none absolute -top-[calc(var(--page-padding-top,0px)+var(--app-shell-cover-top,0px))] h-px w-px"
         />
       )}
       <header
@@ -90,6 +91,13 @@ function PageHeader({
           // 内容が上の余白に見えないようにする。下の 16px は内容との間の一部として重ねる。
           sticky &&
             "sticky top-0 z-20 -mt-(--page-padding-top,0px) -mb-4 pt-(--page-padding-top,0px) pb-4 transition-[border-color] duration-(--duration-fast) border-b border-transparent data-stuck:border-border",
+          // App Shell の overlay：固定している間、上に重なるヘッダーの範囲と、始めの側の画面の端まで（underPanel の表が下を通る範囲。
+          // table-scroll-area.tsx の --table-under-panel と同じ幅）を、同じ背景で覆い、内容がパネルとの間に見えないようにする
+          sticky && [
+            "group-data-overlay/app-shell:data-stuck:before:absolute group-data-overlay/app-shell:data-stuck:before:-top-(--app-shell-cover-top) group-data-overlay/app-shell:data-stuck:before:-bottom-px group-data-overlay/app-shell:data-stuck:before:end-0 group-data-overlay/app-shell:data-stuck:before:-z-1",
+            "group-data-overlay/app-shell:data-stuck:before:start-[calc(-1*(var(--app-shell-cover-start)+min(var(--app-shell-cover-start),var(--page-padding-x,0px))))]",
+            "group-data-overlay/app-shell:data-stuck:before:border-b group-data-overlay/app-shell:data-stuck:before:border-border group-data-overlay/app-shell:data-stuck:before:bg-inherit",
+          ],
           className
         )}
         {...props}

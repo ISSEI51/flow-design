@@ -66,7 +66,8 @@ function pinnedToBottom(bar: HTMLElement) {
     container === document.scrollingElement || container === document.documentElement || container === document.body
       ? document.documentElement.clientHeight
       : container.getBoundingClientRect().top + container.clientTop + container.clientHeight
-  return bar.getBoundingClientRect().bottom >= viewBottom - 1
+  // App Shell の overlay では、下に重なる Bottom Navigation の上端（main の下の余白の上）に貼り付く
+  return bar.getBoundingClientRect().bottom >= viewBottom - (parseFloat(getComputedStyle(bar).getPropertyValue("--app-shell-cover-bottom")) || 0) - 1
 }
 
 type NoticeAnchor = "start" | "end"
@@ -327,7 +328,7 @@ function FormActions({
     const previous = container.style.scrollPaddingBottom
     const wide = window.matchMedia(STICKY_QUERY)
     const apply = () => {
-      container.style.scrollPaddingBottom = wide.matches ? `max(${Math.ceil(el.getBoundingClientRect().height) + 16}px, var(--toast-scroll-padding, 0px))` : previous
+      container.style.scrollPaddingBottom = wide.matches ? `max(calc(${Math.ceil(el.getBoundingClientRect().height) + 16}px + var(--app-shell-cover-bottom, 0px)), var(--toast-scroll-padding, 0px))` : previous
     }
     apply()
     const observer = new ResizeObserver(apply)

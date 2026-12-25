@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client"
 import type { ComponentType } from "react"
 import { ToastProvider, Toaster } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { GlassProvider } from "@/glass/glass"
 import { PreviewLocaleProvider } from "../../preview/src/preview-locale"
 import type { PreviewRequest } from "./preview-contract"
 import type { Locale } from "./content"
@@ -15,13 +16,16 @@ export function mountPreview(Page: ComponentType<{ locale?: Locale }>) {
   let revision = 0
   let activeTokenNames: string[] = []
   let locale: Locale = "ja"
-  const render = () => root.render(<PreviewLocaleProvider key={locale} locale={locale}><ToastProvider key={revision}><TooltipProvider><div className="min-h-dvh bg-background text-foreground"><Page locale={locale} /></div><Toaster aria-label={locale === "en" ? "Notifications" : undefined} closeLabel={locale === "en" ? "Close notification" : undefined} /></TooltipProvider></ToastProvider></PreviewLocaleProvider>)
+  // Without glass the provider stays with no groups, so switching the surface keeps the state of the page.
+  let glass = false
+  const render = () => root.render(<PreviewLocaleProvider key={locale} locale={locale}><GlassProvider parts={glass ? undefined : []}><ToastProvider key={revision}><TooltipProvider><div className="min-h-dvh bg-background text-foreground"><Page locale={locale} /></div><Toaster aria-label={locale === "en" ? "Notifications" : undefined} closeLabel={locale === "en" ? "Close notification" : undefined} /></TooltipProvider></ToastProvider></GlassProvider></PreviewLocaleProvider>)
   window.__fdPreviewRender = (request: PreviewRequest) => {
     const html = document.documentElement
     for (const name of activeTokenNames) html.style.removeProperty(name)
     activeTokenNames = []
     html.lang = request.locale
     locale = request.locale
+    glass = request.surface === "glass"
     html.classList.toggle("dark", request.theme === "dark")
     html.style.colorScheme = request.theme
     for (const [name, value] of Object.entries(request.type === "reset" ? {} : request.tokens ?? {})) {

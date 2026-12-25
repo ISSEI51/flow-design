@@ -38,6 +38,7 @@ import { SettingsPatternPage } from "./pages/system-account/settings-page"
 import { SystemStatesPage } from "./pages/system-account/system-states-page"
 import { PatternsIntegrationApp } from "./pages/patterns-integration/pi-app"
 import { pagesCatalog } from "./reference/pages/catalog"
+import { GlassPage } from "./pages/glass/glass-page"
 import { ComboboxPage } from "./pages/advanced/combobox-page"
 import { CommandPage } from "./pages/advanced/command-page"
 import { CsvImportPage } from "./pages/advanced/csv-import-page"
@@ -118,6 +119,7 @@ export const catalog: { id: string; name: string; page: ComponentType; fullscree
   { id: "toast", name: "Toast", page: ToastPage },
   { id: "skeleton", name: "Skeleton", page: SkeletonPage },
   { id: "progress", name: "Progress", page: ProgressPage },
+  { id: "glass", name: "Glass", page: GlassPage },
   { id: "billing", name: "請求書の例", page: BillingPage },
   { id: "dialog", name: "Dialog", page: DialogPage },
   { id: "alert-dialog", name: "Alert Dialog", page: AlertDialogPage },

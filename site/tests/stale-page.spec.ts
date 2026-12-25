@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
+import { chooseOption } from "./choose-option"
 import { readdirSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 
@@ -45,8 +46,8 @@ const ready = (page: Page) => page.waitForFunction(() => {
 const searchField = (page: Page) => page.getByRole("combobox", { name: "Search documentation" })
 const previewField = (page: Page) => page.frameLocator(".managed-preview iframe").getByRole("textbox").or(page.frameLocator(".managed-preview iframe").getByRole("searchbox")).first()
 const message = (page: Page) => page.locator(".search-failure")
-/** The position of every element that is shown. */
-const layout = (page: Page) => page.evaluate(() => JSON.stringify([...document.querySelectorAll("#root *:not(.search-failure-place, .search-failure-place *, .gallery-stage *, #mobile-nav *)")].filter((element) => element.checkVisibility()).map((element) => {
+/** The position of every element that is shown, without what lies over the page: the message and the menu. */
+const layout = (page: Page) => page.evaluate(() => JSON.stringify([...document.querySelectorAll("#root *:not(.search-failure-place, .search-failure-place *, .gallery-stage *, #mobile-nav, #mobile-nav *)")].filter((element) => element.checkVisibility()).map((element) => {
   const { x, y, width, height } = element.getBoundingClientRect()
   return [Math.round(x), Math.round(y + scrollY), Math.round(width), Math.round(height)]
 })))
@@ -108,13 +109,13 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
     const loads = countLoads(page)
     await page.goto("en/gallery/data-list/")
     await ready(page)
-    await page.getByRole("combobox", { name: "Color" }).selectOption("violet")
+    await chooseOption(page.getByRole("combobox", { name: "Color" }), "Violet")
     await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
     deploy()
     const before = await layout(page)
     await page.getByRole("button", { name: "Search", exact: true }).click()
     await expect(message(page)).toHaveText("Reload the page to search. What you entered here may be lost.Reload")
-    await expect(page.getByRole("combobox", { name: "Color" })).toHaveValue("violet")
+    await expect(page.getByRole("combobox", { name: "Color" })).toHaveText("Violet")
     expect(await layout(page)).toBe(before)
     expect(loads).toHaveLength(1)
     await page.getByRole("button", { name: "Reload", exact: true }).click()
@@ -146,7 +147,7 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
     await expect(message(page)).toHaveCount(0)
   })
 
-  test("the message is near the Search button for the keyboard, and below the open menu", async ({ page }) => {
+  test("the message is near the Search button for the keyboard, and replaces the open menu", async ({ page }) => {
     const deploy = await twoVersions(page)
     await page.goto("en/theme-builder/")
     await ready(page)
@@ -157,14 +158,15 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
     await page.getByRole("button", { name: "Search", exact: true }).click()
     await expect(message(page)).toBeVisible()
     if (view.isMobile) {
-      const menu = (await page.locator("#mobile-nav").boundingBox())!
-      expect((await message(page).boundingBox())!.y).toBeGreaterThanOrEqual(menu.y + menu.height)
+      await expect(page.locator("#mobile-nav")).toBeHidden()
+      const header = (await page.locator(".header-inner").boundingBox())!
+      expect((await message(page).boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height)
     }
     // After the button in the order of the page come only the rest of the header and then the message.
     expect(await message(page).evaluate((element) => element.closest("#root > *")!.previousElementSibling!.className)).toBe("site-header")
   })
 
-  if (view.isMobile) test("the message is in the window when the header with the open menu is further up", async ({ page }) => {
+  if (view.isMobile) test("the message is in the window when the menu was open further down the page", async ({ page }) => {
     const deploy = await twoVersions(page)
     await page.goto("en/docs/components/button/")
     await ready(page)
@@ -182,7 +184,7 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
     const deploy = await twoVersions(page)
     await page.goto("en/gallery/data-list/?fullscreen=1")
     await ready(page)
-    await page.getByRole("combobox", { name: "Color" }).selectOption("violet")
+    await chooseOption(page.getByRole("combobox", { name: "Color" }), "Violet")
     const isOnTop = (locator: ReturnType<typeof message>) => locator.evaluate((element) => {
       const { x, y, width, height } = element.getBoundingClientRect()
       return element.contains(document.elementFromPoint(x + width / 2, y + height / 2))
@@ -300,7 +302,7 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
     await page.route("**/preview-frame/**", async (route) => { await held; await route.fulfill({ status: 404 }) })
     await page.goto("en/gallery/data-list/", { waitUntil: "commit" })
     await ready(page)
-    await page.getByRole("combobox", { name: "Theme" }).selectOption("dark")
+    await chooseOption(page.getByRole("combobox", { name: "Theme" }), "Dark")
     deploy()
     answer()
     const preview = page.locator(".managed-preview")
@@ -310,7 +312,7 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
     await expect(preview).toHaveAttribute("data-status", "loading")
     await expect(preview).toHaveAttribute("data-status", "error")
     expect(loads).toHaveLength(1)
-    await expect(page.getByRole("combobox", { name: "Theme" })).toHaveValue("dark")
+    await expect(page.getByRole("combobox", { name: "Theme" })).toHaveText("Dark")
     await expect(preview).toContainText("Reload the page to show the preview. What you entered here may be lost.")
     // The only instruction.
     await expect(page.locator(".gallery-status")).toHaveText("The screen could not load.")
