@@ -380,7 +380,7 @@ try {
     console.log(`steps: read from the built Get Started pages in ${siteDist}`)
   } else {
     assert.equal(manifest.cli, "4.23.1", "Published release requires the reviewed shadcn CLI 4.23.1")
-    // The public host: HTTP 502, 503 and 504 and a broken connection are repeated with the limits of check-release-http.mjs.
+    // The public host: HTTP 408, 502, 503 and 504 and a broken connection are repeated with the limits of check-release-http.mjs.
     const { request, summary } = repeatingRequest()
     const result = await verifyReleaseHttp({ baseUrl: origin, publicRoot: join(repo, "site/dist"), manifest, request })
     console.log(`Published HTTP passed: ${JSON.stringify(result)} at ${origin}`)

@@ -1,10 +1,10 @@
 /**
- * Reuse an earlier accepted full Preview result (the nine browser lanes) for a commit whose inspected content and
- * inspection conditions are shown to be identical, instead of running the nine lanes again.
+ * Reuse an earlier accepted full Preview result (the browser lanes of LANES) for a commit whose inspected content and
+ * inspection conditions are shown to be identical, instead of running the browser lanes again.
  *
  * A source is the latest attempt of an earlier Quality run of this repository whose `preview-full` job succeeded with
- * `decision: "raw-pass"` (every test of the nine lanes passed; no failure, no review). The source's verdict artifact is
- * authenticated by its GitHub artifact ID and the SHA-256 of the downloaded ZIP, and each of its nine lane artifacts must be
+ * `decision: "raw-pass"` (every test of the browser lanes passed; no failure, no review). The source's verdict artifact is
+ * authenticated by its GitHub artifact ID and the SHA-256 of the downloaded ZIP, and each of its lane artifacts must be
  * listed in the source run with the ID and digest that the verdict records. A main push reuses only a main push source,
  * whose tested commit GitHub records as the run's head; a pull request run also reuses a pull request source. Reuse is
  * accepted only when:
@@ -19,7 +19,7 @@
  *   - the Preview production build of the candidate and of the rebuilt source tree are byte-identical; and
  * - every lane of the source ran on the GitHub runner image version of this run's reuse job.
  *
- * Reuse is attempted only on attempt 1 of a run, so "Re-run all jobs" always executes the nine lanes. The decision, the
+ * Reuse is attempted only on attempt 1 of a run, so "Re-run all jobs" always executes the browser lanes. The decision, the
  * candidates inspected and the identity evidence are written to proof.json, uploaded as the artifact
  * preview-reuse-<run>-<attempt>-proof, and checked again by the preview-full judge (command judge), which writes the
  * run's verdict.json with decision "reused-full".
@@ -69,15 +69,15 @@ export const RELEASE_METADATA = Object.freeze([
   /^registry\/releases\/v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-release-notes\.md$/,
 ])
 export const isReleaseMetadata = (path) => RELEASE_METADATA.some((pattern) => pattern.test(path))
-// The files the nine lanes execute or read: the Preview app, tests and config, the Registry sources it imports, the
+// The files the browser lanes execute or read: the Preview app, tests and config, the Registry sources it imports, the
 // vendored package, package.json, and the lane and judge scripts. A release path mentioned in any of them could make a
 // lane depend on release metadata, so reuse across release metadata is refused.
 export const PREVIEW_INPUT_PATHSPECS = Object.freeze(["preview", "registry", ":(exclude)registry/releases", "vendor",
   "package.json", "scripts/verify/*", "scripts/quality/parallel-*.mjs", "scripts/quality/preview-*.mjs",
   "scripts/quality/github-artifact.mjs"])
 // The recovery after a failed reuse judgement, which ends its failure reason. A re-run attempt never reuses (searchCommand),
-// so "Re-run all jobs" runs the nine lanes. "Re-run failed jobs" runs preview-full again with the same reuse proof.
-export const REUSE_RECOVERY = "To run the nine lanes, use \"Re-run all jobs\": a re-run attempt does not reuse. \"Re-run failed jobs\" " +
+// so "Re-run all jobs" runs the browser lanes. "Re-run failed jobs" runs preview-full again with the same reuse proof.
+export const REUSE_RECOVERY = "To run the browser lanes, use \"Re-run all jobs\": a re-run attempt does not reuse. \"Re-run failed jobs\" " +
   "repeats this reuse judgement with the same proof and passes only if the cause is gone."
 export const RELEASE_REFERENCE_PATTERN = "registry/releases|releases/|release-notes|manifest\\.json|[\"'`]releases[\"'`]"
 export const NOT_COMPARED = Object.freeze([
@@ -139,7 +139,7 @@ export function classifyDifferences(differences) {
   return { kind: outside.length ? "different" : "release-metadata", outside }
 }
 
-/** Problems of a source's preview-full verdict.json; an empty list means an accepted raw pass of the nine lanes. */
+/** Problems of a source's preview-full verdict.json; an empty list means an accepted raw pass of the browser lanes. */
 export function sourceVerdictProblems(verdict, { runId, attempt }) {
   const problems = []
   if (!object(verdict)) return ["verdict.json is not an object"]
@@ -153,7 +153,7 @@ export function sourceVerdictProblems(verdict, { runId, attempt }) {
   for (const name of ["reasons", "rawReasons", "failedTests"])
     if (!Array.isArray(verdict[name]) || verdict[name].length) problems.push(`verdict ${name} is not an empty list`)
   const lanes = Array.isArray(verdict.lanes) ? verdict.lanes : []
-  if (JSON.stringify(lanes.map((lane) => lane?.lane)) !== JSON.stringify(Object.keys(LANES))) problems.push("verdict lanes are not the nine lanes")
+  if (JSON.stringify(lanes.map((lane) => lane?.lane)) !== JSON.stringify(Object.keys(LANES))) problems.push("verdict lanes are not the lanes of LANES")
   for (const lane of lanes) {
     if (lane?.failures !== 0 || lane?.exitCode !== 0 || !positive(lane?.tests) || !Number.isSafeInteger(lane.skipped) ||
         lane.skipped < 0 || lane.tests !== lane.expected + lane.skipped ||
@@ -200,7 +200,7 @@ export function runIdentityProblem(run, candidate, { completed = true } = {}) {
 }
 
 /**
- * Problems of the source verdict's nine lane artifacts against the source run's artifact list: each lane's artifact
+ * Problems of the source verdict's lane artifacts against the source run's artifact list: each lane's artifact
  * preview-full-<run>-<attempt>-<lane> is listed once, unexpired, with the ID and digest that the verdict records.
  */
 export function laneArtifactProblems(listing, runId, attempt, lanes) {
@@ -249,7 +249,7 @@ export async function verifySourceRun({ run, get, fetchVerdict, candidate, candi
   // The verdict of the latest attempt that ran preview-full: a "Re-run failed jobs" attempt keeps an earlier attempt's
   // successful preview-full job and its artifact; its judge required the lanes of its own attempt.
   const verdictAttempt = Math.max(...attempts)
-  // An attempt that ran the nine lanes or the raw aggregate also ran preview-full, which uploads a verdict whether it passes
+  // An attempt that ran the browser lanes or the raw aggregate also ran preview-full, which uploads a verdict whether it passes
   // or fails. A later attempt with lane or raw-verdict artifacts and no verdict artifact therefore lost its verdict (it was
   // deleted), and an earlier attempt's pass would hide that attempt's result.
   const laterPattern = new RegExp(`^preview-full-${run.id}-([1-9][0-9]*)-(?:raw-verdict|${Object.keys(LANES).join("|")})$`)
@@ -329,7 +329,7 @@ export class SearchBudgetError extends Error {}
  * Whether a run that is not the source reported a result other than a pass for the lane inputs of this run (the same
  * tree, or a tree that differs only in release metadata). The search reads runs by their latest activity (updated_at),
  * newest first, so such a run reported its result after any source the search would find; the older pass of the same
- * inputs is then not reused, and the nine lanes run again. The run need not have completed: a run whose raw failure
+ * inputs is then not reused, and the browser lanes run again. The run need not have completed: a run whose raw failure
  * waits for review, and a run whose re-run is in progress, have already reported their result.
  *
  * A result is a pass when its verdict is "pass" and it lists no failed test and no reason (raw-pass, reused-full and a
@@ -754,7 +754,7 @@ export function proofMarkdown(proof) {
         `| release references in ${proof.comparison.scan.files} lane input files | ${proof.comparison.scan.matches.length} | |`,
         `| Preview build SHA-256 | ${proof.comparison.builds.source.sha256} | ${proof.comparison.builds.candidate.sha256} |`)
     }
-  } else lines.push(`Not reused: ${summaryText(proof.reasons.join("; "))}. The nine lanes run in this attempt.`)
+  } else lines.push(`Not reused: ${summaryText(proof.reasons.join("; "))}. The browser lanes run in this attempt.`)
   lines.push("", `Candidates inspected: ${proof.inspected.length} (active since ${proof.window?.since ?? "-"}, created since ${proof.window?.listedSince ?? "-"}).`, "")
   if (proof.inspected.length) {
     lines.push("| run | attempt | event | result | reason |", "| --- | --- | --- | --- | --- |")
@@ -772,7 +772,7 @@ export async function searchCommand({ dir, env, repo = root, deps = {} }) {
     const candidate = candidateOf(env, checkout)
     search.candidate = candidate
     if (candidate.attempt !== "1") {
-      search.reasons.push(`attempt ${candidate.attempt}: reuse is attempted only on attempt 1, so a re-run executes the nine lanes`)
+      search.reasons.push(`attempt ${candidate.attempt}: reuse is attempted only on attempt 1, so a re-run executes the browser lanes`)
     } else if (!candidate.image.version) {
       search.reasons.push("runner image version is not known")
     } else {
@@ -819,7 +819,7 @@ async function searchSource({ search, repo, dir, candidate, get, fetchVerdict, n
     ? `could not be checked for failed tests of these lane inputs (${blocked.error})`
     : blocked.unreadable ? `has a verdict or raw verdict that could not be read (${blocked.unreadable.join("; ")})`
       : `reported a result other than a pass for these lane inputs (${blocked.record} of attempt ${blocked.attempt}: ${blocked.verdict}/${blocked.decision}, ` +
-        `${blocked.failedTests ?? "no"} failed test(s), ${blocked.kind})`) + "; the nine lanes run again")
+        `${blocked.failedTests ?? "no"} failed test(s), ${blocked.kind})`) + "; the browser lanes run again")
   else if (!found) search.reasons.push(`no accepted raw-pass full result for this tree or one differing only in release metadata among ${inspected.length} Quality run(s)`)
   else {
     search.source = found.source
@@ -879,7 +879,7 @@ export function decideCommand({ dir, env }) {
   // The source run and the attempt of its accepted verdict, for quality-summary's record of what this run reused.
   output(env, proof.reuse ? { reuse: "true", source_run: proof.source.runId, source_attempt: proof.source.verdictArtifact.attempt } : { reuse: "false" })
   summary(env, proofMarkdown(proof))
-  console.log(`Full result reuse decision: ${proof.reuse ? `reuse run ${proof.source.runId} (${proof.kind})` : `run the nine lanes: ${proof.reasons.join("; ")}`}`)
+  console.log(`Full result reuse decision: ${proof.reuse ? `reuse run ${proof.source.runId} (${proof.kind})` : `run the browser lanes: ${proof.reasons.join("; ")}`}`)
   return proof
 }
 
@@ -979,7 +979,7 @@ export async function judgeCommand({ dir, env, repo = root, deps = {} }) {
         judge: env.ImageVersion || null }, notCompared: [...NOT_COMPARED] },
       afterSource: { since: source.verdictArtifact.createdAt, runsChecked: after.checked, requests: recheck.budget.used },
       search: { inspected: Array.isArray(proof.inspected) ? proof.inspected : [], window: proof.window ?? null },
-      verification: "the nine lanes did not run in this run; the source run's raw-pass verdict is reused for identical lane inputs" }
+      verification: "the browser lanes did not run in this run; the source run's raw-pass verdict is reused for identical lane inputs" }
   } catch (error) {
     verdict = { schemaVersion: 2, verdict: "fail", decision: "reused-full", reasons: [`${String(error?.message ?? error).replace(/\.$/, "")}. ${REUSE_RECOVERY}`],
       runId: env.GITHUB_RUN_ID ?? null, attempt: env.GITHUB_RUN_ATTEMPT ?? null, repository: REPOSITORY, workflow: env.GITHUB_WORKFLOW_REF ?? null,

@@ -187,10 +187,10 @@ test("a full run that reuses an earlier full result requires the reuse job, the 
   }
   const notReused = fullRun("false")
   for (const name of ["preview-full-lane", "preview-full-run1"]) notReused[name].result = "skipped"
-  assert.equal(run(notReused).code, 1, "without reuse the nine lanes and the raw aggregate must run")
+  assert.equal(run(notReused).code, 1, "without reuse the browser lanes and the raw aggregate must run")
 })
 
-test("a failed or cancelled reuse job reuses nothing; the run passes only with the nine lanes", () => {
+test("a failed or cancelled reuse job reuses nothing; the run passes only with the browser lanes", () => {
   for (const [result, outputs] of [["failure", { reuse: "false" }], ["failure", {}], ["cancelled", {}]]) {
     const value = fullRun("false")
     value["preview-full-reuse"] = { result, outputs }
@@ -253,10 +253,10 @@ test("a scoped run fails for missing, extra or mismatched lanes and for a failed
   }
 })
 
-// The Pages group runs pages-chromium-1, pages-chromium-2 and pages-webkit; a plan or judge with the former single
-// pages-chromium lane, or with one of the two shards only, fails.
-test("a scoped Pages run passes with both Pages Chromium shards and fails without one or with the former single lane", () => {
-  const pages = JSON.stringify(["pages-chromium-1", "pages-chromium-2", "pages-webkit"])
+// The Pages group runs pages-chromium-1 to -3 and pages-webkit-1 to -3; a plan or judge with the former single
+// pages-chromium or pages-webkit lane, or without one of the shards, fails.
+test("a scoped Pages run passes with every Pages shard and fails without one or with a former single lane", () => {
+  const pages = JSON.stringify(["pages-chromium-1", "pages-chromium-2", "pages-chromium-3", "pages-webkit-1", "pages-webkit-2", "pages-webkit-3"])
   const value = (lanes, judged = lanes) => {
     const v = needs({ preview: "true", preview_groups: "Pages", scoped_lanes: lanes })
     v["preview-scoped-lane"].result = "success"
@@ -265,11 +265,15 @@ test("a scoped Pages run passes with both Pages Chromium shards and fails withou
   }
   const passed = run(value(pages))
   assert.equal(passed.code, 0, JSON.stringify(passed.verdict.problems))
+  const without = (missing) => JSON.stringify(JSON.parse(pages).filter((lane) => lane !== missing))
   for (const [name, lanes, judged, problem] of [
-    ["plan and judge list the former single lane", JSON.stringify(["pages-chromium", "pages-webkit"]), undefined,
-      /plan.outputs.scoped_lanes: expected \["pages-chromium-1","pages-chromium-2","pages-webkit"\]/],
-    ["plan and judge omit pages-chromium-2", JSON.stringify(["pages-chromium-1", "pages-webkit"]), undefined, /plan.outputs.scoped_lanes/],
-    ["judge inspected pages-chromium-1 only", pages, JSON.stringify(["pages-chromium-1", "pages-webkit"]), /preview-scoped.outputs.lanes/],
+    ["plan and judge list the former single lanes", JSON.stringify(["pages-chromium", "pages-webkit"]), undefined,
+      /plan.outputs.scoped_lanes: expected \["pages-chromium-1","pages-chromium-2","pages-chromium-3","pages-webkit-1","pages-webkit-2","pages-webkit-3"\]/],
+    ["plan and judge list the former pages-webkit lane", JSON.stringify(["pages-chromium-1", "pages-chromium-2", "pages-chromium-3", "pages-webkit"]), undefined,
+      /plan.outputs.scoped_lanes/],
+    ...["pages-chromium-2", "pages-chromium-3", "pages-webkit-1", "pages-webkit-2", "pages-webkit-3"].flatMap((lane) => [
+      [`plan and judge omit ${lane}`, without(lane), undefined, /plan.outputs.scoped_lanes/],
+      [`judge did not inspect ${lane}`, pages, without(lane), /preview-scoped.outputs.lanes/]]),
   ]) {
     const result = run(value(lanes, judged))
     assert.equal(result.code, 1, name)
@@ -318,7 +322,7 @@ test("selectedJobs lists the jobs the plan selected; selectedJobsConcluded needs
       v["skills-package"].result = "success"; v["skills-fixtures"].result = "success"; return v },
     ["plan", "static", "skills-package", "skills-fixtures"], true, 0],
     ["a scoped run", scoped, ["plan", "static", "preview-scoped-lane", "preview-scoped"], true, 0],
-    ["a full run with the nine lanes", () => fullRun("false"), ["plan", "static", "site-browser", "registry-install",
+    ["a full run with the browser lanes", () => fullRun("false"), ["plan", "static", "site-browser", "registry-install",
       "preview-full-reuse", "preview-full-lane", "preview-full-run1", "preview-full"], true, 0],
     ["a full run that reused an earlier result", () => fullRun("true"),
       ["plan", "static", "site-browser", "registry-install", "preview-full-reuse", "preview-full"], true, 0],

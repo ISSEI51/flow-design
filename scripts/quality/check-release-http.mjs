@@ -20,9 +20,10 @@ export function isTarballMediaType(value) {
 }
 
 // The published host sometimes answers one of about 450 requests with a temporary failure (2026-12-23: HTTP 503 for one file in 2 of 5
-// deployments, and HTTP 200 with the right bytes seconds later). Only these answers and a connection that breaks are repeated. Every other
-// answer (404, 403, a redirect, a wrong type, wrong bytes) goes to the checks at once, and the answer to a repeat passes the same checks.
-const temporaryStatuses = new Set([502, 503, 504])
+// deployments, and HTTP 200 with the right bytes seconds later; 2026-12-25: HTTP 408 for one file, and the right bytes in the same minute).
+// Only these answers (408, 502, 503, 504) and a connection that breaks are repeated. Every other answer (404, 403, 429, a redirect, a wrong
+// type, wrong bytes) goes to the checks at once, and the answer to a repeat passes the same checks.
+const temporaryStatuses = new Set([408, 502, 503, 504])
 const brokenConnection = new Set(["ECONNRESET", "EPIPE", "ETIMEDOUT", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"])
 export const repeatPauses = Object.freeze([2_000, 5_000, 15_000])
 // At the rate above (1 request in about 2,000), a check expects 0.2 files that need a repeat, and 4 or more in less than 1 of 10,000 checks.

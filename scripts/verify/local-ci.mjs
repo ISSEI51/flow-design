@@ -130,7 +130,7 @@ export const REPLACED_JOBS = LOCAL_JOBS.filter((entry) => entry.mode !== "steps"
 // Dependabot（.github/dependabot.yml の github-actions）が、これらの job の `uses: actions/...@<sha>` の行を変える PR では、
 // static の job の local-ci.test.mjs が、この値を更新するまで失敗する。手元はこれらの action を使わない（plan、full-pair.sh、
 // summary のどれも action を実行しない）ため、変わった行が `uses:` の行だけであることを確かめて、同じ branch で値を更新する。
-export const REPLACED_JOBS_DIGEST = "c1c019170943f33e81d762efb39ac35dfca66aded08f7bdc951fcdeb140b4551"
+export const REPLACED_JOBS_DIGEST = "fd24eb37a54d33ff08041c6bf08e46a2bb5dd3e6c0cf1cb3769af93d5fed5f2b"
 // 手順を実行する job（mode が steps）の key のうち、local-ci が適用しないもの。値が変わると CI の結果だけが変わりうる
 // （例: needs: に skipped になりうる job を加えると、GitHub はその job も skipped にし、quality-summary が失敗する。runs-on: の
 // 別の OS、短い timeout-minutes:、permissions: の不足も CI だけが失敗する）。その行（入れ子の行を含む。空行、行末の空白、

@@ -1048,6 +1048,16 @@ test.describe("a region's error is shown while a region above loads; its retry w
   ]
   const requestsOf = (page: Page, kind: string) => page.evaluate((k) => (window.__fdReference?.control.requests() ?? []).filter((r) => r.kind === k).length, kind)
 
+  // 幅 1280px 以上の case は、webkit-mobile（iPhone 15、device pixel ratio 3）だけ、device pixel ratio を 1 にする。3 のままでは
+  // 画面が 3840 × 2700 画素以上になり、CI と同じ Linux の image をエミュレーションで動かした測定では、描画と、trace の画面フレームの
+  // 記録が時間の大部分だった。CI（run 51713230618 の EPYC 7763 で、Strategic Dashboard の case が 30 秒の期限のうち 28.3 秒）でも
+  // 同じ原因であることは推測である（docs/quality/ci-verification.md）。位置と高さは CSS の px で確かめるため、期待値は変わらない。ほかの project の値
+  // （desktop 1、mobile 2.625、webkit 2）と、狭い幅の case は変えない
+  const wide = new Set(cases.filter((c) => (c.width ?? 0) >= 1280).map((c) => c.name))
+  test.use({
+    deviceScaleFactor: ({ deviceScaleFactor, browserName, isMobile }, use, info) => use(browserName === "webkit" && isMobile && wide.has(info.title) ? 1 : deviceScaleFactor),
+  })
+
   for (const c of cases) {
     test(c.name, async ({ page }) => {
       if (c.width) await page.setViewportSize({ width: c.width, height: 900 })

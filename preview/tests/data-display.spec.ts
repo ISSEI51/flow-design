@@ -1260,10 +1260,8 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     test.describe("device pixel ratio 1", () => {
       test.use({ deviceScaleFactor: 1 })
 
-      // ドラッグでは区切りがポインターと同じだけ動き、キーでは区切りがキーの向きに動く。同じ幅になったときの区切りの位置は、
-      // ドラッグとキーで同じ（区切りの表の中の位置 = 初めの位置 − 広げた幅）。タッチのドラッグは、CDP でタッチを送れる Chromium の
-      // 指の端末（mobile）で確かめる。
-      test("the arrow keys and drags move a separator in their direction, and the same width puts it at the same place", async ({ page, browserName, isMobile }) => {
+      // 区切りの始めの状態と、区切りの位置の確認。次の 2 つのテストが使う
+      const openSeparator = async (page: Page) => {
         const c = await openTable(page, "?dir=rtl")
         const status = c.getByRole("separator", { name: "契約状況の列幅" })
         expect(await status.evaluate((el) => getComputedStyle(el.closest("table")!).direction)).toBe("rtl")
@@ -1277,21 +1275,29 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
           await expect(status, message).toHaveAttribute("aria-valuenow", width)
           expect((await separatorAt(status)).inTable, message).toBe(start.inTable - (Number(width) - 128))
         }
-        // [ポインターの移動（px）, 離した後の幅]
-        for (const [dx, width] of [
-          [40, "88"],
-          [-40, "128"],
-          [-16, "144"],
-          [16, "128"],
-        ] as const) {
+        // マウスで dx だけドラッグする。離した後の幅は width で、区切りはポインターと同じだけ動く
+        const dragTo = async (dx: number, width: string) => {
           const before = await separatorAt(status)
           await dragSeparator(page, status, dx)
           await expect(status, `drag ${dx}`).not.toHaveAttribute("data-resizing")
           await expectAt(width, `drag ${dx}`)
           expect((await separatorAt(status)).x - before.x, `drag ${dx}`).toBe(dx)
         }
-        // タッチ（キーで幅を変える前。表をスクロールしていない位置で押す）。マウスの押下で決めた向きが残っているため、タッチの押下が
-        // 向きを決めることは、次のテスト（タッチが最初の押下）で確かめる
+        return { status, expectAt, dragTo }
+      }
+
+      // ドラッグでは区切りがポインターと同じだけ動き、キーでは区切りがキーの向きに動く。同じ幅になったときの区切りの位置は、
+      // ドラッグとキーで同じ（区切りの表の中の位置 = 初めの位置 − 広げた幅）。これを 2 つのテストに分けて確かめる。1 つのテストでは、
+      // CI の遅い runner で 30 秒の制限時間を超えた（run 51713230618 の mobile で 30.6 秒）。
+      // 1 つ目：マウスのドラッグ -16px と 16px、タッチのドラッグ 40px、-56px、16px。タッチのドラッグは、CDP でタッチを送れる Chromium の
+      // 指の端末（mobile）で確かめる。マウスのドラッグ 40px と -40px は 2 つ目で確かめる。
+      test("mouse and touch drags move a separator with the pointer, and the same width puts it at the same place", async ({ page, browserName, isMobile }) => {
+        const { status, expectAt, dragTo } = await openSeparator(page)
+        // dragTo(ポインターの移動（px）, 離した後の幅)
+        await dragTo(-16, "144")
+        await dragTo(16, "128")
+        // タッチ（表をスクロールしていない位置で押す）。マウスの押下で決めた向きが残っているため、タッチの押下が
+        // 向きを決めることは、下のテスト（タッチのドラッグが最初の押下）で確かめる
         if (browserName === "chromium" && isMobile) {
           const cdp = await page.context().newCDPSession(page)
           for (const [dx, width] of [
@@ -1306,6 +1312,15 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
             expect((await separatorAt(status)).x - before.x, `touch ${dx}`).toBe(dx)
           }
         }
+        // 押した区切りにフォーカスが残る
+        await expect(status).toBeFocused()
+      })
+
+      // 2 つ目：マウスのドラッグ 40px と -40px と、その後の 10 個のキー。フォーカスは、ドラッグの押下で区切りに移ったものを使う。
+      test("after a drag, the arrow keys move a separator in their direction, and the same width puts it at the same place", async ({ page }) => {
+        const { status, expectAt, dragTo } = await openSeparator(page)
+        await dragTo(40, "88")
+        await dragTo(-40, "128")
         // 押した区切りにフォーカスが残る。[キー, 押した後の幅]。← で広げ（区切りは左へ）、→ で狭める（区切りは右へ）
         await expect(status).toBeFocused()
         for (const [key, width] of [
