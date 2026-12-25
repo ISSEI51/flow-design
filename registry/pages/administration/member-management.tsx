@@ -1588,6 +1588,27 @@ const rolesNoticeText = (status: "loading" | "ready" | "unavailable" | "error", 
 /** 最新の権限を確認している（確認に失敗した）間に、隠した内容の場所に示す文 */
 type Conceal = { notice: string; failed: boolean }
 
+/**
+ * 止まっている間に押し始めた押下で、離す前に押せるようになった選択肢を選ばない。止めた理由の説明を持たない要素（選択肢のラベルなど）の
+ * ための形（ボタンは useBlockedPress が扱う）。止まることがある選択肢を含む要素に渡す
+ */
+function useStoppedPress(stopped: boolean) {
+  const began = React.useRef(false)
+  const cancel = (event: React.SyntheticEvent) => {
+    if (!began.current || stopped) return
+    // 押下のない click（支援技術からの操作）は、前の押下と関係がない
+    if (event.type === "click" && (event.nativeEvent as MouseEvent).detail === 0) return
+    event.preventDefault()
+    event.stopPropagation()
+  }
+  return {
+    onPointerDownCapture: () => { began.current = stopped },
+    onKeyDownCapture: (event: React.KeyboardEvent) => { if (!event.repeat) began.current = stopped },
+    onKeyUpCapture: cancel,
+    onClickCapture: cancel,
+  }
+}
+
 // ---------------------------------------------------------------- 簡易の詳細
 
 function MemberDetailSheet({
@@ -2026,6 +2047,7 @@ function InviteDialog<P extends string, R extends string>({
 }) {
   const { pressProps, pressReason } = useBlockedPress()
   const rolesReady = rolesStatus === "ready"
+  const rolePress = useStoppedPress(conceal !== null || !rolesReady)
   const t = usePageText()
   // ロールを選べない間は、送信もできない。理由は、ロールの場所に見える文で示す
   const stopReason = blockedReason ?? (rolesReady ? null : rolesNoticeText(rolesStatus, t))
@@ -2151,7 +2173,7 @@ function InviteDialog<P extends string, R extends string>({
                 >
                   <FieldLegend variant="label">{t("ロール")}</FieldLegend>
                   {/* 開いている間の取得し直しでは、前の一覧を同じ場所に残し、選べない状態にする */}
-                  <HeldContent held={conceal !== null || (!rolesReady && (rolesStatus !== "loading" || roles.length === 0))} notice={rolesNotice(rolesStatus, conceal, t)} className="flex flex-col gap-1">
+                  <HeldContent held={conceal !== null || (!rolesReady && (rolesStatus !== "loading" || roles.length === 0))} notice={rolesNotice(rolesStatus, conceal, t)} className="flex flex-col gap-1" {...rolePress}>
                     {t(roles.map((r) => {
                       const a = assignable(r)
                       return (

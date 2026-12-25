@@ -581,3 +581,62 @@ test("member details of the last owner: the reason stays, and the actions stay s
     await expect(reason).toBeVisible()
   }
 })
+
+test.describe("a press that begins on a stopped control does not act", { tag: "@webkit" }, () => {
+  const openInvite = async (page: Page) => {
+    await open(page, "ja")
+    await page.getByTestId("members-invite").click()
+    const dialog = page.getByTestId("members-invite-dialog")
+    await openedOverlay(dialog)
+    return { dialog, viewer: dialog.getByTestId("members-invite-role-rol_hq_viewer") }
+  }
+  const stopRoles = async (page: Page) => {
+    await hold(page, "roles.list")
+    await changeData(page)
+    await expect.poll(() => heldCount(page, "roles.list")).toBeGreaterThan(0)
+    await frames(page)
+  }
+  const pressOver = async (page: Page, target: Locator, during: () => Promise<void>) => {
+    await target.scrollIntoViewIfNeeded()
+    await frames(page)
+    const box = (await target.boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down()
+    await during()
+    await page.mouse.up()
+    await frames(page)
+  }
+
+  test("invitation: a role, on the radio button and on its label", async ({ page }) => {
+    const { viewer } = await openInvite(page)
+    const radio = viewer.getByRole("radio")
+    for (const target of [radio, viewer.locator("label")]) {
+      await stopRoles(page)
+      await pressOver(page, target, async () => {
+        await release(page, "roles.list")
+        await expect(radio).not.toHaveAttribute("aria-disabled", "true")
+      })
+      await expect(radio).not.toBeChecked()
+    }
+    // 次の押下は、すぐに選べる
+    await pressOver(page, viewer.locator("label"), async () => {})
+    await expect(radio).toBeChecked()
+  })
+
+  test("invitation: the button that sends it", async ({ page }) => {
+    const { dialog, viewer } = await openInvite(page)
+    await dialog.getByTestId("members-invite-email").fill("new.person@example.com")
+    await viewer.getByRole("radio").click()
+    const submit = dialog.getByTestId("members-invite-submit")
+    await expect(submit).not.toHaveAttribute("aria-disabled", "true")
+    await stopRoles(page)
+    await expect(submit).toHaveAttribute("aria-disabled", "true")
+    await pressOver(page, submit, async () => {
+      await release(page, "roles.list")
+      await expect(submit).not.toHaveAttribute("aria-disabled", "true")
+    })
+    expect(await requested(page, "members.invite")).toBe(0)
+    await submit.click()
+    await expect(dialog).toHaveCount(0)
+  })
+})
