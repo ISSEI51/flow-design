@@ -61,7 +61,9 @@ html.dark .site-search { --site-search-current: color-mix(in srgb, var(--foregro
 .hero-line { display: block; }
 .hero-home h1 { margin-top: 0; }
 html[lang="ja"] .hero h1:has(.hero-line) { max-width: none; font-size: clamp(1.85rem, 9.2vw, 5.5rem); line-height: 1.16; letter-spacing: -.065em; }
-html[lang="ja"] .hero-line { white-space: nowrap; }
+/* A phrase breaks only when it does not fit the window, which enlarged text can cause. */
+.main :is(h1, h2) { overflow-wrap: break-word; }
+html[lang="ja"] .hero-line { word-break: keep-all; }
 html[lang="en"] .hero h1 { letter-spacing: -.04em; }
 html[lang="en"] .hero-home h1 { max-width: 1120px; font-size: clamp(3rem, 7.2vw, 7.5rem); line-height: 1.04; letter-spacing: -.035em; }
 .intro { max-width: 570px; color: var(--muted-foreground); font-size: clamp(1.08rem, 1.5vw, 1.35rem); line-height: 1.8; }
@@ -100,7 +102,9 @@ html.dark .theme-icon-light, html:not(.dark) .theme-icon-dark { display: none; }
 .page-background + .site-header ~ .main :is(.hero .intro, .gallery-heading > p, .gallery-detail-heading p, .gallery-detail-top, .gallery-toolbar .site-select-label, .gallery-viewport-size, .docs-skills > :is(.section-index, .docs-lead)) { color: var(--foreground); }
 /* The text of the Agent Skills page starts in the first screen. */
 .page-background:has(~ .main .docs-skills) { height: 33rem; }
-@media print { .page-background { display: none; } .site-header { position: static; } }
+/* A setting for more contrast or for the colours of the system: no pattern behind the texts. */
+@media (prefers-contrast: more), (forced-colors: active) { .page-background { display: none; } }
+@media print { :is(.page-background, .skip-link) { display: none; } .site-header { position: static; } }
 .hero-builder { padding: clamp(4rem, 7vw, 7rem) 0 clamp(3rem, 5vw, 5rem); }
 .hero-builder h1 { font-size: clamp(3.4rem, 6vw, 6rem); max-width: 860px; }
 /* The search did not open. The message lies over the page below the header and its open menu, or at the top of the window when these are

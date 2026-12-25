@@ -34,7 +34,8 @@ test("the header stays at the top of the window and covers no target of the skip
       await page.keyboard.press("Shift+Tab")
       const focus = await page.evaluate(() => {
         const element = document.activeElement!
-        const { top, height } = element.getBoundingClientRect()
+        // The controls of a direct preview are in a shadow root.
+        const { top, height } = (element.shadowRoot?.activeElement ?? element).getBoundingClientRect()
         return { inMain: element.closest("main") !== null && !element.matches("iframe"), sticky: element.closest(".docs-aside") !== null, top, height, name: element.outerHTML.slice(0, 80) }
       })
       if (focus.inMain && !focus.sticky && focus.height < 500) expect(focus.top, focus.name).toBeGreaterThanOrEqual(top.y + top.height)
@@ -114,6 +115,7 @@ for (const [name, media] of [["more contrast", { contrast: "more" }], ["forced c
     await expect(page.locator(".footer")).toBeAttached()
     const before = await state()
     expect(before).toMatchObject({ alpha: 255, glass: 0 })
+    await expect(page.locator(".page-background")).toBeHidden()
     release()
     await started(page)
     expect(await state()).toEqual(before)

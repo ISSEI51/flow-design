@@ -94,6 +94,8 @@ export function recoverFiles(search: string[]) {
     history.replaceState({ ...history.state, flowReload: undefined }, "")
     top = last.top
     hash = last.hash
+    // When the CSS changes the page above this position, the browser would move the page with it, which is no scroll of the reader.
+    document.documentElement.style.overflowAnchor = "none"
     place()
     const search = trigger()
     if (last.search && search) window.flowEarlyActions?.set(search, { element: search })
@@ -204,7 +206,7 @@ export function recoverFiles(search: string[]) {
     } else if (file instanceof HTMLImageElement) void failed("file").then(() => later(() => { file.src = file.src }))
   }, true)
 
-  window.flowFiles = { failed, reload, startFailed, search, started: place }
+  window.flowFiles = { failed, reload, startFailed, search, started: () => { place(); document.documentElement.style.overflowAnchor = "" } }
 }
 
 /** The development server has no first HTML, and its files have no hash. */
