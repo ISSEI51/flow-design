@@ -124,8 +124,8 @@ test.describe("content below the panels (App Shell overlay)", { tag: "@webkit" }
     expect((await rect(heading)).top).toBeGreaterThanOrEqual((await rect(page.getByTestId("fl-header"))).bottom)
   })
 
-  test("phone: the bottom navigation is a floating bar above the safe area; main reaches the lower edge", async ({ page }) => {
-    test.skip(!isPhone(page), "モバイルの表示")
+  test("phone: the bottom navigation is a floating bar above the safe area; main reaches the lower edge", async ({ page, isMobile }) => {
+    test.skip(!isMobile, "モバイルの表示")
     await open(page, "overlay=1&bottom=1")
     const nav = page.locator("[data-slot=bottom-nav]")
     const bar = nav.locator("ul")
@@ -182,8 +182,8 @@ test.describe("content below the panels (App Shell overlay)", { tag: "@webkit" }
     }).toBe(true)
   })
 
-  test("a fixed Page Header covers a table that passes below the Sidebar, also after scrolling sideways", async ({ page }) => {
-    test.skip(isPhone(page), "デスクトップの表示")
+  test("a fixed Page Header covers a table that passes below the Sidebar, also after scrolling sideways", async ({ page, isMobile }) => {
+    test.skip(isMobile, "デスクトップの表示")
     await open(page, "overlay=1&sticky=1&table=wide")
     const container = page.locator("[data-slot=table-container]")
     const pageHeader = page.getByTestId("fl-page-header")
@@ -206,8 +206,8 @@ test.describe("content below the panels (App Shell overlay)", { tag: "@webkit" }
     expect(await pageHeader.evaluate((el) => getComputedStyle(el, "::before").backgroundColor)).toBe(await css(pageHeader, "background-color"))
   })
 
-  test("a navigation in the header is one panel, and a disabled button is opaque", async ({ page }) => {
-    test.skip(isPhone(page), "768px 未満は、ヘッダーが 1 つのバーになる")
+  test("a navigation in the header is one panel, and a disabled button is opaque", async ({ page, isMobile }) => {
+    test.skip(isMobile, "768px 未満は、ヘッダーが 1 つのバーになる")
     await open(page, "overlay=1&nav=1&table=wide")
     await main(page).evaluate((el) => (el.scrollTop = 420))
     const popover = await css(page.getByTestId("fl-search"), "background-color")
@@ -238,15 +238,15 @@ test.describe("content below the panels (App Shell overlay)", { tag: "@webkit" }
     expect(await disabled.evaluate((el) => getComputedStyle(el, "::after").backgroundColor)).toMatch(/0\.5\)$/)
   })
 
-  test("a Sidebar inside another element stays beside main", async ({ page }) => {
-    test.skip(isPhone(page), "デスクトップの表示")
+  test("a Sidebar inside another element stays beside main", async ({ page, isMobile }) => {
+    test.skip(isMobile, "デスクトップの表示")
     await open(page, "overlay=1&wrap=1")
     expect((await rect(main(page))).left).toBe(240)
     near((await rect(page.getByRole("heading", { level: 1 }))).left, 264)
   })
 
-  test("the start shadow of a table disappears only where a panel covers the table", async ({ page }) => {
-    test.skip(isPhone(page), "デスクトップの表示")
+  test("the start shadow of a table disappears only where a panel covers the table", async ({ page, isMobile }) => {
+    test.skip(isMobile, "デスクトップの表示")
     const container = page.locator("[data-slot=table-container]")
     const cue = page.locator("[data-slot=table-scroll-cue][data-edge=start]")
     for (const [query, visible] of [["overlay=1", false], ["overlay=1&open=0", false], ["overlay=1&collapsible=offcanvas&open=0", true], ["overlay=1&wrap=1", true], ["header=bar", true]] as const) {
@@ -258,8 +258,8 @@ test.describe("content below the panels (App Shell overlay)", { tag: "@webkit" }
     }
   })
 
-  test("the scrollbar of a table begins beside the panel; without the option, the table keeps its own scrollbar", async ({ page }) => {
-    test.skip(isPhone(page), "デスクトップの表示")
+  test("the scrollbar of a table begins beside the panel; without the option, the table keeps its own scrollbar", async ({ page, isMobile }) => {
+    test.skip(isMobile, "デスクトップの表示")
     const container = page.locator("[data-slot=table-container]")
     const bar = () => container.evaluate((el) => [parseFloat(getComputedStyle(el, "::-webkit-scrollbar-track").marginLeft), parseFloat(getComputedStyle(el, "::-webkit-scrollbar").height)])
     await open(page, "overlay=1&table=wide")
@@ -298,8 +298,8 @@ test.describe("content below the panels (App Shell overlay)", { tag: "@webkit" }
     await expect.poll(async () => Math.abs((await rect(section)).top - (await top()))).toBeLessThanOrEqual(1)
   })
 
-  test("a table that scrolls sideways passes below the Sidebar; its first column begins beside it, and focus stays beside it", async ({ page }) => {
-    test.skip(isPhone(page), "デスクトップの表示")
+  test("a table that scrolls sideways passes below the Sidebar; its first column begins beside it, and focus stays beside it", async ({ page, isMobile }) => {
+    test.skip(isMobile, "デスクトップの表示")
     await open(page, "overlay=1&table=wide")
     const container = page.locator("[data-slot=table-container]")
     const panel = await rect(panelOf(page))
@@ -322,8 +322,8 @@ test.describe("content below the panels (App Shell overlay)", { tag: "@webkit" }
     near((await rect(first)).left, 64 + 24)
   })
 
-  test("a table with a pinned first column begins beside the Sidebar, and the column stays there", async ({ page }) => {
-    test.skip(isPhone(page), "デスクトップの表示")
+  test("a table with a pinned first column begins beside the Sidebar, and the column stays there", async ({ page, isMobile }) => {
+    test.skip(isMobile, "デスクトップの表示")
     await open(page, "overlay=1&table=pinned")
     const container = page.locator("[data-slot=table-container]")
     const pinned = container.locator("tbody tr").first().locator("td").first()
@@ -334,8 +334,8 @@ test.describe("content below the panels (App Shell overlay)", { tag: "@webkit" }
     expect(await container.evaluate((el) => el.scrollLeft)).toBe(400)
   })
 
-  test("phone, text at 200%: the title stays inside the header bar", async ({ page }) => {
-    test.skip(!isPhone(page), "モバイルの表示")
+  test("phone, text at 200%: the title stays inside the header bar", async ({ page, isMobile }) => {
+    test.skip(!isMobile, "モバイルの表示")
     await page.setViewportSize({ width: 390, height: 844 })
     await open(page, "overlay=1")
     await page.addStyleTag({ content: "html { font-size: 32px }" })
@@ -349,8 +349,8 @@ test.describe("content below the panels (App Shell overlay)", { tag: "@webkit" }
     await expect.poll(async () => main(page).evaluate((el) => parseFloat(getComputedStyle(el).paddingTop))).toBe(Math.ceil((await rect(page.getByTestId("fl-header"))).height))
   })
 
-  test("print and forced colors: main has no fading edge", async ({ page, browserName }) => {
-    test.skip(isPhone(page), "デスクトップの表示")
+  test("print and forced colors: main has no fading edge", async ({ page, browserName, isMobile }) => {
+    test.skip(isMobile, "デスクトップの表示")
     await open(page, "overlay=1&header=buttons")
     expect(await css(main(page), "mask-image")).toContain("linear-gradient")
     await page.emulateMedia({ media: "print" })
