@@ -1,0 +1,24 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "support-pages-data-management-record-parts",
+  "type": "registry:lib",
+  "title": "support-pages-data-management-record-parts",
+  "description": "Internal source required by other Registry items.",
+  "dependencies": [],
+  "registryDependencies": [
+    "https://issei51.github.io/flow-design/r/v0.2.0/breadcrumb.json",
+    "https://issei51.github.io/flow-design/r/v0.2.0/data-states.json",
+    "https://issei51.github.io/flow-design/r/v0.2.0/foundation.json",
+    "https://issei51.github.io/flow-design/r/v0.2.0/support-lib-utils.json",
+    "https://issei51.github.io/flow-design/r/v0.2.0/support-pages-data-management-customer-data.json",
+    "https://issei51.github.io/flow-design/r/v0.2.0/support-pages-data-management-locale.json"
+  ],
+  "files": [
+    {
+      "path": "registry/pages/data-management/record-parts.tsx",
+      "type": "registry:file",
+      "target": "src/flow-design/pages/data-management/record-parts.tsx",
+      "content": "\"use client\"\n\nimport * as React from \"react\"\n\nimport { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from \"../../components/ui/breadcrumb\"\nimport { DataRegionError } from \"../../patterns/data-states\"\nimport { cn } from \"../../lib/utils\"\n\nimport type { AccessInput } from \"./customer-data\"\nimport { usePageText } from \"./locale\"\n\n// Flow Design Pages / Data Management：4 つの Page が共有する、表示だけの小さな部品。\n\n/**\n * 項目の一覧。名前を上、値を下に置く（閲覧の画面を、無効の入力欄の並びにしない）。\n * 置かれた領域が広い場合は 2 列にし、項目どうしを比べやすくする\n */\nexport function Facts({ items, testId, className }: { items: { label: string; value: React.ReactNode; muted?: boolean; numeric?: boolean; wide?: boolean }[]; testId?: string; className?: string }) {\n  return (\n    <dl className={cn(\"grid grid-cols-1 gap-x-8 gap-y-5 @md:grid-cols-2\", className)} data-testid={testId}>\n      {items.map((item) => (\n        <div key={item.label} className={cn(\"flex min-w-0 flex-col gap-1\", item.wide && \"@md:col-span-2\")}>\n          <dt className=\"text-ui text-muted-foreground\">{item.label}</dt>\n          <dd className={cn(\"text-body [overflow-wrap:anywhere] whitespace-pre-line\", item.muted && \"text-muted-foreground\", item.numeric && \"tabular-nums\")}>{item.value}</dd>\n        </div>\n      ))}\n    </dl>\n  )\n}\n\n/** 移動の階層。link は、製品のルーターのリンクの属性（href と onClick） */\nexport type TrailLink = { label: string; href: string; onClick?: (event: React.MouseEvent<HTMLAnchorElement>) => void }\n\nexport function RecordBreadcrumb({ items, current, testId }: { items: TrailLink[]; current: string; testId?: string }) {\n  return (\n    <Breadcrumb data-testid={testId}>\n      <BreadcrumbList>\n        {items.map((it) => (\n          <React.Fragment key={it.label}>\n            <BreadcrumbItem>\n              <BreadcrumbLink href={it.href} onClick={it.onClick}>\n                {it.label}\n              </BreadcrumbLink>\n            </BreadcrumbItem>\n            <BreadcrumbSeparator />\n          </React.Fragment>\n        ))}\n        <BreadcrumbItem>\n          <BreadcrumbPage>{current}</BreadcrumbPage>\n        </BreadcrumbItem>\n      </BreadcrumbList>\n    </Breadcrumb>\n  )\n}\n\n/** 最新の権限を確認できていない（確認中と失敗）。useAccess は、失敗の後に自分では取得し直さないため、画面から再確認できるようにする */\nexport const accessFailed = (status: AccessInput[\"access\"][\"status\"]) => status === \"stale\" || status === \"error\"\n\n/** 権限の確認中と、確認できなかった間に、内容の代わりに示す。確認できなかった場合は、「権限を再確認」を置く。inputKept：見えない入力が残っていることを示す */\nexport function AccessPending({ access, subject, testId, inputKept = false }: { access: AccessInput[\"access\"]; subject: \"list\" | \"record\"; testId: string; inputKept?: boolean }) {\n  const t = usePageText()\n  const list = subject === \"list\"\n  return (\n    <div data-testid={`${testId}-access-pending`}>\n      {accessFailed(access.status) ? (\n        <DataRegionError\n          title={access.status === \"stale\" ? t(\"最新の権限を確認できませんでした\") : t(\"権限を確認できませんでした\")}\n          description={inputKept ? t(\"入力した内容は残っています。\") : undefined}\n          onRetry={access.reload}\n          retryLabel={t(\"権限を再確認\")}\n          data-testid={`${testId}-access-error`}\n        />\n      ) : (\n        <p role=\"status\" className=\"text-ui text-muted-foreground\">\n          {list ? t(\"最新の権限を確かめています。確かめられるまで、顧客の一覧は表示しません。\") : t(\"最新の権限を確かめています。確かめられるまで、顧客の情報は表示しません。\")}\n        </p>\n      )}\n    </div>\n  )\n}\n"
+    }
+  ]
+}
