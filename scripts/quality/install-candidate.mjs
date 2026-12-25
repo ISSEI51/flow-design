@@ -38,7 +38,9 @@ const publishedVersion = mode === "published" ? (process.env.QUALITY_RELEASE_VER
 if (mode === "published") assert.equal(manifest.latest, publishedVersion, "Published latest differs from the requested release")
 const catalog = JSON.parse(await readFile(mode === "published" ? join(repo, "registry/releases", publishedVersion, "catalog.json") : join(output, "r/catalog.json"), "utf8"))
 const names = catalog.items.filter((item) => !item.auxiliary && item.name !== "foundation").map((item) => item.name)
-assert.equal(names.length, 86, "Expected all 39 Components, 27 Patterns, and 20 Pages")
+// Glass is a Foundation item of its own. The releases up to v0.1.5 do not have it.
+assert.equal(names.filter((name) => name !== "glass").length, 86, "Expected all 39 Components, 27 Patterns, and 20 Pages")
+if (mode === "candidate") assert.ok(names.includes("glass"), "Expected the item glass")
 const notice = await readFile(join(repo, "registry/THIRD_PARTY_NOTICES.md"))
 // npm tarballs that the items reference by their fixed Registry URL (the same bytes the Preview installs from vendor/).
 const vendored = await vendoredPackages(repo)
