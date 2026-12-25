@@ -14,6 +14,8 @@ import { GlassBackground } from "@/glass/glass-background"
 import { ConfirmActionDialog } from "@/patterns/confirm-action"
 import { DiscardChangesAlert, UnsavedChangesProvider, useNavigationGuard, useUnsavedChanges } from "@/patterns/unsaved-changes"
 
+import { GlassParts } from "./glass-parts"
+
 // 画面を暗くする Overlay の上に表示する部品を、1 つずつ開く検品用の画面（preview/tests/glass.spec.ts の「above an overlay」）。
 // ?part=background は、GlassBackground を 2 つ並べる（「grey planes」）。画面には置かない。?part= で部品を選ぶ。preview/ssr.html の client のスクリプトを、このファイルに置き換えて開く。
 
@@ -51,10 +53,13 @@ const parts: Record<string, () => React.ReactNode> = {
   "sheet-not-modal": () => <Sheet open modal={false}><SheetContent><SheetTitle>詳細</SheetTitle></SheetContent></Sheet>,
 }
 
+/** glass.md の表の部品。GlassProvider を自分で持つ */
+const table = new URLSearchParams(window.location.search).get("part") === "table"
+
 function Harness() {
   const [part] = useState(() => parts[new URLSearchParams(window.location.search).get("part") ?? ""])
   return <GlassProvider>{part()}</GlassProvider>
 }
 
-createRoot(document.getElementById("root")!).render(<StrictMode><Harness /></StrictMode>)
+createRoot(document.getElementById("root")!).render(<StrictMode>{table ? <GlassParts /> : <Harness />}</StrictMode>)
 document.documentElement.dataset.ready = ""

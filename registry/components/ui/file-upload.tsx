@@ -281,8 +281,9 @@ function FileUploadButton({
   children = "ファイルを選択",
   variant = "outline",
   className,
+  surface,
   ...props
-}: FileSelectProps & {
+}: FileSelectProps & SurfaceProps & {
   children?: React.ReactNode
   variant?: React.ComponentProps<typeof Button>["variant"]
   className?: string
@@ -297,6 +298,7 @@ function FileUploadButton({
         disabled={props.disabled}
         aria-describedby={props["aria-describedby"]}
         onClick={open}
+        surface={surface}
         className={className}
       >
         <Upload aria-hidden="true" />

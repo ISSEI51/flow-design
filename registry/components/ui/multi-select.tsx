@@ -70,7 +70,7 @@ type MultiSelectProps = {
   disabled?: boolean
   readOnly?: boolean
   className?: string
-  /** 閉じた状態の欄の面。省略すると GlassProvider の設定に従う */
+  /** 欄とメニューの面。省略すると GlassProvider の設定に従う */
   surface?: SurfaceProps["surface"]
   /** 文言。ロケールに合わせて変える。 */
   labels?: Partial<{
@@ -274,7 +274,7 @@ function MultiSelect({
       </div>
       {/* メニューの位置と幅の基準は、このトリガー（combobox.tsx の ComboboxContent を参照） */}
       <ComboboxTriggerRefContext.Provider value={triggerRef}>
-        <ComboboxContent>
+        <ComboboxContent surface={surface}>
           <ComboboxInput placeholder={searchPlaceholder} aria-label={searchLabel ?? searchPlaceholder} />
           {value.length > 0 && (
             <div data-slot="multi-select-summary" className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-5 pt-3 pb-1 text-ui text-muted-foreground">

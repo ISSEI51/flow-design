@@ -28,12 +28,15 @@ const boxes = (page: Page) =>
     })
   )
 
-/** 面の中の文字と SVG のアイコンごとに、その色と、背後の画素とのコントラストの最小値を求める */
-async function worstContrast(page: Page, surface: Locator) {
+/**
+ * 面の中の文字と SVG のアイコンごとに、その色と、背後の画素とのコントラストの最小値を求める。
+ * edges を指定すると、枠のある操作部品の、上の辺の中央の色と、その外側か内側（差の大きい方）とのコントラストも求める。
+ */
+async function worstContrast(page: Page, surface: Locator, edges?: string) {
   await settled(surface)
-  const texts = await surface.evaluate((root) => {
+  const texts = await surface.evaluate((root, edges) => {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-    const found: { text: string; icon?: boolean; color: string; x: number; y: number; width: number; height: number }[] = []
+    const found: { text: string; icon?: boolean; edge?: boolean; color: string; x: number; y: number; width: number; height: number }[] = []
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (!node.textContent?.trim()) continue
       const range = document.createRange()
@@ -49,8 +52,12 @@ async function worstContrast(page: Page, surface: Locator) {
       const { x, y, width, height } = icon.getBoundingClientRect()
       if (width > 1 && height > 1 && getComputedStyle(icon).visibility === "visible") found.push({ text: "icon", icon: true, color: getComputedStyle(icon).color, x, y, width, height })
     }
+    for (const field of edges ? root.querySelectorAll(edges) : []) {
+      const { x, y, width, height } = field.getBoundingClientRect()
+      found.push({ text: `edge of ${field.getAttribute("aria-label") ?? field.textContent}`, edge: true, color: getComputedStyle(field).borderTopColor, x, y, width, height })
+    }
     return found
-  })
+  }, edges)
   const style = await page.addStyleTag({ content: "* { color: transparent !important; caret-color: transparent !important; transition: none !important } svg { visibility: hidden !important }" })
   const shot = (await page.screenshot({ scale: "css" })).toString("base64")
   await style.evaluate((el) => (el as HTMLElement).remove())
@@ -62,7 +69,8 @@ async function worstContrast(page: Page, surface: Locator) {
       const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height })
       const context = canvas.getContext("2d", { willReadFrequently: true })!
       context.drawImage(image, 0, 0)
-      return texts.map(({ x, y, width, height }) => {
+      return texts.map(({ edge, x, y, width, height }) => {
+        if (edge) return [y + 4, y - 4].map((at) => [...context.getImageData(Math.round(x + width / 2), Math.round(at), 1, 1).data].slice(0, 3) as [number, number, number])
         const { data } = context.getImageData(Math.floor(x), Math.floor(y), Math.ceil(width), Math.ceil(height))
         const colors = new Map<string, [number, number, number]>()
         for (let i = 0; i < data.length; i += 4) colors.set(`${data[i]},${data[i + 1]},${data[i + 2]}`, [data[i], data[i + 1], data[i + 2]])
@@ -71,8 +79,12 @@ async function worstContrast(page: Page, surface: Locator) {
     },
     { shot, texts }
   )
-  return texts.map(({ text, icon, color }, i) => {
+  return texts.map(({ text, icon, edge, color }, i) => {
     const { rgb, alpha } = parseColor(color)
+    if (edge) {
+      const [inside] = behind[i], line = rgb.map((v, k) => v * alpha + inside[k] * (1 - alpha)) as Rgb
+      return { text, limit: 3, ratio: Math.max(...behind[i].map((side) => contrast(line, side))) }
+    }
     const ratios = behind[i].map((under) => contrast(rgb.map((v, k) => v * alpha + under[k] * (1 - alpha)) as Rgb, under))
     return { text, limit: icon ? 3 : 4.5, ratio: Math.min(...ratios) }
   })
@@ -603,4 +615,237 @@ test.describe("grey planes", { tag: "@webkit" }, () => {
       }
     })
   }
+})
+
+// docs/web/glass.md の表の部品をすべて表示する。画面は preview/src/ssr/glass-parts.tsx
+test.describe("every part", { tag: "@webkit" }, () => {
+  /** 面の見え方。field と mark は、背後が透ける面（mark はぼかさない）、tint は、塗りの色の上の光 */
+  type Face = "panel" | "field" | "mark" | "tint" | "veil"
+  type Part = { step: string; surface: string; face: Face }
+  const inPage = (surface: string, face: Face): Part => ({ step: "controls", surface: `[data-testid=controls] ${surface}`, face })
+  /** glass.md の表の名前と、その部品の面 */
+  const parts: Record<"menu" | "control", Record<string, Part[]>> = {
+    menu: {
+      "Dropdown Menu": [{ step: "menus", surface: "[data-slot=dropdown-menu-content]", face: "panel" }],
+      "Select": [{ step: "menus", surface: "[data-slot=select-content]", face: "panel" }],
+      "Combobox": [{ step: "menus", surface: "[data-slot=combobox-content]", face: "panel" }],
+      "Multi Select の一覧": [{ step: "multi", surface: "[data-slot=combobox-content]", face: "panel" }],
+      "Popover": [{ step: "menus", surface: "[data-slot=popover-content]", face: "panel" }],
+      "Date Picker のカレンダー": ["date", "range"].map((step) => ({ step, surface: "[data-slot=date-picker-content]", face: "panel" })),
+      "Command": [{ step: "menus", surface: "[data-slot=command]", face: "panel" }, { step: "command", surface: "[data-slot=command-dialog]", face: "panel" }],
+      "Tooltip": [{ step: "menus", surface: "[data-slot=tooltip-content]", face: "panel" }],
+      "Toast": [{ step: "menus", surface: "[data-slot=toast]", face: "panel" }],
+      "Dialog": [{ step: "dialog", surface: "[data-slot=dialog-content]", face: "panel" }],
+      "Alert Dialog": [{ step: "alert", surface: "[data-slot=alert-dialog-content]", face: "panel" }],
+      "Drawer": [{ step: "drawer", surface: "[data-slot=drawer-popup]", face: "panel" }],
+      "Sheet": [{ step: "sheet", surface: "[data-slot=sheet-content]", face: "panel" }],
+    },
+    control: {
+      "Button": [inPage(".bg-primary[data-slot=button]", "tint"), inPage(".bg-destructive[data-slot=button]", "tint"), inPage(".bg-secondary[data-slot=button]", "veil"), inPage(".bg-background[data-slot=button]", "field")],
+      "Input": [inPage("input[aria-label=会社名]", "field")],
+      "Textarea": [inPage("textarea", "field")],
+      "Password Input": [inPage("input[aria-label=パスワード]", "field")],
+      "Verification Code Input": [inPage("input[aria-label=確認コード]", "field")],
+      "Select": [inPage("[data-slot=select-trigger]", "field")],
+      "Combobox": [inPage("[data-slot=combobox-trigger]", "field")],
+      "Multi Select": [inPage("[data-slot=multi-select-control]", "field")],
+      "Date Picker の入力欄": [inPage("[data-slot=date-picker-input]", "field"), inPage("[data-slot=date-range-from]", "field"), inPage("[data-slot=date-range-to]", "field")],
+      "Tabs": [inPage("[data-slot=tabs-list]", "field")],
+      "View Switcher": [inPage("[data-slot=view-switcher]", "field")],
+      "Switch": [inPage("[data-slot=switch]", "tint")],
+      "Checkbox": [inPage("[data-slot=checkbox][aria-label=オフ]", "mark"), inPage("[data-slot=checkbox][aria-label=オン]", "tint")],
+      "Radio Group": [inPage("[data-slot=radio-group-item]:not([data-checked])", "mark")],
+      "Pagination": [inPage("[data-slot=pagination-link][aria-current]", "tint")],
+      "File Upload": [inPage("[data-slot=file-upload-dropzone]", "field")],
+    },
+  }
+  const all = Object.values(parts).flatMap((group) => Object.values(group).flat())
+  /** 枠で範囲を示す部品。枠のある Button（縁は面の光）と、読み取り専用の欄を除く */
+  const edges = "[data-slot=input], [data-slot=textarea], [data-slot=select-trigger], [data-slot=combobox-trigger], [data-slot=multi-select-control], [data-slot=date-picker-input], [data-slot^=date-range-][data-surface], [data-slot=checkbox]:not([data-checked]), [data-slot=radio-group-item], [role=tab][data-active]"
+
+  type View = { step: string; parts?: string[]; surface?: string; dark?: boolean; behind?: string }
+  async function openParts(page: Page) {
+    await page.route("**/ssr.html*", async (route) => {
+      const res = await route.fetch()
+      await route.fulfill({ response: res, body: (await res.text()).replace("/src/ssr/client.tsx", "/src/ssr/glass-harness.tsx") })
+    })
+    // 4 つの Toast と、部品をすべて含む面が収まる高さ
+    await page.setViewportSize({ width: 1280, height: 1000 })
+    await page.goto("/ssr.html?part=table")
+    await page.waitForFunction(() => "showParts" in window)
+  }
+  /** ページを読み込み直さずに表示を変える。クリックで開く部品は、開く */
+  async function show(page: Page, view: View) {
+    await page.evaluate((next) => (window as unknown as { showParts: (view: View) => void }).showParts(next), view)
+    await expect(page.locator(`[data-step=${view.step}]`)).toBeAttached()
+    const trigger = { multi: "[data-slot=multi-select-trigger]", date: "[data-slot=date-picker-trigger]", range: "[data-slot=date-picker-trigger]" }[view.step]
+    if (trigger && (await page.locator(trigger).getAttribute("aria-expanded")) !== "true") await page.locator(trigger).click()
+    for (const { surface } of all.filter(({ step }) => step === view.step)) await expect(page.locator(surface).first(), surface).toBeVisible()
+    await settled(page.locator("html"))
+  }
+  const steps = (group: "menu" | "control") => [...new Set(Object.values(parts[group]).flat().map(({ step }) => step))]
+
+  test("the parts below are the parts of the table in glass.md", async ({ browserName, isMobile }) => {
+    test.skip(browserName !== "chromium" || isMobile, "文書だけを読むため、1 つの環境で足りる")
+    const source = readFileSync(join(import.meta.dirname, "../../docs/web/glass.md"), "utf8")
+    for (const [group, names] of Object.entries(parts)) {
+      const row = new RegExp(`^\\| \`${group}\` \\| (.+) \\|$`, "m").exec(source)![1]
+      expect(row.replace(/（[^）]*）/g, "").split("、"), group).toEqual(Object.keys(names))
+    }
+  })
+
+  test("each part belongs to its group, and shows the glass", async ({ page, isMobile }) => {
+    test.skip(isMobile, "幅 1280px の画面で、すべての部品を並べる")
+    await openParts(page)
+    for (const [group, other] of [["menu", "control"], ["control", "menu"]] as const) {
+      for (const step of steps(group)) {
+        await show(page, { step, parts: [other] })
+        for (const { surface } of all.filter((part) => part.step === step)) await expect(page.locator(surface).first(), `${surface} with ${other} only`).not.toHaveAttribute("data-surface")
+        await show(page, { step, parts: [group] })
+        for (const { surface, face } of all.filter((part) => part.step === step)) {
+          const target = page.locator(surface).first()
+          await expect(target, surface).toHaveAttribute("data-surface", "glass")
+          // 面の見え方。部品のクラスの名前が変わって glass.css の指定が効かなくなると、ここで失敗する
+          const look = await target.evaluate((el) => { const s = getComputedStyle(el); return { color: s.backgroundColor, image: s.backgroundImage, filter: s.backdropFilter || "none" } })
+          const { alpha } = parseColor(look.color)
+          if (face === "tint") expect(look.image, surface).toContain("linear-gradient")
+          else expect(alpha, `${surface}: ${look.color}`).toBeLessThan(0.9)
+          if (face !== "tint") expect(alpha, `${surface}: ${look.color}`).toBeGreaterThan(0.4)
+          // Command は Dialog の中では面を持たないが、ここではページに直接置く
+          if (face === "mark" || face === "tint") expect(look.filter, surface).toBe("none")
+          else expect(look.filter, surface).toContain("blur")
+        }
+      }
+    }
+  })
+
+  for (const dark of [false, true]) {
+    test(`on every floating surface text reaches 4.5:1, icons and edges 3:1, over black and white, ${dark ? "dark" : "light"}`, async ({ page, browserName, isMobile }) => {
+      test.skip(browserName !== "chromium" || isMobile, "WebKit のスクリーンショットは backdrop-filter を描画しない。部品は幅 1280px の画面に並べる")
+      test.slow()
+      await openParts(page)
+      // 主の色が中間の明るさの製品。リンクの文字は、この色のままでは読めない。ダークの主の色は明るい色のため、そのまま測る
+      if (!dark) await page.addStyleTag({ content: ":root { --primary: #6d28d9 !important; --primary-foreground: #fff !important }" })
+      for (const step of steps("menu")) {
+        for (const behind of ["#000", "#fff"]) {
+          await show(page, { step, dark, behind })
+          const surfaces = await Promise.all(all.filter((part) => part.step === step).map(async ({ surface }) => (await page.locator(surface).all()).map((target) => ({ surface, target })))).then((found) => found.flat())
+          const rects = await Promise.all(surfaces.map(({ target }) => target.boundingBox().then((box) => box!)))
+          // 重なると、背後がほかの面になり、最も厳しい条件で測れない
+          for (const [i, a] of rects.entries()) {
+            expect(a.x >= 0 && a.y >= 0 && a.x + a.width <= 1280 && a.y + a.height <= 1000, `${surfaces[i].surface} lies in the window`).toBe(true)
+            for (const [j, b] of rects.slice(i + 1).entries()) expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, `${surfaces[i].surface} and ${surfaces[i + 1 + j].surface}`).toBe(true)
+          }
+          for (const { surface, target } of surfaces) {
+            const results = await worstContrast(page, target, edges)
+            expect(results.length, surface).toBeGreaterThan(0)
+            for (const { text, limit, ratio } of results) expect.soft(ratio, `${behind}, ${surface}: ${text}`).toBeGreaterThanOrEqual(limit)
+          }
+        }
+      }
+    })
+
+    test(`controls on the page reach 4.5:1, icons and edges 3:1, ${dark ? "dark" : "light"}`, async ({ page, browserName, isMobile }) => {
+      test.skip(browserName !== "chromium" || isMobile, "WebKit のスクリーンショットは backdrop-filter を描画しない。部品は幅 1280px の画面に並べる")
+      await openParts(page)
+      await show(page, { step: "controls", dark, behind: "var(--background)" })
+      const results = await worstContrast(page, page.getByTestId("controls"), edges)
+      expect(results.filter(({ text }) => text.startsWith("edge")).length).toBeGreaterThan(10)
+      for (const text of ["主", "副", "枠", "リンク", "削除"]) expect(results.map((result) => result.text)).toContain(text)
+      for (const { text, limit, ratio } of results) expect.soft(ratio, text).toBeGreaterThanOrEqual(limit)
+    })
+  }
+
+  test("in a table no part filters its backdrop", async ({ page, isMobile }) => {
+    test.skip(isMobile, "幅 1280px の画面で、すべての部品を並べる")
+    await openParts(page)
+    await show(page, { step: "table" })
+    const filters = await page.getByTestId("cell").locator("[data-surface=glass]").evaluateAll((found) => found.map((el) => `${(el as HTMLElement).dataset.slot} ${getComputedStyle(el).backdropFilter || "none"}`))
+    expect(filters.length).toBeGreaterThan(15)
+    expect(filters.filter((value) => !value.endsWith(" none"))).toEqual([])
+  })
+
+  test("a Dialog shows the colour behind it as a menu does, although the page is darkened", async ({ page, browserName, isMobile }) => {
+    test.skip(browserName !== "chromium" || isMobile, "WebKit のスクリーンショットは backdrop-filter を描画しない。部品は幅 1280px の画面に並べる")
+    await openParts(page)
+    for (const behind of ["#3b6ea5", "#808080", "#fff"]) {
+      // 面の左上の、文字のない余白
+      const face = async (surface: string) => {
+        const { x, y } = (await page.locator(surface).boundingBox())!
+        const shot = (await page.screenshot({ scale: "css", clip: { x: Math.round(x) + 18, y: Math.round(y) + 9, width: 1, height: 1 } })).toString("base64")
+        return page.evaluate(async (data) => {
+          const image = new Image()
+          image.src = `data:image/png;base64,${data}`
+          await image.decode()
+          const context = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d")!
+          context.drawImage(image, 0, 0)
+          return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3)
+        }, shot)
+      }
+      await show(page, { step: "menus", behind })
+      const menu = await face("[data-slot=popover-content]")
+      await show(page, { step: "dialog", behind })
+      const dialog = await face("[data-slot=dialog-content]")
+      for (const i of [0, 1, 2]) expect(Math.abs(dialog[i] - menu[i]), `${behind}: ${dialog} / ${menu}`).toBeLessThanOrEqual(8)
+    }
+  })
+
+  test("surface=solid reaches the field and its panel, the Command dialog and the file button", async ({ page, isMobile }) => {
+    test.skip(isMobile, "幅 1280px の画面で、すべての部品を並べる")
+    await openParts(page)
+    for (const [step, targets] of Object.entries({ combobox: "[data-slot=combobox-trigger], [data-slot=combobox-content]", multi: "[data-slot=multi-select-control], [data-slot=combobox-content]", date: "[data-slot=date-picker-input], [data-slot=date-picker-content]", range: "[data-slot=date-range-from], [data-slot=date-range-to], [data-slot=date-picker-content]", command: "[data-slot=command-dialog], [data-slot=command]", upload: "[data-step=upload] button" })) {
+      for (const surface of [undefined, "solid"]) {
+        await show(page, { step, surface })
+        const found = await page.locator(targets).evaluateAll((elements) => elements.map((el) => (el as HTMLElement).dataset.surface))
+        expect(found, step).toEqual(targets.split(",").map(() => (surface ? undefined : "glass")))
+      }
+    }
+  })
+})
+
+test.describe("before React has started", () => {
+  test("reduced transparency: the first picture is opaque and without a filter", async ({ page, isMobile }) => {
+    test.skip(isMobile, "CSS の指定は画面の幅で変わらない")
+    // サーバーが描画した画面と同じ状態にする。GlassProvider には設定を伝えず、CSS だけが設定を受け取る
+    await page.addInitScript(() => {
+      const original = window.matchMedia.bind(window)
+      window.matchMedia = (query) => original(query.includes("prefers-reduced-transparency") ? "not all" : query)
+    })
+    const session = await page.context().newCDPSession(page)
+    await openGlass(page)
+    const read = () => page.locator("[data-surface=glass]").evaluateAll((all) => all.map((el) => { const s = getComputedStyle(el); return { slot: (el as HTMLElement).dataset.slot, color: s.backgroundColor, filter: s.backdropFilter || "none" } }))
+    const opaque = (faces: Awaited<ReturnType<typeof read>>) => faces.filter(({ color, filter }) => parseColor(color).alpha === 1 && filter === "none").length
+    await page.getByTestId("glass-menus").getByRole("button", { name: "絞り込み", exact: true }).click()
+    await settled(page.locator("body"))
+    const glass = await read()
+    expect(glass.length).toBeGreaterThan(10)
+    expect(opaque(glass)).toBeLessThan(glass.length)
+    await session.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-transparency", value: "reduce" }] })
+    await settled(page.locator("body"))
+    const reduced = await read()
+    expect(reduced.length).toBe(glass.length)
+    // ghost の Button は、標準の面でも背景を持たない
+    expect(reduced.filter(({ color, filter }) => { const { alpha } = parseColor(color); return (alpha > 0 && alpha < 1) || filter !== "none" })).toEqual([])
+  })
+
+  test("a browser without backdrop-filter: every rule for the glass stands in @supports", async ({ page }) => {
+    await openGlass(page)
+    const outside = await page.evaluate(() => {
+      const found: string[] = []
+      let inside = 0
+      const walk = (rules: CSSRuleList, guarded: boolean) => {
+        for (const rule of rules) {
+          const next = guarded || (rule instanceof CSSSupportsRule && rule.conditionText.includes("backdrop-filter"))
+          // 透明を減らす設定の指定は、値を不透明にするだけのため、除く
+          if (rule instanceof CSSMediaRule && rule.conditionText.includes("prefers-reduced-transparency")) continue
+          if (rule instanceof CSSStyleRule && rule.selectorText.includes("data-surface")) { if (next) inside++; else found.push(rule.selectorText) }
+          if ("cssRules" in rule) walk(rule.cssRules as CSSRuleList, next)
+        }
+      }
+      for (const sheet of document.styleSheets) walk(sheet.cssRules, false)
+      return { found, inside }
+    })
+    expect(outside.inside).toBeGreaterThan(20)
+    expect(outside.found).toEqual([])
+  })
 })

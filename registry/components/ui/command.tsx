@@ -8,7 +8,7 @@ import { Search } from "lucide-react"
 import { comboboxKeyHighlight, comboboxPointerHandlers, ComboboxStatus } from "@/components/ui/combobox"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { searchItemFilter } from "@/lib/search"
-import { useSurface, type SurfaceProps } from "@/lib/surface"
+import { useSurface, type Surface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 import { commandShortcutLabel, useCommandShortcut, useCommandShortcutLabel } from "./command-shortcut"
 
@@ -37,6 +37,9 @@ type CommandGroupData<T extends CommandItemData = CommandItemData> = { value: st
 // Command はどちらも受け取るため、内部では型の分岐を外して渡す（公開する props の型は Root.Props のまま）。
 const AutocompleteRoot = AutocompletePrimitive.Root as unknown as React.ComponentType<Record<string, unknown>>
 
+// CommandDialog の surface を、中の Command に伝える
+const CommandDialogSurface = React.createContext<Surface | undefined>(undefined)
+
 /**
  * Base UI の Autocomplete を inline で常に開いた状態で使う。
  * items にはグループの配列（{ value, label, items }）か、項目の配列を渡す。
@@ -49,7 +52,8 @@ function Command<Item extends CommandItemData = CommandItemData>({
   surface,
   ...props
 }: Omit<AutocompletePrimitive.Root.Props<Item>, "inline" | "open"> & { className?: string } & SurfaceProps) {
-  const dataSurface = useSurface("menu", surface)
+  const dialogSurface = React.useContext(CommandDialogSurface)
+  const dataSurface = useSurface("menu", surface ?? dialogSurface)
   return (
     <AutocompleteRoot
       inline
@@ -83,8 +87,9 @@ function CommandDialog({
   children,
   className,
   showCloseButton = false,
+  surface,
   ...props
-}: Omit<DialogPrimitive.Root.Props, "children"> & {
+}: Omit<DialogPrimitive.Root.Props, "children"> & SurfaceProps & {
   children?: React.ReactNode
   title?: string
   description?: string
@@ -97,11 +102,12 @@ function CommandDialog({
         size="lg"
         showCloseButton={showCloseButton}
         data-slot="command-dialog"
+        surface={surface}
         className={cn("h-[min(30rem,calc(100dvh-2rem))] gap-0 overflow-hidden p-0", className)}
       >
         <DialogTitle className="sr-only">{title}</DialogTitle>
         <DialogDescription className="sr-only">{description}</DialogDescription>
-        {children}
+        <CommandDialogSurface.Provider value={surface}>{children}</CommandDialogSurface.Provider>
       </DialogContent>
     </Dialog>
   )
