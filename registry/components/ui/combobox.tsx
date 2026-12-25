@@ -186,9 +186,10 @@ function ComboboxTrigger({ className, children, ref, ...props }: ComboboxPrimiti
   )
 }
 
+// 切れ目のない長い語も、欄の中で折り返す（SelectValue と同じ指定。折り返さないと、開閉のアイコンに重なり、欄の外へ出る）
 function ComboboxValue({ className, ...props }: ComboboxPrimitive.Value.Props & { className?: string }) {
   return (
-    <span data-slot="combobox-value" className={cn("min-w-0 flex-1 text-left [word-break:auto-phrase]", className)}>
+    <span data-slot="combobox-value" className={cn("min-w-0 flex-1 text-left [overflow-wrap:break-word] [word-break:auto-phrase]", className)}>
       <ComboboxPrimitive.Value {...props} />
     </span>
   )
