@@ -62,7 +62,7 @@ Orchestrator の決定（2026-11-29）により、06 が、Registry の Getting 
 
 | 部品（`preview/src/reference/pages/authentication/getting-started-panel.tsx`） | 内容 |
 | --- | --- |
-| `useGettingStarted(backend, scope)` | `useAccess`（認可の知らせで取得し直す）、`useBrowseData`（取得したデータのスコープに利用者、組織、認可の版を含める。業務データの知らせで取得し直す）、`deriveChecklist`、表示の状態の保存（Registry の `useInstantSave`。保存は 1 つずつ。確定した失敗は保存されている状態に戻して知らせ、結果が不明は「確認する」で照会する。スコープが変わったら、前のスコープの結果と文を使わない）。認可の取得の失敗も、取得の失敗として示す（Checklist を黙って消さない） |
+| `useGettingStarted(backend, scope, shared?)` | `useAccess`（認可の知らせで取得し直す。`shared` に、置く側が取得した権限（`useAccess` の結果）を渡した場合は、ここでは取得せず、それを使う。Reference Application の枠は、枠の権限を渡す）、`useBrowseData`（取得したデータのスコープに利用者、組織、認可の版を含める。業務データの知らせで取得し直す）、`deriveChecklist`、表示の状態の保存（Registry の `useInstantSave`。保存は 1 つずつ。確定した失敗は保存されている状態に戻して知らせ、結果が不明は「確認する」で照会する。スコープが変わったら、前のスコープの結果と文を使わない）。認可の取得の失敗も、取得の失敗として示す（Checklist を黙って消さない） |
 | `GettingStartedPanel` | 画面の上部の Checklist（Registry の `GettingStartedChecklist`）。作業がない（`none`）と非表示（`hidden`）の間は描画しない。保存中と結果が不明の間は、`disabled` と `disabledReason` で表示の状態の変更を止める（結果が不明の場合は「確認する」を置く） |
 | `GettingStartedReopen` | 非表示にした Checklist の再表示の入口（画面の上部。場所が変わらない）。System Banner と並ぶ狭いヘッダーではアイコンだけを示し、名前と件数は読み上げに残す（`compact`）。保存中と結果が不明の間は、フォーカスできるまま無効 |
 
