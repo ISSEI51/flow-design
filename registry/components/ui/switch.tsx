@@ -1,5 +1,6 @@
 import { Switch as SwitchPrimitive } from "@base-ui/react/switch"
 
+import { SurfaceElement, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Switch
@@ -14,9 +15,11 @@ function Switch({
   className,
   size = "default",
   ...props
-}: SwitchPrimitive.Root.Props & { size?: "sm" | "default" }) {
+}: SwitchPrimitive.Root.Props & { size?: "sm" | "default" } & SurfaceProps) {
   return (
-    <SwitchPrimitive.Root
+    <SurfaceElement
+      as={SwitchPrimitive.Root}
+      group="control"
       data-slot="switch"
       data-size={size}
       className={cn(
@@ -42,7 +45,7 @@ function Switch({
         data-slot="switch-thumb"
         className="pointer-events-none block rounded-full bg-background transition-transform duration-(--duration-fast) ease-standard group-data-[size=default]/switch:size-5 group-data-[size=sm]/switch:size-4 data-checked:translate-x-4 motion-reduce:transition-none"
       />
-    </SwitchPrimitive.Root>
+    </SurfaceElement>
   )
 }
 

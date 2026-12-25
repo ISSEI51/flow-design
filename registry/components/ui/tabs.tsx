@@ -4,6 +4,7 @@ import * as React from "react"
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs"
 import { cva, type VariantProps } from "class-variance-authority"
 
+import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Tabs
@@ -63,11 +64,13 @@ function TabsList({
   className,
   variant = "line",
   activateOnFocus = true,
+  surface,
   ...props
-}: TabsPrimitive.List.Props & VariantProps<typeof tabsListVariants>) {
+}: TabsPrimitive.List.Props & VariantProps<typeof tabsListVariants> & SurfaceProps) {
   return (
     <TabsPrimitive.List
       data-slot="tabs-list"
+      data-surface={useSurface("control", surface)}
       data-variant={variant}
       activateOnFocus={activateOnFocus}
       className={cn(tabsListVariants({ variant }), className)}

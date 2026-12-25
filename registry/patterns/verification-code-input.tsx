@@ -3,6 +3,7 @@
 import * as React from "react"
 
 import { Input } from "@/components/ui/input"
+import type { SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 import { normalizeVerificationCode, type VerificationCodeFormat, type VerificationCodeNormalization } from "@/patterns/auth-flow"
@@ -39,7 +40,7 @@ function VerificationCodeInput({
   className,
   ref,
   ...props
-}: Omit<React.ComponentProps<"input">, "value" | "onChange" | "type" | "defaultValue"> & {
+}: Omit<React.ComponentProps<"input">, "value" | "onChange" | "type" | "defaultValue"> & SurfaceProps & {
   value: string
   onValueChange: (code: string) => void
   /** numeric：数字だけ（既定。数字のキーボード）。alphanumeric：英字と数字（リカバリーコードなど） */

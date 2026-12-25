@@ -1,6 +1,7 @@
 import { Checkbox as CheckboxPrimitive } from "@base-ui/react/checkbox"
 import { Check, Minus } from "lucide-react"
 
+import { SurfaceElement, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Checkbox
@@ -8,9 +9,11 @@ import { cn } from "@/lib/utils"
 // after 疑似要素で、押せる範囲を 48×48px に広げる。
 // 定義は docs/web/components/checkbox.md を参照。
 
-function Checkbox({ className, ...props }: CheckboxPrimitive.Root.Props) {
+function Checkbox({ className, ...props }: CheckboxPrimitive.Root.Props & SurfaceProps) {
   return (
-    <CheckboxPrimitive.Root
+    <SurfaceElement
+      as={CheckboxPrimitive.Root}
+      group="control"
       data-slot="checkbox"
       className={cn(
         "group/checkbox peer relative flex size-5 shrink-0 items-center justify-center rounded-xs border border-input bg-background text-primary-foreground",
@@ -34,7 +37,7 @@ function Checkbox({ className, ...props }: CheckboxPrimitive.Root.Props) {
         <Check className="size-4 group-data-indeterminate/checkbox:hidden" />
         <Minus className="hidden size-4 group-data-indeterminate/checkbox:block" />
       </CheckboxPrimitive.Indicator>
-    </CheckboxPrimitive.Root>
+    </SurfaceElement>
   )
 }
 

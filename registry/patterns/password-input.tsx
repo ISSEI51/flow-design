@@ -5,6 +5,7 @@ import { Eye, EyeOff } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import type { SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Password Input（Patterns / System & Account / Authentication）
@@ -38,7 +39,7 @@ function PasswordInput({
   className,
   ref,
   ...props
-}: Omit<React.ComponentProps<"input">, "type"> & {
+}: Omit<React.ComponentProps<"input">, "type"> & SurfaceProps & {
   /** 表示中か（制御する場合） */
   visible?: boolean
   defaultVisible?: boolean

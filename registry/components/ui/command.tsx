@@ -8,6 +8,7 @@ import { Search } from "lucide-react"
 import { comboboxKeyHighlight, comboboxPointerHandlers, ComboboxStatus } from "@/components/ui/combobox"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { searchItemFilter } from "@/lib/search"
+import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 import { commandShortcutLabel, useCommandShortcut, useCommandShortcutLabel } from "./command-shortcut"
 
@@ -45,8 +46,10 @@ function Command<Item extends CommandItemData = CommandItemData>({
   className,
   children,
   filter = searchItemFilter,
+  surface,
   ...props
-}: Omit<AutocompletePrimitive.Root.Props<Item>, "inline" | "open"> & { className?: string }) {
+}: Omit<AutocompletePrimitive.Root.Props<Item>, "inline" | "open"> & { className?: string } & SurfaceProps) {
+  const dataSurface = useSurface("menu", surface)
   return (
     <AutocompleteRoot
       inline
@@ -60,6 +63,7 @@ function Command<Item extends CommandItemData = CommandItemData>({
       {/* ポインターを動かしている間は、キー操作のハイライトの枠を消す（Combobox と同じ） */}
       <div
         data-slot="command"
+        data-surface={dataSurface}
         className={cn("flex min-h-0 w-full flex-col overflow-hidden bg-popover text-popover-foreground", className)}
         {...comboboxPointerHandlers<HTMLDivElement>()}
       >

@@ -6,6 +6,7 @@ import { Toast as ToastPrimitive } from "@base-ui/react/toast"
 import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Toast
@@ -52,7 +53,7 @@ function ToastProvider({ limit = TOAST_LIMIT, ...props }: ToastPrimitive.Provide
 // 優先度 high（失敗）の通知は、Base UI が読み上げ用の領域で知らせ、F6 で通知の領域へ移動するまで
 // 見た目の通知を支援技術から隠す。重複して読み上げないため。
 // 通知の並びが覆う高さを --toast-stack-height に設定する（useToastStackHeight）。
-function Toaster({ className, "aria-label": label = "通知", closeLabel = "通知を閉じる", ref, ...props }: ToastPrimitive.Viewport.Props & { closeLabel?: string }) {
+function Toaster({ className, "aria-label": label = "通知", closeLabel = "通知を閉じる", ref, surface, ...props }: ToastPrimitive.Viewport.Props & { closeLabel?: string } & SurfaceProps) {
   const { toasts } = ToastPrimitive.useToastManager()
   // Viewport は Portal の要素ができた後に DOM に入る（最初の描画では、まだない）。state に持ち、入った時点で高さを求め直す
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null)
@@ -73,7 +74,7 @@ function Toaster({ className, "aria-label": label = "通知", closeLabel = "通�
         {...props}
       >
         {toasts.map((toast) => (
-          <ToastItem key={toast.id} toast={toast} closeLabel={closeLabel} />
+          <ToastItem key={toast.id} toast={toast} closeLabel={closeLabel} surface={surface} />
         ))}
       </ToastPrimitive.Viewport>
     </ToastPrimitive.Portal>
@@ -196,13 +197,14 @@ const keepFocus = (event: React.MouseEvent) => {
   event.preventDefault()
 }
 
-function ToastItem({ toast, closeLabel }: { toast: ToastPrimitive.Root.ToastObject; closeLabel: string }) {
+function ToastItem({ toast, closeLabel, surface }: { toast: ToastPrimitive.Root.ToastObject; closeLabel: string } & SurfaceProps) {
   const variant = (toast.type as ToastVariant) ?? "neutral"
   const { Icon, className } = icons[variant] ?? icons.neutral
   return (
     <ToastPrimitive.Root
       toast={toast}
       data-slot="toast"
+      data-surface={useSurface("menu", surface)}
       data-variant={variant}
       onMouseDown={keepFocus}
       className={cn(

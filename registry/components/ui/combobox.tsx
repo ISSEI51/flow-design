@@ -7,6 +7,7 @@ import { Check, ChevronDown, CircleAlert, LoaderCircle, Plus, Search } from "luc
 import { Button } from "@/components/ui/button"
 import { useOverscrollContain } from "@/hooks/use-overscroll-contain"
 import { searchItemFilter } from "@/lib/search"
+import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Combobox
@@ -144,7 +145,7 @@ const triggerClassName = cn(
   "[&_svg]:pointer-events-none [&_svg]:shrink-0"
 )
 
-function ComboboxTrigger({ className, children, ref, ...props }: ComboboxPrimitive.Trigger.Props) {
+function ComboboxTrigger({ className, children, ref, surface, ...props }: ComboboxPrimitive.Trigger.Props & SurfaceProps) {
   const registerTrigger = React.useContext(ComboboxTriggerRegisterContext)
   // 渡された ref と Combobox への登録を、1 つの ref にまとめる。描画のたびに関数を作り直さない（作り直すと、React が描画の
   // たびに ref を外して付け直す）。後始末の関数を返すため、React は外すときに null で呼ばず、この関数を呼ぶ。渡された ref が
@@ -172,6 +173,7 @@ function ComboboxTrigger({ className, children, ref, ...props }: ComboboxPrimiti
     <ComboboxPrimitive.Trigger
       ref={mergedRef}
       data-slot="combobox-trigger"
+      data-surface={useSurface("control", surface)}
       className={cn(triggerClassName, className)}
       {...props}
     >
@@ -311,9 +313,12 @@ function ComboboxContent({
   align = "start",
   alignOffset = 0,
   onPointerMove,
+  surface,
   ...props
 }: ComboboxPrimitive.Popup.Props &
+  SurfaceProps &
   Pick<ComboboxPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset">) {
+  const dataSurface = useSurface("menu", surface)
   // メニューの基準（anchor）。useMenuAnchor（上を参照。SelectContent と同じ）。
   // 外側の Overlay（Dialog など）の拡大の動き（scale）の途中で開くと、トリガーの表示上の幅は一時的に狭い。Floating UI の
   // autoUpdate は、この動き（transform）による大きさの変化を ResizeObserver では受け取らない。IntersectionObserver は、前回の計測の
@@ -358,6 +363,7 @@ function ComboboxContent({
       >
         <ComboboxPrimitive.Popup
           data-slot="combobox-content"
+          data-surface={dataSurface}
           className={cn(
             "group/combobox-content relative flex max-h-[min(var(--available-height),24rem)] w-(--anchor-width) max-w-(--available-width) min-w-[min(16rem,var(--available-width))] flex-col overflow-hidden",
             "rounded-xl border border-border bg-popover text-popover-foreground shadow-menu outline-none",

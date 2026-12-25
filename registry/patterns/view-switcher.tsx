@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design View Switcher（Patterns / Data Browsing / View Switching）
@@ -41,6 +42,7 @@ function ViewSwitcher<V extends string>({
   options,
   iconOnly = false,
   className,
+  surface,
   ...props
 }: Omit<React.ComponentProps<"div">, "onChange" | "defaultValue"> & {
   /** 支援技術に伝える、切り替えの名前 */
@@ -50,7 +52,8 @@ function ViewSwitcher<V extends string>({
   options: readonly ViewOption<V>[]
   /** アイコンだけで表示する。名前は aria-label と Tooltip で示す */
   iconOnly?: boolean
-}) {
+} & SurfaceProps) {
+  const dataSurface = useSurface("control", surface)
   const buttons = React.useRef(new Map<V, HTMLButtonElement>())
   const enabled = options.filter((o) => !o.disabled)
   const focusable = options.some((o) => o.value === value && !o.disabled) ? value : enabled[0]?.value
@@ -81,6 +84,7 @@ function ViewSwitcher<V extends string>({
       role="radiogroup"
       aria-label={label}
       data-slot="view-switcher"
+      data-surface={dataSurface}
       className={cn(
         "[--view-switcher-selected:color-mix(in_srgb,var(--foreground)_10%,var(--background))]",
         "inline-flex h-10 max-w-full shrink-0 items-stretch gap-0.5 rounded-lg border border-input bg-background p-0.5 pointer-coarse:h-12",

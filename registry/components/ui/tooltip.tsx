@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react"
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip"
 
+import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Tooltip
@@ -88,9 +89,12 @@ function TooltipContent({
   alignOffset = 0,
   collisionPadding = 8,
   children,
+  surface,
   ...props
 }: TooltipPrimitive.Popup.Props &
+  SurfaceProps &
   Pick<TooltipPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset" | "collisionPadding">) {
+  const dataSurface = useSurface("menu", surface)
   return (
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Positioner
@@ -103,6 +107,7 @@ function TooltipContent({
       >
         <TooltipPrimitive.Popup
           data-slot="tooltip-content"
+          data-surface={dataSurface}
           className={cn(
             "w-fit max-w-xs rounded-sm bg-foreground px-3 py-2 text-caption text-background shadow-menu [word-break:auto-phrase]",
             "origin-(--transform-origin) transition-[opacity,scale] duration-(--duration-fast) ease-standard",

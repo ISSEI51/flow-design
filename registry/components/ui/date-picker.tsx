@@ -22,6 +22,7 @@ import {
   type DateRange,
   type DateRangePreset,
 } from "@/lib/date"
+import { useSurface } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
 // Flow Design Date Picker
@@ -510,6 +511,7 @@ function DateRangePicker({
   isDateDisabled,
   ...aria
 }: DateRangePickerProps) {
+  const dataSurface = useSurface("control")
   const [rawValue, setValue] = useControllable<DateRange>(valueProp, defaultValue, onValueChange)
   const value: DateRange = { from: validDate(rawValue.from), to: validDate(rawValue.to) }
   const [fromText, setFromText, markOwnFrom] = useDateText(value.from, locale)
@@ -617,6 +619,7 @@ function DateRangePicker({
           aria-invalid={invalid || undefined}
           aria-describedby={aria["aria-describedby"]}
           data-slot={`date-range-${side}`}
+          data-surface={dataSurface}
           className={cn(controlClassName, "h-control px-4 tabular-nums")}
         />
       </div>
