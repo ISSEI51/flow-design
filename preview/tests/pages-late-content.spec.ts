@@ -560,6 +560,53 @@ test.describe("an action is available only while its effect can be read", { tag:
   }
 })
 
+// 確認の始めから終わりまでの、すべてのフレーム（応答を保留しない。通常の応答時間）
+test.describe("every frame of a check of access", { tag: "@webkit" }, () => {
+  const cases: [string, string, (page: Page) => Promise<unknown>, string][] = [
+    ["invitation", "members-invite-dialog", (page) => page.getByTestId("members-invite").click(), "閲覧者"],
+    ["change of role", "members-role-dialog", (page) => fromMenu(page, TAKAHASHI, "members-menu-role"), "閲覧者"],
+    ["removal", "members-confirm", (page) => fromMenu(page, TAKAHASHI, "members-menu-remove"), "149"],
+    ["bulk change of roles", "members-bulk-confirm", async (page) => {
+      const box = row(page, TAKAHASHI).getByRole("checkbox")
+      if (!(await box.isChecked())) await box.click()
+      await page.getByTestId("members-bulk-role").first().click()
+      await page.locator("[data-testid^=members-bulk-role-rol_hq_lead]").click()
+    }, "高橋 健"],
+  ]
+  for (const [name, testId, openIt, content] of cases)
+    test(`${name}: one size and one place of the buttons`, async ({ page }) => {
+      await open(page, "ja")
+      const popup = page.getByTestId(testId)
+      for (const size of [SIZES[0], SIZES[2]]) {
+        await setSize(page, size)
+        await openIt(page)
+        await expect(popup).toContainText(content)
+        await openedOverlay(popup)
+        const seen = await popup.evaluate(async (d) => {
+          const c = window.__fdReference!.control
+          const buttons = [...d.querySelectorAll("[data-slot$=dialog-footer] button")]
+          const read = () => [d, ...buttons].map((e) => { const b = e.getBoundingClientRect(); return `${Math.round(b.y)}+${Math.round(b.height)}` }).join(" ")
+          const values = new Set([read()])
+          const started = c.requests("access.get").length
+          c.setRolePermissions("rol_hq_viewer", [...c.data().roles.find((r) => r.id === "rol_hq_viewer")!.permissions])
+          let checked = false
+          for (let quiet = 0; quiet < 20; ) {
+            await new Promise((r) => requestAnimationFrame(r))
+            values.add(read())
+            if (c.requests("access.get").length > started) checked = true
+            quiet = checked && c.requests().every((r) => r.settled || r.aborted) ? quiet + 1 : 0
+          }
+          return { buttons: buttons.length, values: [...values] }
+        })
+        expect(seen.buttons).toBe(2)
+        expect(seen.values, label(size, "all frames")).toHaveLength(1)
+        await expect(popup).toContainText(content)
+        await page.keyboard.press("Escape")
+        await expect(popup).toHaveCount(0)
+      }
+    })
+})
+
 test("member details of the last owner: the reason stays, and the actions stay stopped, while the effect is requested again @webkit", async ({ page }) => {
   await open(page, "ja", { user: "usr_suzuki" })
   await fromMenu(page, SATO, 0)
