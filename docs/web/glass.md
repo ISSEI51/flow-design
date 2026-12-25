@@ -57,6 +57,7 @@ import { GlassProvider } from "@/flow-design/glass/glass"
 - 長い文章や密度の高い表を、ガラスの面の上に置かない。文章と表は、標準の面（`background`、`card`）に置く。
 - ガラスの面の中の部品は、ガラスを重ねず、半透明の色と縁だけで表示する。`glass.css` が処理するため、製品の指定は要らない。
 - 表の中のボタンと Checkbox も、背後をぼかさない。
+- ガラスの Dialog、Sheet、Drawer の中の、下に固定した `FormActions`（`sticky`）は、不透明の面で、面の左右と下の端まで表示する。
 - 背景に模様や画像を置かなくても使える。背景を置く場合も、文字の背後に強い模様を置かない。
 - 画像や濃い色の面の上に置く Button と入力欄には、`surface="solid"` を付ける。ガラスの面では、背後の色によって文字が読めなくなる。
 - `muted` の面の上に置く Outline の Button にも、`surface="solid"` を付ける。ガラスの Outline は縁の光だけで表示し、枠と面のコントラストが 3:1 に届かないため、押せる範囲がわかりにくくなる。
@@ -142,7 +143,7 @@ App Shell に置く場合は、`AppShell` に `isolate`、`AppShellBody` に `bg
 - 浮く面の上では、補助の文字（`muted-foreground`）も `--glass-foreground` で表示し、選択中の面と線を半透明にする。
 - 浮く面の上では、入力欄、Checkbox、Radio Group、選択中の Tab の枠を濃くし（ダークでは明るくし）、背後が真っ黒でも真っ白でも 3:1 以上にする。ページの上に直接置く部品の枠は、標準の色のまま。
 - 浮く面の上では、リンクの Button の文字も `--glass-foreground` で表示する。下線は残る。
-- 読み取り専用の入力欄の枠と、Outline の Button の縁は、3:1 に届かない場合がある。
+- 浮く面の上では、次の縁と面は 3:1 に届かない場合がある：読み取り専用の入力欄の枠、Outline の Button の縁、オフの Switch の面（つまみは見分けられる）、主の色が青や紫などの製品での、オンの Checkbox の縁（チェックの印は見分けられる）。
 - 読み取り専用の入力欄は、標準の面のまま。
 - ダークの色は、`.dark` のクラスで切り替える（Foundation の `dark:` と同じ）。
 

@@ -15,9 +15,17 @@ async function open(page: Page, id: string, surface?: string, heading?: string) 
 }
 const openGlass = (page: Page) => open(page, "glass", undefined, "Glass")
 
-/** 動き（transition、animation）が終わるまで待つ */
+/**
+ * 開く動きが始まり、動き（transition、animation）が終わるまで待つ。
+ * 表示した直後の面は data-starting-style を持ち、次のフレームで動きが始まる。その前は、動きの数が 0 で、面は透明のまま。
+ */
 const settled = (target: Locator) =>
-  expect.poll(() => target.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity).length)).toBe(0)
+  expect.poll(() => target.evaluate(async (el) => {
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame)
+    const starting = [el, ...el.querySelectorAll("*")].filter((e) => e.hasAttribute("data-starting-style")).map((e) => `${(e as HTMLElement).dataset.slot} is about to open`)
+    const moving = el.getAnimations({ subtree: true }).filter((a) => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity)
+    return [...starting, ...moving.map((a) => `${((a.effect as KeyframeEffect).target as HTMLElement).dataset.slot} ${(a as CSSTransition).transitionProperty} at ${a.currentTime}, page time ${document.timeline.currentTime}`)]
+  })).toEqual([])
 
 /** main の中の data-slot を持つ要素の、位置と大きさ。progress-indicator は、割合がない場合に動き続けるため除く */
 const boxes = (page: Page) =>
@@ -104,11 +112,15 @@ test.describe("without the provider", () => {
 test.describe("layout", () => {
   for (const [id, heading] of [["button", "Button"], ["input", "Input"], ["select", "Select"], ["checkbox", "Checkbox"], ["tabs", "Tabs"], ["date-picker", "Date Picker"], ["file-upload", "File Upload"], ["pagination", "Pagination"], ["view-switching", "View Switching"]] as const) {
     test(`${id}: every part keeps its position and size`, async ({ page }) => {
+      // 表の行は、読み込みの表示の後に出る。高さが違うため、行が出てから測る
+      const loaded = () => expect(page.locator("main [data-slot=data-table-loading-row]")).toHaveCount(0)
       await open(page, id, undefined, heading)
+      await loaded()
       const solid = await boxes(page)
       await page.goto("about:blank")
       await open(page, id, "glass", heading)
       await expect(page.locator("main [data-surface=glass]").first()).toBeAttached()
+      await loaded()
       expect(solid.length).toBeGreaterThan(0)
       expect(await boxes(page)).toEqual(solid)
     })
@@ -383,8 +395,8 @@ test.describe("Sidebar and header", { tag: "@webkit" }, () => {
   }
 
   for (const theme of ["light", "dark"]) {
-    test(`header with links: the links reach 4.5:1, and a disabled button is as dense as the others, ${theme}`, async ({ page }) => {
-      test.skip(isPhone(page), "狭い画面のヘッダーは 1 つのバー")
+    test(`header with links: the links reach 4.5:1, and a disabled button is as dense as the others, ${theme}`, async ({ page, isMobile }) => {
+      test.skip(isMobile, "狭い画面のヘッダーは 1 つのバー")
       await openShell(page, `header=buttons&nav=1&surface=glass&theme=${theme}`)
       const behind = await page.locator("[data-slot=app-shell-main]").evaluateHandle((main) => {
         const area = document.createElement("div")
@@ -420,8 +432,8 @@ test.describe("Sidebar and header", { tag: "@webkit" }, () => {
     if (!isPhone(page)) await expect(page.locator("[data-slot=sidebar-container]")).not.toHaveAttribute("data-surface")
   })
 
-  test("phone: the Sidebar in the Sheet shows the page behind it", async ({ page }) => {
-    test.skip(!isPhone(page), "モバイルの幅だけの構成")
+  test("phone: the Sidebar in the Sheet shows the page behind it", async ({ page, isMobile }) => {
+    test.skip(!isMobile, "モバイルの幅だけの構成")
     await openShell(page, "surface=glass")
     await page.getByTestId("fl-trigger").click()
     const sheet = page.locator("[data-slot=sidebar][data-mobile=true]")
@@ -435,19 +447,10 @@ test.describe("Sidebar and header", { tag: "@webkit" }, () => {
 
 // 画面を暗くする Overlay（黒 40%）の上に表示する部品。画面は preview/src/ssr/glass-harness.tsx
 test.describe("above an overlay", { tag: "@webkit" }, () => {
-  /** 面の data-slot と、表示する幅。phone は、狭い画面だけで Overlay の上に表示する部品 */
-  const surfaces: Record<string, { phone?: boolean; open?: (page: Page) => Promise<void> }> = {
-    "dialog-content": {},
-    "command-dialog": {},
-    "alert-dialog-content": {},
-    "confirm-action-dialog": {},
-    "unsaved-changes-dialog": { open: (page) => page.getByTestId("open").click() },
-    "discard-changes-alert": {},
-    "sheet-content": {},
-    "drawer-popup": {},
-    "date-picker-drawer": { phone: true, open: (page) => page.locator("[data-slot=date-picker-trigger]").click() },
-    sidebar: { phone: true, open: (page) => page.getByTestId("open").click() },
-  }
+  /** 面の data-slot */
+  const surfaces = ["dialog-content", "command-dialog", "alert-dialog-content", "confirm-action-dialog", "unsaved-changes-dialog", "discard-changes-alert", "sheet-content", "drawer-popup"]
+  /** 押して開く部品 */
+  const triggers: Record<string, string> = { "unsaved-changes-dialog": "[data-testid=open]", "date-picker-drawer": "[data-slot=date-picker-trigger]", sidebar: "[data-testid=open]" }
 
   async function openPart(page: Page, part: string) {
     await page.route("**/ssr.html*", async (route) => {
@@ -485,15 +488,26 @@ test.describe("above an overlay", { tag: "@webkit" }, () => {
     if (browserName === "chromium") for (const value of await panelColor(page, surface)) expect(value).toBeGreaterThanOrEqual(250)
   }
 
-  for (const [slot, { phone, open }] of Object.entries(surfaces)) {
+  async function expectWhite(page: Page, slot: string, browserName: string) {
+    await openPart(page, slot)
+    if (triggers[slot]) await page.locator(triggers[slot]).click()
+    const surface = page.locator(`[data-slot=${slot}][role=dialog], [data-slot=${slot}][role=alertdialog]`)
+    await expect(surface).toBeVisible()
+    expect(await page.locator("[data-slot$=-overlay]").count()).toBe(1)
+    await expectBright(page, surface, browserName)
+  }
+
+  for (const slot of surfaces) {
     test(`${slot}: the panel is white over a white page`, async ({ page, browserName }) => {
-      test.skip(!!phone && !isPhone(page), "狭い画面だけで Overlay の上に表示する")
-      await openPart(page, slot)
-      await open?.(page)
-      const surface = page.locator(`[data-slot=${slot}][role=dialog], [data-slot=${slot}][role=alertdialog]`)
-      await expect(surface).toBeVisible()
-      expect(await page.locator("[data-slot$=-overlay]").count()).toBe(1)
-      await expectBright(page, surface, browserName)
+      await expectWhite(page, slot, browserName)
+    })
+  }
+
+  // 狭い画面だけで Overlay の上に表示する部品
+  for (const slot of ["date-picker-drawer", "sidebar"]) {
+    test(`phone, ${slot}: the panel is white over a white page`, async ({ page, browserName, isMobile }) => {
+      test.skip(!isMobile, "デスクトップでは Overlay の上に表示しない")
+      await expectWhite(page, slot, browserName)
     })
   }
 
@@ -523,7 +537,7 @@ test.describe("above an overlay", { tag: "@webkit" }, () => {
       if (/<\w*Overlay \/>/.test(source)) for (const [tag] of source.matchAll(/<\w+Primitive\.Popup\b[^>]*/g)) found.add(/data-slot="([^"]+)"/.exec(tag)![1])
       for (const [tag] of source.matchAll(/<(?:Alert)?(?:Dialog|Sheet|Drawer)Content\b[^>]*/g)) { const slot = /data-slot="([^"]+)"/.exec(tag); if (slot) found.add(slot[1]) }
     }
-    expect([...found].sort()).toEqual(Object.keys(surfaces).sort())
+    expect([...found].sort()).toEqual([...surfaces, "date-picker-drawer", "sidebar"].sort())
   })
 })
 
@@ -719,16 +733,16 @@ test.describe("every part", { tag: "@webkit" }, () => {
     }
   })
 
-  for (const dark of [false, true]) {
-    test(`on every floating surface text reaches 4.5:1, icons and edges 3:1, over black and white, ${dark ? "dark" : "light"}`, async ({ page, browserName, isMobile }) => {
+  for (const theme of ["light", "dark"]) {
+    test(`on every floating surface text reaches 4.5:1, icons and edges 3:1, over black and white, ${theme}`, async ({ page, browserName, isMobile }) => {
       test.skip(browserName !== "chromium" || isMobile, "WebKit のスクリーンショットは backdrop-filter を描画しない。部品は幅 1280px の画面に並べる")
       test.slow()
       await openParts(page)
       // 主の色が中間の明るさの製品。リンクの文字は、この色のままでは読めない。ダークの主の色は明るい色のため、そのまま測る
-      if (!dark) await page.addStyleTag({ content: ":root { --primary: #6d28d9 !important; --primary-foreground: #fff !important }" })
+      if (theme === "light") await page.addStyleTag({ content: ":root { --primary: #6d28d9 !important; --primary-foreground: #fff !important }" })
       for (const step of steps("menu")) {
         for (const behind of ["#000", "#fff"]) {
-          await show(page, { step, dark, behind })
+          await show(page, { step, dark: theme === "dark", behind })
           const surfaces = await Promise.all(all.filter((part) => part.step === step).map(async ({ surface }) => (await page.locator(surface).all()).map((target) => ({ surface, target })))).then((found) => found.flat())
           const rects = await Promise.all(surfaces.map(({ target }) => target.boundingBox().then((box) => box!)))
           // 重なると、背後がほかの面になり、最も厳しい条件で測れない
@@ -745,10 +759,10 @@ test.describe("every part", { tag: "@webkit" }, () => {
       }
     })
 
-    test(`controls on the page reach 4.5:1, icons and edges 3:1, ${dark ? "dark" : "light"}`, async ({ page, browserName, isMobile }) => {
+    test(`controls on the page reach 4.5:1, icons and edges 3:1, ${theme}`, async ({ page, browserName, isMobile }) => {
       test.skip(browserName !== "chromium" || isMobile, "WebKit のスクリーンショットは backdrop-filter を描画しない。部品は幅 1280px の画面に並べる")
       await openParts(page)
-      await show(page, { step: "controls", dark, behind: "var(--background)" })
+      await show(page, { step: "controls", dark: theme === "dark", behind: "var(--background)" })
       const results = await worstContrast(page, page.getByTestId("controls"), edges)
       expect(results.filter(({ text }) => text.startsWith("edge")).length).toBeGreaterThan(10)
       for (const text of ["主", "副", "枠", "リンク", "削除"]) expect(results.map((result) => result.text)).toContain(text)
@@ -790,6 +804,44 @@ test.describe("every part", { tag: "@webkit" }, () => {
     }
   })
 
+  for (const [step, slot] of [["actions", "dialog-content"], ["sheet-actions", "sheet-content"]] as const) {
+    test(`${slot}: sticky FormActions end the panel with an opaque strip, and keep their position`, async ({ page, isMobile }) => {
+      test.skip(isMobile, "固定するのは、画面の幅が 640px 以上のとき")
+      await openParts(page)
+      // 内容が収まらず、固定した操作ボタンの下をスクロールする高さ
+      await page.setViewportSize({ width: 1280, height: 640 })
+      const layout = async () => {
+        await page.getByTestId("scroll").evaluate((el) => { el.scrollTop = 150 })
+        return page.getByTestId("scroll").evaluate((el) => {
+          const { x, y, width, height } = el.querySelector("[data-slot=form-actions]")!.getBoundingClientRect()
+          return [el.scrollTop, el.scrollWidth - el.clientWidth, el.scrollHeight, x, y, width, height]
+        })
+      }
+      for (const dark of [false, true]) {
+        await show(page, { step, dark, surface: "solid" })
+        const solid = await layout()
+        expect(solid[0], "the content scrolls below the strip").toBe(150)
+        await show(page, { step, dark, behind: "#2563eb" })
+        expect(await layout()).toEqual(solid)
+        const panel = (await page.locator(`[data-slot=${slot}]`).boundingBox())!
+        const [, , , , top, , height] = solid
+        // 左右の端の近く、固定した範囲の下端、面の下の余白（角の丸みと縁の光を除く）
+        const points = [[panel.x + 6, top + height / 2], [panel.x + panel.width - 6, top + height / 2], [panel.x + panel.width / 4, top + 8], [panel.x + 40, top + height - 2], [panel.x + 40, panel.y + panel.height - 12]]
+        const popover = parseColor(await page.evaluate(() => { const el = document.body.appendChild(document.createElement("i")); el.style.color = "var(--popover)"; const { color } = getComputedStyle(el); el.remove(); return color })).rgb
+        const shot = (await page.screenshot({ scale: "css" })).toString("base64")
+        const colors = await page.evaluate(async ({ shot, points }) => {
+          const image = new Image()
+          image.src = `data:image/png;base64,${shot}`
+          await image.decode()
+          const context = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height }).getContext("2d", { willReadFrequently: true })!
+          context.drawImage(image, 0, 0)
+          return points.map(([x, y]) => [...context.getImageData(Math.round(x), Math.round(y), 1, 1).data].slice(0, 3))
+        }, { shot, points })
+        for (const [i, color] of colors.entries()) for (const k of [0, 1, 2]) expect(Math.abs(color[k] - popover[k]), `${dark ? "dark" : "light"}, ${points[i]}: ${color} / ${popover}`).toBeLessThanOrEqual(6)
+      }
+    })
+  }
+
   test("surface=solid reaches the field and its panel, the Command dialog and the file button", async ({ page, isMobile }) => {
     test.skip(isMobile, "幅 1280px の画面で、すべての部品を並べる")
     await openParts(page)
@@ -804,29 +856,32 @@ test.describe("every part", { tag: "@webkit" }, () => {
 })
 
 test.describe("before React has started", () => {
-  test("reduced transparency: the first picture is opaque and without a filter", async ({ page, isMobile }) => {
-    test.skip(isMobile, "CSS の指定は画面の幅で変わらない")
-    // サーバーが描画した画面と同じ状態にする。GlassProvider には設定を伝えず、CSS だけが設定を受け取る
-    await page.addInitScript(() => {
-      const original = window.matchMedia.bind(window)
-      window.matchMedia = (query) => original(query.includes("prefers-reduced-transparency") ? "not all" : query)
+  for (const theme of ["light", "dark"]) {
+    test(`reduced transparency: the first picture is opaque and without a filter, ${theme}`, async ({ page, isMobile }) => {
+      test.skip(isMobile, "CSS の指定は画面の幅で変わらない")
+      // サーバーが描画した画面と同じ状態にする。GlassProvider には設定を伝えず、CSS だけが設定を受け取る
+      await page.addInitScript(() => {
+        const original = window.matchMedia.bind(window)
+        window.matchMedia = (query) => original(query.includes("prefers-reduced-transparency") ? "not all" : query)
+      })
+      const session = await page.context().newCDPSession(page)
+      await openGlass(page)
+      await page.evaluate((on) => document.documentElement.classList.toggle("dark", on), theme === "dark")
+      const read = () => page.locator("[data-surface=glass]").evaluateAll((all) => all.map((el) => { const s = getComputedStyle(el); return { slot: (el as HTMLElement).dataset.slot, color: s.backgroundColor, filter: s.backdropFilter || "none" } }))
+      const opaque = (faces: Awaited<ReturnType<typeof read>>) => faces.filter(({ color, filter }) => parseColor(color).alpha === 1 && filter === "none").length
+      await page.getByTestId("glass-menus").getByRole("button", { name: "絞り込み", exact: true }).click()
+      await settled(page.locator("body"))
+      const glass = await read()
+      expect(glass.length).toBeGreaterThan(10)
+      expect(opaque(glass)).toBeLessThan(glass.length)
+      await session.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-transparency", value: "reduce" }] })
+      await settled(page.locator("body"))
+      const reduced = await read()
+      expect(reduced.length).toBe(glass.length)
+      // ghost の Button は、標準の面でも背景を持たない
+      expect(reduced.filter(({ color, filter }) => { const { alpha } = parseColor(color); return (alpha > 0 && alpha < 1) || filter !== "none" })).toEqual([])
     })
-    const session = await page.context().newCDPSession(page)
-    await openGlass(page)
-    const read = () => page.locator("[data-surface=glass]").evaluateAll((all) => all.map((el) => { const s = getComputedStyle(el); return { slot: (el as HTMLElement).dataset.slot, color: s.backgroundColor, filter: s.backdropFilter || "none" } }))
-    const opaque = (faces: Awaited<ReturnType<typeof read>>) => faces.filter(({ color, filter }) => parseColor(color).alpha === 1 && filter === "none").length
-    await page.getByTestId("glass-menus").getByRole("button", { name: "絞り込み", exact: true }).click()
-    await settled(page.locator("body"))
-    const glass = await read()
-    expect(glass.length).toBeGreaterThan(10)
-    expect(opaque(glass)).toBeLessThan(glass.length)
-    await session.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-transparency", value: "reduce" }] })
-    await settled(page.locator("body"))
-    const reduced = await read()
-    expect(reduced.length).toBe(glass.length)
-    // ghost の Button は、標準の面でも背景を持たない
-    expect(reduced.filter(({ color, filter }) => { const { alpha } = parseColor(color); return (alpha > 0 && alpha < 1) || filter !== "none" })).toEqual([])
-  })
+  }
 
   test("a browser without backdrop-filter: every rule for the glass stands in @supports", async ({ page }) => {
     await openGlass(page)

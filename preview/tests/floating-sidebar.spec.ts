@@ -23,8 +23,8 @@ const panelOf = (page: Page) => page.locator("[data-slot=sidebar-container]")
 const near = (actual: number, expected: number, tolerance = 1) => expect(Math.abs(actual - expected), `${actual} ≈ ${expected}`).toBeLessThanOrEqual(tolerance)
 
 test.describe("floating Sidebar", { tag: "@webkit" }, () => {
-  test("desktop: the panel stands 8px from the edges, inside the width of the standard Sidebar, and the content keeps its place", async ({ page }) => {
-    test.skip(isPhone(page), "デスクトップの表示")
+  test("desktop: the panel stands 8px from the edges, inside the width of the standard Sidebar, and the content keeps its place", async ({ page, isMobile }) => {
+    test.skip(isMobile, "デスクトップの表示")
     for (const state of ["", "&open=0"]) {
       await open(page, `variant=sidebar&header=bar${state}`)
       const standard = { page: await rect(page.getByTestId("fl-page")), width: (await rect(panelOf(page))).width }
@@ -38,8 +38,8 @@ test.describe("floating Sidebar", { tag: "@webkit" }, () => {
     }
   })
 
-  test("desktop: collapsed, every control lies whole in the middle of the panel, with its focus ring", async ({ page, browserName }) => {
-    test.skip(isPhone(page), "デスクトップの表示")
+  test("desktop: collapsed, every control lies whole in the middle of the panel, with its focus ring", async ({ page, browserName, isMobile }) => {
+    test.skip(isMobile, "デスクトップの表示")
     await open(page, "variant=floating&header=none&open=0")
     const box = await rect(panelOf(page))
     const controls = panelOf(page).locator("a:visible,button:not([aria-hidden=true]):visible")
@@ -57,8 +57,8 @@ test.describe("floating Sidebar", { tag: "@webkit" }, () => {
     expect(parseFloat(await css(focused, "outline-offset")) + parseFloat(await css(focused, "outline-width"))).toBeLessThanOrEqual(3)
   })
 
-  test("desktop: the current entry is a pill, and the user menu stands at the lower end", async ({ page }) => {
-    test.skip(isPhone(page), "デスクトップの表示")
+  test("desktop: the current entry is a pill, and the user menu stands at the lower end", async ({ page, isMobile }) => {
+    test.skip(isMobile, "デスクトップの表示")
     await open(page, "variant=floating&header=bar")
     const current = panelOf(page).locator("[aria-current=page]")
     const r = await rect(current)
@@ -106,8 +106,8 @@ test.describe("floating Sidebar", { tag: "@webkit" }, () => {
     expect(await rect(panelOf(page))).toEqual(before)
   })
 
-  test("desktop, right to left: the panel stands at the right edge", async ({ page }) => {
-    test.skip(isPhone(page), "デスクトップの表示")
+  test("desktop, right to left: the panel stands at the right edge", async ({ page, isMobile }) => {
+    test.skip(isMobile, "デスクトップの表示")
     for (const overlay of ["", "&overlay=1"]) {
       await open(page, `variant=floating&header=bar&dir=rtl${overlay}`)
       const width = page.viewportSize()!.width
@@ -118,8 +118,8 @@ test.describe("floating Sidebar", { tag: "@webkit" }, () => {
     }
   })
 
-  test("forced colors: the current entry has a border of its own", async ({ page, browserName }) => {
-    test.skip(isPhone(page) || browserName === "webkit", "強制カラーは Chromium のデスクトップで確かめる")
+  test("forced colors: the current entry has a border of its own", async ({ page, browserName, isMobile }) => {
+    test.skip(browserName !== "chromium" || isMobile, "強制カラーは Chromium のデスクトップで確かめる")
     await page.emulateMedia({ forcedColors: "active" })
     await open(page, "variant=floating&header=bar")
     const items = panelOf(page).locator("[data-slot=sidebar-menu-button]")
