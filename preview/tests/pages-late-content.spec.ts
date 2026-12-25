@@ -101,7 +101,8 @@ const settledExcept = async (page: Page, kind: string) => {
   await frames(page)
 }
 
-type Place = { name: string; x: number; y: number; hit: boolean }
+/** x と y は、位置の比較のための丸めた値。point は、hit を調べた点そのもの（丸めると、画面の端の要素では、点が画面の外に出る場合がある） */
+type Place = { name: string; x: number; y: number; point: [number, number]; hit: boolean }
 /** 開いた時点の、すべての操作。以後は同じ要素の位置を比べる */
 const watch = (popup: Locator) => popup.evaluate((d) => { window.__fdControls = [d, ...d.querySelectorAll("button,a[href],input:not([aria-hidden=true]),[role=radio]")] })
 const places = (page: Page): Promise<Place[]> =>
@@ -112,8 +113,8 @@ const places = (page: Page): Promise<Place[]> =>
       const [x, y] = [b.x + b.width / 2, b.y + b.height / 2]
       const at = document.elementFromPoint(x, y)
       return i === 0
-        ? { name: "popup", x: Math.round(b.height), y: Math.round(b.y), hit: e.isConnected }
-        : { name, x: Math.round(x), y: Math.round(y), hit: e.isConnected && at !== null && at !== popup && popup.contains(at) && (e.contains(at) || at.contains(e) || e.closest("label,[data-slot=field-item]")?.contains(at) === true) }
+        ? { name: "popup", x: Math.round(b.height), y: Math.round(b.y), point: [x, y], hit: e.isConnected }
+        : { name, x: Math.round(x), y: Math.round(y), point: [x, y], hit: e.isConnected && at !== null && at !== popup && popup.contains(at) && (e.contains(at) || at.contains(e) || e.closest("label,[data-slot=field-item]")?.contains(at) === true) }
     })
   )
 /** 前の位置を押すと届く、ほかの操作（ない場合は空） */
@@ -122,7 +123,7 @@ const otherControls = (page: Page, before: Place[]) =>
     const controls = window.__fdControls!
     return list.flatMap((p, i) => {
       if (i === 0 || !p.hit) return []
-      const at = document.elementFromPoint(p.x, p.y)
+      const at = document.elementFromPoint(p.point[0], p.point[1])
       const control = at?.closest("button,a[href],input,[role=radio],[data-slot=field-item]")
       if (!at || !controls[0].contains(at)) return [`${p.name} → outside the popup`]
       return !control || control === controls[i] || control.contains(controls[i]) || controls[i].contains(control) ? [] : [`${p.name} → ${(control.textContent ?? "").trim().slice(0, 20)}`]
