@@ -178,7 +178,17 @@ v0.1.5 is published with the same Quality condition as v0.1.4, and the site is d
 
 The complete Linux run, the `main` freeze, the disclosure of failures, and the two pull requests are handled as for v0.1.4, with these files: `registry/releases/v0.1.5/`, `registry/releases/v0.1.5-release-notes.md`, and `scripts/registry/tests/release-v015.test.mjs`. While v0.1.5 is a candidate, `latest` stays v0.1.4. `release-v014.test.mjs` now keeps the record and archived bytes of v0.1.4 fixed.
 
-After v0.1.5 is published, the next version needs the v0.1.5 Release ID and commit in `publication-gate.mjs` and `site-update-gate.mjs`, and its own version in the lists of these two files, `site-update-artifact.mjs`, and `pages-manual.yml`.
+## v0.2.0 publication condition
+
+v0.2.0 is published with the same Quality condition as v0.1.5, and the site is deployed in the same step. When the manual workflow runs with `release_version=v0.2.0`, `scripts/quality/publication-gate.mjs` requires all of the following:
+
+- The same dispatch, repository, `main` ref, approved SHA, manifest, shadcn CLI, Release, and tag checks as v0.1.5, with v0.2.0 as the `latest` and `released` version.
+- Preservation of the six earlier versions, with the checks listed for v0.1.2 above for each version. The Release IDs and commits of v0.1.0 to v0.1.3 are in the table for v0.1.4. The Release ID and commit of v0.1.4 are in the section for v0.1.5. The Release ID of v0.1.5 is 497349740, and its commit is `d4b2204baf16601c15bd75fda65285a0206ec140`.
+- The same four jobs of the same Quality run and attempt as for v0.1.2.
+
+The complete Linux run, the `main` freeze, the disclosure of failures, and the two pull requests are handled as for v0.1.4, with these files: `registry/releases/v0.2.0/`, `registry/releases/v0.2.0-release-notes.md`, and `scripts/registry/tests/release-v020.test.mjs`. While v0.2.0 is a candidate, `latest` stays v0.1.5. `release-v015.test.mjs` now keeps the record and archived bytes of v0.1.5 fixed.
+
+After v0.2.0 is published, the next version needs the v0.2.0 Release ID and commit in `publication-gate.mjs` and `site-update-gate.mjs`, and its own version in the lists of these two files, `site-update-artifact.mjs`, and `pages-manual.yml`.
 
 ## After deployment and stopping publication
 

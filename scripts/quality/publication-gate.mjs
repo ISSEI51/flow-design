@@ -10,7 +10,8 @@ const repository = "ISSEI51/flow-design"
 // The published versions that must stay unchanged when each supported version is published.
 export const preservedVersions = new Map([["v0.1.0", []], ["v0.1.1", ["v0.1.0"]], ["v0.1.2", ["v0.1.0", "v0.1.1"]],
   ["v0.1.3", ["v0.1.0", "v0.1.1", "v0.1.2"]], ["v0.1.4", ["v0.1.0", "v0.1.1", "v0.1.2", "v0.1.3"]],
-  ["v0.1.5", ["v0.1.0", "v0.1.1", "v0.1.2", "v0.1.3", "v0.1.4"]]])
+  ["v0.1.5", ["v0.1.0", "v0.1.1", "v0.1.2", "v0.1.3", "v0.1.4"]],
+  ["v0.2.0", ["v0.1.0", "v0.1.1", "v0.1.2", "v0.1.3", "v0.1.4", "v0.1.5"]]])
 // Published Release IDs and commits, read from the canonical repository after each publication.
 const publishedIdentities = {
   "v0.1.0": { id: 473146679, commit: "48d9cdaaa0dd567de38aa4855a76e673c882f67d" },
@@ -18,6 +19,7 @@ const publishedIdentities = {
   "v0.1.2": { id: 493772690, commit: "825ce4427ea4ca5b928672f6bac0c7926ec516eb" },
   "v0.1.3": { id: 495598602, commit: "bdb3cdbd0049eb18463ef3a3ea85ffc29494975a" },
   "v0.1.4": { id: 496863675, commit: "e2f1ac2a8444e05842c8246bd1fed2e4ad3757f3" },
+  "v0.1.5": { id: 497349740, commit: "d4b2204baf16601c15bd75fda65285a0206ec140" },
 }
 // Every supported version is gated by the short, independently completed jobs.
 // The formal Linux preview run and its original artifacts continue in Quality.
@@ -75,7 +77,7 @@ async function verifyPreviousVersion({ get, manifest, approvedTree, previous }) 
 export async function verifyPublication({ env, head, manifest, get }) {
   const version = env.RELEASE_VERSION ?? "v0.1.0"
   const approved = env.APPROVED_SHA
-  requireCondition(preservedVersions.has(version), "Only v0.1.0, v0.1.1, v0.1.2, v0.1.3, v0.1.4, and v0.1.5 are supported")
+  requireCondition(preservedVersions.has(version), "Only v0.1.0, v0.1.1, v0.1.2, v0.1.3, v0.1.4, v0.1.5, and v0.2.0 are supported")
   requireCondition(env.GITHUB_EVENT_NAME === "workflow_dispatch", "Pages requires a manual dispatch")
   requireCondition(env.GITHUB_REPOSITORY === repository, `Pages requires ${repository}`)
   requireCondition(env.GITHUB_REF === "refs/heads/main", "Pages requires the main branch ref")
