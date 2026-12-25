@@ -91,8 +91,13 @@ function PageHeader({
           // 内容が上の余白に見えないようにする。下の 16px は内容との間の一部として重ねる。
           sticky &&
             "sticky top-0 z-20 -mt-(--page-padding-top,0px) -mb-4 pt-(--page-padding-top,0px) pb-4 transition-[border-color] duration-(--duration-fast) border-b border-transparent data-stuck:border-border",
-          // App Shell の overlay：固定している間、上に重なるヘッダーの範囲も同じ背景で覆い、内容がヘッダーとの間に見えないようにする
-          sticky && "data-stuck:before:absolute data-stuck:before:inset-x-0 data-stuck:before:bottom-full data-stuck:before:h-(--app-shell-cover-top,0px) data-stuck:before:bg-background",
+          // App Shell の overlay：固定している間、上に重なるヘッダーの範囲と、始めの側の画面の端まで（underPanel の表が下を通る範囲。
+          // table-scroll-area.tsx の --table-under-panel と同じ幅）を、同じ背景で覆い、内容がパネルとの間に見えないようにする
+          sticky && [
+            "group-data-overlay/app-shell:data-stuck:before:absolute group-data-overlay/app-shell:data-stuck:before:-top-(--app-shell-cover-top) group-data-overlay/app-shell:data-stuck:before:-bottom-px group-data-overlay/app-shell:data-stuck:before:end-0 group-data-overlay/app-shell:data-stuck:before:-z-1",
+            "group-data-overlay/app-shell:data-stuck:before:start-[calc(-1*(var(--app-shell-cover-start)+min(var(--app-shell-cover-start),var(--page-padding-x,0px))))]",
+            "group-data-overlay/app-shell:data-stuck:before:border-b group-data-overlay/app-shell:data-stuck:before:border-border group-data-overlay/app-shell:data-stuck:before:bg-inherit",
+          ],
           className
         )}
         {...props}

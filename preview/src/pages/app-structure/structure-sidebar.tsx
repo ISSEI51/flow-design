@@ -63,6 +63,7 @@ export function StructureSidebar({
   onSignOut,
   showProduct = true,
   variant,
+  collapsible = "icon",
   showTrigger = true,
   className,
 }: {
@@ -80,6 +81,7 @@ export function StructureSidebar({
   /** 製品名をヘッダーに置く画面（Hybrid Shell）では false にし、同じ表示を重ねない */
   showProduct?: boolean
   variant?: "sidebar" | "floating"
+  collapsible?: "icon" | "offcanvas" | "none"
   /** 開閉するボタンを Sidebar の外（ヘッダー）に置く画面では false にする */
   showTrigger?: boolean
   className?: string
@@ -89,7 +91,7 @@ export function StructureSidebar({
   const { isMobile, setOpenMobile } = useSidebar()
   const { toast } = useToast()
   return (
-    <Sidebar collapsible="icon" variant={variant} mobileTitle={localizedCopy("メニュー", "Menu")} className={className}>
+    <Sidebar collapsible={collapsible} variant={variant} mobileTitle={localizedCopy("メニュー", "Menu")} className={className}>
       <SidebarHeader className="flex-row items-center group-data-[collapsible=icon]/sidebar:flex-col">
         {showProduct && (
         <a

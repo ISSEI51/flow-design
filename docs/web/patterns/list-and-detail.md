@@ -88,7 +88,7 @@
   - ネイティブのスクロールバーは隠さない。影はスクロールバーに重ねない（高さは `clientHeight`）。
   - 影は `pointer-events: none` と `aria-hidden` の装飾で、クリック、文字の選択、フォーカスを妨げない。
   - 内容の幅（列の表示・非表示、列の幅、行の差し替え）と、領域の幅（Sidebar の開閉、画面の幅）の変化に追従する（ResizeObserver と MutationObserver）。
-- App Shell の [`overlay`](app-shell.md#パネルの下まで広げる構成overlay) では、`underPanel` を指定すると、表を浮かぶ Sidebar の下まで広げる。ページの始めの端から始まる表だけに使う（Card や列の中の表には使わない）。
+- App Shell の [`overlay`](app-shell.md#パネルの下まで広げる構成overlay) では、`underPanel` を指定すると、表を浮かぶ Sidebar の下まで広げる。`overlay` を使わない場合は効かない。ページの始めの端から始まる表だけに使う（Card や列の中の表には使わない）。
   - スクロールする前の最初の列は、広げない場合と同じ位置にある。スクロールした列は、パネルの端で切れずに下を通る。
   - フォーカスした要素は、パネルの横まで表示する。
   - 始めの側に列を固定した表と、外枠のある表（`bordered`）は広げない。固定した列は、パネルの横にとどまる。

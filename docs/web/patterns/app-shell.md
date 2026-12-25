@@ -57,13 +57,13 @@
 
 ### パネルの下まで広げる構成（overlay）
 
-`<AppShell overlay>` は、`main` を画面全体に広げ、浮かぶ Sidebar（`<Sidebar variant="floating">`）、`AppShellHeader`、`BottomNav` を上に重ねる。既定は `false` で、指定しない場合の表示と動作は変わらない。Sidebar は `AppShellBody` の前に置く。
+`<AppShell overlay>` は、`main` を画面全体に広げ、浮かぶ Sidebar（`<Sidebar variant="floating">`）、`AppShellHeader`、`BottomNav` を上に重ねる。既定は `false` で、指定しない場合の表示と動作は変わらない。Sidebar は、`AppShell` の直接の子として `AppShellBody` の前に置く。ほかの要素で囲んだ Sidebar には重ならず、`overlay` を使わない場合と同じく `main` の横に並ぶ。
 
 `main` は、パネルが覆う大きさと同じ余白とスクロールの余白を取る。スクロールする前の内容は、パネルの横と下から始まる。大きさは、次の CSS 変数で読める。
 
 | CSS 変数 | 値 |
 | --- | --- |
-| `--app-shell-cover-start` | 行の始めの側（左から右の画面では左）を覆う幅。展開時 240px、折りたたみ時 64px（`--sidebar-width`、`--sidebar-width-icon`）。768px 未満と、浮かぶ Sidebar がない場合は 0px |
+| `--app-shell-cover-start` | 行の始めの側（左から右の画面では左）を覆う幅。展開時 240px、折りたたみ時 64px（`--sidebar-width`、`--sidebar-width-icon`）。768px 未満、`collapsible="offcanvas"` で閉じている間、`AppShell` の直接の子に浮かぶ Sidebar がない場合は 0px |
 | `--app-shell-cover-top` | `AppShellHeader` の高さ（64px と `--app-safe-top` 以上）。表示しない場合は 0px |
 | `--app-shell-cover-bottom` | `BottomNav` が覆う高さ（Safe Area を含む）。表示しない場合と、入力中に隠す間は 0px |
 
@@ -77,7 +77,9 @@
 | `bar` | 角丸の 1 つのパネル。狭い画面では、ページの操作がボタンの間を通ると読み分けにくいため、こちらを使う |
 | `buttons` | ボタンを 1 つずつ丸いパネルにする。ボタンの間は押せず、下の内容を操作できる。下を通る内容は上端で薄くなる。印刷と強制カラーでは薄くしない |
 
-- `buttons` で丸いパネルになるのは、`AppShellHeader` に直接置いたボタンと、`div` でまとめたボタンである。ボタン以外の文字は面を持たないため、`md:sr-only`（`auto`）か `sr-only`（`buttons`）で視覚的に隠し、支援技術には残す。
+- `buttons` で丸いパネルになるのは、`AppShellHeader` に直接置いたボタンと、1 つの `div` でまとめたボタンである。無効なボタンの面も不透明で、下の内容は透けない。
+- 同じ位置に置いた `nav` は、すべてのリンクを囲む 1 つのパネルになる。リンクは両端を丸くする。現在地の面の色は、製品が指定したままになる。
+- ボタンと `nav` 以外の文字とリンクは面を持たない。文字は `md:sr-only`（`auto`）か `sr-only`（`buttons`）で視覚的に隠し、支援技術には残す。見える文字が必要なヘッダーでは `bar` を使う。
 - `BottomNav` は、画面の端から 8px 離したバーになる。下端は、8px か、Safe Area から 6px を引いた値の大きい方だけ離す。
 - 横にスクロールする表は、`TableScrollArea` の `underPanel` で浮かぶ Sidebar の下まで広げられる（[List & Detail](list-and-detail.md#table-の横スクロール)）。
 - `useStableScrollRange`、移動の後のフォーカス、`100dvh` の動作は変わらない。

@@ -133,6 +133,8 @@ test.describe("content below the panels (App Shell overlay)", { tag: "@webkit" }
     const b = await rect(bar)
     near(b.left, 8); near(b.right, width - 8); near(b.bottom, height - 8)
     expect((await rect(main(page))).bottom).toBe(height)
+    // 製品の ref にも要素が渡る（高さの測定は、下で確かめる）
+    await expect(nav).toHaveAttribute("data-product-ref", "true")
     // バーの外側は、下の内容に届く
     expect(await hits(nav, 3, b.top + 30)).toBe(false)
     expect(await hits(nav, width / 2, b.top + 30)).toBe(true)
@@ -150,9 +152,150 @@ test.describe("content below the panels (App Shell overlay)", { tag: "@webkit" }
     await page.setViewportSize({ width: 700, height: 800 })
     await open(page, "overlay=1&bottom=1&form=1&header=bar")
     const actions = page.getByTestId("fl-actions")
-    const field = page.getByLabel("項目 3", { exact: true })
-    await field.scrollIntoViewIfNeeded()
-    near((await rect(actions)).bottom, (await rect(page.locator("[data-slot=bottom-nav]"))).top)
+    const nav = page.locator("[data-slot=bottom-nav]")
+    await page.getByLabel("項目 3", { exact: true }).scrollIntoViewIfNeeded()
+    near((await rect(actions)).bottom, (await rect(nav)).top)
+    // Bottom Navigation の上端に貼り付いていることを、理由の文の置き方が認識する（貼り付いている間は、文が高くなってもボタンの下端は動かない）
+    await expect(actions.locator("[data-anchor]")).toHaveAttribute("data-anchor", "end")
+
+    /** 対象の下端を、main の下端から 60px 上に置く（操作ボタンの領域と Bottom Navigation の下） */
+    const hide = (l: Locator) => l.evaluate((el) => {
+      const m = el.closest("main")!
+      m.scrollTop += el.getBoundingClientRect().bottom - (m.getBoundingClientRect().bottom - 60)
+    })
+    const link = page.getByTestId("fl-form-link")
+    await hide(link)
+    expect((await rect(link)).bottom).toBeGreaterThan((await rect(actions)).top)
+    await link.focus()
+    await expect(link).toBeFocused()
+    await expect.poll(async () => (await rect(actions)).top - (await rect(link)).bottom).toBeGreaterThanOrEqual(0)
+
+    // 入力欄。タッチ操作の端末では、入力中は Bottom Navigation を隠し、操作ボタンの固定を解除する
+    const field = page.getByLabel("備考", { exact: true })
+    await hide(field)
+    await field.focus()
+    await expect(field).toBeFocused()
+    await expect.poll(async () => {
+      const f = await rect(field)
+      const covered = await actions.evaluate((el) => getComputedStyle(el).position === "sticky")
+      return f.top >= (await rect(page.getByTestId("fl-header"))).bottom && f.bottom <= (covered ? (await rect(actions)).top : page.viewportSize()!.height)
+    }).toBe(true)
+  })
+
+  test("a fixed Page Header covers a table that passes below the Sidebar, also after scrolling sideways", async ({ page }) => {
+    test.skip(isPhone(page), "デスクトップの表示")
+    await open(page, "overlay=1&sticky=1&table=wide")
+    const container = page.locator("[data-slot=table-container]")
+    const pageHeader = page.getByTestId("fl-page-header")
+    await container.evaluate((el) => (el.scrollLeft = 80))
+    await main(page).evaluate((el) => (el.scrollTop = 420))
+    await expect(pageHeader).toHaveAttribute("data-stuck", "true")
+    const panel = await rect(panelOf(page))
+    const h = await rect(pageHeader)
+    // パネルと Page Header の間、パネルの上下と画面の端の間、丸いボタンの間：表の行ではなく、Page Header の面がある
+    for (const [x, y] of [[(panel.right + h.left) / 2, h.bottom - 6], [(panel.right + h.left) / 2, h.top + 10], [h.left + 200, h.top - 30], [h.left + 200, 3]]) {
+      expect(await hits(pageHeader, x, y), `${x}, ${y}`).toBe(true)
+    }
+    // パネルと画面の端の間（ポインターは Sidebar の余白が受ける）でも、表より前に Page Header の面がある
+    for (const y of [h.bottom - 6, h.top + 10, 3]) {
+      const order = await page.evaluate((top) => document.elementsFromPoint(3, top).map((el) => (el.closest("[data-slot=page-header]") ? "header" : el.closest("[data-slot=table-container]") ? "table" : "")).filter(Boolean), y)
+      expect(order[0], `3, ${y}`).toBe("header")
+    }
+    // Page Header のすぐ下では、表がパネルの横まで見える
+    expect(await hits(container, (panel.right + h.left) / 2, h.bottom + 10)).toBe(true)
+    expect(await pageHeader.evaluate((el) => getComputedStyle(el, "::before").backgroundColor)).toBe(await css(pageHeader, "background-color"))
+  })
+
+  test("a navigation in the header is one panel, and a disabled button is opaque", async ({ page }) => {
+    test.skip(isPhone(page), "768px 未満は、ヘッダーが 1 つのバーになる")
+    await open(page, "overlay=1&nav=1&table=wide")
+    await main(page).evaluate((el) => (el.scrollTop = 420))
+    const popover = await css(page.getByTestId("fl-search"), "background-color")
+    expect(popover).toBe("rgb(255, 255, 255)")
+    for (const id of ["fl-header-nav", "fl-header-plain"]) {
+      const nav = page.getByTestId(id)
+      expect(await css(nav, "background-color")).toBe(popover)
+      expect(await css(nav, "box-shadow")).not.toBe("none")
+      const n = await rect(nav)
+      // リンクの面は、パネルの内側に収まる
+      for (const link of await nav.getByRole("link").all()) {
+        const r = await rect(link)
+        expect(r.left - n.left).toBeGreaterThanOrEqual(4); expect(n.right - r.right).toBeGreaterThanOrEqual(4)
+        expect(r.top - n.top).toBeGreaterThanOrEqual(4); expect(n.bottom - r.bottom).toBeGreaterThanOrEqual(4)
+        expect(parseFloat(await css(link, "padding-left"))).toBeGreaterThanOrEqual(12)
+      }
+    }
+    // リンクの間を押しても、下の表に届かない
+    const nav = page.getByTestId("fl-header-nav")
+    const [a, b] = [await rect(nav.getByRole("link").nth(0)), await rect(nav.getByRole("link").nth(1))]
+    expect(await hits(nav, (a.right + b.left) / 2, (a.top + a.bottom) / 2)).toBe(true)
+    // 現在地の面は、製品のまま
+    expect(await css(nav.locator("[aria-current]"), "background-color")).toBe("rgb(229, 229, 229)")
+    // 無効なボタン：半透明にせず、面の色を半分重ねて薄くする
+    const disabled = page.getByTestId("fl-disabled")
+    expect(await css(disabled, "opacity")).toBe("1")
+    expect(await css(disabled, "background-color")).toBe(popover)
+    expect(await disabled.evaluate((el) => getComputedStyle(el, "::after").backgroundColor)).toMatch(/0\.5\)$/)
+  })
+
+  test("a Sidebar inside another element stays beside main", async ({ page }) => {
+    test.skip(isPhone(page), "デスクトップの表示")
+    await open(page, "overlay=1&wrap=1")
+    expect((await rect(main(page))).left).toBe(240)
+    near((await rect(page.getByRole("heading", { level: 1 }))).left, 264)
+  })
+
+  test("the start shadow of a table disappears only where a panel covers the table", async ({ page }) => {
+    test.skip(isPhone(page), "デスクトップの表示")
+    const container = page.locator("[data-slot=table-container]")
+    const cue = page.locator("[data-slot=table-scroll-cue][data-edge=start]")
+    for (const [query, visible] of [["overlay=1", false], ["overlay=1&open=0", false], ["overlay=1&collapsible=offcanvas&open=0", true], ["overlay=1&wrap=1", true], ["header=bar", true]] as const) {
+      await open(page, `${query}&table=wide`)
+      await container.evaluate((el) => (el.scrollLeft = 200))
+      await expect(page.getByTestId("fl-table")).toHaveAttribute("data-scroll-start", "true")
+      expect(await css(cue, "display"), query).toBe(visible ? "block" : "none")
+      if (visible) near((await rect(cue)).left, (await rect(container)).left)
+    }
+  })
+
+  test("the scrollbar of a table begins beside the panel; without the option, the table keeps its own scrollbar", async ({ page }) => {
+    test.skip(isPhone(page), "デスクトップの表示")
+    const container = page.locator("[data-slot=table-container]")
+    const bar = () => container.evaluate((el) => [parseFloat(getComputedStyle(el, "::-webkit-scrollbar-track").marginLeft), parseFloat(getComputedStyle(el, "::-webkit-scrollbar").height)])
+    await open(page, "overlay=1&table=wide")
+    expect(await bar()).toEqual([264, 10])
+    await open(page, "overlay=1&open=0&table=wide")
+    expect(await bar()).toEqual([88, 10])
+    await open(page, "header=bar&table=wide")
+    expect((await bar())[1]).not.toBe(10)
+  })
+
+  test("a restored row, a restored origin and a section after a recheck stand between the panels", async ({ page }) => {
+    await open(page, "overlay=1&restore=1&bottom=1")
+    const m = main(page)
+    const top = async () => (await rect(page.getByTestId("fl-header"))).bottom
+    const bottom = async () => (isPhone(page) ? (await rect(page.locator("[data-slot=bottom-nav]"))).top : page.viewportSize()!.height)
+    /** 要素の上端が画面の上端から distance になる、main のスクロールの位置 */
+    const scrollFor = (id: string, distance: number) => m.evaluate((el, [i, d]) => el.scrollTop + el.querySelector(`[data-drill-origin="${i}"]`)!.getBoundingClientRect().top - (d as number), [id, distance] as const)
+    const { height } = page.viewportSize()!
+    for (const [kind, id, distance] of [["list", "0-10", 16], ["analysis", "0-12", 16], ["list", "0-14", height - 40], ["analysis", "0-16", height - 40]] as const) {
+      const target = page.locator(`[data-drill-origin="${id}"]`)
+      const scrollTop = await scrollFor(id, distance)
+      expect(scrollTop).toBeGreaterThan(0)
+      await page.evaluate(([k, s, i]) => window.__flRestore!(k as "list", s as number, i as string), [kind, scrollTop, id] as const)
+      await expect(target).toBeFocused()
+      const r = await rect(target)
+      // スクロールの位置は整数に丸められるため、1px 未満の差がある
+      expect(r.top, `${kind} ${id}`).toBeGreaterThan((await top()) - 1)
+      expect(r.bottom, `${kind} ${id}`).toBeLessThan((await bottom()) + 1)
+    }
+    // 権限の再確認の間に、見ていた領域が短くなった：その領域の始めを、ヘッダーの下に見せる
+    const section = page.getByTestId("fl-section-1")
+    await section.evaluate((el) => (el.closest("main")!.scrollTop += el.getBoundingClientRect().top + 900))
+    await page.evaluate(() => window.__flRecheck!("checking"))
+    await expect(section).toHaveCount(0)
+    await page.evaluate(() => window.__flRecheck!("short"))
+    await expect.poll(async () => Math.abs((await rect(section)).top - (await top()))).toBeLessThanOrEqual(1)
   })
 
   test("a table that scrolls sideways passes below the Sidebar; its first column begins beside it, and focus stays beside it", async ({ page }) => {
@@ -189,6 +332,21 @@ test.describe("content below the panels (App Shell overlay)", { tag: "@webkit" }
     await container.evaluate((el) => (el.scrollLeft = 400))
     near((await rect(pinned)).left, start)
     expect(await container.evaluate((el) => el.scrollLeft)).toBe(400)
+  })
+
+  test("phone, text at 200%: the title stays inside the header bar", async ({ page }) => {
+    test.skip(!isPhone(page), "モバイルの表示")
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, "overlay=1")
+    await page.addStyleTag({ content: "html { font-size: 32px }" })
+    const bar = page.locator("[data-slot=app-shell-header-bar]")
+    const title = page.getByTestId("fl-header").locator("span").filter({ hasText: "Flow" }).first()
+    await expect.poll(async () => (await rect(title)).height).toBeGreaterThan(50)
+    await animationsDone(page.locator("body"))
+    const [b, t] = [await rect(bar), await rect(title)]
+    expect(t.top).toBeGreaterThanOrEqual(b.top)
+    expect(t.bottom).toBeLessThanOrEqual(b.bottom)
+    await expect.poll(async () => main(page).evaluate((el) => parseFloat(getComputedStyle(el).paddingTop))).toBe(Math.ceil((await rect(page.getByTestId("fl-header"))).height))
   })
 
   test("print and forced colors: main has no fading edge", async ({ page, browserName }) => {
