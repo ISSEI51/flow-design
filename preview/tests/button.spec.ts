@@ -229,6 +229,16 @@ test.describe("content", () => {
 })
 
 test.describe("buttonVariants on <a>", () => {
+  // ページの先頭から Tab を押す test は、project webkit（Desktop Safari、device pixel ratio 2）だけ、device pixel ratio を 1 にする。
+  // この test は Tab を 100 回以上押し、押すたびに画面が変わる。CI と同じ Linux の image をエミュレーションで動かした測定では、trace の
+  // 画面フレーム（2560 × 1800 画素）の記録が、test の時間の大部分だった。CI（最長 22.6 秒。期限は 30 秒）でも同じ原因であることは推測で、
+  // CI の所要が run ごとに変わる理由は分かっていない（docs/quality/ci-verification.md）。
+  // 確かめるのはフォーカスのある要素だけで、画素の数に依存しない。ほかの test と project の値は変えない
+  const fromTop = "keyboard: Tab from the top of the page reaches the link"
+  test.use({
+    deviceScaleFactor: ({ deviceScaleFactor, browserName, isMobile }, use, info) => use(browserName === "webkit" && !isMobile && info.title === fromTop ? 1 : deviceScaleFactor),
+  })
+
   test("keeps link semantics and the button styles", async ({ page, isMobile }) => {
     const outline = page.getByTestId("link-outline")
     await expect(outline).toHaveRole("link")
@@ -265,7 +275,7 @@ test.describe("buttonVariants on <a>", () => {
     await expect(page).toHaveURL(/#\/button\?from=link$/)
   })
 
-  test("keyboard: Tab from the top of the page reaches the link", { tag: "@webkit" }, async ({ page, browserName }) => {
+  test(fromTop, { tag: "@webkit" }, async ({ page, browserName }) => {
     const outline = page.getByTestId("link-outline")
     const key = browserName === "webkit" ? "Alt+Tab" : "Tab"
     // Tab を押す回数の上限は、ページのフォーカスできる要素の数にする（プレビューの上部の一覧の項目が増えても届く。
