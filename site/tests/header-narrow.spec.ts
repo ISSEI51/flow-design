@@ -74,3 +74,21 @@ for (const locale of ["ja", "en"] as const) for (const theme of ["light", "dark"
     expect([...navigations]).toEqual(["menu", "links"])
   })
 }
+
+for (const locale of ["ja", "en"] as const) test(`${locale}: text of 200 % leaves every control of the header in the bar and in the window`, { tag: "@webkit" }, async ({ page }) => {
+  await page.goto(`${locale}/docs/get-started/`)
+  await page.addStyleTag({ content: "html { font-size: 200% !important }" })
+  for (const width of [320, 390, 768, 1024, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 })
+    const header = await page.evaluate(() => {
+      const bar = document.querySelector(".header-inner")!.getBoundingClientRect()
+      const items = [...document.querySelectorAll(".wordmark, .desktop-nav > a, .header-actions > *")].filter((element) => element.checkVisibility()).map((element) => element.getBoundingClientRect())
+      return {
+        sideways: document.documentElement.scrollWidth - innerWidth,
+        outside: items.filter((item) => item.left < bar.left || item.right > bar.right || item.top < bar.top || item.bottom > bar.bottom).length,
+        overlaps: items.filter((item, index) => items.slice(index + 1).some((other) => item.left < other.right - 1 && other.left < item.right - 1 && item.top < other.bottom - 1 && other.top < item.bottom - 1)).length,
+      }
+    })
+    expect(header, `${width} px`).toEqual({ sideways: 0, outside: 0, overlaps: 0 })
+  }
+})

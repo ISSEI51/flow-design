@@ -29,7 +29,7 @@ test("the header stays at the top of the window and covers no target of the skip
     }
     // From the end of the page upwards, every link that gets the focus lies below the bar. WebKit on macOS skips links with Tab.
     if (browserName !== "chromium") continue
-    await page.locator(".footer a").last().focus()
+    await page.locator(".docs-section a").last().focus()
     for (let step = 0; step < 40; step++) {
       await page.keyboard.press("Shift+Tab")
       const focus = await page.evaluate(() => {
@@ -76,7 +76,8 @@ test.describe("phone", { tag: "@webkit" }, () => {
       await expect(options.first()).toBeVisible()
       for (const option of await options.all()) {
         await expect(option).toBeInViewport({ ratio: 1 })
-        expect((await option.boundingBox())!.height, name).toBeGreaterThanOrEqual(44)
+        // The list opens with an animation of its scale.
+        await expect.poll(async () => (await option.boundingBox())!.height, name).toBeGreaterThanOrEqual(44)
       }
       await page.keyboard.press("Escape")
       await expect(options).toHaveCount(0)
@@ -133,4 +134,13 @@ test("the quiet background is on the entry pages only and ends with the first sc
     await expect(page.locator("h1")).toBeVisible()
     await expect(page.locator(".page-background"), path).toHaveCount(0)
   }
+})
+
+test("the search dialog restores the brightness behind it, which its overlay reduces", { tag: "@webkit" }, async ({ page }) => {
+  await page.goto("en/")
+  await started(page)
+  await page.getByRole("button", { name: "Search", exact: true }).click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog).toHaveAttribute("data-surface", "glass")
+  expect(await dialog.evaluate((element) => getComputedStyle(element).getPropertyValue("--glass-behind-overlay").trim())).toBe("brightness(1.6667)")
 })

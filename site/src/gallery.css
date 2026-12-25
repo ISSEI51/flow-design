@@ -36,7 +36,7 @@
 .gallery-detail-heading h1 { margin: 0; font-size: clamp(3rem, 5vw, 6rem); line-height: 1.08; letter-spacing: -.065em; font-weight: 600; }
 .gallery-detail-heading p { max-width: 600px; color: var(--muted-foreground); line-height: 1.7; }
 .gallery-toolbar { --glass-density: var(--glass-header-density); display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .8rem 1.5rem; padding: 1rem 0; }
-.gallery-segment { display: flex; padding: 1px; border-radius: 100px; }
+.gallery-segment { display: flex; flex-wrap: wrap; padding: 1px; border-radius: 100px; }
 .gallery-segment button { min-height: 36px; padding: .3rem .9rem; border: 0; border-radius: 100px; background: transparent; color: var(--foreground); cursor: pointer; font-size: .8rem; white-space: nowrap; }
 .gallery-segment button[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); }
 .gallery-viewport, .gallery-toolbar-selects, .gallery-toolbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .7rem; }

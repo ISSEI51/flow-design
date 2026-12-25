@@ -15,8 +15,9 @@ body { margin: 0; background: var(--background); color: var(--foreground); }
 }
 .skip-link { position: fixed; top: -5rem; left: 1rem; z-index: 100; padding: .75rem 1rem; background: var(--background); }
 .skip-link:focus { top: 1rem; }
-/* The bar lies over the page. The header keeps its height, so the page starts below the bar. */
-.site-header { position: sticky; top: 0; z-index: 40; pointer-events: none; }
+/* The bar lies over the page. The header keeps its height, so the page starts below the bar.
+   The rules for its width are container queries in em, so that they also apply when the reader enlarges only the text. */
+.site-header { container: site-header / inline-size; position: sticky; top: 0; z-index: 40; pointer-events: none; }
 .header-inner { --glass-density: var(--glass-header-density); --bar-side: clamp(.75rem, 1.5vw, 1.5rem); pointer-events: auto; isolation: isolate; box-sizing: border-box; min-height: 3.5rem; max-width: calc(1440px - 2 * (4rem - var(--bar-side))); margin-inline: max(calc(clamp(1.25rem, 4vw, 4rem) - var(--bar-side)), calc((100% - 1440px) / 2 + 4rem - var(--bar-side))); padding: 0 .5rem 0 var(--bar-side); display: flex; align-items: center; gap: clamp(1rem, 3vw, 3rem); }
 .site-header::before { content: ""; display: block; height: calc((var(--site-header-height) - 3.5rem) / 2); }
 .site-header { min-height: var(--site-header-height); }
@@ -29,7 +30,7 @@ body { margin: 0; background: var(--background); color: var(--foreground); }
 .desktop-nav a:hover::before, .desktop-nav a[aria-current]::before { background: var(--accent); }
 .desktop-nav a[aria-current], .mobile-nav a[aria-current] { font-weight: 700; }
 .header-actions { display: flex; align-items: center; gap: .35rem; }
-.site-select-field { display: inline-flex; align-items: center; gap: .5rem; }
+.site-select-field { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem; max-width: 100%; }
 .site-select-label { color: var(--muted-foreground); font-size: .8rem; white-space: nowrap; }
 .site-select { width: auto; border-radius: 100px; padding: 0 .75rem 0 1rem; font-size: .8rem; }
 .search-trigger kbd { margin-left: .25rem; color: var(--muted-foreground); font-size: .7rem; }
@@ -75,19 +76,22 @@ html[lang="en"] .hero-home h1 { max-width: 1120px; font-size: clamp(3rem, 7.2vw,
 .foundation li { padding: 1.3rem 0; border-bottom: 1px solid var(--border); font-size: clamp(1.3rem, 2vw, 2.1rem); letter-spacing: -.04em; }
 .footer { max-width: 1440px; margin: auto; padding: 2rem clamp(1.25rem, 4vw, 4rem); display: flex; justify-content: space-between; gap: 1rem; border-top: 1px solid var(--border); font-size: .75rem; color: var(--muted-foreground); }
 html.dark .theme-icon-light, html:not(.dark) .theme-icon-dark { display: none; }
-@media (max-width: 60em) {
+@container site-header (max-width: 60em) {
   .desktop-nav { display: none; }
   .header-actions { margin-left: auto; }
   .site-header .mobile-menu-button { display: inline-flex; }
   .site-header .mobile-nav:not([hidden]) { --bar-side: .75rem; pointer-events: auto; position: absolute; top: calc(var(--site-header-height) - .125rem); right: 0; left: 0; display: flex; flex-direction: column; margin-inline: calc(clamp(1.25rem, 4vw, 4rem) - var(--bar-side)); padding: .5rem; border-radius: 1.75rem; max-height: calc(100dvh - var(--site-header-height) - .5rem); overflow-y: auto; overscroll-behavior: contain; }
   .mobile-nav a { display: flex; align-items: center; min-height: 48px; padding: 0 1rem; border-radius: 100px; }
   .mobile-nav a:hover, .mobile-nav a[aria-current] { background: var(--accent); }
-  /* Without JavaScript the menu is always open, so it takes its own space and the header leaves with the page. */
-  .site-header:has(noscript > nav) { position: static; }
   .site-header noscript .mobile-nav:not([hidden]) { position: static; max-height: none; }
 }
-@media (max-width: 600px) { .header-inner { gap: .3rem; padding-right: .4rem; } .search-trigger :is(.search-trigger-label, kbd) { display: none; } .site-header .search-trigger { width: 40px; padding: 0; border: 0; background: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; } .header-actions { gap: 0; } .site-header .site-select { gap: .2rem; padding: 0 .4rem; font-size: .75rem; } .hero { padding: 5rem 0 6rem; } .hero h1 { font-size: clamp(3.1rem, 12vw, 4.8rem); } html[lang="ja"] .hero h1 { font-size: clamp(2.7rem, 10vw, 4.4rem); } .foundation { display: block; padding-bottom: 5rem; } .section-index { margin-bottom: 2.5rem; } .footer { flex-direction: column; } }
-@media (max-width: 370px) { .wordmark { font-size: 1rem; } .site-header .site-select > svg { display: none; } }
+/* Without JavaScript the menu is always open, so it takes its own space and the header leaves with the page. */
+@media (max-width: 60em) { .site-header:has(noscript > nav) { position: static; } }
+@container site-header (max-width: 37.5em) { .header-inner { gap: .3rem; padding-right: .4rem; } .search-trigger :is(.search-trigger-label, kbd) { display: none; } .site-header .search-trigger { width: 40px; padding: 0; border: 0; background: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; } .header-actions { gap: 0; } .site-header .site-select { gap: .2rem; padding: 0 .4rem; font-size: .75rem; } }
+@media (max-width: 600px) { .hero { padding: 5rem 0 6rem; } .hero h1 { font-size: clamp(3.1rem, 12vw, 4.8rem); } html[lang="ja"] .hero h1 { font-size: clamp(2.7rem, 10vw, 4.4rem); } .foundation { display: block; padding-bottom: 5rem; } .section-index { margin-bottom: 2.5rem; } .footer { flex-direction: column; } }
+@container site-header (max-width: 23.125em) { .wordmark { font-size: 1rem; } .site-header .site-select > svg { display: none; } }
+/* Enlarged text on a phone: the controls take a second line in the bar. */
+@container site-header (max-width: 19em) { .header-inner { flex-wrap: wrap; gap: 0; padding: .25rem .5rem .25rem .75rem; } .wordmark { width: 100%; } .header-actions { flex: 1; justify-content: space-between; margin-left: -.25rem; } .site-header .icon-button { width: 44px; height: 44px; min-height: 0; } .site-header .site-select { padding: 0 .2rem; } }
 @media (max-width: 600px) { html[lang="en"] .hero-home h1 { font-size: clamp(1.9rem, 9.4vw, 2.5rem); } }
 @media (max-width: 600px) { html[lang="en"] .hero-philosophy h1 { font-size: clamp(2.1rem, 10.7vw, 3.5rem); } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
@@ -95,7 +99,7 @@ html.dark .theme-icon-light, html:not(.dark) .theme-icon-dark { display: none; }
 .page-background { position: absolute; z-index: -1; inset: 0 0 auto; height: max(40rem, min(100vh, 64rem)); overflow: hidden; mask-image: linear-gradient(#000 55%, transparent 98%); }
 .page-background + .site-header ~ .main :is(.hero .intro, .gallery-heading > p, .gallery-detail-heading p, .gallery-detail-top, .gallery-toolbar .site-select-label, .gallery-viewport-size, .docs-skills > :is(.section-index, .docs-lead)) { color: var(--foreground); }
 /* The text of the Agent Skills page starts in the first screen. */
-.page-background:has(~ .main .docs-skills) { height: 36rem; }
+.page-background:has(~ .main .docs-skills) { height: 33rem; }
 @media print { .page-background { display: none; } .site-header { position: static; } }
 .hero-builder { padding: clamp(4rem, 7vw, 7rem) 0 clamp(3rem, 5vw, 5rem); }
 .hero-builder h1 { font-size: clamp(3.4rem, 6vw, 6rem); max-width: 860px; }

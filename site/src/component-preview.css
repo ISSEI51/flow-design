@@ -1,5 +1,5 @@
 .component-preview { border: 1px solid var(--border); border-radius: .75rem; overflow: hidden; }
-.component-preview-toolbar { display: flex; justify-content: space-between; gap: 1rem; padding: .5rem .75rem; border-bottom: 1px solid var(--border); }
+.component-preview-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; padding: .5rem .75rem; border-bottom: 1px solid var(--border); }
 .component-preview-toolbar [role="tablist"] { display: flex; gap: .25rem; }
 .component-preview-toolbar [aria-selected="true"] { background: var(--primary); color: var(--primary-foreground); }
 .component-preview-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; padding: .75rem; border-bottom: 1px solid var(--border); font-size: .85rem; }

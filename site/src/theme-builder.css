@@ -44,7 +44,7 @@
 .tb-message { min-height: 1.5rem; margin-top: .8rem; }
 .tb-preview-section { border-top: 1px solid var(--border); margin-top: 4rem; padding-top: 2.5rem; }
 .tb-preview-controls { display: flex; flex-wrap: wrap; gap: .8rem; }
-.tb-preview-controls label { min-width: 11rem; }
+.tb-preview-controls label { min-width: min(11rem, 100%); }
 .tb-preview-status { color: var(--muted-foreground); font-size: .8rem; }
 @media (max-width: 960px) { .tb-grid { grid-template-columns: 1fr; } .tb-inspection { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2rem; } }
 @media (max-width: 700px) { .tb-intro, .tb-preview-heading { display: block; } .tb-mode { width: max-content; margin-top: 1.5rem; } .tb-preview-controls { margin-top: 1rem; } .tb-inspection { display: block; } }
