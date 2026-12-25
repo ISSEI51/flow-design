@@ -8,7 +8,7 @@
 .tb-intro, .tb-preview-heading { display: flex; justify-content: space-between; align-items: end; gap: 2rem; }
 .tb-intro > div:first-child, .tb-preview-heading > div:first-child { max-width: 42rem; }
 .tb-intro > div:first-child > p:last-child, .tb-preview-heading > div:first-child > p:last-child { color: var(--muted-foreground); }
-.tb-mode { display: flex; gap: .2rem; border: 1px solid var(--input); border-radius: 100px; padding: 1px; white-space: nowrap; }
+.tb-mode { display: flex; flex-wrap: wrap; max-width: 100%; gap: .2rem; border: 1px solid var(--input); border-radius: 100px; padding: 1px; white-space: nowrap; }
 .tb-mode button { border: 0; border-radius: 100px; min-height: 40px; padding: .5rem 1rem; background: transparent; color: var(--foreground); cursor: pointer; }
 .tb-mode button[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); }
 .tb-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(300px, .8fr); gap: clamp(2rem, 5vw, 6rem); margin-top: 3rem; }

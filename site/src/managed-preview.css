@@ -1,6 +1,6 @@
 .managed-preview { border: 1px solid var(--border); border-radius: .75rem; overflow: hidden; background: var(--background); }
 .managed-preview:fullscreen { border: 0; border-radius: 0; display: flex; flex-direction: column; }
-.managed-preview-actions { min-height: 48px; display: flex; align-items: center; justify-content: flex-end; gap: .5rem; padding: .4rem .75rem; border-bottom: 1px solid var(--border); }
+.managed-preview-actions { min-height: 48px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; padding: .4rem .75rem; border-bottom: 1px solid var(--border); }
 .managed-preview-viewport { position: relative; min-height: 440px; overflow: auto; }
 .managed-preview:fullscreen .managed-preview-viewport { flex: 1; }
 /* The space has the size of the iframe that replaces it near the viewport, so the content below does not move. */

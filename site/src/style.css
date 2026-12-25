@@ -4,7 +4,9 @@
 /* The height of the header at the top of the window: anchors, focus and sticky elements stay below it. */
 :root { --site-header-height: 4.875rem; }
 @media (max-width: 600px) { :root { --site-header-height: 4.0625rem; } }
-html { scroll-behavior: smooth; scroll-padding-top: calc(var(--site-header-height) + .5rem); }
+/* --site-header-height and .5rem, in em: WebKit does not follow an enlarged root font size with rem here. */
+html { scroll-behavior: smooth; scroll-padding-top: 5.375em; }
+@media (max-width: 600px) { html { scroll-padding-top: 4.5625em; } }
 body { margin: 0; background: var(--background); color: var(--foreground); }
 #root { position: relative; isolation: isolate; }
 /* In the base layer, so that the classes of the Registry parts take precedence. */
@@ -92,8 +94,8 @@ html.dark .theme-icon-light, html:not(.dark) .theme-icon-dark { display: none; }
 @container site-header (max-width: 37.5em) { .header-inner { gap: .3rem; padding-right: .4rem; } .search-trigger :is(.search-trigger-label, kbd) { display: none; } .site-header .search-trigger { width: 40px; padding: 0; border: 0; background: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; } .header-actions { gap: 0; } .site-header .site-select { gap: .2rem; padding: 0 .4rem; font-size: .75rem; } }
 @media (max-width: 600px) { .hero { padding: 5rem 0 6rem; } .hero h1 { font-size: clamp(3.1rem, 12vw, 4.8rem); } html[lang="ja"] .hero h1 { font-size: clamp(2.7rem, 10vw, 4.4rem); } .foundation { display: block; padding-bottom: 5rem; } .section-index { margin-bottom: 2.5rem; } .footer { flex-direction: column; } }
 @container site-header (max-width: 23.125em) { .wordmark { font-size: 1rem; } .site-header .site-select > svg { display: none; } }
-/* Enlarged text on a phone: the controls take a second line in the bar. */
-@container site-header (max-width: 19em) { .header-inner { flex-wrap: wrap; gap: 0; padding: .25rem .5rem .25rem .75rem; } .wordmark { width: 100%; } .header-actions { flex: 1; justify-content: space-between; margin-left: -.25rem; } .site-header .icon-button { width: 44px; height: 44px; min-height: 0; } .site-header .site-select { padding: 0 .2rem; } }
+/* Enlarged text on a phone: the controls take a second line in the bar. Both lines fit in the height that the bar has with one line. */
+@container site-header (max-width: 19em) { .header-inner { flex-wrap: wrap; gap: 0; padding: .25rem .5rem .25rem .75rem; } .wordmark { width: 100%; line-height: 1.2; } .header-actions { flex: 1; justify-content: space-between; margin-left: -.25rem; } .site-header .icon-button { width: 44px; } .site-header :is(.icon-button, .search-trigger) { height: 44px; min-height: 0; } .site-header .site-select { height: 44px; min-height: 0; padding: 0 .2rem; } }
 @media (max-width: 600px) { html[lang="en"] .hero-home h1 { font-size: clamp(1.9rem, 9.4vw, 2.5rem); } }
 @media (max-width: 600px) { html[lang="en"] .hero-philosophy h1 { font-size: clamp(2.1rem, 10.7vw, 3.5rem); } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }

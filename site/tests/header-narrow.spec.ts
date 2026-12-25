@@ -76,7 +76,7 @@ for (const locale of ["ja", "en"] as const) for (const theme of ["light", "dark"
 }
 
 for (const locale of ["ja", "en"] as const) test(`${locale}: text of 200 % leaves every control of the header in the bar and in the window`, { tag: "@webkit" }, async ({ page }) => {
-  await page.goto(`${locale}/docs/get-started/`)
+  await page.goto(`${locale}/docs/components/button/`)
   await page.addStyleTag({ content: "html { font-size: 200% !important }" })
   for (const width of [320, 390, 768, 1024, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 })
@@ -90,5 +90,16 @@ for (const locale of ["ja", "en"] as const) test(`${locale}: text of 200 % leave
       }
     })
     expect(header, `${width} px`).toEqual({ sideways: 0, outside: 0, overlaps: 0 })
+    // A fragment opens below the bar, and the menu starts at its lower edge.
+    const bar = page.locator(".header-inner")
+    const end = await bar.evaluate((element) => element.getBoundingClientRect().bottom)
+    await page.evaluate(() => { document.documentElement.style.scrollBehavior = "auto"; scrollTo(0, 0); location.hash = ""; location.hash = "docs-installation" })
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0)
+    expect(await page.locator("#docs-installation").evaluate((heading) => heading.getBoundingClientRect().top), `${width} px`).toBeGreaterThanOrEqual(end)
+    const button = page.locator(".mobile-menu-button")
+    if (!await button.isVisible()) continue
+    await button.click()
+    expect(await page.locator("#mobile-nav").evaluate((menu) => menu.getBoundingClientRect().top), `${width} px`).toBeGreaterThanOrEqual(end - 2)
+    await button.click()
   }
 })

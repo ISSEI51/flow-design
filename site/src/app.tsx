@@ -62,7 +62,7 @@ export function App({ route, PageContent }: { route: ReturnType<typeof routeFrom
   const searchReturnFocus = useRef<HTMLElement | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const header = useRef<HTMLElement>(null)
-  // The menu lies over the page, so it closes with Escape and with a press elsewhere.
+  // The menu lies over the page, so it closes with Escape, with a press elsewhere, and when the focus leaves the header (onBlur).
   useEffect(() => {
     if (!menuOpen) return
     const onKeyDown = (event: KeyboardEvent) => {
@@ -110,7 +110,7 @@ export function App({ route, PageContent }: { route: ReturnType<typeof routeFrom
   return <>
     <a className="skip-link" href="#main">{locale === "ja" ? "本文へ移動" : "Skip to content"}</a>
     {hasBackground(page.id) && <PageBackground/>}
-    <header ref={header} className="site-header"><SurfaceElement as="div" group="header" className="header-inner rounded-full border bg-popover shadow-[0_4px_16px_rgb(0_0_0/0.08)] print:shadow-none">
+    <header ref={header} className="site-header" onBlur={({ currentTarget, relatedTarget }) => { if (relatedTarget && !currentTarget.contains(relatedTarget)) setMenuOpen(false) }}><SurfaceElement as="div" group="header" className="header-inner rounded-full border bg-popover shadow-[0_4px_16px_rgb(0_0_0/0.08)] print:shadow-none">
       <a className="wordmark" href={pageUrl(locale, "home")} aria-current={page.id === "home" ? "page" : undefined}>Flow Design</a>
       <nav className="desktop-nav" aria-label={locale === "ja" ? "メインナビゲーション" : "Main navigation"}>{nav.map((id) => <a key={id} href={pageUrl(locale, id)} aria-current={navCurrent(page.id, id)}>{labels[locale][id]}</a>)}<GitHubLink locale={locale}/></nav>
       <div className="header-actions" data-needs-js><Button variant="secondary" size="sm" className="search-trigger rounded-full" aria-label={labels[locale].search} onClick={(event) => openSearch(event.currentTarget)}><Search aria-hidden="true"/><span className="search-trigger-label">{labels[locale].search}</span><kbd suppressHydrationWarning>{shortcutLabel}</kbd></Button>

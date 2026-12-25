@@ -22,7 +22,9 @@ test("the header stays at the top of the window and covers no target of the skip
     const top = (await bar.boundingBox())!
     await page.evaluate(() => { document.documentElement.style.scrollBehavior = "auto"; scrollTo(0, 1500) })
     expect(await bar.boundingBox()).toEqual(top)
-    for (const id of await page.locator(".docs-section[id]").evaluateAll((sections) => sections.map((section) => section.id))) {
+    const targets = await page.locator("main h2[id^=docs-]").evaluateAll((headings) => headings.map((heading) => heading.id))
+    expect(targets.length).toBeGreaterThan(4)
+    for (const id of targets) {
       await page.evaluate((hash) => { location.hash = hash }, id)
       await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
       expect(await page.locator(`#${id}`).evaluate((section) => section.getBoundingClientRect().top), id).toBeGreaterThanOrEqual(top.y + top.height)
@@ -41,6 +43,33 @@ test("the header stays at the top of the window and covers no target of the skip
       if (focus.inMain && !focus.sticky && focus.height < 500) expect(focus.top, focus.name).toBeGreaterThanOrEqual(top.y + top.height)
     }
   }
+})
+
+test("the menu closes when the Tab key leaves it, and covers no control after it", { tag: "@webkit" }, async ({ page, browserName }) => {
+  // Safari on macOS moves to links with Option and Tab.
+  const tab = browserName === "webkit" ? "Alt+Tab" : "Tab"
+  await page.setViewportSize({ width: 390, height: 700 })
+  for (const path of ["en/docs/components/button/", "ja/gallery/data-list/"]) {
+    await page.goto(path)
+    await started(page)
+    const menu = page.locator("#mobile-nav")
+    await page.locator(".mobile-menu-button").focus()
+    await page.keyboard.press("Enter")
+    await expect(menu).toBeVisible()
+    for (const link of await menu.getByRole("link").all()) { await page.keyboard.press(tab); await expect(link).toBeFocused(); await expect(menu).toBeVisible() }
+    await page.keyboard.press(tab)
+    await expect(menu).toBeHidden()
+    const next = page.locator("main a").first()
+    await expect(next).toBeFocused()
+    expect(await next.evaluate((element) => { const box = element.getBoundingClientRect(); return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)) }), path).toBe(true)
+  }
+})
+
+test("a press on the visible label of a select moves the focus to it", { tag: "@webkit" }, async ({ page }) => {
+  await page.goto("en/gallery/data-list/")
+  await started(page)
+  await page.locator(".site-select-label", { hasText: "Color" }).click()
+  await expect(page.getByRole("combobox", { name: "Color", exact: true })).toBeFocused()
 })
 
 test.describe("phone", { tag: "@webkit" }, () => {

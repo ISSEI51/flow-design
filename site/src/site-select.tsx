@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react"
+import { useId, useRef, type ReactNode } from "react"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { cn } from "@/lib/utils"
 
@@ -13,10 +13,11 @@ export function SiteSelect<V extends string>({ label, hideLabel = false, value, 
   className?: string
 }) {
   const id = useId()
+  const trigger = useRef<HTMLButtonElement>(null)
   return <span className="site-select-field">
-    {!hideLabel && <span id={id} className="site-select-label">{label}</span>}
+    {!hideLabel && <span id={id} className="site-select-label" onClick={() => trigger.current?.focus()}>{label}</span>}
     <Select items={options} value={value} onValueChange={(next) => { if (next !== null) onValueChange(next) }}>
-      <SelectTrigger size="sm" aria-label={hideLabel ? label : undefined} aria-labelledby={hideLabel ? undefined : id} className={cn("site-select", className)}>
+      <SelectTrigger ref={trigger} size="sm" aria-label={hideLabel ? label : undefined} aria-labelledby={hideLabel ? undefined : id} className={cn("site-select", className)}>
         {icon}
         {/* setBrowserValues can write the value for the current theme into the first HTML. */}
         <SelectValue suppressHydrationWarning/>
