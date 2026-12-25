@@ -422,6 +422,78 @@ test.describe("loading does not move pressable controls @webkit", () => {
     await expect(page.getByTestId("app-main")).not.toHaveAttribute("aria-busy", "true")
   })
 
+  // 枠とページは、それぞれ権限を取得する。どの応答が最後に届いても、操作は動かない。
+  // 修正の前は、枠の応答が、利用開始の準備の応答より遅いと、枠がホームを決める前にページが押せる状態になった。その後に Checklist が入って、
+  // 事業の状況の操作が下へ動いた。プロフィールでは、ホームとして先に示した Checklist が外れて、操作が上へ動いた（1280px で 98px）
+  for (const [name, route] of [["home", "dashboard.strategic"], ["Profile", "settings.profile"]] as const)
+    for (const fromEnd of [1, 2])
+      test(`Reference Application, ${name}: nothing pressable moves when the access request ${fromEnd === 1 ? "sent last" : "sent second to last"} is answered after everything else`, async ({ page }) => {
+        await page.addInitScript(controlOnCreate, { hold: ["access.get"] })
+        await page.goto(`/#/reference-app?route=${route}`)
+        await page.waitForFunction(() => window.__fdReference !== undefined)
+        await signInSato(page)
+        await heldStable(page)
+        const first = new Map<string, Box>()
+        const record = async () => {
+          for (const [key, box] of Object.entries(await pressable(page))) if (!first.has(key)) first.set(key, box)
+        }
+        const release = (seq: number) => page.evaluate((seq) => window.__fdReference!.control.release({ seq }), seq)
+        // ページが中止した要求（開発時の effect の二重の実行）は数えない
+        const access = await page.evaluate(() => {
+          const c = window.__fdReference!.control
+          c.unhold("access.get")
+          const aborted = c.requests("access.get").filter((r) => r.aborted).map((r) => r.seq)
+          return c.held().map((h) => h.seq).filter((seq) => !aborted.includes(seq))
+        })
+        expect(access.length).toBeGreaterThanOrEqual(2)
+        const late = access[access.length - fromEnd]
+        for (const seq of access) if (seq !== late) await release(seq)
+        await expect.poll(() => unsettled(page).then(async (n) => n - (await held(page)).length)).toBe(0)
+        await record()
+        await release(late)
+        await quiet(page)
+        const last = await pressable(page)
+        expect(movedBetween(first, last), "操作が、最初に見えた位置から動いた").toEqual([])
+        expect(Object.keys(last).length).toBeGreaterThan(0)
+        await expect(page.getByTestId("getting-started")).toHaveCount(name === "home" ? 1 : 0)
+        await expect(page.getByTestId("app-main")).not.toHaveAttribute("aria-busy", "true")
+      })
+
+  // 修正の前は、枠の権限の取得が終わるまで、「ホーム」がプロフィールへ移動した
+  test("Reference Application: the Home entry never leads to another screen while the access of the frame is unknown", async ({ page, isMobile }) => {
+    await page.addInitScript(controlOnCreate, { hold: ["access.get"] })
+    await page.goto("/#/reference-app?route=data.list")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await signInSato(page)
+    await heldStable(page)
+    if (isMobile) {
+      await page.getByTestId("app-sidebar-trigger").click()
+      await openedOverlay(page.locator("[data-slot=sidebar][data-mobile=true]"))
+    }
+    const sidebar = page.locator(isMobile ? "[data-slot=sidebar][data-mobile=true]" : "[data-testid=app-sidebar]")
+    // ほかの操作は、待つ間も示す
+    await expect(sidebar.getByRole("link", { name: "設定", exact: true })).toBeVisible()
+    const home = sidebar.getByRole("link", { name: "ホーム", exact: true })
+    const targets = () => home.evaluateAll((all) => all.map((a) => new URL((a as HTMLAnchorElement).href).hash.match(/route=([^&]+)/)?.[1]))
+    expect(await targets()).toEqual([])
+    await releaseHeld(page, "access.get")
+    await expect.poll(targets).toEqual(["dashboard.strategic"])
+    await home.click()
+    await expect(page.getByTestId("strategic-dashboard")).toBeVisible()
+  })
+
+  // 権限を取得できない間も、「ホーム」は、どの利用者も開ける画面へ移動できる
+  test("Reference Application: when the access of the frame cannot be loaded, the Home entry leads to the profile", async ({ page, isMobile }) => {
+    const failAlways: [string, string][] = [["access.get", "unavailable"]]
+    await page.addInitScript(controlOnCreate, { failAlways })
+    await page.goto("/#/reference-app?route=data.list")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await signInSato(page)
+    await expect(page.getByTestId("data-list-access-error")).toBeVisible()
+    await navigateWithSidebar(page, isMobile, "ホーム")
+    await expect.poll(() => new URL(page.url()).hash).toContain("route=settings.profile")
+  })
+
   // CI run 51308658462（[mobile]）の順序：未読の件数の後に、閉じた Checklist の状態が届き、再表示の入口が現れてヘッダーの幅を超え、
   // お知らせのボタンが右へ 28px 動いて画面からはみ出した。応答の順を、保留と解放で決める
   // item 75：文字が 200% の幅 768px では、Sidebar の横のヘッダーが複数の行になる
