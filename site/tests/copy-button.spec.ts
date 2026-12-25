@@ -92,7 +92,7 @@ for (const [locale, copied, failed] of [["ja", "コピーしました", "コピ�
 // Where the message is, and whether it covers its command.
 const messageState = (block: Locator) => block.evaluate((element) => {
   const message = element.querySelector('[role="alert"]')!.getBoundingClientRect(), box = element.getBoundingClientRect()
-  return { inside: message.top >= 0 && message.bottom <= innerHeight && message.left >= 0 && message.right <= document.documentElement.clientWidth, covers: message.top < box.bottom && message.bottom > box.top }
+  return { inside: message.top >= document.querySelector(".site-header")!.getBoundingClientRect().bottom && message.bottom <= innerHeight && message.left >= 0 && message.right <= document.documentElement.clientWidth, covers: message.top < box.bottom && message.bottom > box.top }
 })
 // A finger drag that scrolls the page. Playwright can send one only in Chromium; in WebKit its first event and the scroll are sent apart.
 async function touchScroll(page: Page, distance: number) {
@@ -109,11 +109,11 @@ async function touchScroll(page: Page, distance: number) {
   }, distance)
   await expect.poll(() => page.evaluate(() => scrollY)).not.toBe(before)
 }
-// Aligns the block with the bottom or the top of the window, 1 px inside.
+// Aligns the block with the bottom of the window or with the header at its top, 1 px inside.
 // WebKit ends a scroll to a fraction of a pixel one frame later, up to 1 px further, so this scrolls to whole pixels and waits.
 const align = (block: Locator, edge: "bottom" | "top") => block.evaluate(async (element, at) => {
   const box = element.getBoundingClientRect()
-  scrollTo({ top: Math.round(scrollY + (at === "bottom" ? box.bottom - innerHeight + 1 : box.top - 1)), behavior: "instant" })
+  scrollTo({ top: Math.round(scrollY + (at === "bottom" ? box.bottom - innerHeight + 1 : box.top - document.querySelector(".site-header")!.getBoundingClientRect().bottom - 1)), behavior: "instant" })
   await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
 }, edge)
 
@@ -201,7 +201,13 @@ for (const [locale, copyLabel] of [["ja", "コードをコピー"], ["en", "Copy
     await expect(message).toBeVisible()
     expect(await messageState(block)).toEqual({ inside: true, covers: false })
     // The rules for the paragraphs of the page do not change the message.
-    expect(await message.evaluate((element) => getComputedStyle(element).color)).toBe(await button.evaluate((element) => getComputedStyle(element).color))
+    expect(await message.evaluate((element) => {
+      const text = element.appendChild(document.createElement("span"))
+      text.style.color = "var(--popover-foreground)"
+      const colors = [getComputedStyle(element).color, getComputedStyle(text).color]
+      text.remove()
+      return colors[0] === colors[1]
+    })).toBe(true)
     // The frame of the preview does not cut the message.
     expect(await message.evaluate((element) => { const box = element.getBoundingClientRect(); return [box.top + 2, box.bottom - 2].every((y) => element.contains(document.elementFromPoint(box.left + box.width / 2, y))) })).toBe(true)
     expect(await layout(block)).toEqual(before)

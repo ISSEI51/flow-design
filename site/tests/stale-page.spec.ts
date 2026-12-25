@@ -46,8 +46,8 @@ const ready = (page: Page) => page.waitForFunction(() => {
 const searchField = (page: Page) => page.getByRole("combobox", { name: "Search documentation" })
 const previewField = (page: Page) => page.frameLocator(".managed-preview iframe").getByRole("textbox").or(page.frameLocator(".managed-preview iframe").getByRole("searchbox")).first()
 const message = (page: Page) => page.locator(".search-failure")
-/** The position of every element that is shown. */
-const layout = (page: Page) => page.evaluate(() => JSON.stringify([...document.querySelectorAll("#root *:not(.search-failure-place, .search-failure-place *, .gallery-stage *, #mobile-nav *)")].filter((element) => element.checkVisibility()).map((element) => {
+/** The position of every element that is shown, without what lies over the page: the message and the menu. */
+const layout = (page: Page) => page.evaluate(() => JSON.stringify([...document.querySelectorAll("#root *:not(.search-failure-place, .search-failure-place *, .gallery-stage *, #mobile-nav, #mobile-nav *)")].filter((element) => element.checkVisibility()).map((element) => {
   const { x, y, width, height } = element.getBoundingClientRect()
   return [Math.round(x), Math.round(y + scrollY), Math.round(width), Math.round(height)]
 })))
@@ -147,7 +147,7 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
     await expect(message(page)).toHaveCount(0)
   })
 
-  test("the message is near the Search button for the keyboard, and below the open menu", async ({ page }) => {
+  test("the message is near the Search button for the keyboard, and replaces the open menu", async ({ page }) => {
     const deploy = await twoVersions(page)
     await page.goto("en/theme-builder/")
     await ready(page)
@@ -158,14 +158,15 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
     await page.getByRole("button", { name: "Search", exact: true }).click()
     await expect(message(page)).toBeVisible()
     if (view.isMobile) {
-      const menu = (await page.locator("#mobile-nav").boundingBox())!
-      expect((await message(page).boundingBox())!.y).toBeGreaterThanOrEqual(menu.y + menu.height)
+      await expect(page.locator("#mobile-nav")).toBeHidden()
+      const header = (await page.locator(".header-inner").boundingBox())!
+      expect((await message(page).boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height)
     }
     // After the button in the order of the page come only the rest of the header and then the message.
     expect(await message(page).evaluate((element) => element.closest("#root > *")!.previousElementSibling!.className)).toBe("site-header")
   })
 
-  if (view.isMobile) test("the message is in the window when the header with the open menu is further up", async ({ page }) => {
+  if (view.isMobile) test("the message is in the window when the menu was open further down the page", async ({ page }) => {
     const deploy = await twoVersions(page)
     await page.goto("en/docs/components/button/")
     await ready(page)

@@ -102,8 +102,15 @@ test("integrated Home links keep their destination, arrow and primary action app
     await expect(first).toHaveAttribute("href", target)
     await expect(first).toContainText(label)
     await expect(first.locator("[aria-hidden=true]")).toHaveText("→")
-    await expect(first).toHaveCSS("background-color", "rgb(32, 32, 32)")
-    await expect(first).toHaveCSS("border-top-width", "0px")
+    // --primary of the Registry, as every default Button has it.
+    await expect(first).toHaveCSS("background-color", "rgb(38, 38, 38)")
+    // The line at its edge belongs to the glass and has no colour of its own when the surfaces are solid.
+    await expect(first).toHaveAttribute("data-surface", "glass")
+    await page.emulateMedia({ contrast: "more" })
+    await expect(first).not.toHaveAttribute("data-surface")
+    await expect(first).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)")
+    await expect(first).toHaveCSS("background-color", "rgb(38, 38, 38)")
+    await page.emulateMedia({ contrast: null })
     await page.goto(`${locale}/philosophy/`)
     await expect(page.locator(".hero-links a [aria-hidden=true]")).toHaveText("↗")
   }

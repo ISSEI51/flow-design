@@ -8,14 +8,14 @@ for (const locale of ["ja", "en"] as const) for (const theme of ["light", "dark"
       await page.goto(`${locale}/`)
       await page.evaluate(() => document.fonts.ready)
       const header = await page.evaluate(() => {
-        const select = document.querySelector<HTMLSelectElement>(".locale-control select")!
-        const boxes = [".wordmark", ".search-trigger", ".locale-control select", ".icon-button:not(.mobile-menu-button)", ".mobile-menu-button"].map((selector) => {
+        const select = document.querySelector<HTMLElement>(".locale-control .site-select")!
+        const boxes = [".wordmark", ".search-trigger", ".locale-control .site-select", ".icon-button:not(.mobile-menu-button)", ".mobile-menu-button"].map((selector) => {
           const { left, right, top, bottom, width, height } = document.querySelector(selector)!.getBoundingClientRect()
           return { left, right, middle: (top + bottom) / 2, width, height }
         })
-        // The width that the browser gives the select for its longest name and its own arrow.
-        const natural = select.cloneNode(true) as HTMLSelectElement
-        natural.style.cssText = "position:absolute;max-width:none"
+        // The width that the select takes for its longest name and its arrow.
+        const natural = select.cloneNode(true) as HTMLElement
+        natural.style.cssText = "position:absolute;width:max-content;max-width:none"
         select.after(natural)
         const needed = natural.getBoundingClientRect().width
         natural.remove()

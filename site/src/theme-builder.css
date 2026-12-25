@@ -18,6 +18,9 @@
 .tb-color-inputs { display: flex; align-items: center; gap: .5rem; }
 .tb-color-inputs input[type="color"] { flex: 0 0 44px; width: 44px; height: 44px; padding: .2rem; border: 1px solid var(--input); border-radius: .4rem; background: var(--background); cursor: pointer; }
 .tb-color-inputs input[type="text"], .tb-options select, .tb-preview-controls select { width: 100%; min-width: 0; min-height: 44px; padding: .6rem .7rem; border: 1px solid var(--input); border-radius: .75rem; color: var(--foreground); }
+.tb-select { position: relative; display: block; }
+.tb-select select { appearance: none; padding-right: 2.4rem; text-overflow: ellipsis; }
+.tb-select svg { position: absolute; top: 0; right: .8rem; bottom: 0; margin: auto; color: var(--muted-foreground); pointer-events: none; }
 .tb-color-inputs input[aria-invalid="true"] { border-color: var(--destructive); }
 .tb-field-error { display: block; margin-top: .25rem; color: var(--destructive); font-size: .72rem; }
 .tb-options { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; margin-top: 2rem; }

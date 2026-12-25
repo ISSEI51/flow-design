@@ -7,11 +7,12 @@ import "./copy-button.css"
 
 // The message of a failed copy lies outside the block of its command, so that the command can be selected and nothing moves: below the
 // block, or above it when the window has no room below. When the block fills the window, the message is at the bottom of the window.
+// The header at the top of the window covers what lies below it.
 function placeMessage(message: HTMLElement | null) {
   const block = message?.offsetParent?.getBoundingClientRect()
   if (!message || !block) return
   const space = message.offsetHeight + 12
-  message.dataset.place = block.bottom + space <= window.innerHeight ? "below" : block.top >= space ? "above" : "window"
+  message.dataset.place = block.bottom + space <= window.innerHeight ? "below" : block.top - (document.querySelector(".site-header")?.getBoundingClientRect().bottom ?? 0) >= space ? "above" : "window"
 }
 
 /**
