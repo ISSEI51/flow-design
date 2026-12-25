@@ -9,6 +9,7 @@
       "date.spec.ts",
       "feedback-v01.spec.ts",
       "feedback.spec.ts",
+      "floating-sidebar.spec.ts",
       "forms.spec.ts",
       "integration.spec.ts",
       "navigation.spec.ts",

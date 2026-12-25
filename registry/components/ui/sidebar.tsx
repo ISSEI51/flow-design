@@ -193,6 +193,34 @@ function SidebarProvider({
   )
 }
 
+// 浮かぶパネル（variant="floating"）。角丸 28px は、余白 8px の内側の項目（高さ 44px の丸い端、角丸 22px）と同じ中心に近い値。
+const floatingPanel = "rounded-[1.75rem] border border-sidebar-border shadow-popover print:shadow-none"
+
+// モバイルの Sheet を、画面の端と Safe Area から 8px 以上離したパネルにする。閉じる動きでは、離した分も含めて画面の外へ出す。
+const floatingSheet = [
+  "group/sidebar overflow-hidden",
+  floatingPanel,
+  "data-[side=left]:top-[max(0.5rem,env(safe-area-inset-top))] data-[side=left]:bottom-[max(0.5rem,env(safe-area-inset-bottom))]",
+  "data-[side=right]:top-[max(0.5rem,env(safe-area-inset-top))] data-[side=right]:bottom-[max(0.5rem,env(safe-area-inset-bottom))]",
+  "data-[side=left]:left-[max(0.5rem,env(safe-area-inset-left))] data-[side=right]:right-[max(0.5rem,env(safe-area-inset-right))]",
+  "data-[side=left]:data-[size=sm]:max-w-[calc(100vw-3.5rem)] data-[side=right]:data-[size=sm]:max-w-[calc(100vw-3.5rem)]",
+  "motion-safe:data-[side=left]:data-starting-style:-translate-x-[calc(100%+3rem)] motion-safe:data-[side=left]:data-ending-style:-translate-x-[calc(100%+3rem)]",
+  "motion-safe:data-[side=right]:data-starting-style:translate-x-[calc(100%+3rem)] motion-safe:data-[side=right]:data-ending-style:translate-x-[calc(100%+3rem)]",
+  "[&>[data-slot=sheet-close-button]]:top-3 [&>[data-slot=sheet-close-button]]:right-3 [&>[data-slot=sheet-close-button]]:rounded-full",
+]
+
+// 折りたたんだ浮かぶパネルの、左右の余白
+const floatingIconInset = "group-data-[variant=floating]/sidebar:group-data-[collapsible=icon]/sidebar:px-(--sidebar-icon-inset)"
+
+// 浮かぶパネルの中の項目は、両端を丸くする（1 行の高さ 44px と 48px で半円。複数行に折り返した項目では、文字に掛からない 24px まで）。
+// 折りたたんだパネルでは、フォーカスの枠（2px）と項目の間を 1px にし、パネルの端で欠けないようにする。
+// 強制カラーでは面の色が消えるため、現在位置を枠で示す。
+const floatingItem = [
+  "group-data-[variant=floating]/sidebar:rounded-[1.5rem]",
+  "group-data-[variant=floating]/sidebar:group-data-[collapsible=icon]/sidebar:focus-visible:outline-offset-1",
+  "group-data-[variant=floating]/sidebar:forced-colors:data-active:border",
+]
+
 function Sidebar({
   side = "left",
   variant = "sidebar",
@@ -205,7 +233,10 @@ function Sidebar({
   ...props
 }: React.ComponentProps<"div"> & {
   side?: "left" | "right"
-  /** sidebar が標準。floating と inset は shadcn/ui との互換のため */
+  /**
+   * sidebar が標準。floating は、画面の端から 8px 離した角丸のパネル（標準と同じ幅の中に収まり、メインの内容の位置は変わらない）。
+   * inset は shadcn/ui との互換のため
+   */
   variant?: "sidebar" | "floating" | "inset"
   /** 折りたたみの方法。Flow Design の既定は icon（アイコンだけを残す） */
   collapsible?: "offcanvas" | "icon" | "none"
@@ -218,12 +249,19 @@ function Sidebar({
 }) {
   const { isMobile, state, openMobile, setOpenMobile, sidebarId } = useSidebar()
 
+  const floating = variant === "floating"
+
   if (collapsible === "none") {
     return (
       <div
         id={sidebarId}
         data-slot="sidebar"
-        className={cn("flex h-full w-(--sidebar-width) flex-col bg-sidebar text-sidebar-foreground", className)}
+        data-variant={floating ? variant : undefined}
+        className={cn(
+          "flex h-full w-(--sidebar-width) flex-col bg-sidebar text-sidebar-foreground",
+          floating && ["group/sidebar m-2 h-[calc(100%-1rem)] w-[calc(var(--sidebar-width)-1rem)] shrink-0 overflow-hidden", floatingPanel],
+          className
+        )}
         {...props}
       >
         {children}
@@ -240,6 +278,7 @@ function Sidebar({
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
+          data-variant={floating ? variant : undefined}
           data-sidebar-id={sidebarId}
           id={sidebarId}
           closeLabel={mobileCloseLabel}
@@ -248,6 +287,7 @@ function Sidebar({
             "bg-sidebar p-0 text-sidebar-foreground",
             "data-[side=left]:w-(--sidebar-width) data-[side=right]:w-(--sidebar-width)",
             "data-[side=left]:data-[size=sm]:max-w-[calc(100vw-3rem)] data-[side=right]:data-[size=sm]:max-w-[calc(100vw-3rem)]",
+            floating && floatingSheet,
             className
           )}
           style={{ "--sidebar-width": SIDEBAR_WIDTH_MOBILE, ...props.style } as React.CSSProperties}
@@ -259,8 +299,9 @@ function Sidebar({
           <div
             className={cn(
               "flex h-full w-full min-h-0 flex-col",
-              "pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]",
-              side === "left" ? "pl-[env(safe-area-inset-left)]" : "pr-[env(safe-area-inset-right)]"
+              // floating は、パネル全体を Safe Area の内側に置く（floatingSheet）
+              !floating && "pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]",
+              !floating && (side === "left" ? "pl-[env(safe-area-inset-left)]" : "pr-[env(safe-area-inset-right)]")
             )}
           >
             {children}
@@ -288,7 +329,15 @@ function Sidebar({
           "transition-[width,visibility] duration-(--duration-layout) ease-standard",
           "group-data-[collapsible=icon]/sidebar:w-(--sidebar-width-icon)",
           "group-data-[collapsible=offcanvas]/sidebar:invisible group-data-[collapsible=offcanvas]/sidebar:w-0",
-          variant === "floating" && "m-2 h-[calc(100svh-1rem)] rounded-xl border border-sidebar-border",
+          floating && [
+            // 余白 8px を含めて、標準の幅（--sidebar-width、--sidebar-width-icon）に収める
+            "top-2 m-2 h-[calc(100svh-1rem)] w-[calc(var(--sidebar-width)-1rem)] transition-[width,margin,visibility]",
+            "group-data-[collapsible=icon]/sidebar:w-[calc(var(--sidebar-width-icon)-1rem)]",
+            "group-data-[collapsible=offcanvas]/sidebar:mx-0 group-data-[collapsible=offcanvas]/sidebar:border-x-0",
+            // 折りたたみ時に、幅 40px の項目をパネルの中央に置く左右の余白（幅 64px では 3px）
+            "[--sidebar-icon-inset:calc((var(--sidebar-width-icon)-1rem-2px-2.5rem)/2)]",
+            floatingPanel,
+          ],
           variant === "inset" && "bg-transparent",
           className
         )}
@@ -297,7 +346,11 @@ function Sidebar({
         <div
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
-          className="flex h-full w-(--sidebar-width) shrink-0 flex-col group-data-[collapsible=icon]/sidebar:w-(--sidebar-width-icon)"
+          className={cn(
+            "flex h-full w-(--sidebar-width) shrink-0 flex-col group-data-[collapsible=icon]/sidebar:w-(--sidebar-width-icon)",
+            // 枠（左右 1px）の内側の幅
+            floating && "w-[calc(var(--sidebar-width)-1rem-2px)] group-data-[collapsible=icon]/sidebar:w-[calc(var(--sidebar-width-icon)-1rem-2px)]"
+          )}
         >
           {children}
         </div>
@@ -327,7 +380,12 @@ function SidebarTrigger({
       // モバイルの Sheet は開いている間だけ DOM にあるため、そのときだけ関連付ける。
       aria-controls={!isMobile || openMobile ? sidebarId : undefined}
       aria-haspopup={isMobile ? "dialog" : undefined}
-      className={cn("pointer-coarse:size-12", className)}
+      className={cn(
+        "pointer-coarse:size-12 group-data-[variant=floating]/sidebar:rounded-full",
+        // 折りたたんだ浮かぶパネルの内側の幅は 46px
+        "group-data-[variant=floating]/sidebar:group-data-[collapsible=icon]/sidebar:w-10 group-data-[variant=floating]/sidebar:group-data-[collapsible=icon]/sidebar:focus-visible:outline-offset-1",
+        className
+      )}
       onClick={(event) => {
         onClick?.(event)
         toggleSidebar()
@@ -403,7 +461,7 @@ function SidebarHeader({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="sidebar-header"
       data-sidebar="header"
-      className={cn("flex flex-col gap-2 p-3 group-data-[close-button]/sheet-content:pr-16", className)}
+      className={cn("flex flex-col gap-2 p-3 group-data-[close-button]/sheet-content:pr-16", floatingIconInset, className)}
       {...props}
     />
   )
@@ -414,7 +472,7 @@ function SidebarFooter({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="sidebar-footer"
       data-sidebar="footer"
-      className={cn("mt-auto flex flex-col gap-2 p-3", className)}
+      className={cn("mt-auto flex flex-col gap-2 p-3", floatingIconInset, className)}
       {...props}
     />
   )
@@ -450,7 +508,7 @@ function SidebarGroup({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="sidebar-group"
       data-sidebar="group"
-      className={cn("relative flex w-full min-w-0 flex-col px-3 py-2", className)}
+      className={cn("relative flex w-full min-w-0 flex-col px-3 py-2", floatingIconInset, className)}
       {...props}
     />
   )
@@ -487,6 +545,7 @@ function SidebarGroupAction({ className, render, ...props }: useRender.Component
           "transition-[color,background-color] duration-(--duration-fast) ease-standard",
           "hover:bg-[color-mix(in_srgb,var(--sidebar-accent)_50%,var(--sidebar))] hover:text-sidebar-accent-foreground",
           "outline-none focus-visible:focus-ring group-data-[collapsible=icon]/sidebar:hidden [&>svg]:size-4 [&>svg]:shrink-0",
+          "group-data-[variant=floating]/sidebar:rounded-full",
           className
         ),
         type: buttonType(render),
@@ -561,6 +620,7 @@ const sidebarMenuButtonVariants = cva(
     "[word-break:auto-phrase] select-none",
     "min-h-11 pointer-coarse:min-h-12",
     ...itemState,
+    ...floatingItem,
     "[&_svg]:pointer-events-none [&_svg]:size-5 [&_svg]:shrink-0",
     "[&>span]:min-w-0 [&>span]:flex-1",
     "group-has-data-[sidebar=menu-action]/menu-item:pr-12 group-has-data-[sidebar=menu-badge]/menu-item:pr-12",
@@ -643,6 +703,7 @@ function SidebarMenuAction({
           "outline-none focus-visible:focus-ring group-data-[collapsible=icon]/sidebar:hidden",
           // タッチ操作では 40px にする（項目の高さ 48px の中に収める）。
           "pointer-coarse:top-1 pointer-coarse:right-0 pointer-coarse:size-10 [&>svg]:size-4 [&>svg]:shrink-0",
+          "group-data-[variant=floating]/sidebar:rounded-full",
           showOnHover &&
             "group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 aria-expanded:opacity-100 pointer-fine:opacity-0",
           className
@@ -744,6 +805,7 @@ function SidebarMenuSubButton({
           "flex w-full min-w-0 items-center gap-3 rounded-sm px-3 py-2 text-ui [word-break:auto-phrase] select-none",
           "min-h-11 pointer-coarse:min-h-12 data-[size=sm]:min-h-10 pointer-coarse:data-[size=sm]:min-h-12",
           ...itemState,
+          ...floatingItem,
           "[&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
           className
         ),
