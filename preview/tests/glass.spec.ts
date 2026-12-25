@@ -35,7 +35,11 @@ async function worstContrast(page: Page, surface: Locator) {
       if (!node.textContent?.trim()) continue
       const range = document.createRange()
       range.selectNodeContents(node)
-      const { x, y, width, height } = range.getBoundingClientRect()
+      // 省略記号で切れた文字は、見えている範囲だけを測る
+      const text = range.getBoundingClientRect(), clip = node.parentElement!.getBoundingClientRect()
+      const cut = getComputedStyle(node.parentElement!).overflowX !== "visible"
+      const { x, y, height } = text
+      const width = cut ? Math.min(text.right, clip.right) - x : text.width
       if (width > 1 && height > 1) found.push({ text: node.textContent.trim(), color: getComputedStyle(node.parentElement!).color, x, y, width, height })
     }
     for (const icon of root.querySelectorAll("svg")) {

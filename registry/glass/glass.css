@@ -235,6 +235,8 @@
     --glass-veil-hover: rgb(255 255 255 / 0.1);
     --glass-veil-press: rgb(255 255 255 / 0.13);
   }
+  /* 半透明の色を 2 重に重ねない */
+  [data-surface="glass"] [data-slot="avatar"]:has([data-slot="avatar-fallback"]) { background: none; }
   [data-surface="glass"] [data-slot="command"] { background: none; box-shadow: none; }
   [data-surface="glass"] [data-slot="select-scroll-up-button"] { background: linear-gradient(180deg, var(--popover), transparent); }
   [data-surface="glass"] [data-slot="select-scroll-down-button"] { background: linear-gradient(0deg, var(--popover), transparent); }
