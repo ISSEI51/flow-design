@@ -17,7 +17,7 @@ html[lang="en"] .docs-index h1{font-size:clamp(2.7rem,4.65vw,5.2rem);letter-spac
 .docs-breadcrumb{display:flex;gap:.7rem;flex-wrap:wrap;font-size:.8rem;color:var(--muted-foreground);margin-bottom:3rem}
 .docs-breadcrumb a:hover{text-decoration:underline}
 .docs-heading{max-width:820px;border-bottom:1px solid var(--border);padding-bottom:3rem}
-.docs-body{display:grid;grid-template-columns:minmax(0,800px) minmax(140px,1fr);gap:clamp(2rem,5vw,5rem)}
+.docs-body{display:grid;grid-template-columns:minmax(0,800px) minmax(min-content,1fr);gap:clamp(2rem,5vw,5rem)}
 .docs-section{padding:3rem 0;border-bottom:1px solid var(--border)}
 .docs-section h2,.docs-general h2{font-size:clamp(1.6rem,2.3vw,2.4rem);letter-spacing:-.05em;margin:0 0 1.3rem}
 .docs-section h3{font-size:1rem;margin:2rem 0 1rem}
@@ -42,7 +42,7 @@ html[lang="en"] .docs-index h1{font-size:clamp(2.7rem,4.65vw,5.2rem);letter-spac
 .docs-symbols{display:flex;flex-wrap:wrap;gap:.3rem 1rem}.docs-props{max-width:100%;overflow-x:auto}.docs-props table{border-collapse:collapse;min-width:100%;font-size:.82rem;text-align:left}.docs-props th,.docs-props td{border-bottom:1px solid var(--border);padding:.65rem;vertical-align:top}.docs-props th{font-weight:600}.docs-props td code{white-space:pre-wrap;overflow-wrap:anywhere}
 .docs-guidelines table{table-layout:fixed;min-width:620px;line-height:1.6}.docs-guidelines th,.docs-guidelines td{width:33.333%;overflow-wrap:anywhere}
 .docs-guideline-cards{display:none}.docs-guideline-cards dl{margin:0 0 1rem;padding:1rem;border:1px solid var(--border);border-radius:.45rem;overflow-wrap:anywhere}.docs-guideline-cards dl:last-child{margin-bottom:0}.docs-guideline-cards dt{font-size:.72rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted-foreground)}.docs-guideline-cards dd{margin:.25rem 0 .9rem;line-height:1.6}.docs-guideline-cards dd:last-child{margin-bottom:0}
-.docs-aside{position:sticky;top:calc(var(--site-header-height) + 1rem);align-self:start;display:flex;flex-direction:column;margin-top:3rem;padding:.75rem;border-radius:1.5rem;font-size:.86rem;color:var(--muted-foreground)}
+.docs-aside{min-width:140px;box-sizing:border-box;position:sticky;top:calc(var(--site-header-height) + 1rem);align-self:start;display:flex;flex-direction:column;margin-top:3rem;padding:.75rem;border-radius:1.5rem;font-size:.86rem;color:var(--muted-foreground)}
 .docs-aside p{margin:0;padding:.5rem .75rem;font-weight:700;color:var(--foreground)}
 .docs-aside a{padding:.5rem .75rem;border-radius:100px}
 .docs-aside a:hover{background:var(--accent);color:var(--foreground)}
