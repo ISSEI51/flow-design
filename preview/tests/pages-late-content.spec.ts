@@ -839,3 +839,50 @@ test.describe("a Dialog opens with the effect of the action", { tag: "@webkit" }
       await expect(page.locator("[aria-haspopup=menu][aria-busy=true]")).toHaveCount(0)
     })
 })
+
+// Data List の条件の Drawer（狭い幅だけで使う）。担当者の候補は、開いた後に届くことがある
+test.describe("conditions of the Data List", { tag: "@webkit" }, () => {
+  for (const locale of LOCALES)
+    test(`${locale}: the owners that arrive after the Drawer opened do not move the other conditions`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" })
+      const owner = locale === "en" ? "Owner" : "担当者"
+      for (const size of SIZES.filter((s) => s.width === 390)) {
+        await page.goto("about:blank")
+        await page.setViewportSize({ width: size.width, height: size.height })
+        await page.addInitScript(() => {
+          let value: ReferenceBackend | undefined
+          Object.defineProperty(window, "__fdReference", {
+            configurable: true,
+            get: () => value,
+            set: (next: ReferenceBackend | undefined) => {
+              if (next && !value) next.control.hold("customers.owners")
+              value = next
+            },
+          })
+        })
+        await page.goto(`/${locale === "en" ? "?locale=en" : ""}#/pages-data-list`)
+        await page.evaluate((text) => (document.documentElement.style.fontSize = text), size.text)
+        await page.getByTestId("data-list-filters-open").click()
+        const drawer = page.getByTestId("data-list-filters")
+        await openedOverlay(drawer)
+        const legends = drawer.locator("[data-slot=field-legend], [data-slot=field-label][for]:not([data-slot=field-item] *)")
+        await watch(drawer)
+        const before = await places(page)
+        const count = await drawer.getByRole("checkbox").count()
+        await release(page, "customers.owners")
+        await expect.poll(() => drawer.getByRole("checkbox").count()).toBeGreaterThan(count)
+        await expectSamePlaces(page, before, label(size, "the owners arrive"))
+        await expect(legends.last()).toHaveText(owner)
+        // 適用した条件の Chip も、Drawer と同じ順に並ぶ（担当者が最後）
+        await drawer.getByRole("checkbox").last().click()
+        await drawer.getByRole("checkbox").first().click()
+        await drawer.getByTestId("data-list-filters-apply").click()
+        await expect(drawer).toHaveCount(0)
+        const chips = page.locator("[data-slot=data-table-applied-filters] button")
+        await expect(chips.filter({ hasText: owner })).toHaveCount(1)
+        const texts = await chips.allInnerTexts()
+        const names = texts.filter((t) => /[:：]/.test(t))
+        expect(names.at(-1), names.join(" / ")).toContain(owner)
+      }
+    })
+})
