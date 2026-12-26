@@ -7,6 +7,7 @@ import * as React from "react"
 // 面の Portal の中に 1 つ置く（components/ui の各面が持つ。製品は何もしない）。何も描画しない。
 // - 止めるのは、最後に面の中を押した場所の近くの、面が閉じ始めてから、なくなって SETTLE_MS がたつまでの押下だけ。別の場所の押下は、すぐに動く。
 // - 面の外を押して閉じた場合は、面の中を押していないため、同じ場所の次の押下も動く（Dialog の背景の幕は、面の一部とみなす）。
+// - 何かを開くだけの操作と文字の入力欄は、止めない。Select の選択肢は次の欄に重なることがあり、続けて入力する操作を妨げないため。
 // - キーボードの操作と、スクリプトからの click() には関わらない。
 // 定義は docs/web/patterns/permission-states.md の「押下の規則」を参照。
 
@@ -14,6 +15,8 @@ import * as React from "react"
 const SETTLE_MS = 500
 // 同じ場所とみなす距離（px）。操作の最小の大きさ（WCAG 2.2 の 2.5.8 Target Size）と同じで、隣の操作の中央は含まない
 const SAME_PLACE = 24
+// 押してもデータを変えない操作（Menu、Select、Dialog などを開くボタン、文字の入力欄）
+const HARMLESS = "[aria-haspopup], :read-write"
 
 /** gone は、ClosedLayer を持つ面がなくなったこと。持たない面（Tooltip など）は、なくなると分からないため、止める対象にしない */
 type Press = { layer: Element; x: number; y: number; gone: boolean }
@@ -63,7 +66,7 @@ function onEvent(event: Event) {
   if (event.type === "pointerdown") {
     const { isPrimary, button, clientX: x, clientY: y } = event as PointerEvent
     if (!isPrimary || button !== 0) return
-    refusing = last !== null && isClosed(last) && Math.hypot(x - last.x, y - last.y) < SAME_PLACE
+    refusing = last !== null && isClosed(last) && Math.hypot(x - last.x, y - last.y) < SAME_PLACE && !element?.closest(HARMLESS)
     if (!refusing) {
       const layer = layerOf(element)
       last = null

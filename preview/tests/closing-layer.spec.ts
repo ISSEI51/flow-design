@@ -175,6 +175,28 @@ test.describe("止めない操作", { tag: "@webkit" }, () => {
     })
   }
 
+  // Select の選択肢は、次の欄に重なることがある。続けて選ぶ操作と入力を妨げない
+  for (const kind of ["select", "combobox", "dialog"]) {
+    test(`${kind}：同じ場所でも、何かを開く操作と文字の入力欄は、すぐに動く`, async ({ page }, info) => {
+      const at = await open(page, kind)
+      const behind = page.locator("[data-behind]")
+      await behind.evaluate((e) => e.setAttribute("aria-haspopup", "listbox"))
+      await press(page, info, at)
+      await expect(innerOf(page, kind)).toBeHidden()
+      await press(page, info, at)
+      await expect.poll(() => count(page, "behind")).toBe(1)
+      await press(page, info, await reopen(page, kind))
+      await expect(innerOf(page, kind)).toBeHidden()
+      await page.evaluate(() => {
+        const input = Object.assign(document.createElement("input"), { id: "next-field" })
+        input.style.cssText = "position: fixed; inset: 0; width: 100%"
+        document.body.append(input)
+      })
+      await press(page, info, at)
+      await expect(page.locator("#next-field")).toBeFocused()
+    })
+  }
+
   for (const kind of ["menu", "select"]) {
     test(`${kind}：外を押して閉じた直後に、同じ場所を押せる。選んだ直後に、もう一度開ける`, async ({ page }, info) => {
       await open(page, kind)
