@@ -470,9 +470,16 @@ try {
       // Setup stepper), which moved the frame up by up to 492px, and the frame screenshot then ended with a gray row from outside the
       // frame. The page is scrolled back, and the run fails unless the frame is where it was before the steps
       const movedTo = (await iframe.boundingBox()).y
+      // The last click also leaves the pointer over the frame, where a glass control under it shows its hover colour (Import). The full
+      // Chromium build keeps the hover of the frame when the pointer leaves it in one step, so it first moves inside the frame
+      for (let attempt = 0; await frame.evaluate(() => document.querySelector("#preview-root :hover") !== null); attempt++) {
+        if (attempt === 20) throw new Error(`The pointer stays over the preview of ${id}`)
+        const { x, y } = await iframe.boundingBox()
+        await page.mouse.move(x + 2, Math.max(y, 0) + 2)
+        await page.mouse.move(Math.max(x - 20, 0), 0, { steps: 4 })
+        await page.waitForTimeout(50)
+      }
       await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }))
-      // The last click of the steps leaves the pointer over the frame, where a glass control under it shows its hover colour (Import)
-      await page.mouse.move(0, 0)
       const capturedAt = (await iframe.boundingBox()).y
       entry.frameTop = { beforeSteps: round(frameTop), afterSteps: round(movedTo), captured: round(capturedAt) }
       if (Math.abs(capturedAt - frameTop) > 0.01) throw new Error(`The preview frame of ${id} is at y ${capturedAt}, not at y ${frameTop} as before the capture steps`)
