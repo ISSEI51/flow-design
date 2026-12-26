@@ -5,6 +5,7 @@ import * as React from "react"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { PressOrigin } from "@/lib/press-origin"
 import { cn } from "@/lib/utils"
 
 import { DataRefreshIndicator, DataRegionError, LoadingReveal } from "@/patterns/data-states"
@@ -189,6 +190,8 @@ function NotificationCenter<T extends NotificationLike>({
 
   return (
     <div ref={rootRef} data-slot="notification-center" className={cn("flex min-h-0 min-w-0 flex-col", className)}>
+      {/* 一覧の上に失敗の Alert と新着が加わると、既読のボタンが、別の通知のボタンの位置に来る */}
+      <PressOrigin records={["data-row-id", "data-read-all"]} />
       {/* 見出しの行の高さは、新着のボタンの有無で変えない（右の場所を最初から確保する）。
           新着を保留したときに、表示中の通知の位置を動かさないため */}
       <div data-slot="notification-center-header" className="flex min-h-12 items-start justify-between gap-4">
@@ -247,6 +250,8 @@ function NotificationCenter<T extends NotificationLike>({
             loading={running}
             aria-describedby={rangeId}
             data-slot="notification-read-all"
+            // 狭い画面では、失敗の後などに再び現れて、通知の位置に来る。通知と同じ押下の規則を適用する
+            data-read-all=""
             className="pointer-coarse:min-h-12"
             onFocus={() => (transient.current = "read-all")}
             onClick={() => feed.readAll()}

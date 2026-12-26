@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { PressOrigin } from "@/lib/press-origin"
 import { cn } from "@/lib/utils"
 import {
   importOutcome,
@@ -344,6 +345,7 @@ function ImportResultSummary({
   onCheckStatus,
   retrying,
   announce = true,
+  resultKey = JSON.stringify(result),
   locale = "ja",
   className,
 }: {
@@ -363,11 +365,27 @@ function ImportResultSummary({
    * 結果の内容が変わった時だけ importResultAnnouncement の文を書く。false だけを渡すと、結果は読み上げられない
    */
   announce?: boolean
+  /** どの処理の結果か（ジョブの ID など）。押している間に別の処理の結果に替わったら、その押下で再処理しない。省略すると件数で区別する */
+  resultKey?: string
   /** Display language. Omitted for the existing Japanese display. */
   locale?: ImportLocale
   className?: string
 }) {
   const { outcome, anomalies, tone, title, counts, notes, guidance } = resultContent(result, integrity, locale)
+  // 「状態を確認」は、照会の応答でなくなる。押したままのフォーカスを <body> に落とさず、再処理のボタンにも移さない（結果の見出しへ移す）
+  const titleRef = React.useRef<HTMLDivElement>(null)
+  const checkLost = React.useRef(false)
+  const checkRef = React.useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return
+    // ref は、要素を DOM から外す前に外れる（この時点では、まだフォーカスを持つ）
+    return () => {
+      checkLost.current = button.matches(":focus")
+    }
+  }, [])
+  React.useLayoutEffect(() => {
+    if (checkLost.current) titleRef.current?.focus({ preventScroll: true })
+    checkLost.current = false
+  }, [outcome])
   const variant = outcome === "success" && !anomalies ? "success" : outcome === "failed" ? "destructive" : "warning"
   return (
     <Alert
@@ -375,10 +393,14 @@ function ImportResultSummary({
       role={announce ? tone : undefined}
       data-slot="import-result"
       data-outcome={outcome}
+      data-result-key={resultKey}
       data-complete={integrity ? String(integrity.complete) : undefined}
       className={className}
     >
-      <AlertTitle>{title}</AlertTitle>
+      <PressOrigin records={["data-result-key"]} />
+      <AlertTitle ref={titleRef} tabIndex={-1} className="outline-none">
+        {title}
+      </AlertTitle>
       <AlertDescription>
         <dl className="flex flex-wrap gap-x-6 gap-y-1 tabular-nums">
           {counts.map((c) => (
@@ -405,14 +427,15 @@ function ImportResultSummary({
         <AlertAction>
           {outcome === "unknown" ? (
             onCheckStatus && (
-              <Button size="sm" variant="secondary" onClick={onCheckStatus}>
+              // key：照会の応答で再処理のボタンに替わっても、同じ DOM の要素を使わない（押している間の押下とフォーカスを引き継がない）
+              <Button key="check" ref={checkRef} size="sm" variant="secondary" onClick={onCheckStatus}>
                 {locale === "en" ? "Check status" : "状態を確認"}
               </Button>
             )
           ) : (
             <>
               {onRetryFailed && (
-                <Button size="sm" variant="secondary" loading={retrying} onClick={onRetryFailed}>
+                <Button key="retry" size="sm" variant="secondary" loading={retrying} onClick={onRetryFailed}>
                   {locale === "en" ? `Retry only ${fmt(result.failed)} failed rows` : `失敗した ${fmt(result.failed)}件だけを再処理`}
                 </Button>
               )}

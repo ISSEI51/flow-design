@@ -28,7 +28,7 @@
 | タイトル | 14px、太さ 500、`foreground` | `text-ui font-medium` |
 | 説明 | 14px、太さ 400、`muted-foreground` | `text-ui` |
 | タイトルと説明の間隔 | 4px | `gap-y-1` |
-| 操作（`AlertAction`） | 説明の下、8px あける | `mt-2` |
+| 操作（`AlertAction`） | 説明の下、8px あける。説明の高さが、利用者の操作なしに変わる場合は、タイトルと説明の間に置く（`BulkResultAlert`。[Bulk Actions](../patterns/bulk-actions.md#結果の中のボタン)） | `mt-2` |
 | 影 | なし | |
 
 ## 4. Variants

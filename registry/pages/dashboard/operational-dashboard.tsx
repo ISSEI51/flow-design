@@ -21,6 +21,7 @@ import { RestrictedAction } from "@/patterns/restricted-action"
 import { SectionStack } from "@/patterns/section-layout"
 import { ConditionIcon, ServiceHealthLabel } from "@/patterns/service-state"
 import { conditionLabels, type ConnectivityStatus, type JobProgress, type JobState, type ServiceHealth, type SystemCondition } from "@/patterns/system-status"
+import { PressOrigin } from "@/lib/press-origin"
 import { cn } from "@/lib/utils"
 
 import { ChartDetails, DashboardDailyBars, regionErrorOf, regionLabelsOf, useFocusKeeper, type DashboardDailyCount, type DashboardLink, type DashboardRegionData } from "./dashboard-parts"
@@ -762,6 +763,8 @@ function OperationalDashboard({
   const serviceProblems = (services.data?.items ?? []).some((s) => s.health !== "operational")
   return (
     <div ref={root} className="min-w-0">
+      {/* 確認すべき問題が増減しても、キューと処理の一覧を画面の同じ位置に保つ。承認と却下は、押し始めた行だけで実行する */}
+      <PressOrigin records={["data-issue-id", "data-application-id", "data-job-id"]} keep={{ lists: "[data-testid=ops-queue-list], [data-testid=ops-job-list]", unless: "[data-testid=ops-issues]" }} />
       <RecheckReturn
         unverified={false}
         checking={accessChecking}
