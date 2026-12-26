@@ -94,6 +94,11 @@ export function makePermit(access: AccessResult<Permission, never, PiGrants>, co
 export type PiReason = { text: string; kind: RestrictionKind | null }
 /** 操作の可否から、理由を取り出す */
 export const reasonOf = (permit: Permit): PiReason | null => (permit.allowed || permit.reason === null ? null : { text: permit.reason, kind: permit.presentation.reason?.kind ?? null })
+/** 接続の状態だけで変更を止める理由（権限の判定がない操作に使う）。変更できる場合は null */
+export function connectionReasonOf(connectivity: ConnectivityStatus): PiReason | null {
+  const m = getMutationAvailability({ connectivity })
+  return m.allowed ? null : { text: mutationText[m.reason], kind: "connectivity" }
+}
 /** 同じ文の理由を 1 つにまとめる */
 export const uniqueReasons = (...reasons: (PiReason | null)[]) => reasons.filter((r): r is PiReason => r !== null).filter((r, i, all) => all.findIndex((x) => x.text === r.text) === i)
 

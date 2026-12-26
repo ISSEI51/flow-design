@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 import { openedOverlay } from "./helpers"
 import { openAppAs } from "./pages-app-helpers"
 import { collectPageErrors } from "./page-errors"
+import { hold, release, requests as piRequests, setConfig, users } from "./patterns-integration-helpers"
 
 // item 70：接続や機能の状態が変わっても、操作の位置が変わらず、押している途中の押下が失われないこと。
 //
@@ -1303,4 +1304,173 @@ test("サービスに届かない場合は、ヘッダーの詳細から再接�
   await retry.click()
   await page.clock.runFor(1000)
   await usable(invite)
+})
+
+// ---------------------------------------------------------------- Patterns の横断の検証画面
+// 模擬のサーバー（window.__fdPi）と枠が、Reference App と違う。ヘッダーの状態と、操作の理由は、同じ接続の状態を使う
+test.describe("Patterns の横断の検証画面", { tag: "@webkit" }, () => {
+  const piBanner = (page: Page) => page.getByTestId("pi-banner").locator("[data-slot=system-banner-item]")
+  const piText = {
+    ja: { offline: "オフラインのため利用できません。接続が戻ると利用できます", checking: "接続を確認しています。確認できるまで、この操作は行えません", title: "接続を確認しています", failed: "一覧を取得し直すまで、エクスポートできません" },
+    en: { offline: "Unavailable while offline. Reconnect to use this feature.", checking: "Checking the connection. This action is unavailable until the check finishes.", title: "Checking the connection", failed: "Export is unavailable until the list is loaded again." },
+  } as const
+  const screens = [
+    { name: "顧客の一覧", route: "page=customers", stopped: "customers-export" },
+    { name: "顧客の詳細", route: "page=customer&id=c01", stopped: "detail-edit" },
+    { name: "顧客の編集", route: "page=customer-edit&id=c01", stopped: "edit-submit" },
+    { name: "通知の設定", route: "page=settings", stopped: "setting-email" },
+  ] as const
+  /** ログインして画面を開く。helpers の openApp は日本語の名前で欄を探すため、型で探す */
+  const openPi = async (page: Page, locale: Locale, route: string, prepare?: () => Promise<unknown>) => {
+    await page.goto(`/${locale === "en" ? "?locale=en" : ""}#/patterns-integration?${route}`)
+    await page.waitForFunction(() => Boolean((window as unknown as { __fdPi?: unknown }).__fdPi))
+    await prepare?.()
+    await page.evaluate((id) => (window as unknown as { __fdPi: { config: { setupDone: string[] } } }).__fdPi.config.setupDone.push(id), users.sato.id)
+    const login = page.getByTestId("pi-login")
+    await login.locator("input[type=email]").fill(users.sato.email)
+    await login.locator("input[type=password]").fill("flow-design")
+    await page.getByTestId("login-submit").click()
+    await expect(page.getByTestId("pi-app")).toBeVisible()
+  }
+  /** 一覧の行が表示された（helpers の listReady は、日本語の金額で待つ） */
+  const listReady = (page: Page) => expect(page.getByTestId("pi-customers").locator("[data-slot=data-table-row-trigger]").first()).toBeVisible()
+  const box = async (target: Locator) => (await target.boundingBox())!
+
+  for (const locale of ["ja", "en"] as const)
+    for (const { name, route, stopped: id } of screens)
+      test(`${name}（${locale}）：接続の確認が続く間、ヘッダーが確認中と示す。操作の理由と同じ時に替わり、操作は動かない`, async ({ page, context }) => {
+        const T = piText[locale]
+        await openPi(page, locale, route)
+        const control = page.getByTestId(id)
+        if (id === "customers-export") await listReady(page)
+        if (id === "edit-submit") {
+          // 入力があるときだけ保存できる。モバイルでは、欄にフォーカスがある間、保存の領域を固定しないため、欄を離れる
+          const note = page.getByTestId("edit-form").locator("textarea").first()
+          await note.fill("検品の入力")
+          await note.blur()
+        }
+        await usable(control)
+        await expect(page.getByTestId("notifications-trigger")).toBeVisible()
+        const place = await box(control)
+        await hold(page, "probe")
+        await context.setOffline(true)
+        await stopped(control)
+        await describes(control, T.offline)
+        await expect(piBanner(page)).toHaveAttribute("data-condition", "offline")
+        expect(await box(control), "offline").toEqual(place)
+        // 描画ごとに、操作の理由とヘッダーの組を記録する。理由が「確認中」の間に、ヘッダーが「オフライン」か空になることがない
+        await page.evaluate(
+          ([id, checking]) => {
+            const w = window as unknown as { __fdPairs: string[] }
+            w.__fdPairs = []
+            const read = () => {
+              const control = document.querySelector(`[data-testid=${id}]`)
+              const reason = (control?.getAttribute("aria-describedby") ?? "").split(" ").map((x) => document.getElementById(x)?.textContent ?? "").join(" ")
+              const head = document.querySelector("[data-testid=pi-banner] [data-slot=system-banner-item]")?.getAttribute("data-condition") ?? "none"
+              const pair = `${reason.includes(checking) ? "checking" : "other"}/${head}`
+              if (w.__fdPairs.at(-1) !== pair) w.__fdPairs.push(pair)
+              requestAnimationFrame(read)
+            }
+            read()
+          },
+          [id, T.checking] as const
+        )
+        await context.setOffline(false)
+        await describes(control, T.checking)
+        await expect(piBanner(page)).toHaveAttribute("data-condition", "connecting")
+        await expect(page.getByTestId("pi-banner")).toContainText(T.title)
+        // 切断の表示が消えるまでの時間（2 秒）より長く続いても、残る
+        await page.waitForTimeout(2500)
+        await expect(piBanner(page)).toHaveAttribute("data-condition", "connecting")
+        expect(await page.evaluate(() => (window as unknown as { __fdPairs: string[] }).__fdPairs)).toEqual(["other/offline", "checking/connecting"])
+        expect(await box(control), "checking").toEqual(place)
+        await hold(page, "probe", false)
+        await release(page, { kind: "probe" })
+        await usable(control)
+        await expect(page.getByTestId("pi-banner")).toHaveAttribute("data-empty", "true")
+        expect(await box(control), "online").toEqual(place)
+      })
+
+  test("最初の接続の確認が 1 秒より長く続く場合も、ヘッダーが確認中と示す", async ({ page }) => {
+    await openPi(page, "ja", "page=customers", () => hold(page, "probe"))
+    await describes(page.getByTestId("customers-export"), piText.ja.checking)
+    await expect(piBanner(page)).toHaveAttribute("data-condition", "connecting")
+    await hold(page, "probe", false)
+    await release(page, { kind: "probe" })
+    await usable(page.getByTestId("customers-export"))
+    await expect(page.getByTestId("pi-banner")).toHaveAttribute("data-empty", "true")
+  })
+
+  test("通知の設定：Switch を押している間に切断しても、Switch は動かず、理由を示して変更しない。止まっている間に押し始めた Switch は、回復しても変更しない", async ({ page, context }, info) => {
+    const touch = info.project.name === "mobile"
+    await openPi(page, "ja", "page=settings")
+    const email = page.getByTestId("setting-email")
+    await expect(email).toBeChecked()
+    await usable(email)
+    const sent = async () => (await piRequests(page, "settings")).length
+    const before = await sent()
+    const place = await box(email)
+    const offline = async () => {
+      await context.setOffline(true)
+      await stopped(email)
+      expect(await box(email), "offline (during the press)").toEqual(place)
+    }
+    const online = async () => {
+      await context.setOffline(false)
+      await usable(email)
+    }
+    await pressAcross(page, email, offline, touch)
+    await expect(popover(page)).toHaveText(piText.ja.offline)
+    expect(await visibleLines(page, piText.ja.offline)).toBe(0)
+    for (const key of ["Enter", "Space"]) {
+      await page.keyboard.press("Escape")
+      await expect(popover(page)).toHaveCount(0)
+      await email.focus()
+      await page.keyboard.press(key)
+      await expect(popover(page)).toHaveText(piText.ja.offline)
+      await expect(email).toBeFocused()
+    }
+    // 補足の説明も残る
+    await expect(email).toHaveAccessibleDescription(/登録したメールアドレスにも送ります/)
+    await pressAcross(page, email, online, touch)
+    await expect(popover(page)).toHaveCount(0)
+    await expect(email).toBeChecked()
+    expect(await sent()).toBe(before)
+    if (touch) await email.tap()
+    else await email.click()
+    await expect(email).not.toBeChecked()
+    await expect.poll(sent).toBe(before + 1)
+  })
+
+  for (const locale of ["ja", "en"] as const)
+    test(`顧客の一覧（${locale}）：取得し直しに失敗した後は、エクスポートできない理由を見える行に示す。切断が重なっても行は残り、取得できると消える`, async ({ page, context }) => {
+      const T = piText[locale]
+      await openPi(page, locale, "page=customers")
+      await listReady(page)
+      const control = page.getByTestId("customers-export")
+      const line = page.getByTestId("export-load-failed")
+      await usable(control)
+      const place = await box(control)
+      await setConfig(page, { listMode: "failed" })
+      await context.setOffline(true)
+      await stopped(control)
+      await expect(line).toHaveCount(0)
+      await context.setOffline(false)
+      await expect(line).toHaveText(T.failed)
+      await expect(line).toBeVisible()
+      await stopped(control)
+      await describes(control, T.failed)
+      // 取得は終わっている：読み込みの表示を残さず、取得中の理由も示さない
+      await expect(control).not.toHaveAttribute("aria-busy", "true")
+      expect(await box(control)).toEqual(place)
+      const top = await box(line)
+      await context.setOffline(true)
+      await describes(control, T.offline)
+      expect(await box(line), "offline").toEqual(top)
+      await setConfig(page, { listMode: "success" })
+      await context.setOffline(false)
+      await usable(control)
+      await expect(line).toHaveCount(0)
+      expect(await box(control)).toEqual(place)
+    })
 })
