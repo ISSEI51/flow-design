@@ -471,14 +471,10 @@ try {
       // frame. The page is scrolled back, and the run fails unless the frame is where it was before the steps
       const movedTo = (await iframe.boundingBox()).y
       // The last click also leaves the pointer over the frame, where a glass control under it shows its hover colour (Import). The full
-      // Chromium build keeps the hover of the frame when the pointer leaves it in one step, so it first moves inside the frame
-      for (let attempt = 0; await frame.evaluate(() => document.querySelector("#preview-root :hover") !== null); attempt++) {
-        if (attempt === 20) throw new Error(`The pointer stays over the preview of ${id}`)
-        const { x, y } = await iframe.boundingBox()
-        await page.mouse.move(x + 2, Math.max(y, 0) + 2)
-        await page.mouse.move(Math.max(x - 20, 0), 0, { steps: 4 })
-        await page.waitForTimeout(50)
-      }
+      // Chromium build keeps the last hover of a frame that the pointer leaves, so the pointer goes to the frame's empty corner
+      const corner = await iframe.boundingBox()
+      await page.mouse.move(corner.x + 2, Math.max(corner.y, 0) + 2)
+      await frame.waitForFunction(() => document.querySelector(":is(button, a, input, select, textarea, summary, [role=checkbox], [role=switch], [role=radio]):hover") === null, null, { timeout: 2_000 })
       await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }))
       const capturedAt = (await iframe.boundingBox()).y
       entry.frameTop = { beforeSteps: round(frameTop), afterSteps: round(movedTo), captured: round(capturedAt) }
