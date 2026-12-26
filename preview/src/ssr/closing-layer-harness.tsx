@@ -1,3 +1,4 @@
+import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 import { StrictMode, useState, type ReactElement } from "react"
 import { flushSync } from "react-dom"
 import { createRoot } from "react-dom/client"
@@ -6,7 +7,7 @@ import { AlertDialog, AlertDialogContent, AlertDialogTitle } from "@/components/
 import { Combobox, ComboboxContent, ComboboxItem, ComboboxList, ComboboxTrigger, ComboboxValue } from "@/components/ui/combobox"
 import { CommandDialog, Command, CommandItem, CommandList } from "@/components/ui/command"
 import { DatePicker } from "@/components/ui/date-picker"
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogOverlay, DialogPortal, DialogTitle } from "@/components/ui/dialog"
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -31,11 +32,28 @@ function Layer({ open, set }: { open: boolean; set: (open: boolean) => void }): 
     </button>
   )
   const root = { open, onOpenChange: (next: boolean) => set(next) }
+  // open の shadow root の中のボタン（Web Components）
+  const shadow = (
+    <div
+      data-inner=""
+      className="h-12 w-40 border"
+      ref={(host) => {
+        if (!host || host.shadowRoot) return
+        const button = Object.assign(document.createElement("button"), { textContent: "却下する", onclick: () => (calls.push("inner"), set(false)) })
+        button.style.cssText = "width: 100%; height: 100%"
+        host.attachShadow({ mode: "open" }).append(button)
+      }}
+    />
+  )
   const trigger = <button type="button" data-trigger="" className="fixed top-24 left-1/2 z-10 h-10 w-40 -translate-x-1/2 border bg-background" />
   const pick = () => void calls.push("inner")
   switch (kind) {
     case "dialog":
       return <Dialog {...root}><DialogContent><DialogTitle>題名</DialogTitle>{inner}</DialogContent></Dialog>
+    case "dialog-shadow":
+      return <Dialog {...root}><DialogContent><DialogTitle>題名</DialogTitle>{shadow}</DialogContent></Dialog>
+    case "dialog-kept":
+      return <Dialog {...root}><DialogPortal keepMounted><DialogOverlay /><DialogPrimitive.Popup className="fixed inset-20 z-50 bg-background"><DialogTitle>題名</DialogTitle>{inner}</DialogPrimitive.Popup></DialogPortal></Dialog>
     case "alert-dialog":
       return <AlertDialog {...root}><AlertDialogContent><AlertDialogTitle>題名</AlertDialogTitle>{inner}</AlertDialogContent></AlertDialog>
     case "sheet":
@@ -80,7 +98,7 @@ function Page() {
   Object.assign(window, { __layer: { calls, set: (next: boolean) => flushSync(() => setOpen(next)) } })
   return (
     <ToastProvider>
-      <button type="button" data-behind="" className="fixed inset-0" onPointerDown={() => calls.push("behind down")} onClick={() => calls.push("behind")}>
+      <button type="button" data-behind="" className="fixed inset-0" onPointerDown={() => calls.push("behind down")} onMouseDown={() => calls.push("behind mousedown")} onContextMenu={(event) => (event.preventDefault(), calls.push("behind menu"))} onClick={() => calls.push("behind")}>
         後ろ
       </button>
       <Layer open={open} set={(value) => (setOpen(value), chained && !value && setNext(true))} />
