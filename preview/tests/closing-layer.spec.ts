@@ -255,6 +255,25 @@ test.describe("閉じた面を押した場所での次の押下", { tag: "@webki
     })
   }
 
+  test("別の面が後からなくなっても、前に閉じた面の時間を数え直さない", async ({ page }, info) => {
+    const at = await open(page, "dialog")
+    await press(page, info, at)
+    await expect(innerOf(page, "dialog")).toBeHidden()
+    const timers = () => page.evaluate(() => (window as Any).__held.length as number)
+    await expect.poll(timers).toBeGreaterThan(0)
+    await afterPress(page)
+    const first = await timers()
+    // 次の Dialog は、押さずに閉じる
+    await reopen(page, "dialog")
+    await page.keyboard.press("Escape")
+    await expect(innerOf(page, "dialog")).toBeHidden()
+    await expect.poll(timers).toBeGreaterThan(first)
+    await reachable(page, at)
+    await page.evaluate((n) => (window as Any).__held.splice(0, n).forEach((run: () => void) => run()), first)
+    await press(page, info, at)
+    await expect.poll(() => count(page, "behind")).toBe(1)
+  })
+
   test("面の中の open の shadow root のボタンを押した場合も、後ろの操作を動かさない", async ({ page }, info) => {
     const at = await open(page, "dialog-shadow")
     await press(page, info, at)

@@ -150,7 +150,8 @@ function ClosedLayer() {
       mounted -= 1
       // DOM から外れるのは、この処理の直後
       queueMicrotask(() => {
-        const press = last && !last.layer.isConnected ? last : null
+        // すでになくなった面の時間は、別の面がなくなっても数え直さない
+        const press = last && !last.gone && !last.layer.isConnected ? last : null
         if (press) press.gone = true
         settle(press)
       })
