@@ -16,8 +16,15 @@ const reference = async (page: Page, hash: string, locale = "ja") => {
   await page.goto(`/?locale=${locale}#/${hash}`)
   await page.waitForFunction(() => (window as Any).__fdReference !== undefined)
 }
-/** Safari には scroll anchoring がない。その動作を、ほかのブラウザで再現する */
-const noAnchoring = (page: Page) => page.addStyleTag({ content: "* { overflow-anchor: none !important }" })
+/** Safari 26 には scroll anchoring がない。その動作を、ほかのブラウザで再現する。ページを開く前に呼ぶ */
+const noAnchoring = (page: Page) =>
+  page.addInitScript(() => {
+    const supports = CSS.supports.bind(CSS) as (...args: string[]) => boolean
+    CSS.supports = ((...args: string[]) => !args[0].includes("overflow-anchor") && supports(...args)) as typeof CSS.supports
+    document.addEventListener("DOMContentLoaded", () => {
+      document.head.append(Object.assign(document.createElement("style"), { textContent: "* { overflow-anchor: none !important }" }))
+    })
+  })
 const center = (target: Locator) => target.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" }))
 const pointOf = async (target: Locator, part = 0.5): Promise<At> => {
   const box = (await target.boundingBox())!
@@ -51,6 +58,10 @@ const settled = (target: Locator) => expect(target).not.toHaveCSS("pointer-event
 const holdSettling = (page: Page) =>
   page.evaluate(() => {
     const [set, clear] = [window.setTimeout.bind(window), window.clearTimeout.bind(window)] as Any[]
+    // 操作が離れた位置を覚える 0.5 秒も、進めない
+    const now = performance.now.bind(performance)
+    const from = now()
+    performance.now = () => from + (now() - from) / 100
     const held = new Map<number, () => void>()
     let id = -1
     window.setTimeout = ((run: () => void, ms?: number, ...args: unknown[]) => {
@@ -61,6 +72,7 @@ const holdSettling = (page: Page) =>
     window.clearTimeout = ((timer?: number) => (held.delete(timer!) ? undefined : clear(timer))) as Any
     ;(window as Any).__letSettle = () => {
       Object.assign(window, { setTimeout: set, clearTimeout: clear })
+      performance.now = now
       for (const run of held.values()) set(run, 500)
       return held.size
     }
@@ -145,6 +157,45 @@ test.describe("press origin: the rule", { tag: "@webkit" }, () => {
     expect(await calls(page)).toEqual([])
   })
 
+  for (const [name, steps] of Object.entries({
+    "the finished row is removed later": [{ done: ["b"] }, { ids: ["a", "c"], done: [] }],
+    "the list is replaced by its loading state": [{ loading: true }, { ids: ["a", "c"], loading: false }],
+  })) {
+    test(`a second press does not act on the record that comes to the place in a later rendering: ${name}`, async ({ page }, info) => {
+      await open(page)
+      // 隣の行とは、近くの操作とみなす範囲より離す
+      await set(page, { gap: 40 })
+      for (const id of ["b", "c"]) await settled(page.locator(`[data-record=${id}] button`))
+      await holdSettling(page)
+      const at = await placeOf(page, 1)
+      await press(page, info, at)
+      await expect.poll(() => calls(page)).toEqual(["b"])
+      for (const step of steps) await set(page, step)
+      await press(page, info, at)
+      await afterPress(page)
+      expect(await calls(page)).toEqual(["b"])
+      await letSettle(page)
+      await settled(page.locator("[data-record=c] button"))
+      await press(page, info, at)
+      await expect.poll(() => calls(page)).toEqual(["b", "c"])
+    })
+  }
+
+  test("two records are pressed quickly one after the other, each at its own place, also after the list was loading", async ({ page }, info) => {
+    await open(page)
+    await holdSettling(page)
+    const [a, b, c] = [await placeOf(page, 0), await placeOf(page, 1), await placeOf(page, 2)]
+    await press(page, info, a)
+    await expect.poll(() => calls(page)).toEqual(["a"])
+    await set(page, { done: ["a"] })
+    await press(page, info, b)
+    await expect.poll(() => calls(page)).toEqual(["a", "b"])
+    await set(page, { loading: true })
+    await set(page, { loading: false })
+    await press(page, info, c)
+    await expect.poll(() => calls(page)).toEqual(["a", "b", "c"])
+  })
+
   test("a held Enter acts once and does not go over to another record", async ({ page }) => {
     await open(page)
     await page.locator("[data-record=a] button").focus()
@@ -186,8 +237,8 @@ test.describe("press origin: the queue of the dashboard", { tag: "@webkit" }, ()
   for (const [name, { change, by }] of Object.entries(events)) {
     for (const anchoring of [true, false]) {
       test(`${name}: the queue stays at its place, and a press acts on the application that was seen${anchoring ? "" : " (without scroll anchoring)"}`, async ({ page }, info) => {
-        await open(page)
         if (!anchoring) await noAnchoring(page)
+        await open(page)
         const target = await approve(page, 1)
         const id = await idOf(target)
         await center(target)
@@ -201,8 +252,8 @@ test.describe("press origin: the queue of the dashboard", { tag: "@webkit" }, ()
     }
 
     test(`${name}: during a press, no other application is approved`, async ({ page }, info) => {
-      await open(page)
       await noAnchoring(page)
+      await open(page)
       const target = await approve(page, 1)
       const id = await idOf(target)
       await center(target)
@@ -240,21 +291,90 @@ test.describe("press origin: the queue of the dashboard", { tag: "@webkit" }, ()
     })
   }
 
-  test("a new issue is not scrolled out of the window while the issues are in view", async ({ page }) => {
+  test("a press that begins while the buttons are stopped does nothing, also when it ends later", async ({ page }, info) => {
+    await page.setViewportSize({ width: page.viewportSize()!.width, height: 2400 })
     await open(page)
-    await noAnchoring(page)
-    await issues(page).last().evaluate((e) => window.scrollTo({ top: e.getBoundingClientRect().top + window.scrollY - 200, behavior: "instant" }))
-    const [scroll, count] = [await page.evaluate(() => window.scrollY), await issues(page).count()]
-    expect(scroll).toBeGreaterThan(0)
+    const target = await approve(page, 0)
+    const [id, count] = [await idOf(target), await issues(page).count()]
+    await holdSettling(page)
     await events["a new issue appears"].change(page)
     await expect(issues(page)).toHaveCount(count + 1)
+    await expect(target).toHaveCSS("pointer-events", "none")
+    const at = await pointOf(target)
+    const held = await pointer(page, info, at)
+    await held.down()
+    await letSettle(page)
+    await settled(target)
+    await held.up()
+    await afterPress(page)
+    expect(await decided(page)).toEqual([])
+    await press(page, info, at)
+    await expect.poll(() => decided(page)).toEqual([id])
+  })
+
+  test("a rejected decision above the window moves none of the rows in view", async ({ page }) => {
+    await open(page)
+    const first = await approve(page, 0)
+    await control(page, "failNext", "applications.decide", "rejected")
+    await control(page, "hold", "applications.decide")
+    await first.click()
+    await expect.poll(() => decided(page)).toHaveLength(1)
+    const row = page.locator("[data-application-id]").nth(3)
+    await row.evaluate((e) => window.scrollTo({ top: e.getBoundingClientRect().top + window.scrollY - 100, behavior: "instant" }))
+    await afterPress(page)
+    const [top, height] = [await topOf(row), await page.evaluate(() => document.documentElement.scrollHeight)]
+    await control(page, "unhold")
+    await control(page, "release")
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).not.toBe(height)
+    await afterPress(page)
+    expect(Math.abs((await topOf(row)) - top)).toBeLessThanOrEqual(1)
+  })
+
+  test("without scroll anchoring, a change inside the queue does not scroll the page, also with the focus in the list of jobs", async ({ page }) => {
+    await noAnchoring(page)
+    await page.setViewportSize({ width: page.viewportSize()!.width, height: 1100 })
+    await open(page)
+    const first = await approve(page, 0)
+    await control(page, "failNext", "applications.decide", "rejected")
+    await control(page, "hold", "applications.decide")
+    await first.click()
+    await expect.poll(() => decided(page)).toHaveLength(1)
+    await page.locator("[data-application-id]").first().evaluate((e) => window.scrollTo({ top: e.getBoundingClientRect().top + window.scrollY - 5, behavior: "instant" }))
+    await page.getByTestId("ops-job-list").locator("button, a[href]").first().evaluate((e) => (e as HTMLElement).focus({ preventScroll: true }))
+    await expect(page.getByTestId("ops-job-list").locator(":focus")).toHaveCount(1)
+    await afterPress(page)
+    const [scroll, height] = [await page.evaluate(() => window.scrollY), await page.evaluate(() => document.documentElement.scrollHeight)]
+    expect(scroll).toBeGreaterThan(0)
+    await control(page, "unhold")
+    await control(page, "release")
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).not.toBe(height)
     await afterPress(page)
     expect(await page.evaluate(() => window.scrollY)).toBe(scroll)
   })
 
+  for (const height of [undefined, 1900]) {
+    test(`a new issue is not scrolled out of the window while the issues are in view${height ? ", also with the queue in the same window" : ""}`, async ({ page }) => {
+      await noAnchoring(page)
+      if (height) await page.setViewportSize({ width: page.viewportSize()!.width, height })
+      await open(page)
+      // 高いウィンドウでも、ページがスクロールするようにする
+      if (height) await page.evaluate(() => document.body.append(Object.assign(document.createElement("div"), { style: "height: 2500px" })))
+      const target = issues(page).last()
+      await target.evaluate((e) => window.scrollTo({ top: e.getBoundingClientRect().top + window.scrollY - 200, behavior: "instant" }))
+      if (height) await expect(page.getByTestId("ops-queue-list")).toBeInViewport()
+      const [scroll, count] = [await page.evaluate(() => window.scrollY), await issues(page).count()]
+      expect(scroll).toBeGreaterThan(0)
+      await afterPress(page)
+      await events["a new issue appears"].change(page)
+      await expect(issues(page)).toHaveCount(count + 1)
+      await afterPress(page)
+      expect(await page.evaluate(() => window.scrollY)).toBe(scroll)
+    })
+  }
+
   test("a scroll in progress is not corrected", async ({ page }) => {
-    await open(page)
     await noAnchoring(page)
+    await open(page)
     await center(await approve(page, 1))
     const count = await issues(page).count()
     await page.evaluate(() => {
@@ -280,8 +400,8 @@ test.describe("press origin: the queue of the dashboard", { tag: "@webkit" }, ()
   })
 
   test("with the keyboard, the focused button stays at its place and Enter acts on its application", async ({ page }) => {
-    await open(page)
     await noAnchoring(page)
+    await open(page)
     const target = await approve(page, 2)
     const id = await idOf(target)
     await center(target)
@@ -402,6 +522,43 @@ test.describe("press origin: the switches of the notification settings", { tag: 
       await expect(sw(page, "business.email")).toHaveAccessibleDescription(locale === "en" ? /Could not confirm/ : /確認できませんでした/)
     })
   }
+
+  for (const locale of ["ja", "en"]) {
+    test(`enlarged text on a narrow window: the short text does not break inside a word, and the name keeps its lines (${locale})`, async ({ page }) => {
+      await open(page, locale)
+      const row = page.getByTestId("notification-matrix-type-business")
+      const names = () => row.locator("[data-setting-id] > span[aria-hidden]").evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().height)))
+      const sizes = [[320, 28], [320, 32], [390, 32]] as const
+      const at = async ([width, size]: readonly [number, number]) => {
+        await page.evaluate((px) => void (document.documentElement.style.fontSize = `${px}px`), size)
+        await placesAt(page, width)
+      }
+      const before: number[][] = []
+      for (const size of sizes) {
+        await at(size)
+        before.push(await names())
+      }
+      for (const [key, outcome, state] of [["business.email", "network-after", "unknown"], ["business.push", "rejected", "failed"]]) {
+        await control(page, "failNext", KIND, outcome)
+        await sw(page, key).click()
+        await expect(status(page, key)).toHaveAttribute("data-state", state)
+      }
+      for (const [i, size] of sizes.entries()) {
+        await at(size)
+        // 語の間だけで折り返すと、行の数は語の数を超えない（日本語の短い文は 1 語とみなす）
+        const broken = await row.locator("[data-slot=setting-save-status-text]").evaluateAll((all) =>
+          all.flatMap((e) => {
+            const range = document.createRange()
+            range.selectNodeContents(e)
+            const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size
+            return lines > e.textContent!.trim().split(" ").length ? [`${e.textContent}: ${lines} lines`] : []
+          })
+        )
+        expect(broken, `${size}`).toEqual([])
+        expect(await names(), `${size}`).toEqual(before[i])
+      }
+    })
+  }
 })
 
 // ---------------------------------------------------------------- 取り込みの結果
@@ -421,30 +578,84 @@ test.describe("press origin: the result of an import", { tag: "@webkit" }, () =>
     await expect(check(page)).toBeVisible()
   }
 
-  for (const locale of ["ja", "en"]) {
-    test(`the answer to the check: a press on 状態を確認 does not retry, during and just after it (${locale})`, async ({ page, isMobile }, info) => {
-      await open(page, locale)
-      const old = (await check(page).boundingBox())!
-      // 上の端：応答の後に、再処理のボタンが重なる位置
-      const at = await pointOf(check(page), 0.12)
-      await holdSettling(page)
-      const held = await pointer(page, info, at)
-      await held.down()
-      await set(page, "job", "ready")
-      await expect(retry(page)).toBeVisible()
-      await held.up()
-      await press(page, info, at)
-      await afterPress(page)
-      await expect(sent(page)).toHaveCount(0)
-      // 狭い画面では、再処理のボタンは「状態を確認」があった位置から離れている（重なるのは広い画面だけ）
-      const now = (await retry(page).boundingBox())!
-      const overlaps = now.y < old.y + old.height && old.y < now.y + now.height && now.x < old.x + old.width && old.x < now.x + now.width
-      expect(overlaps).toBe(!isMobile)
-      await letSettle(page, overlaps)
-      await retry(page).click()
-      await expect(sent(page)).toBeVisible()
-    })
+  /**
+   * 応答の後に現れる操作（selector、after）を、old の位置に重ねる。重なるかどうかは字形と幅で変わる（CI と手元で違う）ため、ずれの分だけ動かして、
+   * どの環境でも同じ順序と位置にする。戻り値は、続けて押す点
+   */
+  const overlay = async (page: Page, selector: string, after: Locator, old: { x: number; y: number; width: number; height: number }): Promise<At> => {
+    const box = (await after.boundingBox())!
+    await page.addStyleTag({ content: `${selector} { position: relative; left: ${old.x - box.x}px; top: ${old.y - box.y}px; z-index: 1 }` })
+    return { x: old.x + Math.min(old.width, box.width) / 2, y: old.y + Math.min(old.height, box.height) / 2 }
   }
+
+  // some：失敗した行の一部だけを再処理できる。このボタンは、結果の Alert の外にある
+  for (const [name, { steps, selector }] of Object.entries({
+    "all failed rows can be retried": { steps: ["ready"], selector: "[data-slot=import-result][data-outcome=failed] [data-slot=alert-action] > button:first-child" },
+    "some rows can be retried": { steps: ["some"], selector: "[data-testid=import-retry-some]" },
+    "some rows can be retried, after the result was loading": { steps: ["loading", "some"], selector: "[data-testid=import-retry-some]" },
+  })) {
+    for (const locale of ["ja", "en"]) {
+      test(`the answer to the check: a press on 状態を確認 does not retry, during and just after it: ${name} (${locale})`, async ({ page }, info) => {
+        await open(page, locale)
+        const button = page.locator(selector)
+        const old = (await check(page).boundingBox())!
+        await set(page, "job", steps.at(-1)!)
+        const at = await overlay(page, selector, button, old)
+        await set(page, "job", "unknown")
+        // 位置を測る間に操作が離れた位置を、忘れるまで待つ
+        await page.waitForTimeout(600)
+        await settled(check(page))
+        await holdSettling(page)
+        const held = await pointer(page, info, at)
+        await held.down()
+        for (const step of steps) await set(page, "job", step)
+        await expect(button).toBeVisible()
+        await held.up()
+        await press(page, info, at)
+        await afterPress(page)
+        await expect(sent(page)).toHaveCount(0)
+        await letSettle(page)
+        await button.click()
+        await expect(sent(page)).toBeVisible()
+      })
+    }
+  }
+
+  test("a second press on 確認 does not start the import when the answer moves the button for the start", async ({ page }, info) => {
+    // 手順のすべてが入る高さ（スクロールで位置を変えない）
+    await page.setViewportSize({ width: page.viewportSize()!.width, height: 1400 })
+    await page.addInitScript(() => void ((window as Any).__importRecheckInitial = "wizard"))
+    await harness(page, "pages-import-recheck-client.tsx")
+    await page.goto("/ssr.html")
+    await page.getByTestId("import-sample").click()
+    const [next, run, confirm] = ["next", "run", "check-start"].map((id) => page.getByTestId(`import-${id}`))
+    for (let i = 0; i < 3; i++) {
+      await expect(next).toBeEnabled()
+      await next.click()
+    }
+    // 1 回目で、応答の後の位置を測る。狭い画面では、実行のボタンが「確認」の位置に来る
+    await run.click()
+    await expect(confirm).toBeVisible()
+    const old = (await confirm.boundingBox())!
+    await confirm.click()
+    await expect(confirm).toHaveCount(0)
+    const box = (await run.boundingBox())!
+    await run.click()
+    await expect(confirm).toBeVisible()
+    // 「確認」がなくなった後だけ、実行のボタンを重ねる
+    await page.addStyleTag({ content: `:root:not(:has([data-testid=import-check-start])) [data-testid=import-run] { position: relative; left: ${old.x - box.x}px; top: ${old.y - box.y}px; z-index: 1 }` })
+    const at = { x: old.x + old.width / 2, y: old.y + Math.min(old.height, box.height) / 2 }
+    await page.waitForTimeout(600)
+    await holdSettling(page)
+    await press(page, info, at)
+    await expect(confirm).toHaveCount(0)
+    await press(page, info, at)
+    await afterPress(page)
+    await expect(confirm).toHaveCount(0)
+    await letSettle(page)
+    await run.click()
+    await expect(confirm).toBeVisible()
+  })
 
   test("the answer to the check: the focus goes to the title, and a held Enter does not retry", async ({ page }) => {
     await open(page, "ja")
@@ -509,11 +720,11 @@ test("press origin: a press on 元に戻す does not undo the record of a newer 
 
 // ---------------------------------------------------------------- 通知センター
 test("press origin: a press on 既読にする does not change another notification when an error appears above the list @webkit", async ({ page }, info) => {
+  await noAnchoring(page)
   await page.goto("/#/notifications")
   const inbox = page.getByTestId("ntf-inbox")
   const toggles = inbox.locator("[data-slot=notification-read-toggle]")
   await expect(toggles.first()).toBeVisible()
-  await noAnchoring(page)
   const server = (fn: string) =>
     page.evaluate((f) => {
       const s = (window as Any).__fdSaNotificationsServer
@@ -539,4 +750,67 @@ test("press origin: a press on 既読にする does not change another notificat
   await press(page, info, at)
   await afterPress(page)
   for (const request of (await server("read")).slice(before)) expect(request).toContain(id)
+})
+
+test("press origin: a press on a notification does not mark all as read when that button appears again @webkit", async ({ page }, info) => {
+  // 狭い画面では「すべて既読にする」が次の行に折り返し、なくなると、通知がその位置に来る
+  await page.setViewportSize({ width: 320, height: 800 })
+  await noAnchoring(page)
+  await page.goto("/#/notifications")
+  const inbox = page.getByTestId("ntf-inbox")
+  const all = inbox.locator("[data-slot=notification-read-all]")
+  const toggle = inbox.locator("[data-slot=notification-read-toggle]").first()
+  const server = (step: "count" | "answer at once" | "hold and fail" | "release") =>
+    page.evaluate((name) => {
+      const s = (window as Any).__fdSaNotificationsServer
+      if (name === "answer at once") Object.assign(s.latency, { read: 0, readAll: 0 })
+      if (name === "hold and fail") Object.assign(s, { hold: { ...s.hold, read: true }, outcomeNext: { ...s.outcomeNext, read: "fail" } })
+      if (name === "release") {
+        s.hold.read = false
+        s.release("read", { which: "all" })
+      }
+      return s.requests.filter((q: Any) => q.kind !== "list").length as number
+    }, step)
+  // 前の要求の応答の後に、次の操作をする（応答の前の操作は、要求をまとめるため、送らないことがある）
+  let requests = await server("answer at once")
+  const act = async (target: Locator, shown: boolean) => {
+    await settled(target)
+    await target.click()
+    requests++
+    await expect.poll(() => server("count")).toBe(requests)
+    await expect(all).toHaveCount(shown ? 1 : 0)
+    await afterPress(page)
+  }
+  await all.waitFor()
+  await act(all, false)
+  await act(toggle, true)
+  await center(all)
+  const [at, scroll] = [await pointOf(all, 0.75), await page.evaluate(() => window.scrollY)]
+  await server("hold and fail")
+  await act(toggle, false)
+  await page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), scroll)
+  await page.waitForTimeout(600)
+  await holdSettling(page)
+  await server("release")
+  await expect(all).toBeVisible()
+  await press(page, info, at)
+  await afterPress(page)
+  expect(await server("count")).toBe(requests)
+  await letSettle(page)
+  await all.click()
+  await expect.poll(() => server("count")).toBe(requests + 1)
+})
+
+test("press origin: the button that was pressed can be pressed again at once when only its name changes @webkit", async ({ page }, info) => {
+  await page.goto("/#/notifications")
+  const toggle = page.getByTestId("ntf-inbox").locator("[data-slot=notification-read-toggle]").first()
+  await center(toggle)
+  const at = await pointOf(toggle)
+  const sent = () => page.evaluate(() => (window as Any).__fdSaNotificationsServer.requests.filter((r: Any) => r.kind === "read").length as number)
+  await page.evaluate(() => void ((window as Any).__fdSaNotificationsServer.hold.read = true))
+  await holdSettling(page)
+  for (const count of [1, 2, 3]) {
+    await press(page, info, at)
+    await expect.poll(sent).toBe(count)
+  }
 })
