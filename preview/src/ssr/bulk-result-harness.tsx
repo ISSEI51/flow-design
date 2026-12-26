@@ -18,6 +18,10 @@ type Options = {
   retry?: boolean
   check?: boolean
   retrying?: boolean
+  /** 行の ID の前に付ける文字。別の行の結果を作る */
+  rows?: string
+  /** 操作の内容 */
+  payload?: unknown
 }
 const items = (count: number, outcome: "succeeded" | "failed" | "unknown", from: string, retryable = true) =>
   Array.from({ length: count }, (_, i) => ({ id: `${from}-${i + 1}`, outcome, message: outcome === "failed" ? "x" : undefined, retryable }))
@@ -26,15 +30,15 @@ const calls = { retry: 0, check: 0, dismiss: 0 }
 function Harness() {
   const [o, setOptions] = useState<Options>({})
   Object.assign(window, { __bulkResult: { calls, set: (next: Options) => setOptions((prev) => ({ ...prev, ...next })) } })
-  const { action = "アーカイブ", succeeded = 1, failed = 1, fixed = 0, unknown = 1 } = o
+  const { action = "アーカイブ", succeeded = 1, failed = 1, fixed = 0, unknown = 1, rows = "" } = o
   const total = succeeded + failed + fixed + unknown
   const summary: BulkSummary = {
     action,
     target: { kind: "ids", ids: [] },
-    payload: null,
-    succeeded: items(succeeded, "succeeded", "s"),
-    failed: [...items(failed, "failed", "f"), ...items(fixed, "failed", "x", false)],
-    unknown: items(unknown, "unknown", "u"),
+    payload: o.payload ?? null,
+    succeeded: items(succeeded, "succeeded", `${rows}s`),
+    failed: [...items(failed, "failed", `${rows}f`), ...items(fixed, "failed", `${rows}x`, false)],
+    unknown: items(unknown, "unknown", `${rows}u`),
     requestError: null,
     integrity: { missing: 0, duplicates: 0, unexpected: 0, invalid: 0, confirmedCount: total, unreported: null, overReported: 0, unexpectedIds: [], expectedCount: total, countChanged: false, reconciled: true, complete: true },
   }
@@ -53,6 +57,15 @@ function Harness() {
 }
 
 const glass = new URLSearchParams(window.location.search).has("glass")
-const root = document.getElementById("root")!
-root.replaceChildren()
+const page = document.getElementById("root")!
+page.replaceChildren()
+// ?shadow=open、?shadow=closed：shadow root の中に置く（埋め込みの画面）。スタイルは写す
+const mode = new URLSearchParams(window.location.search).get("shadow") as ShadowRootMode | null
+let root: HTMLElement = page
+if (mode) {
+  const shadow = page.attachShadow({ mode })
+  shadow.append(...[...document.querySelectorAll("style")].map((style) => style.cloneNode(true)))
+  root = shadow.appendChild(document.createElement("div"))
+  Object.assign(window, { __bulkResultRoot: root })
+}
 createRoot(root).render(<StrictMode>{glass ? <GlassProvider><Harness /></GlassProvider> : <Harness />}</StrictMode>)

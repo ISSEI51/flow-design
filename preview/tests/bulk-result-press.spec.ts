@@ -1,4 +1,4 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test"
+import { expect, test, type BrowserContext, type Page, type TestInfo } from "@playwright/test"
 
 import { collectPageErrors } from "./page-errors"
 import { hold as holdPi, listReady, openApp, pi, release as releasePi, requests as piRequests, row, setConfig } from "./patterns-integration-helpers"
@@ -255,31 +255,30 @@ test("bulk result, Data Browsing: a press on the close button closes the result 
   await expect(alertOf(page)).toHaveCount(0)
 })
 
-for (const locale of ["ja", "en"] as const) {
+const looks = (["ja", "en"] as const).flatMap((locale) => (["100%", "125%"] as const).map((size) => ({ locale, size })))
+for (const { locale, size } of looks) {
   for (const name of ["Data List", "Member Management"] as const) {
-    test(`bulk result, ${name} (${locale}): no button moves from the check to the answer, at any width and text size @webkit`, async ({ page }) => {
+    test(`bulk result, ${name} (${locale}, text size ${size}): no button moves from the check to the answer, at any width @webkit`, async ({ page }) => {
       const scene = scenes[name]
       const widths = [1280, 768, 412, 390, 360, 320]
       const measure = async () => {
         const all: Record<string, number[][]> = {}
-        for (const size of ["", "125%"]) {
-          await page.evaluate((s) => (document.documentElement.style.fontSize = s), size)
-          for (const width of widths) {
-            await page.setViewportSize({ width, height: 900 })
-            // 結果の左上からの位置で比べる（結果の上の内容は、この検品の対象ではない）
-            await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
-            all[`${width} ${size}`] = await alertOf(page).evaluate((alert, names) => {
-              const o = alert.getBoundingClientRect()
-              const shown = [...alert.querySelectorAll("button")].filter((b) => names.some((n) => new RegExp(n).test(b.getAttribute("aria-label") ?? b.textContent!)))
-              return shown.map((b) => b.getBoundingClientRect()).map((r) => [r.x - o.x, r.y - o.y, r.width, r.height].map(Math.round))
-            }, [CLOSE.source, CHECK.source])
-          }
+        for (const width of widths) {
+          await page.setViewportSize({ width, height: 900 })
+          // 結果の左上からの位置で比べる（結果の上の内容は、この検品の対象ではない）
+          await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+          all[width] = await alertOf(page).evaluate((alert, names) => {
+            const o = alert.getBoundingClientRect()
+            const shown = [...alert.querySelectorAll("button")].filter((b) => names.some((n) => new RegExp(n).test(b.getAttribute("aria-label") ?? b.textContent!)))
+            return shown.map((b) => b.getBoundingClientRect()).map((r) => [r.x - o.x, r.y - o.y, r.width, r.height].map(Math.round))
+          }, [CLOSE.source, CHECK.source])
         }
         return all
       }
       await scene.open(page, { locale, applied: false, failed: true })
       await settled(page)
       await scene.holdCheck(page)
+      await page.evaluate((s) => (document.documentElement.style.fontSize = s), size)
       const before = await measure()
       await button(page, CHECK).click()
       await expect(button(page, CHECK)).toHaveAttribute("aria-busy", "true")
@@ -290,6 +289,63 @@ for (const locale of ["ja", "en"] as const) {
       expect(await measure(), "after the check").toEqual(before)
     })
   }
+}
+
+// ---------------------------------------------------------------- 障害そのもの（押下が失われる、押していない操作が動く）
+// この組は、ボタンの名前、要求の数、結果が残っているかだけで確かめる。属性（aria-disabled など）と並びは、上と下の検品で確かめる。
+// 結果のボタンを直す前（main 847a7693）では、属性ではなく、押下の結果で失敗する。
+test.describe("bulk result, the fault itself", () => {
+  /** 押せる再試行（止まっているものと、外されたものを除く） */
+  const usableRetry = (page: Page) => alertOf(page).getByRole("button", { name: RETRY, disabled: false })
+  const connection = (page: Page, context: BrowserContext, name: string, on: boolean) => (name === "Data List" ? control(page, "setConnection", on) : context.setOffline(!on))
+  for (const name of ["Data List", "integration example"] as const) {
+    const scene = scenes[name]
+    for (const [when, during] of [["is lost", false], ["returns", true]] as const) {
+      test(`${name}: the connection ${when} during a press on the close button; the result closes @webkit`, async ({ page, context }, info) => {
+        await scene.open(page, { applied: true, failed: true })
+        await settled(page)
+        await expect(usableRetry(page)).toHaveCount(1)
+        if (during) {
+          await connection(page, context, name, false)
+          await expect(usableRetry(page)).toHaveCount(0)
+        }
+        const press = await pointer(page, info, CLOSE)
+        const sent = await scene.sent(page)
+        await press.down()
+        await connection(page, context, name, during)
+        await expect(usableRetry(page)).toHaveCount(during ? 1 : 0)
+        await press.up()
+        await expect(alertOf(page)).toHaveCount(0)
+        expect(await scene.sent(page)).toBe(sent)
+      })
+    }
+
+    test(`${name}: a press at the place of the check button just after the connection returned retries nothing @webkit`, async ({ page, context }, info) => {
+      await scene.open(page, { applied: true, failed: true })
+      await settled(page)
+      await connection(page, context, name, false)
+      await expect(usableRetry(page)).toHaveCount(0)
+      const press = await pointer(page, info, CHECK)
+      const [sent, checks] = [await scene.sent(page), await scene.checks(page)]
+      await connection(page, context, name, true)
+      await expect(usableRetry(page)).toHaveCount(1)
+      await press.down()
+      await press.up()
+      await expect.poll(() => scene.checks(page)).toBe(checks + 1)
+      expect(await scene.sent(page)).toBe(sent)
+    })
+  }
+})
+
+for (const name of ["Data List", "integration example"] as const) {
+  test(`bulk result, ${name}: when the check finds every row completed, the focus goes to the first row, not to the page @webkit`, async ({ page }) => {
+    await scenes[name].open(page, { applied: true, failed: false })
+    await settled(page)
+    await button(page, CHECK).focus()
+    await page.keyboard.press("Enter")
+    await expect(alertOf(page)).toHaveCount(0)
+    await expect(page.locator("[data-slot=data-table-row-trigger]").first()).toBeFocused()
+  })
 }
 
 test("bulk result, keyboard: the focus stays on the check button, the Tab key follows the visible order, and a held key sends nothing @webkit", async ({ page }, info) => {
@@ -430,6 +486,159 @@ test.describe("bulk result, values given by the product", () => {
       expect(await calls(page)).toEqual({ ...none, retry: 1 })
     })
   }
+
+  // 製品が、同じ場所の結果を、別の操作の結果に置き換える。件数は同じで、文字は変わらない
+  const others = [
+    ["another operation", { action: "担当者の変更" }],
+    ["other rows", { rows: "b" }],
+    ["another value", { payload: { owner: "u2" } }],
+  ] as const
+  for (const [kind, other] of others) {
+    for (const input of ["pointer", "Space"] as const) {
+      test(`a press that began before the result was replaced (${kind}) does not act on the new result: ${input} @webkit`, async ({ page }, info) => {
+        await open(page)
+        await set(page, { payload: { owner: "u1" }, unknown: 0 })
+        await enabled(page, RETRY)
+        for (const [name, options, call] of [[RETRY, other, "retry"], [CLOSE, { action: "アーカイブ", rows: "", payload: { owner: "u1" } }, "dismiss"]] as const) {
+          const start = async () => (input === "pointer" ? pointer(page, info, name) : { down: () => page.keyboard.down(input), up: () => page.keyboard.up(input) })
+          const press = await start()
+          await button(page, name).focus()
+          await press.down()
+          await set(page, options)
+          // 新しい結果を示した直後は、閉じるボタンと再試行を止める
+          await stopped(page, RETRY)
+          await stopped(page, CLOSE)
+          await enabled(page, RETRY)
+          await enabled(page, CLOSE)
+          await press.up()
+          await afterPress(page)
+          expect(await calls(page), name.source).toMatchObject({ [call]: 0 })
+          // 別の操作の結果では、ボタンの並びを最初から決める（使えない「状態を確認」を残さない）
+          const next = await start()
+          await next.down()
+          await next.up()
+          await expect.poll(() => calls(page), name.source).toMatchObject({ [call]: 1 })
+        }
+      })
+    }
+  }
+
+  test("a result created again with the same values is the same result; the answer to the check does not stop the close button @webkit", async ({ page }, info) => {
+    await open(page)
+    await set(page, { payload: { owner: "u1" } })
+    await enabled(page, RETRY)
+    const press = await pointer(page, info, RETRY)
+    await press.down()
+    await set(page, { payload: { owner: "u1" } })
+    await press.up()
+    await expect.poll(() => calls(page)).toEqual({ ...none, retry: 1 })
+    const close = await pointer(page, info, CLOSE)
+    await close.down()
+    // 結果が不明な行が解けた
+    await set(page, { unknown: 0 })
+    await expect(alertOf(page)).not.toContainText("結果が不明")
+    await enabled(page, CLOSE)
+    await close.up()
+    await expect.poll(() => calls(page)).toEqual({ ...none, retry: 1, dismiss: 1 })
+  })
+
+  for (const mode of ["open", "closed"] as const) {
+    test(`the buttons work inside a shadow root (${mode}) @webkit`, async ({ page }) => {
+      await page.route("**/ssr.html*", async (route) => {
+        const res = await route.fetch()
+        await route.fulfill({ response: res, body: (await res.text()).replace("/src/ssr/client.tsx", "/src/ssr/bulk-result-harness.tsx") })
+      })
+      await page.goto(`/ssr.html?shadow=${mode}`)
+      // 閉じた shadow root の中は、ロケーターで探せない
+      const inside = (fn: "center" | "focus", index: number) =>
+        page.evaluate(([fn, index]) => {
+          const b = ((window as Any).__bulkResultRoot as HTMLElement).querySelectorAll("button")[index as number]
+          if (fn === "focus") b.focus()
+          const r = b.getBoundingClientRect()
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+        }, [fn, index] as const)
+      await page.waitForFunction(() => (window as Any).__bulkResultRoot?.querySelectorAll("button").length === 3)
+      for (const [index, call] of [[0, "dismiss"], [1, "check"], [2, "retry"]] as const) {
+        const at = await inside("center", index)
+        await page.mouse.click(at.x, at.y)
+        await expect.poll(() => calls(page)).toMatchObject({ [call]: 1 })
+        await inside("focus", index)
+        await page.keyboard.press("Enter")
+        await expect.poll(() => calls(page)).toMatchObject({ [call]: 2 })
+      }
+    })
+  }
+
+  for (const name of [CLOSE, CHECK, RETRY]) {
+    test(`after a press on ${name.source}, what appears under the finger gets no mousedown, no focus and no click @webkit`, async ({ page, isMobile }) => {
+      await open(page)
+      await enabled(page, RETRY)
+      const box = (await button(page, name).boundingBox())!
+      // 指を離したときに、別の入力欄が同じ場所に現れる。ブラウザーは、この後に mousedown、mouseup、click を送る
+      await page.evaluate(() => {
+        const seen: string[] = ((window as Any).__seen = [])
+        window.addEventListener("pointerup", () => {
+          const input = document.body.appendChild(document.createElement("input"))
+          input.style.cssText = "position:fixed;inset:0;z-index:9999"
+          for (const type of ["mousedown", "mouseup", "focus", "click"]) input.addEventListener(type, () => seen.push(type))
+        }, { capture: true, once: true })
+      })
+      const at = [box.x + box.width / 2, box.y + box.height / 2] as const
+      await (isMobile ? page.touchscreen.tap(...at) : page.mouse.click(...at))
+      await afterPress(page)
+      const seen = (await page.evaluate(() => (window as Any).__seen)) as string[]
+      // マウスは、押し下げが先に済んでいるため、離した位置の要素に mouseup だけが届く
+      expect(seen.filter((type) => isMobile || type !== "mouseup")).toEqual([])
+      await expect(page.locator("body > input")).toHaveCount(1)
+      await expect(page.locator("body > input")).not.toBeFocused()
+    })
+  }
+
+  test("a key held while the window loses the focus leaves no listener on the document @webkit", async ({ page }) => {
+    await page.addInitScript(() => {
+      const kept = ((window as Any).__kept = new Map<string, Set<unknown>>())
+      const { addEventListener, removeEventListener } = document
+      document.addEventListener = function (this: Document, type: string, ...rest: Any[]) {
+        kept.set(type, (kept.get(type) ?? new Set()).add(rest[0]))
+        return (addEventListener as Any).call(this, type, ...rest)
+      }
+      document.removeEventListener = function (this: Document, type: string, ...rest: Any[]) {
+        kept.get(type)?.delete(rest[0])
+        return (removeEventListener as Any).call(this, type, ...rest)
+      }
+    })
+    const kept = () => page.evaluate(() => ["click", "keyup", "keydown", "pointerdown"].map((type) => (window as Any).__kept.get(type)?.size ?? 0))
+    await open(page)
+    await enabled(page, RETRY)
+    const before = await kept()
+    await button(page, CHECK).focus()
+    await page.keyboard.down("Enter")
+    await expect.poll(() => calls(page)).toEqual({ ...none, check: 1 })
+    expect(await kept()).not.toEqual(before)
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")))
+    expect(await kept()).toEqual(before)
+    await page.keyboard.up("Enter")
+  })
+
+  test("the check button shows that the check runs, also when the product reports it a little later @webkit", async ({ page }) => {
+    await open(page)
+    await enabled(page, RETRY)
+    const busy = (name: RegExp, on: boolean) => (on ? expect(button(page, name)).toHaveAttribute("aria-busy", "true") : expect(button(page, name)).not.toHaveAttribute("aria-busy", "true"))
+    // 押した 50 ミリ秒後に retrying が true になる
+    await button(page, CHECK).evaluate((b) => b.addEventListener("click", () => setTimeout(() => (window as Any).__bulkResult.set({ retrying: true }), 50), { once: true }))
+    await button(page, CHECK).click()
+    await busy(CHECK, true)
+    await busy(RETRY, false)
+    await set(page, { retrying: false })
+    await busy(CHECK, false)
+    // 照会の間に retrying を渡さない製品：その後の再試行の処理を、照会の処理として示さない
+    await button(page, CHECK).click()
+    await enabled(page, RETRY)
+    await button(page, RETRY).click()
+    await set(page, { retrying: true })
+    await busy(RETRY, true)
+    await busy(CHECK, false)
+  })
 
   test("on a slow page the retry waits after the new number was drawn @webkit", async ({ page }) => {
     await open(page)
