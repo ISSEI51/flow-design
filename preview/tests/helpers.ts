@@ -389,6 +389,33 @@ export async function settledScrollTop(l: Locator) {
 }
 
 /**
+ * フォーカスのある要素の位置が、5 フレーム続けて変わらなくなるまで待ち、その位置を返す。キーでフォーカスを移した後、位置を
+ * 確かめる前に使う。WebKit は、フォーカスを移した後の 1〜2 フレーム目（計測では 4〜18ms 後）に、その要素が見える位置まで
+ * スクロールする。押した直後の 1 回の読み取りは、スクロールの前の位置を返すことがある（run 51976941119）。
+ * settledBox が待つ 2 フレームは、この遅れと同じ長さで余裕がない
+ */
+export const settledFocusRect = (page: Page) =>
+  page.evaluate(async () => {
+    const read = () => {
+      const el = document.activeElement
+      if (!el || el === document.body) throw new Error("no element has the focus")
+      const { left, right, top, bottom, width, height } = el.getBoundingClientRect()
+      return { el, rect: { left, right, top, bottom, width, height } }
+    }
+    let prev = read()
+    let stable = 0
+    for (let i = 0; i < 300; i++) {
+      await new Promise((r) => requestAnimationFrame(r))
+      const cur = read()
+      if (cur.el === prev.el && cur.rect.left === prev.rect.left && cur.rect.top === prev.rect.top && cur.rect.right === prev.rect.right && cur.rect.bottom === prev.rect.bottom) {
+        if (++stable >= 5) return cur.rect
+      } else stable = 0
+      prev = cur
+    }
+    throw new Error("the position of the focused element did not settle")
+  })
+
+/**
  * Tab で移動する検品の開始の位置を、プレビューの内容（main）の先頭にする。
  * プレビューの上部の一覧（catalog の件数で長さが変わる）を通らないため、一覧に登録された画面の数に結果が左右されない。
  * 検品の対象は main の中（か、main より後の Portal）にある

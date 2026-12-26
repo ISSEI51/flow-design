@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { animationsDone, css } from "./helpers"
+import { animationsDone, css, settledFocusRect } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // App Shell の overlay（main を、浮かぶ Sidebar、ヘッダー、Bottom Navigation の下まで広げる）の検品。
@@ -89,12 +89,12 @@ test.describe("content below the panels (App Shell overlay)", { tag: "@webkit" }
     await link(20).focus()
     for (let i = 0; i < 14; i++) {
       await page.keyboard.press(`Shift+${key}`)
-      const r = await rect(page.locator(":focus"))
+      const r = await settledFocusRect(page)
       expect(r.top).toBeGreaterThanOrEqual((await rect(pageHeader)).bottom - 1)
     }
     for (let i = 0; i < 26; i++) {
       await page.keyboard.press(key)
-      const r = await rect(page.locator(":focus"))
+      const r = await settledFocusRect(page)
       expect(r.bottom).toBeLessThanOrEqual((await bottom()) + 1)
       expect(r.top).toBeGreaterThanOrEqual((await rect(pageHeader)).bottom - 1)
     }
