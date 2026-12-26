@@ -156,11 +156,13 @@ const targetOf = (event: Event) => {
 const controlOf = (event: Event) => targetOf(event)?.closest(CONTROLS) ?? null
 const isStopped = (control: Element) => control.getAttribute("aria-disabled") === "true" || control.matches(":disabled")
 const samePlace = (a: DOMRect, b: DOMRect) => Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1
-const near = (a: DOMRect, b: DOMRect) => a.left - TOUCH_SLOP < b.right && b.left < a.right + TOUCH_SLOP && a.top - TOUCH_SLOP < b.bottom && b.top < a.bottom + TOUCH_SLOP
+const near = (a: DOMRect, b: DOMRect, slop: number) => a.left - slop < b.right && b.left < a.right + slop && a.top - slop < b.bottom && b.top < a.bottom + slop
 const inWindow = (element: Element) => {
   const box = element.getBoundingClientRect()
   return box.height > 0 && box.bottom > 0 && box.top < window.innerHeight
 }
+
+const hasAnchoring = () => globalThis.CSS?.supports?.("overflow-anchor", "auto") ?? false
 
 /** 縦にスクロールする、いちばん近い祖先（なければ文書） */
 function scrollerOf(element: Element): Element | null {
@@ -176,18 +178,22 @@ type PressOriginProps = {
   records: readonly string[]
   /**
    * 画面の同じ位置に保つ一覧（lists）。上の内容の高さが変わったときに、その分だけスクロールの位置を直す。
+   * scroll anchoring があるブラウザでは、ブラウザが読んでいる行を保つため、何もしない（Safari 26 にはない）。
    * unless（高さが変わる領域）が画面に見えている間は直さない（新しく現れた内容を、画面の外へ送らない）
    */
   keep?: { lists: string; unless: string }
 }
-type Placed = Map<Element, { identity: string; box: DOMRect; row: Element | null }>
+type Place = { identity: string; box: DOMRect; row: Element | null }
+type Placed = Map<Element, Place>
 type Before = { controls: Placed; kept: { list: Element; top: number } | null }
 
 /**
  * 行の中の操作に、次の規則を適用する。
  * - 押し始めた操作だけが動く（マウス、タッチ、Enter、Space）。押している間に、止まっていた操作が押せるようになった場合と、名前（件数など）か対象が
  *   変わった場合は動かない。ほかの場所で押し始めて、離した位置に操作が来た場合も動かない。
- * - 別の操作があった位置に来た操作は、描画してから 0.5 秒の間、ポインターを受け取らない（後から実行もしない）。見た目は変えない。
+ * - 押した結果で、同じ位置のまま名前だけが変わった操作は、続けて押せる。
+ * - 別の操作がある位置と、0.5 秒前までにあった位置に来た操作は、描画してから 0.5 秒の間、ポインターを受け取らない。この間に押し始めた
+ *   押下は、いつ離しても実行しない。見た目は変えない。
  * 親の描画のたびに位置を読むため、位置を変えるデータを持つ部品の中に置く。
  * class なのは、DOM が変わる直前の位置を読む getSnapshotBeforeUpdate に当たる Hook がないため。
  */
@@ -196,6 +202,10 @@ class PressOrigin extends React.Component<PressOriginProps> {
   /** 行を探す範囲。shadow root の中の操作を押したら、その root にする */
   private root!: Document | ShadowRoot
   private settling = new Map<Element, () => void>()
+  /** 操作が離れた（なくなった、動いた）位置。0.5 秒の間覚える */
+  private left: (Place & { control: Element; until: number })[] = []
+  /** いま実行した操作（描画が終わるまで）。その結果で名前だけが変わった同じ操作（既読にする、未読に戻す）は、続けて押せる */
+  private acted: { control: Element; record: string } | null = null
   private lastScroll = -Infinity
   private touching = false
   /** 自分で直した後の位置。この位置への scroll は、利用者のスクロールとみなさない */
@@ -209,7 +219,7 @@ class PressOrigin extends React.Component<PressOriginProps> {
     this.root = document
     document.addEventListener("pointerdown", this.onPointerDown, true)
     document.addEventListener("keydown", this.onKeyDown, true)
-    if (!this.props.keep) return
+    if (!this.props.keep || hasAnchoring()) return
     document.addEventListener("scroll", this.onScroll, { capture: true, passive: true })
     for (const type of ["touchstart", "touchend", "touchcancel"] as const) document.addEventListener(type, this.onTouch, { capture: true, passive: true })
   }
@@ -231,31 +241,32 @@ class PressOrigin extends React.Component<PressOriginProps> {
   componentDidUpdate(_props: PressOriginProps, _state: unknown, before: Before) {
     if (before.kept?.list.isConnected) this.restore(before.kept.list, before.kept.top)
     const now = this.placed(this.controlsInRows())
+    const time = performance.now()
+    this.left = this.left.filter((old) => old.until > time)
     for (const [control, place] of now) {
       const was = before.controls.get(control)
       const replaced = was !== undefined && was.identity !== place.identity
       // 動きの途中の行は、いまの位置では比べられない（通知の並び）
       const sliding = was !== undefined && place.row?.getAnimations?.().some((a) => "transitionProperty" in a && a.transitionProperty === "transform")
-      if (was && !replaced && !sliding && samePlace(was.box, place.box)) continue
-      const replaces = [...before.controls].some(
-        // 同じ行の中で並んで動いた操作は、互いの位置に来たとはみなさない
-        ([other, old]) => (other !== control || replaced) && near(old.box, place.box) && !(was && !replaced && old.row === place.row && now.has(other))
-      )
-      if (sliding || replaces) this.settle(control as HTMLElement)
+      const own = control === this.acted?.control && this.recordOf(place.row) === this.acted.record
+      if (was && (!replaced || own) && !sliding && samePlace(was.box, place.box)) continue
+      // 同じ行の中で並んで動いた操作は、互いの位置に来たとはみなさない
+      const cameTo = (other: Element, old: Place, slop: number) => old.identity !== place.identity && near(old.box, place.box, slop) && !(was && !replaced && old.row === place.row && now.has(other))
+      if (sliding || [...before.controls].some(([other, old]) => cameTo(other, old, TOUCH_SLOP)) || this.left.some((old) => cameTo(old.control, old, 0))) this.settle(control as HTMLElement)
     }
+    for (const [control, old] of before.controls) if (!samePlace(old.box, control.getBoundingClientRect())) this.left.push({ ...old, control, until: time + SETTLE_MS })
   }
 
   // ---------------------------------------------------------------- 位置
   /**
-   * 位置を保つ一覧。ポインターかフォーカスが中にあるものを先に選び、なければ見えている最初のもの。
+   * 位置を保つ一覧。見えている最初のもの（一覧の中の変化では直さない。直すと、動いていない上の行が動く）。
    * ページの先頭とスクロールの途中（指で触れている間を含む）では保たない（ブラウザの scroll anchoring も、先頭では働かない）
    */
   private listToKeep(): Element | null {
     const { keep } = this.props
-    if (!keep || this.touching || performance.now() - this.lastScroll < SCROLLING_MS) return null
+    if (!keep || hasAnchoring() || this.touching || performance.now() - this.lastScroll < SCROLLING_MS) return null
     if ([...this.root.querySelectorAll(keep.unless)].some(inWindow)) return null
-    const lists = [...this.root.querySelectorAll(keep.lists)].filter((list) => inWindow(list) && (scrollerOf(list)?.scrollTop ?? 0) > 0)
-    return lists.find((list) => list.matches(":hover")) ?? lists.find((list) => list.contains(document.activeElement)) ?? lists[0] ?? null
+    return [...this.root.querySelectorAll(keep.lists)].find((list) => inWindow(list) && (scrollerOf(list)?.scrollTop ?? 0) > 0) ?? null
   }
 
   private restore(list: Element, top: number) {
@@ -285,13 +296,16 @@ class PressOrigin extends React.Component<PressOriginProps> {
     return this.props.records.map((attribute) => `[${attribute}]`).join()
   }
 
+  private recordOf(row: Element | null) {
+    return JSON.stringify(this.props.records.map((attribute) => row?.getAttribute(attribute)))
+  }
+
   /** どの対象の、どの操作か */
   private identityOf(control: Element) {
-    const row = this.rowOf(control)
     let name = control.getAttribute("aria-label") ?? control.textContent ?? ""
     // 相対の日時（「3 分前」）が進んでも、別の操作とはみなさない
     for (const time of control.querySelectorAll("time")) name = name.replace(time.textContent ?? "", "")
-    return JSON.stringify([...this.props.records.map((attribute) => row?.getAttribute(attribute)), name])
+    return this.recordOf(this.rowOf(control)) + name
   }
 
   /** 見えている操作の対象と位置 */
@@ -344,7 +358,7 @@ class PressOrigin extends React.Component<PressOriginProps> {
     const identity = own && this.identityOf(own)
     // 行の操作ではないところで押し始めた場合の、押せる操作。操作の近くを押したタッチの click は、近くの操作に届く
     const around = own ? null : this.placed(this.controlsInRows())
-    for (const control of around?.keys() ?? []) if (isStopped(control)) around?.delete(control)
+    for (const control of around?.keys() ?? []) if (isStopped(control) || this.settling.has(control)) around?.delete(control)
     /** 押し始めたときに見ていた位置にある、同じ対象の操作か。行の外は、行の外で押し始めた場合だけ通す */
     const seen = (event: Event) => {
       const reached = controlOf(event)
@@ -360,7 +374,12 @@ class PressOrigin extends React.Component<PressOriginProps> {
       view: window,
       reaches: seen,
       // 行の外で始まり、行の外に届いた click には関わらない
-      accepts: (event, first) => seen(event) && ((live && first) || (!own && !this.reachesRow(event))),
+      accepts: (event, first) => {
+        if (!seen(event) || !((live && first) || (!own && !this.reachesRow(event)))) return false
+        this.acted = own && { control: own, record: this.recordOf(this.rowOf(own)) }
+        setTimeout(() => (this.acted = null))
+        return true
+      },
     })
   }
 
