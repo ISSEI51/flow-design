@@ -43,6 +43,7 @@
       "patterns-integration-recheck.spec.ts",
       "patterns-integration-system-notifications.spec.ts",
       "patterns-label-row-wrap.spec.ts",
+      "press-origin.spec.ts",
       "system-account-app.spec.ts",
       "system-account-auth-logic.spec.ts",
       "system-account-auth.spec.ts",

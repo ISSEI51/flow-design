@@ -1599,6 +1599,7 @@
         "field",
         "foundation",
         "select",
+        "support-lib-press-origin",
         "support-lib-utils",
         "table"
       ],
@@ -2111,6 +2112,7 @@
         "data-states",
         "foundation",
         "skeleton",
+        "support-lib-press-origin",
         "support-lib-utils",
         "support-patterns-scope-guard"
       ],
@@ -2224,6 +2226,7 @@
         "popover",
         "section-layout",
         "skeleton",
+        "support-lib-press-origin",
         "support-lib-utils",
         "support-pages-dashboard-dashboard-parts",
         "support-patterns-access-decision",
@@ -4027,15 +4030,13 @@
       },
       "document": "docs/web/stack.md",
       "registryDependencies": [
-        "button",
         "foundation",
         "settings",
-        "support-lib-utils",
+        "support-lib-press-origin",
+        "support-pages-settings-settings-frame",
         "switch"
       ],
-      "npmDependencies": [
-        "lucide-react@1.80.0"
-      ],
+      "npmDependencies": [],
       "status": "verified",
       "auxiliary": true,
       "install": null,
@@ -4534,6 +4535,7 @@
       "registryDependencies": [
         "button",
         "foundation",
+        "support-lib-press-origin",
         "support-lib-surface",
         "support-lib-utils",
         "third-party-notices"
