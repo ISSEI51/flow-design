@@ -273,9 +273,10 @@ Dialog と Sheet の中の操作は、その中で `useBlockedPress` を使う�
 | 一覧の位置（`keep`） | 一覧の上の内容の高さが変わったら、スクロールの位置を直し、`lists` の一覧を画面の同じ位置に保つ。scroll anchoring のないブラウザ（Safari 26）だけで働く。ほかのブラウザでは、読んでいる行をブラウザが保つ。一覧の中の変化では直さない。ページの先頭、スクロールの途中、指で触れている間、`unless` の領域が見えている間は直さない（新しい内容を画面の外へ送らない）。この場合は、上の 2 つの規則が働く |
 
 - `records` には、1 つの対象の範囲（行）が持つ属性の名前を渡す。操作の名前がどの行も同じ（「承認」）でも、対象を区別する。
+- 押した結果で、同じ行の同じボタンがすぐに別の操作に替わる場合は、替わった操作もすぐに押せる。そのため、1 つのボタンを、操作からその取り消し（「承認」から「承認を取り消す」）へ、間を置かず、確認もせずに替えない。ダブルクリックで、取り消しまで実行する。
 - 支援技術が送る、ポインターもキーも伴わない click には関わらない。
 - shadow root の中でも、操作は動く。`open` の場合は、最初に行の操作を押した後から規則が働く。`closed` の場合は、規則は働かない。
-- 使う部品：Operational Dashboard、通知の種類と受け取り方の表、`ImportResultSummary`、`Toaster`、`NotificationCenter`。`BulkResultAlert` は、同じファイルの `usePressOrigin` を使う（[bulk-actions.md](bulk-actions.md#結果の中のボタン)）。Registry から 1 つずつ入れる場合も、`registryDependencies` で `lib/press-origin.ts` が一緒に入る。
+- 使う部品：Operational Dashboard、通知の種類と受け取り方の表、`ImportResultSummary`、Import のページ（開始のボタンと、`ImportResultSummary` の外の再処理のボタン）、`Toaster`、`NotificationCenter`。`BulkResultAlert` は、同じファイルの `usePressOrigin` を使う（[bulk-actions.md](bulk-actions.md#結果の中のボタン)）。Registry から 1 つずつ入れる場合も、`registryDependencies` で `lib/press-origin.ts` が一緒に入る。
 
 ### 権限の管理
 
