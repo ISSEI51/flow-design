@@ -1,4 +1,5 @@
 import { StrictMode, useState } from "react"
+import { flushSync } from "react-dom"
 import { createRoot } from "react-dom/client"
 
 import { GlassProvider } from "@/glass/glass"
@@ -22,6 +23,11 @@ type Options = {
   rows?: string
   /** 操作の内容 */
   payload?: unknown
+  /** 検索条件の全件を対象にした操作（省略か null は、行を対象にした操作） */
+  query?: { key: string; excluded?: string[] } | null
+  scope?: string
+  /** 要求そのものの失敗。行ごとの結果はない */
+  requestError?: "failed" | "unknown" | null
 }
 const items = (count: number, outcome: "succeeded" | "failed" | "unknown", from: string, retryable = true) =>
   Array.from({ length: count }, (_, i) => ({ id: `${from}-${i + 1}`, outcome, message: outcome === "failed" ? "x" : undefined, retryable }))
@@ -29,18 +35,21 @@ const calls = { retry: 0, check: 0, dismiss: 0 }
 
 function Harness() {
   const [o, setOptions] = useState<Options>({})
-  Object.assign(window, { __bulkResult: { calls, set: (next: Options) => setOptions((prev) => ({ ...prev, ...next })) } })
-  const { action = "アーカイブ", succeeded = 1, failed = 1, fixed = 0, unknown = 1, rows = "" } = o
+  // 呼んだ時点で描画する（検品の次の操作が、描画の前に届かないようにする）
+  const set = (next: Options) => flushSync(() => setOptions((prev) => ({ ...prev, ...next })))
+  Object.assign(window, { __bulkResult: { calls, set } })
+  const { action = "アーカイブ", rows = "", query, scope, requestError } = o
+  const { succeeded = 1, failed = 1, fixed = 0, unknown = 1 } = requestError ? { succeeded: 0, failed: 0, fixed: 0, unknown: 0 } : o
   const total = succeeded + failed + fixed + unknown
   const summary: BulkSummary = {
     action,
-    target: { kind: "ids", ids: [] },
+    target: query ? { kind: "query", query: query.key, queryKey: query.key, excludedIds: query.excluded ?? [], expectedCount: null, scope } : { kind: "ids", ids: [], scope },
     payload: o.payload ?? null,
     succeeded: items(succeeded, "succeeded", `${rows}s`),
     failed: [...items(failed, "failed", `${rows}f`), ...items(fixed, "failed", `${rows}x`, false)],
     unknown: items(unknown, "unknown", `${rows}u`),
-    requestError: null,
-    integrity: { missing: 0, duplicates: 0, unexpected: 0, invalid: 0, confirmedCount: total, unreported: null, overReported: 0, unexpectedIds: [], expectedCount: total, countChanged: false, reconciled: true, complete: true },
+    requestError: requestError ? { outcome: requestError, message: "x" } : null,
+    integrity: { missing: 0, duplicates: 0, unexpected: 0, invalid: 0, confirmedCount: total, unreported: null, overReported: 0, unexpectedIds: [], expectedCount: total, countChanged: false, reconciled: !requestError, complete: !requestError },
   }
   return (
     <main className="p-4">
