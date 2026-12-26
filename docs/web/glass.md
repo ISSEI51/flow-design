@@ -156,4 +156,4 @@ App Shell に置く場合は、`AppShell` に `isolate`、`AppShellBody` に `bg
 
 ## 6. 検品
 
-`preview/tests/glass.spec.ts`。プレビューでは、URL に `?surface=glass`、または `?surface=menu,control` を付けると確認できる。
+`preview/tests/glass.spec.ts`。プレビューでは、URL に `?surface=glass`、または `?surface=menu,control` を付けると確認できる。公式サイトの Gallery は、最初からガラスで表示する（[Gallery](registry-gallery/gallery.md#surface)）。
