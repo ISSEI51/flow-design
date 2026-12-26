@@ -348,6 +348,24 @@ for (const name of ["Data List", "integration example"] as const) {
   })
 }
 
+for (const name of ["Data List", "integration example"] as const) {
+  test(`bulk result, ${name}: when the check finds every row completed after the reader left the result, the focus does not move @webkit`, async ({ page }) => {
+    const scene = scenes[name]
+    await scene.open(page, { applied: true, failed: false })
+    await settled(page)
+    await scene.holdCheck(page)
+    await button(page, CHECK).click()
+    // 結果が現れた後の 1 秒間は、失われたフォーカスを結果に戻す。その後に、利用者が結果の外を押した
+    await wait(page, 1100)
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+    await scene.answer(page)
+    await expect(alertOf(page)).toHaveCount(0)
+    // フォーカスを移す処理は、1 秒以内に終わる
+    await wait(page, 1100)
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
+  })
+}
+
 test("bulk result, keyboard: the focus stays on the check button, the Tab key follows the visible order, and a held key sends nothing @webkit", async ({ page }, info) => {
   const scene = scenes["Data List"]
   await scene.open(page, { applied: false, failed: true })
@@ -399,6 +417,9 @@ test.describe("bulk result, values given by the product", () => {
   const none = { retry: 0, check: 0, dismiss: 0 }
   const enabled = (page: Page, name: RegExp) => expect(button(page, name)).toHaveAttribute("aria-disabled", "false")
   const stopped = (page: Page, name: RegExp) => expect(button(page, name)).toHaveAttribute("aria-disabled", "true")
+  /** ページの時計を止める。以後は run で進めた分だけ時間が過ぎるため、結果の置き換えと押下の間の実際の時間は、結果に影響しない */
+  const stopClock = async (page: Page) => page.clock.pauseAt((await page.evaluate(() => Date.now())) + 60_000)
+  const run = (page: Page, ms: number) => page.clock.runFor(ms)
   async function open(page: Page, query = "") {
     await page.route("**/ssr.html*", async (route) => {
       const res = await route.fetch()
@@ -454,8 +475,10 @@ test.describe("bulk result, values given by the product", () => {
 
   for (const input of ["pointer", "Enter", "Space"] as const) {
     test(`a retry pressed by ${input} just after its number changed is not run, not even later @webkit`, async ({ page }, info) => {
+      await page.clock.install()
       await open(page)
       await enabled(page, RETRY)
+      await stopClock(page)
       const press =
         input === "pointer"
           ? await pointer(page, info, RETRY)
@@ -467,9 +490,9 @@ test.describe("bulk result, values given by the product", () => {
       await expect(button(page, RETRY)).toHaveAttribute("aria-disabled", "true")
       await press.down()
       await press.up()
+      await run(page, 900)
       await enabled(page, RETRY)
       await expect(button(page, RETRY)).toBeFocused()
-      await afterPress(page)
       expect(await calls(page)).toEqual(none)
       // 押せるようになった後の押下は動く
       await press.down()
@@ -479,10 +502,11 @@ test.describe("bulk result, values given by the product", () => {
       await set(page, { failed: 3 })
       await expect(button(page, RETRY)).toHaveText("失敗した 3件を再試行")
       await press.down()
+      await run(page, 900)
       await enabled(page, RETRY)
       if (input !== "pointer") await page.keyboard.down(input)
       await press.up()
-      await afterPress(page)
+      await run(page, 900)
       expect(await calls(page)).toEqual({ ...none, retry: 1 })
     })
   }
@@ -521,23 +545,133 @@ test.describe("bulk result, values given by the product", () => {
   }
 
   test("a press just after another operation has replaced the result does not act; the close button and the retry are stopped for that time @webkit", async ({ page }, info) => {
+    await page.clock.install()
     await open(page)
     await set(page, { unknown: 0 })
     await enabled(page, RETRY)
+    await stopClock(page)
     for (const [name, rows] of [[RETRY, "b"], [CLOSE, "c"]] as const) {
       const press = await pointer(page, info, name)
       await set(page, { rows })
+      await expect(alertOf(page)).toContainText(`${rows}f-1`)
       await press.down()
       await press.up()
-      await wait(page, 900)
+      await run(page, 900)
       expect(await calls(page), name.source).toEqual(none)
     }
     await set(page, { rows: "d" })
     await stopped(page, RETRY)
     await stopped(page, CLOSE)
+    await run(page, 400)
+    await stopped(page, RETRY)
+    await stopped(page, CLOSE)
+    await run(page, 500)
     await enabled(page, RETRY)
     await enabled(page, CLOSE)
   })
+
+  // 検索条件の全件を対象にした操作。要求そのものが失敗した結果には、行がない
+  const q1 = { key: "q1", excluded: ["a", "b"] }
+  const failedQuery = { query: q1, requestError: "failed" }
+  const replaced = [
+    ["the failure of another query", failedQuery, { query: { key: "q2", excluded: ["a", "b"] } }],
+    ["the failure of the same query with other excluded rows", failedQuery, { query: { key: "q1", excluded: ["a"] } }],
+    ["the failure of the same query in another workspace", { ...failedQuery, scope: "w1" }, { scope: "w2" }],
+    ["the same rows in another workspace", { unknown: 0, scope: "w1" }, { scope: "w2" }],
+    ["another query that has a part of the same rows", { query: q1, unknown: 0, failed: 2 }, { query: { key: "q2" }, failed: 1 }],
+    ["rows, after a query whose rows are not known", failedQuery, { query: null, requestError: null, unknown: 0 }],
+    ["a query, after an operation on rows", { unknown: 0 }, { query: q1 }],
+  ] as const
+  const again = /^もう一度実行$|再試行$/
+  for (const [kind, first, next] of replaced) {
+    test(`a press on the retry does not act on another operation: ${kind} @webkit`, async ({ page }, info) => {
+      await page.clock.install()
+      await open(page)
+      await stopClock(page)
+      /** 別の操作の結果をはさんで、最初の結果を示し、押せるようになるまで時間を進める */
+      const begin = async () => {
+        await set(page, { action: "別の操作", query: null, requestError: null })
+        await set(page, { action: "アーカイブ", scope: undefined, succeeded: undefined, failed: undefined, unknown: undefined, ...first })
+        await run(page, 900)
+        await enabled(page, again)
+      }
+      await begin()
+      const press = await pointer(page, info, again)
+      // 押している間に置き換わる。止めておく時間が過ぎてから離す
+      await press.down()
+      await set(page, next)
+      await run(page, 900)
+      await press.up()
+      await run(page, 900)
+      expect(await calls(page), "during the press").toEqual(none)
+      // 置き換わった直後に押す
+      await begin()
+      await set(page, next)
+      const second = await pointer(page, info, again)
+      await second.down()
+      await second.up()
+      await run(page, 900)
+      expect(await calls(page), "just after the change").toEqual(none)
+      const third = await pointer(page, info, again)
+      await third.down()
+      await third.up()
+      await expect.poll(() => calls(page), "after the time has ended").toEqual({ ...none, retry: 1 })
+    })
+  }
+
+  test("a result after a retry is compared with the result of the retry, not with the first result: the whole query was run again @webkit", async ({ page }, info) => {
+    await page.clock.install()
+    await open(page)
+    await stopClock(page)
+    // 再試行の対象の行は、3 つの結果で同じ
+    const whole = { query: q1, succeeded: 1, failed: 1, unknown: 0 }
+    await set(page, whole)
+    await run(page, 900)
+    await set(page, { query: null, succeeded: 0, failed: 1 })
+    await run(page, 900)
+    await enabled(page, RETRY)
+    await set(page, whole)
+    for (const name of [RETRY, CLOSE]) {
+      const press = await pointer(page, info, name)
+      await press.down()
+      await press.up()
+    }
+    await run(page, 900)
+    expect(await calls(page)).toEqual(none)
+    await enabled(page, CLOSE)
+    await enabled(page, RETRY)
+  })
+
+  // 照会の応答と再試行の結果は、同じ操作の続き。「結果を閉じる」は、押している間に届いても閉じ、止まらない
+  const continued = [
+    ["the check of a query whose result was not known: it failed", { query: q1, requestError: "unknown" }, { requestError: "failed" }],
+    ["the check of a query whose result was not known: rows", { query: q1, requestError: "unknown" }, { requestError: null, unknown: 0 }],
+    ["the check of rows of a query", { query: q1 }, { unknown: 0 }],
+    ["the retry of a whole query: rows", failedQuery, { requestError: null }],
+    ["the retry of a whole query: it failed again", failedQuery, { query: { key: "q1", excluded: ["b", "a"] } }],
+    ["the retry of the failed rows of a query", { query: q1, succeeded: 5, failed: 3, unknown: 0 }, { query: null, succeeded: 0, failed: 2 }],
+    ["the check of rows", { failed: 2, unknown: 2 }, { unknown: 0 }],
+    ["the retry of failed rows", { succeeded: 5, failed: 3, unknown: 0 }, { succeeded: 0, failed: 2 }],
+  ] as const
+  for (const [kind, first, next] of continued) {
+    test(`the close button works when the same operation continues: ${kind} @webkit`, async ({ page }, info) => {
+      await page.clock.install()
+      await open(page)
+      await set(page, { ...first, scope: "w1" })
+      await run(page, 900)
+      await enabled(page, CLOSE)
+      await stopClock(page)
+      const press = await pointer(page, info, CLOSE)
+      const text = await alertOf(page).textContent()
+      await press.down()
+      await set(page, next)
+      if (kind !== "the retry of a whole query: it failed again") await expect(alertOf(page)).not.toHaveText(text!)
+      await enabled(page, CLOSE)
+      await press.up()
+      await run(page, 900)
+      expect(await calls(page)).toEqual({ ...none, dismiss: 1 })
+    })
+  }
 
   test("a result created again with the same values is the same result; the answer to the check does not stop the close button @webkit", async ({ page }, info) => {
     await open(page)

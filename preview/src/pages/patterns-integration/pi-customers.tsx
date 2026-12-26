@@ -313,6 +313,8 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
     setChecking(true)
     try {
       const state = await lookupPaused(ws, ids)
+      // 利用者が結果の外に移っていたら、フォーカスを動かさない（フォーカスした行まで画面が scroll するため）
+      const focusInResult = resultRef.current?.contains(document.activeElement) ?? false
       const resolved = action.resolveUnknown(
         ids.map((id) => (state[id] ? { id, outcome: "succeeded" as const } : { id, outcome: "failed" as const, message: i18nText("変更されていませんでした") })),
         { from }
@@ -327,7 +329,7 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
         )
         data.reload()
         // すべて完了した：結果の表示と、押したボタンがなくなる
-        if (notApplied.length === 0 && resolved === ids.length && isBulkFullySucceeded({ ...summary, unknown: [] })) keepFocus(() => root.current?.querySelector<HTMLElement>("[data-slot=data-table-row-trigger]") ?? searchRef.current)
+        if (focusInResult && notApplied.length === 0 && resolved === ids.length && isBulkFullySucceeded({ ...summary, unknown: [] })) keepFocus(() => root.current?.querySelector<HTMLElement>("[data-slot=data-table-row-trigger]") ?? searchRef.current)
       }
     } catch {
       toast({ variant: "destructive", title: i18nText("状態を確認できませんでした"), description: i18nText("時間をおいて、もう一度確認してください。") })
