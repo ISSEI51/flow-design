@@ -1,0 +1,58 @@
+import { StrictMode, useState } from "react"
+import { createRoot } from "react-dom/client"
+
+import { GlassProvider } from "@/glass/glass"
+import { BulkResultAlert } from "@/patterns/bulk-actions"
+import type { BulkSummary } from "@/patterns/bulk-selection"
+import "../app.css"
+
+// BulkResultAlert の検品だけに使う画面（preview/tests/bulk-result-press.spec.ts が ssr.html の client.tsx の代わりに開く）。
+// 模擬の画面では作れない組み合わせ（関数を渡さない、途中で外す、長い操作の名前、件数の多い結果）を、値だけで作る。
+type Options = {
+  action?: string
+  locale?: "ja" | "en"
+  succeeded?: number
+  failed?: number
+  fixed?: number
+  unknown?: number
+  retry?: boolean
+  check?: boolean
+  retrying?: boolean
+}
+const items = (count: number, outcome: "succeeded" | "failed" | "unknown", from: string, retryable = true) =>
+  Array.from({ length: count }, (_, i) => ({ id: `${from}-${i + 1}`, outcome, message: outcome === "failed" ? "x" : undefined, retryable }))
+const calls = { retry: 0, check: 0, dismiss: 0 }
+
+function Harness() {
+  const [o, setOptions] = useState<Options>({})
+  Object.assign(window, { __bulkResult: { calls, set: (next: Options) => setOptions((prev) => ({ ...prev, ...next })) } })
+  const { action = "アーカイブ", succeeded = 1, failed = 1, fixed = 0, unknown = 1 } = o
+  const total = succeeded + failed + fixed + unknown
+  const summary: BulkSummary = {
+    action,
+    target: { kind: "ids", ids: [] },
+    payload: null,
+    succeeded: items(succeeded, "succeeded", "s"),
+    failed: [...items(failed, "failed", "f"), ...items(fixed, "failed", "x", false)],
+    unknown: items(unknown, "unknown", "u"),
+    requestError: null,
+    integrity: { missing: 0, duplicates: 0, unexpected: 0, invalid: 0, confirmedCount: total, unreported: null, overReported: 0, unexpectedIds: [], expectedCount: total, countChanged: false, reconciled: true, complete: true },
+  }
+  return (
+    <main className="p-4">
+      <BulkResultAlert
+        summary={summary}
+        locale={o.locale}
+        retrying={o.retrying}
+        onRetryFailed={o.retry === false ? undefined : () => void calls.retry++}
+        onCheckLatest={o.check === false ? undefined : () => void calls.check++}
+        onDismiss={() => void calls.dismiss++}
+      />
+    </main>
+  )
+}
+
+const glass = new URLSearchParams(window.location.search).has("glass")
+const root = document.getElementById("root")!
+root.replaceChildren()
+createRoot(root).render(<StrictMode>{glass ? <GlassProvider><Harness /></GlassProvider> : <Harness />}</StrictMode>)
