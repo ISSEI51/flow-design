@@ -237,22 +237,24 @@ function resultKeyOf({ action, payload, target, succeeded, failed, unknown }: Bu
   } catch {
     // 文字にできない内容（循環する参照など）は、比べない
   }
-  const operation = JSON.stringify([action, content])
+  const operation = JSON.stringify([action, content, target.scope ?? null])
   const query = target.kind === "query" ? JSON.stringify([target.queryKey, [...target.excludedIds].sort()]) : null
   return JSON.stringify([operation, query, [...succeeded, ...failed, ...unknown].map((i) => i.id).sort()])
 }
 
 /**
- * 同じ操作の結果か。照会の応答は、行が同じで結果だけが変わる。再試行の結果は、前の結果の行の一部になる。
- * 操作の名前と内容が違う、または前の結果にない行を含む場合は、別の操作の結果
+ * 同じ操作の結果か。操作の名前、内容、スコープが同じで、次のどちらかの場合
+ * - 新しい結果の対象が検索条件：前の結果も、同じ検索条件（外した行を含む）。照会の応答と、要求全体の再試行の結果は、対象が変わらない
+ * - 新しい結果の対象が行：その行が、すべて前の結果にある。照会の応答は同じ行、再試行の結果は（検索条件の操作の後も）失敗した行だけになる。
+ *   行のない結果は、前の結果の一部かどうかわからないため、別の操作の結果とする
  */
 function isSameOperation(before: string, now: string) {
   if (before === now) return true
   const [a, b] = [before, now].map((key) => JSON.parse(key) as [string, string | null, string[]])
   if (a[0] !== b[0]) return false
-  if (a[1] !== null && a[1] === b[1]) return true
+  if (b[1] !== null) return a[1] === b[1]
   const rows = new Set(a[2])
-  return b[2].every((id) => rows.has(id))
+  return b[2].length > 0 && b[2].every((id) => rows.has(id))
 }
 
 type ResultAction = "check" | "retry"
@@ -362,6 +364,8 @@ function BulkResultAlert({
   const shownRetryKey = order.includes("retry") ? retryKey : null
   const [seen, setSeen] = React.useState({ result: resultKey, retry: shownRetryKey })
   const newResult = !isSameOperation(seen.result, resultKey)
+  // 同じ操作の続きは、見た結果とする。次の結果は、最初の結果ではなく、直前の結果と比べる（再試行の後に、全体をもう一度実行した結果など）
+  if (!newResult && seen.result !== resultKey) setSeen({ result: resultKey, retry: seen.retry })
   React.useEffect(() => {
     if (!newResult && (retrying || shownRetryKey === seen.retry)) return
     // 新しい結果を描画した後から数える（表示が遅れても、見える前に押せるようにしない）
