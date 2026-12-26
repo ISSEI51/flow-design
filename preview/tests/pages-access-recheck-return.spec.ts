@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
-import { openAppAs } from "./pages-app-helpers"
+import { contentReady as ready, openAppAs } from "./pages-app-helpers"
 import { collectPageErrors } from "./page-errors"
 
 // 最新の権限の確認が、知らせを示さずに成功した場合の、読んでいた場所とフォーカス（RecheckReturn の checking。item 76）。
@@ -35,27 +35,6 @@ async function open(page: Page, route: string, user = "usr_sato") {
   // ホームになり得る画面は、利用開始の準備の状態が決まるまで操作できない（inert）。フォーカスを置く前に、終わるまで待つ
   await expect(page.locator("[data-layout-pending]")).toHaveCount(0)
   await ready(page)
-}
-/** 読み込み中の領域と要求がなく、main の高さと位置が続けて同じ */
-async function ready(page: Page) {
-  await expect
-    .poll(
-      () =>
-        page.evaluate(async () => {
-          const main = document.querySelector("main")!
-          const done = () => !main.querySelector("[data-status=loading], [data-slot=skeleton]") && window.__fdReference!.control.requests().every((r) => r.settled)
-          const read = () => `${main.scrollTop} ${main.scrollHeight}`
-          const first = read()
-          if (!done()) return false
-          for (let i = 0; i < 10; i++) {
-            await new Promise((r) => requestAnimationFrame(r))
-            if (!done() || read() !== first) return false
-          }
-          return true
-        }),
-      { timeout: 20_000 }
-    )
-    .toBe(true)
 }
 /** 権限の変更の知らせ（この利用者の権限は変わらない）を送り、確認の間の表示で止める */
 async function startCheck(page: Page, role = "rol_hq_viewer") {

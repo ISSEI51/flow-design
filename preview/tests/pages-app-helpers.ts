@@ -45,6 +45,32 @@ export async function openAppAs(page: Page, userId: string, query = "?route=dash
   await expect(page.getByTestId("app-shell")).toHaveAttribute("data-user", userId)
 }
 
+/**
+ * 画面の内容がそろうまで待つ：読み込み中の領域と、応答を待つ要求がなく、main の高さとスクロールの位置が 10 フレーム続けて同じ。
+ * 画面を移った直後に、main の下の方にある操作を押す前に使う。操作より下の内容でも、届いて main が低くなると、スクロールの位置の
+ * 最大値が下がり、操作が動く。Playwright が押す位置を確かめた後に動くと、押した位置に操作がない（run 51993844091）
+ */
+export async function contentReady(page: Page) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const main = document.querySelector("main")!
+          const done = () => !main.querySelector("[data-status=loading], [data-slot=skeleton]") && window.__fdReference!.control.requests().every((r) => r.settled)
+          const read = () => `${main.scrollTop} ${main.scrollHeight}`
+          const first = read()
+          if (!done()) return false
+          for (let i = 0; i < 10; i++) {
+            await new Promise((r) => requestAnimationFrame(r))
+            if (!done() || read() !== first) return false
+          }
+          return true
+        }),
+      { timeout: 20_000 }
+    )
+    .toBe(true)
+}
+
 /** Sidebar の入口（モバイルでは、メニューを開いてから選ぶ） */
 export async function openFromSidebar(page: Page, name: string) {
   const sidebar = page.getByTestId("app-sidebar")
