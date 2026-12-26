@@ -65,8 +65,11 @@ const holdSettling = (page: Page) =>
       return held.size
     }
   })
-/** 止めた時間を進める（実際の 0.5 秒）。止めた操作があったことも確かめる */
-const letSettle = async (page: Page) => expect(await page.evaluate(() => (window as Any).__letSettle() as number)).toBeGreaterThan(0)
+/** 止めた時間を進める（実際の 0.5 秒）。別の操作の位置に来た操作がある場合（moved）は、止めた操作があったことも確かめる */
+const letSettle = async (page: Page, moved = true) => {
+  const stopped = await page.evaluate(() => (window as Any).__letSettle() as number)
+  if (moved) expect(stopped).toBeGreaterThan(0)
+}
 const harness = (page: Page, file: string) =>
   page.route("**/ssr.html*", async (route) => {
     const response = await route.fetch()
@@ -419,8 +422,9 @@ test.describe("press origin: the result of an import", { tag: "@webkit" }, () =>
   }
 
   for (const locale of ["ja", "en"]) {
-    test(`the answer to the check: a press on 状態を確認 does not retry, during and just after it (${locale})`, async ({ page }, info) => {
+    test(`the answer to the check: a press on 状態を確認 does not retry, during and just after it (${locale})`, async ({ page, isMobile }, info) => {
       await open(page, locale)
+      const old = (await check(page).boundingBox())!
       // 上の端：応答の後に、再処理のボタンが重なる位置
       const at = await pointOf(check(page), 0.12)
       await holdSettling(page)
@@ -432,7 +436,11 @@ test.describe("press origin: the result of an import", { tag: "@webkit" }, () =>
       await press(page, info, at)
       await afterPress(page)
       await expect(sent(page)).toHaveCount(0)
-      await letSettle(page)
+      // 狭い画面では、再処理のボタンは「状態を確認」があった位置から離れている（重なるのは広い画面だけ）
+      const now = (await retry(page).boundingBox())!
+      const overlaps = now.y < old.y + old.height && old.y < now.y + now.height && now.x < old.x + old.width && old.x < now.x + now.width
+      expect(overlaps).toBe(!isMobile)
+      await letSettle(page, overlaps)
       await retry(page).click()
       await expect(sent(page)).toBeVisible()
     })
