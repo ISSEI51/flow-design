@@ -487,7 +487,8 @@ test.describe("unknown results across screens", { tag: "@webkit" }, () => {
       const auto = page.getByTestId("ops-auto")
       await expect(auto).toBeChecked()
       if (!automatic) {
-        await auto.click()
+        // 準備の操作。狭い幅では、直前に押したサイドバーの項目と同じ位置に来る。人より速い押下は止まるため、キーボードで切り替える
+        await auto.press("Space")
         await expect(auto).not.toBeChecked()
       }
       const check = page.getByTestId(`ops-application-check-${id}`)

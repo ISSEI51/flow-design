@@ -20,6 +20,8 @@ const calls: string[] = []
 const params = new URLSearchParams(window.location.search)
 const kind = params.get("kind")!
 const waits = params.has("waits")
+// 閉じると同時に、同じ配置の次の Dialog を開く
+const chained = params.has("next")
 
 function Layer({ open, set }: { open: boolean; set: (open: boolean) => void }): ReactElement {
   const { toast } = useToast()
@@ -59,7 +61,21 @@ function Layer({ open, set }: { open: boolean; set: (open: boolean) => void }): 
   }
 }
 
+function NextDialog({ open, close }: { open: boolean; close: () => void }): ReactElement {
+  return (
+    <Dialog open={open} onOpenChange={close}>
+      <DialogContent>
+        <DialogTitle>題名</DialogTitle>
+        <button type="button" data-next="" className="h-12 w-40 border" onClick={() => (calls.push("next"), close())}>
+          却下する
+        </button>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function Page() {
+  const [next, setNext] = useState(false)
   const [open, setOpen] = useState(false)
   Object.assign(window, { __layer: { calls, set: (next: boolean) => flushSync(() => setOpen(next)) } })
   return (
@@ -67,7 +83,8 @@ function Page() {
       <button type="button" data-behind="" className="fixed inset-0" onPointerDown={() => calls.push("behind down")} onClick={() => calls.push("behind")}>
         後ろ
       </button>
-      <Layer open={open} set={setOpen} />
+      <Layer open={open} set={(value) => (setOpen(value), chained && !value && setNext(true))} />
+      <NextDialog open={next} close={() => setNext(false)} />
       <Toaster />
     </ToastProvider>
   )

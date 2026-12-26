@@ -7,6 +7,7 @@ import * as React from "react"
 // 面の Portal の中に 1 つ置く（components/ui の各面が持つ。製品は何もしない）。何も描画しない。
 // - 止めるのは、最後に面の中を押した場所の近くの、面が閉じ始めてから、なくなって SETTLE_MS がたつまでの押下だけ。別の場所の押下は、すぐに動く。
 // - 面の外を押して閉じた場合は、面の中を押していないため、同じ場所の次の押下も動く（Dialog の背景の幕は、面の一部とみなす）。
+// - 閉じた後に新しく開いた面の中は、止めない（後ろではなく、前にある。確認を続けて処理する操作を妨げない）。
 // - 何かを開くだけの操作と文字の入力欄は、止めない。Select の選択肢は次の欄に重なることがあり、続けて入力する操作を妨げないため。
 // - 面が閉じた後に文字を入力したら、次の押下は繰り返しではないため、止めない。
 // - キーボードの操作と、スクリプトからの click() には関わらない。
@@ -19,8 +20,15 @@ const SAME_PLACE = 24
 // 押してもデータを変えない操作（Menu、Select、Dialog などを開くボタン、文字の入力欄）
 const HARMLESS = "[aria-haspopup], :read-write"
 
-/** gone は、ClosedLayer を持つ面がなくなったこと。持たない面（Tooltip など）は、なくなると分からないため、止める対象にしない */
-type Press = { layer: Element; x: number; y: number; gone: boolean }
+type Press = {
+  layer: Element
+  x: number
+  y: number
+  /** 押したときにあった Portal。後から加わった Portal は、新しく開いた面 */
+  portals: Set<Element>
+  /** ClosedLayer を持つ面がなくなったこと。持たない面（Tooltip など）は、なくなると分からないため、止める対象にしない */
+  gone: boolean
+}
 
 /** 面の中の最後の押下。面の外を押すと null */
 let last: Press | null = null
@@ -30,11 +38,13 @@ let mounted = 0
 
 const TYPES = ["pointerdown", "touchstart", "pointerup", "touchend", "mousedown", "mouseup", "click", "dblclick", "beforeinput"] as const
 
+const PORTAL = "[data-base-ui-portal]"
+
 /** 押したところを含む面。Portal の中の最も外側の、開いている要素（Menu の外を覆う透明な要素は、開いていることを示さない） */
 function layerOf(target: Element | null) {
   let layer: Element | null = null
   for (let el = target; el; el = el.parentElement) {
-    if (el.hasAttribute("data-base-ui-portal")) return layer
+    if (el.matches(PORTAL)) return layer
     if (el.matches("[data-open], [data-toast-id]")) layer = el
   }
   return null
@@ -71,11 +81,13 @@ function onEvent(event: Event) {
   if (event.type === "pointerdown") {
     const { isPrimary, button, clientX: x, clientY: y } = event as PointerEvent
     if (!isPrimary || button !== 0) return
-    refusing = last !== null && isClosed(last) && Math.hypot(x - last.x, y - last.y) < SAME_PLACE && !element?.closest(HARMLESS)
+    const portal = element?.closest(PORTAL)
+    const inNewLayer = portal && !last?.portals.has(portal)
+    refusing = last !== null && isClosed(last) && Math.hypot(x - last.x, y - last.y) < SAME_PLACE && !inNewLayer && !element?.closest(HARMLESS)
     if (!refusing) {
       const layer = layerOf(element)
       last = null
-      if (layer) remember({ layer, x, y, gone: false })
+      if (layer) remember({ layer, x, y, portals: new Set(document.querySelectorAll(PORTAL)), gone: false })
     }
   } else if (event.type === "mousedown" && last && isClosed(last) && !last.layer.contains(element)) {
     // 面の中に指を置いている間に面が閉じると、離した後の mousedown と click は後ろの操作に届く

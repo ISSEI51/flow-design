@@ -60,12 +60,12 @@ const holdSettling = (page: Page) =>
     }
   })
 
-async function open(page: Page, kind: string, { waits = false, slow = false } = {}): Promise<At> {
+async function open(page: Page, kind: string, { waits = false, slow = false, next = false } = {}): Promise<At> {
   await page.route("**/ssr.html*", async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, body: (await response.text()).replace("/src/ssr/client.tsx", "/src/ssr/closing-layer-harness.tsx") })
   })
-  await page.goto(`/ssr.html?kind=${kind}${waits ? "&waits" : ""}`)
+  await page.goto(`/ssr.html?kind=${kind}${waits ? "&waits" : ""}${next ? "&next" : ""}`)
   await page.waitForFunction(() => (window as Any).__layer)
   if (slow) await page.addStyleTag({ content: "[data-ending-style] { transition-duration: 60s !important }" })
   await holdSettling(page)
@@ -196,6 +196,20 @@ test.describe("止めない操作", { tag: "@webkit" }, () => {
       await expect(page.locator("#next-field")).toBeFocused()
     })
   }
+
+  test("続けて開いた次の確認は、同じ場所をすぐに押せる", async ({ page }, info) => {
+    const at = await open(page, "dialog", { next: true })
+    await press(page, info, at)
+    await expect(innerOf(page, "dialog")).toBeHidden()
+    await page.locator("[data-next]").hover()
+    await press(page, info, at)
+    await expect.poll(() => count(page, "next")).toBe(1)
+    // 次の確認が閉じた後は、後ろの操作を動かさない
+    await expect(page.locator("[data-next]")).toBeHidden()
+    await press(page, info, at)
+    await afterPress(page)
+    expect(await count(page, "behind")).toBe(0)
+  })
 
   test("閉じた後に文字を入力したら、同じ場所の操作もすぐに動く", async ({ page }, info) => {
     const at = await open(page, "sheet")
