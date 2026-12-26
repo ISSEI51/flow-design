@@ -157,9 +157,11 @@
 - 一度示したボタンは、使えなくなっても同じ位置に止めて残す（照会の後の「状態を確認」、接続が切れて `onRetryFailed` を渡さなくなった間の再試行）。フォーカスは保つ。後から加わるボタンは最後に置く。最初から関数を渡さないボタンは示さない。
 - 再試行できる失敗がなくなった再試行は外す。後ろにボタンがある場合は、場所だけを残す。
 - 見出しと再試行の文が照会の応答で変わりうる場合は、応答の後にありうる文の大きさを先に取り、ボタンを動かさない。狭い画面では、見出しが 1 行のときに 1 行分の余白が残ることがある。結果が不明な行がない結果では、何も取らない。
-- 「状態を確認」を押してから、製品が `retrying` で示す処理が終わるまで、「状態を確認」を Loading にし、再試行は止める。`retrying` を渡さない製品では、Loading を示さない。
-- 押し始めたボタンだけが動く（マウス、タッチ、Enter、Space）。止まっている間に押し始めた押下、押している間に件数が変わった再試行、Enter を押し続けたときの 2 回目以降は動かない。「結果を閉じる」は、押している間にボタンが動いても、押した位置で離せば閉じる。
-- 再試行の件数が変わったら（「1件」から「2件」）、新しい件数を描画してから 0.5 秒の間、再試行を止める。見たものに反応して押すまでの時間（およそ 0.25 秒）の 2 倍である。この間の押下は、後から実行しない。
+- 「状態を確認」を押してから、製品が `retrying` で示す処理が終わるまで、「状態を確認」を Loading にし、再試行は止める。`retrying` は、押した後の 1 秒以内に true になればよい（状態を後から知らせる取得の仕組みでも動く）。照会の間に `retrying` を渡さない製品では、Loading を示さない。
+- 押し始めたボタンだけが動く（マウス、タッチ、Enter、Space）。止まっている間に押し始めた押下、押している間に対象の行が変わった再試行、Enter を押し続けたときの 2 回目以降は動かない。「結果を閉じる」は、押している間にボタンが動いても、押した位置で離せば閉じる。離した位置に現れた別のもの（メニュー、表の行）は、押したことにしない。タッチを離した後に届く mousedown も止めるため、メニューは開かず、フォーカスも移らない。
+- 押している間に、別の操作の結果に置き換わった場合は、どのボタンも動かない（操作の名前、内容、行の ID を値で比べる。件数が同じでも動かない）。照会の応答と再試行の結果は、同じ操作の続きとして扱う。
+- 再試行の対象の行が変わったら（「1件」から「2件」）、新しい結果を描画してから 0.5 秒の間、再試行を止める。別の操作の結果に置き換わった場合は、「結果を閉じる」も止める。見たものに反応して押すまでの時間（およそ 0.25 秒）の 2 倍である。この間の押下は、後から実行しない。
+- shadow root の中でも動く。閉じた shadow root（`mode: "closed"`）では、その外で離した押下と、外に現れたものへの mousedown は止められない。
 
 ## 状態管理
 
@@ -199,7 +201,7 @@
 - 実行の開始は、製品が常に置いている読み上げの領域（`aria-live`）で 1 回だけ伝える。`BulkRunStatus` は表示と同時に挿入されるため、`role="status"` を付けない。進捗は Progress の値で伝える。
 - 結果は、失敗を含む場合は `BulkResultAlert` の `role="alert"`、すべて完了した場合は Toast。
 - 結果の見出し、件数、再試行の件数は `role="alert"` の中にあり、変わると読み上げの対象になる。再試行を止める 0.5 秒は、読み上げが終わる前に過ぎることがある。ボタンの順序、停止、再試行の件数の変化は、実際のスクリーンリーダーでは確かめていない（Playwright の Chromium と WebKit で、フォーカス、Tab キーの順序、`aria-disabled` を確かめた）。
-- 押したボタンが消えた場合は、フォーカスを `<body>` に落とさない。実行を始めたときは `BulkRunStatus`（`tabIndex={-1}`）、すべて完了した後は表の最初の行の名前のボタン（なければ検索欄）、失敗を含む場合は結果の表示へ移す。
+- 押したボタンが消えた場合は、フォーカスを `<body>` に落とさない。実行を始めたときは `BulkRunStatus`（`tabIndex={-1}`）、すべて完了した後は表の最初の行の名前のボタン（なければ検索欄）、失敗を含む場合は結果の表示へ移す。「状態を確認」ですべて完了と分かり、結果の表示が消えた場合も同じである（製品が移す）。
 - 実際のスクリーンリーダーでの読み上げの回数と順序は、確かめていない（`data-browsing.md` の「未検証の事項」）。
 
 ## 実装例
@@ -222,6 +224,19 @@ const action = useBulkAction<Query, Patch>({
     reload()
   },
 })
+// 結果が不明な行の照会。照会の間（checking）は retrying を渡し、「状態を確認」を Loading にする
+const [checking, setChecking] = useState(false)
+const checkLatest = async () => {
+  const from = action.capture()
+  setChecking(true)
+  try {
+    // 照会の結果で、完了か失敗に移す。確かめられなかった行は渡さない
+    action.resolveUnknown(await api.bulkStatus(action.summary.unknown.map((i) => i.id)), { from })
+    reload()
+  } finally {
+    setChecking(false)
+  }
+}
 
 <DataTableSelectionBar
   selectedCount={selection.mode === "ids" ? (selection.count ?? 0) : 0}
@@ -246,7 +261,7 @@ const action = useBulkAction<Query, Patch>({
 </DataTableSelectionBar>
 {/* すべて完了（不足も矛盾もない）の場合は Toast。それ以外は一覧の上に残す */}
 {action.summary && !isBulkFullySucceeded(action.summary) && (
-  <BulkResultAlert summary={action.summary} getItemLabel={nameOf} onRetryFailed={action.retryFailed} onCheckLatest={reload} onDismiss={action.dismiss} />
+  <BulkResultAlert summary={action.summary} getItemLabel={nameOf} onRetryFailed={action.retryFailed} onCheckLatest={checkLatest} onDismiss={action.dismiss} retrying={action.running !== null || checking} />
 )}
 ```
 
