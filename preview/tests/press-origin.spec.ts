@@ -465,6 +465,13 @@ test.describe("press origin: the result of an import", { tag: "@webkit" }, () =>
 
 // ---------------------------------------------------------------- 元に戻す（Toast）
 test("press origin: a press on 元に戻す does not undo the record of a newer notice @webkit", async ({ page }, info) => {
+  // 元に戻せる時間（10 秒。confirm-action.tsx の windowMs）を、遅い環境でも操作の途中で過ぎないよう、10 倍の長さにする
+  await page.addInitScript(() => {
+    const [now, set] = [Date.now, window.setTimeout.bind(window) as Any]
+    const from = now()
+    Date.now = () => from + (now() - from) / 10
+    window.setTimeout = ((run: () => void, ms?: number, ...args: unknown[]) => set(run, ms !== undefined && ms > 5000 ? ms * 10 : ms, ...args)) as Any
+  })
   await reference(page, "pages-data-list")
   await expect(page.getByTestId("data-list-count")).toHaveText(/\d/)
   const archive = async (index: number) => {
