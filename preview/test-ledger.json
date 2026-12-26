@@ -4,6 +4,7 @@
     "Components": [
       "advanced.spec.ts",
       "button.spec.ts",
+      "closing-layer.spec.ts",
       "cn.spec.ts",
       "data-display.spec.ts",
       "date.spec.ts",

@@ -278,6 +278,14 @@ Dialog と Sheet の中の操作は、その中で `useBlockedPress` を使う�
 - shadow root の中でも、操作は動く。`open` の場合は、最初に行の操作を押した後から規則が働く。`closed` の場合は、規則は働かない。
 - 使う部品：Operational Dashboard、通知の種類と受け取り方の表、`ImportResultSummary`、Import のページ（開始のボタンと、`ImportResultSummary` の外の再処理のボタン）、`Toaster`、`NotificationCenter`。`BulkResultAlert` は、同じファイルの `usePressOrigin` を使う（[bulk-actions.md](bulk-actions.md#結果の中のボタン)）。Registry から 1 つずつ入れる場合も、`registryDependencies` で `lib/press-origin.ts` が一緒に入る。
 
+**閉じた面を押した場所の次の押下。** Dialog、Alert Dialog、Sheet、Drawer、Popover、Dropdown Menu、Select、Combobox、Date Picker、Command Dialog、Toast は、押した結果か照会の応答で閉じる。ダブルクリックの 2 回目や、反応がないと思ってもう一度押した押下が、後ろの操作に届かないように、これらの部品が [`registry/lib/closed-layer.ts`](../../../registry/lib/closed-layer.ts) で止める。製品のコードには何も加えない。
+
+- 止めるのは、最後の押下がその面の中にあり、次の押下がその場所から 24px 未満の場合だけ。面が閉じ始めてから、なくなって 0.5 秒がたつまで止める。閉じる動きの途中の面の中の操作も、同じ場所の 2 回目の押下では動かない。
+- 別の場所の押下、キーボードの操作、スクリプトからの `click()` は、すぐに動く。フォーカスの移動先は変わらない。
+- 面の外を押して Menu や Select を閉じた場合は、同じ場所の次の押下もすぐに動く。Dialog の背景の幕は、面の一部とみなす。
+- 閉じた直後に次の Dialog が自動で開く場合も、同じ場所の押下は 0.5 秒の間止める（読んでいない確認を確定しない）。
+- 製品の E2E テストで、面の中を押して閉じた直後に、同じ座標を押す手順は、0.5 秒の間は動かない。
+
 ### 権限の管理
 
 - ロールの名前だけでなく、実際にできる操作を示す（Permission Matrix）。ロールの名前、説明、権限の一覧は製品のデータとして渡し、Registry で固定しない。RBAC、ABAC などの認可のモデルは製品が実装する。

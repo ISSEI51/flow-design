@@ -1,0 +1,228 @@
+import { expect, test, type Page, type TestInfo } from "@playwright/test"
+
+import { collectPageErrors } from "./page-errors"
+
+// 閉じた面を押した場所での次の押下を、後ろの操作に渡さない（registry/lib/closed-layer.ts）。
+// 画面は src/ssr/closing-layer-harness.tsx。後ろは、ウィンドウの全体を占める 1 つのボタンで、位置は字体に依らない。
+// mobile は実際のタッチ（CDP）、webkit-mobile は touchscreen.tap。
+collectPageErrors(test)
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any
+type At = { x: number; y: number }
+const KINDS = ["dialog", "alert-dialog", "sheet", "sheet-view", "drawer", "popover", "menu", "select", "combobox", "date-picker", "command", "toast"]
+
+const touch = async (page: Page) => {
+  const cdp = await page.context().newCDPSession(page)
+  return {
+    down: (at: At) => cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] }),
+    up: () => cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }),
+  }
+}
+const press = async (page: Page, info: TestInfo, at: At) => {
+  if (info.project.name === "webkit-mobile") return page.touchscreen.tap(at.x, at.y)
+  if (info.project.name === "mobile") {
+    const finger = await touch(page)
+    await finger.down(at)
+    return finger.up()
+  }
+  await page.mouse.move(at.x, at.y)
+  await page.mouse.down()
+  await page.mouse.up()
+}
+/** 何も起きないことを確かめる前に、離した後の click の処理が終わるまで待つ */
+const afterPress = (page: Page) => page.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(() => done(null)), 300)))
+
+const innerOf = (page: Page, kind: string) =>
+  kind === "toast"
+    ? page.getByRole("button", { name: "元に戻す" })
+    : kind === "date-picker"
+      ? page.locator("[data-slot=calendar] td button").nth(10)
+      : page.locator("[data-inner]")
+/** 後ろの操作と面の中の操作が動いた回数 */
+const count = (page: Page, call: string) => page.evaluate((c) => ((window as Any).__layer.calls as string[]).filter((x) => x === c).length, call)
+/** その位置の押下を、後ろの操作が受け取るまで待つ */
+const reachable = (page: Page, at: At) =>
+  expect.poll(() => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.hasAttribute("data-behind"), at)).toBe(true)
+
+/** 押下を止める 0.5 秒（closed-layer.ts の SETTLE_MS）だけを、letSettle まで進めない。CI では 1 回の操作に 0.4 秒かかることがあるため */
+const holdSettling = (page: Page) =>
+  page.evaluate(() => {
+    const set = window.setTimeout.bind(window) as Any
+    const held: (() => void)[] = []
+    window.setTimeout = ((run: () => void, ms?: number, ...args: unknown[]) => (ms === 500 && new Error().stack!.includes("closed-layer") ? -held.push(run) : set(run, ms, ...args))) as Any
+    ;(window as Any).__held = held
+    ;(window as Any).__letSettle = () => {
+      if (!held.length) return false
+      window.setTimeout = set
+      for (const run of held) run()
+      return true
+    }
+  })
+
+async function open(page: Page, kind: string, { waits = false, slow = false } = {}): Promise<At> {
+  await page.route("**/ssr.html*", async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: (await response.text()).replace("/src/ssr/client.tsx", "/src/ssr/closing-layer-harness.tsx") })
+  })
+  await page.goto(`/ssr.html?kind=${kind}${waits ? "&waits" : ""}`)
+  await page.waitForFunction(() => (window as Any).__layer)
+  if (slow) await page.addStyleTag({ content: "[data-ending-style] { transition-duration: 60s !important }" })
+  await holdSettling(page)
+  return reopen(page, kind)
+}
+async function reopen(page: Page, kind: string): Promise<At> {
+  if (kind === "toast") await page.evaluate(() => (window as Any).__toast())
+  else if (kind === "date-picker") await page.getByRole("button", { name: /カレンダー/ }).click()
+  else await page.evaluate(() => (window as Any).__layer.set(true))
+  const inner = innerOf(page, kind)
+  // 開く動きが終わり、操作が止まるまで待つ（trial の click は、実際の押下を送るため使わない）
+  await inner.hover()
+  const box = (await inner.boundingBox())!
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+}
+/** 時間は、面のない画面を描画してから数え始める */
+const letSettle = (page: Page) => expect.poll(() => page.evaluate(() => (window as Any).__letSettle())).toBe(true)
+
+test.describe("閉じた面を押した場所での次の押下", { tag: "@webkit" }, () => {
+  for (const kind of KINDS) {
+    test(`${kind}：面がなくなった直後の 2 回目の押下は、後ろの操作を動かさない。少し後の押下は動かす`, async ({ page }, info) => {
+      const at = await open(page, kind)
+      await press(page, info, at)
+      await expect(innerOf(page, kind)).toBeHidden()
+      await reachable(page, at)
+      expect(await count(page, "inner")).toBe(1)
+      await press(page, info, at)
+      await afterPress(page)
+      expect(await count(page, "behind down")).toBe(0)
+      expect(await count(page, "behind")).toBe(0)
+      await letSettle(page)
+      await press(page, info, at)
+      await expect.poll(() => count(page, "behind")).toBe(1)
+    })
+  }
+
+  // 閉じる動きの間、面は見えていても押下を受け取らない
+  for (const kind of ["popover", "menu", "select", "combobox"]) {
+    test(`${kind}：閉じる動きの途中の 2 回目の押下は、後ろの操作を動かさない`, async ({ page }, info) => {
+      const at = await open(page, kind, { slow: true })
+      await press(page, info, at)
+      await reachable(page, at)
+      await press(page, info, at)
+      await afterPress(page)
+      await expect(innerOf(page, kind)).toBeVisible()
+      expect(await count(page, "behind")).toBe(0)
+    })
+  }
+
+  for (const kind of ["dialog", "drawer", "popover", "menu"]) {
+    test(`${kind}：押した後に照会の応答で閉じても、同じ場所の押下は後ろの操作を動かさない`, async ({ page }, info) => {
+      const at = await open(page, kind, { waits: true })
+      await press(page, info, at)
+      await press(page, info, at)
+      // 開いている面の中の操作は、続けて押せる
+      await expect.poll(() => count(page, "inner")).toBe(2)
+      await page.evaluate(() => (window as Any).__layer.set(false))
+      await expect(innerOf(page, kind)).toBeHidden()
+      await press(page, info, at)
+      await afterPress(page)
+      expect(await count(page, "behind")).toBe(0)
+    })
+  }
+
+  test("前に閉じた面の時間が終わっても、後に閉じた面を押した場所の押下は止める", async ({ page }, info) => {
+    await open(page, "dialog")
+    await page.keyboard.press("Escape")
+    await expect(innerOf(page, "dialog")).toBeHidden()
+    await expect.poll(() => page.evaluate(() => (window as Any).__held.length)).toBeGreaterThan(0)
+    const at = await reopen(page, "dialog")
+    await press(page, info, at)
+    await reachable(page, at)
+    // 1 つ目の Dialog の時間だけを進める
+    await page.evaluate(() => (window as Any).__held.shift()())
+    await press(page, info, at)
+    await afterPress(page)
+    expect(await count(page, "behind")).toBe(0)
+  })
+
+  test("指を置いている間に Dialog が閉じても、離した位置の後ろの操作を動かさない", async ({ page }, info) => {
+    test.skip(info.project.name !== "mobile", "タッチを保持できるのは CDP だけ")
+    const at = await open(page, "dialog", { waits: true })
+    const finger = await touch(page)
+    await finger.down(at)
+    await page.evaluate(() => (window as Any).__layer.set(false))
+    await reachable(page, at)
+    await finger.up()
+    await afterPress(page)
+    expect(await count(page, "behind")).toBe(0)
+  })
+})
+
+test.describe("止めない操作", { tag: "@webkit" }, () => {
+  for (const kind of ["dialog", "menu", "toast"]) {
+    test(`${kind}：なくなった直後でも、別の場所の押下、キーボード、click() はすぐに動く`, async ({ page }, info) => {
+      const at = await open(page, kind)
+      await press(page, info, at)
+      await expect(innerOf(page, kind)).toBeHidden()
+      const behind = page.locator("[data-behind]")
+      await behind.evaluate((e: HTMLElement) => e.click())
+      expect(await count(page, "behind")).toBe(1)
+      await behind.focus()
+      await page.keyboard.press("Enter")
+      await expect.poll(() => count(page, "behind")).toBe(2)
+      await press(page, info, { x: at.x + 40, y: at.y })
+      await expect.poll(() => count(page, "behind")).toBe(3)
+    })
+  }
+
+  for (const kind of ["menu", "select"]) {
+    test(`${kind}：外を押して閉じた直後に、同じ場所を押せる。選んだ直後に、もう一度開ける`, async ({ page }, info) => {
+      await open(page, kind)
+      const outside = { x: 12, y: page.viewportSize()!.height - 12 }
+      await press(page, info, outside)
+      await expect(innerOf(page, kind)).toBeHidden()
+      expect(await count(page, "behind")).toBe(0)
+      await press(page, info, outside)
+      await expect.poll(() => count(page, "behind")).toBe(1)
+      const at = await reopen(page, kind)
+      await press(page, info, at)
+      await expect(innerOf(page, kind)).toBeHidden()
+      const trigger = (await page.locator("[data-trigger]").boundingBox())!
+      await press(page, info, { x: trigger.x + trigger.width / 2, y: trigger.y + trigger.height / 2 })
+      await expect(innerOf(page, kind)).toBeVisible()
+    })
+  }
+})
+
+test.describe("ダッシュボードの確認", { tag: "@webkit" }, () => {
+  const decided = (page: Page) => page.evaluate(() => (window as Any).__fdReference.control.requests("applications.decide").length as number)
+
+  test("却下の確認を閉じた後の 2 回目の押下は、後ろの「承認」を動かさない。次の却下は、続けて確定できる", async ({ page }, info) => {
+    await page.goto("/?locale=ja#/pages-operational-dashboard")
+    const rejects = page.locator("[data-testid^=ops-reject-]")
+    await expect(rejects.nth(2)).toBeVisible()
+    const confirm = page.getByRole("alertdialog").getByRole("button").last()
+    const ask = async () => {
+      await rejects.first().click()
+      await confirm.hover()
+      const box = (await confirm.boundingBox())!
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    }
+    const at = await ask()
+    // 残る行の「承認」を、確認のボタンの後ろに置く（配置は字体とウィンドウの幅で変わるため）
+    await page.locator("[data-testid^=ops-approve-]").last().evaluate((e, { x, y }) => {
+      document.body.append(Object.assign(document.createElement("style"), { textContent: `[data-behind-confirm] { position: fixed !important; left: ${x - 40}px; top: ${y - 20}px; width: 80px; height: 40px }` }))
+      e.setAttribute("data-behind-confirm", "")
+    }, at)
+    await holdSettling(page)
+    await press(page, info, at)
+    await expect(confirm).toHaveCount(0)
+    await press(page, info, at)
+    await afterPress(page)
+    expect(await decided(page)).toBe(1)
+    await letSettle(page)
+    await page.locator("[data-behind-confirm]").evaluate((e) => e.removeAttribute("data-behind-confirm"))
+    await press(page, info, await ask())
+    await expect.poll(() => decided(page)).toBe(2)
+  })
+})
