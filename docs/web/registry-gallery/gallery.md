@@ -14,7 +14,7 @@ Every preview starts with [glass](../glass.md); the surface control (「面」 /
 
 This is a choice of the Gallery only. A product that installs a Page has the standard surface until it adds `GlassProvider`; each Gallery page therefore links to the Docs page Glass. The previews in Docs and in Theme Builder keep the standard surface, except on the Docs page Glass.
 
-The preview frame renders its page at the first request, which names the language, theme and surface. It shows nothing before that, so the first picture is already the chosen one.
+The preview frame renders its page at the first request, which names the language, theme and surface. It shows nothing before that, so the first picture is already the chosen one. `connectPreview()` itself sends a request for the default picture (Japanese, light, standard surface) when its caller sends none at the ready signal.
 
 ## Product and preview boundary
 
