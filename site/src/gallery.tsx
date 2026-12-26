@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react"
 import { ArrowLeft, ArrowRight, ArrowUpRight, Maximize2, Minimize2, RotateCcw, ZoomIn } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { SurfaceElement } from "@/lib/surface"
+import { SurfaceElement, useSurface } from "@/lib/surface"
 import { galleryPages, pages, pageUrl, type Locale, type SitePage } from "./content"
 import { narrowGallery, useHydrated } from "./hydration"
 import { ManagedPreview } from "./managed-preview"
@@ -79,7 +79,9 @@ export function GalleryDetail({ locale, page, theme: siteTheme }: { locale: Loca
   const [chosenTheme, setTheme] = useState<SiteTheme>()
   const theme = chosenTheme ?? initial.theme
   const [brand, setBrand] = useState<Brand>("neutral")
-  const [surface, setSurface] = useState<PreviewSurface>("solid")
+  const [surface, setSurface] = useState<PreviewSurface>("glass")
+  // Where GlassProvider shows the standard surface on this page (reduced transparency, more contrast), it does so in the preview too.
+  const glassAvailable = useSurface("control") === "glass"
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
   const [chosenFull, setFull] = useState<boolean>()
   const full = chosenFull ?? initial.full
@@ -125,7 +127,7 @@ export function GalleryDetail({ locale, page, theme: siteTheme }: { locale: Loca
     document.addEventListener("keydown", onKeyDown)
     return () => document.removeEventListener("keydown", onKeyDown)
   }, [full])
-  const reset = () => { preview.current?.reset(); setBrand("neutral"); setSurface("solid") }
+  const reset = () => { preview.current?.reset(); setBrand("neutral"); setSurface("glass") }
   // At actual size a wider viewport scrolls sideways inside the stage. The stage then takes focus, and the Left and
   // Right Arrow keys (40 px, the usual line step), Home, and End move it. The stage handles these keys itself because
   // WebKit's native keyboard scrolling of the focused stage did not move on some presses.
@@ -158,12 +160,12 @@ export function GalleryDetail({ locale, page, theme: siteTheme }: { locale: Loca
       <div className="gallery-toolbar-selects">
         <SiteSelect label={locale === "ja" ? "テーマ" : "Theme"} value={theme} onValueChange={setTheme} options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]}/>
         <SiteSelect label={locale === "ja" ? "色" : "Color"} value={brand} onValueChange={setBrand} options={[{ value: "neutral", label: "Neutral" }, { value: "blue", label: "Blue" }, { value: "violet", label: "Violet" }]}/>
-        <SiteSelect label={locale === "ja" ? "面" : "Surface"} value={surface} onValueChange={setSurface} options={[{ value: "solid", label: locale === "ja" ? "標準" : "Standard" }, { value: "glass", label: locale === "ja" ? "ガラス" : "Glass" }]}/>
+        <SiteSelect label={locale === "ja" ? "面" : "Surface"} value={glassAvailable ? surface : "solid"} disabled={!glassAvailable} onValueChange={setSurface} options={[{ value: "solid", label: locale === "ja" ? "標準" : "Standard" }, { value: "glass", label: locale === "ja" ? "ガラス" : "Glass" }]}/>
       </div>
       <div className="gallery-toolbar-actions"><Button variant={!scaled && fitScale < 1 ? "default" : "outline"} size="sm" className="gallery-zoom rounded-full" aria-pressed={!scaled} aria-disabled={fitScale >= 1 || undefined} title={fitScale >= 1 ? locale === "ja" ? "画面全体がすでに実寸で収まっています" : "The whole viewport already fits at actual size" : undefined} onClick={() => { if (fitScale < 1) setActualSize(!actualSize) }}><ZoomIn size={16} aria-hidden="true" />{locale === "ja" ? "実寸" : "Actual size"}</Button><Button variant="outline" size="sm" className="rounded-full" onClick={reset}><RotateCcw size={16} aria-hidden="true" />{locale === "ja" ? "初期化" : "Reset"}</Button><Button variant="outline" size="sm" className="rounded-full" ref={fullButton} onClick={() => setFullscreen(!full)}>{full ? <Minimize2 size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}{full ? locale === "ja" ? "閉じる" : "Exit" : locale === "ja" ? "全画面" : "Fullscreen"}</Button></div>
     </SurfaceElement>
     <div ref={stage} className="gallery-stage" role="region" aria-label={locale === "ja" ? "操作可能な画面" : "Interactive screen"} tabIndex={scrolls ? 0 : undefined} onKeyDown={scrolls ? onStageKeyDown : undefined}><noscript><img className="gallery-stage-image" src={imageUrl(page, locale)} alt={page[locale].heading} /></noscript><div className="gallery-stage-inner" data-needs-js data-unmeasured={area ? undefined : ""} style={frameStyle}><ManagedPreview ref={preview} id={item.previewId} locale={locale} theme={theme} brand={brand} surface={surface} width={area ? activeWidth : undefined} onStatus={setStatus} /></div></div>
     <p className="gallery-status" data-needs-js role="status">{status === "loading" ? locale === "ja" ? "画面を読み込んでいます…" : "Loading screen…" : status === "error" ? locale === "ja" ? "画面を読み込めませんでした。" : "The screen could not load." : readyText}</p>
-    {!full && <div className="gallery-detail-notes"><section><h2>{locale === "ja" ? "設計の要点" : "Design notes"}</h2><p>{item.note[locale]}</p><a href={pageUrl(locale, installationPage?.id ?? "docs")}>{locale === "ja" ? "Docs で導入方法を見る" : "Read installation in Docs"}<ArrowRight size={16} aria-hidden="true" /></a><a href={`https://github.com/ISSEI51/flow-design/blob/main/${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "Page の設計資料" : "Page design reference"}<ArrowUpRight size={16} aria-hidden="true" /></a></section><section><h2>{locale === "ja" ? "使用する Patterns" : "Patterns used"}</h2>{allPatterns.length ? <ul>{allPatterns.map((source) => { const pattern = pages.find((candidate) => candidate.docs?.layer === "pattern" && candidate.source === source); return <li key={source}><a href={pattern ? pageUrl(locale, pattern.id) : `https://github.com/ISSEI51/flow-design/blob/main/${source}`} target={pattern ? undefined : "_blank"} rel={pattern ? undefined : "noreferrer"}>{pattern?.[locale].heading ?? source.split("/").at(-1)?.replace(".md", "").replaceAll("-", " ")}{pattern ? <ArrowRight size={15} aria-hidden="true" /> : <ArrowUpRight size={15} aria-hidden="true" />}</a></li> })}</ul> : <a href={pageUrl(locale, "docs")}>{locale === "ja" ? "Docs で Patterns を見る" : "Explore Patterns in Docs"}<ArrowRight size={16} aria-hidden="true" /></a>}</section></div>}
+    {!full && <div className="gallery-detail-notes"><section><h2>{locale === "ja" ? "設計の要点" : "Design notes"}</h2><p>{item.note[locale]}</p><a href={pageUrl(locale, installationPage?.id ?? "docs")}>{locale === "ja" ? "Docs で導入方法を見る" : "Read installation in Docs"}<ArrowRight size={16} aria-hidden="true" /></a><a href={pageUrl(locale, "docs-glass")}>{locale === "ja" ? "Docs でガラスの使い方を見る" : "Read about glass in Docs"}<ArrowRight size={16} aria-hidden="true" /></a><a href={`https://github.com/ISSEI51/flow-design/blob/main/${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "Page の設計資料" : "Page design reference"}<ArrowUpRight size={16} aria-hidden="true" /></a></section><section><h2>{locale === "ja" ? "使用する Patterns" : "Patterns used"}</h2>{allPatterns.length ? <ul>{allPatterns.map((source) => { const pattern = pages.find((candidate) => candidate.docs?.layer === "pattern" && candidate.source === source); return <li key={source}><a href={pattern ? pageUrl(locale, pattern.id) : `https://github.com/ISSEI51/flow-design/blob/main/${source}`} target={pattern ? undefined : "_blank"} rel={pattern ? undefined : "noreferrer"}>{pattern?.[locale].heading ?? source.split("/").at(-1)?.replace(".md", "").replaceAll("-", " ")}{pattern ? <ArrowRight size={15} aria-hidden="true" /> : <ArrowUpRight size={15} aria-hidden="true" />}</a></li> })}</ul> : <a href={pageUrl(locale, "docs")}>{locale === "ja" ? "Docs で Patterns を見る" : "Explore Patterns in Docs"}<ArrowRight size={16} aria-hidden="true" /></a>}</section></div>}
   </div>
 }
