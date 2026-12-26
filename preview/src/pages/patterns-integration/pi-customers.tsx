@@ -22,6 +22,7 @@ import { useToast } from "@/components/ui/toast"
 import { useAppShell } from "@/patterns/app-shell"
 import { useBrowseData } from "@/patterns/browse-data"
 import { useBrowseQuery, type BrowseQuery } from "@/patterns/browse-query"
+import { useBlockedPress } from "@/patterns/blocked-press"
 import { BulkResultAlert, BulkRunStatus } from "@/patterns/bulk-actions"
 import { isBulkFullySucceeded, useBulkAction, useBulkSelection, type BulkTarget } from "@/patterns/bulk-selection"
 import { ConfirmActionDialog } from "@/patterns/confirm-action"
@@ -34,7 +35,7 @@ import { TableScrollArea } from "@/patterns/table-scroll-area"
 import { defaultListFilters, planLabel, regions, statusLabel, yen, type ListFilters, type PiCustomer } from "../../data/patterns-integration/model"
 import { exportCustomers, fetchCustomers, lookupPaused, matchingIds, pauseCustomers, peekCustomer, type ListPage } from "../../data/patterns-integration/server"
 import { ExportDialog, type ExportColumn } from "../forms-workflows/export-dialog"
-import { onlyOfflineReason, ProtectedContent, usePi } from "./pi-context"
+import { ActionReasons, ProtectedContent, reasonOf, uniqueReasons, usePi, type PiReason } from "./pi-context"
 import { customerSelectionLabel, displayCustomerName, Facts } from "./pi-parts"
 import { historyMarks, piHref } from "./pi-router"
 import { useInteractionText } from "../interaction-i18n"
@@ -116,7 +117,7 @@ function FilterSelect({ label, value, options, onChange, testId }: { label: stri
 export function CustomersScreen({ restore }: { restore: boolean }) {
   const i18nText = useInteractionText()
   const locale = usePreviewLocale()
-  const { ws, scope, dataScope, nav, permit, outageSeq, viewAccess, access, connectivity } = usePi()
+  const { ws, scope, dataScope, nav, permit, outageSeq, viewAccess, access } = usePi()
   const canImport = access.grants?.permissions.includes("edit") ?? false
   const { toast } = useToast()
   const { mainRef } = useAppShell()
@@ -379,10 +380,14 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
   // ---------------------------------------------------------------- エクスポート
   const [exportOrigin, setExportOrigin] = useState<"table" | "selection-bar" | null>(null)
   const selectedIds = selection.mode === "ids" ? selection.selectedIds : []
-  const exportBlocked = locked ? i18nText("一覧を取得し終えるまで操作できません") : exporting.reason
-  // 操作できない理由は、一覧の上に 1 回だけ見える文で示し、操作の部品から aria-describedby で参照する（同じ文を重ねない）
-  const reasons = [...new Set([exportBlocked, edit.reason].filter((r): r is string => r !== null))]
-  const reasonId = (r: string | null) => (r === null ? undefined : `pi-list-reason-${reasons.indexOf(r)}`)
+  // 取得中だけの理由は一時的な理由（pending）。取得中でも、権限か接続でエクスポートできない場合は、その理由を示す（取得し終えても使えないため）
+  const exportPending = locked && exporting.allowed
+  const exportReason: PiReason | null = exportPending ? { text: i18nText("一覧を取得し終えるまで操作できません"), kind: "pending" } : reasonOf(exporting)
+  const exportBlocked = exportReason?.text ?? null
+  // 操作できない理由は 1 か所に 1 回だけ置き、操作の部品から aria-describedby で参照する（同じ文を重ねない）
+  const reasons = uniqueReasons(exportReason, reasonOf(edit))
+  const reasonId = (r: string | null) => (r === null ? undefined : `pi-list-reason-${reasons.findIndex((x) => x.text === r)}`)
+  const { pressProps, pressReason } = useBlockedPress()
   const allSelectedExport = i18nText("検索結果全件の選択では、選んだ行のエクスポートはできません。表の上のエクスポートを使ってください")
   // 権限を失ったら、開いているエクスポートと確認を閉じる（古い権限で実行させない）
   useEffect(() => {
@@ -461,7 +466,7 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
         )}
       </PageHeader>
       <ProtectedContent label={i18nText("顧客の一覧")}>
-        <div ref={root} className="flex min-w-0 flex-col gap-4">
+        <div ref={root} className="flex min-w-0 flex-col gap-4" {...pressProps}>
           <div className="flex flex-wrap items-center gap-3">
             <DataTableSearch
               ref={searchRef}
@@ -496,6 +501,7 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
               variant="secondary"
               className="w-full sm:ml-auto sm:w-auto"
               disabled={exportBlocked !== null}
+              loading={exportPending && !data.refreshFailed && data.status !== "error"}
               focusableWhenDisabled
               aria-describedby={reasonId(exportBlocked)}
               onClick={() => setExportOrigin("table")}
@@ -505,15 +511,8 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
             </Button>
             </div>
           </div>
-          {reasons.length > 0 && (
-            <div className={onlyOfflineReason(reasons, connectivity) ? "sr-only" : "flex flex-col gap-1 text-ui text-muted-foreground"} data-testid="list-restrictions">
-              {reasons.map((r) => (
-                <p key={r} id={reasonId(r)}>
-                  {i18nText(r)}
-                </p>
-              ))}
-            </div>
-          )}
+          <ActionReasons reasons={reasons} idOf={reasonId} testId="list-restrictions" />
+          {pressReason}
 
           {summary && !isBulkFullySucceeded(summary) && (
             <div ref={resultRef} tabIndex={-1} className="outline-none" data-testid="bulk-result">
