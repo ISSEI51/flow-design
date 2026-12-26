@@ -63,7 +63,9 @@ import { GlassProvider } from "@/flow-design/glass/glass"
 - `muted` の面の上に置く Outline の Button にも、`surface="solid"` を付ける。ガラスの Outline は縁の光だけで表示し、枠と面のコントラストが 3:1 に届かないため、押せる範囲がわかりにくくなる。
 - 製品が `className` で背景の色を変えた Button などは、製品の色のまま表示する。
 - ガラスの部品では、`className` で指定した枠の色、影、文字の色は効かない。変える場合は `surface="solid"` を付ける。
-- 入力欄の上に重ねるアイコンなどを、DOM で入力欄より前に置く場合は、`absolute` のクラスを付け、Input、Textarea、Select、Combobox の入力欄と同じ親に置く。`glass.css` が、入力欄の上に描く。ほかの方法で位置を指定した要素と、親が違う要素は、入力欄の後に置くか、`z-index` を 1 以上にする。そうしないと、入力欄の背後としてぼけ、見えなくなる。
+- 入力欄の上に重ねるアイコンなどを、DOM で入力欄より前に置く場合は、`absolute` のクラスを付け、Input、Textarea、Select、Combobox の入力欄と同じ親に置く。`glass.css` が `z-index: 1` を付け、入力欄の上に描く。ほかの方法で位置を指定した要素と、親が違う要素は、入力欄の後に置くか、`z-index` を 1 以上にする。そうしないと、入力欄の背後としてぼけ、見えなくなる。
+- このアイコンの上に重ねる製品の要素（固定したバー、Overlay など）には、1 以上の `z-index` を付ける（DOM で入力欄より前にある場合は 2 以上）。
+- 入力欄の前に背景などの `absolute` の要素を置き、入力欄をその上に出す場合は、入力欄に `relative`、`absolute`、`fixed`、`sticky` のどれかのクラスを直接付ける。`md:relative` のような条件付きのクラスと、製品の CSS で指定した位置は判別しない。その場合は、前の要素に `z-0` を付ける。
 - ガラスの Dialog、Sheet、Popover などの中に置いた `position: fixed` の要素は、画面ではなく、その面が位置の基準になる（`backdrop-filter` の仕様）。画面を基準にする要素は、Portal で面の外に表示する。
 
 ### 浮かぶ Sidebar とヘッダー

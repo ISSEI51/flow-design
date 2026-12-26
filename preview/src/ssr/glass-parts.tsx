@@ -27,6 +27,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Toaster, ToastProvider, useToast } from "@/components/ui/toast"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { Surface, SurfaceGroup } from "@/lib/surface"
+import { cn } from "@/lib/utils"
 import { GlassProvider } from "@/glass/glass"
 import { FormActions } from "@/patterns/form-layout"
 import { PasswordInput } from "@/patterns/password-input"
@@ -111,17 +112,30 @@ const form = <><Content /><Content /><FormActions sticky><Button variant="second
 
 const command = <Command items={options}><CommandInput /><CommandList>{(item: (typeof options)[0]) => <CommandItem key={item.value} value={item}>{item.label}</CommandItem>}</CommandList></Command>
 
-/** 操作部品の上に重ね、DOM では操作部品より前に置いた要素。DataTableSearch と、製品が同じ形で作る欄 */
+/** 操作部品と重なり、DOM では操作部品より前に置いた要素。DataTableSearch と、製品が作る欄。検品は、要素の下か上にある欄の名前で区別する */
 const icon = "pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted-foreground"
 function Overlaid({ surface }: { surface?: Surface }) {
   return (
-    <div data-testid="overlaid" className="flex w-80 flex-col gap-4 p-6">
+    <div data-testid="overlaid" className="grid w-[56rem] grid-cols-3 items-start gap-4 p-6">
       <DataTableSearch value="" onValueChange={() => {}} placeholder="会社名で検索" />
       <div className="relative"><Search aria-hidden="true" className={icon} /><Input aria-label="行き先" className="pl-12" surface={surface} /></div>
       <div className="relative"><span className={icon}><Search aria-hidden="true" className="size-5" /></span><Textarea aria-label="備考" className="pl-12" surface={surface} /></div>
       <div className="relative"><Search aria-hidden="true" className={icon} /><Select items={items} defaultValue="a"><SelectTrigger aria-label="地域" className="pl-12" surface={surface}><SelectValue /></SelectTrigger></Select></div>
       <div className="relative"><Search aria-hidden="true" className={icon} /><Combobox items={options} defaultValue={options[0]} surface={surface}><ComboboxTrigger aria-label="担当の地域" className="pl-12"><ComboboxValue /></ComboboxTrigger></Combobox></div>
       <div className="relative"><Search aria-hidden="true" className={icon} /><Input aria-label="無効な欄" className="pl-12" disabled surface={surface} /></div>
+      <div className="relative"><Search aria-hidden="true" className={icon} /><span hidden>補足</span><Input aria-label="間に要素がある無効な欄" className="pl-12" disabled surface={surface} /></div>
+      {/* 1 つの親に、無効な欄と有効な欄 */}
+      {[true, false].map((first) => (
+        <div key={`${first}`} className="relative grid grid-cols-2 gap-2">
+          <Search aria-hidden="true" className={icon} /><Input aria-label={first ? "無効、有効の順の 1" : "有効、無効の順の 1"} className="pl-12" disabled={first} surface={surface} />
+          <Search aria-hidden="true" className={cn(icon, "left-[calc(50%+1.25rem)]")} /><Input aria-label={first ? "無効、有効の順の 2" : "有効、無効の順の 2"} className="pl-12" disabled={!first} surface={surface} />
+        </div>
+      ))}
+      {/* 背景の後に、位置を指定した欄。fixed の欄は、contain で親の中に置く */}
+      {(["relative", "absolute", "fixed", "sticky"] as const).map((position) => (
+        <div key={position} className="relative h-12 [contain:layout]"><div className="absolute inset-0 rounded-md bg-muted" /><Input aria-label={`${position} の欄`} className={position} surface={surface} /></div>
+      ))}
+      <div className="relative grid grid-cols-2 gap-2"><div className="absolute inset-y-0 left-0 w-1/2 rounded-md bg-muted" /><Input aria-label="relative の欄、その後に欄" className="relative" surface={surface} /><Input aria-label="後の欄" surface={surface} /></div>
     </div>
   )
 }
@@ -153,6 +167,7 @@ const steps: Record<string, (surface?: Surface) => React.ReactNode> = {
   actions: (surface) => <Dialog open><DialogContent surface={surface} className="h-[36rem]"><DialogTitle>条件</DialogTitle><DialogBody data-testid="scroll">{form}</DialogBody></DialogContent></Dialog>,
   "sheet-actions": (surface) => <Sheet open><SheetContent surface={surface}><SheetHeader><SheetTitle>条件</SheetTitle></SheetHeader><SheetBody data-testid="scroll">{form}</SheetBody></SheetContent></Sheet>,
   overlaid: (surface) => <Overlaid surface={surface} />,
+  "overlaid-dialog": () => <Dialog open><DialogContent className="sm:max-w-[62rem]"><DialogTitle>条件</DialogTitle><Overlaid /></DialogContent></Dialog>,
   "overlaid-table": () => <Table><TableBody><TableRow><TableCell><Overlaid /></TableCell></TableRow></TableBody></Table>,
   upload: (surface) => <FileUploadButton surface={surface} onFilesSelected={() => {}} />,
 }
