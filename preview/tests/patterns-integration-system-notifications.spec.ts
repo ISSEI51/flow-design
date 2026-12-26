@@ -101,8 +101,15 @@ test.describe("Patterns integration: system states, settings and notifications",
       await openApp(page, { route })
       await expect(page.getByTestId(below)).toBeVisible()
       if (stopped === "customers-export") await listReady(page)
-      if (stopped === "edit-submit") await editForm(page).getByLabel("社内のメモ").fill("接続の確認中の入力")
+      if (stopped === "edit-submit") {
+        const note = editForm(page).getByLabel("社内のメモ")
+        await note.fill("接続の確認中の入力")
+        // モバイルでは、入力欄にフォーカスがある間、保存の領域を画面の下に固定しない。欄を離れて、固定した状態で押す
+        await note.blur()
+      }
       await expect(page.getByTestId(stopped)).toHaveAttribute("aria-disabled", "false")
+      await page.getByTestId(stopped).scrollIntoViewIfNeeded()
+      await expect(page.getByTestId(stopped)).toBeInViewport({ ratio: 1 })
       const before = await page.getByTestId(below).boundingBox()
       await hold(page, "probe")
       await context.setOffline(true)
