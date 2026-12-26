@@ -263,7 +263,8 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
           submissionRef.current = "idle"
           return
         }
-      } else if (!(active instanceof Element && active.closest('[data-slot="confirm-action-dialog"], [data-slot="bulk-run-status"]'))) {
+      } else if (!(active instanceof Element && active.closest('[data-slot="confirm-action-dialog"], [data-slot="bulk-run-status"], [data-slot="bulk-result"]'))) {
+        // 閉じる途中の Dialog、実行中の表示、結果の中にある間は、なくなるまで待つ。
         // 利用者が別の有効な要素を選んだ場合は、後からフォーカスを奪わない。
         stop()
         return
