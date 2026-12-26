@@ -99,6 +99,8 @@ function IntegrityNote({ integrity, advice, label, locale = "ja" }: { integrity:
 // 再試行の対象の行か、操作が変わった後、ボタンを止めておく時間。利用者が新しい結果を見る前に始めた押下で、別の行を再試行しない。
 // 見たものに反応して押すまでの時間（およそ 0.25 秒）の 2 倍。この間の押下は、後から実行しない
 const RETRY_SETTLE_MS = 500
+// 「状態を確認」を押してから、製品が retrying を true にするまでに待つ時間
+const CHECK_START_MS = 1000
 // タッチの click は、指を離した後に遅れて届くことがある（blocked-press.tsx と同じ値）
 const TOUCH_CLICK_DELAY_MS = 700
 
@@ -345,9 +347,16 @@ function BulkResultAlert({
   const retryKey = requestError?.outcome === "failed" ? "all" : retryable.length > 0 ? JSON.stringify(retryable.map((i) => i.id).sort()) : null
   const order = useResultActions(action, { check: Boolean(onCheckLatest) && needsCheck, retry: Boolean(onRetryFailed) && retryKey !== null }, retryKey !== null)
   // 「状態を確認」を押してから、製品が retrying で示す処理が終わるまで。その間は、再試行ではなく「状態を確認」を処理中にする
-  const [checkPressed, setCheckPressed] = React.useState(false)
-  if (checkPressed && !(retrying && needsCheck)) setCheckPressed(false)
-  const checking = checkPressed && retrying && needsCheck
+  // retrying は、押下より少し後に true になることがある。true になる前に再試行を押した、または時間が過ぎた場合は、この照会の処理ではない
+  const [check, setCheck] = React.useState<"idle" | "pressed" | "running">("idle")
+  if (check !== "idle" && (!needsCheck || (check === "running" && !retrying))) setCheck("idle")
+  else if (check === "pressed" && retrying) setCheck("running")
+  const checking = check !== "idle" && retrying && needsCheck
+  React.useEffect(() => {
+    if (check !== "pressed") return
+    const timer = setTimeout(() => setCheck("idle"), CHECK_START_MS)
+    return () => clearTimeout(timer)
+  }, [check])
   // 利用者が見た結果と、再試行の対象の行。別の操作の結果に変わった直後は、閉じるボタンと再試行を、再試行の対象が変わった直後は再試行を止めておく
   const resultKey = resultKeyOf(summary)
   const shownRetryKey = order.includes("retry") ? retryKey : null
@@ -432,7 +441,7 @@ function BulkResultAlert({
                 disabled={!needsCheck || !onCheckLatest}
                 focusableWhenDisabled
                 onClick={() => {
-                  setCheckPressed(true)
+                  setCheck("pressed")
                   onCheckLatest?.()
                 }}
               >
@@ -448,7 +457,10 @@ function BulkResultAlert({
                 loading={retrying && !checking}
                 disabled={!onRetryFailed || retrying || retryKey === null || newResult || retryKey !== seen.retry}
                 focusableWhenDisabled
-                onClick={onRetryFailed}
+                onClick={() => {
+                  setCheck("idle")
+                  onRetryFailed?.()
+                }}
               >
                 {/* 結果が不明な行が失敗と分かると、件数が増える。幅が変わって次の行に移らないよう、増えた後の幅にしておく */}
                 {requestError?.outcome === "failed" ? (en ? "Run again" : "もう一度実行") : <SteadyText sizes={possibleRetries}>{retryText(retryable.length)}</SteadyText>}
