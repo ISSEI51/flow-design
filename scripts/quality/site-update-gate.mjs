@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url"
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const repository = "ISSEI51/flow-design"
 const initialVersion = "v0.1.0"
-const supportedVersions = [initialVersion, "v0.1.1", "v0.1.2", "v0.1.3", "v0.1.4", "v0.1.5", "v0.2.0"]
+const supportedVersions = [initialVersion, "v0.1.1", "v0.1.2", "v0.1.3", "v0.1.4", "v0.1.5", "v0.2.0", "v0.2.1"]
 export const releaseCommit = "48d9cdaaa0dd567de38aa4855a76e673c882f67d"
 export const releaseId = 473146679
 // Published identities after v0.1.0. Each is required once a later version is the published selection.
@@ -17,6 +17,7 @@ export const previousReleases = {
   "v0.1.3": { id: 495598602, commit: "bdb3cdbd0049eb18463ef3a3ea85ffc29494975a" },
   "v0.1.4": { id: 496863675, commit: "e2f1ac2a8444e05842c8246bd1fed2e4ad3757f3" },
   "v0.1.5": { id: 497349740, commit: "d4b2204baf16601c15bd75fda65285a0206ec140" },
+  "v0.2.0": { id: 497651489, commit: "388323b954509d230d79d00c21ff98424a1aade8" },
 }
 const requiredJobs = ["plan", "static", "site-browser"]
 const shaPattern = /^[0-9a-f]{40}$/
@@ -40,7 +41,7 @@ export async function verifySiteUpdate({ env, head, tagCommit, initialTagCommit,
   requireCondition(publishedVersions.length > 0 && release.cli === "4.23.1" &&
     Object.keys(release.versions ?? {}).length === publishedVersions.length &&
     publishedVersions.every((name) => release.versions[name]?.status === "released"),
-  "Site update requires the published v0.1.0, v0.1.1, v0.1.2, v0.1.3, v0.1.4, v0.1.5, or v0.2.0 selection")
+  "Site update requires the published v0.1.0, v0.1.1, v0.1.2, v0.1.3, v0.1.4, v0.1.5, v0.2.0, or v0.2.1 selection")
   // The versions between v0.1.0 (checked on its own) and the selected version.
   const previousVersions = publishedVersions.slice(1, -1)
   requireCondition(initialTagCommit === releaseCommit, "Local v0.1.0 tag does not resolve to the published commit")
