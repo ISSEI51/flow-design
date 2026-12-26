@@ -196,9 +196,10 @@
        同じ層に DOM の順で描かれるため、前にある要素は入力欄に覆われてぼける。標準の面と同じく、入力欄の上に描く。
        標準の面でも前の要素を覆う入力欄（無効で半透明の欄、位置を指定した欄）は対象にせず、すぐ後にある場合は重なりを変えない。
        disabled の fieldset の中の Select と Combobox は、半透明にならないため、data-disabled で判別する。
+       すぐ後の欄は、部品の data-slot で判別する。製品がアイコンと入力欄の間に置く、見えない input（type="hidden"、file など）は含めない。
        z-index のクラスを持つ要素も変えない。製品の CSS は、レイヤーの外か style 属性にある場合に優先する（レイヤーの中の CSS は、この指定に負ける）。
        面の中と表の中の入力欄は、ぼかさないため含めない */
-    :where(.absolute:not([class*="z-"], [data-surface="glass"] *, [data-slot="table"] *):has(~ :is(input, textarea, [role="combobox"])[data-surface="glass"]:not(:is(input, textarea):disabled, [data-disabled], .relative, .absolute, .fixed, .sticky)):not(:has(+ :is(input, textarea, [role="combobox"]):is(:is(input, textarea):disabled, [data-disabled], .relative, .absolute, .fixed, .sticky)))) {
+    :where(.absolute:not([class*="z-"], [data-surface="glass"] *, [data-slot="table"] *):has(~ :is(input, textarea, [role="combobox"])[data-surface="glass"]:not(:is(input, textarea):disabled, [data-disabled], .relative, .absolute, .fixed, .sticky)):not(:has(+ :is(input, textarea, [role="combobox"])[data-slot]:is(:is(input, textarea):disabled, [data-disabled], .relative, .absolute, .fixed, .sticky)))) {
       z-index: 1;
     }
     [data-surface="glass"].bg-background:is([class~="group/button"], [data-slot="file-upload-dropzone"], [aria-haspopup]):not([data-disabled]) {

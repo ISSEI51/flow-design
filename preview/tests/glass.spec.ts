@@ -802,7 +802,8 @@ test.describe("every part", { tag: "@webkit" }, () => {
       }))
     // 標準の面での重なり。無効な欄は半透明（opacity-50）のため、位置を指定した欄は DOM の順のため、前の要素を覆う
     const expected = {
-      "会社名で検索": "above", "行き先": "above", "備考": "above", "地域": "above", "担当の地域": "above", "無効な欄": "below", "間に要素がある無効な欄": "below",
+      "会社名で検索": "above", "行き先": "above", "備考": "above", "地域": "above", "担当の地域": "above",
+      "無効な hidden の input の後の欄": "above", "absolute の file の input の後の欄": "above", "無効な欄": "below", "間に要素がある無効な欄": "below",
       "無効な Select": "below", "fieldset の Input": "below", "fieldset の Textarea": "below",
       "fieldset の 1 つ目の Input": "below", "fieldset の 2 つ目の Select": "above", "fieldset の 1 つ目の Textarea": "below", "fieldset の 2 つ目の Combobox": "above",
       "無効、有効の順の 1": "below", "無効、有効の順の 2": "above", "有効、無効の順の 1": "above", "有効、無効の順の 2": "below",
@@ -843,7 +844,7 @@ test.describe("every part", { tag: "@webkit" }, () => {
     expect(glass.filter(({ filtered }) => !filtered).map(({ name }) => name)).toEqual(["標準の面の無効な欄、その後に欄"])
     expect(glass.map(({ box }) => box)).toEqual(solid.map(({ box }) => box))
     if (browserName === "chromium") {
-      expect(solidDarkest).toHaveLength(24)
+      expect(solidDarkest).toHaveLength(26)
       // 上に描くアイコンは、標準の面と同じ色になる。無効な欄の下のアイコンは、ぼけた色が半分重なり、少し明るくなる（196 と 182）。
       // 見えない場合と、薄くならない場合は、50 以上違う
       for (const [i, { name, value }] of (await darkest(glass)).entries()) expect(Math.abs(value - solidDarkest[i].value), `${name}: ${value}, opaque surface ${solidDarkest[i].value}`).toBeLessThan(expected[name as keyof typeof expected] === "above" ? 12 : 25)

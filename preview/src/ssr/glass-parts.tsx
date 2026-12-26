@@ -134,6 +134,9 @@ function Overlaid({ surface }: { surface?: Surface }) {
       <div className="relative"><span className={icon}><Search aria-hidden="true" className="size-5" /></span><Textarea aria-label="備考" className="pl-12" surface={surface} /></div>
       <div className="relative"><Search aria-hidden="true" className={icon} />{select("地域")}</div>
       <div className="relative"><Search aria-hidden="true" className={icon} />{combobox("担当の地域")}</div>
+      {/* アイコンと欄の間に、製品が置く見えない input。部品ではないため、すぐ後の欄として扱わない */}
+      <div className="relative"><Search aria-hidden="true" className={icon} /><input type="hidden" disabled />{input("無効な hidden の input の後の欄")}</div>
+      <div className="relative"><Search aria-hidden="true" className={icon} /><input type="file" aria-label="添付" tabIndex={-1} className="pointer-events-none absolute size-px opacity-0" />{input("absolute の file の input の後の欄")}</div>
       <div className="relative"><Search aria-hidden="true" className={icon} />{input("無効な欄", true)}</div>
       <div className="relative"><Search aria-hidden="true" className={icon} />{between}{input("間に要素がある無効な欄", true)}</div>
       <div className="relative"><Search aria-hidden="true" className={icon} />{between}{select("無効な Select", true)}</div>
