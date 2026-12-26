@@ -471,6 +471,8 @@ try {
       // frame. The page is scrolled back, and the run fails unless the frame is where it was before the steps
       const movedTo = (await iframe.boundingBox()).y
       await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }))
+      // The last click of the steps leaves the pointer over the frame, where a glass control under it shows its hover colour (Import)
+      await page.mouse.move(0, 0)
       const capturedAt = (await iframe.boundingBox()).y
       entry.frameTop = { beforeSteps: round(frameTop), afterSteps: round(movedTo), captured: round(capturedAt) }
       if (Math.abs(capturedAt - frameTop) > 0.01) throw new Error(`The preview frame of ${id} is at y ${capturedAt}, not at y ${frameTop} as before the capture steps`)
