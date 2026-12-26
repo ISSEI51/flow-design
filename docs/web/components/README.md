@@ -54,6 +54,7 @@ Data Display（Table、Data Table、Pagination、Chart）に共通する判断�
 | --- | --- |
 | `registry/components/ui/<name>.tsx` | 実装。shadcn/ui と同じ場所と名前にする |
 | `registry/lib/utils.ts` | `cn()`。Flow Design の設定を追加した tailwind-merge を使う |
+| `registry/lib/press-origin.ts` | 利用者が何もしないのに動いた操作を、続けて押しても実行しない（[押下の規則](../patterns/permission-states.md#押下の規則)）。`Toaster` と Patterns、Pages が使う |
 | `registry/hooks/<name>.ts` | 複数のコンポーネントが使うフック（`use-mobile` など）。shadcn/ui の `hooks/` と同じ場所 |
 | `registry/lib/tailwind-merge.ts` | テーマが追加したクラス名の登録。既存の `cn()` に追加する方法は [tokens.md](../tokens.md#cn-の設定) |
 | `docs/web/components/<name>.md` | 資料 |
