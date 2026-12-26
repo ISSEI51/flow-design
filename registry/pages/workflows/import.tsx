@@ -24,6 +24,7 @@ import {
   type ImportResult,
   type ImportRowOutcome,
 } from "@/patterns/import-mapping"
+import { PressOrigin } from "@/lib/press-origin"
 import { ColumnMappingList, ImportIssueTable, ImportResultSummary, ImportValidationSummary, importResultAnnouncement, type ImportFilter, type ImportIssue, type ImportOutcome } from "@/patterns/import-review"
 import { JobStatusItem, JobStatusList } from "@/patterns/job-status"
 import { PageHeader, PageHeaderContent, PageHeaderTitle } from "@/patterns/page-header"
@@ -819,6 +820,7 @@ function ImportWizard({
 
   return (
     <div className="flex min-w-0 flex-col gap-8" data-step={current}>
+      <PressOrigin records={["data-result-key"]} />
       <Stepper
         {...(locale === "en" ? { labels: { status: { complete: "(Complete)", current: "(Current step)", "needs-review": "(Needs review)", upcoming: "(Not complete)" }, future: "More steps may follow", position: (position: number, total: number | null) => total === null ? `Step ${position}` : `Step ${position} of ${total}`, current: "Current step", currentNamed: (label: string) => `Current step: ${label}`, allSteps: "All steps" } } : {})}
         items={flow.items}
@@ -1121,6 +1123,8 @@ function ImportWizard({
           {current === "confirm" ? (
             <Button
               id={`${idPrefix}-run`}
+              // 「確認」の応答の後、狭い画面では「確認」の位置に来る。結果のボタンと同じ押下の規則を適用する
+              data-result-key="start"
               // 件数と除く行を書いた文は長い。狭い画面では折り返し、1 行を使う（文の先頭を画面の外に出さない）
               className="max-sm:basis-full max-sm:whitespace-normal!"
               onClick={start}
@@ -1456,6 +1460,7 @@ function StandaloneResult(props: FlowProps & { jobId: string; copy: ImportCopy }
   useUnsavedChanges({ dirty: unknownRequest, unknown: unknownRequest, saving: requests.pending?.status === "sending", label: copy.title })
   return (
     <div className="flex flex-col gap-6" data-testid={`${idPrefix}-standalone`}>
+      <PressOrigin records={["data-result-key"]} />
       <h2 id={`${idPrefix}-heading`} tabIndex={-1} className="text-section outline-none" data-testid={`${idPrefix}-heading`}>
         {t("処理の結果")}
       </h2>
@@ -1691,7 +1696,8 @@ function JobResult({
             const note = offerRetry && reconciled.outcome !== "unknown" && reconciled.result.failed > retryableCount
             if (!button && !note) return null
             return (
-              <div className="flex flex-col items-start gap-2">
+              // data-result-key：ImportResultSummary の外にあるボタンにも、同じ押下の規則（PressOrigin）を適用する
+              <div className="flex flex-col items-start gap-2" data-result-key={job.id}>
                 {button && (
                   <Button variant="secondary" size="sm" loading={pending?.status === "sending"} onClick={retry} data-testid={`${idPrefix}-retry-some`}>
                     {locale === "en" ? `Retry ${fmt(retryableCount)} eligible ${retryableCount === 1 ? "row" : "rows"}` : <>{t("再処理できる")} {fmt(retryableCount)}{t("件だけを再処理")}</>}
