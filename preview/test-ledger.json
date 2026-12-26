@@ -25,6 +25,7 @@
       "app-shell-overlay.spec.ts",
       "app-structure-checks.spec.ts",
       "app-structure.spec.ts",
+      "bulk-result-press.spec.ts",
       "data-analysis-granularity.spec.ts",
       "data-analysis-logic.spec.ts",
       "data-analysis.spec.ts",
