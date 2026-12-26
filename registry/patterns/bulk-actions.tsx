@@ -96,20 +96,42 @@ function IntegrityNote({ integrity, advice, label, locale = "ja" }: { integrity:
   )
 }
 
-// 再試行の対象の件数が変わった後、再試行を止めておく時間。利用者が新しい件数を見る前に始めた押下で、別の件数を再試行しない。
+// 再試行の対象の行か、操作が変わった後、ボタンを止めておく時間。利用者が新しい結果を見る前に始めた押下で、別の行を再試行しない。
 // 見たものに反応して押すまでの時間（およそ 0.25 秒）の 2 倍。この間の押下は、後から実行しない
 const RETRY_SETTLE_MS = 500
 // タッチの click は、指を離した後に遅れて届くことがある（blocked-press.tsx と同じ値）
 const TOUCH_CLICK_DELAY_MS = 700
 
+/** 押下を受け取る場所。閉じた shadow root の中のボタンは、文書からは見分けられないため、その root で受け取る */
+function pressScope(button: Element): Document | ShadowRoot {
+  let root = button.getRootNode()
+  while ("host" in root) {
+    if ((root as ShadowRoot).mode === "closed") return root as ShadowRoot
+    root = (root as ShadowRoot).host.getRootNode()
+  }
+  return button.ownerDocument
+}
+
 /**
  * 結果の中のボタンの押下を、押し始めたボタンに結び付ける。結果は、利用者が何もしなくても（照会の応答、接続の変化）変わるため。
- * - 押し始めたボタンだけが動く。離すまでに、ボタンが止まっていた状態から押せるようになった、または文字（再試行の件数）が変わった場合は動かない。
- * - 離した位置に別のもの（ほかのボタン、結果が消えて現れた表）があっても、それを押したことにしない。
+ * - 押し始めたボタンだけが動く。離すまでに、ボタンが止まっていた状態から押せるようになった、文字（再試行の件数）が変わった、
+ *   または対象が変わった（watch が返す関数が false を返す）場合は動かない。
+ * - 離した位置に別のもの（ほかのボタン、結果が消えて現れた表）があっても、それを押したことにしない。タッチでは、離した後に
+ *   mousedown が届くため、これも止める（mousedown で開くメニューを開かず、フォーカスも移さない）。
  * - 「結果を閉じる」は、押している間に位置が変わっても、押した位置で離せば閉じる。
  * - Enter を押し続けたときの 2 回目以降の click では動かない。
+ * - ウィンドウがフォーカスを失ったら、その押下では動かない（キーを離したことは届かないため、記録を終える）。
  */
-function usePressOrigin(closeRef: React.RefObject<HTMLButtonElement | null>, onDismiss: () => void) {
+function usePressOrigin({
+  closeRef,
+  onDismiss,
+  watch,
+}: {
+  closeRef: React.RefObject<HTMLButtonElement | null>
+  onDismiss: () => void
+  /** 押し始めたときに呼ぶ。戻り値は、離したときに対象が同じかを返す関数 */
+  watch: (button: HTMLButtonElement) => () => boolean
+}) {
   const dismiss = React.useRef(onDismiss)
   React.useLayoutEffect(() => {
     dismiss.current = onDismiss
@@ -119,21 +141,34 @@ function usePressOrigin(closeRef: React.RefObject<HTMLButtonElement | null>, onD
     endPrevious.current?.()
     const button = target instanceof Element ? target.closest("button") : null
     if (!button) return
-    const doc = button.ownerDocument
+    const scope = pressScope(button)
+    const view = button.ownerDocument.defaultView
     const text = button.textContent
+    const sameTarget = watch(button)
     const box = button.getBoundingClientRect()
     let active = live && button.getAttribute("aria-disabled") !== "true"
+    const onButton = (event: Event) => event.composedPath().includes(button)
+    const stop = (event: Event) => {
+      event.preventDefault()
+      event.stopPropagation()
+    }
     const onClick = (event: MouseEvent) => {
       if (!event.isTrusted) return
-      const same = event.target instanceof Node && button.contains(event.target)
-      const act = active
+      const same = onButton(event)
+      const act = active && sameTarget()
       active = false
       if (kind === "pointer") end()
       if (same && act && button.textContent === text) return
-      event.preventDefault()
-      event.stopPropagation()
+      stop(event)
       const released = event.clientX >= box.left && event.clientX < box.right && event.clientY >= box.top && event.clientY < box.bottom
       if (!same && act && kind === "pointer" && released && button === closeRef.current) dismiss.current()
+    }
+    // タッチを離した後の mousedown が、指の下に現れた別のものに届く場合。対になる mouseup も止める
+    let mouseStopped = false
+    const onMouse = (event: MouseEvent) => {
+      if (!event.isTrusted) return
+      if (event.type === "mousedown") mouseStopped = !onButton(event)
+      if (mouseStopped) stop(event)
     }
     // 次の押下（結果の外を含む）では、前の押下の記録を使わない
     const onNext = (event: Event) => {
@@ -144,15 +179,22 @@ function usePressOrigin(closeRef: React.RefObject<HTMLButtonElement | null>, onD
       if (event.type === "pointercancel") end()
       else if (event.type === (kind === "key" ? "keyup" : "pointerup")) timer = setTimeout(end, kind === "key" ? 0 : TOUCH_CLICK_DELAY_MS)
     }
-    const listeners = [["click", onClick], ["pointerdown", onNext], ["keydown", onNext], ["pointerup", onRelease], ["keyup", onRelease], ["pointercancel", onRelease]] as const
+    // ポインターは、フォーカスを失った後も離した位置で click が届くため、動かないようにして、離すまで記録を残す
+    const onBlur = () => {
+      active = false
+      if (kind === "key") end()
+    }
+    const listeners = [["click", onClick], ["mousedown", onMouse], ["mouseup", onMouse], ["pointerdown", onNext], ["keydown", onNext], ["pointerup", onRelease], ["keyup", onRelease], ["pointercancel", onRelease]] as const
     const end = () => {
       clearTimeout(timer)
-      for (const [type, listener] of listeners) doc.removeEventListener(type, listener as EventListener, true)
+      view?.removeEventListener("blur", onBlur)
+      for (const [type, listener] of listeners) scope.removeEventListener(type, listener as EventListener, true)
       if (endPrevious.current === end) endPrevious.current = null
     }
     endPrevious.current = end
     // 結果がなくなった後の click も受け取るため、文書で受け取り、アンマウントでは外さない（離した後に外す）
-    for (const [type, listener] of listeners) doc.addEventListener(type, listener as EventListener, true)
+    view?.addEventListener("blur", onBlur)
+    for (const [type, listener] of listeners) scope.addEventListener(type, listener as EventListener, true)
   }
   return {
     onPointerDownCapture: (event: React.PointerEvent) => {
@@ -184,6 +226,32 @@ function SteadyText({ sizes, children }: { sizes: string[]; children: string }) 
 /** 件数が from から to までのどれかになる文。多い場合は、最も多い件数の数字を幅の広い 0 に替えて代表にする */
 const textsBetween = (from: number, to: number, text: (count: number) => string) =>
   to - from <= 20 ? Array.from({ length: to - from + 1 }, (_, i) => text(from + i)) : [text(from), text(to).replace(/\d/g, "0")]
+
+/** 結果の対象を、値で表す（製品が描画のたびに結果のオブジェクトを作り直しても、同じ値になる） */
+function resultKeyOf({ action, payload, target, succeeded, failed, unknown }: BulkSummary<unknown, unknown>) {
+  let content = ""
+  try {
+    content = JSON.stringify(payload) ?? ""
+  } catch {
+    // 文字にできない内容（循環する参照など）は、比べない
+  }
+  const operation = JSON.stringify([action, content])
+  const query = target.kind === "query" ? JSON.stringify([target.queryKey, [...target.excludedIds].sort()]) : null
+  return JSON.stringify([operation, query, [...succeeded, ...failed, ...unknown].map((i) => i.id).sort()])
+}
+
+/**
+ * 同じ操作の結果か。照会の応答は、行が同じで結果だけが変わる。再試行の結果は、前の結果の行の一部になる。
+ * 操作の名前と内容が違う、または前の結果にない行を含む場合は、別の操作の結果
+ */
+function isSameOperation(before: string, now: string) {
+  if (before === now) return true
+  const [a, b] = [before, now].map((key) => JSON.parse(key) as [string, string | null, string[]])
+  if (a[0] !== b[0]) return false
+  if (a[1] !== null && a[1] === b[1]) return true
+  const rows = new Set(a[2])
+  return b[2].every((id) => rows.has(id))
+}
 
 type ResultAction = "check" | "retry"
 
@@ -274,30 +342,44 @@ function BulkResultAlert({
   // ---------------------------------------------------------------- 操作
   const needsCheck = unknown.length > 0 || requestError?.outcome === "unknown" || (integrity.reconciled && !integrity.complete)
   // 要求そのものが失敗した（処理されていない）場合は、同じ対象でもう一度実行できる
-  const retryKey = requestError?.outcome === "failed" ? "all" : retryable.length > 0 ? String(retryable.length) : null
+  const retryKey = requestError?.outcome === "failed" ? "all" : retryable.length > 0 ? JSON.stringify(retryable.map((i) => i.id).sort()) : null
   const order = useResultActions(action, { check: Boolean(onCheckLatest) && needsCheck, retry: Boolean(onRetryFailed) && retryKey !== null }, retryKey !== null)
   // 「状態を確認」を押してから、製品が retrying で示す処理が終わるまで。その間は、再試行ではなく「状態を確認」を処理中にする
   const [checkPressed, setCheckPressed] = React.useState(false)
   if (checkPressed && !(retrying && needsCheck)) setCheckPressed(false)
   const checking = checkPressed && retrying && needsCheck
-  // 利用者が見た件数。変わった直後は、再試行を止めておく
+  // 利用者が見た結果と、再試行の対象の行。別の操作の結果に変わった直後は、閉じるボタンと再試行を、再試行の対象が変わった直後は再試行を止めておく
+  const resultKey = resultKeyOf(summary)
   const shownRetryKey = order.includes("retry") ? retryKey : null
-  const [seenRetryKey, setSeenRetryKey] = React.useState(shownRetryKey)
+  const [seen, setSeen] = React.useState({ result: resultKey, retry: shownRetryKey })
+  const newResult = !isSameOperation(seen.result, resultKey)
   React.useEffect(() => {
-    if (retrying || shownRetryKey === seenRetryKey) return
-    // 新しい件数を描画した後から数える（表示が遅れても、見える前に押せるようにしない）
+    if (!newResult && (retrying || shownRetryKey === seen.retry)) return
+    // 新しい結果を描画した後から数える（表示が遅れても、見える前に押せるようにしない）
     let timer: ReturnType<typeof setTimeout> | undefined
     const frame = requestAnimationFrame(() => {
-      timer = setTimeout(() => setSeenRetryKey(shownRetryKey), RETRY_SETTLE_MS)
+      timer = setTimeout(() => setSeen({ result: resultKey, retry: retrying ? seen.retry : shownRetryKey }), RETRY_SETTLE_MS)
     })
     return () => {
       cancelAnimationFrame(frame)
       clearTimeout(timer)
     }
-  }, [retrying, shownRetryKey, seenRetryKey])
+  }, [newResult, resultKey, retrying, shownRetryKey, seen])
   const retryText = (count: number) => (en ? `Retry ${countText(count, locale)} that failed` : `失敗した ${n(count)}を再試行`)
   const closeRef = React.useRef<HTMLButtonElement>(null)
-  const pressOrigin = usePressOrigin(closeRef, onDismiss)
+  const retryRef = React.useRef<HTMLButtonElement>(null)
+  const current = React.useRef({ resultKey, retryKey })
+  React.useLayoutEffect(() => {
+    current.current = { resultKey, retryKey }
+  })
+  const pressOrigin = usePressOrigin({
+    closeRef,
+    onDismiss,
+    watch: (button) => {
+      const before = current.current
+      return () => isSameOperation(before.resultKey, current.current.resultKey) && (button !== retryRef.current || before.retryKey === current.current.retryKey)
+    },
+  })
 
   // 結果が不明な行の照会の応答で、見出しの文と再試行の件数が変わる。応答の後にありうる文の大きさを先に取り、下のボタンを動かさない。
   // 照会の前の件数から決め、応答の後も変えない。結果が不明な行がない結果では、何も取らない
@@ -335,7 +417,7 @@ function BulkResultAlert({
         <SteadyText sizes={possibleTitles}>{title}</SteadyText>
       </AlertTitle>
       {/* 閉じるボタンと操作の行は、内容の上に置く。内容の高さは、照会の応答で変わる */}
-      <Button ref={closeRef} variant="ghost" size="icon-sm" aria-label={en ? "Close results" : "結果を閉じる"} className="absolute top-1.5 right-1.5" onClick={onDismiss}>
+      <Button ref={closeRef} variant="ghost" size="icon-sm" aria-label={en ? "Close results" : "結果を閉じる"} className="absolute top-1.5 right-1.5" disabled={newResult} focusableWhenDisabled onClick={onDismiss}>
         <X />
       </Button>
       {order.length > 0 && (
@@ -359,11 +441,12 @@ function BulkResultAlert({
             ) : (
               <Button
                 key={key}
+                ref={retryRef}
                 variant="secondary"
                 size="sm"
                 className={retryKey === null ? "invisible" : undefined}
                 loading={retrying && !checking}
-                disabled={!onRetryFailed || retrying || retryKey === null || retryKey !== seenRetryKey}
+                disabled={!onRetryFailed || retrying || retryKey === null || newResult || retryKey !== seen.retry}
                 focusableWhenDisabled
                 onClick={onRetryFailed}
               >
