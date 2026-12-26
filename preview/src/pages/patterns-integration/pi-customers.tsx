@@ -325,6 +325,8 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
             : `状態を確認しました：${fmt(applied.length)}件は停止になっていました${notApplied.length ? `。${notApplied.map(nameOf).join("、")}は変更されていませんでした` : ""}`
         )
         data.reload()
+        // すべて完了した：結果の表示と、押したボタンがなくなる
+        if (notApplied.length === 0 && resolved === ids.length && isBulkFullySucceeded({ ...summary, unknown: [] })) keepFocus(() => root.current?.querySelector<HTMLElement>("[data-slot=data-table-row-trigger]") ?? searchRef.current)
       }
     } catch {
       toast({ variant: "destructive", title: i18nText("状態を確認できませんでした"), description: i18nText("時間をおいて、もう一度確認してください。") })

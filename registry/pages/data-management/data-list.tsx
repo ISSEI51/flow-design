@@ -413,6 +413,8 @@ function DataListBody(props: DataListProps) {
           ? `Status checked: ${fmt(done.length)} ${done.length === 1 ? "customer was" : "customers were"} changed${notDone.length ? `; ${fmt(notDone.length)} ${notDone.length === 1 ? "customer was" : "customers were"} unchanged` : ""}.`
           : t(`状態を確かめました：${fmt(done.length)}件は変更されていました${notDone.length ? `。${fmt(notDone.length)}件は変更されていませんでした` : ""}`))
         reload()
+        // すべて完了した：結果の表示と、押したボタンがなくなる
+        if (notDone.length === 0 && resolved === ids.length && isBulkFullySucceeded({ ...summary, unknown: [] })) keepFocus(() => root.current?.querySelector<HTMLElement>("[data-slot=data-table-row-trigger]") ?? searchRef.current)
       }
     } catch {
       toast({ variant: "destructive", title: t("状態を確かめられませんでした"), description: t("時間をおいて、もう一度確かめてください。") })
