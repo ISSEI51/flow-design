@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 
 import { Sheet, SheetBody, SheetContent } from "@/components/ui/sheet"
 import { Switch } from "@/components/ui/switch"
+import { BlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 import { useBrowseData } from "@/patterns/browse-data"
 import { DataRegionError } from "@/patterns/data-states"
 import { NotificationCenter } from "@/patterns/notification-center"
@@ -23,7 +24,7 @@ import {
   type PiNotification,
   type PiSettings,
 } from "../../data/patterns-integration/server"
-import { usePi } from "./pi-context"
+import { connectionReasonOf, usePi, type PiReason } from "./pi-context"
 import { piHref } from "./pi-router"
 import { useInteractionText } from "../interaction-i18n"
 import { usePreviewLocale } from "../../preview-locale"
@@ -169,12 +170,12 @@ export function SettingsScreen() {
       </PageHeader>
       {loaded.status === "error" && <DataRegionError title={i18nText("設定を取得できませんでした")} onRetry={loaded.reload} retryLabel={i18nText("再試行")} />}
       {/* 取得した値でフォームを作る（useInstantSettings は、スコープが変わったときの値だけを読む） */}
-      {loaded.isCurrent && loaded.data && <InstantSettings key={user.id} initial={loaded.data} offline={connectivity !== "online"} />}
+      {loaded.isCurrent && loaded.data && <InstantSettings key={user.id} initial={loaded.data} blocked={connectionReasonOf(connectivity)} />}
     </PageLayout>
   )
 }
 
-function InstantSettings({ initial, offline }: { initial: PiSettings; offline: boolean }) {
+function InstantSettings({ initial, blocked }: { initial: PiSettings; blocked: PiReason | null }) {
   const i18nText = useInteractionText()
   const locale = usePreviewLocale()
   const { user } = usePi()
@@ -185,17 +186,14 @@ function InstantSettings({ initial, offline }: { initial: PiSettings; offline: b
     save: (key, value) => saveSetting(user.id, key, value).then((r) => r[key]),
     verify: (key) => fetchSettings(user.id).then((r) => r[key]),
   })
+  // 接続の理由は、利用者が何もしなくても現れて消える。見える行に置かず（下の Switch を動かさない）、止めた Switch の説明にし、押したときに示す
+  const { pressProps, pressReason } = useBlockedPress()
   const localizedStatus = (key: keyof PiSettings) => {
     const status = s.statusOf(key)
     return "message" in status ? { ...status, message: i18nText(status.message) } : status
   }
   return (
-    <div className="flex flex-col gap-6" data-testid="settings-list">
-      {offline && (
-        <p className="text-ui text-muted-foreground" role="status">
-          {i18nText("オフラインのため、接続が戻るまで設定は変更できません")}
-        </p>
-      )}
+    <div className="flex flex-col gap-6" data-testid="settings-list" {...pressProps}>
       {settingRows.map((r) => (
         <SettingRow
           key={r.key}
@@ -207,15 +205,25 @@ function InstantSettings({ initial, offline }: { initial: PiSettings; offline: b
           <Switch
             aria-label={i18nText(r.label)}
             checked={s.values[r.key]}
-            readOnly={offline || !s.canChange(r.key)}
+            // Base UI の Switch は、disabled にするとフォーカスを受けない。理由を読めるように、フォーカスを受けるまま止める
+            readOnly={blocked !== null || !s.canChange(r.key)}
+            aria-disabled={blocked !== null || undefined}
+            aria-describedby={blocked ? "pi-settings-blocked" : undefined}
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             onCheckedChange={(v) => {
-              if (offline) return
+              if (blocked) return
               s.change(r.key, v)
             }}
             data-testid={`setting-${r.key}`}
           />
         </SettingRow>
       ))}
+      {blocked && (
+        <BlockedReason id="pi-settings-blocked" kind={blocked.kind}>
+          {i18nText(blocked.text)}
+        </BlockedReason>
+      )}
+      {pressReason}
     </div>
   )
 }

@@ -22,7 +22,7 @@ import { useToast } from "@/components/ui/toast"
 import { useAppShell } from "@/patterns/app-shell"
 import { useBrowseData } from "@/patterns/browse-data"
 import { useBrowseQuery, type BrowseQuery } from "@/patterns/browse-query"
-import { useBlockedPress } from "@/patterns/blocked-press"
+import { BlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 import { BulkResultAlert, BulkRunStatus } from "@/patterns/bulk-actions"
 import { isBulkFullySucceeded, useBulkAction, useBulkSelection, type BulkTarget } from "@/patterns/bulk-selection"
 import { ConfirmActionDialog } from "@/patterns/confirm-action"
@@ -381,12 +381,16 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
   const [exportOrigin, setExportOrigin] = useState<"table" | "selection-bar" | null>(null)
   const selectedIds = selection.mode === "ids" ? selection.selectedIds : []
   // 取得中だけの理由は一時的な理由（pending）。取得中でも、権限か接続でエクスポートできない場合は、その理由を示す（取得し終えても使えないため）
-  const exportPending = locked && exporting.allowed
+  const loadFailed = data.refreshFailed || data.status === "error"
+  const exportPending = locked && exporting.allowed && !loadFailed
   const exportReason: PiReason | null = exportPending ? { text: i18nText("一覧を取得し終えるまで操作できません"), kind: "pending" } : reasonOf(exporting)
-  const exportBlocked = exportReason?.text ?? null
+  // 取得の失敗は、利用者が再試行するまで続く。理由を見える行に示し（表の上の、失敗の知らせの下）、接続などの一時的な理由が重なっても外さない
+  const exportFailed = loadFailed && exportReason?.kind !== "authorization"
+  const exportBlocked = exportReason !== null || exportFailed
   // 操作できない理由は 1 か所に 1 回だけ置き、操作の部品から aria-describedby で参照する（同じ文を重ねない）
   const reasons = uniqueReasons(exportReason, reasonOf(edit))
   const reasonId = (r: string | null) => (r === null ? undefined : `pi-list-reason-${reasons.findIndex((x) => x.text === r)}`)
+  const exportReasonId = exportReason ? reasonId(exportReason.text) : exportFailed ? "pi-export-load-failed" : undefined
   const { pressProps, pressReason } = useBlockedPress()
   const allSelectedExport = i18nText("検索結果全件の選択では、選んだ行のエクスポートはできません。表の上のエクスポートを使ってください")
   // 権限を失ったら、開いているエクスポートと確認を閉じる（古い権限で実行させない）
@@ -500,10 +504,10 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
             <Button
               variant="secondary"
               className="w-full sm:ml-auto sm:w-auto"
-              disabled={exportBlocked !== null}
-              loading={exportPending && !data.refreshFailed && data.status !== "error"}
+              disabled={exportBlocked}
+              loading={exportPending}
               focusableWhenDisabled
-              aria-describedby={reasonId(exportBlocked)}
+              aria-describedby={exportReasonId}
               onClick={() => setExportOrigin("table")}
               data-testid="customers-export"
             >
@@ -569,9 +573,9 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
                     <Button
                       size="sm"
                       variant="secondary"
-                      disabled={locked || selection.mode !== "ids" || exportBlocked !== null}
+                      disabled={locked || selection.mode !== "ids" || exportBlocked}
                       focusableWhenDisabled
-                      aria-describedby={exportBlocked ? reasonId(exportBlocked) : selection.mode !== "ids" ? "pi-all-selected-export" : undefined}
+                      aria-describedby={exportBlocked ? exportReasonId : selection.mode !== "ids" ? "pi-all-selected-export" : undefined}
                       onClick={() => setExportOrigin("selection-bar")}
                       data-testid="customers-export-selected"
                     >
@@ -611,6 +615,11 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
 
           {data.refreshFailed && (
             <DataRegionError variant="warning" title={i18nText("最新の一覧を取得できませんでした")} description={i18nText("前回取得した時点の一覧を表示しています。再試行するまで、変更の操作はできません。")} onRetry={data.reload} retryLabel={i18nText("再試行")} />
+          )}
+          {exportFailed && (
+            <BlockedReason id="pi-export-load-failed" kind={null} data-testid="export-load-failed">
+              {i18nText("一覧を取得し直すまで、エクスポートできません")}
+            </BlockedReason>
           )}
           <TableScrollArea>
             <DataTable

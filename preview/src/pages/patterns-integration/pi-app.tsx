@@ -442,8 +442,12 @@ function SignedInApp({
 
   // ---------------------------------------------------------------- システムの状態の表示
   const issues: SystemIssue[] = []
+  // 接続の問題は、同じ id で続けて示す（切断から確認へ替わるときに、ヘッダーに「オフライン」を残さない。操作の理由と食い違わせない）。
+  // 最初の確認（まだ切断していない）は別の id にする。確認だけの場合は、1 秒を超えて続いたときに示す（useStableIssues の showDelay）
   if (connectivity.status === "offline")
-    issues.push({ id: "offline", condition: "offline", scope: "product", title: i18nText("オフラインです"), impact: i18nText("保存、停止、エクスポートなどの変更はできません。表示中の内容は、接続が切れる前に取得したものです。"), immediate: true })
+    issues.push({ id: "connectivity", condition: "offline", scope: "product", title: i18nText("オフラインです"), impact: i18nText("保存、停止、エクスポートなどの変更はできません。表示中の内容は、接続が切れる前に取得したものです。"), immediate: true })
+  else if (connectivity.status !== "online")
+    issues.push({ id: connectivity.status === "connecting" ? "connectivity" : "connectivity:unconfirmed", condition: "connecting", scope: "product", title: i18nText("接続を確認しています"), impact: i18nText("確認できるまで、保存、停止、エクスポートなどの変更はできません。") })
   if (services.analysis === "outage")
     issues.push({ id: "analysis", condition: "partial-outage", scope: "pages", title: i18nText("分析を表示できません"), impact: i18nText("顧客の一覧、詳細、編集は利用できます。") })
   const { banner } = summarizeIssues(issues)
