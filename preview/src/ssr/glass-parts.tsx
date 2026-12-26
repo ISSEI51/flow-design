@@ -1,3 +1,4 @@
+import { Search } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from "@/components/ui/alert-dialog"
@@ -6,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList, ComboboxTrigger, ComboboxValue } from "@/components/ui/combobox"
 import { Command, CommandDialog, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
+import { DataTableSearch } from "@/components/ui/data-table"
 import { DatePicker, DateRangePicker } from "@/components/ui/date-picker"
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Drawer, DrawerBody, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer"
@@ -109,6 +111,21 @@ const form = <><Content /><Content /><FormActions sticky><Button variant="second
 
 const command = <Command items={options}><CommandInput /><CommandList>{(item: (typeof options)[0]) => <CommandItem key={item.value} value={item}>{item.label}</CommandItem>}</CommandList></Command>
 
+/** 操作部品の上に重ね、DOM では操作部品より前に置いた要素。DataTableSearch と、製品が同じ形で作る欄 */
+const icon = "pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted-foreground"
+function Overlaid({ surface }: { surface?: Surface }) {
+  return (
+    <div data-testid="overlaid" className="flex w-80 flex-col gap-4 p-6">
+      <DataTableSearch value="" onValueChange={() => {}} placeholder="会社名で検索" />
+      <div className="relative"><Search aria-hidden="true" className={icon} /><Input aria-label="行き先" className="pl-12" surface={surface} /></div>
+      <div className="relative"><span className={icon}><Search aria-hidden="true" className="size-5" /></span><Textarea aria-label="備考" className="pl-12" surface={surface} /></div>
+      <div className="relative"><Search aria-hidden="true" className={icon} /><Select items={items} defaultValue="a"><SelectTrigger aria-label="地域" className="pl-12" surface={surface}><SelectValue /></SelectTrigger></Select></div>
+      <div className="relative"><Search aria-hidden="true" className={icon} /><Combobox items={options} defaultValue={options[0]} surface={surface}><ComboboxTrigger aria-label="担当の地域" className="pl-12"><ComboboxValue /></ComboboxTrigger></Combobox></div>
+      <div className="relative"><Search aria-hidden="true" className={icon} /><Input aria-label="無効な欄" className="pl-12" disabled surface={surface} /></div>
+    </div>
+  )
+}
+
 /** 同じ画面に置く部品は、互いに重ならない位置に置く */
 const steps: Record<string, (surface?: Surface) => React.ReactNode> = {
   menus: () => (
@@ -135,6 +152,8 @@ const steps: Record<string, (surface?: Surface) => React.ReactNode> = {
   combobox: (surface) => <div className="absolute top-4 left-4 w-80"><Combobox open items={options} defaultValue={options[0]} surface={surface}><ComboboxTrigger aria-label="担当の地域"><ComboboxValue /></ComboboxTrigger><ComboboxContent><ComboboxInput aria-label="検索" /></ComboboxContent></Combobox></div>,
   actions: (surface) => <Dialog open><DialogContent surface={surface} className="h-[36rem]"><DialogTitle>条件</DialogTitle><DialogBody data-testid="scroll">{form}</DialogBody></DialogContent></Dialog>,
   "sheet-actions": (surface) => <Sheet open><SheetContent surface={surface}><SheetHeader><SheetTitle>条件</SheetTitle></SheetHeader><SheetBody data-testid="scroll">{form}</SheetBody></SheetContent></Sheet>,
+  overlaid: (surface) => <Overlaid surface={surface} />,
+  "overlaid-table": () => <Table><TableBody><TableRow><TableCell><Overlaid /></TableCell></TableRow></TableBody></Table>,
   upload: (surface) => <FileUploadButton surface={surface} onFilesSelected={() => {}} />,
 }
 

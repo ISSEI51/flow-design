@@ -780,6 +780,59 @@ test.describe("every part", { tag: "@webkit" }, () => {
     expect(filters.filter((value) => !value.endsWith(" none"))).toEqual([])
   })
 
+  // 入力欄より前にある要素は、backdrop-filter のある入力欄に覆われると、ぼけて見えなくなる。Playwright の WebKit は、画像に
+  // backdrop-filter を描かないため、画像では確かめられない。elementsFromPoint は、描く順の逆の順（手前から奥）で要素を返す
+  // （CSSOM View）ため、アイコンが入力欄より先にあれば、アイコンは入力欄の上に描かれ、ぼかしの対象にならない
+  test("an icon placed over a field and before it in the document is painted above the field", async ({ page, browserName }) => {
+    await openParts(page)
+    const read = () => page.getByTestId("overlaid").evaluate((root) =>
+      [...root.children].map((field) => {
+        const icon = field.querySelector<HTMLElement | SVGElement>(":scope > .absolute")!, control = field.querySelector("input, textarea, [role=combobox]")!
+        icon.style.pointerEvents = "auto"
+        const { x, y, width, height } = icon.getBoundingClientRect()
+        const stack = document.elementsFromPoint(x + width / 2, y + height / 2)
+        icon.style.pointerEvents = ""
+        return { name: control.getAttribute("aria-label"), above: stack.findIndex((el) => icon.contains(el)) < stack.indexOf(control), covered: stack.includes(control), filtered: (getComputedStyle(control).backdropFilter || "none") !== "none", zIndex: getComputedStyle(icon).zIndex, box: [x, y, width, height] }
+      }))
+    const names = ["会社名で検索", "行き先", "備考", "地域", "担当の地域", "無効な欄"]
+    /** アイコンの線の、最も暗い点の明るさ（0〜255）。ぼけると、線の色が周りに広がり、明るくなる */
+    const darkest = async () => {
+      const found: number[] = []
+      for (let i = 0; i < names.length; i++) {
+        const shot = (await page.getByTestId("overlaid").locator("> * > .absolute").nth(i).screenshot({ scale: "css" })).toString("base64")
+        found.push(await page.evaluate(async (data) => {
+          const image = new Image()
+          image.src = `data:image/png;base64,${data}`
+          await image.decode()
+          const context = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height }).getContext("2d")!
+          context.drawImage(image, 0, 0)
+          return Math.min(...context.getImageData(0, 0, image.width, image.height).data.filter((_, at) => at % 4 === 1))
+        }, shot))
+      }
+      return found
+    }
+
+    await show(page, { step: "overlaid", parts: ["menu"] })
+    const solid = await read()
+    // 無効な欄は半透明（opacity-50）のため、標準の面でもアイコンの上に描かれる
+    expect(solid.map(({ name, above, covered, filtered, zIndex }) => ({ name, above, covered, filtered, zIndex }))).toEqual(names.map((name) => ({ name, above: name !== "無効な欄", covered: true, filtered: false, zIndex: "auto" })))
+    const solidDarkest = browserName === "chromium" ? await darkest() : []
+
+    await show(page, { step: "overlaid", parts: ["control"] })
+    const glass = await read()
+    expect(glass.map(({ name, above, covered, filtered }) => ({ name, above, covered, filtered }))).toEqual(names.map((name) => ({ name, above: true, covered: true, filtered: true })))
+    expect(glass.map(({ box }) => box)).toEqual(solid.map(({ box }) => box))
+    if (browserName === "chromium") for (const [i, value] of (await darkest()).entries()) expect(Math.abs(value - solidDarkest[i]), `${names[i]}: ${value}, opaque surface ${solidDarkest[i]}`).toBeLessThan(12)
+
+    // 製品が z-index のクラスで決めた重なりは変えない
+    const own = page.getByTestId("overlaid").locator("> * > .absolute").nth(1)
+    await own.evaluate((el) => el.classList.add("z-10"))
+    expect(await css(own, "z-index")).toBe("10")
+    // 表の中の入力欄は、背後をぼかさない。固定した列の上にアイコンが出ないよう、重なりを変えない
+    await show(page, { step: "overlaid-table", parts: ["control"] })
+    expect((await read()).map(({ above, filtered, zIndex }) => ({ above, filtered, zIndex }))).toEqual(names.map((name) => ({ above: name !== "無効な欄", filtered: false, zIndex: "auto" })))
+  })
+
   test("a Dialog shows the colour behind it as a menu does, although the page is darkened", async ({ page, browserName, isMobile }) => {
     test.skip(browserName !== "chromium" || isMobile, "WebKit のスクリーンショットは backdrop-filter を描画しない。部品は幅 1280px の画面に並べる")
     await openParts(page)

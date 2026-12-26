@@ -192,6 +192,14 @@
       backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
       box-shadow: var(--glass-rim);
     }
+    /* 入力欄などの上に置いた、DOM では入力欄より前にある要素（検索欄の虫眼鏡など）。backdrop-filter のある要素は、位置を指定した要素と
+       同じ層に DOM の順で描かれるため、前にある要素は入力欄に覆われてぼける。標準の面と同じく、入力欄の上に描く。
+       製品が z-index のクラスか、自分の CSS で重なりを決めた要素は変えない。面の中と表の中の入力欄は、ぼかさないため含めない */
+    :where(.absolute:not([class*="z-"], [data-surface="glass"] *, [data-slot="table"] *):has(~ :is(input, textarea, [role="combobox"])[data-surface="glass"])) {
+      z-index: 1;
+      /* 無効な欄は、半透明（opacity-50）で前の要素に重なる。標準の面と同じ薄さにする */
+      &:where(:has(~ :is(input, textarea, [role="combobox"])[data-surface="glass"]:is(:disabled, [data-disabled]))) { opacity: 0.5; }
+    }
     [data-surface="glass"].bg-background:is([class~="group/button"], [data-slot="file-upload-dropzone"], [aria-haspopup]):not([data-disabled]) {
       &:hover { --glass-face: var(--glass-field-hover); }
       &:active { --glass-face: var(--glass-field-press); }
