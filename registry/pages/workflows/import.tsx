@@ -1671,6 +1671,7 @@ function JobResult({
             <ImportResultSummary
               // 読み上げは ResultAnnouncer が行う（再確認と取得し直しのたびに入れ直すこの要素には、role を付けない）
               announce={false}
+              resultKey={job.id}
               locale={locale}
               result={reconciled.result}
               integrity={reconciled.integrity}

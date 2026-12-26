@@ -1,19 +1,21 @@
 "use client"
 
 import * as React from "react"
-import { CircleAlert, LoaderCircle, TriangleAlert } from "lucide-react"
 
-import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
+import { PressOrigin } from "@/lib/press-origin"
 import type { SettingSaveState } from "@/patterns/setting-save"
-import { cn } from "@/lib/utils"
+import { defaultSaveStatusTexts, SettingSaveStatus } from "@/patterns/setting-status"
+
+import { englishSaveStatusTexts } from "./settings-frame"
 
 // Flow Design Pages / Settings：通知の種類 × 配信のチャネルの表（Notification Settings と Organization Settings が使う）。
 // - 広い領域（36rem 以上）：種類の行と、チャネルの列。列の見出しは、支援技術からは隠す（各 Switch の名前に、種類とチャネルを含める）。
 // - 狭い領域：種類ごとに、チャネルの名前と Switch を縦に並べる（名前とチャネルの対応を保つ）。
 // - 固定された項目（必須の通知、組織のポリシー）は、操作を readOnly にし、理由を行の中に示して、操作の説明にする。
-// - 保存の状態は、失敗、権限不足、競合、結果の不明、確認中だけを、項目の名前を付けて、その種類の行の下に示す
+// - 保存の状態は、失敗、権限不足、競合、結果の不明、確認中だけを、その Switch の下（狭い領域では左）に短い文で示す
 //   （保存中と保存しましたは、ページの読み上げの領域で伝える）。結果の不明と競合は「保存されたかを確認」で確かめる。
+//   状態は行の高さを変えない（保存と照会の応答で、下の行の Switch を動かさない）。SettingSaveStatus を使う。
 // 定義は docs/web/pages/notification-settings.md を参照。
 
 export type NotificationTypeItem = { id: string; label: string; description?: string }
@@ -28,7 +30,7 @@ export type NotificationCell = {
   readOnly?: boolean
 }
 
-/** 保存の状態のうち、行の下に示すもの */
+/** 保存の状態のうち、Switch のそばに示すもの */
 const shownStates = new Set<SettingSaveState["state"]>(["failed", "invalid", "forbidden", "conflict", "unknown", "verifying"])
 
 export const notificationKey = (type: string, channel: string) => `${type}.${channel}`
@@ -75,6 +77,7 @@ export function NotificationMatrix({
   const baseId = React.useId()
   return (
     <div className="@container/matrix min-w-0" role="group" aria-label={label} data-testid={testId}>
+      <PressOrigin records={["data-setting-id"]} />
       {/* 列の見出し。各 Switch の名前に種類とチャネルを含めるため、支援技術からは隠す */}
       <div
         aria-hidden="true"
@@ -91,12 +94,6 @@ export function NotificationMatrix({
       {types.map((type) => {
         const cells = channels.map((channel) => ({ channel, key: notificationKey(type.id, channel.id), state: cell(type.id, channel.id) }))
         const locks = cells.filter((c) => c.state.lockReason)
-        const statuses = statusOf
-          ? cells.flatMap((c) => {
-              const status = statusOf(c.key)
-              return shownStates.has(status.state) ? [{ ...c, status }] : []
-            })
-          : []
         const note = rowNote?.(type.id)
         return (
           <div
@@ -120,14 +117,14 @@ export function NotificationMatrix({
                 </p>
               ))}
               {note && <div className="text-caption text-muted-foreground [word-break:auto-phrase]">{note}</div>}
-              {statuses.map((s) => (
-                <CellStatus key={s.key} label={locale === "en" ? `${type.label}: ${s.channel.label} setting` : `${type.label}：${s.channel.label}の設定`} status={s.status} onVerify={onVerify ? () => onVerify(s.key) : undefined} testId={`${testId}-status-${s.key}`} locale={locale} />
-              ))}
             </div>
             {cells.map(({ channel, key, state }) => {
               const itemLabel = `${type.label}${separatorOf(locale)}${channel.label}`
+              const status = statusOf?.(key)
+              const shown = status && shownStates.has(status.state) ? status : null
+              const statusId = `${baseId}-${key}-status`
               return (
-                <div key={channel.id} className="flex min-h-12 items-center justify-between gap-3 @xl/matrix:justify-center" data-setting-id={key}>
+                <div key={channel.id} className="relative flex min-h-12 items-center justify-between gap-3 @xl/matrix:justify-center" data-setting-id={key}>
                   <span aria-hidden={readOnly ? undefined : "true"} className="text-ui text-muted-foreground @xl/matrix:hidden">
                     {channel.label}
                   </span>
@@ -140,19 +137,22 @@ export function NotificationMatrix({
                       {valueText(state.checked)}
                     </span>
                   ) : (
-                    <Switch
-                      checked={state.checked}
-                      readOnly={Boolean(state.lockReason) || state.readOnly}
-                      aria-label={itemLabel}
-                      aria-describedby={state.lockReason ? `${baseId}-${key}-lock` : undefined}
-                      data-testid={`${testId}-switch-${key}`}
-                      // 固定の値（オン）を、オフと同じ灰色に見せない。変えられないことは、カーソルと行の理由の文で示す
-                      className="data-readonly:cursor-not-allowed"
-                      onCheckedChange={(value) => {
-                        if (state.lockReason || state.readOnly) return
-                        onToggle(key, value, locale === "en" ? `${itemLabel} setting` : `${itemLabel}の設定`)
-                      }}
-                    />
+                    <>
+                      {shown && <CellStatus id={statusId} label={locale === "en" ? `${itemLabel} setting` : `${itemLabel}の設定`} status={shown} onVerify={onVerify ? () => onVerify(key) : undefined} testId={`${testId}-status-${key}`} locale={locale} />}
+                      <Switch
+                        checked={state.checked}
+                        readOnly={Boolean(state.lockReason) || state.readOnly}
+                        aria-label={itemLabel}
+                        aria-describedby={[state.lockReason && `${baseId}-${key}-lock`, shown && statusId].filter(Boolean).join(" ") || undefined}
+                        data-testid={`${testId}-switch-${key}`}
+                        // 固定の値（オン）を、オフと同じ灰色に見せない。変えられないことは、カーソルと行の理由の文で示す
+                        className="data-readonly:cursor-not-allowed"
+                        onCheckedChange={(value) => {
+                          if (state.lockReason || state.readOnly) return
+                          onToggle(key, value, locale === "en" ? `${itemLabel} setting` : `${itemLabel}の設定`)
+                        }}
+                      />
+                    </>
                   )}
                 </div>
               )
@@ -165,24 +165,24 @@ export function NotificationMatrix({
 }
 
 /**
- * 項目の保存の状態の文（項目の名前を前に付ける）。処理されなかったことが確かな失敗だけ destructive、権限不足・競合・結果の不明は warning
+ * 項目の保存の状態。配置に加わらない位置（広い領域では Switch の下、狭い領域では Switch の左）に短い文で示し、
+ * 項目の名前を付けた全文を支援技術と Popover に渡す。変化の読み上げは、ページの読み上げの領域が行う
  */
-function CellStatus({ label, status, onVerify, testId, locale = "ja" }: { label: string; status: SettingSaveState; onVerify?: () => void; testId: string; locale?: "ja" | "en" }) {
-  const definite = status.state === "failed" || status.state === "invalid"
-  const text = status.state === "verifying" ? locale === "en" ? `Checking whether ${label} was saved…` : `${label}は、保存されたかを確認しています…` : "message" in status ? locale === "en" ? `${label}: ${status.message}` : `${label}は、${status.message}` : ""
-  // 状態を文字とアイコンで示す（SettingSaveStatus と同じ）
-  const Icon = status.state === "verifying" ? LoaderCircle : definite ? CircleAlert : TriangleAlert
+function CellStatus({ id, label, status, onVerify, testId, locale }: { id: string; label: string; status: SettingSaveState; onVerify?: () => void; testId: string; locale: "ja" | "en" }) {
+  const en = locale === "en"
+  // described：短い文を押すと、いつも全文を開く（タッチでは「保存されたかを確認」の Tooltip を読めない）
+  const named = "message" in status ? { ...status, described: true as const, message: en ? `${label}: ${status.message}` : `${label}は、${status.message}` } : status
+  const verifying = en ? `Checking whether ${label} was saved…` : `${label}は、保存されたかを確認しています…`
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-      <p data-testid={testId} data-state={status.state} className={cn("flex items-start gap-2 text-caption [word-break:auto-phrase]", definite ? "text-destructive" : status.state === "verifying" ? "text-muted-foreground" : "text-warning")}>
-        <Icon aria-hidden="true" className={cn("mt-0.5 size-4 shrink-0", status.state === "verifying" && "motion-safe:animate-spin")} />
-        <span>{text}</span>
-      </p>
-      {(status.state === "unknown" || status.state === "conflict") && onVerify && (
-        <Button variant="outline" size="sm" onClick={onVerify} aria-label={locale === "en" ? `Verify whether ${label} was saved` : `${label}が保存されたかを確認`} data-testid={`${testId}-verify`}>
-          {locale === "en" ? "Verify save" : "保存されたかを確認"}
-        </Button>
-      )}
-    </div>
+    <SettingSaveStatus
+      status={named}
+      announce={false}
+      onVerify={onVerify}
+      verifyLabel={en ? `Verify whether ${label} was saved` : `${label}が保存されたかを確認`}
+      messageId={id}
+      texts={en ? { ...englishSaveStatusTexts, verifying } : { ...defaultSaveStatusTexts, verifying }}
+      className="ms-auto @xl/matrix:absolute @xl/matrix:top-[calc(50%+1rem)] @xl/matrix:left-1/2 @xl/matrix:w-max @xl/matrix:-translate-x-1/2"
+      data-testid={testId}
+    />
   )
 }

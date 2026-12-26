@@ -6,6 +6,7 @@ import { Toast as ToastPrimitive } from "@base-ui/react/toast"
 import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { PressOrigin } from "@/lib/press-origin"
 import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
@@ -61,6 +62,8 @@ function Toaster({ className, "aria-label": label = "通知", closeLabel = "通�
   useToastStackHeight(viewport, toasts)
   return (
     <ToastPrimitive.Portal>
+      {/* 通知の増減で、「元に戻す」と閉じるボタンが、別の通知のボタンの位置に来る */}
+      <PressOrigin records={["data-toast-id"]} />
       <ToastPrimitive.Viewport
         ref={viewportRef}
         data-slot="toaster"
@@ -204,6 +207,7 @@ function ToastItem({ toast, closeLabel, surface }: { toast: ToastPrimitive.Root.
     <ToastPrimitive.Root
       toast={toast}
       data-slot="toast"
+      data-toast-id={toast.id}
       data-surface={useSurface("menu", surface)}
       data-variant={variant}
       onMouseDown={keepFocus}
