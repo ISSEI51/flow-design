@@ -51,22 +51,149 @@ test("localized Gallery detail offers responsive and full screen controls", asyn
   await expect(page.locator(".docs-heading > p:last-child")).toHaveText("経営の判断のために、事業の現在の状況、推移、増減の要因を、考える順に示す画面。")
 })
 
-test("the surface selector shows the preview with glass and keeps its state", async ({ page }) => {
+test("the preview starts with glass, and the surface selector and reset keep to it", async ({ page }) => {
   await page.goto("/flow-design/ja/gallery/data-list/")
   await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
   const frame = page.frameLocator(".managed-preview iframe")
   const surface = page.locator(".gallery-toolbar-selects").getByLabel("面")
   const search = frame.getByRole("searchbox").or(frame.getByRole("textbox")).first()
   await expect(search).toBeVisible()
-  await expect(surface).toHaveText("標準")
-  await expect(frame.locator("[data-surface]")).toHaveCount(0)
+  await expect(surface).toHaveText("ガラス")
+  await expect(search).toHaveAttribute("data-surface", "glass")
   await search.fill("A")
+  await chooseOption(surface, "標準")
+  await expect(frame.locator("[data-surface]")).toHaveCount(0)
+  await expect(search).toHaveValue("A")
   await chooseOption(surface, "ガラス")
   await expect(search).toHaveAttribute("data-surface", "glass")
   await expect(search).toHaveValue("A")
   await page.getByRole("button", { name: "初期化" }).click()
-  await expect(surface).toHaveText("標準")
+  await expect(search).toHaveValue("")
+  await expect(surface).toHaveText("ガラス")
+  await expect(search).toHaveAttribute("data-surface", "glass")
+  await search.fill("A")
+  await chooseOption(surface, "標準")
   await expect(frame.locator("[data-surface]")).toHaveCount(0)
+  await page.getByRole("button", { name: "初期化" }).click()
+  await expect(surface).toHaveText("ガラス")
+  await expect(search).toHaveAttribute("data-surface", "glass")
+  await expect(search).toHaveValue("")
+})
+
+// Every state that React writes into the frame, in order. The callback runs before the browser can paint that state.
+const recordFrame = () => {
+  if (location.pathname !== "/flow-design/preview-frame/") return
+  const states: string[] = []
+  Object.assign(window, { __states: states })
+  new MutationObserver(() => {
+    // A screen that still loads its data can have no control yet.
+    const controls = [...document.querySelectorAll("#preview-root :is([data-slot=button], [data-slot=input], [data-slot=select-trigger])")]
+    if (!controls.length) return
+    const html = document.documentElement
+    const state = `${html.lang} ${html.classList.contains("dark") ? "dark" : "light"} ${controls.some((control) => control.getAttribute("data-surface") === "glass") ? "glass" : "standard"}`
+    if (states.at(-1) !== state) states.push(state)
+  }).observe(document, { childList: true, subtree: true, attributes: true })
+}
+
+test("the first picture of a preview has its language, theme and surface", { tag: "@webkit" }, async ({ page }) => {
+  await page.addInitScript(recordFrame)
+  await page.emulateMedia({ colorScheme: "dark" })
+  for (const [path, expected] of [
+    ["en/gallery/data-list/", "en dark glass"], ["en/gallery/reference-application/", "en dark glass"], ["ja/gallery/sign-in/", "ja dark glass"],
+    ["en/docs/components/select/", "en dark standard"],
+  ]) {
+    await page.goto(`/flow-design/${path}`)
+    await page.locator(".managed-preview").first().scrollIntoViewIfNeeded()
+    await expect(page.locator(".managed-preview").first()).toHaveAttribute("data-status", "ready")
+    const frame = page.frameLocator(".managed-preview iframe").first()
+    await expect(frame.locator("#preview-root :is([data-slot=button], [data-slot=input], [data-slot=select-trigger])").first()).toBeVisible()
+    expect(await frame.locator("html").evaluate(() => (window as unknown as { __states: string[] }).__states), path).toEqual([expected])
+  }
+})
+
+test("Theme Builder shows the standard surface, also after its reset", async ({ page }) => {
+  await page.goto("/flow-design/en/theme-builder/")
+  await page.locator(".managed-preview").scrollIntoViewIfNeeded()
+  await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  const frame = page.frameLocator(".managed-preview iframe")
+  for (const item of await page.locator(".tb-preview-controls select").first().locator("option").evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value))) {
+    await page.locator(".tb-preview-controls select").first().selectOption(item)
+    await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+    await expect(frame.locator("#preview-root button").first(), item).toBeAttached()
+    await expect(frame.locator("[data-surface], [data-slot=glass-background]"), item).toHaveCount(0)
+  }
+  await page.locator(".managed-preview-actions").getByRole("button", { name: "Reset" }).click()
+  await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  await expect(frame.locator("#preview-root button").first()).toBeAttached()
+  await expect(frame.locator("[data-surface], [data-slot=glass-background]")).toHaveCount(0)
+})
+
+test("the Reference Application has the background behind its glass Sidebar and header", { tag: "@webkit" }, async ({ page }) => {
+  await page.goto("/flow-design/ja/gallery/reference-application/")
+  await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  const frame = page.frameLocator(".managed-preview iframe")
+  const background = frame.locator("[data-slot=glass-background]")
+  const sidebar = frame.getByTestId("app-sidebar")
+  const surface = page.locator(".gallery-toolbar-selects").getByLabel("面")
+  await frame.getByTestId("sign-in-email").fill("hanako.sato@example.com")
+  await frame.getByTestId("sign-in-password").fill("flow-demo-2026")
+  await frame.getByTestId("sign-in-submit").click()
+  await sidebar.getByRole("link", { name: "顧客" }).click()
+  await expect(frame.getByRole("heading", { name: "顧客", exact: true, level: 1 })).toBeVisible()
+  await expect(background).toHaveCount(1)
+  await expect(frame.locator("[data-slot=app-shell-header] [data-surface=glass], [data-slot=app-shell-header][data-surface=glass]").first()).toBeVisible()
+  // It fills the whole application and takes no press.
+  expect(await background.evaluate((element) => { const box = element.getBoundingClientRect(); return [box.x, box.y, box.width >= innerWidth, box.height >= innerHeight, getComputedStyle(element).pointerEvents] })).toEqual([0, 0, true, true, "none"])
+  await chooseOption(surface, "標準")
+  await expect(frame.locator("[data-surface], [data-slot=glass-background]")).toHaveCount(0)
+  await expect(frame.getByRole("heading", { name: "顧客", exact: true, level: 1 })).toBeVisible()
+  await chooseOption(surface, "ガラス")
+  await expect(background).toHaveCount(1)
+  await expect(frame.getByRole("heading", { name: "顧客", exact: true, level: 1 })).toBeVisible()
+  await page.getByRole("button", { name: "初期化" }).click()
+  await expect(frame.getByTestId("sign-in-submit")).toHaveAttribute("data-surface", "glass")
+})
+
+for (const [name, feature] of [["more contrast", ["prefers-contrast", "more"]], ["reduced transparency", ["prefers-reduced-transparency", "reduce"]]] as const) {
+  test(`${name}: the surface selector shows the standard surface from the first HTML and cannot be changed`, async ({ page }) => {
+    const session = await page.context().newCDPSession(page)
+    await session.send("Emulation.setEmulatedMedia", { features: [{ name: feature[0], value: feature[1] }] })
+    let release = () => {}
+    const held = new Promise<void>((done) => { release = done })
+    await page.route("**/assets/*.js", async (route) => { await held; await route.continue() })
+    for (const [locale, label, standard] of [["ja", "面", "標準"], ["en", "Surface", "Standard"]] as const) {
+      await page.goto(`/flow-design/${locale}/gallery/data-list/`, { waitUntil: "commit" })
+      const surface = page.locator(".gallery-toolbar-selects").getByLabel(label)
+      const box = () => surface.evaluate((element) => { const { x, y, width, height } = element.getBoundingClientRect(); return [x, y, width, height, getComputedStyle(element).opacity] })
+      if (locale === "ja") {
+        await expect(page.locator(".footer")).toBeAttached()
+        await expect(surface).toHaveText(standard)
+        const before = await box()
+        release()
+        await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+        expect(await box()).toEqual(before)
+      }
+      await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+      await expect(surface).toHaveText(standard)
+      await expect(surface).toBeDisabled()
+      await expect(page.frameLocator(".managed-preview iframe").locator("#preview-root button").first()).toBeAttached()
+      await expect(page.frameLocator(".managed-preview iframe").locator("[data-surface]")).toHaveCount(0)
+    }
+    // The setting of the system can change while the page is open.
+    await session.send("Emulation.setEmulatedMedia", { features: [] })
+    await expect(page.locator(".gallery-toolbar-selects").getByLabel("Surface")).toHaveText("Glass")
+    await expect(page.locator(".gallery-toolbar-selects").getByLabel("Surface")).toBeEnabled()
+    await expect(page.frameLocator(".managed-preview iframe").locator("[data-surface=glass]").first()).toBeAttached()
+  })
+}
+
+test("a Gallery page links to the Docs page Glass", async ({ page }) => {
+  for (const [locale, name] of [["ja", "Docs でガラスの使い方を見る"], ["en", "Read about glass in Docs"]] as const) {
+    for (const path of ["data-list", "reference-application"]) {
+      await page.goto(`/flow-design/${locale}/gallery/${path}/`)
+      await expect(page.getByRole("link", { name })).toHaveAttribute("href", `/flow-design/${locale}/docs/glass/`)
+    }
+  }
 })
 
 test("the Glass page shows the preview and the usage", async ({ page }) => {

@@ -9,5 +9,8 @@ export function surfaceParts(search: string): SurfaceGroup[] | undefined {
   return value === "glass" ? [...groups] : groups.filter((group) => value.split(",").includes(group))
 }
 
-/** URL の ?background=planes で、業務アプリの例の背後に GlassBackground を置く */
-export const previewBackground = () => new URLSearchParams(window.location.search).get("background") === "planes"
+declare const __FD_PUBLIC_SITE_PREVIEW__: boolean
+
+/** 業務アプリの例を、ガラスの面で表示するときに、背後に GlassBackground を置くか。公式サイトでは常に置く。プレビューでは URL の ?background=planes で置く */
+export const previewBackground = () =>
+  (typeof __FD_PUBLIC_SITE_PREVIEW__ !== "undefined" && __FD_PUBLIC_SITE_PREVIEW__) || new URLSearchParams(window.location.search).get("background") === "planes"

@@ -105,7 +105,14 @@ export function connectPreview(frame: HTMLIFrameElement, id: string, onReady: ()
   }
   const onMessage = (event: MessageEvent) => {
     if (!connected || !frame.isConnected || !isPreviewSandbox(frame, id) || frame.src !== expectedHref || event.origin !== "null" || event.source !== frame.contentWindow) return
-    if (isPreviewSignal(event.data) && event.data.id === id && event.data.generation === generation) { ready = true; onReady(); return }
+    if (isPreviewSignal(event.data) && event.data.id === id && event.data.generation === generation) {
+      ready = true
+      onReady()
+      // The frame shows nothing before its first request. A caller that sends none at the ready signal gets the default picture. The answer
+      // to it is not reported, because the caller did not ask.
+      if (connected && ready && !requestId) post({ channel: previewChannel, version: 1, type: "reset", id, generation, requestId: crypto.randomUUID(), locale: "ja", theme: "light" })
+      return
+    }
     if (!ready || !requestId) return
     const response = receivePreview(event, frame, expectedHref, id, generation, requestId)
     if (response) onResponse(response)
@@ -125,13 +132,16 @@ export function connectPreview(frame: HTMLIFrameElement, id: string, onReady: ()
     window.removeEventListener("message", onMessage)
     observer.disconnect()
   }
+  function post(next: PreviewRequest) {
+    // An opaque origin cannot be named as targetOrigin. No confidential data or untrusted URL is allowed in this channel.
+    frame.contentWindow?.postMessage(next, "*")
+  }
   function request(type: PreviewRequest["type"], options: PreviewOptions): string {
     if (!connected || !ready || !frame.isConnected || !isPreviewSandbox(frame, id) || frame.src !== expectedHref || !frame.contentWindow) throw new Error("Preview is not connected")
     const next: PreviewRequest = { channel: previewChannel, version: 1, type, id, generation, requestId: crypto.randomUUID(), ...options }
     if (!isPreviewRequest(next)) throw new Error("Invalid preview request")
     requestId = next.requestId
-    // An opaque origin cannot be named as targetOrigin. No confidential data or untrusted URL is allowed in this channel.
-    frame.contentWindow.postMessage(next, "*")
+    post(next)
     return requestId
   }
   return { request, disconnect, isReady: () => ready, currentRequestId: () => requestId, generation: () => generation }
