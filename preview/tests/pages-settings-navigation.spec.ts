@@ -49,7 +49,8 @@ test.describe("settings navigation", { tag: "@webkit" }, () => {
     await dialog.getByRole("button", { name: "編集を続ける" }).click()
     expect(await route(page)).toBe("settings.profile")
     await expect(page.getByTestId("profile-name")).toHaveValue("佐藤 花子（移動前）")
-    await nav(page, "notifications").click()
+    // iPhone の幅では、いま閉じた確認の「編集を続ける」と同じ位置に来る。人より速い押下は止まるため、キーボードで移動する
+    await nav(page, "notifications").press("Enter")
     await dialog.getByRole("button", { name: "保存して移動" }).click()
     await expect(page.getByTestId("notification-settings")).toBeVisible()
     const name = await page.evaluate(() => window.__fdReference!.control.data().users.find((u) => u.id === "usr_sato")!.name)
