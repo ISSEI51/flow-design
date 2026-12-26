@@ -469,6 +469,7 @@
         "button",
         "foundation",
         "progress",
+        "support-lib-press-origin",
         "support-lib-utils",
         "support-patterns-scope-guard"
       ],
@@ -3427,6 +3428,37 @@
           "path": "registry/lib/date.ts",
           "type": "registry:file",
           "target": "src/flow-design/lib/date.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-lib-press-origin",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-lib-press-origin"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/lib/press-origin.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/lib/press-origin.ts"
         }
       ]
     },
