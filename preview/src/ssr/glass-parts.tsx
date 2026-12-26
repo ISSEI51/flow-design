@@ -115,27 +115,46 @@ const command = <Command items={options}><CommandInput /><CommandList>{(item: (t
 /** 操作部品と重なり、DOM では操作部品より前に置いた要素。DataTableSearch と、製品が作る欄。検品は、要素の下か上にある欄の名前で区別する */
 const icon = "pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted-foreground"
 function Overlaid({ surface }: { surface?: Surface }) {
+  const input = (name: string, disabled = false) => <Input aria-label={name} className="pl-12" disabled={disabled} surface={surface} />
+  const select = (name: string, disabled = false) => <Select items={items} defaultValue="a" disabled={disabled}><SelectTrigger aria-label={name} className="pl-12" surface={surface}><SelectValue /></SelectTrigger></Select>
+  const combobox = (name: string) => <Combobox items={options} defaultValue={options[0]} surface={surface}><ComboboxTrigger aria-label={name} className="pl-12"><ComboboxValue /></ComboboxTrigger></Combobox>
+  /** 欄をすぐ後の要素にしない。glass.css の、欄の条件と、すぐ後の欄の条件を分けて確かめる */
+  const between = <span hidden>補足</span>
+  /** 1 つの親に、アイコンと欄を 2 組並べる */
+  const pair = (first: React.ReactNode, second: React.ReactNode) => (
+    <div className="relative grid grid-cols-2 items-start gap-2">
+      <Search aria-hidden="true" className={cn(icon, "top-6")} />{first}
+      <Search aria-hidden="true" className={cn(icon, "top-6 left-[calc(50%+1.25rem)]")} />{second}
+    </div>
+  )
   return (
     <div data-testid="overlaid" className="grid w-[56rem] grid-cols-3 items-start gap-4 p-6">
       <DataTableSearch value="" onValueChange={() => {}} placeholder="会社名で検索" />
-      <div className="relative"><Search aria-hidden="true" className={icon} /><Input aria-label="行き先" className="pl-12" surface={surface} /></div>
+      <div className="relative"><Search aria-hidden="true" className={icon} />{input("行き先")}</div>
       <div className="relative"><span className={icon}><Search aria-hidden="true" className="size-5" /></span><Textarea aria-label="備考" className="pl-12" surface={surface} /></div>
-      <div className="relative"><Search aria-hidden="true" className={icon} /><Select items={items} defaultValue="a"><SelectTrigger aria-label="地域" className="pl-12" surface={surface}><SelectValue /></SelectTrigger></Select></div>
-      <div className="relative"><Search aria-hidden="true" className={icon} /><Combobox items={options} defaultValue={options[0]} surface={surface}><ComboboxTrigger aria-label="担当の地域" className="pl-12"><ComboboxValue /></ComboboxTrigger></Combobox></div>
-      <div className="relative"><Search aria-hidden="true" className={icon} /><Input aria-label="無効な欄" className="pl-12" disabled surface={surface} /></div>
-      <div className="relative"><Search aria-hidden="true" className={icon} /><span hidden>補足</span><Input aria-label="間に要素がある無効な欄" className="pl-12" disabled surface={surface} /></div>
+      <div className="relative"><Search aria-hidden="true" className={icon} />{select("地域")}</div>
+      <div className="relative"><Search aria-hidden="true" className={icon} />{combobox("担当の地域")}</div>
+      <div className="relative"><Search aria-hidden="true" className={icon} />{input("無効な欄", true)}</div>
+      <div className="relative"><Search aria-hidden="true" className={icon} />{between}{input("間に要素がある無効な欄", true)}</div>
+      <div className="relative"><Search aria-hidden="true" className={icon} />{between}{select("無効な Select", true)}</div>
+      {/* disabled の fieldset の中では、Input と Textarea は半透明になり、Select と Combobox はならない */}
+      <fieldset disabled><div className="relative"><Search aria-hidden="true" className={icon} />{between}{input("fieldset の Input")}</div></fieldset>
+      <fieldset disabled><div className="relative"><Search aria-hidden="true" className={icon} />{between}<Textarea aria-label="fieldset の Textarea" className="pl-12" surface={surface} /></div></fieldset>
+      <fieldset disabled>{pair(input("fieldset の 1 つ目の Input"), select("fieldset の 2 つ目の Select"))}</fieldset>
+      <fieldset disabled>{pair(<Textarea aria-label="fieldset の 1 つ目の Textarea" className="pl-12" surface={surface} />, combobox("fieldset の 2 つ目の Combobox"))}</fieldset>
       {/* 1 つの親に、無効な欄と有効な欄 */}
-      {[true, false].map((first) => (
-        <div key={`${first}`} className="relative grid grid-cols-2 gap-2">
-          <Search aria-hidden="true" className={icon} /><Input aria-label={first ? "無効、有効の順の 1" : "有効、無効の順の 1"} className="pl-12" disabled={first} surface={surface} />
-          <Search aria-hidden="true" className={cn(icon, "left-[calc(50%+1.25rem)]")} /><Input aria-label={first ? "無効、有効の順の 2" : "有効、無効の順の 2"} className="pl-12" disabled={!first} surface={surface} />
-        </div>
-      ))}
+      {pair(input("無効、有効の順の 1", true), input("無効、有効の順の 2"))}
+      {pair(input("有効、無効の順の 1"), input("有効、無効の順の 2", true))}
+      {pair(<Textarea aria-label="無効な Textarea、その後に欄" className="pl-12" disabled surface={surface} />, input("Textarea の後の欄"))}
+      {pair(select("無効な Select、その後に欄", true), input("Select の後の欄"))}
+      {pair(<Input aria-label="標準の面の無効な欄、その後に欄" className="pl-12" disabled surface="solid" />, input("標準の面の後の欄"))}
       {/* 背景の後に、位置を指定した欄。fixed の欄は、contain で親の中に置く */}
       {(["relative", "absolute", "fixed", "sticky"] as const).map((position) => (
-        <div key={position} className="relative h-12 [contain:layout]"><div className="absolute inset-0 rounded-md bg-muted" /><Input aria-label={`${position} の欄`} className={position} surface={surface} /></div>
+        <div key={position} className="relative h-12 [contain:layout]"><div className="absolute inset-0 rounded-md bg-muted" />{between}<Input aria-label={`${position} の欄`} className={position} surface={surface} /></div>
       ))}
-      <div className="relative grid grid-cols-2 gap-2"><div className="absolute inset-y-0 left-0 w-1/2 rounded-md bg-muted" /><Input aria-label="relative の欄、その後に欄" className="relative" surface={surface} /><Input aria-label="後の欄" surface={surface} /></div>
+      {(["relative", "absolute", "fixed", "sticky"] as const).map((position) => (
+        <div key={position} className="relative [contain:layout]"><div className="absolute top-0 left-0 h-12 w-1/2 rounded-md bg-muted" /><Input aria-label={`${position} の欄、その後に欄`} className={cn(position, "w-1/2")} surface={surface} /><Input aria-label="後の欄" className="ml-[50%] w-1/2" surface={surface} /></div>
+      ))}
     </div>
   )
 }
