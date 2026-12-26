@@ -1343,7 +1343,8 @@ test.describe("Unsaved Changes", { tag: "@webkit" }, () => {
     await expect(dialog).toContainText("「表示名」の変更")
     await dialog.getByRole("button", { name: "編集を続ける" }).click()
     await expect(page.getByTestId("uc-log")).toContainText("「一覧」への移動を取りやめました")
-    await page.getByTestId("uc-name-save").click()
+    // 狭い幅では、いま閉じた確認の「編集を続ける」と同じ位置に来る。人より速い押下は止まるため、キーボードで保存する
+    await page.getByTestId("uc-name-save").press("Enter")
     await expect(page.getByTestId("uc-name")).not.toHaveAttribute("data-dirty")
     await app.getByRole("button", { name: "一覧" }).click()
     await expect(app).toHaveAttribute("data-page", "list")

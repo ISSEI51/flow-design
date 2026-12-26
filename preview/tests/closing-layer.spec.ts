@@ -74,6 +74,8 @@ async function open(page: Page, kind: string, { waits = false, slow = false, nex
 async function reopen(page: Page, kind: string): Promise<At> {
   if (kind === "toast") await page.evaluate(() => (window as Any).__toast())
   else if (kind === "date-picker") await page.getByRole("button", { name: /カレンダー/ }).click()
+  // Select は、トリガーを使った後は閉じても DOM に残り、hidden になる
+  else if (kind === "select") await page.locator("[data-trigger]").click()
   else await page.evaluate(() => (window as Any).__layer.set(true))
   const inner = innerOf(page, kind)
   // 開く動きが終わり、操作が止まるまで待つ（trial の click は、実際の押下を送るため使わない）
