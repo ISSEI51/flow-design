@@ -12,7 +12,7 @@ import { UnsavedChangesProvider } from "@/patterns/unsaved-changes"
 import { TooltipProvider } from "@/components/ui/tooltip"
 
 type AccessStatus = "checking" | "granted" | "refreshing" | "restricted" | "error" | "forbidden"
-type JobStatus = "ready" | "succeeded" | "unknown" | "running" | "loading" | "error"
+type JobStatus = "ready" | "some" | "cancelled" | "succeeded" | "unknown" | "running" | "loading" | "error"
 
 declare global {
   interface Window {
@@ -38,13 +38,16 @@ const states: Record<AccessStatus, ImportAccess> = {
   error: { status: "error", onRetry: () => undefined },
   forbidden: { status: "forbidden" },
 }
-const ready: ImportJobLoad = { status: "ready", job: { id: "recheck-job", name: "検品の取り込み", state: "failed", progress: null, total: 1, done: 1, counts: { created: 0, updated: 0, skipped: 0, failed: 1 }, rows: [{ row: 1, outcome: "failed", reason: "一時的な失敗", retryable: true }], retryableRows: 1, mode: "partial" } }
+const ready: Extract<ImportJobLoad, { status: "ready" }> = { status: "ready", job: { id: "recheck-job", name: "検品の取り込み", state: "failed", progress: null, total: 1, done: 1, counts: { created: 0, updated: 0, skipped: 0, failed: 1 }, rows: [{ row: 1, outcome: "failed", reason: "一時的な失敗", retryable: true }], retryableRows: 1, mode: "partial" } }
+// 失敗した行の一部だけを再処理できる：再処理のボタンは、結果の Alert の外に示す。キャンセルした処理も同じ
+const some: ImportJobLoad = { status: "ready", job: { ...ready.job, total: 2, done: 2, counts: { created: 0, updated: 0, skipped: 0, failed: 2 }, rows: [...ready.job.rows!, { row: 2, outcome: "failed", reason: "形式の誤り", retryable: false }] } }
+const cancelled: ImportJobLoad = { status: "ready", job: { ...ready.job, state: "cancelled", total: 2 } }
 // 実行中のジョブ：JobStatusItem の「取り込みをキャンセル」を示す（data-testid がなく、data-slot と表示名で見分ける操作）
 const running: ImportJobLoad = { status: "ready", job: { id: "recheck-job", name: "検品の取り込み", state: "running", progress: null, total: 1, done: 0, counts: null, rows: null, retryableRows: 0, mode: "partial" } }
 const succeeded: ImportJobLoad = { status: "ready", job: { id: "recheck-job", name: "検品の取り込み", state: "succeeded", progress: null, total: 1, done: 1, counts: { created: 1, updated: 0, skipped: 0, failed: 0 }, rows: [{ row: 1, outcome: "created" }], retryableRows: 0, mode: "partial" } }
 // 結果が不明な行：「状態を確認」を示す
 const unknown: ImportJobLoad = { status: "ready", job: { id: "recheck-job", name: "検品の取り込み", state: "unknown", progress: null, total: 1, done: 1, counts: { created: 0, updated: 0, skipped: 0, failed: 0, unknown: 1 }, rows: [{ row: 1, outcome: "unknown" }], retryableRows: 0, mode: "partial" } }
-const jobs: Record<JobStatus, ImportJobLoad> = { ready, succeeded, unknown, running, loading: { status: "loading" }, error: { status: "error", onRetry: () => undefined } }
+const jobs: Record<JobStatus, ImportJobLoad> = { ready, some, cancelled, succeeded, unknown, running, loading: { status: "loading" }, error: { status: "error", onRetry: () => undefined } }
 
 function Fixture() {
   const [access, setAccess] = useState<ImportAccess>(granted)

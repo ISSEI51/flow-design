@@ -150,7 +150,7 @@ type StatusTexts = {
   replacedShort: string
 }
 
-const defaultTexts: StatusTexts = {
+const defaultSaveStatusTexts: StatusTexts = {
   saving: "保存中…",
   verifying: "保存されたかを確認しています…",
   verifyingShort: "確認中…",
@@ -213,6 +213,7 @@ function SettingSaveStatus({
   onVerify,
   verifyLabel = "保存されたかを確認",
   messageId,
+  announce = true,
   texts,
   className,
   ...props
@@ -228,14 +229,17 @@ function SettingSaveStatus({
    * 渡すと、失敗していない間も空の要素を置く（参照先をなくさない）
    */
   messageId?: string
+  /** 変化を読み上げるか。false は、同じ結果をページの読み上げの領域が伝える画面で使う（role を付けない） */
+  announce?: boolean
   /**
    * 文（英語などの画面）。保存の後に現れうる見える文（saving、verifyingShort、saved と、失敗の *Short、replacedShort）は、既定の文字の
    * 大きさで、名前の行が最も狭い場合にも名前の横に 1 行で収まる長さにする（名前の行が 168px で 109px まで。アイコンと間隔の 22px を含む）。
    * いちばん長い既定の文より長い文は、状態の場所を広げる（既定の文字の大きさでは名前の行の 65% まで広げ、それを超える部分は状態の場所の中で折り返す）
    */
   texts?: Partial<Omit<StatusTexts, ShortTextKey>> & Pick<StatusTexts, ShortTextKey>
+  "data-testid"?: string
 }) {
-  const t = { ...defaultTexts, ...texts }
+  const t = { ...defaultSaveStatusTexts, ...texts }
   const inRow = React.useContext(SettingRowStatusContext)
   const s = status.state
   // 読み上げの文（全文）
@@ -300,10 +304,12 @@ function SettingSaveStatus({
       className={cn("relative flex min-w-0 items-start", className)}
       {...props}
     >
-      {/* 読み上げの領域は常に置き、中身だけを変える（全文） */}
-      <p role="status" className="sr-only">
-        {text}
-      </p>
+      {/* 読み上げの領域は常に置き、中身だけを変える（全文）。読み上げない場合（announce が false）は、下の説明と同じ文を 2 回置かない */}
+      {(announce || !failure) && (
+        <p role={announce ? "status" : undefined} className="sr-only">
+          {text}
+        </p>
+      )}
       {/* 失敗の全文を、操作の説明にもする（フォーカスした時に読み上げる）。SettingRow の中では Field が操作に関連付け、
           それ以外では messageId を操作の aria-describedby に渡す */}
       {(failure || messageId) &&
@@ -353,6 +359,7 @@ function SettingSaveStatus({
                       onClick={onVerify}
                       className="-mx-2 -mt-1.5 -mb-2.5 shrink-0 text-warning"
                       data-slot="setting-save-status-verify"
+                      data-testid={props["data-testid"] && `${props["data-testid"]}-verify`}
                     >
                       <RotateCw aria-hidden="true" />
                     </Button>
@@ -397,4 +404,4 @@ function SettingSaveStatus({
   )
 }
 
-export { SettingRow, SettingSaveStatus }
+export { defaultSaveStatusTexts, SettingRow, SettingSaveStatus }
