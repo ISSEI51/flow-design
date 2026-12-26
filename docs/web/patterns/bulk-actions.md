@@ -21,7 +21,7 @@
 | 一括操作 | Button（Secondary、Ghost）、Dropdown Menu | よく使う操作を 1〜3 個直接置き、その他はメニューにまとめる |
 | 確認 | `ConfirmActionDialog`（Forms & Workflows の Confirmation。Alert Dialog）の `progress="external"` と `targetKey` | 不可逆な操作だけ |
 | 実行中 | `BulkRunStatus` | 操作の名前と件数。実際の進捗がある場合だけ Progress |
-| 結果 | `BulkResultAlert` | 完了、失敗、結果が不明の件数、失敗した行と理由、失敗した行だけの再試行 |
+| 結果 | `BulkResultAlert` | 右上の閉じるボタン、見出し、操作（状態を確認、再試行の順）、完了、失敗、結果が不明の件数、失敗した行と理由。操作の位置と押下の規則は、下の「結果の中のボタン」 |
 | 選択と実行の状態 | `useBulkSelection`、`useBulkAction` | 下の「状態管理」 |
 
 ### ページ内の選択と全件の選択
@@ -148,6 +148,25 @@
 - すべて完了した場合は、選択を解除し、Toast で知らせる（担当者の変更は「元に戻す」を示す。「元に戻す」も `useBulkAction` で実行し、結果を同じ規則で示す）。
 - 重要な部分失敗を Toast だけで伝えない。失敗や結果の不明を含む場合は、`BulkResultAlert` を一覧の上に置き、利用者が閉じるまで残す。
 
+### 結果の中のボタン
+
+照会の応答と接続の変化は、利用者が何もしなくても届く。そのときにボタンが動くと、押している途中の押下が失われるか、別のボタン（変更の要求を送る再試行）を押すことになる。`BulkResultAlert` が次の規則を持ち、製品のコードは変えなくてよい。
+
+- 閉じるボタンは、右上の X のアイコン（Ghost の `icon-sm`、40px。Dialog と同じ）にする。名前は「結果を閉じる」。見出しは、ボタンに重ならない幅で折り返す。
+- 操作の行は、見出しのすぐ下、件数と一覧の上に置く。順序は「状態を確認」「失敗した N件を再試行」。Tab キーの順序も、見える順序（閉じるボタン、状態を確認、再試行）と同じにする。
+- 一度示したボタンは、使えなくなっても同じ位置に止めて残す（照会の後の「状態を確認」、接続が切れて `onRetryFailed` を渡さなくなった間の再試行）。フォーカスは保つ。後から加わるボタンは最後に置く。最初から関数を渡さないボタンは示さない。
+- 再試行できる失敗がなくなった再試行は外す。後ろにボタンがある場合は、場所だけを残す。
+- 見出しと再試行の文が照会の応答で変わりうる場合は、応答の後にありうる文の大きさを先に取り、ボタンを動かさない。狭い画面では、見出しが 1 行のときに 1 行分の余白が残ることがある。結果が不明な行がない結果では、何も取らない。
+- 「状態を確認」を押してから、製品が `retrying` で示す処理が終わるまで、「状態を確認」を Loading にし、再試行は止める。`retrying` は、押した後の 1 秒以内に true になればよい（状態を後から知らせる取得の仕組みでも動く）。照会の間に `retrying` を渡さない製品では、Loading を示さない。
+- 押し始めたボタンだけが動く（マウス、タッチ、Enter、Space）。止まっている間に押し始めた押下、押している間に対象の行が変わった再試行、Enter を押し続けたときの 2 回目以降は動かない。「結果を閉じる」は、押している間にボタンが動いても、押した位置で離せば閉じる。離した位置に現れた別のもの（メニュー、表の行）は、押したことにしない。タッチを離した後に届く mousedown も止めるため、メニューは開かず、フォーカスも移らない。
+- 押している間に、別の操作の結果に置き換わった場合は、どのボタンも動かない（操作の名前、内容、`scope`、対象の検索条件か行の ID を値で比べる。件数が同じでも動かない）。照会の応答と再試行の結果は、同じ操作の続きとして扱う。
+- 結果を製品が自分で作る場合は、次を守る（`useBulkAction` の結果をそのまま渡す場合は、`payload` の条件だけ）。
+  - `payload` は、JSON で書ける値にし、描画のたびに変えない。`BigInt`、循環する参照、`Map` の中の違いは比べられない。描画のたびに変わる値を含めると、「結果を閉じる」と再試行が止まったままになる。
+  - 結果は、すべての行がそろってから渡す。行が増え続ける間は、「結果を閉じる」が止まる。
+  - 前の結果の行の一部に、同じ操作を同じ内容で実行した結果は、同じ操作の続きとして扱う（再試行の結果と区別できない）。この場合、「結果を閉じる」は止まらない。
+- 再試行の対象の行が変わったら（「1件」から「2件」）、新しい結果を描画してから 0.5 秒の間、再試行を止める。別の操作の結果に置き換わった場合は、「結果を閉じる」も止める。見たものに反応して押すまでの時間（およそ 0.25 秒）の 2 倍である。この間の押下は、後から実行しない。
+- shadow root の中でも動く。閉じた shadow root（`mode: "closed"`）では、その外で離した押下と、外に現れたものへの mousedown は止められない。
+
 ## 状態管理
 
 | 状態 | hook | 内容 |
@@ -185,7 +204,8 @@
 - 全件の選択の解除の知らせは `role="status"`。
 - 実行の開始は、製品が常に置いている読み上げの領域（`aria-live`）で 1 回だけ伝える。`BulkRunStatus` は表示と同時に挿入されるため、`role="status"` を付けない。進捗は Progress の値で伝える。
 - 結果は、失敗を含む場合は `BulkResultAlert` の `role="alert"`、すべて完了した場合は Toast。
-- 押したボタンが消えた場合は、フォーカスを `<body>` に落とさない。実行を始めたときは `BulkRunStatus`（`tabIndex={-1}`）、すべて完了した後は表の最初の行の名前のボタン（なければ検索欄）、失敗を含む場合は結果の表示へ移す。
+- 結果の見出し、件数、再試行の件数は `role="alert"` の中にあり、変わると読み上げの対象になる。再試行を止める 0.5 秒は、読み上げが終わる前に過ぎることがある。ボタンの順序、停止、再試行の件数の変化は、実際のスクリーンリーダーでは確かめていない（Playwright の Chromium と WebKit で、フォーカス、Tab キーの順序、`aria-disabled` を確かめた）。
+- 押したボタンが消えた場合は、フォーカスを `<body>` に落とさない。実行を始めたときは `BulkRunStatus`（`tabIndex={-1}`）、すべて完了した後は表の最初の行の名前のボタン（なければ検索欄）、失敗を含む場合は結果の表示へ移す。「状態を確認」ですべて完了と分かり、結果の表示が消えた場合も同じである（製品が移す）。
 - 実際のスクリーンリーダーでの読み上げの回数と順序は、確かめていない（`data-browsing.md` の「未検証の事項」）。
 
 ## 実装例
@@ -208,6 +228,19 @@ const action = useBulkAction<Query, Patch>({
     reload()
   },
 })
+// 結果が不明な行の照会。照会の間（checking）は retrying を渡し、「状態を確認」を Loading にする
+const [checking, setChecking] = useState(false)
+const checkLatest = async () => {
+  const from = action.capture()
+  setChecking(true)
+  try {
+    // 照会の結果で、完了か失敗に移す。確かめられなかった行は渡さない
+    action.resolveUnknown(await api.bulkStatus(action.summary.unknown.map((i) => i.id)), { from })
+    reload()
+  } finally {
+    setChecking(false)
+  }
+}
 
 <DataTableSelectionBar
   selectedCount={selection.mode === "ids" ? (selection.count ?? 0) : 0}
@@ -232,7 +265,7 @@ const action = useBulkAction<Query, Patch>({
 </DataTableSelectionBar>
 {/* すべて完了（不足も矛盾もない）の場合は Toast。それ以外は一覧の上に残す */}
 {action.summary && !isBulkFullySucceeded(action.summary) && (
-  <BulkResultAlert summary={action.summary} getItemLabel={nameOf} onRetryFailed={action.retryFailed} onCheckLatest={reload} onDismiss={action.dismiss} />
+  <BulkResultAlert summary={action.summary} getItemLabel={nameOf} onRetryFailed={action.retryFailed} onCheckLatest={checkLatest} onDismiss={action.dismiss} retrying={action.running !== null || checking} />
 )}
 ```
 
@@ -252,6 +285,7 @@ const action = useBulkAction<Query, Patch>({
 | 実行中に選択を変えると対象が変わる | 意図しない行に操作が及ぶ | 開始時に対象を固定する |
 | 進捗がわからないのに進捗率を示す | 誤った見通しを与える | 進捗率を示さない |
 | 部分失敗を Toast だけで伝える | どの行が失敗したかを確かめられない | 結果を一覧の上に残す |
+| 結果の中のボタンを、内容の下に置く、または使えなくなったときに外す | 照会の応答や接続の変化でボタンが動き、押下が失われるか、別のボタンを押す | 見出しの下に置き、止めて残す（`BulkResultAlert`） |
 | 結果が不明な行を、自動で、または同じボタンで再試行させる | 重複して実行される | 最新の状態の確認を促す |
 | 別のワークスペースに選択を持ち越す | 別の範囲のデータに操作が及ぶ | `scopeKey` で解除する |
 | 返った結果の件数だけで、すべて完了と判断する | 返らなかった行、重複、対象外の結果を、完了として数える | 固定した対象と照合する（`reconcileBulkResults`、`isBulkFullySucceeded`） |

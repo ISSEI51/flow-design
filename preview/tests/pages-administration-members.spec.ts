@@ -434,8 +434,9 @@ test.describe("member management", () => {
     // 照会は送った人（田中 美咲）で行い、完了に移る。送らなかった高橋 健は「所有者は、一括では変更しません」のまま
     await expect(row(page, "田中 美咲")).toContainText("閲覧者")
     await expect(result).toContainText("所有者は、一括では変更しません")
-    await expect(result.getByRole("button", { name: "状態を確認" })).toHaveCount(0)
-    // 押したボタンがなくなった。失敗（所有者）が残るため、結果の表示へフォーカスを移す
+    // 「状態を確認」は、同じ位置に止めて残す（ボタンを動かさない）
+    await expect(result.getByRole("button", { name: "状態を確認" })).toHaveAttribute("aria-disabled", "true")
+    // 押したボタンが使えなくなった。失敗（所有者）が残るため、結果の表示へフォーカスを移す
     await expect(page.getByTestId("members-bulk-result")).toBeFocused()
     expect((await data(page)).members.find((m) => m.userId === "usr_takahashi" && m.workspaceId === "ws_hq")?.roleId).toBe("rol_hq_owner")
   })
