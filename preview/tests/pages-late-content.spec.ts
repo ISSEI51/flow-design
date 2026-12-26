@@ -494,6 +494,8 @@ test.describe("an action is available only while its effect can be read", { tag:
         await expect(popup.getByRole("alert").filter({ hasText: checkFailed })).toBeVisible()
         // 確認中の文を残さない
         await expect(popup).not.toContainText(text("最新の権限を確認しています", "Checking current permissions"))
+        // WebKit は、scroll したページが短くなると、固定した要素の位置を、前の scroll の位置で一度計算する。描画の後に測る
+        await frames(page)
         await expectSamePlaces(page, before, "the check fails", { covered: true })
         await expectStopped(page, action, KIND, "the check fails")
       })
@@ -549,6 +551,8 @@ test.describe("an action is available only while its effect can be read", { tag:
         await failAlways(page, "access.get")
         await recheckAccess(page)
         await expect(popup.getByRole("alert").filter({ hasText: checkFailed })).toBeVisible()
+        // WebKit は、scroll したページが短くなると、固定した要素の位置を、前の scroll の位置で一度計算する。描画の後に測る
+        await frames(page)
         await expectSamePlaces(page, before, "the check fails", { covered: true })
         await expectNotShown(popup, ["149"], "the check fails")
         await expectStopped(page, action, KIND, "the check fails")
@@ -1007,6 +1011,8 @@ test.describe("confirmation of the role editor", { tag: "@webkit" }, () => {
         await recheckAccess(page)
         await expect(dialog.getByText(text("最新の権限を確認しています", "Checking current permissions")).first()).toBeVisible()
         await expect(names).toBeHidden()
+        // WebKit は、scroll したページが短くなると、固定した要素の位置を、前の scroll の位置で一度計算する。描画の後に測る
+        await frames(page)
         await expectSamePlaces(page, before, label(size, "access is checked"))
         await expectStopped(page, action, "roles.update", label(size, "access is checked"))
         await expect(page.locator("[data-slot=blocked-press-reason]")).toContainText(text("最新の権限を確認しています", "Checking current permissions"))
@@ -1025,6 +1031,8 @@ test.describe("confirmation of the role editor", { tag: "@webkit" }, () => {
       await recheckAccess(page)
       await expect(dialog.getByRole("alert").filter({ hasText: text("最新の権限を確認できませんでした", "Could not check latest permissions") })).toBeVisible()
       await expect(names).toBeHidden()
+      // WebKit は、scroll したページが短くなると、固定した要素の位置を、前の scroll の位置で一度計算する。描画の後に測る
+      await frames(page)
       await expectSamePlaces(page, before, "the check fails")
       await expectStopped(page, action, "roles.update", "the check fails")
     })
