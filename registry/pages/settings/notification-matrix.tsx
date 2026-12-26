@@ -124,8 +124,9 @@ export function NotificationMatrix({
               const shown = status && shownStates.has(status.state) ? status : null
               const statusId = `${baseId}-${key}-status`
               return (
-                <div key={channel.id} className="relative flex min-h-12 items-center justify-between gap-3 @xl/matrix:justify-center" data-setting-id={key}>
-                  <span aria-hidden={readOnly ? undefined : "true"} className="text-ui text-muted-foreground @xl/matrix:hidden">
+                // 16rem より狭い領域（狭い画面で文字を大きくした場合）では、状態を名前と Switch の下の行に置く（短い文を文字の途中で折り返さない）
+                <div key={channel.id} className="relative flex min-h-12 items-center justify-between gap-x-3 gap-y-1 @max-3xs/matrix:flex-wrap @xl/matrix:justify-center" data-setting-id={key}>
+                  <span aria-hidden={readOnly ? undefined : "true"} className="text-ui text-muted-foreground @max-3xs/matrix:min-w-0 @max-3xs/matrix:flex-1 @xl/matrix:hidden">
                     {channel.label}
                   </span>
                   {readOnly ? (
@@ -181,7 +182,7 @@ function CellStatus({ id, label, status, onVerify, testId, locale }: { id: strin
       verifyLabel={en ? `Verify whether ${label} was saved` : `${label}が保存されたかを確認`}
       messageId={id}
       texts={en ? { ...englishSaveStatusTexts, verifying } : { ...defaultSaveStatusTexts, verifying }}
-      className="ms-auto @xl/matrix:absolute @xl/matrix:top-[calc(50%+1rem)] @xl/matrix:left-1/2 @xl/matrix:w-max @xl/matrix:-translate-x-1/2"
+      className="ms-auto @max-3xs/matrix:order-last @max-3xs/matrix:basis-full @xl/matrix:absolute @xl/matrix:top-[calc(50%+1rem)] @xl/matrix:left-1/2 @xl/matrix:w-max @xl/matrix:-translate-x-1/2"
       data-testid={testId}
     />
   )

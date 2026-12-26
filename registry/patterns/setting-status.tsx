@@ -304,10 +304,12 @@ function SettingSaveStatus({
       className={cn("relative flex min-w-0 items-start", className)}
       {...props}
     >
-      {/* 読み上げの領域は常に置き、中身だけを変える（全文） */}
-      <p role={announce ? "status" : undefined} className="sr-only">
-        {text}
-      </p>
+      {/* 読み上げの領域は常に置き、中身だけを変える（全文）。読み上げない場合（announce が false）は、下の説明と同じ文を 2 回置かない */}
+      {(announce || !failure) && (
+        <p role={announce ? "status" : undefined} className="sr-only">
+          {text}
+        </p>
+      )}
       {/* 失敗の全文を、操作の説明にもする（フォーカスした時に読み上げる）。SettingRow の中では Field が操作に関連付け、
           それ以外では messageId を操作の aria-describedby に渡す */}
       {(failure || messageId) &&
