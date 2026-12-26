@@ -219,16 +219,17 @@ test.describe("fallback to the opaque surface", () => {
 })
 
 test.describe("legibility", () => {
+  // 背後の内容ごとに 1 つのテストにする：5 つを 1 つのテストで測ると、遅い環境の CI で 30 秒の制限に達する
   for (const dark of [false, true]) {
-    test(`text on a menu surface reaches 4.5:1 and icons 3:1 over every content, ${dark ? "dark" : "light"}`, { tag: "@webkit" }, async ({ page }) => {
-      await openGlass(page)
-      await page.evaluate((on) => {
-        document.documentElement.classList.toggle("dark", on)
-        // プレビューのダークの配色（site/src/preview-theme.css）のうち、文字と面の色
-        if (on) for (const [name, value] of Object.entries({ "--background": "#151515", "--foreground": "#f5f5f5", "--popover": "#242424", "--popover-foreground": "#f5f5f5", "--accent-foreground": "#f5f5f5", "--destructive": "#ff8585", "--primary": "#ededed", "--primary-foreground": "#151515" })) document.documentElement.style.setProperty(name, value)
-      }, dark)
-      const surfaces = [["絞り込み", page.getByRole("dialog", { name: "絞り込み" })], ["操作", page.getByRole("menu")]] as const
-      for (const behind of ["黒", "白", "グラフの棒", "灰色の面", "部品"]) {
+    for (const behind of ["黒", "白", "グラフの棒", "灰色の面", "部品"]) {
+      test(`text on a menu surface reaches 4.5:1 and icons 3:1 over ${behind}, ${dark ? "dark" : "light"}`, { tag: "@webkit" }, async ({ page }) => {
+        await openGlass(page)
+        await page.evaluate((on) => {
+          document.documentElement.classList.toggle("dark", on)
+          // プレビューのダークの配色（site/src/preview-theme.css）のうち、文字と面の色
+          if (on) for (const [name, value] of Object.entries({ "--background": "#151515", "--foreground": "#f5f5f5", "--popover": "#242424", "--popover-foreground": "#f5f5f5", "--accent-foreground": "#f5f5f5", "--destructive": "#ff8585", "--primary": "#ededed", "--primary-foreground": "#151515" })) document.documentElement.style.setProperty(name, value)
+        }, dark)
+        const surfaces = [["絞り込み", page.getByRole("dialog", { name: "絞り込み" })], ["操作", page.getByRole("menu")]] as const
         await page.getByRole("tab", { name: behind, exact: true }).click()
         for (const [name, surface] of surfaces) {
           await page.getByTestId("glass-menus").getByRole("button", { name, exact: true }).click()
@@ -245,8 +246,8 @@ test.describe("legibility", () => {
           await page.keyboard.press("Escape")
           await expect(surface).toBeHidden()
         }
-      }
-    })
+      })
+    }
   }
 })
 
