@@ -131,7 +131,8 @@ async function pointer(page: Page, info: TestInfo, name: RegExp) {
   return { down: () => page.mouse.down(), up: () => page.mouse.up() }
 }
 /** 最後の押下の click の処理が終わったことを確かめる：click が届かない場合があるため、離した後の時間で待つ */
-const afterPress = (page: Page) => page.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(() => done(null)), 300)))
+const afterPress = (page: Page) => wait(page, 300)
+const wait = (page: Page, ms: number) => page.evaluate((ms) => new Promise((done) => setTimeout(() => requestAnimationFrame(() => done(null)), ms)), ms)
 
 for (const [name, scene] of Object.entries(scenes)) {
   test.describe(`bulk result, ${name}: the answer to the status check arrives during a press`, () => {
@@ -331,8 +332,7 @@ test.describe("bulk result, the fault itself", () => {
       await expect(usableRetry(page)).toHaveCount(1)
       await press.down()
       await press.up()
-      await expect.poll(() => scene.checks(page)).toBe(checks + 1)
-      expect(await scene.sent(page)).toBe(sent)
+      await expect.poll(async () => ({ retries: (await scene.sent(page)) - sent, checks: (await scene.checks(page)) - checks })).toEqual({ retries: 0, checks: 1 })
     })
   }
 })
@@ -505,11 +505,8 @@ test.describe("bulk result, values given by the product", () => {
           await button(page, name).focus()
           await press.down()
           await set(page, options)
-          // 新しい結果を示した直後は、閉じるボタンと再試行を止める
-          await stopped(page, RETRY)
-          await stopped(page, CLOSE)
-          await enabled(page, RETRY)
-          await enabled(page, CLOSE)
+          // ボタンを止めておく時間（0.5 秒）が過ぎてから離しても、動かない
+          await wait(page, 900)
           await press.up()
           await afterPress(page)
           expect(await calls(page), name.source).toMatchObject({ [call]: 0 })
@@ -522,6 +519,25 @@ test.describe("bulk result, values given by the product", () => {
       })
     }
   }
+
+  test("a press just after another operation has replaced the result does not act; the close button and the retry are stopped for that time @webkit", async ({ page }, info) => {
+    await open(page)
+    await set(page, { unknown: 0 })
+    await enabled(page, RETRY)
+    for (const [name, rows] of [[RETRY, "b"], [CLOSE, "c"]] as const) {
+      const press = await pointer(page, info, name)
+      await set(page, { rows })
+      await press.down()
+      await press.up()
+      await wait(page, 900)
+      expect(await calls(page), name.source).toEqual(none)
+    }
+    await set(page, { rows: "d" })
+    await stopped(page, RETRY)
+    await stopped(page, CLOSE)
+    await enabled(page, RETRY)
+    await enabled(page, CLOSE)
+  })
 
   test("a result created again with the same values is the same result; the answer to the check does not stop the close button @webkit", async ({ page }, info) => {
     await open(page)
@@ -537,7 +553,6 @@ test.describe("bulk result, values given by the product", () => {
     // 結果が不明な行が解けた
     await set(page, { unknown: 0 })
     await expect(alertOf(page)).not.toContainText("結果が不明")
-    await enabled(page, CLOSE)
     await close.up()
     await expect.poll(() => calls(page)).toEqual({ ...none, retry: 1, dismiss: 1 })
   })
