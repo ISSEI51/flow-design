@@ -8,6 +8,7 @@ import * as React from "react"
 // - 止めるのは、最後に面の中を押した場所の近くの、面が閉じ始めてから、なくなって SETTLE_MS がたつまでの押下だけ。別の場所の押下は、すぐに動く。
 // - 面の外を押して閉じた場合は、面の中を押していないため、同じ場所の次の押下も動く（Dialog の背景の幕は、面の一部とみなす）。
 // - 何かを開くだけの操作と文字の入力欄は、止めない。Select の選択肢は次の欄に重なることがあり、続けて入力する操作を妨げないため。
+// - 面が閉じた後に文字を入力したら、次の押下は繰り返しではないため、止めない。
 // - キーボードの操作と、スクリプトからの click() には関わらない。
 // 定義は docs/web/patterns/permission-states.md の「押下の規則」を参照。
 
@@ -27,7 +28,7 @@ let last: Press | null = null
 let refusing = false
 let mounted = 0
 
-const TYPES = ["pointerdown", "touchstart", "pointerup", "touchend", "mousedown", "mouseup", "click", "dblclick"] as const
+const TYPES = ["pointerdown", "touchstart", "pointerup", "touchend", "mousedown", "mouseup", "click", "dblclick", "beforeinput"] as const
 
 /** 押したところを含む面。Portal の中の最も外側の、開いている要素（Menu の外を覆う透明な要素は、開いていることを示さない） */
 function layerOf(target: Element | null) {
@@ -61,6 +62,10 @@ const isClosed = ({ layer, gone }: Press) => gone || (layer.isConnected && layer
 
 function onEvent(event: Event) {
   if (!event.isTrusted) return
+  if (event.type === "beforeinput") {
+    last = null
+    return
+  }
   const target = event.composedPath()[0]
   const element = target instanceof Element ? target : null
   if (event.type === "pointerdown") {

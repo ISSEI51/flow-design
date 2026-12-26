@@ -197,6 +197,21 @@ test.describe("止めない操作", { tag: "@webkit" }, () => {
     })
   }
 
+  test("閉じた後に文字を入力したら、同じ場所の操作もすぐに動く", async ({ page }, info) => {
+    const at = await open(page, "sheet")
+    await press(page, info, at)
+    await expect(innerOf(page, "sheet")).toBeHidden()
+    await page.evaluate(() => {
+      const input = Object.assign(document.createElement("input"), { id: "next-field" })
+      input.style.cssText = "position: fixed; top: 0; left: 0"
+      document.body.append(input)
+    })
+    await page.locator("#next-field").focus()
+    await page.keyboard.type("a")
+    await press(page, info, at)
+    await expect.poll(() => count(page, "behind")).toBe(1)
+  })
+
   for (const kind of ["menu", "select"]) {
     test(`${kind}：外を押して閉じた直後に、同じ場所を押せる。選んだ直後に、もう一度開ける`, async ({ page }, info) => {
       await open(page, kind)
