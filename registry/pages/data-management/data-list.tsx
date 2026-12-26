@@ -402,6 +402,8 @@ function DataListBody(props: DataListProps) {
         if (!s) return false
         return payload.type === "archive" ? s.status === "archived" : payload.type === "restore" ? s.status === "active" : s.ownerId === payload.ownerId
       }
+      // 利用者が結果の外に移っていたら、フォーカスを動かさない（フォーカスした行まで画面が scroll するため）
+      const focusInResult = resultRef.current?.contains(document.activeElement) ?? false
       const resolved = action.resolveUnknown(
         ids.map((id) => (applied(id) ? { id, outcome: "succeeded" as const } : { id, outcome: "failed" as const, message: states[id] ? t("変更されていませんでした") : t("顧客が見つかりません") })),
         { from }
@@ -414,7 +416,7 @@ function DataListBody(props: DataListProps) {
           : t(`状態を確かめました：${fmt(done.length)}件は変更されていました${notDone.length ? `。${fmt(notDone.length)}件は変更されていませんでした` : ""}`))
         reload()
         // すべて完了した：結果の表示と、押したボタンがなくなる
-        if (notDone.length === 0 && resolved === ids.length && isBulkFullySucceeded({ ...summary, unknown: [] })) keepFocus(() => root.current?.querySelector<HTMLElement>("[data-slot=data-table-row-trigger]") ?? searchRef.current)
+        if (focusInResult && notDone.length === 0 && resolved === ids.length && isBulkFullySucceeded({ ...summary, unknown: [] })) keepFocus(() => root.current?.querySelector<HTMLElement>("[data-slot=data-table-row-trigger]") ?? searchRef.current)
       }
     } catch {
       toast({ variant: "destructive", title: t("状態を確かめられませんでした"), description: t("時間をおいて、もう一度確かめてください。") })
