@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises"
 import { expect, test, type Page } from "@playwright/test"
 
 import { collectPageErrors } from "./page-errors"
-import { hold, listReady, openApp, pi, release, requests, row, setConfig } from "./patterns-integration-helpers"
+import { heldList, hold, listReady, openApp, pi, release, requests, row, setConfig } from "./patterns-integration-helpers"
 
 // Patterns の横断の検証画面：一括操作・結果の照会・再試行・エクスポート・取り込み（15 章の 11〜16）。
 collectPageErrors(test)
@@ -115,6 +115,45 @@ test.describe("Patterns integration: bulk actions, export and import", () => {
     const processed = await page.evaluate(() => (window as unknown as { __fdPi: { config: { processed: string[] } } }).__fdPi.config.processed)
     expect(processed.filter((id) => id === "c01")).toHaveLength(1)
   })
+
+  // 結果を示した直後は一覧を取得し直している。取得が終わったときに、結果の中のボタンが動くと、押してから離すまでの間に取得が終わった
+  // 押下の click が発生せず、再試行の要求を送らない。応答を保留し、押し下げと離す操作の間に解放して、順序を固定する。
+  for (const input of ["pointer", "keyboard"] as const) {
+    test(`S14 a retry pressed by ${input} while the list reloads, and let go after it, sends the request @webkit`, async ({ page }) => {
+      await openApp(page, { route: "page=customers" })
+      await listReady(page)
+      await setConfig(page, { bulkOutcomes: { c02: "failed" } })
+      const dialog = await pauseSelected(page, ["株式会社アオバ商事", "株式会社イズミ製作所"])
+      await hold(page, "list")
+      await dialog.getByRole("button", { name: "2件を停止にする" }).click()
+      await expect(page.getByTestId("bulk-result")).toBeFocused()
+      await expect.poll(async () => (await heldList(page)).filter((h) => h.kind === "list").length).toBe(1)
+      // 取得中：表の行の操作は止まり、再試行は押せる
+      const retry = result(page).getByRole("button", { name: "失敗した 1件を再試行" })
+      await expect(retry).toBeEnabled()
+      await expect(page.getByTestId("customers-export")).toHaveAttribute("aria-disabled", "true")
+      await retry.scrollIntoViewIfNeeded()
+      const before = (await retry.boundingBox())!
+      if (input === "pointer") {
+        await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2)
+        await page.mouse.down()
+      } else {
+        await retry.focus()
+        await page.keyboard.down("Space")
+      }
+      expect(await requests(page, "bulk")).toHaveLength(1)
+      await hold(page, "list", false)
+      expect(await release(page, { kind: "list" })).toBeGreaterThan(0)
+      await expect(row(page, "株式会社アオバ商事")).toContainText("停止中")
+      await expect(page.getByTestId("customers-export")).toHaveAttribute("aria-disabled", "false")
+      const after = await retry.boundingBox()
+      if (input === "pointer") await page.mouse.up()
+      else await page.keyboard.up("Space")
+      await expect.poll(async () => (await requests(page, "bulk")).map((r) => r.payload)).toEqual([["c01", "c02"], ["c02"]])
+      expect(after, "the retry button stays in place when the reload ends").toEqual(before)
+      await expect(row(page, "株式会社イズミ製作所")).toContainText("停止中")
+    })
+  }
 
   test("S15 export of the selected rows keeps the scope, defaults to the spreadsheet format and escapes formulas @webkit", async ({ page }) => {
     await openApp(page, { route: "page=customers", prepare: () => pi(page, "updateCustomer", "hq", "c02", { name: "=1+1 イズミ" }) })

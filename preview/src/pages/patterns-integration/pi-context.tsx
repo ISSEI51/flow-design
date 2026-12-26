@@ -1,8 +1,9 @@
 import { createContext, useContext, type MutableRefObject, type ReactNode } from "react"
 
 import type { AccessResult } from "@/patterns/access"
-import { decideAccess, presentAction, resolveContentAccess, restrictionText, type ActionPresentation } from "@/patterns/access-decision"
+import { decideAccess, isTemporaryRestriction, presentAction, resolveContentAccess, restrictionText, type ActionPresentation, type RestrictionKind } from "@/patterns/access-decision"
 import { AccessState } from "@/patterns/access-state"
+import { BlockedReason } from "@/patterns/blocked-press"
 import { getMutationAvailability, type ConnectivityStatus, type ServiceHealth } from "@/patterns/system-status"
 
 import type { PiUser } from "../../data/patterns-integration/model"
@@ -65,12 +66,8 @@ export function usePi() {
 const permissionLabel: Record<Permission, string> = { view: "顧客の閲覧", edit: "顧客の編集", delete: "顧客の削除", export: "顧客のエクスポート" }
 const connectivityOf = (s: ConnectivityStatus) => (s === "online" ? "online" : s === "offline" ? "offline" : "unconfirmed")
 
-export const OFFLINE_REASON = "オフラインのため利用できません。接続が戻ると利用できます"
-/** 操作できない理由の文が、画面の上部の知らせ（オフライン）と同じ内容だけか。同じ文を見える形で重ねない（支援技術には残す） */
-export const onlyOfflineReason = (reasons: string[], connectivity: string) => connectivity === "offline" && reasons.length > 0 && reasons.every((r) => r === OFFLINE_REASON)
-
 const mutationText = {
-  offline: OFFLINE_REASON,
+  offline: "オフラインのため利用できません。接続が戻ると利用できます",
   connecting: "接続を確認しています。確認できるまで、この操作は行えません",
   unconfirmed: "接続を確認しています。確認できるまで、この操作は行えません",
   outage: "障害のため、この機能は一時的に利用できません",
@@ -91,6 +88,38 @@ export function makePermit(access: AccessResult<Permission, never, PiGrants>, co
     }
     return { allowed: true, reason: null, presentation }
   }
+}
+
+/** 操作できない理由の文と種類。種類（kind）で、見える文にするかを決める */
+export type PiReason = { text: string; kind: RestrictionKind | null }
+/** 操作の可否から、理由を取り出す */
+export const reasonOf = (permit: Permit): PiReason | null => (permit.allowed || permit.reason === null ? null : { text: permit.reason, kind: permit.presentation.reason?.kind ?? null })
+/** 同じ文の理由を 1 つにまとめる */
+export const uniqueReasons = (...reasons: (PiReason | null)[]) => reasons.filter((r): r is PiReason => r !== null).filter((r, i, all) => all.findIndex((x) => x.text === r.text) === i)
+
+/**
+ * 操作できない理由を 1 か所に 1 回だけ示す（各操作から aria-describedby で、idOf の id を参照する）。
+ * 一時的な理由（一覧の取得中、接続の確認中など）は、見える行にしない：利用者が何もしなくても現れて消え、下の操作を動かす。押してから
+ * 離すまでの間に動くと、ブラウザは click を発生させず、押下が失われる。止めた操作を押したときに useBlockedPress が示す（permission-states.md）。
+ */
+export function ActionReasons({ reasons, idOf, testId }: { reasons: PiReason[]; idOf: (text: string) => string | undefined; testId: string }) {
+  const i18nText = useInteractionText()
+  const row = (r: PiReason) => (
+    <BlockedReason key={r.text} id={idOf(r.text)} kind={r.kind}>
+      {i18nText(r.text)}
+    </BlockedReason>
+  )
+  const lasting = reasons.filter((r) => !isTemporaryRestriction(r.kind))
+  return (
+    <>
+      {lasting.length > 0 && (
+        <div className="flex flex-col gap-1" data-testid={testId}>
+          {lasting.map(row)}
+        </div>
+      )}
+      {reasons.filter((r) => isTemporaryRestriction(r.kind)).map(row)}
+    </>
+  )
 }
 
 export function contentAccessOf(access: Parameters<typeof resolveContentAccess<Permission, never>>[0]): PiContextValue["viewAccess"] {

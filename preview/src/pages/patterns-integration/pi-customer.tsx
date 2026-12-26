@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/components/ui/toast"
+import { BlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 import { useBrowseData } from "@/patterns/browse-data"
 import { ConfirmActionDialog, useUndoableAction, type UndoHandle } from "@/patterns/confirm-action"
 import { DataRegionError } from "@/patterns/data-states"
@@ -30,7 +31,7 @@ import {
   type CustomerValues,
 } from "../../data/patterns-integration/server"
 import { conditionParams, conditionsFrom } from "./pi-analysis"
-import { onlyOfflineReason, ProtectedContent, usePi } from "./pi-context"
+import { ActionReasons, ProtectedContent, reasonOf, uniqueReasons, usePi } from "./pi-context"
 import { ContactRecords, customerSavedTitle, displayCustomerName, Facts, PiBreadcrumb } from "./pi-parts"
 import { piHref } from "./pi-router"
 import { useInteractionText } from "../interaction-i18n"
@@ -95,7 +96,7 @@ function Missing() {
 export function CustomerDetailScreen({ id, params }: { id: string; params: URLSearchParams }) {
   const i18nText = useInteractionText()
   const locale = usePreviewLocale()
-  const { ws, scope, nav, permit, permitLatest, viewAccess, connectivity, access } = usePi()
+  const { ws, scope, nav, permit, permitLatest, viewAccess, access } = usePi()
   const { toast } = useToast()
   const detail = useCustomer(id)
   const canEdit = access.grants?.permissions.includes("edit") ?? false
@@ -111,8 +112,9 @@ export function CustomerDetailScreen({ id, params }: { id: string; params: URLSe
   const undo = useUndoableAction({ scopeKey: `${scope}:${canEdit ? "edit" : "read"}:${viewing ? "view" : "checking"}` })
   const edit = permit("edit")
   const del = permit("delete")
-  const reasons = [...new Set([del.reason, edit.reason].filter((r): r is string => r !== null))]
-  const reasonId = (r: string | null) => (r === null ? undefined : `pi-detail-reason-${reasons.indexOf(r)}`)
+  const reasons = uniqueReasons(reasonOf(del), reasonOf(edit))
+  const reasonId = (r: string | null) => (r === null ? undefined : `pi-detail-reason-${reasons.findIndex((x) => x.text === r)}`)
+  const { pressProps, pressReason } = useBlockedPress()
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [contactOpen, setContactOpen] = useState(false)
   // 確認中と権限の喪失では、開いている削除の確認を閉じる。連絡の記録の Drawer は、利用者の入力を持つため、
@@ -143,7 +145,7 @@ export function CustomerDetailScreen({ id, params }: { id: string; params: URLSe
   }
 
   return (
-    <PageLayout width="standard" data-testid="pi-customer">
+    <PageLayout width="standard" data-testid="pi-customer" {...pressProps}>
       <PageHeader>
         <div className="basis-full">
           <PiBreadcrumb items={trail(ws, f, locale, i18nText)} current={displayName} currentIsCustomerName={Boolean(c)} />
@@ -182,16 +184,8 @@ export function CustomerDetailScreen({ id, params }: { id: string; params: URLSe
           </PageHeaderActions>
         )}
       </PageHeader>
-      {c && reasons.length > 0 && (
-        // 操作できない理由は 1 か所に 1 回だけ示し、各操作から aria-describedby で参照する
-        <div className={onlyOfflineReason(reasons, connectivity) ? "sr-only" : "flex flex-col gap-1 text-ui text-muted-foreground"} data-testid="detail-restrictions">
-          {reasons.map((r) => (
-            <p key={r} id={reasonId(r)}>
-              {i18nText(r)}
-            </p>
-          ))}
-        </div>
-      )}
+      {c && <ActionReasons reasons={reasons} idOf={reasonId} testId="detail-restrictions" />}
+      {pressReason}
       <ProtectedContent label={i18nText("顧客の情報")}>
         {detail.status === "error" && !c ? (
           <DataRegionError title={i18nText("顧客を取得できませんでした")} onRetry={detail.reload} retryLabel={i18nText("再試行")} />
@@ -525,7 +519,7 @@ export function CustomerEditScreen({ id, params }: { id: string; params: URLSear
 function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearchParams }) {
   const i18nText = useInteractionText()
   const locale = usePreviewLocale()
-  const { ws, scope, nav, user, permit, permitLatest, viewAllowedLatest, viewAccess, draftSource, peekRestoredDraft, consumeRestoredDraft, connectivity } = usePi()
+  const { ws, scope, nav, user, permit, permitLatest, viewAllowedLatest, viewAccess, draftSource, peekRestoredDraft, consumeRestoredDraft } = usePi()
   const { toast } = useToast()
   const f = fromOf(params)
   const w = ws === "hq" ? null : ws
@@ -738,6 +732,7 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
   const emailRule = rule("email")
   const phoneRule = rule("phone")
   const canPress = form.canSubmit && edit.allowed && orphan === null
+  const { pressProps, pressReason } = useBlockedPress()
   const statusItems = [
     { value: "active", label: statusLabel.active },
     { value: "paused", label: statusLabel.paused },
@@ -752,7 +747,11 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
       onFocus={(e) => {
         if (e.target instanceof HTMLElement && e.target.id) lastFocused.current = e.target.id
       }}
-      onKeyDown={(e) => submitOnEnter(e, () => save())}
+      {...pressProps}
+      onKeyDown={(e) => {
+        pressProps.onKeyDown(e)
+        submitOnEnter(e, () => save())
+      }}
       data-testid="edit-form"
       data-dirty={form.isDirty || undefined}
       data-status={form.status}
@@ -876,9 +875,9 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
               onFocusField={(name) => focusFormControl(id(name))}
             />
             {!edit.allowed && edit.reason && (
-              <p id="pi-edit-blocked" className={onlyOfflineReason([edit.reason], connectivity) ? "sr-only" : "text-ui text-muted-foreground"} data-testid="edit-blocked">
+              <BlockedReason id="pi-edit-blocked" kind={reasonOf(edit)?.kind} data-testid="edit-blocked">
                 {i18nText(edit.reason)}
-              </p>
+              </BlockedReason>
             )}
           </>
         }
@@ -890,6 +889,7 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
           {i18nText("保存する")}
         </Button>
       </FormActions>
+      {pressReason}
     </form>
     </ProtectedContent>
   )

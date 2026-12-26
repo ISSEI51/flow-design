@@ -89,6 +89,45 @@ test.describe("Patterns integration: system states, settings and notifications",
     expect(await requests(page, "bulk")).toHaveLength(0)
   })
 
+  // 接続の確認中の理由は、利用者が何もしなくても現れて消える。見える行に置くと、下の操作が動き、押している途中の押下が失われる。
+  for (const { screen, route, stopped, below } of [
+    { screen: "list", route: "page=customers", stopped: "customers-export", below: "customers-bar" },
+    { screen: "detail page", route: "page=customer&id=c01", stopped: "detail-edit", below: "detail-pause" },
+    { screen: "edit form", route: "page=customer-edit&id=c01", stopped: "edit-submit", below: "edit-form" },
+  ]) {
+    test(`S28 the controls of the ${screen} stay in place while the connection is checked, and a press on a stopped control shows the reason @webkit`, async ({ page, context }) => {
+      const reason = "接続を確認しています。確認できるまで、この操作は行えません"
+      await openApp(page, { route })
+      await expect(page.getByTestId(below)).toBeVisible()
+      if (stopped === "customers-export") await listReady(page)
+      if (stopped === "edit-submit") {
+        const note = editForm(page).getByLabel("社内のメモ")
+        await note.fill("接続の確認中の入力")
+        // モバイルでは、入力欄にフォーカスがある間、保存の領域を画面の下に固定しない。欄を離れて、固定した状態で押す
+        await note.blur()
+      }
+      await expect(page.getByTestId(stopped)).toHaveAttribute("aria-disabled", "false")
+      await page.getByTestId(stopped).scrollIntoViewIfNeeded()
+      await expect(page.getByTestId(stopped)).toBeInViewport({ ratio: 1 })
+      const before = await page.getByTestId(below).boundingBox()
+      await hold(page, "probe")
+      await context.setOffline(true)
+      await expect(page.getByTestId(stopped)).toHaveAttribute("aria-disabled", "true")
+      await context.setOffline(false)
+      await expect(page.getByTestId(stopped)).toHaveAccessibleDescription(new RegExp(reason))
+      expect(await page.getByTestId(below).boundingBox(), "checking").toEqual(before)
+      const box = (await page.getByTestId(stopped).boundingBox())!
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+      await expect(page.locator("[data-slot=blocked-press-reason]")).toHaveText(reason)
+      expect(await page.getByTestId(below).boundingBox(), "pressed").toEqual(before)
+      await hold(page, "probe", false)
+      await release(page, { kind: "probe" })
+      await expect(page.getByTestId(stopped)).toHaveAttribute("aria-disabled", "false")
+      await expect(page.locator("[data-slot=blocked-press-reason]")).toHaveCount(0)
+      expect(await page.getByTestId(below).boundingBox(), "checked").toEqual(before)
+    })
+  }
+
   test("S29 a save with an unknown result is not re-sent on reconnect and is resolved by 保存されたかを確認 @webkit", async ({ page, context }) => {
     await openApp(page, { route: "page=customer-edit&id=c01&from=detail" })
     await setConfig(page, { saveMode: "unknown" })
