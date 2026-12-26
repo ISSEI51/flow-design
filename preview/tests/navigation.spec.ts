@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { animationsDone, colorContrast, css, openedOverlay, sameColor, startTabbingAtContent, token } from "./helpers"
+import { animationsDone, colorContrast, css, openedOverlay, sameColor, settledFocusRect, startTabbingAtContent, token } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // 捕捉されなかった例外と、製品のコードから出たコンソールのエラーを失敗にする（page-errors.ts）。
@@ -661,8 +661,8 @@ test.describe("Tabs", { tag: "@webkit" }, () => {
     await page.keyboard.press("End")
     await expect(tabs.last()).toBeFocused()
     const l = await box(list)
-    const t = await box(tabs.last())
-    expect(t.x + t.width).toBeLessThanOrEqual(l.x + l.width + 1)
+    const t = await settledFocusRect(page)
+    expect(t.right).toBeLessThanOrEqual(l.x + l.width + 1)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   })
 
