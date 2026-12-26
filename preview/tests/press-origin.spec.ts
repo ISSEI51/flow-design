@@ -44,6 +44,29 @@ const press = async (page: Page, info: TestInfo, at: At) => {
 const afterPress = (page: Page) => page.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(() => done(null)), 300)))
 /** 別の操作の位置に来た操作が、ポインターを受け取るようになるまで待つ */
 const settled = (target: Locator) => expect(target).not.toHaveCSS("pointer-events", "none")
+/**
+ * ポインターを受け取らない 0.5 秒（press-origin.ts の SETTLE_MS）を、letSettle まで進めない。CI では 1 回の操作に 0.4 秒かかることがあり、
+ * 「動いた直後の押下」が 0.5 秒の後に届くため。位置を変える前に呼ぶ
+ */
+const holdSettling = (page: Page) =>
+  page.evaluate(() => {
+    const [set, clear] = [window.setTimeout.bind(window), window.clearTimeout.bind(window)] as Any[]
+    const held = new Map<number, () => void>()
+    let id = -1
+    window.setTimeout = ((run: () => void, ms?: number, ...args: unknown[]) => {
+      if (ms !== 500) return set(run, ms, ...args)
+      held.set(--id, run)
+      return id
+    }) as Any
+    window.clearTimeout = ((timer?: number) => (held.delete(timer!) ? undefined : clear(timer))) as Any
+    ;(window as Any).__letSettle = () => {
+      Object.assign(window, { setTimeout: set, clearTimeout: clear })
+      for (const run of held.values()) set(run, 500)
+      return held.size
+    }
+  })
+/** 止めた時間を進める（実際の 0.5 秒）。止めた操作があったことも確かめる */
+const letSettle = async (page: Page) => expect(await page.evaluate(() => (window as Any).__letSettle() as number)).toBeGreaterThan(0)
 const harness = (page: Page, file: string) =>
   page.route("**/ssr.html*", async (route) => {
     const response = await route.fetch()
@@ -83,6 +106,7 @@ test.describe("press origin: the rule", { tag: "@webkit" }, () => {
       await press(page, info, await placeOf(page, 0))
       await expect.poll(() => calls(page)).toEqual(["a"])
       const at = await placeOf(page, 1)
+      await holdSettling(page)
       const held = await pointer(page, info, at)
       await held.down()
       await set(page, { ids: ["x", "a", "b"] })
@@ -90,6 +114,7 @@ test.describe("press origin: the rule", { tag: "@webkit" }, () => {
       await press(page, info, at)
       await afterPress(page)
       expect(await calls(page)).toEqual(["a"])
+      await letSettle(page)
       await expect.poll(() => page.evaluate(() => getComputedStyle(((window as Any).__shadow ?? document).querySelectorAll("[data-record] button")[1]).pointerEvents)).not.toBe("none")
       await press(page, info, at)
       await expect.poll(() => calls(page)).toEqual(["a", "a"])
@@ -195,6 +220,7 @@ test.describe("press origin: the queue of the dashboard", { tag: "@webkit" }, ()
       const target = await approve(page, 1)
       const id = await idOf(target)
       const [at, top, count] = [await pointOf(target), await topOf(target), await issues(page).count()]
+      await holdSettling(page)
       await change(page)
       await expect(issues(page)).toHaveCount(count + by)
       await press(page, info, at)
@@ -204,6 +230,7 @@ test.describe("press origin: the queue of the dashboard", { tag: "@webkit" }, ()
       expect(Math.abs((await topOf(target)) - top)).toBeGreaterThan(20)
       for (const issue of await issues(page).all()) await expect(issue).toBeInViewport()
       // 新しい位置を見た後の押下は、すぐに実行する
+      await letSettle(page)
       await settled(target)
       await press(page, info, await pointOf(target))
       await expect.poll(() => decided(page)).toEqual([id])
@@ -229,6 +256,9 @@ test.describe("press origin: the queue of the dashboard", { tag: "@webkit" }, ()
     const count = await issues(page).count()
     await page.evaluate(() => {
       const w = window as Any
+      // スクロールの間隔（30ms）が、遅い環境で「スクロールの途中」とみなす時間（150ms）を超えないよう、ページの時計を遅くする
+      const [now, from] = [performance.now.bind(performance), performance.now()]
+      performance.now = () => from + (now() - from) / 20
       w.__steps = { start: window.scrollY, count: 0 }
       w.__timer = setInterval(() => {
         window.scrollBy({ top: 1, behavior: "instant" })
@@ -273,6 +303,19 @@ test.describe("press origin: the switches of the notification settings", { tag: 
     await expect(sw(page, "business.email")).toBeVisible()
   }
   const places = (page: Page) => page.getByTestId("notification-matrix").evaluate((m) => [...m.querySelectorAll("[role=switch]")].map((s) => Math.round(s.getBoundingClientRect().y - m.getBoundingClientRect().y)))
+  /** 幅を変えて、Sidebar の表示の切り替えとその動きが終わった後の位置を読む（直後は、変わる前の配置のことがある） */
+  const placesAt = async (page: Page, width: number) => {
+    await page.setViewportSize({ width, height: 900 })
+    let last: number[] = []
+    await expect
+      .poll(async () => {
+        const previous = last
+        last = await places(page)
+        return JSON.stringify(previous) === JSON.stringify(last)
+      }, { intervals: [300] })
+      .toBe(true)
+    return last
+  }
   const sent = (page: Page) => page.evaluate((kind) => (window as Any).__fdReference.control.requests(kind).map((r: Any) => r.payload.key) as string[], KIND)
   const answer = async (page: Page) => {
     await control(page, "unhold")
@@ -323,8 +366,7 @@ test.describe("press origin: the switches of the notification settings", { tag: 
       const before: Record<number, number[]> = {}
       const widths = [1280, 768, 390, 320]
       for (const width of widths) {
-        await page.setViewportSize({ width, height: 900 })
-        before[width] = await places(page)
+        before[width] = await placesAt(page, width)
       }
       await control(page, "failNext", KIND, "network-after")
       await sw(page, "business.email").click()
@@ -333,8 +375,7 @@ test.describe("press origin: the switches of the notification settings", { tag: 
       await sw(page, "business.push").click()
       await expect(status(page, "business.push")).toHaveAttribute("data-state", "failed")
       for (const width of widths) {
-        await page.setViewportSize({ width, height: 900 })
-        expect(await places(page), `${width}`).toEqual(before[width])
+        expect(await placesAt(page, width), `${width}`).toEqual(before[width])
         const overlaps = await page.getByTestId("notification-matrix-type-business").evaluate((row) => {
           const shown = [...row.querySelectorAll("[role=switch], [data-slot=setting-save-status-verify], [data-slot=setting-save-status-text], [data-setting-id] > span[aria-hidden]")]
             .map((e) => ({ name: e.getAttribute("data-testid") ?? e.textContent, status: e.closest("[data-slot=setting-save-status]"), r: e.getBoundingClientRect() }))
@@ -382,6 +423,7 @@ test.describe("press origin: the result of an import", { tag: "@webkit" }, () =>
       await open(page, locale)
       // 上の端：応答の後に、再処理のボタンが重なる位置
       const at = await pointOf(check(page), 0.12)
+      await holdSettling(page)
       const held = await pointer(page, info, at)
       await held.down()
       await set(page, "job", "ready")
@@ -390,6 +432,7 @@ test.describe("press origin: the result of an import", { tag: "@webkit" }, () =>
       await press(page, info, at)
       await afterPress(page)
       await expect(sent(page)).toHaveCount(0)
+      await letSettle(page)
       await retry(page).click()
       await expect(sent(page)).toBeVisible()
     })
@@ -431,6 +474,7 @@ test("press origin: a press on 元に戻す does not undo the record of a newer 
   await expect.poll(async () => (await requests()).length).toBe(2)
   const first = await toasts.first().getAttribute("data-toast-id")
   const at = await pointOf(undo)
+  await holdSettling(page)
   const held = await pointer(page, info, at)
   await held.down()
   await control(page, "unhold", kind)
@@ -442,6 +486,7 @@ test("press origin: a press on 元に戻す does not undo the record of a newer 
   expect(await requests()).toHaveLength(2)
   await expect(undo).toHaveCount(2)
   // 動きが終わった後は、見えている通知の操作をすぐに実行する
+  await letSettle(page)
   await page.locator(`[data-toast-id="${first}"]`).getByRole("button", { name: "元に戻す" }).click()
   await expect.poll(async () => (await requests()).length).toBe(3)
   await expect(page.locator(`[data-toast-id="${first}"]`)).toHaveCount(0)
@@ -470,6 +515,7 @@ test("press origin: a press on 既読にする does not change another notificat
   const target = inbox.locator(`[data-notification-id="${id}"] [data-slot=notification-read-toggle]`)
   await center(target)
   const [at, before] = [await pointOf(target, 0.75), (await server("read")).length]
+  await holdSettling(page)
   const held = await pointer(page, info, at)
   await held.down()
   await server("release")
