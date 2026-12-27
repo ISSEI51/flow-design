@@ -11,7 +11,7 @@ export default defineConfig({
   workers: 2,
   reporter: "list",
   outputDir: "test-results-dev",
-  use: { baseURL: `http://127.0.0.1:${port}/flow-design/`, browserName: "chromium" },
+  use: { baseURL: `http://127.0.0.1:${port}/flow-design/`, browserName: "chromium", trace: "retain-on-failure" },
   webServer: {
     command: `SITE_PORT=${port} npm run site:dev`,
     cwd: fileURLToPath(new URL("../", import.meta.url)),
