@@ -182,6 +182,11 @@ type PressOriginProps = {
    * unless（高さが変わる領域）が画面に見えている間は直さない（新しく現れた内容を、画面の外へ送らない）
    */
   keep?: { lists: string; unless: string }
+  /**
+   * この部品と一緒に現れた操作のうち、0.5 秒の間ポインターを受け取らないもの。取り消せない操作の確認のように、面を開いた押下の
+   * 続き（ダブルクリックの 2 回目）で動いてはいけないボタンに使う。キーボードの操作は止めない
+   */
+  arriving?: React.RefObject<HTMLElement | null>
 }
 type Place = { identity: string; box: DOMRect; row: Element | null }
 type Placed = Map<Element, Place>
@@ -219,6 +224,7 @@ class PressOrigin extends React.Component<PressOriginProps> {
     this.root = document
     document.addEventListener("pointerdown", this.onPointerDown, true)
     document.addEventListener("keydown", this.onKeyDown, true)
+    if (this.props.arriving?.current) this.settle(this.props.arriving.current)
     if (!this.props.keep || hasAnchoring()) return
     document.addEventListener("scroll", this.onScroll, { capture: true, passive: true })
     for (const type of ["touchstart", "touchend", "touchcancel"] as const) document.addEventListener(type, this.onTouch, { capture: true, passive: true })

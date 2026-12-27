@@ -206,6 +206,11 @@ function NotificationCenter<T extends NotificationLike>({
     }
   }, [showReadAll, feed.pending.length, isEmpty])
 
+  // 「すべて既読にする」がなくなったら、押した場所に来るものがない。タッチとペンでは出たことを数えないため、ここで下限をなくす
+  React.useLayoutEffect(() => {
+    if (isHeld && !showReadAll && pressedBy.current !== "mouse") setHeld(null)
+  }, [isHeld, showReadAll])
+
   const live = feed.pending.length > 0 ? (en ? `${feed.pending.length} new notifications` : `新着のお知らせが ${feed.pending.length} 件あります`) : feed.announcement
 
   const error = feed.error
