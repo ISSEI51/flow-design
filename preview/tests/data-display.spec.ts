@@ -307,7 +307,8 @@ test.describe("Table", { tag: "@webkit" }, () => {
       await page.waitForTimeout(200)
       expect(await sameRgb(page, await css(cell, "background-color"), neutral)).toBe(true)
       const primary = await tokenIn(page, "--primary")
-      expect(await sameRgb(page, await css(row.getByRole("checkbox"), "background-color"), primary)).toBe(true)
+      // 色の transition（120ms）が終わった色
+      await expect.poll(async () => sameRgb(page, await css(row.getByRole("checkbox"), "background-color"), primary)).toBe(true)
       expect(await css(row.locator("td").first(), "box-shadow")).toContain("inset")
       for (const c of (await row.locator("td").all()).slice(1)) expect(await textContrast(page, c, c)).toBeGreaterThanOrEqual(4.5)
       // 選択中の Checkbox（primary の面）は、行の面に対して 3:1 以上

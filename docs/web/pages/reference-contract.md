@@ -712,6 +712,8 @@ v0.2.1 の Pages gate も v0.2.0 と同じ条件を使用する。正式 Linux �
 
 v0.2.2 の Pages gate も v0.2.1 と同じ条件を使用する。正式 Linux 全件検品の扱いも同じで、失敗は v0.2.2 GitHub Release の補足で既知事項として開示する。v0.1.0、v0.1.1、v0.1.2、v0.1.3、v0.1.4、v0.1.5、v0.2.0、v0.2.1 のすべての Release・tag・archive・manifest の記録が変わっていないことを確認する（[手順](../registry-gallery/release-preparation.md#v022-publication-condition)）。
 
+v0.2.3 の Pages gate も v0.2.2 と同じ条件を使用する。正式 Linux 全件検品の扱いも同じで、失敗は v0.2.3 GitHub Release の補足で既知事項として開示する。v0.1.0、v0.1.1、v0.1.2、v0.1.3、v0.1.4、v0.1.5、v0.2.0、v0.2.1、v0.2.2 のすべての Release・tag・archive・manifest の記録が変わっていないことを確認する（[手順](../registry-gallery/release-preparation.md#v023-publication-condition)）。
+
 ## 14. 担当ごとのファイル
 
 並行する担当が同じファイルを編集しないよう、次のように分ける。

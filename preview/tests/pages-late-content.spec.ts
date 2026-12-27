@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
-import { openedOverlay } from "./helpers"
+import { acceptsPointer, openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // 開いた後に届く内容と、開いている間の確認と取得で、Dialog と Sheet の操作が動かないことの検品（Member Management）。
@@ -428,6 +428,8 @@ const checkEnded = (page: Page) => expect(page.getByTestId("members-access-pendi
 /** 止まっている。押しても、要求を送らない */
 async function expectStopped(page: Page, action: Locator, kind: string, label: string) {
   await expect(action, label).toHaveAttribute("aria-disabled", "true")
+  // 確認の Dialog が開いてから 0.5 秒の間は、押下がボタンに届かない。届かない押下では、止まることを確かめられない
+  await acceptsPointer(action)
   await action.click({ force: true })
   await frames(page)
   expect(await requested(page, kind), `${label}: requests`).toBe(0)

@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { customers } from "../src/data/data-display/customers"
 import { demoPassword, demoVerificationCode, users } from "../src/data/system-account/model"
-import { pressedInside, pressScrollTops, recordPress } from "./helpers"
+import { pressedInside, pressScrollTops, recordPress, settledFocusRect } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / System & Account / Authentication の検品（資料のページ #/authentication の例）。
@@ -159,10 +159,12 @@ test.describe("Layout", () => {
     // 最後の操作までキーボードで移動でき、スクロールして表示される
     const last = scroller.getByRole("button", { name: "Microsoft でログイン" })
     await last.focus()
+    await expect(last).toBeFocused()
     await expect(last).toBeInViewport()
+    // WebKit は、フォーカスを移した後のフレームでスクロールする
+    const l = await settledFocusRect(page)
     const s = (await scroller.boundingBox())!
-    const l = (await last.boundingBox())!
-    expect(l.y + l.height).toBeLessThanOrEqual(s.y + s.height + 1)
+    expect(l.bottom).toBeLessThanOrEqual(s.y + s.height + 1)
   })
 
   test("a short viewport (320 × 480): the page scrolls and the submit button can be reached", async ({ page, isMobile }) => {

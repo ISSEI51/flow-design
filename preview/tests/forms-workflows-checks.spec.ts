@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test"
 import { escapeCsvCell } from "../../registry/patterns/export"
 import { importOutcome, reconcileImportResult, sanitizeMapping, createImportColumns } from "../../registry/patterns/import-mapping"
 import type { HeldFilter } from "../src/data/forms-workflows/server"
-import { clickAccepted, openedOverlay } from "./helpers"
+import { acceptsPointer, clickAccepted, openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Forms & Workflows v0.1 の境界の条件の検品（#/forms-checks）。
@@ -597,6 +597,8 @@ test.describe("confirm dialog unknown result", { tag: "@webkit" }, () => {
     await expect(confirm).toBeFocused()
     await page.keyboard.press("Enter")
     await page.keyboard.press("Space")
+    // 確認が開いてから 0.5 秒の間は、押下がボタンに届かない。届かない押下では、止まることを確かめられない
+    await acceptsPointer(confirm)
     await confirm.click({ force: true })
     expect(await count(page, "confirm")).toBe(0)
     await expect(dialog).toBeVisible()
@@ -889,6 +891,8 @@ test.describe("Data Browsing integration", { tag: "@webkit" }, () => {
     const dialog = page.getByRole("alertdialog")
     const discard = dialog.getByRole("button", { name: "変更を破棄" })
     await expect(dialog.getByRole("button", { name: "保存して移動" })).toHaveCount(0)
+    // 確認が開いてから 0.5 秒の間は、ポインターを受け取らない
+    await acceptsPointer(discard)
     const before = await discard.boundingBox()
     expect(before).not.toBeNull()
     const point = { x: before!.x + before!.width / 2, y: before!.y + before!.height / 2 }

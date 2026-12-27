@@ -11,7 +11,8 @@ export default defineConfig({
   workers: 2,
   reporter: "list",
   outputDir: "test-results",
-  use: { baseURL: `http://127.0.0.1:${port}/flow-design/` },
+  // A failed test keeps its trace. The job site-browser uploads outputDir.
+  use: { baseURL: `http://127.0.0.1:${port}/flow-design/`, trace: "retain-on-failure" },
   // Tests with the @webkit tag also run in WebKit.
   projects: [
     { name: "chromium", use: { browserName: "chromium" } },

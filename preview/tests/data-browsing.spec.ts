@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import type { HeldFilter } from "../src/data/data-browsing/company-server"
 import { customers } from "../src/data/data-display/customers"
-import { openedOverlay, pressedInside, pressScrollTops, recordPress, settledBox } from "./helpers"
+import { clickAccepted, openedOverlay, pressedInside, pressScrollTops, recordPress, settledBox } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / Data Browsing（Search & Filter、List & Detail、Bulk Actions、View Switching、Data States）の検品。
@@ -571,7 +571,7 @@ test.describe("Bulk Actions", () => {
     expect(await server(page, (s) => s.processed)).toEqual(["C-00001", "C-00002"])
     await expect(rows(page).nth(0).locator("td").nth(3)).toHaveText("田中 翔")
     // 元に戻す（一括操作と同じ実行の仕組みで、結果を確かめる）
-    await toast.getByRole("button", { name: "元に戻す" }).click()
+    await clickAccepted(toast.getByRole("button", { name: "元に戻す" }))
     await expect(page.locator("[data-slot=toast]").filter({ hasText: "担当者の変更の取り消しが完了しました" })).toBeVisible()
     await expect(rows(page).nth(0).locator("td").nth(3)).toHaveText(customers[0].owner)
   })

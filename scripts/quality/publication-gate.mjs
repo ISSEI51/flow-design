@@ -13,7 +13,8 @@ export const preservedVersions = new Map([["v0.1.0", []], ["v0.1.1", ["v0.1.0"]]
   ["v0.1.5", ["v0.1.0", "v0.1.1", "v0.1.2", "v0.1.3", "v0.1.4"]],
   ["v0.2.0", ["v0.1.0", "v0.1.1", "v0.1.2", "v0.1.3", "v0.1.4", "v0.1.5"]],
   ["v0.2.1", ["v0.1.0", "v0.1.1", "v0.1.2", "v0.1.3", "v0.1.4", "v0.1.5", "v0.2.0"]],
-  ["v0.2.2", ["v0.1.0", "v0.1.1", "v0.1.2", "v0.1.3", "v0.1.4", "v0.1.5", "v0.2.0", "v0.2.1"]]])
+  ["v0.2.2", ["v0.1.0", "v0.1.1", "v0.1.2", "v0.1.3", "v0.1.4", "v0.1.5", "v0.2.0", "v0.2.1"]],
+  ["v0.2.3", ["v0.1.0", "v0.1.1", "v0.1.2", "v0.1.3", "v0.1.4", "v0.1.5", "v0.2.0", "v0.2.1", "v0.2.2"]]])
 // Published Release IDs and commits, read from the canonical repository after each publication.
 const publishedIdentities = {
   "v0.1.0": { id: 473146679, commit: "48d9cdaaa0dd567de38aa4855a76e673c882f67d" },
@@ -24,6 +25,7 @@ const publishedIdentities = {
   "v0.1.5": { id: 497349740, commit: "d4b2204baf16601c15bd75fda65285a0206ec140" },
   "v0.2.0": { id: 497651489, commit: "388323b954509d230d79d00c21ff98424a1aade8" },
   "v0.2.1": { id: 499008217, commit: "e869385301ab3a981854129a12750012508796ea" },
+  "v0.2.2": { id: 499376380, commit: "a00016e7ad8b8203fe9c4e08926bf2d0dc673e2b" },
 }
 // Every supported version is gated by the short, independently completed jobs.
 // The formal Linux preview run and its original artifacts continue in Quality.
@@ -81,7 +83,7 @@ async function verifyPreviousVersion({ get, manifest, approvedTree, previous }) 
 export async function verifyPublication({ env, head, manifest, get }) {
   const version = env.RELEASE_VERSION ?? "v0.1.0"
   const approved = env.APPROVED_SHA
-  requireCondition(preservedVersions.has(version), "Only v0.1.0, v0.1.1, v0.1.2, v0.1.3, v0.1.4, v0.1.5, v0.2.0, v0.2.1, and v0.2.2 are supported")
+  requireCondition(preservedVersions.has(version), "Only v0.1.0, v0.1.1, v0.1.2, v0.1.3, v0.1.4, v0.1.5, v0.2.0, v0.2.1, v0.2.2, and v0.2.3 are supported")
   requireCondition(env.GITHUB_EVENT_NAME === "workflow_dispatch", "Pages requires a manual dispatch")
   requireCondition(env.GITHUB_REPOSITORY === repository, `Pages requires ${repository}`)
   requireCondition(env.GITHUB_REF === "refs/heads/main", "Pages requires the main branch ref")

@@ -13,6 +13,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { PressOrigin } from "@/lib/press-origin"
 
 // Flow Design Unsaved Changes（Patterns / Forms & Workflows）
 // 未保存の変更がある間の、ページの移動と再読み込みの確認。定義と判断基準は docs/web/patterns/unsaved-changes.md を参照。
@@ -26,6 +27,7 @@ import { Button } from "@/components/ui/button"
 //   DiscardChangesAlert    … Dialog、Sheet、Drawer を閉じるときの破棄の確認（各部品の onDiscardRequest から開く）。
 //
 // 規則
+// - 「変更を破棄」と保存のボタンは、現れてから 0.5 秒の間、ポインターを受け取らない（useLeaveGuard）。
 // - 未保存かどうかは、保存の単位が判断する（useFormState の isDirty など。触れただけでは未保存にしない）。
 // - 確認は「編集を続ける」（初期フォーカス、Escape）と「変更を破棄」の 2 択。すべての対象が保存できる場合だけ
 //   「保存して移動」を加える。保存がすべて成功した場合だけ移動し、失敗したら移動せず、入力を残す。
@@ -113,6 +115,24 @@ const defaultLabels = {
   waitingTitle: "保存しています",
   waitingDescription: "保存が終わると移動します。",
   stopLeaving: "移動をやめる",
+}
+
+/**
+ * 確認の「変更を破棄」と「保存して移動」「保存して閉じる」を、現れてから 0.5 秒の間、ポインターで押せないようにする。確認を開いた操作の
+ * ダブルクリックで、入力を捨てず、求めていない保存もしない。保存を待つ表示の途中で現れた場合も同じ。
+ * 「編集を続ける」、Escape、キーボードの操作は、すぐに働く。leaveGuard は、ボタンより後に置く
+ */
+function useLeaveGuard(open: boolean) {
+  const discardRef = React.useRef<HTMLButtonElement>(null)
+  const saveRef = React.useRef<HTMLButtonElement>(null)
+  // 閉じる動きの間に開き直した場合も、数え直す
+  const [openings, setOpenings] = React.useState(0)
+  const [wasOpen, setWasOpen] = React.useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) setOpenings(openings + 1)
+  }
+  return { discardRef, saveRef, leaveGuard: <PressOrigin key={openings} records={["data-leave-control"]} arriving={[discardRef, saveRef]} /> }
 }
 
 function UnsavedChangesProvider({
@@ -338,12 +358,14 @@ function UnsavedChangesProvider({
     const timer = window.setTimeout(() => setWaitingVisible(true), WAITING_DIALOG_DELAY_MS)
     return () => window.clearTimeout(timer)
   }, [waiting])
+  const dialogOpen = request !== null && (!waiting || waitingVisible)
+  const { discardRef, saveRef, leaveGuard } = useLeaveGuard(dialogOpen)
   return (
     <UnsavedChangesContext.Provider value={actions}>
       <UnsavedChangesStateContext.Provider value={state}>
       {children}
       <AlertDialog
-        open={request !== null && (!waiting || waitingVisible)}
+        open={dialogOpen}
         onOpenChange={(open) => {
           if (!open) cancel()
         }}
@@ -359,12 +381,12 @@ function UnsavedChangesProvider({
           <AlertDialogFooter>
             <AlertDialogCancel>{waiting || request?.phase === "saving" ? labels.stopLeaving : labels.keepEditing}</AlertDialogCancel>
             {!waiting && (
-              <AlertDialogAction variant="destructive" disabled={request?.phase === "saving"} onClick={discard}>
+              <AlertDialogAction ref={discardRef} data-leave-control="discard" variant="destructive" disabled={request?.phase === "saving"} onClick={discard}>
                 {labels.discard}
               </AlertDialogAction>
             )}
             {!waiting && hasSaveSlot && (canSaveAll ? (
-              <AlertDialogAction loading={request?.phase === "saving"} onClick={() => void saveAndLeave()}>
+              <AlertDialogAction ref={saveRef} data-leave-control="save" loading={request?.phase === "saving"} onClick={() => void saveAndLeave()}>
                 {labels.saveAndLeave}
               </AlertDialogAction>
             ) : (
@@ -373,6 +395,7 @@ function UnsavedChangesProvider({
               </Button>
             ))}
           </AlertDialogFooter>
+          {leaveGuard}
         </AlertDialogContent>
       </AlertDialog>
       </UnsavedChangesStateContext.Provider>
@@ -521,6 +544,7 @@ function DiscardChangesAlert({
   keepEditingLabel?: string
   discardLabel?: string
 } & Omit<React.ComponentProps<typeof AlertDialogContent>, "children">) {
+  const { discardRef, saveRef, leaveGuard } = useLeaveGuard(open)
   return (
     <AlertDialog open={open} onOpenChange={(next) => !saving && onOpenChange(next)}>
       <AlertDialogContent size={onSave && !unknown ? "default" : "sm"} data-slot="discard-changes-alert" {...props}>
@@ -530,15 +554,16 @@ function DiscardChangesAlert({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={saving}>{keepEditingLabel}</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" disabled={saving} onClick={onDiscard}>
+          <AlertDialogAction ref={discardRef} data-leave-control="discard" variant="destructive" disabled={saving} onClick={onDiscard}>
             {discardLabel}
           </AlertDialogAction>
           {onSave && !unknown && (
-            <Button loading={saving} onClick={onSave}>
+            <Button ref={saveRef} data-leave-control="save" loading={saving} onClick={onSave}>
               {saveLabel}
             </Button>
           )}
         </AlertDialogFooter>
+        {leaveGuard}
       </AlertDialogContent>
     </AlertDialog>
   )

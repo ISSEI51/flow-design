@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
-import { revealOption } from "./helpers"
+import { clickAccepted, revealOption } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { control, HQ, openOrganization, openSettings } from "./pages-settings-helpers"
 
@@ -403,7 +403,7 @@ test.describe("organization: a refetch after a change elsewhere keeps the status
         await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText(COPY[locale].short)
         await expect(status.getByRole("status")).toHaveText(COPY[locale].full)
         // 次の変更では、通常の状態に戻る
-        await sw.click()
+        await clickAccepted(sw)
         await expect(status).toHaveAttribute("data-state", "saved")
       }
     })
