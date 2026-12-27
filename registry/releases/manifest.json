@@ -1,5 +1,5 @@
 {
-  "latest": "v0.2.2",
+  "latest": "v0.2.3",
   "cli": "4.23.1",
   "versions": {
     "v0.1.0": {
@@ -2239,7 +2239,7 @@
       }
     },
     "v0.2.3": {
-      "status": "candidate",
+      "status": "released",
       "files": {
         "accordion.json": "0adc86a2aa915b66f2e61c0fcb40fd273ad3c5de17b77269e024c8d79d3defdb",
         "account-recovery.json": "43c4383f56dd6e2e9259537170cd6fb78dea4121cb9831e6d37f283380c80787",
@@ -2369,7 +2369,92 @@
           "integrity": "sha512-9xYfIb7f+ppoOSQoMNKOxwg22Ly80P6TzkB58JDLbY4H1ob2ZtogeTAyEYVCSJaOHFI7fhT1HZHRGm7mrxXm2Q=="
         }
       },
-      "release": null
+      "release": {
+        "date": "2026-12-27",
+        "affectedItems": [
+          "confirmation",
+          "notifications",
+          "support-lib-press-origin",
+          "system-states",
+          "unsaved-changes"
+        ],
+        "added": {
+          "ja": [],
+          "en": []
+        },
+        "improved": {
+          "ja": [
+            "Registry の内部依存と、同梱する Base UI の参照を v0.2.3 の固定 URL に更新しました。"
+          ],
+          "en": [
+            "Registry internal dependencies and the vendored Base UI reference now use immutable v0.2.3 URLs."
+          ]
+        },
+        "fixed": {
+          "ja": [
+            "確認の Dialog を開くボタンをダブルクリックすると、確認を読まないまま、その操作が実行されることがありました。Dialog の実行のボタンが、押した場所に現れる場合に起きます。Operational Dashboard では、1440 × 900 の画面で「却下」をダブルクリックすると、申込が却下されることがありました。却下は取り消せません。",
+            "幅の狭い画面では、確認の Dialog を開いている間に対象が変わったとき、「変更後の内容を確かめました」を続けて 2 回押すと、削除などの操作が実行されることがありました。1 回目で Dialog の大きさが変わり、実行のボタンが、押した場所に来たためです。",
+            "通知センターが上に向かって開き、「未読」だけを表示しているときに、「既読にする」を続けて 2 回押すと、「すべて既読にする」が実行されることがありました。残りの未読の通知も既読になりました。",
+            "System Banner に複数のお知らせがあるときに、「お知らせを閉じる」を続けて 2 回押すと、まだ読んでいない次のお知らせも閉じることがありました。",
+            "入力の途中でページを離れるときの確認で、入力した内容が、確認を読まないまま破棄されることがありました。ページを離れるボタンをダブルクリックし、「変更を破棄」がその場所に現れる場合に起きます。Record Create では、1024 × 600 の画面で「キャンセル」をダブルクリックすると、入力が失われることがありました。「保存して移動」がその場所に現れる場合は、入力が保存され、ページを移動しました。",
+            "入力のある小さな Dialog を閉じるときの確認（DiscardChangesAlert）でも、「キャンセル」のダブルクリックで、入力が失われることがありました。入力欄が 1 つの Dialog と、画面の高さが 400px のときの、入力欄が 2 つの Dialog で起きました。メンバーの招待、パスワードの変更、Record Create の Sheet では、試した 40 通りの画面の大きさで、ボタンの場所が重なりませんでした。",
+            "影響する製品：v0.1.0 から v0.2.2 までのすべての版で、ConfirmActionDialog、NotificationCenter、SystemBanner、UnsavedChangesProvider、DiscardChangesAlert か、これらを使う画面を使う製品です。画面と項目の名前は「移行方法」にあります。",
+            "必要な対応：使っている項目を v0.2.3 から入れ直してください。部品に渡す値は変わりません。",
+            "確認の Dialog：開いてから 0.5 秒の間、実行のボタンは、マウスとタッチの操作を受け付けません。キーボードでは、すぐに押せます。",
+            "確認の Dialog：「変更後の内容を確かめました」を押した後も、知らせは同じ大きさで残り、アイコンがチェックに変わります。知らせやエラーが加わっても、キャンセルと実行のボタンは動かず、Dialog が上に伸びます。低い画面では見出しが隠れることがあり、スクロールすると読めます。",
+            "入力を破棄するかの確認：「変更を破棄」と、「保存して移動」または「保存して閉じる」は、現れてから 0.5 秒の間、マウスとタッチの操作を受け付けません。「編集を続ける」とキーボードは、すぐに使えます。",
+            "通知センター：下以外の向きに開いているときは、一覧の中を押した後、通知が減っても高さを保ちます。そのため、一覧の下に空いた場所ができます。マウスが通知センターの外に出るか、「すべて」と「未読」を切り替えると、内容の高さに戻ります。タッチとペンでは、最後の未読を既読にした 0.5 秒後にも戻ります。",
+            "System Banner：お知らせがなくなった後の 0.5 秒の間、その場所に来た次のお知らせのボタンは、マウスとタッチの操作を受け付けません。",
+            "まだ防げない場合：0.5 秒より後に同じ場所をもう一度押すと、その場所に来たボタンが実行されます。通知センターと System Banner では、次の通知を既読にするか、次のお知らせを閉じます。1 回押すごとに、次に押すボタンを確かめてください。"
+          ],
+          "en": [
+            "A double click on the button that opens a confirmation dialog could run the action before the confirmation was read. It happened when the button of the action appeared at the pressed place. On Operational Dashboard, in a window of 1440 × 900, a double click on \"Reject\" could reject the application. A rejection cannot be undone.",
+            "In a narrow window, when the target changed while a confirmation dialog was open, pressing \"I reviewed the updated details\" twice could run the action, for example a deletion. The first press changed the size of the dialog, and the button of the action came to the pressed place.",
+            "When the notification center opened upward and showed only \"Unread\", pressing \"Mark as read\" twice could run \"Mark all as read\". The other unread notifications then became read too.",
+            "When the System Banner had several notices, pressing \"Dismiss notice\" twice could also close the next notice, which had not been read.",
+            "When a page with unsaved input was left, the input could be discarded before the confirmation was read. It happened after a double click on the button that leaves the page, when \"Discard changes\" appeared at its place. On Record Create, in a window of 1024 × 600, a double click on \"Cancel\" could lose the input. When \"Save and leave\" appeared at this place, the input was saved and the page was left.",
+            "The same could happen in the confirmation that closes a small dialog with input (DiscardChangesAlert): a double click on \"Cancel\" could lose the input. It happened in a dialog with one field and, in a window with a height of 400px, in a dialog with two fields. In the member invitation, the password change and the sheet of Record Create, the buttons were not at the same place in any of the 40 window sizes that were tried.",
+            "Affected: products with any version from v0.1.0 to v0.2.2 that use ConfirmActionDialog, NotificationCenter, SystemBanner, UnsavedChangesProvider or DiscardChangesAlert, or a page that contains one of them. \"Migration\" names the pages and items.",
+            "What to do: install the items that you use again from v0.2.3. The props of the components do not change.",
+            "Confirmation dialog: for 0.5 seconds after it opens, the button of the action does not accept the mouse or touch. The keyboard works at once.",
+            "Confirmation dialog: after \"I reviewed the updated details\" is pressed, the notice stays with the same size, and its icon becomes a check mark. When a notice or an error is added, Cancel and the button of the action do not move; the dialog grows upward. In a low window the title can be hidden; scroll to read it.",
+            "Confirmation before input is discarded: for 0.5 seconds after they appear, \"Discard changes\" and \"Save and leave\" or \"Save and close\" do not accept the mouse or touch. \"Keep editing\" and the keyboard work at once.",
+            "Notification center: when it is open in another direction than downward, it keeps its height after a press in the list, also when there are fewer notifications. This leaves an empty area below the list. When the mouse leaves the notification center, or when the reader changes between \"All\" and \"Unread\", it takes the height of its content again. With touch or a pen, this also happens 0.5 seconds after the last unread notification has been read.",
+            "System Banner: for 0.5 seconds after a notice has gone, the button of the next notice that comes to its place does not accept the mouse or touch.",
+            "Not prevented: a press at the same place after more than 0.5 seconds runs the button that has come to this place. In the notification center and the System Banner, it marks the next notification as read or closes the next notice. Check the button before each press."
+          ]
+        },
+        "breaking": {
+          "ja": [],
+          "en": []
+        },
+        "migration": {
+          "ja": [
+            "この修正は、導入済みの製品には自動では入りません。次の項目のうち、使っているものを v0.2.3 から入れ直し、依存する項目のファイルも上書きしてください：confirmation、notifications、system-states、unsaved-changes。",
+            "次のページは、自身のファイルは変わりませんが、上の項目を使います。これらを使う製品も、上の項目を入れ直してください：data-list、import、initial-setup、member-management、multi-step-registration、notification-settings、operational-dashboard、organization-settings、profile-settings、record-create、record-detail、record-edit、role-management。",
+            "次の項目では、一緒に入る共通のファイル lib/press-origin.ts だけが変わります。ページの処理が長く止まった場合の押下の扱いを除き、これらの動作は変わりません。この修正のために入れ直す必要はありません：bulk-actions、import-and-export、toast。",
+            "ファイルを手で写している場合：lib/press-origin.ts も v0.2.3 のものにしてください。confirm-action.tsx、system-banner.tsx、unsaved-changes.tsx は、このファイルを使うようになりました。v0.2.0 以前の製品には、このファイルがありません。",
+            "v0.2.1 以前から更新する場合は、v0.2.2 の「移行方法」も読んでください：https://issei51.github.io/flow-design/ja/changelog/",
+            "製品の E2E テスト：確認の Dialog を開いた直後に、座標で実行、破棄、保存のボタンを押すテストは、0.5 秒待つか、キーボードで操作するように変えてください。このボタンの pointer-events が none でなくなるまで待つこともできます。Playwright の locator.click() は、押せるようになるまで自分で待ちます。止めた時計を使うテストでは、時計を進めてください。",
+            "製品の単体テスト：@testing-library/user-event の click() は、この 0.5 秒の間、「Unable to perform pointer interaction as the element has pointer-events: none」というエラーになるため、ボタンの pointer-events が none でなくなるまで waitFor で待ってから押すか、キーボードで操作してください。",
+            "製品のテスト：「変更後の内容を確かめました」を押した後に、知らせがなくなることを確かめるテストは失敗します。知らせは残ります。代わりに、このボタンの aria-pressed が true になることか、実行のボタンが使えることを確かめてください。ConfirmActionDialog の DOM のスナップショットは変わります。"
+          ],
+          "en": [
+            "This correction does not reach an installed product by itself. Install those of the following items that you use again from v0.2.3, and also overwrite the files of the items they depend on: confirmation, notifications, system-states, unsaved-changes.",
+            "The files of the following pages do not change, but they use the items above. If you use one of these pages, install the items above again too: data-list, import, initial-setup, member-management, multi-step-registration, notification-settings, operational-dashboard, organization-settings, profile-settings, record-create, record-detail, record-edit, role-management.",
+            "For the following items, only the shared file lib/press-origin.ts that is installed with them changes. Except for presses that wait while the page is busy, they behave as before, so you do not have to install them again for this correction: bulk-actions, import-and-export, toast.",
+            "If you copy the files by hand: also take lib/press-origin.ts from v0.2.3. confirm-action.tsx, system-banner.tsx and unsaved-changes.tsx now use this file. Products with v0.2.0 or earlier do not have it.",
+            "If you update from v0.2.1 or earlier, also read \"Migration\" of v0.2.2: https://issei51.github.io/flow-design/en/changelog/",
+            "End-to-end tests of the product: a test that presses the button that runs the action, discards or saves by its coordinates directly after the dialog has opened must wait 0.5 seconds, or use the keyboard. It can also wait until the pointer-events of the button are no longer none. Playwright's locator.click() waits by itself until the button accepts the press. In a test with a stopped clock, advance the clock.",
+            "Unit tests of the product: click() of @testing-library/user-event fails during these 0.5 seconds with the error \"Unable to perform pointer interaction as the element has pointer-events: none\", so wait with waitFor until the pointer-events of the button are no longer none, or use the keyboard.",
+            "Tests of the product: a test that expects the notice to disappear after \"I reviewed the updated details\" is pressed will fail, because the notice stays. Check instead that aria-pressed of this button is true, or that the button of the action can be used. Snapshots of the DOM of ConfirmActionDialog change."
+          ]
+        },
+        "security": {
+          "ja": [],
+          "en": []
+        }
+      }
     }
   }
 }
