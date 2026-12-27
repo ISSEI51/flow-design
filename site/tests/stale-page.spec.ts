@@ -499,7 +499,12 @@ for (const view of views) test.describe(`${view.name}: missing files`, { tag: "@
       await page.goto(path)
       await ready(page)
       const preview = page.locator(".managed-preview")
-      if (await preview.count()) { await preview.scrollIntoViewIfNeeded(); await expect(preview).toHaveAttribute("data-status", "ready") }
+      if (await preview.count()) {
+        await preview.scrollIntoViewIfNeeded()
+        // The product decides after 15 seconds at the latest: "ready", or "error" when the preview did not answer. Wait for that result.
+        await expect(preview).not.toHaveAttribute("data-status", "loading", { timeout: 20_000 })
+        await expect(preview).toHaveAttribute("data-status", "ready")
+      }
       expect(await page.evaluate(() => [history.state, sessionStorage.length, document.documentElement.dataset.scripts ?? null])).toEqual([null, 0, null])
     }
     await page.getByRole("button", { name: "検索" }).click()

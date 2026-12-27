@@ -5,6 +5,7 @@ import { ChevronDown, CircleCheck, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { PressOrigin } from "@/lib/press-origin"
 import { cn } from "@/lib/utils"
 
 import { ConditionIcon } from "@/patterns/service-state"
@@ -29,6 +30,8 @@ import { compareIssues, type SystemCondition, type SystemIssue } from "@/pattern
 // - 主ポインターを押している間は、表示を変えない（押してから離すまでの間に、押した操作が動くか、別の操作に入れ替わると、押下が失われる）。
 //   読み上げは待たせない。この部品を常に描画しておく（問題がある間だけ描画すると、現れるときに押下を確かめられず、読み上げの領域も
 //   常に置いたことにならない）。
+// - 問題がなくなって、別の問題の操作か閉じるボタンの位置に来たものは、0.5 秒の間、ポインターを受け取らない（PressOrigin）。同じ場所を
+//   続けて押しても、読んでいない次のお知らせを閉じない。問題を開くボタンと「ほか N 件の問題」は対象にしない（位置も働きも変わらない）。
 //
 // この部品が持たないもの（製品の責務）
 // - 問題の判断と文、表示の安定（useStableIssues）、閉じた状態の保持、配置（placement）の判断。
@@ -179,6 +182,9 @@ function useHeldWhilePressed<T>(value: T): T {
   }, [])
   return held ? held.value : value
 }
+
+/** どの問題の操作か（PressOrigin が、前後の位置を比べる） */
+const CONTROL_RECORDS = ["data-issue-control"]
 
 function SystemBanner({
   placement = "flow",
@@ -399,6 +405,7 @@ function SystemBanner({
               className="w-[22.5rem]"
               {...focusProps}
             >
+              <PressOrigin records={CONTROL_RECORDS} />
               <ul data-slot="system-banner-list" className="flex flex-col gap-4">
                 {details.map((d) => (
                   <li key={d.id} data-issue={d.id} data-condition={d.condition} className="flex items-start gap-3">
@@ -406,10 +413,10 @@ function SystemBanner({
                     <div className="flex min-w-0 flex-1 flex-col gap-1">
                       <p className="font-medium [word-break:auto-phrase]">{d.title}</p>
                       {d.text && <p className="text-muted-foreground [word-break:auto-phrase]">{d.text}</p>}
-                      {d.actions && <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2">{d.actions}</div>}
+                      {d.actions && <div data-issue-control={d.id} className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2">{d.actions}</div>}
                     </div>
                     {d.dismissible && onDismiss && (
-                      <Button variant="ghost" size="icon-sm" aria-label={dismissLabel} className="-my-1" onClick={() => dismiss(d.id)}>
+                      <Button variant="ghost" size="icon-sm" aria-label={dismissLabel} data-issue-control={d.id} className="-my-1" onClick={() => dismiss(d.id)}>
                         <X />
                       </Button>
                     )}
@@ -435,6 +442,7 @@ function SystemBanner({
       className={cn("min-w-0 outline-none", className)}
       {...props}
     >
+      <PressOrigin records={CONTROL_RECORDS} />
       <p role="status" aria-live="polite" aria-atomic="true" data-slot="system-banner-live" className="sr-only">
         {announcement}
       </p>
@@ -455,7 +463,7 @@ function SystemBanner({
             )}
             {(first.actions || rest.length > 0) && (
               <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2">
-                {first.actions}
+                {first.actions && <div data-issue-control={first.id} className="contents">{first.actions}</div>}
                 {rest.length > 0 && (
                   <button
                     type="button"
@@ -486,10 +494,10 @@ function SystemBanner({
                           {[issue.impact, issue.action].filter(Boolean).join(locale === "en" ? " " : "")}
                         </p>
                       )}
-                      {issue.actions && <div className="flex flex-wrap items-center gap-x-4 gap-y-2">{issue.actions}</div>}
+                      {issue.actions && <div data-issue-control={issue.id} className="flex flex-wrap items-center gap-x-4 gap-y-2">{issue.actions}</div>}
                     </div>
                     {issue.dismissible && onDismiss && (
-                      <Button variant="ghost" size="icon-sm" aria-label={dismissLabel} onClick={() => dismiss(issue.id)}>
+                      <Button variant="ghost" size="icon-sm" aria-label={dismissLabel} data-issue-control={issue.id} onClick={() => dismiss(issue.id)}>
                         <X />
                       </Button>
                     )}
@@ -499,7 +507,7 @@ function SystemBanner({
             )}
           </div>
           {first.dismissible && onDismiss && (
-            <Button variant="ghost" size="icon-sm" aria-label={dismissLabel} className="-my-1" onClick={() => dismiss(first.id)}>
+            <Button variant="ghost" size="icon-sm" aria-label={dismissLabel} data-issue-control={first.id} className="-my-1" onClick={() => dismiss(first.id)}>
               <X />
             </Button>
           )}
@@ -513,7 +521,7 @@ function SystemBanner({
             {shownNotice.description && <p className="text-ui text-muted-foreground">{shownNotice.description}</p>}
           </div>
           {onDismiss && (
-            <Button variant="ghost" size="icon-sm" aria-label={dismissLabel} className="-my-1" onClick={() => dismiss(shownNotice.id)}>
+            <Button variant="ghost" size="icon-sm" aria-label={dismissLabel} data-issue-control={shownNotice.id} className="-my-1" onClick={() => dismiss(shownNotice.id)}>
               <X />
             </Button>
           )}

@@ -156,6 +156,11 @@ const targetOf = (event: Event) => {
 const controlOf = (event: Event) => targetOf(event)?.closest(CONTROLS) ?? null
 const isStopped = (control: Element) => control.getAttribute("aria-disabled") === "true" || control.matches(":disabled")
 const samePlace = (a: DOMRect, b: DOMRect) => Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1
+/**
+ * event.timeStamp と同じ時計の、いまの時刻。performance.now() は、テストの時計（Playwright の page.clock、fake timers）に替わっていると、
+ * event.timeStamp と比べられない
+ */
+const eventTime = () => new Event("time").timeStamp
 const near = (a: DOMRect, b: DOMRect, slop: number) => a.left - slop < b.right && b.left < a.right + slop && a.top - slop < b.bottom && b.top < a.bottom + slop
 const inWindow = (element: Element) => {
   const box = element.getBoundingClientRect()
@@ -182,6 +187,11 @@ type PressOriginProps = {
    * unless（高さが変わる領域）が画面に見えている間は直さない（新しく現れた内容を、画面の外へ送らない）
    */
   keep?: { lists: string; unless: string }
+  /**
+   * 現れてから 0.5 秒の間、ポインターを受け取らない操作。この部品と一緒に現れた場合と、後から現れた場合の両方で止める。取り消せない
+   * 操作の確認のように、面を開いた押下の続き（ダブルクリックの 2 回目）で動いてはいけないボタンに使う。キーボードの操作は止めない
+   */
+  arriving?: readonly React.RefObject<HTMLElement | null>[]
 }
 type Place = { identity: string; box: DOMRect; row: Element | null }
 type Placed = Map<Element, Place>
@@ -202,6 +212,13 @@ class PressOrigin extends React.Component<PressOriginProps> {
   /** 行を探す範囲。shadow root の中の操作を押したら、その root にする */
   private root!: Document | ShadowRoot
   private settling = new Map<Element, () => void>()
+  /**
+   * 止めるのを終えた時刻（eventTime）。描画の処理が 0.5 秒より長く続くと、その間の押下は、止めるのを終えた後に届く。この時刻より前の押下を
+   * 見分けるために覚える
+   */
+  private released = new WeakMap<Element, number>()
+  /** arriving のうち、すでに現れているもの */
+  private arrived: (HTMLElement | null)[] = []
   /** 操作が離れた（なくなった、動いた）位置。0.5 秒の間覚える */
   private left: (Place & { control: Element; until: number })[] = []
   /** いま実行した操作（描画が終わるまで）。その結果で名前だけが変わった同じ操作（既読にする、未読に戻す）は、続けて押せる */
@@ -219,6 +236,7 @@ class PressOrigin extends React.Component<PressOriginProps> {
     this.root = document
     document.addEventListener("pointerdown", this.onPointerDown, true)
     document.addEventListener("keydown", this.onKeyDown, true)
+    this.settleArriving()
     if (!this.props.keep || hasAnchoring()) return
     document.addEventListener("scroll", this.onScroll, { capture: true, passive: true })
     for (const type of ["touchstart", "touchend", "touchcancel"] as const) document.addEventListener(type, this.onTouch, { capture: true, passive: true })
@@ -230,6 +248,8 @@ class PressOrigin extends React.Component<PressOriginProps> {
     document.removeEventListener("scroll", this.onScroll, true)
     for (const type of ["touchstart", "touchend", "touchcancel"] as const) document.removeEventListener(type, this.onTouch, true)
     for (const release of [...this.settling.values()]) release()
+    // もう一度マウントされた場合（StrictMode、Activity）に、止め直す
+    this.arrived = []
   }
 
   getSnapshotBeforeUpdate(): Before {
@@ -255,6 +275,13 @@ class PressOrigin extends React.Component<PressOriginProps> {
       if (sliding || [...before.controls].some(([other, old]) => cameTo(other, old, TOUCH_SLOP)) || this.left.some((old) => cameTo(old.control, old, 0))) this.settle(control as HTMLElement)
     }
     for (const [control, old] of before.controls) if (!samePlace(old.box, control.getBoundingClientRect())) this.left.push({ ...old, control, until: time + SETTLE_MS })
+    this.settleArriving()
+  }
+
+  private settleArriving() {
+    const controls = (this.props.arriving ?? []).map((ref) => ref.current)
+    for (const control of controls) if (control && !this.arrived.includes(control)) this.settle(control)
+    this.arrived = controls
   }
 
   // ---------------------------------------------------------------- 位置
@@ -331,6 +358,10 @@ class PressOrigin extends React.Component<PressOriginProps> {
       clearTimeout(timer)
       control.style.removeProperty("pointer-events")
       this.settling.delete(control)
+      const time = eventTime()
+      this.released.set(control, time)
+      // 待っていた押下は、この timer より先に届く。端末の時計がずれていても、押せないままにしない
+      setTimeout(() => this.released.get(control) === time && this.released.delete(control), SETTLE_MS)
     }
     const frame = requestAnimationFrame(() => {
       timer = setTimeout(release, SETTLE_MS)
@@ -350,15 +381,20 @@ class PressOrigin extends React.Component<PressOriginProps> {
     else if (!this.press.end) this.begin(event, "key", false)
   }
 
+  /** 止めている間に始まった、ポインターの押下か。時刻のない押下（0）は、届いたときの状態で決める */
+  private beganStopped(event: Event, control: Element) {
+    return event.type === "pointerdown" && event.timeStamp > 0 && event.timeStamp < (this.released.get(control) ?? 0)
+  }
+
   private begin(event: Event, kind: Kind, live: boolean) {
     const pressed = controlOf(event)
     const own = pressed && this.rowOf(pressed) ? pressed : null
     if (own) this.root = own.getRootNode() as Document | ShadowRoot
-    const ready = own !== null && !isStopped(own)
+    const ready = own !== null && !isStopped(own) && !this.beganStopped(event, own)
     const identity = own && this.identityOf(own)
     // 行の操作ではないところで押し始めた場合の、押せる操作。操作の近くを押したタッチの click は、近くの操作に届く
     const around = own ? null : this.placed(this.controlsInRows())
-    for (const control of around?.keys() ?? []) if (isStopped(control) || this.settling.has(control)) around?.delete(control)
+    for (const control of around?.keys() ?? []) if (isStopped(control) || this.settling.has(control) || this.beganStopped(event, control)) around?.delete(control)
     /** 押し始めたときに見ていた位置にある、同じ対象の操作か。行の外は、行の外で押し始めた場合だけ通す */
     const seen = (event: Event) => {
       const reached = controlOf(event)
