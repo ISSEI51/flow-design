@@ -185,11 +185,20 @@ test.describe("press origin: the rule", { tag: "@webkit" }, () => {
     })
   }
 
-  for (const clock of ["a clock of the test that is one hour ahead", "a clock of the test that stands still", "presses without a time"])
+  for (const clock of ["a clock of the test that is one hour ahead", "a clock of the test that stands still", "a performance.now() that is one hour ahead of the presses", "presses without a time"])
     test(`the 0.5 s begin and end with ${clock}`, async ({ page }, info) => {
       if (clock === "presses without a time") await page.addInitScript(() => Object.defineProperty(Event.prototype, "timeStamp", { get: () => 0 }))
+      // page.clock は event.timeStamp も替える。performance.now() だけを替える fake timers もある
       await page.clock.install()
       await open(page)
+      if (clock.startsWith("a performance.now()")) {
+        await page.evaluate(() => {
+          const now = performance.now.bind(performance)
+          performance.now = () => now() + 3_600_000
+          const start = Date.now()
+          Object.defineProperty(Event.prototype, "timeStamp", { get: () => Date.now() - start + 1 })
+        })
+      }
       await page.clock.pauseAt(Date.now() + 1000)
       if (clock.endsWith("ahead")) await page.clock.fastForward("01:00:00")
       const at = await placeOf(page, 0)
