@@ -1278,3 +1278,91 @@ test.describe("press origin: a confirmation whose target changes while it is ope
     await expect.poll(async () => { const box = await boxOf(dialog); return Math.abs(box.y + box.height / 2 - 350) }).toBeLessThanOrEqual(1)
   })
 })
+
+// ---------------------------------------------------------------- System Banner のお知らせ
+test.describe("press origin: the notices of the System Banner", { tag: "@webkit" }, () => {
+  const names = ["書き出し", "契約の管理", "顧客の取り込み"]
+  const notice = (index: number, action?: string) => ({ id: `n${index}`, condition: "maintenance", scope: "pages", timing: "upcoming", dismissible: true, title: `${names[index]}のメンテナンスを行います`, impact: "この間、利用できません。", action2: action })
+  const setBanner = (page: Page, next: unknown) => page.evaluate((n) => (window as Any).__sb.set(n), next)
+  /** 示しているお知らせ（上から） */
+  const shown = (page: Page) => page.locator("[data-slot=system-banner-details] li, [data-placement=flow] [data-issue]").evaluateAll((all) => all.map((e) => e.getAttribute("data-issue")))
+  const closeOf = (page: Page, index: number) => page.locator(`button[data-issue-control=n${index}], [data-issue=n${index}] > button[aria-label]`).first()
+  const openBanner = async (page: Page, placement: string, action?: string) => {
+    await harness(page, "system-banner-harness.tsx")
+    await page.goto(`/ssr.html?placement=${placement}`)
+    await expect(page.getByTestId("sb-save")).toBeVisible()
+    await setBanner(page, { issues: names.map((_, i) => notice(i, action)) })
+    if (placement === "header") {
+      await page.locator("[data-slot=system-banner-item]").click()
+      await openedOverlay(page.locator("[data-slot=system-banner-details]"))
+    } else {
+      await page.locator("[data-slot=system-banner-more]").click()
+    }
+    await expect.poll(() => shown(page)).toEqual(["n0", "n1", "n2"])
+    // 現れたときに、画面のほかの操作の位置に来たもの（flow の「状態を確認」は「保存」の位置）が、押せるようになるまで待つ
+    for (const button of await page.locator("[data-slot=system-banner-details], [data-placement=flow]").getByRole("button").all()) await settled(button)
+  }
+
+  for (const placement of ["header", "flow"]) {
+    for (const width of [390, 1280]) {
+      test(`${placement}, ${width} px: a second press on the close button does not close the next notice`, async ({ page }, info) => {
+        await page.setViewportSize({ width, height: 844 })
+        await openBanner(page, placement)
+        const at = await pointOf(closeOf(page, 0))
+        await holdSettling(page)
+        await press(page, info, at)
+        await expect.poll(() => shown(page)).toEqual(["n1", "n2"])
+        // 次のお知らせの閉じるボタンが、同じ場所に来ている
+        const next = (await closeOf(page, 1).boundingBox())!
+        expect(at.x > next.x && at.x < next.x + next.width && at.y > next.y && at.y < next.y + next.height).toBe(true)
+        await press(page, info, at)
+        await afterPress(page)
+        expect(await shown(page)).toEqual(["n1", "n2"])
+        await letSettle(page)
+        await settled(closeOf(page, 1))
+        await press(page, info, at)
+        await expect.poll(() => shown(page)).toEqual(["n2"])
+      })
+    }
+
+    test(`${placement}: a second press on the action of a notice does not run the action of the next one`, async ({ page }, info) => {
+      await openBanner(page, placement, "状態を確認")
+      const at = await pointOf(page.getByRole("button", { name: "状態を確認" }).first())
+      await holdSettling(page)
+      await press(page, info, at)
+      await expect.poll(() => shown(page)).toEqual(["n1", "n2"])
+      await press(page, info, at)
+      await afterPress(page)
+      expect(await shown(page)).toEqual(["n1", "n2"])
+      await letSettle(page)
+      await settled(page.getByRole("button", { name: "状態を確認" }).first())
+      await press(page, info, at)
+      await expect.poll(() => shown(page)).toEqual(["n2"])
+    })
+
+    test(`${placement}: a button that did not move, and the keyboard, work at once`, async ({ page }, info) => {
+      await openBanner(page, placement)
+      const [first, last] = [await pointOf(closeOf(page, 0)), await pointOf(closeOf(page, 2))]
+      await holdSettling(page)
+      await press(page, info, last)
+      await expect.poll(() => shown(page)).toEqual(["n0", "n1"])
+      await press(page, info, first)
+      await expect.poll(() => shown(page)).toEqual(["n1"])
+      // n1 は n0 の場所に来たため、ポインターを受け取らない。キーボードではすぐに閉じられる
+      await expect(closeOf(page, 1)).toHaveCSS("pointer-events", "none")
+      await closeOf(page, 1).focus()
+      await page.keyboard.press("Enter")
+      await expect(page.locator("[data-slot=system-banner]")).toHaveAttribute("data-empty")
+    })
+  }
+
+  test("header: the button that opens the notices works at once after a notice was closed", async ({ page }, info) => {
+    await openBanner(page, "header")
+    const trigger = await pointOf(page.locator("[data-slot=system-banner-item]"))
+    await holdSettling(page)
+    await press(page, info, await pointOf(closeOf(page, 0)))
+    await expect.poll(() => shown(page)).toEqual(["n1", "n2"])
+    await press(page, info, trigger)
+    await expect(page.locator("[data-slot=system-banner-details]")).toHaveCount(0)
+  })
+})

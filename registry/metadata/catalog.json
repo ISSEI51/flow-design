@@ -4382,6 +4382,7 @@
         "foundation",
         "popover",
         "progress",
+        "support-lib-press-origin",
         "support-lib-utils",
         "support-patterns-scope-guard"
       ],
