@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { expect, test, type Page, type TestInfo } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
-import { expectMappingChosen, revealOption } from "./helpers"
+import { clickAccepted, expectMappingChosen, revealOption } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Workflows の Pages のスクリーンショット。保存した画像は、目視で確かめる（preview/screenshots/<project>/。Git の管理外）。
@@ -104,14 +104,14 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
     await page.getByTestId("import-next").click()
     await atWidths(page, isMobile, shot, "import-confirm", async () => expect(page.getByTestId("import-confirm")).toBeVisible())
     await page.evaluate(() => window.__fdReference!.control.imports.rowOutcomes.set(3, "failed"))
-    await page.getByTestId("import-run").click()
+    await clickAccepted(page.getByTestId("import-run"))
     await advance()
     await expect(page.getByTestId("import-job").getByRole("progressbar")).toBeVisible()
     await atWidths(page, isMobile, shot, "import-running", async () => expect(page.getByTestId("import-job")).toBeVisible())
     await advance()
     await expect(page.locator('[data-slot="import-result"]')).toHaveAttribute("data-outcome", "partial")
     await atWidths(page, isMobile, shot, "import-partial", async () => expect(page.getByTestId("import-failed")).toBeVisible())
-    await page.locator('[data-slot="import-result"]').getByRole("button", { name: /再処理/ }).click()
+    await clickAccepted(page.locator('[data-slot="import-result"]').getByRole("button", { name: /再処理/ }))
     await advance()
     await expect(page.locator('[data-slot="import-result"]')).toHaveAttribute("data-outcome", "success")
     await shot("import-retried")
@@ -125,14 +125,14 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
     await expect(page.locator('[data-slot="import-validation-summary"]')).toBeVisible()
     await page.getByTestId("import-next").click()
     await page.evaluate(() => window.__fdReference!.control.failNext("imports.start", "network-after"))
-    await page.getByTestId("import-run").click()
+    await clickAccepted(page.getByTestId("import-run"))
     await expect(page.getByTestId("import-start-unknown")).toBeVisible()
     await atWidths(page, isMobile, shot, "import-start-unknown", async () => expect(page.getByTestId("import-start-unknown")).toBeVisible())
     await page.evaluate(() => window.__fdReference!.control.imports.rowOutcomes.set(3, "unknown"))
     await page.getByTestId("import-check-start").click()
     await advance()
     await expect(page.locator('[data-slot="import-result"]')).toHaveAttribute("data-outcome", "unknown")
-    await page.locator('[data-slot="import-result"]').getByRole("button", { name: "状態を確認" }).click()
+    await clickAccepted(page.locator('[data-slot="import-result"]').getByRole("button", { name: "状態を確認" }))
     await expect(page.getByTestId("import-status-result")).toBeVisible()
     await atWidths(page, isMobile, shot, "import-unknown", async () => expect(page.getByTestId("import-status-result")).toBeVisible())
 

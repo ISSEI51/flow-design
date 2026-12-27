@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test"
 import { escapeCsvCell } from "../../registry/patterns/export"
 import { importOutcome, reconcileImportResult, sanitizeMapping, createImportColumns } from "../../registry/patterns/import-mapping"
 import type { HeldFilter } from "../src/data/forms-workflows/server"
-import { openedOverlay } from "./helpers"
+import { clickAccepted, openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Forms & Workflows v0.1 の境界の条件の検品（#/forms-checks）。
@@ -456,7 +456,7 @@ test.describe("scope boundaries and stale results", { tag: "@webkit" }, () => {
     const toasts = page.locator("[data-slot=toast]")
     await expect(toasts.filter({ hasText: "操作1を実行しました" })).toBeVisible()
     await expect(toasts.filter({ hasText: "操作2を実行しました" })).toBeVisible()
-    await toasts.filter({ hasText: "操作1を実行しました" }).getByRole("button", { name: "元に戻す" }).click()
+    await clickAccepted(toasts.filter({ hasText: "操作1を実行しました" }).getByRole("button", { name: "元に戻す" }))
     await waitCount(page, "undo", 1)
     await resolve(page, "undo", undefined)
     await expect.poll(() => state(page, "undo-state")).toEqual(["操作1@A"])
@@ -508,19 +508,19 @@ test.describe("scope boundaries and stale results", { tag: "@webkit" }, () => {
   test("undo: a failed undo can be retried from the toast within the window; an unknown undo is not offered again", async ({ page }) => {
     const toasts = page.locator("[data-slot=toast]")
     await page.getByTestId("u-first").click()
-    await toasts.filter({ hasText: "操作1を実行しました" }).getByRole("button", { name: "元に戻す" }).click()
+    await clickAccepted(toasts.filter({ hasText: "操作1を実行しました" }).getByRole("button", { name: "元に戻す" }))
     await waitCount(page, "undo", 1)
     await reject(page, "undo", "failed")
     const failed = toasts.filter({ hasText: "元に戻せませんでした" })
     await expect(failed).toBeVisible()
     // 重要度の高い通知（destructive）は、フォーカスするまで aria-hidden になる（Base UI。読み上げは別の alert で行う）。文字で探す
-    await failed.locator("button", { hasText: "もう一度元に戻す" }).click()
+    await clickAccepted(failed.locator("button", { hasText: "もう一度元に戻す" }))
     await waitCount(page, "undo", 1)
     await resolve(page, "undo", undefined)
     await expect.poll(() => state(page, "undo-state")).toEqual(["操作1@A"])
 
     await page.getByTestId("u-second").click()
-    await toasts.filter({ hasText: "操作2を実行しました" }).getByRole("button", { name: "元に戻す" }).click()
+    await clickAccepted(toasts.filter({ hasText: "操作2を実行しました" }).getByRole("button", { name: "元に戻す" }))
     await waitCount(page, "undo", 1)
     await reject(page, "undo", "unknown")
     const unknown = toasts.filter({ hasText: "元に戻せたかを確かめられていません" })
