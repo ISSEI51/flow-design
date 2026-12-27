@@ -1,3 +1,4 @@
+import { Search } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from "@/components/ui/alert-dialog"
@@ -6,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList, ComboboxTrigger, ComboboxValue } from "@/components/ui/combobox"
 import { Command, CommandDialog, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
+import { DataTableSearch } from "@/components/ui/data-table"
 import { DatePicker, DateRangePicker } from "@/components/ui/date-picker"
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Drawer, DrawerBody, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer"
@@ -25,6 +27,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Toaster, ToastProvider, useToast } from "@/components/ui/toast"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { Surface, SurfaceGroup } from "@/lib/surface"
+import { cn } from "@/lib/utils"
 import { GlassProvider } from "@/glass/glass"
 import { FormActions } from "@/patterns/form-layout"
 import { PasswordInput } from "@/patterns/password-input"
@@ -109,6 +112,56 @@ const form = <><Content /><Content /><FormActions sticky><Button variant="second
 
 const command = <Command items={options}><CommandInput /><CommandList>{(item: (typeof options)[0]) => <CommandItem key={item.value} value={item}>{item.label}</CommandItem>}</CommandList></Command>
 
+/** 操作部品と重なり、DOM では操作部品より前に置いた要素。DataTableSearch と、製品が作る欄。検品は、要素の下か上にある欄の名前で区別する */
+const icon = "pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted-foreground"
+function Overlaid({ surface }: { surface?: Surface }) {
+  const input = (name: string, disabled = false) => <Input aria-label={name} className="pl-12" disabled={disabled} surface={surface} />
+  const select = (name: string, disabled = false) => <Select items={items} defaultValue="a" disabled={disabled}><SelectTrigger aria-label={name} className="pl-12" surface={surface}><SelectValue /></SelectTrigger></Select>
+  const combobox = (name: string) => <Combobox items={options} defaultValue={options[0]} surface={surface}><ComboboxTrigger aria-label={name} className="pl-12"><ComboboxValue /></ComboboxTrigger></Combobox>
+  /** 欄をすぐ後の要素にしない。glass.css の、欄の条件と、すぐ後の欄の条件を分けて確かめる */
+  const between = <span hidden>補足</span>
+  /** 1 つの親に、アイコンと欄を 2 組並べる */
+  const pair = (first: React.ReactNode, second: React.ReactNode) => (
+    <div className="relative grid grid-cols-2 items-start gap-2">
+      <Search aria-hidden="true" className={cn(icon, "top-6")} />{first}
+      <Search aria-hidden="true" className={cn(icon, "top-6 left-[calc(50%+1.25rem)]")} />{second}
+    </div>
+  )
+  return (
+    <div data-testid="overlaid" className="grid w-[56rem] grid-cols-3 items-start gap-4 p-6">
+      <DataTableSearch value="" onValueChange={() => {}} placeholder="会社名で検索" />
+      <div className="relative"><Search aria-hidden="true" className={icon} />{input("行き先")}</div>
+      <div className="relative"><span className={icon}><Search aria-hidden="true" className="size-5" /></span><Textarea aria-label="備考" className="pl-12" surface={surface} /></div>
+      <div className="relative"><Search aria-hidden="true" className={icon} />{select("地域")}</div>
+      <div className="relative"><Search aria-hidden="true" className={icon} />{combobox("担当の地域")}</div>
+      {/* アイコンと欄の間に、製品が置く見えない input。部品ではないため、すぐ後の欄として扱わない */}
+      <div className="relative"><Search aria-hidden="true" className={icon} /><input type="hidden" disabled />{input("無効な hidden の input の後の欄")}</div>
+      <div className="relative"><Search aria-hidden="true" className={icon} /><input type="file" aria-label="添付" tabIndex={-1} className="pointer-events-none absolute size-px opacity-0" />{input("absolute の file の input の後の欄")}</div>
+      <div className="relative"><Search aria-hidden="true" className={icon} />{input("無効な欄", true)}</div>
+      <div className="relative"><Search aria-hidden="true" className={icon} />{between}{input("間に要素がある無効な欄", true)}</div>
+      <div className="relative"><Search aria-hidden="true" className={icon} />{between}{select("無効な Select", true)}</div>
+      {/* disabled の fieldset の中では、Input と Textarea は半透明になり、Select と Combobox はならない */}
+      <fieldset disabled><div className="relative"><Search aria-hidden="true" className={icon} />{between}{input("fieldset の Input")}</div></fieldset>
+      <fieldset disabled><div className="relative"><Search aria-hidden="true" className={icon} />{between}<Textarea aria-label="fieldset の Textarea" className="pl-12" surface={surface} /></div></fieldset>
+      <fieldset disabled>{pair(input("fieldset の 1 つ目の Input"), select("fieldset の 2 つ目の Select"))}</fieldset>
+      <fieldset disabled>{pair(<Textarea aria-label="fieldset の 1 つ目の Textarea" className="pl-12" surface={surface} />, combobox("fieldset の 2 つ目の Combobox"))}</fieldset>
+      {/* 1 つの親に、無効な欄と有効な欄 */}
+      {pair(input("無効、有効の順の 1", true), input("無効、有効の順の 2"))}
+      {pair(input("有効、無効の順の 1"), input("有効、無効の順の 2", true))}
+      {pair(<Textarea aria-label="無効な Textarea、その後に欄" className="pl-12" disabled surface={surface} />, input("Textarea の後の欄"))}
+      {pair(select("無効な Select、その後に欄", true), input("Select の後の欄"))}
+      {pair(<Input aria-label="標準の面の無効な欄、その後に欄" className="pl-12" disabled surface="solid" />, input("標準の面の後の欄"))}
+      {/* 背景の後に、位置を指定した欄。fixed の欄は、contain で親の中に置く */}
+      {(["relative", "absolute", "fixed", "sticky"] as const).map((position) => (
+        <div key={position} className="relative h-12 [contain:layout]"><div className="absolute inset-0 rounded-md bg-muted" />{between}<Input aria-label={`${position} の欄`} className={position} surface={surface} /></div>
+      ))}
+      {(["relative", "absolute", "fixed", "sticky"] as const).map((position) => (
+        <div key={position} className="relative [contain:layout]"><div className="absolute top-0 left-0 h-12 w-1/2 rounded-md bg-muted" /><Input aria-label={`${position} の欄、その後に欄`} className={cn(position, "w-1/2")} surface={surface} /><Input aria-label="後の欄" className="ml-[50%] w-1/2" surface={surface} /></div>
+      ))}
+    </div>
+  )
+}
+
 /** 同じ画面に置く部品は、互いに重ならない位置に置く */
 const steps: Record<string, (surface?: Surface) => React.ReactNode> = {
   menus: () => (
@@ -135,6 +188,9 @@ const steps: Record<string, (surface?: Surface) => React.ReactNode> = {
   combobox: (surface) => <div className="absolute top-4 left-4 w-80"><Combobox open items={options} defaultValue={options[0]} surface={surface}><ComboboxTrigger aria-label="担当の地域"><ComboboxValue /></ComboboxTrigger><ComboboxContent><ComboboxInput aria-label="検索" /></ComboboxContent></Combobox></div>,
   actions: (surface) => <Dialog open><DialogContent surface={surface} className="h-[36rem]"><DialogTitle>条件</DialogTitle><DialogBody data-testid="scroll">{form}</DialogBody></DialogContent></Dialog>,
   "sheet-actions": (surface) => <Sheet open><SheetContent surface={surface}><SheetHeader><SheetTitle>条件</SheetTitle></SheetHeader><SheetBody data-testid="scroll">{form}</SheetBody></SheetContent></Sheet>,
+  overlaid: (surface) => <Overlaid surface={surface} />,
+  "overlaid-dialog": () => <Dialog open><DialogContent className="sm:max-w-[62rem]"><DialogTitle>条件</DialogTitle><Overlaid /></DialogContent></Dialog>,
+  "overlaid-table": () => <Table><TableBody><TableRow><TableCell><Overlaid /></TableCell></TableRow></TableBody></Table>,
   upload: (surface) => <FileUploadButton surface={surface} onFilesSelected={() => {}} />,
 }
 

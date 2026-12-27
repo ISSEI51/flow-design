@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
-import { expectMappingChosen, openedOverlay, revealOption } from "./helpers"
+import { acceptsPointer, clickAccepted, expectMappingChosen, openedOverlay, revealOption } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { contentReady, expectRoute, hashOf, openAccountMenu, openApp, openAppAs, openFromSidebar, signInWithForm } from "./pages-app-helpers"
 
@@ -239,6 +239,7 @@ test.describe("import", { tag: "@webkit" }, () => {
     // （document の capture）の後（mousedown 以降）にも読む。押す前の値と比べる（理由がある領域では、保持は押す前に書いてある）
     const run = page.getByTestId("import-run")
     await expect(run).toBeEnabled()
+    await acceptsPointer(run)
     await run.evaluate((button) => {
       const slot = button.closest("[data-slot=form-actions]")!.querySelector<HTMLElement>("[data-slot=form-actions-notice]")!
       const log: { type: string; top: number; minHeight: string; onRun: boolean }[] = []
@@ -488,7 +489,8 @@ test.describe("unknown results across screens", { tag: "@webkit" }, () => {
       const auto = page.getByTestId("ops-auto")
       await expect(auto).toBeChecked()
       if (!automatic) {
-        await auto.click()
+        // 準備の操作。狭い幅では、直前に押したサイドバーの項目と同じ位置に来る。人より速い押下は止まるため、キーボードで切り替える
+        await auto.press("Space")
         await expect(auto).not.toBeChecked()
       }
       const check = page.getByTestId(`ops-application-check-${id}`)
@@ -551,7 +553,7 @@ test.describe("unknown results across screens", { tag: "@webkit" }, () => {
     await page.getByTestId(`ops-application-check-${id}`).click()
     await expect(page.getByTestId(`ops-application-notice-${id}`)).toHaveText("処理されていませんでした。もう一度処理できます。")
     expect(await statusOps()).toEqual([original])
-    await page.getByTestId(`ops-approve-${id}`).click()
+    await clickAccepted(page.getByTestId(`ops-approve-${id}`))
     await expect(page.getByTestId(`ops-application-done-${id}`)).toHaveText("承認しました")
     expect(await decideOps()).toEqual([original, original])
     const status = await page.evaluate((appId) => window.__fdReference!.control.data().applications.find((a) => a.id === appId)!.status, id)

@@ -5,6 +5,7 @@ import { Menu as MenuPrimitive } from "@base-ui/react/menu"
 import { Check, ChevronRight } from "lucide-react"
 
 import { useOverscrollContain } from "@/hooks/use-overscroll-contain"
+import { ClosedLayer } from "@/lib/closed-layer"
 import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
@@ -15,8 +16,13 @@ import { cn } from "@/lib/utils"
 
 const DropdownMenu = MenuPrimitive.Root
 
-function DropdownMenuPortal(props: MenuPrimitive.Portal.Props) {
-  return <MenuPrimitive.Portal data-slot="dropdown-menu-portal" {...props} />
+function DropdownMenuPortal({ children, ...props }: MenuPrimitive.Portal.Props) {
+  return (
+    <MenuPrimitive.Portal data-slot="dropdown-menu-portal" {...props}>
+      <ClosedLayer />
+      {children}
+    </MenuPrimitive.Portal>
+  )
 }
 
 function DropdownMenuTrigger(props: MenuPrimitive.Trigger.Props) {
@@ -67,6 +73,7 @@ function DropdownMenuContent({
   const overscrollContain = useOverscrollContain<HTMLDivElement>()
   return (
     <MenuPrimitive.Portal>
+      <ClosedLayer />
       <MenuPrimitive.Positioner
         ref={overscrollContain}
         className="isolate z-50 outline-none in-[[data-base-ui-inert]]:z-40"

@@ -292,6 +292,21 @@ export async function openedOverlay(l: Locator) {
   await animationsDone(l)
 }
 
+/**
+ * 別の操作の位置に来た操作は、0.5 秒の間ポインターを受け取らない（registry/lib/press-origin.ts）。この時間が終わるまで待つ。
+ * 待たずに押すと、Playwright はやり直しのたびに対象をスクロールする。Popover の中では、スクロールで Popover の向きが変わり、
+ * 押してから離すまでに操作が動いて、click が届かないことがある（run 52049330538 の system-account-notifications.spec.ts:267 [desktop]）。
+ */
+export async function acceptsPointer(target: Locator) {
+  await target.waitFor()
+  await expect(target).not.toHaveCSS("pointer-events", "none")
+}
+/** ポインターを受け取るまで待ってから押す（acceptsPointer）。別の操作の位置に来ることがある操作に使う */
+export async function clickAccepted(target: Locator) {
+  await acceptsPointer(target)
+  await target.click()
+}
+
 /** 開いたメニューの端が画面の外に出ず、中の文字とアイコンが横に切れていない（値は、はみ出した長さ px）。
  * innerWidth は使わない。モバイルの Chromium では、画面からはみ出した内容の分だけ広がる */
 export const menuOverflow = (menu: Locator) =>
@@ -637,7 +652,7 @@ export async function closeToasts(page: Page) {
   const remaining = page.locator("[data-slot=toast]:not([data-ending-style])")
   const pressable = page.locator("[data-slot=toast]:not([data-ending-style]):not([data-limited])")
   for (let n = await remaining.count(); n > 0; n = await remaining.count()) {
-    await pressable.last().locator("[data-slot=toast-close]").click()
+    await clickAccepted(pressable.last().locator("[data-slot=toast-close]"))
     // 閉じる前に自動で閉じた Toast があっても、数が減ったことだけを確かめる
     await expect.poll(() => remaining.count()).toBeLessThan(n)
   }

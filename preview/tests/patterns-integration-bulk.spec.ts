@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test"
 
 import { collectPageErrors } from "./page-errors"
 import { heldList, hold, listReady, openApp, pi, release, requests, row, setConfig } from "./patterns-integration-helpers"
+import { clickAccepted } from "./helpers"
 
 // Patterns の横断の検証画面：一括操作・結果の照会・再試行・エクスポート・取り込み（15 章の 11〜16）。
 collectPageErrors(test)
@@ -197,7 +198,7 @@ test.describe("Patterns integration: bulk actions, export and import", () => {
       buffer: Buffer.from("名前,メールアドレス,プラン\n株式会社ヤマブキ,yamabuki@example.com,light\n株式会社ヨモギ,yomogi-example.com,standard\n株式会社ラベンダー,lavender@example.com,light\n"),
     })
     await expect(page.getByTestId("import-ready")).toContainText("3件")
-    await page.getByTestId("import-run").click()
+    await clickAccepted(page.getByTestId("import-run"))
     const summary = page.getByTestId("import-result")
     await expect(summary).toContainText("結果を確かめられていない行があります")
     await expect(summary).not.toContainText("取り込みが終わりました")
@@ -215,7 +216,7 @@ test.describe("Patterns integration: bulk actions, export and import", () => {
       mimeType: "text/csv",
       buffer: Buffer.from("名前,メールアドレス,プラン\n株式会社ヤマブキ,yamabuki@example.com,light\n株式会社ヨモギ,yomogi-example.com,standard\n"),
     })
-    await page.getByTestId("import-run").click()
+    await clickAccepted(page.getByTestId("import-run"))
     const summary = page.getByTestId("import-result")
     await expect(summary).toContainText("一部の行を取り込めませんでした")
     await expect(summary).toContainText(/失敗\s*1件/)

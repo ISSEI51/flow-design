@@ -5,6 +5,7 @@ import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer"
 import { X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { ClosedLayer } from "@/lib/closed-layer"
 import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
@@ -102,8 +103,13 @@ function DrawerTrigger(props: DrawerPrimitive.Trigger.Props) {
   return <DrawerPrimitive.Trigger data-slot="drawer-trigger" {...props} />
 }
 
-function DrawerPortal(props: DrawerPrimitive.Portal.Props) {
-  return <DrawerPrimitive.Portal data-slot="drawer-portal" {...props} />
+function DrawerPortal({ children, ...props }: DrawerPrimitive.Portal.Props) {
+  return (
+    <DrawerPrimitive.Portal data-slot="drawer-portal" {...props}>
+      <ClosedLayer />
+      {children}
+    </DrawerPrimitive.Portal>
+  )
 }
 
 function DrawerClose(props: DrawerPrimitive.Close.Props) {

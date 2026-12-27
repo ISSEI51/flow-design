@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs"
 import { escapeCsvCell, exportFileName, exportScopeLabel, defaultExportScope } from "../../registry/patterns/export"
 import { autoMapColumns, createImportColumns, getMappingIssues, importOutcome } from "../../registry/patterns/import-mapping"
 import type { HeldFilter, HoldKind } from "../src/data/forms-workflows/server"
-import { closeToasts, coveredPoint, expectMappingChosen, openedOverlay, pressedOnTarget, recordPress, revealOption, toastsOver, toastsSettled } from "./helpers"
+import { clickAccepted, closeToasts, coveredPoint, expectMappingChosen, openedOverlay, pressedOnTarget, recordPress, revealOption, toastsOver, toastsSettled } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { actWhileRuleErrorAppears, pressWhileRuleErrorAppears, tapWhileRuleErrorAppears } from "./rule-error-layout"
 
@@ -1343,7 +1343,8 @@ test.describe("Unsaved Changes", { tag: "@webkit" }, () => {
     await expect(dialog).toContainText("「表示名」の変更")
     await dialog.getByRole("button", { name: "編集を続ける" }).click()
     await expect(page.getByTestId("uc-log")).toContainText("「一覧」への移動を取りやめました")
-    await page.getByTestId("uc-name-save").click()
+    // 狭い幅では、いま閉じた確認の「編集を続ける」と同じ位置に来る。人より速い押下は止まるため、キーボードで保存する
+    await page.getByTestId("uc-name-save").press("Enter")
     await expect(page.getByTestId("uc-name")).not.toHaveAttribute("data-dirty")
     await app.getByRole("button", { name: "一覧" }).click()
     await expect(app).toHaveAttribute("data-page", "list")
@@ -1471,12 +1472,12 @@ test.describe("Confirmation", { tag: "@webkit" }, () => {
     await expect(toasts.filter({ hasText: "「見積もりの送付」をアーカイブしました" })).toBeVisible()
     await expect(toasts.filter({ hasText: "「契約書の確認」をアーカイブしました" })).toBeVisible()
     // 1 つ目の操作だけを取り消す
-    await toasts.filter({ hasText: "「見積もりの送付」をアーカイブしました" }).getByRole("button", { name: "元に戻す" }).click()
+    await clickAccepted(toasts.filter({ hasText: "「見積もりの送付」をアーカイブしました" }).getByRole("button", { name: "元に戻す" }))
     await expect(toasts.filter({ hasText: "「見積もりの送付」を元に戻しました" })).toBeVisible()
     await expect(ex.locator("li", { hasText: "見積もりの送付" }).first()).toBeVisible()
     await expect(ex).toContainText("アーカイブ済み")
     await server(page, (s) => (s.undoMode = "fail"))
-    await toasts.filter({ hasText: "「契約書の確認」をアーカイブしました" }).getByRole("button", { name: "元に戻す" }).click()
+    await clickAccepted(toasts.filter({ hasText: "「契約書の確認」をアーカイブしました" }).getByRole("button", { name: "元に戻す" }))
     await expect(toasts.filter({ hasText: "元に戻せませんでした" })).toBeVisible()
     return { ex, restore: ex.getByRole("button", { name: "元に戻す" }) }
   }
@@ -2028,7 +2029,7 @@ test.describe("Import & Export", () => {
     await expect(result).toHaveAttribute("data-outcome", "partial", { timeout: 5000 })
     await expect(result).toContainText("処理の対象37件")
     await expect(result).toContainText("失敗3件")
-    await result.getByRole("button", { name: "失敗した 3件だけを再処理" }).click()
+    await clickAccepted(result.getByRole("button", { name: "失敗した 3件だけを再処理" }))
     await expect(result).toHaveAttribute("data-outcome", "success", { timeout: 5000 })
     await expect(result).toContainText("処理の対象37件")
   })
@@ -2063,9 +2064,9 @@ test.describe("Import & Export", () => {
     const result = ie(page).locator("[data-slot=import-result]")
     await expect(result).toHaveAttribute("data-outcome", "partial", { timeout: 5000 })
     await server(page, (s) => (s.importMode = "unknown"))
-    await result.getByRole("button", { name: "失敗した 3件だけを再処理" }).click()
+    await clickAccepted(result.getByRole("button", { name: "失敗した 3件だけを再処理" }))
     await expect(result).toHaveAttribute("data-outcome", "unknown", { timeout: 5000 })
-    await result.getByRole("button", { name: "状態を確認" }).click()
+    await clickAccepted(result.getByRole("button", { name: "状態を確認" }))
     await expect(result.getByRole("button", { name: /だけを再処理/ })).toBeVisible({ timeout: 5000 })
     // 結果が不明だった行（再処理の対象の 12、24、30 行目のうち、通信が切れた後の行）だけが失敗になる
     const failed = await ie(page).getByRole("list", { name: "失敗した行" }).locator("li").allInnerTexts()
@@ -2086,7 +2087,7 @@ test.describe("Import & Export", () => {
     await expect(result).toContainText("処理の途中で結果を受け取れなかった行があり")
     await expect(result.getByRole("button", { name: /再処理/ })).toHaveCount(0)
     await expect(ie(page).getByRole("button", { name: "顧客の一覧へ" })).toHaveCount(0)
-    await result.getByRole("button", { name: "状態を確認" }).click()
+    await clickAccepted(result.getByRole("button", { name: "状態を確認" }))
     await expect(result).toHaveAttribute("data-outcome", "partial", { timeout: 5000 })
     await expect(result).toHaveAttribute("data-complete", "false")
     await expect(result).toContainText("処理の対象37件")
@@ -2100,7 +2101,7 @@ test.describe("Import & Export", () => {
     // 確定した失敗（1 行）だけを再処理する
     await server(page, (s) => (s.importMode = "success"))
     const before = (await requests(page, "run-import")).length
-    await result.getByRole("button", { name: "失敗した 1件だけを再処理" }).click()
+    await clickAccepted(result.getByRole("button", { name: "失敗した 1件だけを再処理" }))
     await expect(result).toHaveAttribute("data-outcome", "success", { timeout: 5000 })
     const runs = await requests(page, "run-import")
     expect(runs.length).toBe(before + 1)
@@ -2122,7 +2123,7 @@ test.describe("Import & Export", () => {
     const result = ie(page).locator("[data-slot=import-result]")
     await expect(result).toHaveAttribute("data-outcome", "unknown", { timeout: 5000 })
     await expect(result.getByRole("button", { name: /再処理/ })).toHaveCount(0)
-    await result.getByRole("button", { name: "状態を確認" }).click()
+    await clickAccepted(result.getByRole("button", { name: "状態を確認" }))
     await expect(result).toHaveAttribute("data-outcome", /partial|failed/, { timeout: 5000 })
     await expect(result.getByRole("button", { name: /だけを再処理/ })).toBeVisible()
   })
@@ -2139,7 +2140,7 @@ test.describe("Import & Export", () => {
     await expect(result).toHaveAttribute("data-outcome", "unknown", { timeout: 5000 })
     await expect(result.getByRole("button", { name: /再処理/ })).toHaveCount(0)
     await server(page, (s) => (s.importMode = "success"))
-    await result.getByRole("button", { name: "状態を確認" }).click()
+    await clickAccepted(result.getByRole("button", { name: "状態を確認" }))
     // サーバーで登録されていた前半の行は成功、登録されていなかった行だけが再処理の対象になる
     await expect(result).toHaveAttribute("data-outcome", "partial", { timeout: 5000 })
     await expect(result).toContainText(/新規登録\d+件/)
@@ -2149,7 +2150,7 @@ test.describe("Import & Export", () => {
     const failedCount = Number(label.match(/(\d+)件/)?.[1])
     expect(failedCount).toBeGreaterThan(0)
     expect(failedCount).toBeLessThan(37)
-    await retry.click()
+    await clickAccepted(retry)
     await expect(result).toHaveAttribute("data-outcome", "success", { timeout: 5000 })
     // 再処理の要求には、登録済みの行を含めない
     const runs = await requests(page, "run-import")

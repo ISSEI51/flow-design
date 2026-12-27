@@ -51,7 +51,7 @@ export const ManagedPreview = forwardRef<ManagedPreviewHandle, ManagedPreviewPro
     if (!current?.isReady()) return
     clearTimer()
     update("loading")
-    try { current.request(type, type === "reset" ? { ...options.current, tokens: undefined, state: undefined, surface: undefined } : options.current) }
+    try { current.request(type, type === "reset" ? { ...options.current, tokens: undefined, state: undefined } : options.current) }
     catch { update("error"); return }
     timer.current = setTimeout(() => update("error"), 15_000)
   }

@@ -4,6 +4,7 @@ import type * as React from "react"
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
 
 import { useOverscrollContain } from "@/hooks/use-overscroll-contain"
+import { ClosedLayer } from "@/lib/closed-layer"
 import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
@@ -54,6 +55,7 @@ function PopoverContent({
   const overscrollContain = useOverscrollContain<HTMLDivElement>()
   return (
     <PopoverPrimitive.Portal>
+      <ClosedLayer />
       <PopoverPrimitive.Positioner
         ref={overscrollContain}
         anchor={anchor}

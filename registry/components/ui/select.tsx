@@ -5,6 +5,7 @@ import { Select as SelectPrimitive } from "@base-ui/react/select"
 import { Check, ChevronDown, ChevronUp } from "lucide-react"
 
 import { useOverscrollContain } from "@/hooks/use-overscroll-contain"
+import { ClosedLayer } from "@/lib/closed-layer"
 import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 
@@ -295,6 +296,7 @@ function SelectContent({
   // 開いている間は Base UI の既定（alignItemWithTrigger の間だけ追わない）のまま。閉じる途中に開き直すと、追跡を再開する。
   return (
     <SelectPrimitive.Portal>
+      <ClosedLayer />
       <SelectPrimitive.Positioner
         ref={positioner}
         anchor={anchor}

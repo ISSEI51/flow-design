@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { colorContrast, css, sameColor, token } from "./helpers"
+import { clickAccepted, colorContrast, css, sameColor, token } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // 捕捉されなかった例外と、製品のコードから出たコンソールのエラーを失敗にする（page-errors.ts）。
@@ -492,7 +492,7 @@ test.describe("billing example", () => {
     await expect(failed).toContainText("2 件の請求書を送信できませんでした")
     await expect(page.getByTestId("billing-badge-INV-1102")).toHaveText("送信失敗")
     // ポインターでは操作できる（支援技術には F6 で通知の領域に移ったときに公開される）
-    await failed.locator("button", { hasText: "失敗した請求書を表示" }).click()
+    await clickAccepted(failed.locator("button", { hasText: "失敗した請求書を表示" }))
     await expect(list.getByRole("listitem")).toHaveCount(2)
   })
 })

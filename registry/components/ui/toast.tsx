@@ -6,6 +6,7 @@ import { Toast as ToastPrimitive } from "@base-ui/react/toast"
 import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { ClosedLayer } from "@/lib/closed-layer"
 import { PressOrigin } from "@/lib/press-origin"
 import { useSurface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
@@ -221,6 +222,7 @@ function ToastItem({ toast, closeLabel, surface }: { toast: ToastPrimitive.Root.
         "focus-visible:focus-ring"
       )}
     >
+      <ClosedLayer />
       <ToastPrimitive.Content className="flex items-start gap-3 p-4">
         <Icon aria-hidden="true" className={cn("mt-px size-5 shrink-0", className)} />
         <div className="flex min-w-0 flex-1 flex-col gap-1 [word-break:auto-phrase]">

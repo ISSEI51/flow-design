@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
-import { revealOption } from "./helpers"
+import { clickAccepted, revealOption } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { control, HQ, KYUSHU, openNotifications } from "./pages-settings-helpers"
 
@@ -87,7 +87,7 @@ test.describe("notifications: types and channels", { tag: "@webkit" }, () => {
     // 画面は前の値（オン）を示している。オフにする要求は、古い版で送られ、競合になる
     await sw(page, "job.email").click()
     await expect(page.getByTestId("notification-matrix-status-job.email")).toHaveAttribute("data-state", "conflict")
-    await page.getByTestId("notification-matrix-status-job.email-verify").click()
+    await clickAccepted(page.getByTestId("notification-matrix-status-job.email-verify"))
     await expect(sw(page, "job.email")).not.toBeChecked()
     await expect(page.getByTestId("notification-matrix-status-job.email")).toHaveCount(0)
   })
@@ -135,7 +135,7 @@ test.describe("notifications: types and channels", { tag: "@webkit" }, () => {
     await sw(page, "system.push").click()
     await expect(page.getByTestId("notification-matrix-status-system.push")).toHaveAttribute("data-state", "unknown")
     await expect(sw(page, "system.push")).toBeChecked()
-    await page.getByTestId("notification-matrix-status-system.push-verify").click()
+    await clickAccepted(page.getByTestId("notification-matrix-status-system.push-verify"))
     await expect(page.getByTestId("notification-live")).toHaveText("システム：プッシュ通知の設定を保存しました")
     expect(await control(page).requests("settings.notifications.set")).toBe(1)
   })

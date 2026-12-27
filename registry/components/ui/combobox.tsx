@@ -6,6 +6,7 @@ import { Check, ChevronDown, CircleAlert, LoaderCircle, Plus, Search } from "luc
 
 import { Button } from "@/components/ui/button"
 import { useOverscrollContain } from "@/hooks/use-overscroll-contain"
+import { ClosedLayer } from "@/lib/closed-layer"
 import { searchItemFilter } from "@/lib/search"
 import { useSurface, type Surface, type SurfaceProps } from "@/lib/surface"
 import { cn } from "@/lib/utils"
@@ -360,6 +361,7 @@ function ComboboxContent({
   )
   return (
     <ComboboxPrimitive.Portal>
+      <ClosedLayer />
       <ComboboxPrimitive.Positioner
         ref={positioner}
         anchor={anchor}

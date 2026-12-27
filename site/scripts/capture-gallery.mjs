@@ -470,6 +470,11 @@ try {
       // Setup stepper), which moved the frame up by up to 492px, and the frame screenshot then ended with a gray row from outside the
       // frame. The page is scrolled back, and the run fails unless the frame is where it was before the steps
       const movedTo = (await iframe.boundingBox()).y
+      // The last click also leaves the pointer over the frame, where a glass control under it shows its hover colour (Import). The full
+      // Chromium build keeps the last hover of a frame that the pointer leaves, so the pointer goes to the frame's empty corner
+      const corner = await iframe.boundingBox()
+      await page.mouse.move(corner.x + 2, Math.max(corner.y, 0) + 2)
+      await frame.waitForFunction(() => document.querySelector(":is(button, a, input, select, textarea, summary, [role=checkbox], [role=switch], [role=radio]):hover") === null, null, { timeout: 2_000 })
       await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }))
       const capturedAt = (await iframe.boundingBox()).y
       entry.frameTop = { beforeSteps: round(frameTop), afterSteps: round(movedTo), captured: round(capturedAt) }

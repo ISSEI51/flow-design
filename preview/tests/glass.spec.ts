@@ -780,6 +780,95 @@ test.describe("every part", { tag: "@webkit" }, () => {
     expect(filters.filter((value) => !value.endsWith(" none"))).toEqual([])
   })
 
+  test.describe("order over a field", () => {
+    // 幅 1280px の画面に、ガラスの欄を 34 個並べる。Linux の WebKit は、これを CPU で描く。スマートフォンの画素の密度（3 倍）では、
+    // ガラスの Dialog の 2 フレームに 5 秒を超える時間がかかり、settled が終わらない。重なりの順は、画素の密度によらない
+    test.use({ deviceScaleFactor: 1 })
+
+    // 入力欄より前にある要素は、backdrop-filter のある入力欄に覆われると、ぼけて見えなくなる。Playwright の WebKit は、画像に
+    // backdrop-filter を描かないため、画像では確かめられない。elementsFromPoint は、描く順の逆の順（手前から奥）で要素を返す
+    // （CSSOM View）ため、アイコンが入力欄より先にあれば、アイコンは入力欄の上に描かれ、ぼかしの対象にならない
+    test("an element placed over a field and before it in the document is painted above or below the field as on the opaque surface", async ({ page, browserName }) => {
+      await openParts(page)
+      const marks = page.getByTestId("overlaid").locator(".absolute:not(input)")
+      /** 欄と重なる要素ごとの、その欄との重なり。欄は、要素の中心を含むもの */
+      const read = () => marks.evaluateAll((all) =>
+        (all as HTMLElement[]).map((mark) => {
+          mark.scrollIntoView({ block: "center" })
+          mark.style.pointerEvents = "auto"
+          const { x, y, width, height } = mark.getBoundingClientRect(), at = [x + width / 2, y + height / 2] as const
+          const root = mark.closest("[data-testid=overlaid]")!.getBoundingClientRect()
+          const field = [...mark.parentElement!.querySelectorAll("input, textarea, [role=combobox]")].find((el) => { const r = el.getBoundingClientRect(); return r.left < at[0] && at[0] < r.right && r.top < at[1] && at[1] < r.bottom })!
+          const stack = document.elementsFromPoint(...at)
+          const of = (el: Element) => stack.findIndex((found) => el.contains(found))
+          mark.style.pointerEvents = ""
+          const { zIndex, opacity, filter } = getComputedStyle(mark)
+          return { name: field.getAttribute("aria-label")!, icon: mark.matches("svg, span"), over: of(mark) < 0 || of(field) < 0 ? "not found" : of(mark) < of(field) ? "above" : "below", zIndex, opacity, filter, filtered: (getComputedStyle(field).backdropFilter || "none") !== "none", box: [x - root.x, y - root.y, width, height] }
+        }))
+      // 標準の面での重なり。無効な欄は半透明（opacity-50）のため、位置を指定した欄は DOM の順のため、前の要素を覆う
+      const expected = {
+        "会社名で検索": "above", "行き先": "above", "備考": "above", "地域": "above", "担当の地域": "above",
+        "無効な hidden の input の後の欄": "above", "absolute の file の input の後の欄": "above", "無効な欄": "below", "間に要素がある無効な欄": "below",
+        "無効な Select": "below", "fieldset の Input": "below", "fieldset の Textarea": "below",
+        "fieldset の 1 つ目の Input": "below", "fieldset の 2 つ目の Select": "above", "fieldset の 1 つ目の Textarea": "below", "fieldset の 2 つ目の Combobox": "above",
+        "無効、有効の順の 1": "below", "無効、有効の順の 2": "above", "有効、無効の順の 1": "above", "有効、無効の順の 2": "below",
+        "無効な Textarea、その後に欄": "below", "Textarea の後の欄": "above", "無効な Select、その後に欄": "below", "Select の後の欄": "above", "標準の面の無効な欄、その後に欄": "below", "標準の面の後の欄": "above",
+        "relative の欄": "below", "absolute の欄": "below", "fixed の欄": "below", "sticky の欄": "below",
+        "relative の欄、その後に欄": "below", "absolute の欄、その後に欄": "below", "fixed の欄、その後に欄": "below", "sticky の欄、その後に欄": "below",
+      }
+      const over = (found: Awaited<ReturnType<typeof read>>) => Object.fromEntries(found.map(({ name, over }) => [name, over]))
+      /** 上に描く要素だけに z-index が付き、薄さは変わらない */
+      const layers = (found: Awaited<ReturnType<typeof read>>) => found.map(({ name, zIndex, opacity, filter }) => ({ name, zIndex, opacity, filter }))
+      const plain = (raised: boolean) => Object.entries(expected).map(([name, side]) => ({ name, zIndex: raised && side === "above" ? "1" : "auto", opacity: "1", filter: "none" }))
+      /** アイコンの線の、最も暗い点の明るさ（0〜255）。ぼけると、線の色が周りに広がり、明るくなる */
+      const darkest = async (found: Awaited<ReturnType<typeof read>>) => {
+        const icons = found.filter(({ icon }) => icon)
+        const shot = (await page.getByTestId("overlaid").screenshot({ scale: "css" })).toString("base64")
+        const values = await page.evaluate(async ({ shot, boxes }) => {
+          const image = new Image()
+          image.src = `data:image/png;base64,${shot}`
+          await image.decode()
+          const context = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height }).getContext("2d", { willReadFrequently: true })!
+          context.drawImage(image, 0, 0)
+          return boxes.map(([x, y, width, height]) => Math.min(...context.getImageData(Math.floor(x), Math.floor(y), Math.ceil(width), Math.ceil(height)).data.filter((_, at) => at % 4 === 1)))
+        }, { shot, boxes: icons.map(({ box }) => box) })
+        return icons.map(({ name }, i) => ({ name, value: values[i] }))
+      }
+
+      await show(page, { step: "overlaid", parts: ["menu"] })
+      const solid = await read()
+      expect(over(solid)).toEqual(expected)
+      expect(layers(solid)).toEqual(plain(false))
+      expect(solid.filter(({ filtered }) => filtered)).toEqual([])
+      const solidDarkest = browserName === "chromium" ? await darkest(solid) : []
+
+      await show(page, { step: "overlaid", parts: ["control"] })
+      const glass = await read()
+      expect(over(glass)).toEqual(expected)
+      expect(layers(glass)).toEqual(plain(true))
+      expect(glass.filter(({ filtered }) => !filtered).map(({ name }) => name)).toEqual(["標準の面の無効な欄、その後に欄"])
+      expect(glass.map(({ box }) => box)).toEqual(solid.map(({ box }) => box))
+      if (browserName === "chromium") {
+        expect(solidDarkest).toHaveLength(26)
+        // 上に描くアイコンは、標準の面と同じ色になる。無効な欄の下のアイコンは、ぼけた色が半分重なり、少し明るくなる（196 と 182）。
+        // 見えない場合と、薄くならない場合は、50 以上違う
+        for (const [i, { name, value }] of (await darkest(glass)).entries()) expect(Math.abs(value - solidDarkest[i].value), `${name}: ${value}, opaque surface ${solidDarkest[i].value}`).toBeLessThan(expected[name as keyof typeof expected] === "above" ? 12 : 25)
+      }
+
+      // 製品が z-index のクラスで決めた重なりは変えない
+      await marks.nth(1).evaluate((el) => el.classList.add("z-10"))
+      expect(await css(marks.nth(1), "z-index")).toBe("10")
+      // 面の中と表の中の入力欄は、背後をぼかさない。固定した列や操作の上にアイコンが出ないよう、重なりを変えない
+      for (const step of ["overlaid-table", "overlaid-dialog"]) {
+        await show(page, { step, parts: ["menu", "control"] })
+        const inside = await read()
+        expect(over(inside), step).toEqual(expected)
+        expect(layers(inside), step).toEqual(plain(false))
+        expect(inside.filter(({ filtered }) => filtered), step).toEqual([])
+      }
+    })
+  })
+
   test("a Dialog shows the colour behind it as a menu does, although the page is darkened", async ({ page, browserName, isMobile }) => {
     test.skip(browserName !== "chromium" || isMobile, "WebKit のスクリーンショットは backdrop-filter を描画しない。部品は幅 1280px の画面に並べる")
     await openParts(page)

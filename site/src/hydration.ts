@@ -18,13 +18,14 @@ const solidQueries = ["(prefers-reduced-transparency: reduce)", "(prefers-contra
  * them, so that they do not change visibly when React starts. Each entry is a selector and its change. The selector is of an element
  * after the changed one, which is then complete. A script beside the element would not do: it waits for the CSS, and the browser then
  * paints the part of the page above it first. The first HTML has the glass surfaces; where GlassProvider shows the standard ones, the
- * script removes the attribute from each element.
+ * script removes the attribute from each element, and the surface selector of the Gallery shows the standard surface.
  */
 export const setBrowserValues = `{const values=[
 [".search-trigger+*",()=>{if(/mac|iphone|ipad/i.test(navigator.userAgentData?.platform??navigator.platform))document.querySelector(".search-trigger kbd").textContent="⌘K"}],
 [".mobile-menu-button",()=>{if(document.documentElement.classList.contains("dark"))document.querySelector(".header-actions [aria-pressed]").setAttribute("aria-pressed","true")}],
 [".gallery-viewport-size",()=>{if(matchMedia("${narrowGallery}").matches)document.querySelectorAll(".gallery-segment button").forEach((button,index)=>button.setAttribute("aria-pressed",String(index===2)))}],
-[".gallery-toolbar-actions",()=>{if(document.documentElement.classList.contains("dark"))document.querySelector(".gallery-toolbar-selects [data-slot=select-value]").textContent="Dark"}],
+[".gallery-toolbar-actions",()=>{if(document.documentElement.classList.contains("dark"))document.querySelector(".gallery-toolbar-selects [data-slot=select-value]").textContent="Dark";
+if(solid){const surface=[...document.querySelectorAll(".gallery-toolbar-selects [data-slot=select-trigger]")].at(-1);surface.dataset.disabled="";surface.querySelector("[data-slot=select-value]").textContent=document.documentElement.lang==="en"?"Standard":"標準"}}],
 [".tb-preview-status",()=>{if(innerWidth<600)document.getElementById("tb-preview-width").value="auto"}]];
 const solid=!(CSS.supports("backdrop-filter","blur(1px)")||CSS.supports("-webkit-backdrop-filter","blur(1px)"))||${JSON.stringify(solidQueries)}.some((query)=>matchMedia(query).matches);
 const observer=new MutationObserver(()=>{if(solid)for(const element of document.querySelectorAll("[data-surface]"))element.removeAttribute("data-surface");

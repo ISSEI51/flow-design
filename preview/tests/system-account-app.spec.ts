@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { HEADER_CASES, expectHeaderButtonsFixed, expectOfflineWordInHeader, menuOverflow, openedOverlay, recordHeaderButtons, replaceText, visibleText } from "./helpers"
+import { clickAccepted, HEADER_CASES, expectHeaderButtonsFixed, expectOfflineWordInHeader, menuOverflow, openedOverlay, recordHeaderButtons, replaceText, visibleText } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // System & Account の統合の検証画面（#/account-app）の検品。6 種類を組み合わせた画面で、
@@ -292,7 +292,7 @@ test.describe("Account app: everyday use", () => {
     await trigger(page).click()
     const center = page.getByTestId("ntf-center")
     await openedOverlay(center)
-    await center.getByRole("button", { name: /担当者に設定されました/ }).first().click()
+    await clickAccepted(center.getByRole("button", { name: /担当者に設定されました/ }).first())
     const discard = unsavedDialog(page)
     await expect(discard).toBeVisible()
     await discard.getByRole("button", { name: "編集を続ける" }).click()
@@ -306,7 +306,7 @@ test.describe("Account app: everyday use", () => {
     const item = page.getByTestId("ntf-center").locator("[data-notification-id=n-101]")
     await expect(item).toBeVisible()
     await expect(item).not.toHaveAttribute("data-read")
-    await page.getByTestId("ntf-center").getByRole("button", { name: /担当者に設定されました/ }).first().click()
+    await clickAccepted(page.getByTestId("ntf-center").getByRole("button", { name: /担当者に設定されました/ }).first())
     await unsavedDialog(page).getByRole("button", { name: "変更を破棄" }).click()
     await expect(page).toHaveURL(/page=customer&ws=hq&id=C-00001/)
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("顧客の詳細")
@@ -508,7 +508,7 @@ test.describe("Account app: scope boundaries", () => {
     })
     await trigger(page).click()
     await openedOverlay(page.getByTestId("ntf-center"))
-    await page.getByTestId("ntf-center").getByRole("button", { name: /メンションしました/ }).first().click()
+    await clickAccepted(page.getByTestId("ntf-center").getByRole("button", { name: /メンションしました/ }).first())
     // 対象の確認の要求が送られ、保留されている間に、ワークスペースを切り替える
     await expect.poll(() => ntfHeld(page, "resolve")).toBe(1)
     await go(page, "page=home&ws=west")
@@ -529,7 +529,7 @@ test.describe("Account app: scope boundaries", () => {
     })
     await trigger(page).click()
     await openedOverlay(page.getByTestId("ntf-center"))
-    await page.getByTestId("ntf-center").getByRole("button", { name: /メンションしました/ }).first().click()
+    await clickAccepted(page.getByTestId("ntf-center").getByRole("button", { name: /メンションしました/ }).first())
     await expect.poll(() => ntfHeld(page, "resolve")).toBe(1)
     // 確認を待つ間に、同じワークスペースのロールが変わる（権限の取得し直しが終わるまで待つ）
     await page.evaluate(() => (window as unknown as { __fdSaPermissionServer: PermServer }).__fdSaPermissionServer.simulate.setRole("u-sato", "hq", "viewer"))
@@ -1564,7 +1564,7 @@ test.describe("Account app: settings, permissions and navigation (integration re
     await trigger(page).click()
     const center = page.getByTestId("ntf-center")
     await openedOverlay(center)
-    await center.getByRole("button", { name: /担当者に設定されました/ }).first().click()
+    await clickAccepted(center.getByRole("button", { name: /担当者に設定されました/ }).first())
     // 再確認中（refreshing）の文。「権限がない」とは示さない（最初の権限の確認の前は、お知らせを取得しないため開けない）
     await expect(center).toContainText("最新の権限を確認しています。確認できてから、もう一度開いてください。")
     await expect(center).not.toContainText("権限がありません")
@@ -1576,7 +1576,7 @@ test.describe("Account app: settings, permissions and navigation (integration re
       s.release("access")
     })
     // 確認できた後は開ける
-    await center.getByRole("button", { name: /担当者に設定されました/ }).first().click()
+    await clickAccepted(center.getByRole("button", { name: /担当者に設定されました/ }).first())
     await expect(page).toHaveURL(/page=customer&ws=hq&id=C-00001/)
   })
 
@@ -1599,7 +1599,7 @@ test.describe("Account app: settings, permissions and navigation (integration re
     await page.getByTestId("set-profile-title").fill("未保存の役職")
     await trigger(page).click()
     await openedOverlay(page.getByTestId("ntf-center"))
-    await page.getByTestId("ntf-center").getByRole("button", { name: /担当者に設定されました/ }).first().click()
+    await clickAccepted(page.getByTestId("ntf-center").getByRole("button", { name: /担当者に設定されました/ }).first())
     await expect(unsavedDialog(page)).toBeVisible()
     // 確認の Dialog を開いている間に、権限の変更の知らせが届き、再確認を始める（応答は保留）
     await page.evaluate(() => {
@@ -1623,7 +1623,7 @@ test.describe("Account app: settings, permissions and navigation (integration re
     await openedOverlay(page.getByTestId("ntf-center"))
     const item = page.getByTestId("ntf-center").locator("[data-notification-id=n-101]")
     await expect(item).not.toHaveAttribute("data-read")
-    await page.getByTestId("ntf-center").getByRole("button", { name: /担当者に設定されました/ }).first().click()
+    await clickAccepted(page.getByTestId("ntf-center").getByRole("button", { name: /担当者に設定されました/ }).first())
     await expect(page).toHaveURL(/page=customer&ws=hq&id=C-00001/)
   })
 
