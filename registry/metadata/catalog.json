@@ -4653,7 +4653,8 @@
       "registryDependencies": [
         "alert-dialog",
         "button",
-        "foundation"
+        "foundation",
+        "support-lib-press-origin"
       ],
       "npmDependencies": [],
       "status": "verified",

@@ -493,7 +493,7 @@ function ConfirmActionDialog({
           開いた直後の実行のボタンと、押そうとした位置に来たボタン（失敗と結果不明ではボタンの意味と幅が変わり、製品の内容が変わると
           位置が変わる）を、0.5 秒の間、押せないようにする。key：閉じる動きの間に開き直した場合も、数え直す
         */}
-        <PressOrigin key={openings} records={["data-confirm-control"]} arriving={actionRef} />
+        <PressOrigin key={openings} records={["data-confirm-control"]} arriving={[actionRef]} />
         {pressReason}
       </AlertDialogContent>
     </AlertDialog>

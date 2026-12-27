@@ -1417,6 +1417,186 @@ test.describe("press origin: a confirmation whose target changes while it is ope
   })
 })
 
+// ---------------------------------------------------------------- 入力の破棄の確認（unsaved-changes.tsx）
+test.describe("press origin: the confirmation before the input is discarded", { tag: "@webkit" }, () => {
+  const tap = async (page: Page, isMobile: boolean, at: At) => {
+    if (isMobile) await page.touchscreen.tap(at.x, at.y)
+    else await page.mouse.click(at.x, at.y)
+  }
+  const boxOf = async (target: Locator) => (await target.boundingBox())!
+  const parts = (page: Page) => {
+    const dialog = page.locator("[data-slot=unsaved-changes-dialog], [data-slot=discard-changes-alert]")
+    return {
+      dialog,
+      keep: dialog.locator("[data-slot=alert-dialog-cancel]"),
+      discard: dialog.getByRole("button", { name: "変更を破棄" }),
+      save: dialog.getByRole("button", { name: "保存して移動" }),
+    }
+  }
+  type Case = {
+    name: string
+    hash: string
+    size: { width: number; height: number }
+    button: "discard" | "save"
+    setup: (page: Page) => Promise<void>
+    opener: (page: Page) => Locator
+    input: (page: Page) => Locator
+    value: string
+  }
+  const demo = {
+    hash: "unsaved-changes",
+    setup: (page: Page) => page.locator("#uc-name-input").fill("佐藤"),
+    opener: (page: Page) => page.getByTestId("uc-app").getByRole("button", { name: "ヘルプ" }),
+    input: (page: Page) => page.locator("#uc-name-input"),
+    value: "佐藤",
+  }
+  const cases: Case[] = [
+    { ...demo, name: "Unsaved Changes, 変更を破棄", size: { width: 520, height: 900 }, button: "discard" },
+    { ...demo, name: "Unsaved Changes, 保存して移動", size: { width: 520, height: 900 }, button: "save" },
+    {
+      name: "Record Create, 変更を破棄",
+      hash: "pages-record-create",
+      size: { width: 1024, height: 600 },
+      button: "discard",
+      setup: (page) => page.locator("#record-create-name").fill("株式会社試し"),
+      opener: (page) => page.getByTestId("record-create-cancel"),
+      input: (page) => page.locator("#record-create-name"),
+      value: "株式会社試し",
+    },
+    {
+      // 項目が 1 つの小さな Dialog（例の 2 つ目の項目を隠す）
+      name: "DiscardChangesAlert of a small Dialog, 変更を破棄",
+      hash: "create-edit",
+      size: { width: 1440, height: 900 },
+      button: "discard",
+      setup: async (page) => {
+        await page.getByTestId("member-open").click()
+        await openedOverlay(page.getByTestId("member-dialog"))
+        await page.locator("#member-name").fill("山田")
+        await page.addStyleTag({ content: "[data-testid=member-dialog] [data-slot=field]:has(#member-email) { display: none !important }" })
+      },
+      opener: (page) => page.getByTestId("member-dialog").locator("[data-slot=dialog-footer]").getByRole("button", { name: "キャンセル" }),
+      input: (page) => page.locator("#member-name"),
+      value: "山田",
+    },
+  ]
+  const openByKey = async (page: Page, c: Case) => {
+    await c.opener(page).focus()
+    await page.keyboard.press("Enter")
+    await openedOverlay(parts(page).dialog)
+  }
+
+  for (const c of cases)
+    for (const gap of [80, 250])
+      test(`${c.name}: a second press ${gap} ms after the one that opened the confirmation keeps the input; the keyboard and 編集を続ける work at once`, async ({ page, isMobile }) => {
+        await page.setViewportSize(c.size)
+        await page.goto(`/#/${c.hash}`)
+        await c.setup(page)
+        const { dialog, keep, discard, save } = parts(page)
+        const button = c.button === "save" ? save : discard
+        // 確認のボタンが現れる位置を調べ、確認を開く操作をその高さに置く
+        await openByKey(page, c)
+        await settled(button)
+        const target = await boxOf(button)
+        await page.keyboard.press("Escape")
+        await expect(dialog).toBeHidden()
+        const row = await boxOf(c.opener(page))
+        await c.opener(page).evaluate((e, by) => {
+          let scroller = e.parentElement!
+          while (scroller !== document.documentElement && !(scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) scroller = scroller.parentElement!
+          scroller.scrollBy({ top: by, behavior: "instant" })
+        }, row.y + row.height / 2 - target.y - target.height / 2)
+        const now = await boxOf(c.opener(page))
+        const [left, right] = [Math.max(now.x, target.x), Math.min(now.x + now.width, target.x + target.width)]
+        const [top, bottom] = [Math.max(now.y, target.y), Math.min(now.y + now.height, target.y + target.height)]
+        expect(right - left).toBeGreaterThan(4)
+        expect(bottom - top).toBeGreaterThan(4)
+        const at = { x: (left + right) / 2, y: (top + bottom) / 2 }
+        await afterPress(page)
+
+        await holdSettling(page)
+        await tap(page, isMobile, at)
+        await page.waitForTimeout(gap)
+        await tap(page, isMobile, at)
+        await afterPress(page)
+        await openedOverlay(dialog)
+        await expect(c.input(page)).toHaveValue(c.value)
+        await expect(button).toHaveCSS("pointer-events", "none")
+        if (c.hash !== "create-edit") await expect(dialog).toHaveAttribute("data-phase", "confirm")
+        // 「編集を続ける」は、すぐに押せる
+        await tap(page, isMobile, await pointOf(keep))
+        await expect(dialog).toBeHidden()
+        await expect(c.input(page)).toHaveValue(c.value)
+        // キーボードでは、開いた直後に破棄できる
+        await openByKey(page, c)
+        await expect(discard).toHaveCSS("pointer-events", "none")
+        await discard.focus()
+        await page.keyboard.press("Enter")
+        await expect(dialog).toBeHidden()
+        await expect(c.input(page)).toHaveCount(0)
+      })
+
+  test("opened again while it closes: 変更を破棄 takes no pointer for 0.5 s again, then it works", async ({ page, isMobile }) => {
+    await page.goto("/#/unsaved-changes")
+    await demo.setup(page)
+    const { dialog, keep, discard, save } = parts(page)
+    await openByKey(page, cases[0])
+    await settled(discard)
+    await holdSettling(page)
+    await page.evaluate(() => {
+      const popup = document.querySelector<HTMLElement>("[data-slot=unsaved-changes-dialog]")!
+      const open = [...document.querySelectorAll<HTMLElement>("[data-testid=uc-app] nav button")].at(-1)!
+      new MutationObserver((_, me) => { if (popup.hasAttribute("data-ending-style") || popup.hasAttribute("data-closed")) { me.disconnect(); (window as Any).__reopened = true; open.click() } }).observe(popup, { attributes: true })
+    })
+    await keep.focus()
+    await page.keyboard.press("Enter")
+    await expect.poll(() => page.evaluate(() => (window as Any).__reopened)).toBe(true)
+    await openedOverlay(dialog)
+    for (const button of [discard, save]) await expect(button).toHaveCSS("pointer-events", "none")
+    await letSettle(page)
+    await settled(save)
+    await settled(discard)
+    await tap(page, isMobile, await pointOf(discard))
+    await expect(page.getByTestId("uc-app")).toHaveAttribute("data-page", "help")
+  })
+
+  test("waiting for a save that fails: the buttons that appear in the open confirmation take no pointer for 0.5 s", async ({ page, isMobile }) => {
+    await page.goto("/#/forms-app?page=settings")
+    const name = page.locator("#settings-company-name")
+    await expect(name).toBeVisible()
+    await page.evaluate(() => Object.assign((window as Any).__fdFormsServer, { saveMode: "fail" }))
+    await page.evaluate(() => void ((window as Any).__fdFormsServer.hold.save = true))
+    await name.fill("保存中に移動")
+    await page.getByTestId("settings-company-save").click()
+    await expect.poll(() => page.evaluate(() => (window as Any).__fdFormsServer.held.length)).toBe(1)
+    if (isMobile) {
+      await page.getByRole("button", { name: "メニュー" }).first().click()
+      await openedOverlay(page.locator("[data-slot=sidebar][data-mobile=true]"))
+    }
+    await page.locator("[data-slot=sidebar]").getByRole("link", { name: "顧客", exact: true }).click()
+    const { dialog, keep, discard, save } = parts(page)
+    await openedOverlay(dialog)
+    await expect(dialog).toHaveAttribute("data-phase", "waiting")
+    await expect(discard).toHaveCount(0)
+    await holdSettling(page)
+    await page.evaluate(() => (window as Any).__fdFormsServer.release({}))
+    await expect(dialog).toHaveAttribute("data-phase", "confirm")
+    await expect(discard).toBeVisible()
+    for (const button of [discard, save]) {
+      await expect(button).toHaveCSS("pointer-events", "none")
+      await tap(page, isMobile, await pointOf(button))
+      await afterPress(page)
+      await expect(dialog).toHaveAttribute("data-phase", "confirm")
+      await expect(name).toHaveValue("保存中に移動")
+    }
+    await expect(keep).toHaveText("編集を続ける")
+    await letSettle(page)
+    await settled(discard)
+    await tap(page, isMobile, await pointOf(discard))
+    await expect(page.getByTestId("forms-customers")).toBeVisible()
+  })
+})
+
 // ---------------------------------------------------------------- System Banner のお知らせ
 test.describe("press origin: the notices of the System Banner", { tag: "@webkit" }, () => {
   const names = ["書き出し", "契約の管理", "顧客の取り込み"]

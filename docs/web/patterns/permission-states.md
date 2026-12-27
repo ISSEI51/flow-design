@@ -278,7 +278,7 @@ Dialog と Sheet の中の操作は、その中で `useBlockedPress` を使う�
 - shadow root の中でも、操作は動く。`open` の場合は、最初に行の操作を押した後から規則が働く。`closed` の場合は、規則は働かない。
 - `PressOrigin` は、部品の描画の直後の位置を比べる。Popover のように、内容の高さが変わった後に面が置き直される場合、その移動は分からない。面の中の見出しと操作を動かさない配置を選ぶ（[notifications.md](notifications.md#新着と閲覧の位置) の `NotificationCenter` は、押した後に高さを保つ）。
 - 制限：0.5 秒を過ぎた後の同じ場所の押下は、その場所に来た操作を実行する。0.5 秒より長い間を空けて同じ場所を繰り返し押すと、一覧の次の対象が順に処理される。
-- 使う部品：Operational Dashboard、通知の種類と受け取り方の表、`ImportResultSummary`、Import のページ（開始のボタンと、`ImportResultSummary` の外の再処理のボタン）、`Toaster`、`NotificationCenter`、`ConfirmActionDialog`、`SystemBanner`。`BulkResultAlert` は、同じファイルの `usePressOrigin` を使う（[bulk-actions.md](bulk-actions.md#結果の中のボタン)）。Registry から 1 つずつ入れる場合も、`registryDependencies` で `lib/press-origin.ts` が一緒に入る。
+- 使う部品：Operational Dashboard、通知の種類と受け取り方の表、`ImportResultSummary`、Import のページ（開始のボタンと、`ImportResultSummary` の外の再処理のボタン）、`Toaster`、`NotificationCenter`、`ConfirmActionDialog`、`UnsavedChangesProvider`、`DiscardChangesAlert`、`SystemBanner`。`BulkResultAlert` は、同じファイルの `usePressOrigin` を使う（[bulk-actions.md](bulk-actions.md#結果の中のボタン)）。Registry から 1 つずつ入れる場合も、`registryDependencies` で `lib/press-origin.ts` が一緒に入る。
 
 **閉じた面を押した場所の次の押下。** Dialog、Alert Dialog、Sheet、Drawer、Popover、Dropdown Menu、Select、Combobox、Date Picker、Command Dialog、Toast は、押した結果か照会の応答で閉じる。ダブルクリックの 2 回目や、反応がないと思ってもう一度押した押下が、後ろの操作に届かないように、これらの部品が [`registry/lib/closed-layer.ts`](../../../registry/lib/closed-layer.ts) で止める。製品のコードには何も加えない。
 
@@ -287,9 +287,9 @@ Dialog と Sheet の中の操作は、その中で `useBlockedPress` を使う�
 - 同じ場所でも、押してデータが変わらない操作はすぐに動く：何かを開くボタン（`aria-haspopup` を持つもの）と、文字の入力欄。Select の選択肢は次の欄に重なることがあり、続けて選ぶ操作と入力を妨げない。欄の中のボタンで値が変わる入力欄（`type` が `number`、`search`、`date`、`time`、`datetime-local`、`month`、`week`）は、文字の入力欄に含めない。
 - 面が閉じた後に文字を入力したら、次の押下は止めない（同じ押下の繰り返しではないため）。
 - 面の外を押して Menu や Select を閉じた場合は、同じ場所の次の押下もすぐに動く。Dialog の背景の幕は、面の一部とみなす。
-- 閉じた後に新しく開いた面の中（Menu の項目が開いた Dialog、続けて開いた次の確認）は、同じ場所でもすぐに動く。例外：`ConfirmActionDialog` の実行のボタンは、Dialog が最初に描画されてから 0.5 秒の間、ポインターを受け取らない（[confirmation.md](confirmation.md#ボタンの位置)）。Dialog を開く操作のダブルクリックでも、続けて開いた次の確認でも、読む前に実行しない。キャンセルとキーボードは、すぐに働く。
-- 制限：`AlertDialogAction` などを製品が直接置いた確認には、この例外は働かない。取り消せない操作の確認には、`ConfirmActionDialog` を使う。
-- 製品の E2E テストで、`ConfirmActionDialog` を開いた直後に実行のボタンを座標で押す手順は、0.5 秒がたつまで動かない。面の中を押して閉じた直後に、同じ座標を押す手順は、面がなくなって 0.5 秒がたつまでに押し始めると動かない。
+- 閉じた後に新しく開いた面の中（Menu の項目が開いた Dialog、続けて開いた次の確認）は、同じ場所でもすぐに動く。例外：`ConfirmActionDialog` の実行のボタンは、Dialog が最初に描画されてから 0.5 秒の間、ポインターを受け取らない（[confirmation.md](confirmation.md#ボタンの位置)）。Dialog を開く操作のダブルクリックでも、続けて開いた次の確認でも、読む前に実行しない。未保存の変更の確認（`UnsavedChangesProvider`、`DiscardChangesAlert`）の「変更を破棄」と「保存して移動」「保存して閉じる」も、現れてから 0.5 秒の間、ポインターを受け取らない（[unsaved-changes.md](unsaved-changes.md#確認のボタン)）。どの確認でも、キャンセル（「編集を続ける」）とキーボードは、すぐに働く。
+- 制限：`AlertDialogAction` などを製品が直接置いた確認には、この例外は働かない。取り消せない操作の確認には `ConfirmActionDialog` を、入力の破棄の確認には `UnsavedChangesProvider` か `DiscardChangesAlert` を使う。
+- 製品の E2E テストで、`ConfirmActionDialog` の実行のボタンや、未保存の変更の確認の「変更を破棄」と保存のボタンを、開いた直後に座標で押す手順は、0.5 秒がたつまで動かない。面の中を押して閉じた直後に、同じ座標を押す手順は、面がなくなって 0.5 秒がたつまでに押し始めると動かない。
 
 ### 権限の管理
 

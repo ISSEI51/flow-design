@@ -183,10 +183,10 @@ type PressOriginProps = {
    */
   keep?: { lists: string; unless: string }
   /**
-   * この部品と一緒に現れた操作のうち、0.5 秒の間ポインターを受け取らないもの。取り消せない操作の確認のように、面を開いた押下の
-   * 続き（ダブルクリックの 2 回目）で動いてはいけないボタンに使う。キーボードの操作は止めない
+   * 現れてから 0.5 秒の間、ポインターを受け取らない操作。この部品と一緒に現れた場合と、後から現れた場合の両方で止める。取り消せない
+   * 操作の確認のように、面を開いた押下の続き（ダブルクリックの 2 回目）で動いてはいけないボタンに使う。キーボードの操作は止めない
    */
-  arriving?: React.RefObject<HTMLElement | null>
+  arriving?: readonly React.RefObject<HTMLElement | null>[]
 }
 type Place = { identity: string; box: DOMRect; row: Element | null }
 type Placed = Map<Element, Place>
@@ -207,6 +207,8 @@ class PressOrigin extends React.Component<PressOriginProps> {
   /** 行を探す範囲。shadow root の中の操作を押したら、その root にする */
   private root!: Document | ShadowRoot
   private settling = new Map<Element, () => void>()
+  /** arriving のうち、すでに現れているもの */
+  private arrived: (HTMLElement | null)[] = []
   /** 操作が離れた（なくなった、動いた）位置。0.5 秒の間覚える */
   private left: (Place & { control: Element; until: number })[] = []
   /** いま実行した操作（描画が終わるまで）。その結果で名前だけが変わった同じ操作（既読にする、未読に戻す）は、続けて押せる */
@@ -224,7 +226,7 @@ class PressOrigin extends React.Component<PressOriginProps> {
     this.root = document
     document.addEventListener("pointerdown", this.onPointerDown, true)
     document.addEventListener("keydown", this.onKeyDown, true)
-    if (this.props.arriving?.current) this.settle(this.props.arriving.current)
+    this.settleArriving()
     if (!this.props.keep || hasAnchoring()) return
     document.addEventListener("scroll", this.onScroll, { capture: true, passive: true })
     for (const type of ["touchstart", "touchend", "touchcancel"] as const) document.addEventListener(type, this.onTouch, { capture: true, passive: true })
@@ -236,6 +238,8 @@ class PressOrigin extends React.Component<PressOriginProps> {
     document.removeEventListener("scroll", this.onScroll, true)
     for (const type of ["touchstart", "touchend", "touchcancel"] as const) document.removeEventListener(type, this.onTouch, true)
     for (const release of [...this.settling.values()]) release()
+    // もう一度マウントされた場合（StrictMode、Activity）に、止め直す
+    this.arrived = []
   }
 
   getSnapshotBeforeUpdate(): Before {
@@ -261,6 +265,13 @@ class PressOrigin extends React.Component<PressOriginProps> {
       if (sliding || [...before.controls].some(([other, old]) => cameTo(other, old, TOUCH_SLOP)) || this.left.some((old) => cameTo(old.control, old, 0))) this.settle(control as HTMLElement)
     }
     for (const [control, old] of before.controls) if (!samePlace(old.box, control.getBoundingClientRect())) this.left.push({ ...old, control, until: time + SETTLE_MS })
+    this.settleArriving()
+  }
+
+  private settleArriving() {
+    const controls = (this.props.arriving ?? []).map((ref) => ref.current)
+    for (const control of controls) if (control && !this.arrived.includes(control)) this.settle(control)
+    this.arrived = controls
   }
 
   // ---------------------------------------------------------------- 位置
