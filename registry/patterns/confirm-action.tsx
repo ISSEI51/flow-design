@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { useToast } from "@/components/ui/toast"
+import { PressOrigin } from "@/lib/press-origin"
 import { isTemporaryRestriction, type RestrictionKind } from "@/patterns/access-decision"
 import { BlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 import { FormSaveError } from "@/patterns/form-state"
@@ -46,12 +47,163 @@ import { useScopeGuard } from "@/patterns/scope-guard"
 // - targetKey を省略すると、この部品のすべての表示を同じ対象として扱う（結果が不明の状態を共有する）。
 //   1 つの部品で複数の対象を確かめる場合は、必ず targetKey を渡す。
 // - 開いている間に対象（targetKey）が変わったら、変わったことを示し、入力をやり直させ、
-//   「変更後の内容を確かめました」を押すまで実行できない。件数が同じでも ID が違えば、targetKey が変わるように作る。
+//   「変更後の内容を確かめました」を押すまで実行できない。押した後も知らせを同じ大きさで残し、確かめた状態にする
+//   （知らせが消えると、Dialog の高さが変わり、実行のボタンがポインターの下に来る）。もう一度変わったら、押す前の状態に戻す。
+//   件数が同じでも ID が違えば、targetKey が変わるように作る。
 //   onConfirm には、そのとき表示していた targetKey を渡す。製品は、実行する対象と一致するかを、実行の時点でも確かめる。
+// - 開いている間は、下のボタンの位置を変えない。知らせ、失敗、理由が現れたら、Dialog は上へ伸びる（KeepFooter）。
 // - 閉じた後、または別の対象で開き直した後に届いた古い実行の結果は、Dialog の表示を変えない。
 // - 対象の名前の入力は、本人確認や権限の確認の代わりにならない（再認証、承認は製品の責務）。
 //
 // 実行の結果の通知（Toast、一覧の上の表示）、API、権限、対象の最終的な検証は製品の責務である。
+
+const HELD_STYLES = ["align-self", "margin-bottom", "max-height", "background-image"]
+// 続きがあることの表示。表の横のスクロール（table-scroll-area.tsx）と同じ濃さと幅
+const SCROLL_CUE = "linear-gradient(color-mix(in srgb, var(--foreground) 9%, transparent), transparent 1rem)"
+
+/**
+ * 開いている間に内容の高さが変わったら、Dialog の下端を、変わる前の位置に保つ。中央に置いた Dialog は上下に動き、押そうとした
+ * 実行のボタンの位置に、別のボタンが来るため。高さが変わるまでは、何も変えない（AlertDialogContent の配置のまま）。
+ * 上に場所がない場合は、Dialog の中でスクロールし、下端からの位置を保つ。上に続きがあることを、上の端の薄い影で示す。
+ * ウィンドウの大きさが変わったら、中央に置き直す。
+ * PressOrigin より前に置く（PressOrigin は、直した後の位置を比べる）。
+ */
+class KeepFooter extends React.Component<{ open: boolean; changes: number; footer: React.RefObject<HTMLDivElement | null> }> {
+  private popup: HTMLElement | null = null
+  private viewport: HTMLElement | null = null
+  private stop = () => {}
+  private watch = () => {}
+  /** 中央に置いたときの高さ。下端を保ち始めたら null */
+  private centred: number | null = null
+  /** 直前の内容と表示の範囲の高さの差、スクロールの位置 */
+  private range = 0
+  private top = 0
+
+  render() {
+    return null
+  }
+
+  componentDidMount() {
+    this.popup = this.props.footer.current?.closest<HTMLElement>("[role=alertdialog]") ?? null
+    this.viewport = this.popup?.parentElement ?? null
+    const { popup, viewport } = this
+    if (!popup || !viewport) return
+    popup.style.setProperty("overflow-anchor", "none")
+    this.centre()
+    const sizeOf = () => `${viewport.clientWidth} ${viewport.clientHeight}`
+    let size = sizeOf()
+    const onResize = new ResizeObserver(() => {
+      if (sizeOf() === size) return
+      size = sizeOf()
+      this.centre()
+      // 画面のキーボードで低くなった場合など。入力中の欄を、Dialog の見える範囲に置く
+      const active = popup.ownerDocument.activeElement
+      if (active && active !== popup && popup.contains(active)) active.scrollIntoView({ block: "nearest", behavior: "instant" })
+    })
+    // 製品の内容（読み込む一覧など）が、この部品を描画せずに変わる場合。描画の前に直す
+    const contents = new ResizeObserver(this.keep)
+    // 描画のたびに、次のフレームから観察し直す。描画による変化は、その場で直している（componentDidUpdate）。React は、ほかの部品
+    // （Toast など）の ResizeObserver の中で描画することがあり、そのときに観察している要素の大きさが変わると、ブラウザが
+    // 「ResizeObserver loop」のエラーを出す
+    let frame = 0
+    this.watch = () => {
+      cancelAnimationFrame(frame)
+      contents.disconnect()
+      if (!this.props.open) return
+      frame = requestAnimationFrame(() => {
+        onResize.observe(viewport)
+        for (const child of popup.children) contents.observe(child)
+      })
+    }
+    this.watch()
+    const added = new MutationObserver(() => {
+      this.keep()
+      this.watch()
+    })
+    added.observe(popup, { childList: true })
+    popup.addEventListener("scroll", this.onScroll, { passive: true })
+    this.stop = () => {
+      cancelAnimationFrame(frame)
+      onResize.disconnect()
+      contents.disconnect()
+      added.disconnect()
+      popup.removeEventListener("scroll", this.onScroll)
+    }
+  }
+
+  componentWillUnmount() {
+    this.stop()
+  }
+
+  componentDidUpdate(before: { changes: number }) {
+    this.keep()
+    this.watch()
+    // 対象が変わったら、スクロールした位置にかかわらず、知らせと下のボタンを見せる
+    if (this.popup && this.props.changes > before.changes) {
+      this.popup.scrollTop = this.popup.scrollHeight
+      this.onScroll()
+    }
+  }
+
+  private onScroll = () => {
+    // 内容が短くなってブラウザが位置を切り詰めた scroll は、ResizeObserver より先に届くことがある（WebKit）。先に、下端からの位置を直す
+    this.keep()
+    this.top = this.popup?.scrollTop ?? 0
+  }
+
+  private rangeOf(popup: HTMLElement) {
+    return popup.scrollHeight - popup.clientHeight
+  }
+
+  /** 開く動き（scale）の影響を受けない、小数を含む高さ */
+  private heightOf(popup: HTMLElement) {
+    return parseFloat(getComputedStyle(popup).height)
+  }
+
+  /** AlertDialogContent の配置（中央）に戻す */
+  private centre() {
+    const { popup } = this
+    if (!popup) return
+    for (const name of HELD_STYLES) popup.style.removeProperty(name)
+    this.centred = this.heightOf(popup)
+    this.range = this.rangeOf(popup)
+    this.top = popup.scrollTop
+  }
+
+  private keep = () => {
+    const { popup, viewport } = this
+    // 閉じる動きの間は、変えない
+    if (!popup || !viewport || !this.props.open) return
+    if (this.centred !== null && Math.abs(this.heightOf(popup) - this.centred) >= 0.5) {
+      const { paddingTop, paddingBottom } = getComputedStyle(viewport)
+      const below = Math.max(0, (viewport.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom) - this.centred) / 2)
+      this.centred = null
+      popup.style.setProperty("align-self", "flex-end")
+      popup.style.setProperty("margin-bottom", `${below}px`)
+      popup.style.setProperty("max-height", `calc(100% - ${below}px)`)
+    }
+    const range = this.rangeOf(popup)
+    if (Math.abs(range - this.range) >= 1) {
+      // 内容が短くなると、ブラウザがスクロールの位置を切り詰める。切り詰める前の位置から求める
+      const top = popup.scrollTop < range - 1 ? popup.scrollTop : Math.max(popup.scrollTop, this.top)
+      popup.scrollTop = top + range - this.range
+      this.range = range
+      this.top = popup.scrollTop
+    }
+    this.cue()
+  }
+
+  /** 高さが変わった後に上へ隠れた内容があることを示す */
+  private cue() {
+    const { popup } = this
+    if (!popup) return
+    popup.style.removeProperty("background-image")
+    if (this.props.changes === 0 && this.centred !== null) return
+    if (popup.scrollTop < 1) return
+    const own = getComputedStyle(popup).backgroundImage
+    popup.style.setProperty("background-image", own === "none" ? SCROLL_CUE : `${SCROLL_CUE}, ${own}`)
+  }
+}
 
 type ConfirmResult = void | { error: string } | { unknown: string }
 
@@ -142,13 +294,16 @@ function ConfirmActionDialog({
   const [error, setError] = React.useState<string | null>(null)
   const [unknown, setUnknown] = React.useState<string | null>(null)
   const [typed, setTyped] = React.useState("")
-  const [ackedKey, setAckedKey] = React.useState(targetKey)
+  // 開いてから対象が変わった回数と、そのうち利用者が確かめた回数。1 回でも変わったら、確かめた後も、閉じるまで知らせを残す
+  const [changes, setChanges] = React.useState(0)
+  const [acknowledged, setAcknowledged] = React.useState(0)
   const running = React.useRef(false)
   const generation = React.useRef(0)
   // 結果が不明になった対象。閉じて同じ対象で開き直しても、もう一度実行できる状態に戻さない
   const unknownByKey = React.useRef(new Map<string | undefined, string>())
   const inputRef = React.useRef<HTMLInputElement>(null)
   const unknownRef = React.useRef<HTMLDivElement>(null)
+  const footerRef = React.useRef<HTMLDivElement>(null)
   // 実行の結果が不明になった：実行のボタンを取り除くため、知らせにフォーカスを移す
   const focusUnknown = React.useRef(false)
   const blockedId = React.useId()
@@ -161,7 +316,8 @@ function ConfirmActionDialog({
   if (open !== wasOpen) {
     setWasOpen(open)
     if (open) {
-      setAckedKey(targetKey)
+      setChanges(0)
+      setAcknowledged(0)
       setTyped("")
       setError(null)
       setUnknown(unknownByKey.current.get(targetKey) ?? null)
@@ -178,8 +334,9 @@ function ConfirmActionDialog({
   if (targetKey !== lastKey) {
     setLastKey(targetKey)
     if (open && !pending) setTyped("")
+    if (open && wasOpen) setChanges(changes + 1)
   }
-  const changed = open && targetKey !== ackedKey
+  const changed = changes !== acknowledged
 
   const matches = confirmationText === undefined || typed.trim().normalize("NFKC") === confirmationText.normalize("NFKC")
 
@@ -246,11 +403,23 @@ function ConfirmActionDialog({
           {description && <AlertDialogDescription>{description}</AlertDialogDescription>}
         </AlertDialogHeader>
         {children}
-        {changed && (
-          <Alert variant="warning" data-slot="confirm-action-changed">
-            <AlertDescription>{changedNotice}</AlertDescription>
+        {changes > 0 && (
+          // 確かめた後は、アイコンを替え、ボタンを押せない状態にするだけで、文と大きさを変えない。ボタンのフォーカスも残る
+          <Alert variant={changed ? "warning" : "success"} data-slot="confirm-action-changed" data-acknowledged={!changed || undefined}>
+            {/* 変わるたびに文を置き直し、もう一度読み上げる。確かめたことは、フォーカスのあるボタンの状態（aria-pressed）が伝える */}
+            <AlertDescription role="alert">
+              <span key={changes}>{changedNotice}</span>
+            </AlertDescription>
             <AlertAction>
-              <Button size="sm" variant="secondary" onClick={() => setAckedKey(targetKey)}>
+              <Button
+                size="sm"
+                variant="secondary"
+                aria-pressed={!changed}
+                disabled={!changed}
+                focusableWhenDisabled
+                data-confirm-control={`acknowledge ${changes}`}
+                onClick={() => setAcknowledged(changes)}
+              >
                 {changedAcknowledgeLabel}
               </Button>
             </AlertAction>
@@ -294,8 +463,8 @@ function ConfirmActionDialog({
             {blockedReason}
           </BlockedReason>
         )}
-        <AlertDialogFooter {...pressProps}>
-          <AlertDialogCancel disabled={pending}>{unknown ? closeLabel : cancelLabel}</AlertDialogCancel>
+        <AlertDialogFooter ref={footerRef} {...pressProps}>
+          <AlertDialogCancel disabled={pending} data-confirm-control="cancel">{unknown ? closeLabel : cancelLabel}</AlertDialogCancel>
           {!unknown && (
             <AlertDialogAction
               variant={variant === "destructive" ? "destructive" : "default"}
@@ -303,12 +472,16 @@ function ConfirmActionDialog({
               focusableWhenDisabled={blocked || undefined}
               aria-describedby={blocked ? blockedId : undefined}
               loading={pending}
+              data-confirm-control={error ? "retry" : "run"}
               onClick={() => void run()}
             >
               {error ? (retryLabel ?? confirmLabel) : confirmLabel}
             </AlertDialogAction>
           )}
         </AlertDialogFooter>
+        <KeepFooter open={open} changes={changes} footer={footerRef} />
+        {/* 失敗と結果不明では、ボタンの意味と幅が変わる。押そうとした位置に来たボタンを、0.5 秒の間、押せないようにする */}
+        <PressOrigin records={["data-confirm-control"]} />
         {pressReason}
       </AlertDialogContent>
     </AlertDialog>

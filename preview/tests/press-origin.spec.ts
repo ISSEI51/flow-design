@@ -996,3 +996,285 @@ test.describe("press origin: the notification center in a Popover", { tag: "@web
       expect(end.bottom).toBeLessThanOrEqual(frame.bottom)
     })
 })
+
+// ---------------------------------------------------------------- 確認の Dialog（confirm-action.tsx）
+
+/**
+ * 開いている間に対象が変わる確認：変わったことの知らせと「変更後の内容を確かめました」が現れ、確かめるまで実行できない。
+ * 実行のボタンの位置は、知らせが現れても、確かめた後も変わらない。確かめるボタンを続けて押しても、実行しない。
+ */
+test.describe("press origin: a confirmation whose target changes while it is open", { tag: "@webkit" }, () => {
+  const tap = async (page: Page, isMobile: boolean, at: At) => {
+    if (isMobile) await page.touchscreen.tap(at.x, at.y)
+    else await page.mouse.click(at.x, at.y)
+  }
+  const partsOf = (dialog: Locator) => ({
+    dialog,
+    notice: dialog.locator("[data-slot=confirm-action-changed]"),
+    acknowledge: dialog.getByRole("button", { name: "変更後の内容を確かめました" }),
+    run: dialog.locator("[data-slot=alert-dialog-action]"),
+    cancel: dialog.locator("[data-slot=alert-dialog-cancel]"),
+  })
+  const boxOf = async (target: Locator) => (await target.boundingBox())!
+  const expectSamePlace = async (target: Locator, before: { x: number; y: number }) => {
+    const now = await boxOf(target)
+    expect(Math.abs(now.x - before.x)).toBeLessThanOrEqual(1)
+    expect(Math.abs(now.y - before.y)).toBeLessThanOrEqual(1)
+  }
+  const select = (page: Page, id: string, selected: boolean) =>
+    page.evaluate(([i, s]) => (window as Any).__fdFormsSetSelected(i, s), [id, selected] as const)
+  const deletes = (page: Page) => page.evaluate(() => (window as Any).__fdFormsServer.requests.filter((r: Any) => r.kind === "delete").map((r: Any) => r.payload.ids) as string[][])
+  /** 例の一括の削除（3 件）の確認を開く */
+  async function openDelete(page: Page) {
+    await page.goto("/#/forms-app?page=customers")
+    const rows = page.getByTestId("forms-customers").locator("[data-row-id]")
+    await expect(rows.first()).toBeVisible()
+    for (const id of ["cu-1", "cu-2", "cu-3"]) {
+      await select(page, id, true)
+      await expect(page.getByTestId("forms-customers").locator(`[data-row-id="${id}"]`).getByRole("checkbox")).toBeChecked()
+    }
+    await page.getByTestId("customers-delete-selected").click()
+    const parts = partsOf(page.getByTestId("customers-delete-dialog"))
+    await openedOverlay(parts.dialog)
+    await expect(parts.run).toHaveText("3件を削除")
+    return parts
+  }
+
+  for (const { width, height } of [{ width: 320, height: 568 }, { width: 360, height: 740 }, { width: 412, height: 839 }, { width: 640, height: 900 }, { width: 1280, height: 900 }])
+    test(`${width} px: the action stays under the pointer and stopped when the target changes; the press is not counted as a review`, async ({ page, isMobile }) => {
+      await page.setViewportSize({ width, height })
+      const { dialog, notice, acknowledge, run, cancel } = await openDelete(page)
+      const [atRun, runBox, cancelBox] = [await pointOf(run), await boxOf(run), await boxOf(cancel)]
+      await select(page, "cu-1", false)
+      await expect(notice).toBeVisible()
+      await expect(run).toHaveText("2件を削除")
+      await expectSamePlace(run, runBox)
+      await expectSamePlace(cancel, cancelBox)
+      // 変わった直後と、0.5 秒の規則が終わった後
+      await tap(page, isMobile, atRun)
+      await afterPress(page)
+      await settled(acknowledge)
+      await tap(page, isMobile, atRun)
+      await afterPress(page)
+      await expect(acknowledge).toHaveAttribute("aria-pressed", "false")
+      await expect(run).toBeDisabled()
+      await expect(dialog).toBeVisible()
+      expect(await deletes(page)).toEqual([])
+    })
+
+  for (const { width, height } of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 1280, height: 900 }])
+    test(`${width} px: pressing "reviewed" again at the same place does not run the action; the action runs with one press`, async ({ page, isMobile }) => {
+      await page.setViewportSize({ width, height })
+      const { dialog, notice, acknowledge, run } = await openDelete(page)
+      await select(page, "cu-1", false)
+      await expect(notice).toBeVisible()
+      await settled(acknowledge)
+      const [dialogBox, noticeBox, runBox, box] = [await boxOf(dialog), await boxOf(notice), await boxOf(run), await boxOf(acknowledge)]
+      // 直後と、0.5 秒の規則の後。位置は、狭い画面で実行のボタンが来ていた右の端
+      const at = { x: box.x + box.width * 0.9, y: box.y + box.height / 2 }
+      await tap(page, isMobile, at)
+      await tap(page, isMobile, at)
+      await afterPress(page)
+      await expect(acknowledge).toHaveAttribute("aria-pressed", "true")
+      await expect(acknowledge).toHaveAttribute("aria-disabled", "true")
+      await page.waitForTimeout(600)
+      await tap(page, isMobile, at)
+      await afterPress(page)
+      expect(await deletes(page)).toEqual([])
+      expect(await boxOf(dialog)).toEqual(dialogBox)
+      expect(await boxOf(notice)).toEqual(noticeBox)
+      expect(await boxOf(run)).toEqual(runBox)
+      await expect(run).toBeEnabled()
+      await tap(page, isMobile, await pointOf(run))
+      await expect(dialog).toBeHidden()
+      await expect.poll(() => deletes(page)).toEqual([["cu-2", "cu-3"]])
+    })
+
+  test("another change asks for another review at the same height; each change is announced once and the review is not", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const { dialog, notice, acknowledge, run } = await openDelete(page)
+    await dialog.evaluate((e) => {
+      const w = window as Any
+      w.__announced = []
+      new MutationObserver((records) => {
+        for (const { addedNodes } of records)
+          for (const node of addedNodes) if (node instanceof HTMLElement && (node.querySelector("[role=alert]") || node.closest("[role=alert]"))) w.__announced.push(node.closest("[role=alert]")?.textContent ?? node.querySelector("[role=alert]")!.textContent)
+      }).observe(e, { childList: true, subtree: true })
+    })
+    const announced = () => page.evaluate(() => (window as Any).__announced as string[])
+    const sentence = "表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。"
+    await select(page, "cu-1", false)
+    await expect(notice).toBeVisible()
+    await expect.poll(announced).toEqual([sentence])
+    const height = (await boxOf(notice)).height
+    await acknowledge.focus()
+    await page.keyboard.press("Enter")
+    await expect(acknowledge).toHaveAttribute("aria-pressed", "true")
+    await expect(run).toBeEnabled()
+    expect(await announced()).toEqual([sentence])
+    // 件数が同じでも、元の対象に戻っても、変わるたびに確かめ直す
+    await select(page, "cu-1", true)
+    await expect(acknowledge).toHaveAttribute("aria-pressed", "false")
+    await expect(run).toBeDisabled()
+    await expect(acknowledge).toBeFocused()
+    await expect.poll(announced).toEqual([sentence, sentence])
+    expect((await boxOf(notice)).height).toBe(height)
+  })
+
+  test("the keyboard focus stays on the reviewed button; a second Enter does nothing; Tab reaches Cancel and then the action", async ({ page }) => {
+    const { dialog, notice, acknowledge, run, cancel } = await openDelete(page)
+    await select(page, "cu-1", false)
+    await expect(notice).toBeVisible()
+    await acknowledge.focus()
+    await page.keyboard.press("Enter")
+    await expect(run).toBeEnabled()
+    await expect(acknowledge).toBeFocused()
+    await page.keyboard.press("Enter")
+    await page.keyboard.press("Space")
+    await afterPress(page)
+    await expect(acknowledge).toBeFocused()
+    await expect(dialog).toBeVisible()
+    expect(await deletes(page)).toEqual([])
+    await page.keyboard.press("Tab")
+    await expect(cancel).toBeFocused()
+    await page.keyboard.press("Tab")
+    await expect(run).toBeFocused()
+  })
+
+  test("Role Management: the affected members change while a role change is confirmed; the action keeps its place and a repeated press does not save", async ({ page, isMobile }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await reference(page, "pages-role-management?route=admin.roles&roleId=rol_hq_lead&mode=edit")
+    await page.getByTestId("roles-editor-perm-check-audit.view").click()
+    await page.getByTestId("roles-editor-save").click()
+    const { dialog, notice, acknowledge, run } = partsOf(page.getByTestId("roles-impact-dialog"))
+    await openedOverlay(dialog)
+    await expect(dialog.getByTestId("roles-impact-members")).toHaveText("伊藤 大輔")
+    const runBox = await boxOf(run)
+    await control(page, "setMemberRole", "ws_hq", "usr_takahashi", "rol_hq_lead")
+    await expect(notice).toBeVisible()
+    await expect(dialog.getByTestId("roles-impact-members")).toContainText("高橋 健")
+    await expectSamePlace(run, runBox)
+    await settled(acknowledge)
+    const box = await boxOf(acknowledge)
+    const at = { x: box.x + box.width * 0.9, y: box.y + box.height / 2 }
+    await tap(page, isMobile, at)
+    await expect(run).toBeEnabled()
+    await page.waitForTimeout(600)
+    await tap(page, isMobile, at)
+    await afterPress(page)
+    await expect(dialog).toBeVisible()
+    await expectSamePlace(run, runBox)
+    expect(await page.evaluate(() => (window as Any).__fdReference.control.data().events.filter((e: Any) => e.type === "role.updated").length)).toBe(0)
+  })
+
+  test("Member Management: a selected member becomes an owner while a bulk change is confirmed; a repeated press sends nothing", async ({ page, isMobile }) => {
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await reference(page, "pages-member-management")
+    const row = (name: string) => page.getByTestId("members-list").getByRole("row").filter({ hasText: name })
+    await row("高橋 健").getByRole("checkbox").check()
+    await row("田中 美咲").getByRole("checkbox").check()
+    await page.getByTestId("members-bulk-role").click()
+    await page.getByTestId("members-bulk-role-rol_hq_viewer").click({ scroll: "none" })
+    // 選んだ後に、狭い画面の大きさにする
+    await page.setViewportSize({ width: 390, height: 844 })
+    const { dialog, notice, acknowledge, run } = partsOf(page.getByTestId("members-bulk-confirm"))
+    await openedOverlay(dialog)
+    const runBox = await boxOf(run)
+    await control(page, "setMemberRole", "ws_hq", "usr_tanaka", "rol_hq_owner")
+    await expect(notice).toBeVisible()
+    await settled(acknowledge)
+    await expect(acknowledge).toBeEnabled()
+    await expectSamePlace(run, runBox)
+    const box = await boxOf(acknowledge)
+    const at = { x: box.x + box.width * 0.9, y: box.y + box.height / 2 }
+    await tap(page, isMobile, at)
+    await expect(run).toBeEnabled()
+    await page.waitForTimeout(600)
+    await tap(page, isMobile, at)
+    await afterPress(page)
+    await expect(dialog).toBeVisible()
+    expect(await page.evaluate(() => (window as Any).__fdReference.control.data().members.find((m: Any) => m.userId === "usr_takahashi" && m.workspaceId === "ws_hq").roleId)).not.toBe("rol_hq_viewer")
+  })
+
+  test("a failure and a name that does not match do not move the buttons; the retry does not take a press made before it can be read", async ({ page, isMobile }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto("/#/confirmation")
+    await page.getByTestId("confirm-workspace-open").click()
+    const typed = partsOf(page.getByTestId("confirm-workspace"))
+    await openedOverlay(typed.dialog)
+    const typedBox = await boxOf(typed.run)
+    await typed.dialog.getByRole("textbox").fill("九州")
+    await expect(typed.dialog).toContainText("入力した文字が一致していません")
+    await expectSamePlace(typed.run, typedBox)
+    await typed.cancel.click()
+    await expect(typed.dialog).toBeHidden()
+
+    await page.evaluate(() => ((window as Any).__fdFormsServer.actionMode = "fail"))
+    await page.getByTestId("confirm-send-open").click()
+    const send = partsOf(page.getByTestId("confirm-send"))
+    await openedOverlay(send.dialog)
+    const [sendBox, at] = [await boxOf(send.run), await pointOf(send.run)]
+    await holdSettling(page)
+    await tap(page, isMobile, at)
+    await expect(send.dialog.locator("[data-slot=confirm-action-error]")).toBeVisible()
+    await expectSamePlace(send.run, sendBox)
+    await expect(send.run).toHaveCSS("pointer-events", "none")
+    await letSettle(page)
+    await settled(send.run)
+  })
+
+  test("in a low window the whole notice and both buttons are visible; the edge shows that the title is above, and the keyboard reaches it", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    const { dialog, notice, run, cancel } = await openDelete(page)
+    await expect(dialog).toHaveCSS("background-image", "none")
+    await select(page, "cu-1", false)
+    await expect(notice).toBeVisible()
+    for (const part of [notice, cancel, run]) await expect(part).toBeInViewport({ ratio: 1 })
+    const title = dialog.getByRole("heading")
+    await expect(title).not.toBeInViewport({ ratio: 1 })
+    await expect(dialog).toHaveCSS("background-image", /linear-gradient/)
+    await cancel.focus()
+    await page.keyboard.press("Home")
+    await expect(title).toBeInViewport({ ratio: 1 })
+    await expect(dialog).toHaveCSS("background-image", "none")
+  })
+
+  test("contents of the product that change their height keep the buttons in their place, also when they scroll", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const { dialog, run } = await openDelete(page)
+    const before = await boxOf(run)
+    // 製品の内容だけが変わり、ConfirmActionDialog は描画されない場合
+    const resize = (height: string) => dialog.locator("ul").evaluate((e, h) => { e.style.minHeight = h }, height)
+    for (const height of ["12rem", "60rem", "30rem", ""]) {
+      await resize(height)
+      await afterPress(page)
+      await expectSamePlace(run, before)
+    }
+  })
+
+  test("the entry field stays visible when the window gets lower, and the Dialog is centred in it", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto("/#/confirmation")
+    await page.getByTestId("confirm-workspace-open").click()
+    const { dialog } = partsOf(page.getByTestId("confirm-workspace"))
+    await openedOverlay(dialog)
+    const field = dialog.getByRole("textbox")
+    await field.fill("九州")
+    await page.setViewportSize({ width: 390, height: 300 })
+    await expect.poll(async () => { const box = await boxOf(dialog); return Math.abs(box.y + box.height / 2 - 150) }).toBeLessThanOrEqual(1)
+    await expect(field).toBeFocused()
+    await expect(field).toBeInViewport({ ratio: 1 })
+    await field.fill("九州支店")
+    await afterPress(page)
+    await expect(field).toBeInViewport({ ratio: 1 })
+  })
+
+  test("the Dialog is centred again when the window changes its size", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 })
+    const { dialog, notice } = await openDelete(page)
+    await select(page, "cu-1", false)
+    await expect(notice).toBeVisible()
+    await page.setViewportSize({ width: 1280, height: 700 })
+    await expect.poll(async () => { const box = await boxOf(dialog); return Math.abs(box.y + box.height / 2 - 350) }).toBeLessThanOrEqual(1)
+  })
+})
