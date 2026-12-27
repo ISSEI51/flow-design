@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test"
 
 import { expectMappingChosen, openedOverlay, revealOption } from "./helpers"
 import { collectPageErrors } from "./page-errors"
-import { expectRoute, hashOf, openAccountMenu, openApp, openAppAs, openFromSidebar, signInWithForm } from "./pages-app-helpers"
+import { contentReady, expectRoute, hashOf, openAccountMenu, openApp, openAppAs, openFromSidebar, signInWithForm } from "./pages-app-helpers"
 
 // Reference Application（#/reference-app）：業務の流れの横断の検品。画面の間の移動、データの整合（登録が一覧、詳細、
 // 指標、通知に反映される）、戻ったときの条件と位置の復元を、1 つの模擬のバックエンドで確かめる。
@@ -133,6 +133,7 @@ test.describe("contracts and metrics", { tag: "@webkit" }, () => {
     const customerId = new URL(page.url()).hash.match(/customerId=([^&]+)/)![1]
     expect(await mrrToday(page)).toBe(before)
     // 詳細から契約を登録する（Multi-step Registration）
+    await contentReady(page)
     await page.getByTestId("record-detail-register-contract").click()
     await expectRoute(page, "workflow.contract-registration")
     await expect(page.getByTestId("registration-heading")).toHaveText("契約の内容")
