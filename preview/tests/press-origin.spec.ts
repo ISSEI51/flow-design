@@ -161,23 +161,41 @@ test.describe("press origin: the rule", { tag: "@webkit" }, () => {
         return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
       })
       const at = await buttonAt()
-      await press(page, info, at)
-      await expect.poll(done).toEqual(["a"])
-      // 描画した次のフレームで、0.5 秒より長く処理を続ける。その間の押下は、止める時間が過ぎた後に届く
-      const next = await pointer(page, info, at)
-      const blocked = page.waitForEvent("console", (message) => message.text() === "blocked")
+      // 最初の押下の後、別の操作が同じ位置に来て、描画した次のフレームから、0.5 秒より長く処理を続ける。2 回目の押下は、その間に始まり、
+      // 止める時間が過ぎた後に届く。時刻は、押下を受け取る文書の時計（event.timeStamp と同じ）で記録する
       await frame.evaluate(() => {
-        ;(window as Any).__press.set({ ids: ["x", "a", "b"] })
-        requestAnimationFrame(() => requestAnimationFrame(() => {
-          console.log("blocked")
-          const end = Date.now() + 1500
-          while (Date.now() < end);
-        }))
+        const now = () => new Event("time").timeStamp
+        const times = ((window as Any).__times = { presses: [] as number[], from: 0, to: 0 })
+        window.addEventListener("pointerdown", (event) => times.presses.push(event.timeStamp), true)
+        window.addEventListener("click", () => setTimeout(() => {
+          ;(window as Any).__press.set({ ids: ["x", "a", "b"] })
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            times.from = now()
+            console.log("blocked")
+            const end = Date.now() + 1500
+            while (Date.now() < end);
+            times.to = now()
+          }))
+        }), { once: true })
       })
-      await blocked
-      // 応答を待たずに、押し下げと離す操作を送る
-      await Promise.all([next.down(), next.up()])
+      if (info.project.name === "mobile") {
+        const finger = await pointer(page, info, at)
+        const blocked = page.waitForEvent("console", (message) => message.text() === "blocked")
+        await finger.down()
+        await finger.up()
+        await blocked
+        // 応答を待たずに、押し下げと離す操作を送る
+        await Promise.all([finger.down(), finger.up()])
+      } else {
+        // 2 回の押下を 1 つの命令で送る。trace を記録する場合、Playwright は命令の前にページの状態を読むため、処理が続く間に出した命令は、
+        // 処理が終わった後に送られる
+        await page.mouse.click(at.x, at.y, { clickCount: 2, delay: 400 })
+      }
       await frame.evaluate(() => new Promise((next) => setTimeout(next, 300)))
+      const times = await frame.evaluate(() => (window as Any).__times as { presses: number[]; from: number; to: number })
+      const second = times.presses[1] - times.from
+      const condition = `the second press must begin while the page is blocked (0 to ${times.to - times.from} ms); it began at ${second} ms, ${times.presses.length} presses`
+      expect(times.presses.length === 2 && second > 0 && second < times.to - times.from, condition).toBe(true)
       expect(await done()).toEqual(["a"])
       // その次の押下は、動く
       await press(page, info, at)
