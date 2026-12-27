@@ -1059,9 +1059,8 @@ async function openCommand(page: Page) {
   await page.getByTestId("command-open").click()
   const dialog = page.getByRole("dialog")
   await expect(dialog).toBeVisible()
-  // 開く動き（大きさ 95% → 100%）が終わるのを待つ
-  await expect(page.locator("[data-slot=command-dialog]")).not.toHaveAttribute("data-starting-style")
-  await page.waitForTimeout(300)
+  // 開く動き（大きさ 95% → 100%）が終わるのを待つ。時間を決めて待つと、遅い環境では動きの途中の大きさを読む
+  await openedOverlay(page.locator("[data-slot=command-dialog]"))
   return dialog
 }
 
