@@ -597,6 +597,8 @@ test.describe("confirm dialog unknown result", { tag: "@webkit" }, () => {
     await expect(confirm).toBeFocused()
     await page.keyboard.press("Enter")
     await page.keyboard.press("Space")
+    // 確認が開いてから 0.5 秒の間は、押下がボタンに届かない。届かない押下では、止まることを確かめられない
+    await acceptsPointer(confirm)
     await confirm.click({ force: true })
     expect(await count(page, "confirm")).toBe(0)
     await expect(dialog).toBeVisible()
