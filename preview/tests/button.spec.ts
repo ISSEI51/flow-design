@@ -249,8 +249,9 @@ test.describe("buttonVariants on <a>", () => {
     if (!isMobile) {
       const ghost = page.getByTestId("link-ghost")
       await ghost.hover()
-      await page.waitForTimeout(250)
-      expect(sameColor(await css(ghost, "background-color"), await token(page, "--accent"))).toBe(true)
+      // 背景色の transition（120ms）が終わった色
+      const accent = await token(page, "--accent")
+      await expect.poll(async () => sameColor(await css(ghost, "background-color"), accent)).toBe(true)
       expect(await buttonContrast(ghost)).toBeGreaterThanOrEqual(4.5)
     }
   })

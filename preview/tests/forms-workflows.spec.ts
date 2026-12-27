@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs"
 import { escapeCsvCell, exportFileName, exportScopeLabel, defaultExportScope } from "../../registry/patterns/export"
 import { autoMapColumns, createImportColumns, getMappingIssues, importOutcome } from "../../registry/patterns/import-mapping"
 import type { HeldFilter, HoldKind } from "../src/data/forms-workflows/server"
-import { clickAccepted, closeToasts, coveredPoint, expectMappingChosen, openedOverlay, pressedOnTarget, recordPress, revealOption, toastsOver, toastsSettled } from "./helpers"
+import { clickAccepted, closeToasts, coveredPoint, expectMappingChosen, openedOverlay, pressedOnTarget, recordPress, revealOption, settledFocusRect, toastsOver, toastsSettled } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { actWhileRuleErrorAppears, pressWhileRuleErrorAppears, tapWhileRuleErrorAppears } from "./rule-error-layout"
 
@@ -996,9 +996,11 @@ test.describe("Create & Edit in the app", () => {
     for (const id of ["#new-email", "#new-zip", "#new-address", "#new-note"]) {
       await page.locator(id).focus()
       await page.waitForTimeout(100)
-      const [field, bar] = [await box(page.locator(id)), await box(actions)]
+      // WebKit は、フォーカスを移した後のフレームでスクロールする
+      const field = await settledFocusRect(page)
+      const bar = await box(actions)
       const typing = await actions.getAttribute("data-typing")
-      if (typing === null) expect(field.y + field.height, id).toBeLessThanOrEqual(bar.y + 1)
+      if (typing === null) expect(field.bottom, id).toBeLessThanOrEqual(bar.y + 1)
     }
   })
 

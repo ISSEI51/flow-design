@@ -514,8 +514,8 @@ test.describe("Switch", { tag: "@webkit" }, () => {
     // 本体の上 8px を押しても切り替わる
     await press(page, isMobile, b.x + b.width / 2, b.y - 8)
     await expect(s).toHaveAttribute("aria-checked", "true")
-    await page.waitForTimeout(200)
-    expect((await box(thumb)).x - offX).toBe(16)
+    // 円の移動（120ms の transition）が終わった位置。時間を決めて待つと、遅い環境では途中の位置を読む
+    await expect.poll(async () => (await box(thumb)).x - offX).toBe(16)
     const primary = await token(page, "--primary")
     await expect.poll(async () => sameColor(await css(s, "background-color"), primary)).toBe(true)
     const on = await css(s, "background-color")

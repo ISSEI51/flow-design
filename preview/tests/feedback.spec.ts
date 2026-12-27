@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { clickAccepted, colorContrast, css, sameColor, token } from "./helpers"
+import { clickAccepted, colorContrast, css, sameColor, toastsSettled, token } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // 捕捉されなかった例外と、製品のコードから出たコンソールのエラーを失敗にする（page-errors.ts）。
@@ -340,7 +340,7 @@ test.describe("Toast", () => {
     await page.getByTestId("toast-info").click()
     const toasts = page.locator("[data-slot=toast]")
     await expect(toasts).toHaveCount(2)
-    await page.waitForTimeout(300)
+    await toastsSettled(page)
     const [a, b] = [await box(toasts.nth(0)), await box(toasts.nth(1))]
     const [top, bottom] = a.y < b.y ? [a, b] : [b, a]
     expect(bottom.y - (top.y + top.height)).toBeGreaterThanOrEqual(8)
