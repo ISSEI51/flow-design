@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { atEdge, buttonContrast, colorContrast, css, menuOverflow, menuTextCut, openedOverlay, pressedInside, pressScrollTops, recordPress, sameColor, settledBox, settledScrollTop, startTabbingAtContent, token, touchDrag, touchmoveCancelled, touchSequence, wheelCancelled } from "./helpers"
+import { acceptsPointer, atEdge, buttonContrast, clickAccepted, colorContrast, css, menuOverflow, menuTextCut, openedOverlay, pressedInside, pressScrollTops, recordPress, sameColor, settledBox, settledScrollTop, startTabbingAtContent, token, touchDrag, touchmoveCancelled, touchSequence, wheelCancelled } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Overlay（Dialog、Alert Dialog、Popover、Dropdown Menu、Sheet、Drawer）の検品。
@@ -2426,6 +2426,7 @@ test.describe("toast focus with overlays", { tag: "@webkit" }, () => {
       await expect(firstToast(page)).toBeVisible()
       const before = await page.evaluateHandle(() => document.activeElement)
       const close = firstToast(page).locator("[data-slot=toast-close]")
+      await acceptsPointer(close)
       if (isMobile) await close.tap()
       else await close.click()
       await expect(page.locator("[data-slot=toast]")).toHaveCount(0)
@@ -2453,7 +2454,7 @@ test.describe("toast focus with overlays", { tag: "@webkit" }, () => {
     const drawer = scenarios.find((s) => s.name === "drawer")!
     const container = await drawer.setup(page)
     const action = firstToast(page).getByRole("button", { name: "元に戻す" })
-    await expect(action).toBeVisible()
+    await acceptsPointer(action)
     if (isMobile) await action.tap()
     else await action.click()
     await expect(page.getByTestId("drawer-note-status")).toHaveText("下書きの保存を取り消しました")
@@ -2599,7 +2600,7 @@ test.describe("stacking with feedback components", { tag: "@webkit" }, () => {
     expect(await toast.evaluate((el) => el.closest("[aria-hidden=true]") === null)).toBe(true)
     await expect(toast.locator("xpath=ancestor-or-self::*[@aria-live]").first()).toHaveAttribute("aria-live", "polite")
     // 閉じるボタンは Base UI の Toast の設計で aria-hidden のため、data-slot で取得する（Feedback の仕様）
-    await toast.locator("[data-slot=toast-close]").click()
+    await clickAccepted(toast.locator("[data-slot=toast-close]"))
     await expect(page.locator("[data-slot=toast]")).toHaveCount(0)
     await expect(behind).toBeVisible()
   }
