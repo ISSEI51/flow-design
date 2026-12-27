@@ -34,6 +34,9 @@ import { groupNotifications, type NotificationLike } from "@/patterns/notificati
 
 type NotificationFilter = "all" | "unread"
 
+// 最後の未読を既読にした後、残した高さをなくすまでの時間（press-origin.ts の SETTLE_MS と同じ値）
+const RELEASE_MS = 500
+
 type NotificationCenterProps<T extends NotificationLike> = Pick<
   NotificationListProps<T>,
   | "now"
@@ -206,9 +209,18 @@ function NotificationCenter<T extends NotificationLike>({
     }
   }, [showReadAll, feed.pending.length, isEmpty])
 
-  // 「すべて既読にする」がなくなったら、押した場所に来るものがない。タッチとペンでは出たことを数えないため、ここで下限をなくす
-  React.useLayoutEffect(() => {
-    if (isHeld && !showReadAll && pressedBy.current !== "mouse") setHeld(null)
+  // 「すべて既読にする」がなくなったら、押した場所に来るものがない。タッチとペンでは出たことを数えないため、描画してから 0.5 秒後に
+  // 下限をなくす。すぐになくすと、ダブルタップの 2 回目が、低くなった Popover の外（後ろのページの操作）に届く
+  React.useEffect(() => {
+    if (!isHeld || showReadAll || pressedBy.current === "mouse") return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => setHeld(null), RELEASE_MS)
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(timer)
+    }
   }, [isHeld, showReadAll])
 
   const live = feed.pending.length > 0 ? (en ? `${feed.pending.length} new notifications` : `新着のお知らせが ${feed.pending.length} 件あります`) : feed.announcement

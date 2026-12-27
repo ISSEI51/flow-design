@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test"
+import { expect, test, type Frame, type Locator, type Page, type TestInfo } from "@playwright/test"
 
 import { clickAccepted, openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
@@ -89,6 +89,13 @@ const harness = (page: Page, file: string) =>
     await route.fulfill({ response, body: (await response.text()).replace("/src/ssr/client.tsx", `/src/ssr/${file}`) })
   })
 
+/** 位置が 2 つのフレームで同じになるまで待つ */
+const still = (target: Locator) =>
+  expect.poll(() => target.evaluate((e) => new Promise<boolean>((done) => requestAnimationFrame(() => {
+    const before = JSON.stringify(e.getBoundingClientRect())
+    requestAnimationFrame(() => done(before === JSON.stringify(e.getBoundingClientRect())))
+  })))).toBe(true)
+
 // ---------------------------------------------------------------- 規則
 test.describe("press origin: the rule", { tag: "@webkit" }, () => {
   const open = async (page: Page, query = "") => {
@@ -136,6 +143,70 @@ test.describe("press origin: the rule", { tag: "@webkit" }, () => {
       await expect.poll(() => calls(page)).toEqual(["a", "a"])
     })
   }
+
+  for (const place of ["the document", "an open shadow root", "an iframe"]) {
+    test(`a press that waits while the page is blocked does not act after the 0.5 s, in ${place}`, async ({ page }, info) => {
+      let frame: Page | Frame = page
+      if (place === "an iframe") {
+        // 枠の中の文書の時刻（event.timeStamp）は、外の文書より遅く始まる
+        await harness(page, "press-origin-harness.tsx")
+        await page.route("**/frame.html", (route) => route.fulfill({ contentType: "text/html", body: `<meta name="viewport" content="width=device-width"><body style="margin:0"><iframe src="/ssr.html" style="border:0;width:100%;height:600px"></iframe>` }))
+        await page.goto("/frame.html")
+        frame = page.frames()[1]
+        await frame.waitForFunction(() => (window as Any).__press !== undefined)
+      } else await open(page, place === "the document" ? "" : "?root=open")
+      const done = () => frame.evaluate(() => (window as Any).__press.calls as string[])
+      const buttonAt = () => frame.evaluate(() => {
+        const box = ((window as Any).__shadow ?? document).querySelector("[data-record] button").getBoundingClientRect()
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      })
+      const at = await buttonAt()
+      await press(page, info, at)
+      await expect.poll(done).toEqual(["a"])
+      // 描画した次のフレームで、0.5 秒より長く処理を続ける。その間の押下は、止める時間が過ぎた後に届く
+      const next = await pointer(page, info, at)
+      const blocked = page.waitForEvent("console", (message) => message.text() === "blocked")
+      await frame.evaluate(() => {
+        ;(window as Any).__press.set({ ids: ["x", "a", "b"] })
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          console.log("blocked")
+          const end = Date.now() + 1500
+          while (Date.now() < end);
+        }))
+      })
+      await blocked
+      // 応答を待たずに、押し下げと離す操作を送る
+      await Promise.all([next.down(), next.up()])
+      await frame.evaluate(() => new Promise((next) => setTimeout(next, 300)))
+      expect(await done()).toEqual(["a"])
+      // その次の押下は、動く
+      await press(page, info, at)
+      await expect.poll(done).toEqual(["a", "x"])
+    })
+  }
+
+  for (const clock of ["a clock of the test that is one hour ahead", "a clock of the test that stands still", "presses without a time"])
+    test(`the 0.5 s begin and end with ${clock}`, async ({ page }, info) => {
+      if (clock === "presses without a time") await page.addInitScript(() => Object.defineProperty(Event.prototype, "timeStamp", { get: () => 0 }))
+      await page.clock.install()
+      await open(page)
+      await page.clock.pauseAt(Date.now() + 1000)
+      if (clock.endsWith("ahead")) await page.clock.fastForward("01:00:00")
+      const at = await placeOf(page, 0)
+      const acted: string[] = []
+      for (const ids of [["x", "a"], ["y", "x"], ["z", "y"]]) {
+        await set(page, { ids })
+        await press(page, info, at)
+        // eslint-disable-next-line playwright/no-wait-for-timeout -- ページの時計は止まっている
+        await page.waitForTimeout(200)
+        expect(await calls(page)).toEqual(acted)
+        await page.clock.runFor(600)
+        await press(page, info, at)
+        acted.push(ids[0])
+        await expect.poll(() => calls(page)).toEqual(acted)
+        await page.clock.runFor(1000)
+      }
+    })
 
   test("a press that began beside the list does not act on a button that came under it", async ({ page }, info) => {
     await open(page)
@@ -853,6 +924,7 @@ test.describe("press origin: the notification center in a Popover", { tag: "@web
     await center.filter("未読").click({ scroll: "none" })
     await expect(center.rows).toHaveCount(3)
     await expect(center.popup).toHaveAttribute("data-side", side)
+    await still(center.popup)
     await settled(center.toggles.first())
     return center
   }
@@ -878,44 +950,81 @@ test.describe("press origin: the notification center in a Popover", { tag: "@web
         await expect(popup).toBeVisible()
       })
 
-  test("after the last notification, a mouse keeps the space until it leaves; touch keeps none, because 「すべて既読にする」 is gone", async ({ page, isMobile }) => {
-    const { popup, heading, rows, toggles, all } = await openUnread(page, "top")
-    // 最後の 1 件だけを残す
-    for (const left of [2, 1]) {
-      await settled(toggles.first())
-      await toggles.first().focus()
-      await page.keyboard.press("Enter")
-      await expect(rows).toHaveCount(left)
-    }
-    await afterPress(page)
-    const [before, top] = [await boxOf(popup), await topOf(heading)]
-    await settled(toggles.first())
-    await tap(page, isMobile, await pointOf(toggles.first()))
-    await expect(rows).toHaveCount(0)
-    await expect(popup.locator("[data-slot=notification-empty]")).toBeVisible()
-    await expect(all).toHaveCount(0)
-    await expect(heading).toBeFocused()
-    await afterPress(page)
-    expect((await boxOf(popup)).bottom).toBe(before.bottom)
-    if (!isMobile) {
-      expect(await boxOf(popup)).toEqual(before)
-      expect(await topOf(heading)).toBeCloseTo(top, 0)
-      await page.mouse.move(5, 5)
-    }
-    await expect.poll(() => popup.locator("[data-slot=notification-center]").getAttribute("style")).toBeFalsy()
-  })
+  test.describe("device pixel ratio 1", () => {
+    // CI の webkit-mobile（既定は 3）は、trace を記録すると広い画面の描画が遅い（data-display.spec.ts の同じ指定を参照）
+    test.use({ deviceScaleFactor: 1 })
+    for (const side of ["top", "left"] as const)
+      test(`all are read by single presses, opened to the ${side}: a further press at the same place does not reach the page behind`, async ({ page, isMobile }) => {
+        const { popup, rows, toggles } = await openUnread(page, side)
+        await page.evaluate(() => {
+          const button = document.createElement("button")
+          button.textContent = "behind"
+          button.style.cssText = "position:fixed;inset:0;opacity:0.05"
+          button.onclick = () => ((window as Any).__behind = true)
+          document.querySelector("main")!.append(button)
+        })
+        const before = await boxOf(popup)
+        for (const left of [2, 1]) {
+          await settled(toggles.first())
+          await tap(page, isMobile, await pointOf(toggles.first()))
+          await expect(rows).toHaveCount(left)
+        }
+        await settled(toggles.first())
+        const at = await pointOf(toggles.first())
+        await holdSettling(page)
+        await tap(page, isMobile, at)
+        await expect(rows).toHaveCount(0)
+        await afterPress(page)
+        expect(await boxOf(popup)).toEqual(before)
+        await tap(page, isMobile, at)
+        await afterPress(page)
+        expect(await page.evaluate(() => (window as Any).__behind)).toBeUndefined()
+        await expect(popup).toBeVisible()
+        // 0.5 秒の後に、内容の高さに戻る（マウスは、出たとき）
+        await letSettle(page, isMobile)
+        if (!isMobile) await page.mouse.move(5, 5)
+        await expect.poll(async () => { const box = await boxOf(popup); return box.bottom - box.top }).toBeLessThan(before.bottom - before.top - 50)
+      })
 
-  test("with touch, the space goes with the filter", async ({ page, isMobile }) => {
-    test.skip(!isMobile, "マウスでは、マウスが出たときになくなる")
-    const { popup, rows, toggles, filter } = await openUnread(page, "top")
-    const before = await boxOf(popup)
-    await tap(page, isMobile, await pointOf(toggles.first()))
-    await expect(rows).toHaveCount(2)
-    await afterPress(page)
-    expect(await boxOf(popup)).toEqual(before)
-    await filter("未読").tap({ scroll: "none" })
-    await expect.poll(async () => (await boxOf(popup)).top).toBeGreaterThan(before.top + 50)
-    expect((await boxOf(popup)).bottom).toBe(before.bottom)
+    test("after the last notification, a mouse keeps the space until it leaves; touch keeps it for 0.5 s, because 「すべて既読にする」 is gone", async ({ page, isMobile }) => {
+      const { popup, heading, rows, toggles, all } = await openUnread(page, "top")
+      // 最後の 1 件だけを残す
+      for (const left of [2, 1]) {
+        await settled(toggles.first())
+        await toggles.first().focus()
+        await page.keyboard.press("Enter")
+        await expect(rows).toHaveCount(left)
+      }
+      await afterPress(page)
+      const [before, top] = [await boxOf(popup), await topOf(heading)]
+      await settled(toggles.first())
+      await tap(page, isMobile, await pointOf(toggles.first()))
+      await expect(rows).toHaveCount(0)
+      await expect(popup.locator("[data-slot=notification-empty]")).toBeVisible()
+      await expect(all).toHaveCount(0)
+      await expect(heading).toBeFocused()
+      await afterPress(page)
+      expect((await boxOf(popup)).bottom).toBe(before.bottom)
+      if (!isMobile) {
+        expect(await boxOf(popup)).toEqual(before)
+        expect(await topOf(heading)).toBeCloseTo(top, 0)
+        await page.mouse.move(5, 5)
+      }
+      await expect.poll(() => popup.locator("[data-slot=notification-center]").getAttribute("style")).toBeFalsy()
+    })
+
+    test("with touch, the space goes with the filter", async ({ page, isMobile }) => {
+      test.skip(!isMobile, "マウスでは、マウスが出たときになくなる")
+      const { popup, rows, toggles, filter } = await openUnread(page, "top")
+      const before = await boxOf(popup)
+      await tap(page, isMobile, await pointOf(toggles.first()))
+      await expect(rows).toHaveCount(2)
+      await afterPress(page)
+      expect(await boxOf(popup)).toEqual(before)
+      await filter("未読").tap({ scroll: "none" })
+      await expect.poll(async () => (await boxOf(popup)).top).toBeGreaterThan(before.top + 50)
+      expect((await boxOf(popup)).bottom).toBe(before.bottom)
+    })
   })
 
   test("with the keyboard, the Popover fits its content at once and the focus goes to the next notification", async ({ page }) => {
@@ -1202,33 +1311,37 @@ test.describe("press origin: a confirmation whose target changes while it is ope
     expect(await page.evaluate(() => (window as Any).__fdReference.control.data().events.filter((e: Any) => e.type === "role.updated").length)).toBe(0)
   })
 
-  test("Member Management: a selected member becomes an owner while a bulk change is confirmed; a repeated press sends nothing", async ({ page, isMobile }) => {
-    await page.setViewportSize({ width: 1280, height: 900 })
-    await reference(page, "pages-member-management")
-    const row = (name: string) => page.getByTestId("members-list").getByRole("row").filter({ hasText: name })
-    await row("高橋 健").getByRole("checkbox").check()
-    await row("田中 美咲").getByRole("checkbox").check()
-    await page.getByTestId("members-bulk-role").click()
-    await page.getByTestId("members-bulk-role-rol_hq_viewer").click({ scroll: "none" })
-    // 選んだ後に、狭い画面の大きさにする
-    await page.setViewportSize({ width: 390, height: 844 })
-    const { dialog, notice, acknowledge, run } = partsOf(page.getByTestId("members-bulk-confirm"))
-    await openedOverlay(dialog)
-    const runBox = await boxOf(run)
-    await control(page, "setMemberRole", "ws_hq", "usr_tanaka", "rol_hq_owner")
-    await expect(notice).toBeVisible()
-    await settled(acknowledge)
-    await expect(acknowledge).toBeEnabled()
-    await expectSamePlace(run, runBox)
-    const box = await boxOf(acknowledge)
-    const at = { x: box.x + box.width * 0.9, y: box.y + box.height / 2 }
-    await tap(page, isMobile, at)
-    await expect(run).toBeEnabled()
-    await page.waitForTimeout(600)
-    await tap(page, isMobile, at)
-    await afterPress(page)
-    await expect(dialog).toBeVisible()
-    expect(await page.evaluate(() => (window as Any).__fdReference.control.data().members.find((m: Any) => m.userId === "usr_takahashi" && m.workspaceId === "ws_hq").roleId)).not.toBe("rol_hq_viewer")
+  test.describe("device pixel ratio 1", () => {
+    // CI の webkit-mobile（既定は 3）は、trace を記録すると広い画面の描画が遅い（data-display.spec.ts の同じ指定を参照）
+    test.use({ deviceScaleFactor: 1 })
+    test("Member Management: a selected member becomes an owner while a bulk change is confirmed; a repeated press sends nothing", async ({ page, isMobile }) => {
+      await page.setViewportSize({ width: 1280, height: 900 })
+      await reference(page, "pages-member-management")
+      const row = (name: string) => page.getByTestId("members-list").getByRole("row").filter({ hasText: name })
+      await row("高橋 健").getByRole("checkbox").check()
+      await row("田中 美咲").getByRole("checkbox").check()
+      await page.getByTestId("members-bulk-role").click()
+      await page.getByTestId("members-bulk-role-rol_hq_viewer").click({ scroll: "none" })
+      // 選んだ後に、狭い画面の大きさにする
+      await page.setViewportSize({ width: 390, height: 844 })
+      const { dialog, notice, acknowledge, run } = partsOf(page.getByTestId("members-bulk-confirm"))
+      await openedOverlay(dialog)
+      const runBox = await boxOf(run)
+      await control(page, "setMemberRole", "ws_hq", "usr_tanaka", "rol_hq_owner")
+      await expect(notice).toBeVisible()
+      await settled(acknowledge)
+      await expect(acknowledge).toBeEnabled()
+      await expectSamePlace(run, runBox)
+      const box = await boxOf(acknowledge)
+      const at = { x: box.x + box.width * 0.9, y: box.y + box.height / 2 }
+      await tap(page, isMobile, at)
+      await expect(run).toBeEnabled()
+      await page.waitForTimeout(600)
+      await tap(page, isMobile, at)
+      await afterPress(page)
+      await expect(dialog).toBeVisible()
+      expect(await page.evaluate(() => (window as Any).__fdReference.control.data().members.find((m: Any) => m.userId === "usr_takahashi" && m.workspaceId === "ws_hq").roleId)).not.toBe("rol_hq_viewer")
+    })
   })
 
   test("a failure and a name that does not match do not move the buttons; the retry does not take a press made before it can be read", async ({ page, isMobile }) => {
@@ -1339,56 +1452,60 @@ test.describe("press origin: a confirmation whose target changes while it is ope
     expect(await deletes(page)).toEqual([])
   })
 
-  for (const gap of [0, 80, 250, 450])
-    test(`Operational Dashboard: a second press ${gap} ms after 却下 at the same place does not reject; the keyboard and Cancel work at once`, async ({ page, isMobile }) => {
-      await page.setViewportSize({ width: 1440, height: 900 })
-      await reference(page, "pages-operational-dashboard")
-      const reject = page.locator("[data-testid^=ops-reject-]").first()
-      await expect(reject).toBeVisible()
-      const { dialog, run, cancel } = partsOf(page.locator("[data-slot=confirm-action-dialog], [role=alertdialog]"))
-      const done = page.locator("[data-testid^=ops-application-done-]")
-      const openIt = async () => {
-        await reject.focus()
-        await page.keyboard.press("Enter")
-        await openedOverlay(dialog)
-      }
-      // 「却下する」が現れる位置を調べ、「却下」をその高さに置く
-      await openIt()
-      const target = await boxOf(run)
-      await holdSettling(page)
-      await cancel.click()
-      await expect(dialog).toBeHidden()
-      await letSettle(page, false)
-      const row = await boxOf(reject)
-      await reject.evaluate((e, by) => {
-        let scroller = e.parentElement!
-        while (scroller !== document.documentElement && !(scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) scroller = scroller.parentElement!
-        scroller.scrollBy({ top: by, behavior: "instant" })
-      }, row.y + row.height / 2 - target.y - target.height / 2)
-      const now = await boxOf(reject)
-      const at = { x: (Math.max(now.x, target.x) + Math.min(now.x + now.width, target.x + target.width)) / 2, y: now.y + now.height / 2 }
-      expect(at.x > target.x && at.x < target.x + target.width && at.y > target.y && at.y < target.y + target.height).toBe(true)
-      await afterPress(page)
+  test.describe("device pixel ratio 1", () => {
+    // CI の webkit-mobile（既定は 3）は、trace を記録すると広い画面の描画が遅い（data-display.spec.ts の同じ指定を参照）
+    test.use({ deviceScaleFactor: 1 })
+    for (const gap of [0, 80, 250, 450])
+      test(`Operational Dashboard: a second press ${gap} ms after 却下 at the same place does not reject; the keyboard and Cancel work at once`, async ({ page, isMobile }) => {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await reference(page, "pages-operational-dashboard")
+        const reject = page.locator("[data-testid^=ops-reject-]").first()
+        await expect(reject).toBeVisible()
+        const { dialog, run, cancel } = partsOf(page.locator("[data-slot=confirm-action-dialog], [role=alertdialog]"))
+        const done = page.locator("[data-testid^=ops-application-done-]")
+        const openIt = async () => {
+          await reject.focus()
+          await page.keyboard.press("Enter")
+          await openedOverlay(dialog)
+        }
+        // 「却下する」が現れる位置を調べ、「却下」をその高さに置く
+        await openIt()
+        const target = await boxOf(run)
+        await holdSettling(page)
+        await cancel.click()
+        await expect(dialog).toBeHidden()
+        await letSettle(page, false)
+        const row = await boxOf(reject)
+        await reject.evaluate((e, by) => {
+          let scroller = e.parentElement!
+          while (scroller !== document.documentElement && !(scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) scroller = scroller.parentElement!
+          scroller.scrollBy({ top: by, behavior: "instant" })
+        }, row.y + row.height / 2 - target.y - target.height / 2)
+        const now = await boxOf(reject)
+        const at = { x: (Math.max(now.x, target.x) + Math.min(now.x + now.width, target.x + target.width)) / 2, y: now.y + now.height / 2 }
+        expect(at.x > target.x && at.x < target.x + target.width && at.y > target.y && at.y < target.y + target.height).toBe(true)
+        await afterPress(page)
 
-      await holdSettling(page)
-      await tap(page, isMobile, at)
-      if (gap) await page.waitForTimeout(gap)
-      await tap(page, isMobile, at)
-      await expect(dialog.or(done)).toBeVisible()
-      await afterPress(page)
-      await expect(done).toHaveCount(0)
-      await openedOverlay(dialog)
-      await expect(run).toHaveCSS("pointer-events", "none")
-      // キャンセルは、すぐに押せる
-      await tap(page, isMobile, await pointOf(cancel))
-      await expect(dialog).toBeHidden()
-      // キーボードでは、開いた直後に実行できる
-      await openIt()
-      await expect(run).toHaveCSS("pointer-events", "none")
-      await run.focus()
-      await page.keyboard.press("Enter")
-      await expect(done).toHaveCount(1)
-    })
+        await holdSettling(page)
+        await tap(page, isMobile, at)
+        if (gap) await page.waitForTimeout(gap)
+        await tap(page, isMobile, at)
+        await expect(dialog.or(done)).toBeVisible()
+        await afterPress(page)
+        await expect(done).toHaveCount(0)
+        await openedOverlay(dialog)
+        await expect(run).toHaveCSS("pointer-events", "none")
+        // キャンセルは、すぐに押せる
+        await tap(page, isMobile, await pointOf(cancel))
+        await expect(dialog).toBeHidden()
+        // キーボードでは、開いた直後に実行できる
+        await openIt()
+        await expect(run).toHaveCSS("pointer-events", "none")
+        await run.focus()
+        await page.keyboard.press("Enter")
+        await expect(done).toHaveCount(1)
+      })
+  })
 
   test("the entry field stays visible when the window gets lower, and the Dialog is centred in it", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
