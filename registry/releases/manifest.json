@@ -1,5 +1,5 @@
 {
-  "latest": "v0.2.0",
+  "latest": "v0.2.1",
   "cli": "4.23.1",
   "versions": {
     "v0.1.0": {
@@ -1783,7 +1783,7 @@
       }
     },
     "v0.2.1": {
-      "status": "candidate",
+      "status": "released",
       "files": {
         "accordion.json": "a3c0b8e1c594a14b35c4aa7005f850d3cf8c1b34e963a193c9ded0eff9bd571f",
         "account-recovery.json": "70e2554535934edad313facc5b1b76b9ca3b56f4e59bb6a0fb4a77a9d38be3fa",
@@ -1912,7 +1912,115 @@
           "integrity": "sha512-9xYfIb7f+ppoOSQoMNKOxwg22Ly80P6TzkB58JDLbY4H1ob2ZtogeTAyEYVCSJaOHFI7fhT1HZHRGm7mrxXm2Q=="
         }
       },
-      "release": null
+      "release": {
+        "date": "2026-12-27",
+        "affectedItems": [
+          "bulk-actions",
+          "data-list",
+          "import",
+          "import-and-export",
+          "notifications",
+          "operational-dashboard",
+          "settings",
+          "support-lib-press-origin",
+          "support-pages-settings-notification-matrix",
+          "toast"
+        ],
+        "added": {
+          "ja": [
+            "ImportResultSummary の resultKey と、SettingSaveStatus の announce。どちらも省略できます。使い方は「移行方法」にあります。"
+          ],
+          "en": [
+            "resultKey of ImportResultSummary, and announce of SettingSaveStatus. Both are optional. \"Migration\" says how to use them."
+          ]
+        },
+        "improved": {
+          "ja": [
+            "Registry の内部依存と、同梱する Base UI の参照を v0.2.1 の固定 URL に更新しました。"
+          ],
+          "en": [
+            "Registry internal dependencies and the vendored Base UI reference now use immutable v0.2.1 URLs."
+          ]
+        },
+        "fixed": {
+          "ja": [
+            "ボタンを押すと、別のボタンが実行されることがありました。たとえば、ある申込の「承認」を押すと、別の申込を承認する要求が送られることがありました。押す直前に、サーバーの応答、自動の更新、接続の変化で、ボタンの位置が動いたためです。",
+            "影響する製品：v0.1.0 から v0.2.0 までの、下の画面か部品を使う製品です。",
+            "必要な対応：使っている項目を v0.2.1 から入れ直してください。通常は、製品のコードを変える必要はありません。項目の名前は「移行方法」にあります。",
+            "Operational Dashboard：「対応が必要な事項」が増減すると、下の申込の行が動き、別の申込を承認することがありました。「承認」は確認の Dialog を出しません。ページの先頭を表示していて申込も見えている場合と、スクロールの位置を自動で保たないブラウザー（Safari 26 など）で起きました。",
+            "通知の設定と、組織の設定の通知の標準：保存の結果が届くと行の高さが変わり、別の Switch を変更することがありました。",
+            "取り込みの結果：「状態を確認」が再処理のボタンに替わり、「状態を確認」を押したつもりで、再処理の要求を送ることがありました。",
+            "一括操作の結果（Data List、Member Management など、BulkResultAlert を使う画面）：「状態を確認」か「結果を閉じる」を押したときに、再試行の要求を送ることがありました。「結果を閉じる」を押しても、閉じないこともありました。",
+            "Toast：「元に戻す」のある通知が続くと、別の記録を元に戻すことがありました。",
+            "Notification Center：一覧の上に知らせや新しい通知が加わると、別の通知を既読にすることがありました。",
+            "修正の後は、押し始めたボタンだけが、押し始めたときと同じ対象に対して動きます。別のボタンの位置に来たボタンは、0.5 秒の間、マウスとタッチの操作を受け付けません。この間に押した操作は、後からも実行しません。もう一度押してください。押した後に指の下へ現れた別のボタンやメニューも、動きません。キーボードの操作は、一括操作の結果のボタンのほかは止めません。",
+            "Operational Dashboard：Safari 26 でも、「対応が必要な事項」が画面の外にある間は、その増減で申込の一覧が動きません。",
+            "Import：「次へ」を押した直後と、取り込みを始められたかを調べる「確認」を押した直後は、同じ位置に現れた開始のボタンも、0.5 秒の間、マウスとタッチの操作を受け付けません。",
+            "Data List：「状態を確認」ですべて完了と分かると、結果の中にあったフォーカスは、一覧の最初の行へ移ります。これまでは失われていました。",
+            "まだ修正していない場合：Dialog、Sheet、メニュー、選択肢の一覧、Toast などが閉じた直後に同じ場所をもう一度押すと、背後のボタンが実行されることがあります。通常のダブルクリックでも起きることがあります。後の版で修正します。320px の幅で文字を 200% に拡大すると、通知の設定の保存の結果で、行の高さが今も変わります。"
+          ],
+          "en": [
+            "A press on one button could run another button. For example, a press on \"Approve\" could send the request to approve another application. The reason: an answer of the server, an automatic refresh or a change of the connection had moved the buttons just before the press.",
+            "Affected: products that use one of the pages or parts below, from v0.1.0 to v0.2.0.",
+            "What to do: install the items that you use again from v0.2.1. Normally, the code of the product does not have to change. The names of the items are in \"Migration\".",
+            "Operational Dashboard: when an entry of \"Needs attention\" was added or removed, the applications below moved, and a press could approve another application. \"Approve\" has no confirmation dialog. This happened with the page at the top and the applications in view, and in browsers that do not keep the scroll position by themselves, such as Safari 26.",
+            "Notification settings, and the notification defaults of the organization settings: when the result of a save arrived, the height of a row changed, and a press could change another switch.",
+            "Import result: \"Check status\" was replaced by the retry button, and a press meant for \"Check status\" could send the retry.",
+            "Result of a bulk action (Data List, Member Management and other pages with BulkResultAlert): a press on \"Check status\" or \"Close results\" could send the retry. A press on \"Close results\" could also have no effect.",
+            "Toast: with several notices that offer \"Undo\", a press could restore another record.",
+            "Notification center: when a message or new notifications appeared above the list, a press could mark another notification as read.",
+            "Now only the button on which a press began acts, and only for the same record. A button that has come to the place of another one does not accept the mouse or touch for 0.5 seconds. A press in this time is not carried out later either; press again. Another button or menu that appears under the finger after a press does not react either. The keyboard is not stopped, except for the buttons in the result of a bulk action.",
+            "Operational Dashboard: also in Safari 26, the list of applications no longer moves when \"Needs attention\" changes while it is outside the screen.",
+            "Import: just after a press on \"Next\", or on \"Check status\" (which asks whether the import has started), the start button that appears at the same place does not accept the mouse or touch for 0.5 seconds either.",
+            "Data List: when \"Check status\" finds that everything is completed, the focus moves from the result to the first row of the list. Before, it was lost.",
+            "Not corrected yet: just after a dialog, a sheet, a menu, a list of options, a toast or a similar layer has closed, a second press at the same place can run a button behind it. An ordinary double click can be enough. A later version will correct this. At a width of 320px with text enlarged to 200%, the result of a save in the notification settings still changes the height of its row."
+          ]
+        },
+        "breaking": {
+          "ja": [
+            "一括操作の結果：「結果を閉じる」は、右上の X のボタンになりました。「状態を確認」と再試行は、見出しのすぐ下に並びます。Tab キーの順序は、「結果を閉じる」、「状態を確認」、再試行です。狭い画面では、見出しの下に 1 行の空きが残ることがあります。",
+            "一括操作の結果：使えなくなったボタンは、消えずに aria-disabled で残ります。再試行のボタンが消えるのは、再試行できる行がなくなったときだけです。",
+            "通知の設定と、組織の設定の通知の標準：保存に失敗したか、結果が不明な場合の見た目を変えました。Switch のそばに「保存に失敗」などの短い文を示します。押すと全文を示します。「保存されたかを確認」は、アイコンのボタンになりました。"
+          ],
+          "en": [
+            "Result of a bulk action: \"Close results\" is now an X at the upper right. \"Check status\" and the retry stand directly below the title. The order for the Tab key is \"Close results\", \"Check status\", retry. On a narrow screen, one empty line can remain below the title.",
+            "Result of a bulk action: a button that cannot be used stays with aria-disabled instead of being removed. The retry is removed only when nothing can be retried.",
+            "Notification settings, and the notification defaults of the organization settings: a save that failed or has an unknown result looks different. A short text, such as \"Not saved\", stands at the switch. Pressing it shows the full sentence. The button that verifies the save is now an icon."
+          ]
+        },
+        "migration": {
+          "ja": [
+            "導入済みの製品には、この修正は自動では入りません。使っている項目を v0.2.1 から入れ直し、依存する項目のファイルも上書きしてください。対象：operational-dashboard、notification-settings、organization-settings、import、import-and-export、bulk-actions、data-list、member-management、toast、notifications。",
+            "notification-settings、organization-settings、member-management は、自身のファイルが変わらないため、先頭の「Affected Registry items」にはありません。",
+            "confirmation、record-create、record-detail、record-edit、role-management は toast を使います。これらを使う製品は、toast を入れ直してください。profile-settings は settings を使いますが、利用者に見える変化はありません。settings だけを使う製品は、入れ直さなくてもかまいません。",
+            "ファイルを手で写している場合は、lib/press-origin.ts を加えてください。patterns/setting-status.tsx と pages/settings/notification-matrix.tsx は一緒に、pages/workflows/import.tsx と patterns/import-review.tsx も一緒に更新してください。",
+            "製品のテスト：ボタンが動くか、結果が替わった直後に押すテストは、0.5 秒待ってください。Import の開始のボタンも同じです。止めた時計（fake timers）を使うテストでは、時計を進めてください。",
+            "製品のテスト（一括操作の結果）：「結果を閉じる」は、見えている文ではなく、role と名前で選んでください。ボタンがないことを確かめるテストは、aria-disabled を確かめるように変えてください。",
+            "一括操作の payload には、JSON.stringify で文字列にできる値を渡し、描画のたびに違う値にしないでください。描画のたびに違う値にすると、「結果を閉じる」と再試行が押せないままになります。",
+            "BulkResultAlert に、useBulkAction を使わずに結果を渡す場合：summary に action、payload、target と、すべての行の id を入れ、すべての行がそろってから渡してください。一部だけを渡すと、エラーになることがあります。テストのデータも同じです。",
+            "BulkResultAlert は、再試行と「状態を確認」の処理中も画面に残してください。「状態を確認」に処理中の表示を出すには、押してから 1 秒以内に retrying を true にしてください。",
+            "ImportResultSummary：どの処理の結果かを、resultKey で渡せます。ImportResultSummary の外に自分の再処理のボタンを置く場合は、そのボタンを囲む要素に、resultKey と同じ値の data-result-key を付けてください。付けないと、そのボタンでは誤った押下を防げません。",
+            "SettingSaveStatus：ページの別の場所で同じ結果を読み上げる場合は、announce に false を渡してください。"
+          ],
+          "en": [
+            "This correction does not reach an installed product by itself. Install the items that you use again from v0.2.1, and also overwrite the files of the items they depend on. Items: operational-dashboard, notification-settings, organization-settings, import, import-and-export, bulk-actions, data-list, member-management, toast, notifications.",
+            "notification-settings, organization-settings and member-management are not in \"Affected Registry items\" at the top, because their own files do not change.",
+            "confirmation, record-create, record-detail, record-edit and role-management use toast: if you use one of them, install toast again. profile-settings uses settings, but nothing changes for its users. If you use only settings, you do not have to install it again.",
+            "If you copy the files by hand, add lib/press-origin.ts. Update patterns/setting-status.tsx together with pages/settings/notification-matrix.tsx, and pages/workflows/import.tsx together with patterns/import-review.tsx.",
+            "Tests of the product: a test that presses just after a button has moved or a result has changed must wait 0.5 seconds. This includes the start button of Import. With fake timers, advance the clock.",
+            "Tests of the product (result of a bulk action): select \"Close results\" by role and name, not by visible text. Where a test expects that a button is absent, check aria-disabled instead.",
+            "The payload of a bulk action must be a value that JSON.stringify can write, and it must not be different at every rendering. If it is different at every rendering, \"Close results\" and the retry cannot be pressed.",
+            "If you pass a result to BulkResultAlert without useBulkAction: put action, payload, target and the id of every row in summary, and pass it when all its rows are there. A summary with only some of these can cause an error. The same applies to test data.",
+            "Keep BulkResultAlert on the page while a retry or \"Check status\" is running. To show \"Check status\" as loading, set retrying to true within 1 second after the press.",
+            "ImportResultSummary: resultKey names the job of the result. If you place your own retry button outside ImportResultSummary, put data-result-key with the value of resultKey on the element around it. Without it, wrong presses on that button are not prevented.",
+            "SettingSaveStatus: pass false to announce if another part of the page already announces the same result."
+          ]
+        },
+        "security": {
+          "ja": [],
+          "en": []
+        }
+      }
     }
   }
 }
