@@ -13,7 +13,17 @@ const callbackOf = (node) => node?.arguments?.at(-1)?.type === "ArrowFunctionExp
   node?.arguments?.at(-1)?.type === "FunctionExpression" ? node.arguments.at(-1) : null
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
-function sourceIndex(source, file) {
+// The last parsed source. The callers ask about many tests of one file in a row, and the index is only read.
+let lastIndex = null
+
+export function sourceIndex(source, file) {
+  if (lastIndex?.source === source && lastIndex.file === file) return lastIndex.index
+  const index = parseIndex(source, file)
+  lastIndex = { source, file, index }
+  return index
+}
+
+function parseIndex(source, file) {
   let ast
   try { ast = parse(source, { sourceType: "module", sourceFilename: file, plugins: ["typescript", "jsx"] }) }
   catch { return null }
@@ -340,8 +350,11 @@ function registrations(index, node) {
   return output
 }
 
-/** Accept only a skip whose declaration, lexical scope, literal reason and project condition are proven. */
-export function checkedInRuntimeSkip(test, annotation, runnerCli, report, repo) {
+/**
+ * The value of the condition of a checked-in skip for the project of the test: true (skipped) or false (runs).
+ * null if the declaration, lexical scope, literal reason or project condition cannot be proven from the source.
+ */
+export function runtimeSkipCondition(test, annotation, runnerCli, report, repo) {
   if (!object(annotation) || Object.keys(annotation).sort().join() !== "description,location,type" ||
       annotation.type !== "skip" || typeof annotation.description !== "string" || !annotation.description ||
       !object(annotation.location) || Object.keys(annotation.location).sort().join() !== "column,file,line" ||
@@ -349,32 +362,32 @@ export function checkedInRuntimeSkip(test, annotation, runnerCli, report, repo) 
       !Number.isSafeInteger(annotation.location.column) || annotation.location.column < 1 ||
       typeof test?.file !== "string" || basename(test.file) !== test.file || !test.file.endsWith(".spec.ts") ||
       !isAbsolute(runnerCli ?? "") || !runnerCli.endsWith("/node_modules/playwright/cli.js") ||
-      annotation.location.file !== join(resolve(runnerCli, "../../.."), "preview/tests", test.file)) return false
+      annotation.location.file !== join(resolve(runnerCli, "../../.."), "preview/tests", test.file)) return null
   let source
-  try { source = readFileSync(join(repo, "preview/tests", test.file), "utf8") } catch { return false }
+  try { source = readFileSync(join(repo, "preview/tests", test.file), "utf8") } catch { return null }
   const index = sourceIndex(source, test.file)
   const declared = reportDeclaration(report, test)
-  if (!index || !declared) return false
+  if (!index || !declared) return null
   const testCalls = index.calls.filter((node) => call(node, "test") &&
     node.loc.start.line === declared.spec.line && same(index.scopes(node), declared.scopes))
     .flatMap((node) => (registrations(index, node) ?? [])
       .filter((entry) => entry.title === declared.spec.title)
       .map((entry) => ({ node, bindings: entry.bindings })))
-  if (testCalls.length !== 1) return false
+  if (testCalls.length !== 1) return null
   const testCall = testCalls[0].node
   const bindings = testCalls[0].bindings
   const skipCalls = index.calls.filter((node) => call(node, "test", "skip") &&
     node.callee.property.loc.start.line === annotation.location.line &&
     node.callee.property.loc.start.column + 1 === annotation.location.column &&
     node.arguments.length === 2 && string(node.arguments[1]) === annotation.description)
-  if (skipCalls.length !== 1) return false
+  if (skipCalls.length !== 1) return null
   const skip = skipCalls[0]
   let callback = index.parent.get(skip)
   while (callback && !["ArrowFunctionExpression", "FunctionExpression"].includes(callback.type)) callback = index.parent.get(callback)
   const registration = index.parent.get(callback)
   if (registration === testCall && callbackOf(testCall) === callback && directSkip(callback, skip, false))
-    return stableBindings(callback, skip.arguments[0], bindings.keys()) &&
-      condition(skip.arguments[0], callback, test.project, bindings) === true
+    return stableBindings(callback, skip.arguments[0], bindings.keys())
+      ? condition(skip.arguments[0], callback, test.project, bindings) : null
   if (call(registration, "test", "describe") && index.direct(skip) &&
       skip.arguments[0]?.type === "ArrowFunctionExpression" && skip.arguments[0].body?.type !== "BlockStatement") {
     const predicate = skip.arguments[0]
@@ -382,13 +395,18 @@ export function checkedInRuntimeSkip(test, annotation, runnerCli, report, repo) 
     const testScopes = index.scopes(testCall)
     return !!modifierScopes?.length && !!testScopes &&
       same(modifierScopes, testScopes.slice(0, modifierScopes.length)) &&
-      stableBindings(predicate, predicate.body) &&
-      condition(predicate.body, predicate, test.project) === true
+      stableBindings(predicate, predicate.body)
+      ? condition(predicate.body, predicate, test.project) : null
   }
   if (!call(registration, "test", "beforeEach") || callbackOf(registration) !== callback ||
-      !index.direct(registration) || !directSkip(callback, skip, true)) return false
+      !index.direct(registration) || !directSkip(callback, skip, true)) return null
   const hookScopes = index.scopes(registration)
   const testScopes = index.scopes(testCall)
-  if (!hookScopes || !testScopes || !same(hookScopes, testScopes.slice(0, hookScopes.length))) return false
-  return stableBindings(callback, skip.arguments[0]) && condition(skip.arguments[0], callback, test.project) === true
+  if (!hookScopes || !testScopes || !same(hookScopes, testScopes.slice(0, hookScopes.length))) return null
+  return stableBindings(callback, skip.arguments[0]) ? condition(skip.arguments[0], callback, test.project) : null
+}
+
+/** Accept only a skip whose declaration, lexical scope, literal reason and project condition are proven. */
+export function checkedInRuntimeSkip(test, annotation, runnerCli, report, repo) {
+  return runtimeSkipCondition(test, annotation, runnerCli, report, repo) === true
 }

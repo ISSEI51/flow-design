@@ -102,6 +102,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run quality:source
+      # The skip conditions that the evaluation of a complete run must be able to read, checked without a browser.
+      - run: npm run quality:skips
       - run: npm run quality:plan:test
       - run: npm ls --all
       - run: npm run quality:licenses
@@ -116,7 +118,7 @@ jobs:
       - run: npm run site:typecheck
       - run: npm run registry:verify
       - run: node --test scripts/registry/tests/artifact-integrity.test.mjs scripts/registry/tests/release-v011.test.mjs scripts/registry/tests/release-v012.test.mjs scripts/registry/tests/release-v013.test.mjs scripts/registry/tests/release-v014.test.mjs scripts/registry/tests/release-v015.test.mjs scripts/registry/tests/release-v020.test.mjs scripts/registry/tests/release-v021.test.mjs scripts/registry/tests/release-v022.test.mjs
-      - run: node --test scripts/quality/github-artifact.test.mjs scripts/quality/publication-gate.test.mjs scripts/quality/site-update-gate.test.mjs scripts/quality/site-update-artifact.test.mjs scripts/quality/install-steps.test.mjs scripts/quality/shadcn-pin.test.mjs scripts/quality/install-check-docs.test.mjs scripts/quality/check-source-archive.test.mjs scripts/quality/check-release-http.test.mjs scripts/quality/preview-full-ci.test.mjs scripts/quality/parallel-full-ci.test.mjs scripts/quality/parallel-chromium-lanes.test.mjs scripts/quality/parallel-webkit-lanes.test.mjs scripts/quality/verify-release-date-only.test.mjs scripts/quality/release-date-integration-fixture.test.mjs scripts/quality/date-only-ci.test.mjs scripts/quality/full-reuse.test.mjs scripts/verify/full-scripts.test.mjs scripts/verify/lock.test.mjs scripts/verify/local-ci.test.mjs scripts/verify/verdict-entry.test.mjs scripts/verify/parallel-lane.test.mjs scripts/verify/apt-sources.test.mjs scripts/verify/quality-summary.test.mjs scripts/verify/check-skill-fixtures.test.mjs scripts/verify/measure-runtime-versions.test.mjs scripts/verify/runner-info.test.mjs site/scripts/gallery-capture-evidence.test.mjs
+      - run: node --test scripts/quality/github-artifact.test.mjs scripts/quality/publication-gate.test.mjs scripts/quality/site-update-gate.test.mjs scripts/quality/site-update-artifact.test.mjs scripts/quality/install-steps.test.mjs scripts/quality/shadcn-pin.test.mjs scripts/quality/install-check-docs.test.mjs scripts/quality/check-source-archive.test.mjs scripts/quality/check-release-http.test.mjs scripts/quality/preview-full-ci.test.mjs scripts/quality/parallel-full-ci.test.mjs scripts/quality/check-skips.test.mjs scripts/quality/parallel-chromium-lanes.test.mjs scripts/quality/parallel-webkit-lanes.test.mjs scripts/quality/verify-release-date-only.test.mjs scripts/quality/release-date-integration-fixture.test.mjs scripts/quality/date-only-ci.test.mjs scripts/quality/full-reuse.test.mjs scripts/verify/full-scripts.test.mjs scripts/verify/lock.test.mjs scripts/verify/local-ci.test.mjs scripts/verify/verdict-entry.test.mjs scripts/verify/parallel-lane.test.mjs scripts/verify/apt-sources.test.mjs scripts/verify/quality-summary.test.mjs scripts/verify/check-skill-fixtures.test.mjs scripts/verify/measure-runtime-versions.test.mjs scripts/verify/runner-info.test.mjs site/scripts/gallery-capture-evidence.test.mjs
       - run: npm run quality:site
       - run: node --test scripts/verify/install-browsers.test.mjs
       - run: npm run quality:artifact
