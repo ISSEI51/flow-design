@@ -26,6 +26,7 @@ import { groupNotifications, type NotificationLike } from "@/patterns/notificati
 // - 一括既読で読み込んでいない通知も対象になる場合（cursor）は、そのことを範囲の文に示す。
 // - 本文の表示の可否（canViewContent）が false の通知は、本文を表示せず、集約もしない。
 // - 押したボタン（一括既読、新着の表示）が消えた場合は、見出し（または最初の新着）へフォーカスを移す。
+// - 下以外の向きに開いた Popover では、一覧の中をポインターで押した後に行が消えても、高さと見出しの位置を保つ（下の held）。
 //
 // この部品が持たないもの（製品の責務）
 // - 容器の選択と開閉、通知センターの配置（Header の右側、Header がなければ Sidebar の下部）。
@@ -111,6 +112,36 @@ function NotificationCenter<T extends NotificationLike>({
   const rootRef = React.useRef<HTMLDivElement>(null)
   const Heading = headingLevel === 1 ? "h1" : "h2"
 
+  // 下以外の向きに開いた Popover は、内容が低くなると、トリガーに合わせて置き直され、見出しの行が下がる。「既読にする」で行が
+  // 消えると、同じ場所に「すべて既読にする」が来て、2 回目の押下で残りがすべて既読になる。そのため、一覧の中をポインターで
+  // 押したときの高さを、高さの下限にする（内容が増えれば高くなる）。マウスで押した後にマウスが Popover から出るか、絞り込みか
+  // 画面の大きさが変わると、下限をなくす。タッチとペンで押した後は、出たことを数えない（離すたびに pointerleave が届き、
+  // 前に使ったマウスの pointerleave も、タップの後に届くことがある）。キーボードの操作では保たない。
+  const [held, setHeld] = React.useState<number | null>(null)
+  const isHeld = held !== null
+  // WebKit は、タップの click の pointerType を mouse とするため、pointerdown で読む
+  const pressedBy = React.useRef("")
+  const popoverOf = () => rootRef.current?.closest<HTMLElement>("[data-slot=popover-content]") ?? null
+  const holdHeight = (event: React.MouseEvent) => {
+    const popover = popoverOf()
+    // キーボードと支援技術の click は、detail が 0
+    if (event.detail > 0 && popover && popover.dataset.side !== "bottom") setHeld(parseFloat(getComputedStyle(rootRef.current!).height))
+  }
+  React.useLayoutEffect(() => {
+    if (!isHeld) return
+    const popover = popoverOf()
+    const release = () => setHeld(null)
+    const onLeave = (event: PointerEvent) => {
+      if (pressedBy.current === "mouse" && event.pointerType === "mouse") release()
+    }
+    popover?.addEventListener("pointerleave", onLeave)
+    window.addEventListener("resize", release)
+    return () => {
+      popover?.removeEventListener("pointerleave", onLeave)
+      window.removeEventListener("resize", release)
+    }
+  }, [isHeld])
+
   const showList = feed.status === "ready" || feed.status === "refreshing"
   const visible = React.useMemo(() => (filter === "unread" ? feed.items.filter((n) => !n.read) : feed.items), [feed.items, filter])
   // 本文を表示しない通知は集約しない（集約のタイトルに本文が含まれるため）
@@ -189,7 +220,7 @@ function NotificationCenter<T extends NotificationLike>({
     : null
 
   return (
-    <div ref={rootRef} data-slot="notification-center" className={cn("flex min-h-0 min-w-0 flex-col", className)}>
+    <div ref={rootRef} data-slot="notification-center" className={cn("flex min-h-0 min-w-0 flex-col", className)} style={isHeld ? { minHeight: held } : undefined}>
       {/* 一覧の上に失敗の Alert と新着が加わると、既読のボタンが、別の通知のボタンの位置に来る */}
       <PressOrigin records={["data-row-id", "data-read-all"]} />
       {/* 見出しの行の高さは、新着のボタンの有無で変えない（右の場所を最初から確保する）。
@@ -237,7 +268,10 @@ function NotificationCenter<T extends NotificationLike>({
               size="sm"
               aria-pressed={filter === value}
               className="pointer-coarse:min-h-12"
-              onClick={() => setFilter(value)}
+              onClick={() => {
+                setHeld(null)
+                setFilter(value)
+              }}
             >
               {text}
             </Button>
@@ -308,7 +342,10 @@ function NotificationCenter<T extends NotificationLike>({
         // ページの中の一覧（専用のページ）には付けない。ページの一部の一覧では、端に達した後のスクロールを文書に続ける
         // （Chromium は範囲がない要素の指定も扱うため、付けると、収まる一覧の上のホイールで文書が動かない。
         // docs/web/patterns/notifications.md）。Sheet の中では、一覧はスクロールの領域でないため指定しない。
-        className={cn("mt-2 min-h-0 min-w-0 in-[[data-slot=popover-content]]:overscroll-contain", scrollClassName)}
+        // 高さを保つ間は、空いた場所を一覧の下に置く（footer の位置を保つ）
+        className={cn("mt-2 min-h-0 min-w-0 in-[[data-slot=popover-content]]:overscroll-contain", isHeld && "grow", scrollClassName)}
+        onPointerDownCapture={(event) => (pressedBy.current = event.pointerType)}
+        onClickCapture={holdHeight}
         onFocus={() => (listFocused.current = true)}
         onBlur={(event) => {
           const el = event.target
