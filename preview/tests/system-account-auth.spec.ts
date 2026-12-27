@@ -159,6 +159,7 @@ test.describe("Layout", () => {
     // 最後の操作までキーボードで移動でき、スクロールして表示される
     const last = scroller.getByRole("button", { name: "Microsoft でログイン" })
     await last.focus()
+    await expect(last).toBeFocused()
     await expect(last).toBeInViewport()
     // WebKit は、フォーカスを移した後のフレームでスクロールする
     const l = await settledFocusRect(page)

@@ -995,6 +995,7 @@ test.describe("Create & Edit in the app", () => {
     await expect(actions).toHaveAttribute("data-sticky")
     for (const id of ["#new-email", "#new-zip", "#new-address", "#new-note"]) {
       await page.locator(id).focus()
+      await expect(page.locator(id)).toBeFocused()
       await page.waitForTimeout(100)
       // WebKit は、フォーカスを移した後のフレームでスクロールする
       const field = await settledFocusRect(page)

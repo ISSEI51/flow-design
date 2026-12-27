@@ -6,7 +6,13 @@
  * test behaves as intended (run 52042172429). This check asks the same parser for the value of each condition, for each
  * test and project of `playwright test --list`, and fails if the parser cannot read one.
  *
- * Not checked: whether a test adds annotations before its skip, and a condition that has another value while the test runs.
+ * A skip or fixme of any other object is refused, because the evaluation accepts only test.skip(condition, "reason"):
+ * another name of test or of its info, a destructured skip, a test object of its own, a reference that is not called.
+ *
+ * Not checked:
+ * - whether a test adds annotations before its skip, and a condition that has another value while the test runs;
+ * - a skip in a file outside preview/tests, and one whose name is computed while the test runs (test[name]());
+ * - a function of a test file that receives the skip function through a parameter named { skip }.
  *
  * usage: node scripts/quality/check-skips.mjs
  */
@@ -29,6 +35,18 @@ export const RUN_CONDITIONS = Object.freeze([
 
 const named = (node, name) => node?.type === "Identifier" && node.name === name
 const isFunction = (node) => ["ArrowFunctionExpression", "FunctionExpression", "FunctionDeclaration"].includes(node?.type)
+const SKIPS = ["skip", "fixme"]
+/** The name of a member (a.skip, a["skip"], a?.skip), or null if it is computed. */
+const memberName = (node) => !["MemberExpression", "OptionalMemberExpression"].includes(node?.type) ? null
+  : !node.computed ? node.property.name ?? null : node.property.type === "StringLiteral" ? node.property.value
+  : node.property.type === "TemplateLiteral" && node.property.quasis.length === 1 ? node.property.quasis[0].value.cooked : null
+/** Does this pattern take skip or fixme out of an object? An own function may name one of its options so (fillCustomer). */
+function takesSkip(pattern, parent) {
+  if (pattern.type !== "ObjectPattern" || !pattern.properties.some((property) => property.type === "ObjectProperty" && SKIPS.includes(property.key.name ?? property.key.value))) return false
+  let owner = parent.get(pattern)
+  while (["AssignmentPattern", "ObjectProperty", "ObjectPattern", "ArrayPattern", "RestElement"].includes(owner?.type)) owner = parent.get(owner)
+  return !isFunction(owner) || ["CallExpression", "OptionalCallExpression"].includes(parent.get(owner)?.type)
+}
 const method = (node) => node?.type === "CallExpression" && node.callee.type === "MemberExpression"
   ? node.callee.property.name ?? node.callee.property.value : null
 /** `test`, `info`, `testInfo` or `test.info()`: the objects whose skip() and fixme() end a running test. */
@@ -69,11 +87,17 @@ export function checkSkips({ sources, report, repo, runConditions = RUN_CONDITIO
     const index = sourceIndex(source, file)
     if (!index) { problems.push(`${file}: the parser cannot read the file`); continue }
     const fileReport = { suites: report.suites.filter((suite) => suite.file === file) }
-    for (const node of index.calls) {
-      const kind = method(node)
-      if (!["skip", "fixme"].includes(kind) || !runner(node.callee.object)) continue
-      // A registration, test.skip("title", callback): checked above from the listing.
-      if (["StringLiteral", "TemplateLiteral"].includes(node.arguments[0]?.type) && isFunction(node.arguments.at(-1))) continue
+    for (const found of index.nodes) {
+      const kind = memberName(found)
+      if (!SKIPS.includes(kind) && !takesSkip(found, index.parent)) continue
+      const node = index.parent.get(found)
+      const called = SKIPS.includes(kind) && node.type === "CallExpression" && node.callee === found
+      // A registration, test.skip("title", callback) or test.describe.skip("title", callback): checked above from the listing.
+      const registration = called && ["StringLiteral", "TemplateLiteral"].includes(node.arguments[0]?.type) && isFunction(node.arguments.at(-1))
+      if (registration && (runner(found.object) || memberName(found.object) === "describe" && named(found.object.object, "test"))) continue
+      if (!called || !runner(found.object)) {
+        problems.push(`${file}:${found.loc.start.line}: ${source.slice(found.start, found.end).split("\n")[0]}: this check does not know this skip. Write test.skip(condition, "reason") in the test`); continue
+      }
       skips++
       const where = `${file}:${node.callee.property.loc.start.line}`
       const text = node.arguments[0] ? source.slice(node.arguments[0].start, node.arguments[0].end) : ""
@@ -115,7 +139,7 @@ function list(repo) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const repo = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "")
   const directory = join(repo, "preview/tests")
-  const sources = new Map(readdirSync(directory).filter((file) => file.endsWith(".ts")).sort().map((file) => [file, readFileSync(join(directory, file), "utf8")]))
+  const sources = new Map(readdirSync(directory, { recursive: true }).filter((file) => /\.[cm]?[jt]sx?$/.test(file)).sort().map((file) => [file, readFileSync(join(directory, file), "utf8")]))
   const { problems, skips, values } = checkSkips({ sources, report: list(repo), repo })
   for (const problem of problems) console.error(problem)
   if (problems.length) {

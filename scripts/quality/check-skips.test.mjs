@@ -49,6 +49,36 @@ test("a skip outside the forms of the evaluation is refused", () => {
   assert.equal(helper.problems.length, 1, "in a function that a test calls")
 })
 
+test("a skip that is called through another name is refused, because the evaluation accepts only test.skip", () => {
+  const inTest = (body, parameters = "{ isMobile }, ti") => `test("one", async (${parameters}) => {\n  ${body}\n})\n`
+  const cases = {
+    "another name of the test info": inTest('ti.skip(ti.project.name === "webkit-mobile", "r")'),
+    "a destructured skip": `const { skip } = test\n${inTest('skip(isMobile, "r")')}`,
+    "an import with another name": `import { test as it } from "@playwright/test"\n${inTest('it.skip(isMobile, "r")')}`,
+    "an extended test object": `const mine = base.extend({})\n${inTest('mine.skip(isMobile, "r")')}`,
+    "a function of a helper file": `import { test as base } from "@playwright/test"\nexport function onDesktop(v) {\n  base.skip(v, "r")\n}\n${inTest("onDesktop(isMobile)")}`,
+    "a destructured test info": inTest('skip(isMobile, "r")', "{ isMobile }, { skip }"),
+    "a renamed skip": `const { skip: leave } = test\n${inTest('leave(isMobile, "r")')}`,
+    "a reference that is not called": `const leave = test.skip\n${inTest('leave(isMobile, "r")')}`,
+    "call()": inTest('test.skip.call(test, isMobile, "r")'),
+    "a cast": inTest('(test as any).skip(isMobile, "r")'),
+    "an optional call": inTest('test?.skip(isMobile, "r")'),
+    "a name in a string": inTest('ti["fixme"](isMobile, "r")'),
+    "a registration of another object": `it.skip("two", async () => {})\n${inTest("")}`,
+  }
+  for (const [name, source] of Object.entries(cases)) {
+    const { problems, skips } = check(source, [['test("one"', "one"]])
+    assert.equal(problems.length, 1, `${name}: ${problems.join("\n")}`)
+    assert.match(problems[0], /^case\.spec\.ts:\d+: .*this check does not know this skip/, name)
+    assert.equal(skips, 0, name)
+  }
+  // Names that have nothing to do with a skipped test
+  const own = `async function fill(page, { skip }: { skip?: string } = {}) {\n  if (skip !== "code") await page.fill("#code", "1")\n}\n${inTest('await fill(page, { skip: "code" })')}`
+  assert.deepEqual(check(own, [['test("one"', "one"]]).problems, [])
+  const describe = 'test.describe.skip("later", () => {\n  test("one", async () => {})\n})\n'
+  assert.deepEqual(check(describe, [['test("one"', "one"]], { expectedStatus: "skipped", annotations: [{ type: "skip", description: "r" }] }).problems, [])
+})
+
 test("a skip of a describe or a beforeEach is checked for each test in its scope", () => {
   const source = (skip) => `test.describe("scope", () => {\n  ${skip}\n  test("one", async () => {})\n  test("two", async () => {})\n})\n`
   const run = (skip) => check(source(skip), [['test("one"', "one"], ['test("two"', "two"]], { scope: "scope" })
