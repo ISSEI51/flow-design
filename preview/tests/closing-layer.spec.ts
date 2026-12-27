@@ -163,8 +163,8 @@ test.describe("閉じた面を押した場所での次の押下", { tag: "@webki
   }
 
   for (const kind of ["dialog", "popover", "menu", "select", "toast"]) {
-    test(`${kind}：時間の中で始めた押下は、時間が終わった後に離しても、後ろの操作を動かさない。次の押下は動かす`, async ({ page }, info) => {
-      test.skip(info.project.name === "webkit-mobile", "tap は保持できない")
+    test(`${kind}：時間の中で始めた押下は、時間が終わった後に離しても、後ろの操作を動かさない。次の押下は動かす`, async ({ page, isMobile, browserName }, info) => {
+      test.skip(isMobile && browserName === "webkit", "tap は保持できない")
       const at = await open(page, kind)
       await press(page, info, at)
       await expect(innerOf(page, kind)).toBeHidden()
@@ -181,8 +181,8 @@ test.describe("閉じた面を押した場所での次の押下", { tag: "@webki
     })
   }
 
-  test("止めた押下が、離すか、スクロールで取り消されると、受け取りを外す", async ({ page }, info) => {
-    test.skip(info.project.name === "webkit-mobile", "tap は保持できない")
+  test("止めた押下が、離すか、スクロールで取り消されると、受け取りを外す", async ({ page, isMobile, browserName }, info) => {
+    test.skip(isMobile && browserName === "webkit", "tap は保持できない")
     await watchListeners(page)
     const at = await open(page, "dialog")
     expect(await listening(page)).toBe(true)
@@ -368,8 +368,8 @@ test.describe("止めない操作", { tag: "@webkit" }, () => {
     })
   }
 
-  test("止めた押下を保持している間も、キーボードは動く", async ({ page }, info) => {
-    test.skip(info.project.name === "webkit-mobile", "tap は保持できない")
+  test("止めた押下を保持している間も、キーボードは動く", async ({ page, isMobile, browserName }, info) => {
+    test.skip(isMobile && browserName === "webkit", "tap は保持できない")
     const at = await open(page, "dialog")
     await press(page, info, at)
     await expect(innerOf(page, "dialog")).toBeHidden()
@@ -383,8 +383,8 @@ test.describe("止めない操作", { tag: "@webkit" }, () => {
     expect(await count(page, "behind")).toBe(1)
   })
 
-  test("マウスの右のボタンは止めない", async ({ page }, info) => {
-    test.skip(!["desktop", "webkit"].includes(info.project.name), "マウスだけ")
+  test("マウスの右のボタンは止めない", async ({ page, isMobile }, info) => {
+    test.skip(isMobile, "マウスだけ")
     const at = await open(page, "dialog")
     await press(page, info, at)
     await expect(innerOf(page, "dialog")).toBeHidden()
