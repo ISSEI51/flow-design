@@ -1341,7 +1341,8 @@ test.describe("press origin: a confirmation whose target changes while it is ope
   test.describe("device pixel ratio 1", () => {
     // CI の webkit-mobile（既定は 3）は、trace を記録すると広い画面の描画が遅い（data-display.spec.ts の同じ指定を参照）
     test.use({ deviceScaleFactor: 1 })
-    test("Member Management: a selected member becomes an owner while a bulk change is confirmed; a repeated press sends nothing", async ({ page, isMobile }) => {
+    /** 高橋 健と田中 美咲のロールの一括の変更の確認を、狭い画面の大きさで開く */
+    async function openBulkRole(page: Page) {
       await page.setViewportSize({ width: 1280, height: 900 })
       await reference(page, "pages-member-management")
       const row = (name: string) => page.getByTestId("members-list").getByRole("row").filter({ hasText: name })
@@ -1351,11 +1352,28 @@ test.describe("press origin: a confirmation whose target changes while it is ope
       await page.getByTestId("members-bulk-role-rol_hq_viewer").click({ scroll: "none" })
       // 選んだ後に、狭い画面の大きさにする
       await page.setViewportSize({ width: 390, height: 844 })
-      const { dialog, notice, acknowledge, run } = partsOf(page.getByTestId("members-bulk-confirm"))
-      await openedOverlay(dialog)
+      const parts = partsOf(page.getByTestId("members-bulk-confirm"))
+      await openedOverlay(parts.dialog)
+      return parts
+    }
+    const roleOfTakahashi = (page: Page) =>
+      page.evaluate(() => (window as Any).__fdReference.control.data().members.find((m: Any) => m.userId === "usr_takahashi" && m.workspaceId === "ws_hq").roleId)
+    const bulkRequests = (page: Page) => page.evaluate(() => (window as Any).__fdReference.control.requests().filter((r: Any) => r.mutation).length as number)
+    // 田中 美咲が所有者になると、権限の確認と一覧の取得し直しが同時に始まる。どちらの応答が先に届くかで、Dialog の変わり方が違う
+    // （run 52145307543 では一覧が先に届いた）。2 つの順序を、応答を保留して決める
+    test("Member Management: a selected member becomes an owner while a bulk change is confirmed; a repeated press sends nothing", async ({ page, isMobile }) => {
+      const { dialog, notice, acknowledge, run } = await openBulkRole(page)
       const runBox = await boxOf(run)
+      // 権限の確認が先に届く：知らせと新しい内容が、同時に現れる
+      await control(page, "hold", "members.list")
       await control(page, "setMemberRole", "ws_hq", "usr_tanaka", "rol_hq_owner")
+      // 確認の前と、確認の後（新しい権限）の、一覧の要求
+      await expect.poll(() => page.evaluate(() => (window as Any).__fdReference.control.held().filter((h: Any) => h.kind === "members.list").length)).toBe(2)
+      await expect(notice).toHaveCount(0)
+      await control(page, "unhold", "members.list")
+      await control(page, "release", { kind: "members.list" })
       await expect(notice).toBeVisible()
+      await expect(dialog).not.toContainText("田中 美咲")
       await settled(acknowledge)
       await expect(acknowledge).toBeEnabled()
       await expectSamePlace(run, runBox)
@@ -1367,7 +1385,47 @@ test.describe("press origin: a confirmation whose target changes while it is ope
       await tap(page, isMobile, at)
       await afterPress(page)
       await expect(dialog).toBeVisible()
-      expect(await page.evaluate(() => (window as Any).__fdReference.control.data().members.find((m: Any) => m.userId === "usr_takahashi" && m.workspaceId === "ws_hq").roleId)).not.toBe("rol_hq_viewer")
+      expect(await bulkRequests(page)).toBe(0)
+      expect(await roleOfTakahashi(page)).not.toBe("rol_hq_viewer")
+    })
+    test("Member Management: the list arrives before the check of the permissions; the notice does not move the action, and when the new details move it, it takes no press", async ({ page, isMobile }) => {
+      const { dialog, notice, acknowledge, run } = await openBulkRole(page)
+      const runBox = await boxOf(run)
+      await control(page, "hold", "access.get")
+      await control(page, "setMemberRole", "ws_hq", "usr_tanaka", "rol_hq_owner")
+      // 知らせだけが現れる。前の内容の場所は、権限の確認が終わるまで残る
+      await expect(notice).toBeVisible()
+      await expectSamePlace(run, runBox)
+      await settled(acknowledge)
+      const box = await boxOf(acknowledge)
+      await tap(page, isMobile, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
+      await expect(acknowledge).toHaveAttribute("aria-pressed", "true")
+      await expect(run).toBeDisabled()
+      await expectSamePlace(run, runBox)
+      const before = await boxOf(dialog)
+      await holdSettling(page)
+      await control(page, "unhold", "access.get")
+      await control(page, "release", { kind: "access.get" })
+      // 製品の内容だけが短くなる：Dialog は上下に半分ずつ縮み、実行のボタンが動く。動いたボタンは、すぐには押せない
+      await expect(run).toBeEnabled()
+      await expect(dialog).not.toContainText("田中 美咲")
+      const [after, moved] = [await boxOf(dialog), await boxOf(run)]
+      expect(before.height - after.height).toBeGreaterThan(20)
+      expect(runBox.y - moved.y).toBeCloseTo((before.height - after.height) / 2, 1)
+      await expect(run).toHaveCSS("pointer-events", "none")
+      // 動く前の位置と、動いた後の位置
+      for (const place of [runBox, moved]) {
+        const at = { x: place.x + place.width / 2, y: place.y + place.height / 2 }
+        expect(at.y).toBeGreaterThan(moved.y)
+        expect(at.y).toBeLessThan(moved.y + moved.height)
+        await tap(page, isMobile, at)
+        await afterPress(page)
+        await expect(dialog).toBeVisible()
+        expect(await bulkRequests(page)).toBe(0)
+      }
+      expect(await roleOfTakahashi(page)).not.toBe("rol_hq_viewer")
+      await letSettle(page)
+      await settled(run)
     })
   })
 
