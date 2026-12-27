@@ -277,7 +277,7 @@ Dialog と Sheet の中の操作は、その中で `useBlockedPress` を使う�
 - 支援技術が送る、ポインターもキーも伴わない click には関わらない。
 - shadow root の中でも、操作は動く。`open` の場合は、最初に行の操作を押した後から規則が働く。`closed` の場合は、規則は働かない。
 - `PressOrigin` は、部品の描画の直後の位置を比べる。Popover のように、内容の高さが変わった後に面が置き直される場合、その移動は分からない。面の中の見出しと操作を動かさない配置を選ぶ（[notifications.md](notifications.md#新着と閲覧の位置) の `NotificationCenter` は、押した後に高さを保つ）。
-- 使う部品：Operational Dashboard、通知の種類と受け取り方の表、`ImportResultSummary`、Import のページ（開始のボタンと、`ImportResultSummary` の外の再処理のボタン）、`Toaster`、`NotificationCenter`。`BulkResultAlert` は、同じファイルの `usePressOrigin` を使う（[bulk-actions.md](bulk-actions.md#結果の中のボタン)）。Registry から 1 つずつ入れる場合も、`registryDependencies` で `lib/press-origin.ts` が一緒に入る。
+- 使う部品：Operational Dashboard、通知の種類と受け取り方の表、`ImportResultSummary`、Import のページ（開始のボタンと、`ImportResultSummary` の外の再処理のボタン）、`Toaster`、`NotificationCenter`、`ConfirmActionDialog`。`BulkResultAlert` は、同じファイルの `usePressOrigin` を使う（[bulk-actions.md](bulk-actions.md#結果の中のボタン)）。Registry から 1 つずつ入れる場合も、`registryDependencies` で `lib/press-origin.ts` が一緒に入る。
 
 **閉じた面を押した場所の次の押下。** Dialog、Alert Dialog、Sheet、Drawer、Popover、Dropdown Menu、Select、Combobox、Date Picker、Command Dialog、Toast は、押した結果か照会の応答で閉じる。ダブルクリックの 2 回目や、反応がないと思ってもう一度押した押下が、後ろの操作に届かないように、これらの部品が [`registry/lib/closed-layer.ts`](../../../registry/lib/closed-layer.ts) で止める。製品のコードには何も加えない。
 
