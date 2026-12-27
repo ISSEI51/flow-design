@@ -1,5 +1,6 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test"
 
+import { acceptsPointer } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // 閉じた面を押した場所での次の押下を、後ろの操作に渡さない（registry/lib/closed-layer.ts）。
@@ -91,6 +92,7 @@ async function reopen(page: Page, kind: string): Promise<At> {
   else await page.evaluate(() => (window as Any).__layer.set(true))
   const inner = innerOf(page, kind)
   // 開く動きが終わり、操作が止まるまで待つ（trial の click は、実際の押下を送るため使わない）
+  await acceptsPointer(inner)
   await inner.hover()
   const box = (await inner.boundingBox())!
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 }

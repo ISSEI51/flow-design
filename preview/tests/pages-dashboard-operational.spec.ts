@@ -4,7 +4,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { JOB_STEP_MS, type ReferenceBackend } from "../src/reference"
 import { OperationalDashboardDiagnostics } from "./operational-dashboard-diagnostics"
-import { openedOverlay } from "./helpers"
+import { clickAccepted, openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Operational Dashboard（#/pages-operational-dashboard）の検品。
@@ -268,10 +268,10 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     await expect(item).toBeFocused()
     // キャンセルの要求が届かなかった（結果が不明）：処理が続いているため、もう一度キャンセルできる（同じ要求として送り直す）
     await page.evaluate(() => window.__fdReference!.control.failNext("jobs.cancel", "network-before", 1))
-    await item.getByRole("button", { name: "キャンセル" }).click()
+    await clickAccepted(item.getByRole("button", { name: "キャンセル" }))
     await expect(item).toContainText("キャンセルの要求が届いたかを確認できません")
     await expect(item).toHaveAttribute("data-state", "queued")
-    await item.getByRole("button", { name: "キャンセル" }).click()
+    await clickAccepted(item.getByRole("button", { name: "キャンセル" }))
     await expect(item).toHaveAttribute("data-state", "cancel-requested")
     await expect(item).toContainText("キャンセルを要求しました")
     await expect(item).not.toContainText("キャンセルしました")
@@ -304,7 +304,7 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     // 承認：結果が確定したら、行に結果を示す（行を消さない）。処理した件数が増える
     const id = before.pendingIds[0]
     const processedBefore = Number(await metricValue(page, "ops-processed").getAttribute("value"))
-    await page.getByTestId(`ops-approve-${id}`).click()
+    await clickAccepted(page.getByTestId(`ops-approve-${id}`))
     await expect(page.getByTestId(`ops-application-done-${id}`)).toHaveText("承認しました")
     // 押したボタンの代わりに、結果へフォーカスを移す。結果は読み上げの領域で伝える
     await expect(page.getByTestId(`ops-application-done-${id}`)).toBeFocused()
@@ -315,26 +315,26 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     await page.getByTestId("ops-auto").click()
     const id2 = before.pendingIds[1]
     await page.evaluate(() => window.__fdReference!.control.failNext("applications.decide", "network-after", 1))
-    await page.getByTestId(`ops-approve-${id2}`).click()
+    await clickAccepted(page.getByTestId(`ops-approve-${id2}`))
     await expect(page.getByTestId(`ops-application-unknown-${id2}`)).toBeVisible()
     await expect(page.getByTestId(`ops-approve-${id2}`)).toHaveCount(0)
     // この画面で送った処理の結果が不明：対応が必要な事項の先頭（重大）にも示す
     await expect(page.getByTestId("ops-issue-list").locator(`li[data-issue-id="item:${id2}"]`)).toHaveAttribute("data-severity", "critical")
-    await page.getByTestId(`ops-application-check-${id2}`).click()
+    await clickAccepted(page.getByTestId(`ops-application-check-${id2}`))
     await expect(page.getByTestId(`ops-application-done-${id2}`)).toHaveText("承認しました")
     const decides = await page.evaluate(() => window.__fdReference!.control.requests().filter((r) => r.kind === "applications.decide").length)
     expect(decides).toBe(2)
 
     // 却下は取り消せないため、確認の後に実行する。確認をやめた場合は、押した却下のボタンへフォーカスを戻す
     const id3 = before.pendingIds[2]
-    await page.getByTestId(`ops-reject-${id3}`).click()
+    await clickAccepted(page.getByTestId(`ops-reject-${id3}`))
     const dialog = page.getByRole("alertdialog")
     await expect(dialog).toContainText("却下した申込は、元に戻せません。")
     await expect(dialog.getByRole("button", { name: "キャンセル" })).toBeFocused()
     await dialog.getByRole("button", { name: "キャンセル" }).click()
     await expect(dialog).toHaveCount(0)
     await expect(page.getByTestId(`ops-reject-${id3}`)).toBeFocused()
-    await page.getByTestId(`ops-reject-${id3}`).click()
+    await clickAccepted(page.getByTestId(`ops-reject-${id3}`))
     await dialog.getByRole("button", { name: "却下する" }).click()
     await expect(dialog).toHaveCount(0)
     await expect(page.getByTestId(`ops-application-done-${id3}`)).toHaveText("却下しました")
@@ -347,7 +347,7 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     const id = (await counts(page, "ws_hq")).pendingIds[0]
     // 届かなかった（処理されていない）要求：結果は不明として扱い、状態を確認するまで、もう一度送らない
     await page.evaluate(() => window.__fdReference!.control.failNext("applications.decide", "network-before", 1))
-    await page.getByTestId(`ops-reject-${id}`).click()
+    await clickAccepted(page.getByTestId(`ops-reject-${id}`))
     const dialog = page.getByRole("alertdialog")
     await dialog.getByRole("button", { name: "却下する" }).click()
     await expect(dialog).toContainText("処理されたかを確認できません")
@@ -356,11 +356,11 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId(`ops-application-unknown-${id}`)).toBeVisible()
     await expect(page.getByTestId(`ops-reject-${id}`)).toHaveCount(0)
     // 確認すると、処理されていなかったことが分かる。知らせを示し、処理の操作を戻す
-    await page.getByTestId(`ops-application-check-${id}`).click()
+    await clickAccepted(page.getByTestId(`ops-application-check-${id}`))
     await expect(page.getByTestId(`ops-application-notice-${id}`)).toHaveText("処理されていませんでした。もう一度処理できます。")
     await expect(page.getByTestId(`ops-application-notice-${id}`)).toBeFocused()
     // もう一度却下できる（前の確認の状態を持ち越さない）
-    await page.getByTestId(`ops-reject-${id}`).click()
+    await clickAccepted(page.getByTestId(`ops-reject-${id}`))
     await expect(dialog.getByRole("button", { name: "却下する" })).toBeVisible()
     await dialog.getByRole("button", { name: "却下する" }).click()
     await expect(page.getByTestId(`ops-application-done-${id}`)).toHaveText("却下しました")
@@ -433,7 +433,7 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     await page.evaluate((id) => window.__fdReference!.control.setJobState(id, "unknown"), job!)
     const issue = page.getByTestId("ops-issue-list").locator(`li[data-issue-id="job:${job}"]`)
     await expect(issue).toHaveAttribute("data-severity", "critical")
-    await issue.getByRole("button", { name: "一覧に加えて確かめる" }).click()
+    await clickAccepted(issue.getByRole("button", { name: "一覧に加えて確かめる" }))
     await expect(page.locator(`[data-job-id="${job}"]`)).toHaveAttribute("data-state", "unknown")
   })
 

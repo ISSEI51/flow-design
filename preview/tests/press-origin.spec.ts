@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test"
 
-import { openedOverlay } from "./helpers"
+import { clickAccepted, openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // 利用者が何もしないのに操作の位置が変わる画面：見ていたものと別の操作を実行しない（registry/lib/press-origin.ts）。
@@ -476,7 +476,7 @@ test.describe("press origin: the switches of the notification settings", { tag: 
       const c = (window as Any).__fdReference.control
       for (const { kind } of c.requests()) if (kind.startsWith("settings.notifications") && !kind.endsWith("set")) c.hold(kind)
     })
-    await page.getByTestId("notification-matrix-status-business.email-verify").click()
+    await clickAccepted(page.getByTestId("notification-matrix-status-business.email-verify"))
     await expect(status(page, "business.email")).toHaveAttribute("data-state", "verifying")
     expect(await places(page), "verifying").toEqual(before)
     await answer(page)
@@ -616,7 +616,7 @@ test.describe("press origin: the result of an import", { tag: "@webkit" }, () =>
         await afterPress(page)
         await expect(sent(page)).toHaveCount(0)
         await letSettle(page)
-        await button.click()
+        await clickAccepted(button)
         await expect(sent(page)).toBeVisible()
       })
     }
@@ -635,13 +635,13 @@ test.describe("press origin: the result of an import", { tag: "@webkit" }, () =>
       await next.click()
     }
     // 1 回目で、応答の後の位置を測る。狭い画面では、実行のボタンが「確認」の位置に来る
-    await run.click()
+    await clickAccepted(run)
     await expect(confirm).toBeVisible()
     const old = (await confirm.boundingBox())!
     await confirm.click()
     await expect(confirm).toHaveCount(0)
     const box = (await run.boundingBox())!
-    await run.click()
+    await clickAccepted(run)
     await expect(confirm).toBeVisible()
     // 「確認」がなくなった後だけ、実行のボタンを重ねる
     await page.addStyleTag({ content: `:root:not(:has([data-testid=import-check-start])) [data-testid=import-run] { position: relative; left: ${old.x - box.x}px; top: ${old.y - box.y}px; z-index: 1 }` })
@@ -654,7 +654,7 @@ test.describe("press origin: the result of an import", { tag: "@webkit" }, () =>
     await afterPress(page)
     await expect(confirm).toHaveCount(0)
     await letSettle(page)
-    await run.click()
+    await clickAccepted(run)
     await expect(confirm).toBeVisible()
   })
 
@@ -714,7 +714,7 @@ test("press origin: a press on 元に戻す does not undo the record of a newer 
   await expect(undo).toHaveCount(2)
   // 動きが終わった後は、見えている通知の操作をすぐに実行する
   await letSettle(page)
-  await page.locator(`[data-toast-id="${first}"]`).getByRole("button", { name: "元に戻す" }).click()
+  await clickAccepted(page.locator(`[data-toast-id="${first}"]`).getByRole("button", { name: "元に戻す" }))
   await expect.poll(async () => (await requests()).length).toBe(3)
   await expect(page.locator(`[data-toast-id="${first}"]`)).toHaveCount(0)
 })

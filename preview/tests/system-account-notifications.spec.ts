@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { mandatoryNotifications, seedNotifications } from "../src/data/system-account/model"
-import { openedOverlay, settledBox, settledScrollTop } from "./helpers"
+import { clickAccepted, openedOverlay, settledBox, settledScrollTop } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / System & Account / Notifications の検品（資料のページ #/notifications の例）。
@@ -66,6 +66,8 @@ async function openCenter(page: Page, root: Locator = centerDemo(page), { loaded
   // click が押した部品に届かない（run 48576827780 の :1126 [desktop]：Playwright は押下の時点の対象の確認を通して
   // 成功を返したが、既読の要求は送られなかった）。
   await openedOverlay(panel(page))
+  // 読み込んだ通知は、背後の画面の操作の位置に来ることがある。ポインターを受け取るまで待つ（helpers.ts の acceptsPointer）
+  if (loaded) await expect(panel(page).locator('[style*="pointer-events: none"]')).toHaveCount(0)
   return panel(page)
 }
 
@@ -278,7 +280,7 @@ test.describe("Notification center", () => {
     await page.keyboard.press("Enter")
     await expect(item(center, ids[1])).toHaveCount(0)
     await expect(openButton(center, ids[2])).toBeFocused()
-    await toggle(center, ids[2]).click()
+    await clickAccepted(toggle(center, ids[2]))
     await expect(center.getByText("未読のお知らせはありません")).toBeVisible()
     await expect(center.getByRole("heading", { name: "お知らせ" })).toBeFocused()
     // 未読なし（通知はある）と通知なしを区別する
@@ -550,7 +552,7 @@ test.describe("Notification inbox", () => {
     await expect(openButton(list, "n-102")).toBeFocused()
     await expect(tasks).toContainText(`：${openTasks} 件`)
     // 対象の画面で対応を完了しても、既読・未読は変わらない（n-105 は既読、n-104 は既読のまま）
-    await list.locator("[data-group]").getByRole("button", { name: /^契約の更新日まで 7 日の顧客が/ }).click()
+    await clickAccepted(list.locator("[data-group]").getByRole("button", { name: /^契約の更新日まで 7 日の顧客が/ }))
     await openButton(list, "n-105").click()
     await page.getByTestId("ntf-complete-task").click()
     await expect(tasks).toContainText(`：${openTasks - 1} 件`)
@@ -578,14 +580,14 @@ test.describe("Notification inbox", () => {
     await openPage(page)
     const list = inbox(page)
     await page.getByTestId("ntf-inbox-demo").getByText("失敗", { exact: true }).click()
-    await toggle(list, "n-102").click()
+    await clickAccepted(toggle(list, "n-102"))
     await expect(list.locator("[data-slot=notification-update-error]")).toContainText("1 件を既読にできませんでした")
     await expect(item(list, "n-102")).not.toHaveAttribute("data-read")
     expect((await stored(page, "hq")).find((n) => n.id === "n-102")!.read).toBe(false)
 
     await page.getByTestId("ntf-inbox-demo").getByText("結果が不明").click()
     const before = (await requests(page, "list")).length
-    await toggle(list, "n-102").click()
+    await clickAccepted(toggle(list, "n-102"))
     await expect(list.locator("[data-slot=notification-update-error]")).toContainText("更新できたかを確認できませんでした")
     // 取得し直して、実際の状態（サーバーでは処理された）を表示する
     await expect.poll(async () => (await requests(page, "list")).length).toBeGreaterThan(before)
@@ -598,9 +600,9 @@ test.describe("Notification inbox", () => {
     await expect(item(list, "n-103")).toBeVisible()
     await server(page, (s) => (s.ignoreAbort = true))
     await hold(page, "read")
-    await toggle(list, "n-103").click() // 既読にする
+    await clickAccepted(toggle(list, "n-103")) // 既読にする
     await waitHeld(page, "read", 1)
-    await toggle(list, "n-103").click() // 未読に戻す
+    await clickAccepted(toggle(list, "n-103")) // 未読に戻す
     await waitHeld(page, "read", 2)
     // 新しい要求（未読に戻す）の応答を先に、古い要求（既読にする）の応答を後に返す
     await release(page, "read", { which: "last" })
@@ -618,7 +620,7 @@ test.describe("Notification inbox", () => {
     const list = inbox(page)
     for (const n of seed("west")) {
       await expect(item(list, n.id)).toBeVisible()
-      await item(list, n.id).getByRole("button", { name: /のお知らせを削除$/ }).click()
+      await clickAccepted(item(list, n.id).getByRole("button", { name: /のお知らせを削除$/ }))
       await expect(item(list, n.id)).toHaveCount(0)
     }
     await expect(list.getByText("お知らせはありません", { exact: true })).toBeVisible()
@@ -950,10 +952,10 @@ test.describe("Read-all range, in-flight fetches, removal, live regions", () => 
       s.listSnapshotAtStart = true
     })
     await hold(page, "read", "list")
-    await toggle(list, "n-102").click() // 1. 既読（応答を保留。サーバーではまだ処理していない）
+    await clickAccepted(toggle(list, "n-102")) // 1. 既読（応答を保留。サーバーではまだ処理していない）
     await waitHeld(page, "read", 1)
     await server(page, (s) => (s.outcomeNext.read = "unknown"))
-    await toggle(list, "n-103").click() // 2. 既読（結果が不明になる）
+    await clickAccepted(toggle(list, "n-103")) // 2. 既読（結果が不明になる）
     await waitHeld(page, "read", 2)
     const lists = (await requests(page, "list")).length
     // 2 の応答（結果が不明）を先に返す → 取得し直す（一覧は n-102 が未読の時点。応答を保留）
@@ -979,12 +981,12 @@ test.describe("Read-all range, in-flight fetches, removal, live regions", () => 
     const list = inbox(page)
     const remove = item(list, "n-102").getByRole("button", { name: /のお知らせを削除$/ })
     await server(page, (s) => (s.outcomeNext.remove = "fail"))
-    await remove.click()
+    await clickAccepted(remove)
     await expect(list.locator("[data-slot=notification-remove-error]")).toContainText(`「${title("n-102")}」を削除できませんでした`)
     await expect(remove).toBeEnabled()
     await expect(item(list, "n-102")).toBeVisible()
     await hold(page, "remove")
-    await remove.click()
+    await clickAccepted(remove)
     await waitHeld(page, "remove")
     await remove.click({ force: true })
     await remove.dispatchEvent("click")
@@ -1213,7 +1215,7 @@ test.describe("Read updates: ordering, partial results, verification", () => {
     await waitHeld(page, "readAll")
     await expect(item(center, "n-102")).toHaveAttribute("data-read", "")
     // 一括既読の処理中に、1 件を未読に戻す（こちらの応答は先に返る）
-    await toggle(center, "n-102").click()
+    await clickAccepted(toggle(center, "n-102"))
     await expect.poll(async () => (await stored(page, "hq")).find((n) => n.id === "n-102")!.read).toBe(false)
     await releaseAll(page, "readAll")
     await expect(center.locator("[data-slot=notification-live]")).toHaveText(`${total} 件を既読にしました`)
@@ -1267,7 +1269,7 @@ test.describe("Read updates: ordering, partial results, verification", () => {
     await expect(item(center, "n-101")).toHaveAttribute("data-read", "")
     await expect(trigger(page)).toHaveAttribute("aria-label", `お知らせ、未読 ${total - 1} 件`)
     // 次の操作を受け付ける（未読に戻す）
-    await toggle(center, "n-101").click()
+    await clickAccepted(toggle(center, "n-101"))
     await waitHeld(page, "read")
     await releaseAll(page, "read")
     await expect(item(center, "n-101")).not.toHaveAttribute("data-read")
@@ -1313,12 +1315,12 @@ test.describe("Read updates: ordering, partial results, verification", () => {
     const list = inbox(page)
     await expect(item(list, "n-102")).toBeVisible()
     await server(page, (s) => s.deleteNotification("hq", "n-102"))
-    await toggle(list, "n-102").click()
+    await clickAccepted(toggle(list, "n-102"))
     const error = list.locator("[data-slot=notification-update-error]")
     await expect(error).toContainText("1 件は既読にできませんでした（削除されたか、閲覧できなくなったお知らせです）")
     await expect(item(list, "n-102")).toHaveCount(0)
     await server(page, (s) => s.hideNotification("n-103"))
-    await toggle(list, "n-103").click()
+    await clickAccepted(toggle(list, "n-103"))
     await expect(error).toContainText("1 件は既読にできませんでした")
     await expect(item(list, "n-103")).toHaveCount(0)
     expect((await stored(page, "hq")).find((n) => n.id === "n-103")!.read).toBe(false)

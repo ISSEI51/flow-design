@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { closeToasts, css, pressedOnTarget, recordPress, sameColor, scrollAboveToasts, toastsOver, toastsSettled, token } from "./helpers"
+import { clickAccepted, closeToasts, css, pressedOnTarget, recordPress, sameColor, scrollAboveToasts, toastsOver, toastsSettled, token } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // 捕捉されなかった例外と、製品のコードから出たコンソールのエラーを失敗にする（page-errors.ts）。
@@ -136,7 +136,7 @@ test.describe("Toast limit", () => {
     await page.waitForTimeout(300)
     const action = visibleToasts(page).filter({ hasText: "請求書をアーカイブしました" })
     await expect(action).toHaveCount(1)
-    await action.getByRole("button", { name: "元に戻す" }).click()
+    await clickAccepted(action.getByRole("button", { name: "元に戻す" }))
     // 操作をすると、その通知は閉じる
     await expect(page.locator("[data-slot=toast]", { hasText: "請求書をアーカイブしました" })).toHaveCount(0)
     await expect(page.locator("[data-slot=toast]", { hasText: "アーカイブを取り消しました" })).toBeVisible()
@@ -155,7 +155,7 @@ test.describe("Toast limit", () => {
     await open(page, "toast")
     const limited = await fourthPersistentToast(page)
     // 表示中の通知を 1 つ閉じると、隠れていた通知が再び表示される
-    await visibleToasts(page).first().locator("[data-slot=toast-close]").click()
+    await clickAccepted(visibleToasts(page).first().locator("[data-slot=toast-close]"))
     await expect(limited).toHaveCount(0)
     await expect(visibleToasts(page)).toHaveCount(3)
   })
