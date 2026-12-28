@@ -255,7 +255,7 @@ artifact `registry-install-<run>` には、各commandのlog、3つのshellのscr
 
 ### 通常の証跡保存
 
-各laneは成功時も失敗時も、run ID・attempt・lane識別子付きのartifactとして `selection.json`、`selection.txt`、`lane-start.json`、`lane-end.json`、`events.jsonl`、`heartbeat.jsonl`、`runtime-versions.json`、`raw.log`、`log-summary.json`、`run-exit-code`、`report.json` とPlaywrightの `test-results/` を保存する。`runtime-versions.json` はbrowser導入後に実際に起動したChromium/WebKitの版と導入済みPlaywright/Viteの版を記録する。`runner-info.json` は `lane-start` の最初（browser導入とtestの前）に取得したrunnerの実行環境で、CPUの型式（`lscpu`、`/proc/cpuinfo`、Nodeの `os.cpus()` の順）、論理CPU数と `nproc`、cgroupのCPU上限（`/sys/fs/cgroup/cpu.max`）、メモリ量（`/proc/meminfo`）、OS（`/etc/os-release`、kernel）、runnerの名前・OS・arch・image（`RUNNER_*`、`ImageOS`、`ImageVersion`）、DMIのvendorと製品名（`/sys/class/dmi/id`）、hostのproviderとregionを記録する。providerとregionは、runnerがjob logの冒頭に出す「Runner Image Provisioner」の `Cloud` と `Region` を、runnerのroot（`bin/Runner.Worker` の上のdirectory）の `.setup_info` から読む。GitHub-hosted runnerでは、Quality run 48390005816、48410076678、48426530062、48434818013、48450755697の各8 lane（当時の構成。計40 lane）で、このファイルからproviderとregionを読めた。読めない項目は `null` にし、`errors` に項目名と理由を残す。取得と書き込みの失敗で `lane-start` は失敗しない。環境変数は名前を指定して読み、全体は保存しない。後段の `aggregate` と `judge` は同一attemptのGitHub artifact ID、digest、取得したZIPの実バイトを照合してから展開する。uploadの失敗、必要ファイルの欠落、digest不一致、実測版と固定依存・browser metadataの不一致は判定の失敗とする。
+各laneは成功時も失敗時も、run ID・attempt・lane識別子付きのartifactとして `selection.json`、`selection.txt`、`lane-start.json`、`lane-end.json`、`events.jsonl`、`heartbeat.jsonl`、`runtime-versions.json`、`raw.log`、`log-summary.json`、`run-exit-code`、`report.json`、WebKitのtestが失敗した場合の `webkit-records/`（[失敗と限定再現](#失敗と限定再現)）とPlaywrightの `test-results/` を保存する。`runtime-versions.json` はbrowser導入後に実際に起動したChromium/WebKitの版と導入済みPlaywright/Viteの版を記録する。`runner-info.json` は `lane-start` の最初（browser導入とtestの前）に取得したrunnerの実行環境で、CPUの型式（`lscpu`、`/proc/cpuinfo`、Nodeの `os.cpus()` の順）、論理CPU数と `nproc`、cgroupのCPU上限（`/sys/fs/cgroup/cpu.max`）、メモリ量（`/proc/meminfo`）、OS（`/etc/os-release`、kernel）、runnerの名前・OS・arch・image（`RUNNER_*`、`ImageOS`、`ImageVersion`）、DMIのvendorと製品名（`/sys/class/dmi/id`）、hostのproviderとregionを記録する。providerとregionは、runnerがjob logの冒頭に出す「Runner Image Provisioner」の `Cloud` と `Region` を、runnerのroot（`bin/Runner.Worker` の上のdirectory）の `.setup_info` から読む。GitHub-hosted runnerでは、Quality run 48390005816、48410076678、48426530062、48434818013、48450755697の各8 lane（当時の構成。計40 lane）で、このファイルからproviderとregionを読めた。読めない項目は `null` にし、`errors` に項目名と理由を残す。取得と書き込みの失敗で `lane-start` は失敗しない。環境変数は名前を指定して読み、全体は保存しない。後段の `aggregate` と `judge` は同一attemptのGitHub artifact ID、digest、取得したZIPの実バイトを照合してから展開する。uploadの失敗、必要ファイルの欠落、digest不一致、実測版と固定依存・browser metadataの不一致は判定の失敗とする。
 
 - 対象のcheckout SHA/tree、前後のclean状態、workflow/run/attempt、job/lane、project、workers、コマンド、開始・終了時刻と元の終了コード。
 - Playwrightの列挙と選択、機械可読の実行結果、標準出力と標準エラーの生ログ、判定に使ったID集合。consoleへの表示とファイルへの保存を両立し、ログ保存のために元の終了コードを変えない。
@@ -358,13 +358,36 @@ staticの `full-reuse.test.mjs` は、このrepositoryのlaneの入力で参照�
 
 失敗したIDと原ログを先に固定する。失敗位置、期待値、実際値、到達済みと未到達の操作を記録し、製品コード・試験コード・環境のどこに原因があるかを調べる。環境由来と判断するときも条件と影響範囲を実測する。原因不明のまま全件を再実行して成功を待たない。製品または試験を修正した場合は新しいSHAの候補として検品する。
 
-原因が分からないまま受け入れている失敗は、Linux WebKitの "Target crashed" である（2026-12-19に記録）。
+原因が分からないまま受け入れている失敗は、Linux WebKitの "Target crashed" である（2026-12-19に記録、2026-12-28に更新）。
 
-- 事実: mainへのpushのrun 50229050497（db87d614）の `components-webkit` laneで、`data-display.spec.ts:951` [webkit-mobile] の見出しのcheckboxを押す操作（Playwrightのclick）が28,759ミリ秒かかり、testは期限（30秒）を超えた。次の断言は "Target crashed" で失敗した。traceの画面フレームは押す操作の始めで止まっていた。runnerの空きメモリは11 GB以上だった。押す前に、列幅の区切りが押す位置を覆い、Playwrightがcheckboxを画面の下端へscrollして押し直していた（この重なりはPR #120で直した）。
-- 事実: 2026-12-12から2026-12-18T06:47Zまでの201 runで、"Target crashed" はこの1件で、終了した `components-webkit` のjob 150件のうち1件である。macOSのWebKitでは、同じtestを22回実行して再現しなかった。上の期限に近いtestの記録の25 run（このrunを含む）のWebKitの2 laneの50 jobでも、期限の超過と "Target crashed" はこの1件だけだった。
-- 推測: 押した後にWebKitのweb content processが応答しなくなり、testの終了の処理の間に終わった。直接の原因は分からない。laneは、kernelのlog（`journalctl -k`）やWebKitのcore fileを集めていない。
-- 受け入れる理由: 再現せず、同じ失敗の2件目がない。PR #120で押し直しはなくなったが、それで無応答がなくなったかは示せない。
-- 残る危険: 環境のWebKitの問題であれば、どのWebKitのtestでも、`components-webkit` のjob約150件に1件の割合で同じ失敗が起き、そのlaneと全件のrunが失敗する。原因を調べるには、"Target crashed" の後にrunnerのkernelのlogとcore fileを集める処理をlaneに加える必要がある（加えていない）。
+| run、lane | test | 最後の操作 | 応答がない時間 |
+| --- | --- | --- | --- |
+| 50229050497、`components-webkit` | `data-display.spec.ts:951` [webkit-mobile] | 見出しのcheckboxのclick（clickの実行中） | 約28秒 |
+| 51057343085、`pages-webkit` | `pages-analytics-comparison.spec.ts:241` [webkit] | Selectの選択肢「今月」のclick（clickは戻り、次のevaluateに応答がない） | 約27秒 |
+| 52174630833、`pages-webkit-1` | `pages-app-flows.spec.ts:563` [webkit] | Sidebarのlink「業務の状況」のclick（要素の静止を待つ間） | 約25秒 |
+
+- 事実: 3件とも、clickの前後でpageの応答が止まり、testが期限（30秒）を超え、その1〜5秒後に "Target crashed" になった。run 52174630833では、この文字列はtraceだけにあり、`raw.log` と `report.json` には "Target page, context or browser has been closed" とある。WebKit 27.2（webkit-2388）、runner image 20261129.29.1、workers 2は同じである。画面、test、runnerのCPUの機種は同じではない。もう一方のworkerのtestは、その間もすべて合格した。
+- 事実: 応答がない間に `heartbeat.jsonl`（60秒ごと）の標本があるのは、run 51057343085だけである（12:36:31Z）。空きメモリは12.0 GBで、diskの使用量は前の標本より6,862 MiB多く、次の標本では6,743 MiB減った。同じlaneの他の増加は、最初の1分（707 MiB）を除いて82 MiB以下である。下の比較で測ったcoreは6.8〜7.1 GB（6,446〜6,740 MiB）だった。
+- 事実: 2026-12-14から2026-12-28T01:40Zまでに作られたQualityの412 run（12件はjobの開始前に取り消し）で、結果が出たWebKitのlane（`ssr` を除く）は1,102件、"Target crashed" はこの3件（約367件に1件）である。`ssr` の354件とChromiumのlaneでは0件だった。APIの一覧では1,105件と355件になる。run 49198518588のattempt 2が、実行し直していないattempt 1の4件をもう一度示すためである。
+- 事実（CIで故意に起こした比較）: pageのJavaScriptを無限loopにすると、"Target crashed" にはならず、testと `afterEach` の両方が期限を超える（4回のrunの14件すべて。最後のrunは52209525723）。web processをsignal（SIGABRT、SIGILL、SIGTRAP）で終わらせると、`systemd-coredump` がcoreを保存する20〜30秒の間clickに応答がなく、その後に "Target crashed" になる（12件すべて）。`kill` で送ったSIGSEGVではweb processは終わらず、testは合格した。実際のメモリアクセス違反は、この収集では確かめていない。
+- 推測: run 51057343085では、応答がない間にcoreを書いていた可能性が非常に高い。他の2件は、応答がない間の標本がないため、diskの使用量からは判断できない。3件とも、clickの前後でweb processが異常終了したもので、画面のcodeの無限loopではないと考える。signalとstackは残っていないため、異常終了の原因は分からない。registryとpreviewのcodeを読んだ範囲では、止まらない処理は見つからなかった（Base UI、React、TanStackのcodeは調べていない）。PlaywrightとWebKitの公開の課題にも、条件が一致するものは見つからなかった。
+- 残る危険: 同じ割合で、どのWebKitのtestでも起こりうる。起きたlaneと全件のrunは失敗する。
+
+次に起きたときは、laneのartifactの `webkit-records/` を読む（`scripts/verify/webkit-records.mjs`。WebKitのlaneでtestが失敗した場合だけ `records.json` を作る。laneの結果は変えない）。
+
+| 記録 | 意味 |
+| --- | --- |
+| `records.json` の `cores` にweb processがあり、同じ時刻の `kernel` に `WatchDogQueue` の行がない | web processが異常終了した。`signal` がその種類である。`<pid>.txt` の最初のTIDが、signalを受けたthreadである。TIDがpidと同じならmain threadである |
+| `<pid>.live.txt` がある | browserを閉じた後もweb processが動き続けていた。`cpuSeconds` が2回の `SAMPLE` の間に経過時間と同じだけ増えていれば処理が終わらない状態、増えていなければ待ったままの状態である |
+| 上の `<pid>.live.txt` のmain thread（最初のTID）に `libWPEWebKit` の `+0x33d88c3` のframeがある | JavaScriptの実行中である。traceの最後の操作から、その処理を探す。このframeがなければWebKitの内部の処理である。この値は `webkit-2388`（build ID `88638421…`）だけのもので、版が変わると変わる |
+| `signal` が5で、同じ時刻の `kernel` に `WatchDogQueue … trap int3` がある | 異常終了ではない。browserを閉じて10秒後も動いているweb processを、WebKitが自分で終わらせた。`<pid>.live.txt` を読む |
+| `kernel` に `oom-kill` か `killed process` がある | メモリの不足でkernelが終わらせた |
+| `cores`、`live`、`kernel` がすべて空 | どちらも起きていないか、SIGKILLで終わった（coreは残らない）。`errors` に収集の失敗がないことを確かめる |
+
+- `libWPEWebKit` には関数名がない。同じbuild IDであれば、module内の位置（`+0x…`）をrunの間で比べられる。同じ位置が2件続けば、その位置を添えてWebKitかPlaywrightに報告できる。
+- 上限: coreの読み取りは最初の3件、動いているprocessは最初の3件、stackは1回100 KB、全体で300秒。`records.json` はcoreを読む前にも書くため、300秒で打ち切られてもsignalとkernelのlogは残る（この場合 `seconds` がない）。coreはメモリと環境変数を含むため、stackを読んだ後に消し、artifactに入れない。
+- rootは、`elfutils`（0.5 MB）の導入と、動いているprocessのstackの読み取り（`ptrace_scope` が1のため）だけに使う。読むのは、browserが終わって親がpid 1になり、1秒以上残るprocessだけである。runnerが別の親を割り当てた場合、`<pid>.live.txt` は作られない。
+- 費用（run 52209525723）: 合格したlaneでは、監視のprocessのCPU時間が128秒で0.38秒、収集は0秒、fileは増えない。失敗したlaneでは、coreが2件で45.6秒と62 KB、無限loopが3件で0.1秒と217 KBである。
 
 限定再現では、失敗した project と完全なIDを指定した一時的なPlaywright `--test-list` を使う。形式は `[project] › <spec>.spec.ts › <describe> › <title>` で、必要なタイトル階層をすべて書く。共有ロックと空きポートを確認し、出力先を新しく作ってから、次の形で実行する。
 
