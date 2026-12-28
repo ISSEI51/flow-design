@@ -1,0 +1,55 @@
+name: Proof (not a verification)
+on:
+  push:
+    branches: [ISSEI51/webkit-hang-proof]
+permissions:
+  contents: read
+jobs:
+  discover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PREVIEW_TEST_PORT: "5489"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: node scripts/verify/apt-sources.mjs prune && node scripts/verify/install-browsers.mjs webkit
+      - name: Facts of the runner
+        run: |
+          set +e
+          mkdir -p "$RUNNER_TEMP/proof"
+          exec > >(tee "$RUNNER_TEMP/proof/facts.txt") 2>&1
+          cat /proc/sys/kernel/core_pattern /proc/sys/kernel/core_pipe_limit /proc/sys/kernel/yama/ptrace_scope /proc/sys/kernel/dmesg_restrict; ulimit -c; ulimit -Hc
+          coredumpctl --version | head -1; cat /etc/systemd/coredump.conf | grep -v '^#'; systemctl is-active systemd-coredump.socket; sudo systemctl status systemd-coredump.socket | head -5
+          which gdb eu-stack strace perf; uname -r; id; df -h / /mnt
+          time sudo apt-get install -y --no-install-recommends elfutils
+          time sudo apt-get install -y --no-install-recommends gdb
+          d=$(ls -d ~/.cache/ms-playwright/webkit-*); ls "$d" "$d/minibrowser-wpe" "$d/minibrowser-wpe/lib" | head -80; cat "$d/minibrowser-wpe/MiniBrowser" | head -40
+          for f in $(find "$d/minibrowser-wpe" -name 'libWPEWebKit*' -type f) $(find "$d/minibrowser-wpe" -name '*WebProcess*' -type f); do ls -la "$f"; file -b "$f" | cut -c1-200; readelf -SW "$f" | grep -E 'symtab|debug|eh_frame|build-id'; done
+      - name: Tests
+        run: |
+          set +e
+          ulimit -c unlimited; ulimit -c
+          bash proof/sample.sh "$RUNNER_TEMP/proof/samples" & s=$!
+          DEBUG=pw:browser node node_modules/playwright/cli.js test -c preview/playwright.config.ts zz-hang-proof --project=webkit --workers=2 --reporter=list,json --trace=retain-on-failure --output="$RUNNER_TEMP/proof/test-results" 2>&1 | tee "$RUNNER_TEMP/proof/raw.log" | grep -v '\[err\]' | cut -c1-300
+          kill $s
+          sudo dmesg --time-format iso | tail -60 | grep -iE 'segf|trap|WPE|WebKit|oom|killed|core' > "$RUNNER_TEMP/proof/dmesg.txt"
+          coredumpctl list --no-pager > "$RUNNER_TEMP/proof/corelist.txt" 2>&1; sudo coredumpctl list --no-pager >> "$RUNNER_TEMP/proof/corelist.txt" 2>&1
+          time sudo coredumpctl info --no-pager > "$RUNNER_TEMP/proof/coreinfo.txt" 2>&1
+          sudo ls -la /var/lib/systemd/coredump
+          cat "$RUNNER_TEMP/proof/corelist.txt" "$RUNNER_TEMP/proof/dmesg.txt"
+          true
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/proof/report.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: proof-${{ github.run_id }}
+          path: ${{ runner.temp }}/proof/
+          retention-days: 7
