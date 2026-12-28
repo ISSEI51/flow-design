@@ -484,6 +484,8 @@ function RecordDetailBody(props: RecordDetailProps) {
         checking={viewAccess === "pending" && !accessFailed(props.access.status)}
         unverified={viewAccess === "pending" && accessFailed(props.access.status)}
         hidden={viewAccess === "pending" || detail.status === "loading" || detail.status === "idle"}
+        // 業務の履歴は、詳細が届いた後に取得する。その読み込みの表示は短いため、届いた後に、読んでいた場所へもう一度合わせる
+        settling={activity.status === "loading"}
         conditions=""
         root={pageRef}
       />

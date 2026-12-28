@@ -323,6 +323,99 @@ test.describe("成功した権限の確認の後の、読んでいた場所", { 
       } else expect(Math.abs((await y()) - before)).toBeGreaterThan(100)
     })
 
+  // 接続が戻った後の、応答の順序。疎通の確認（system.probe）、機能の状態（system.status）、領域の応答を保留し、返す順序をテストが決める。
+  // 接続が online になる描画と、領域の取得し直しが始まる描画は別である。修正の前（v0.1.4 から v0.2.4）：機能の状態が疎通の確認より先に
+  // 届くと、その間の描画で「内容の表示が終わった」と数え、位置の記録を消した（フォーカスだけが戻った）
+  const regions = ["analytics.operations", "applications.list", "jobs.list"]
+  const connected = {
+    "the service status answers before the connection check": async (page: Page) => {
+      await answer(page, "system.status")
+      await answer(page, "system.probe")
+    },
+    "the connection check answers before the service status": async (page: Page) => {
+      await answer(page, "system.probe")
+      await answer(page, ...regions, "access.get")
+      await answer(page, "system.status")
+    },
+    // 失敗した領域（今日の状況）は、読んでいる領域より上にあり、低くなる
+    "one region fails again": async (page: Page) => {
+      await page.evaluate(() => window.__fdReference!.control.failNext("analytics.operations", "unavailable"))
+      await answer(page, "system.status")
+      await answer(page, "system.probe")
+      await answer(page, ...regions, "access.get", "system.status")
+      await expect(page.getByTestId("ops-workload").getByRole("alert")).toBeAttached()
+    },
+    "the connection ends again before the regions answer": async (page: Page) => {
+      // 取得し直した要求は、応答の前に接続が切れて失敗する
+      await page.evaluate((kinds) => kinds.forEach((kind) => window.__fdReference!.control.failNext(kind, "network-before", kind === "jobs.list" ? 2 : 1)), regions)
+      await answer(page, "system.status")
+      await answer(page, "system.probe")
+      await expect.poll(() => held(page)).toEqual(expect.arrayContaining(regions))
+      await page.evaluate(() => window.__fdReference!.control.setConnection(false))
+      await expect(page.getByTestId("operational-dashboard")).toHaveAttribute("data-connection", "offline")
+      await answer(page, ...regions, "access.get", "system.status")
+      await expect(page.getByTestId("ops-queue").getByRole("alert")).toBeVisible()
+      await frames(page)
+      await page.evaluate(() => window.__fdReference!.control.setConnection(true))
+      await answer(page, "system.status")
+      await answer(page, "system.probe")
+    },
+    "the permissions change before the regions answer": async (page: Page) => {
+      await answer(page, "system.status")
+      await answer(page, "system.probe")
+      await expect.poll(() => held(page)).toEqual(expect.arrayContaining(regions))
+      await page.evaluate(() => window.__fdReference!.control.setRolePermissions("rol_hq_viewer", ["analytics.view", "customers.view"]))
+      await frames(page)
+      await answer(page, ...regions, "system.status")
+      await answer(page, "access.get")
+    },
+  }
+  const held = (page: Page) => page.evaluate(() => window.__fdReference!.control.held().map((r) => r.kind))
+  /** 保留した要求だけを返す（後から送られた同じ種類の要求は、保留のまま）。描画が終わるまで待つ */
+  const answer = async (page: Page, ...kinds: string[]) => {
+    for (const kind of kinds) await page.evaluate((kind) => window.__fdReference!.control.release({ kind }), kind)
+    await frames(page)
+  }
+  for (const [order, answers] of Object.entries(connected))
+    test(`Operational Dashboard: after the connection returns, the place and the focus return when ${order}`, async ({ page }) => {
+      await open(page, screens["Operational Dashboard"].route)
+      const control = page.locator(screens["Operational Dashboard"].control).last()
+      const y = () => control.evaluate((e) => Math.round(e.getBoundingClientRect().top - document.querySelector("main")!.getBoundingClientRect().top))
+      await control.focus()
+      await control.evaluate((e) => e.scrollIntoView({ block: "center" }))
+      await ready(page)
+      const before = await y()
+      await startCheck(page)
+      await page.evaluate(() => window.__fdReference!.control.setConnection(false))
+      await expect(page.getByTestId("operational-dashboard")).toHaveAttribute("data-connection", "offline")
+      await page.evaluate(async () => {
+        const c = window.__fdReference!.control
+        c.unhold("access.get")
+        await c.release({ kind: "access.get" })
+      })
+      await expect(page.getByTestId("ops-queue").getByRole("alert")).toBeVisible()
+      await expect(page.locator("main [data-status=loading]")).toHaveCount(0)
+      await frames(page)
+      const kinds = ["system.probe", "system.status", "access.get", ...regions]
+      await page.evaluate((kinds) => {
+        const c = window.__fdReference!.control
+        kinds.forEach((kind) => c.hold(kind))
+        c.setConnection(true)
+      }, kinds)
+      await expect.poll(() => held(page)).toEqual(expect.arrayContaining(["system.probe", "system.status"]))
+      await answers(page)
+      // 残りの要求は、保留しない
+      await page.evaluate(async () => {
+        const c = window.__fdReference!.control
+        c.unhold()
+        while (c.held().length) await c.release()
+      })
+      await expect(control).toBeVisible()
+      await ready(page)
+      await expect(control).toBeFocused()
+      expect(Math.abs((await y()) - before)).toBeLessThanOrEqual(1)
+    })
+
   test("Operational Dashboard: near the top, where the title of the region has a count, the reader sees the same place as before", async ({ page }) => {
     await open(page, screens["Operational Dashboard"].route)
     await scrollTo(page, 0.1)

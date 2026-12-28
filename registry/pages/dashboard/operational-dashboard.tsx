@@ -228,6 +228,25 @@ type OperationalDashboardProps = {
   className?: string
 }
 
+/**
+ * 接続を確認できていない間に取得に失敗し、まだ取得し直していない領域があるか（RecheckReturn の hidden に含める）。
+ * 接続が戻ると、製品は領域を取得し直す。接続の状態が online になる描画と、取得し直しが始まる描画は別のため、接続の状態だけで
+ * 判断すると、その間の描画で内容の表示が終わったことになり、読んでいた場所の記録がなくなる。
+ * - 待ち始める：内容のないまま失敗していて、接続を確認できていないか、この描画で確認できた（失敗と回復が同じ描画に入る場合）
+ * - 待ち終わる：取得し直しが始まった（以後は loading として扱う）、内容がある、機能の障害で取得しない。
+ *   取得しない間（idle。権限の確認中など）は、待ち続ける。取得し直して再び失敗した場合は、その失敗を結果とする
+ */
+function useAwaitingRetry(online: boolean, regions: readonly { status: string; data?: unknown; unavailable?: unknown }[]) {
+  const [seen, setSeen] = React.useState(() => ({ online, awaiting: regions.map(() => false) }))
+  const awaiting = regions.map((r, i) => {
+    if (r.data || r.unavailable) return false
+    if (r.status === "error") return seen.awaiting[i] || !online || !seen.online
+    return r.status === "idle" && seen.awaiting[i]
+  })
+  if (seen.online !== online || awaiting.some((a, i) => a !== seen.awaiting[i])) setSeen({ online, awaiting })
+  return awaiting.includes(true)
+}
+
 type Issue = {
   id: string
   severity: "critical" | "warning"
@@ -757,8 +776,7 @@ function OperationalDashboard({
   const workloadView = regionViewOf(workload, workloadHold.waiting !== null, labels.workload, locale)
   const queueView = regionViewOf(queue, queueHold.waiting !== null, labels.queue, locale)
   const jobsView = regionViewOf(jobs, jobsHold.waiting !== null, labels.jobs, locale)
-  // 権限の確認の間に接続が切れると、領域は取得に失敗する。接続が戻ると取得し直すため、それまでは内容の表示が終わったとしない（RecheckReturn）
-  const failedOffline = connection.status !== "online" && [workload, queue, jobs].some((region) => region.status === "error" && !region.data)
+  const awaitingRetry = useAwaitingRetry(connection.status === "online", [workload, queue, jobs])
   const [, workloadDeferred, queueDeferred, jobsDeferred] = revealOrder([issuesStatus, workloadView.status, queueView.status, jobsView.status])
   const serviceProblems = (services.data?.items ?? []).some((s) => s.health !== "operational")
   return (
@@ -768,7 +786,7 @@ function OperationalDashboard({
       <RecheckReturn
         unverified={false}
         checking={accessChecking}
-        hidden={accessChecking || failedOffline || [issuesStatus, workloadView.status, queueView.status, jobsView.status].includes("loading")}
+        hidden={accessChecking || awaitingRetry || [issuesStatus, workloadView.status, queueView.status, jobsView.status].includes("loading")}
         conditions=""
         root={root}
       />

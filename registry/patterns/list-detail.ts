@@ -261,6 +261,11 @@ type RecheckReturnProps = {
   checking?: boolean
   /** 内容を表示していない（checking と unverified の間と、取得の読み込み中）。false は、内容の表示が終わったことを示す */
   hidden: boolean
+  /**
+   * 内容は表示したが、続けて取得する領域（表示した内容を使って取得する、画面の下の一覧など）が読み込み中。hidden が false の間だけ使う。
+   * 内容を表示した時点で位置とフォーカスを戻し、読み込みが終わったら、位置をもう一度合わせる（その間に利用者が操作した場合は、動かさない）
+   */
+  settling?: boolean
   /** 内容を決める条件（期間、絞り込み、並べ替え、ページなど）。隠す前と異なる場合は、位置を戻さない */
   conditions: string
   /** 画面の範囲。h1 と、領域（section と、その見出し）を含む。Sheet の中（SheetBody の内側）に置いて h1 がない場合は、h1 の代わりに、その Sheet の SheetTitle を使う */
@@ -367,7 +372,7 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
   /** 内容を表示していない間の押下。ポインターやキーのイベントを送らない実行（支援技術など）でも、利用者の操作として扱う */
   private onClick = (event: MouseEvent) => {
     this.origin = null
-    if (!this.props.hidden) return
+    if (!this.props.hidden && !this.props.settling) return
     this.place = null
     // 知らせを示している間は、押した要素（再確認の操作など）を記録する。知らせの文の押下は、操作の実行ではないため、含めない
     if (!this.props.unverified) return
@@ -382,7 +387,9 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
   getSnapshotBeforeUpdate(prev: RecheckReturnProps): Focused | null {
     const { hidden, unverified, checking, root } = this.props
     const replaced = unverified && !prev.unverified
-    if (hidden && (!prev.hidden || (replaced && !this.place))) this.place = this.read()
+    // 続きの読み込みを待つ間（settling）に次の確認が始まった場合は、最初の記録を保つ（今の位置は、短い表示に合わせた位置のことがある）
+    const kept = Boolean(prev.settling) && this.place !== null
+    if (hidden && ((!prev.hidden && !kept) || (replaced && !this.place))) this.place = this.read()
     // 知らせの後の再確認では、元の要素へ戻さない。内容が戻る前に次の確認が始まり、フォーカスを h1 に置いたままの場合は、最初の記録を保つ
     if (checking && !prev.checking && !prev.unverified && !(this.origin && document.activeElement === this.heading())) this.origin = readOrigin(root, document.activeElement)
     if (unverified === prev.unverified && checking === prev.checking) return null
@@ -394,7 +401,7 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
   }
 
   componentDidUpdate(prev: RecheckReturnProps, _state: unknown, focused: Focused | null) {
-    const { hidden, unverified, checking, conditions } = this.props
+    const { hidden, settling, unverified, checking, conditions } = this.props
     if (unverified || checking) this.checked = true
     if (unverified) this.origin = null
     const pressed = unverified === prev.unverified ? null : this.pressed
@@ -412,22 +419,26 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     } else if (checking && !prev.checking && active !== this.heading()) this.origin = null
     // 内容の場所が戻った時点（読み込み中の表示）で一度戻し、読み込みが終わって高さが決まったら、もう一度合わせる
     const covered = prev.unverified || prev.checking
-    const back = (covered && !unverified && !checking) || (prev.hidden && !hidden)
+    const back = (covered && !unverified && !checking) || (prev.hidden && !hidden) || (Boolean(prev.settling) && !settling && !hidden)
     if (back && this.checked && this.place?.conditions === conditions) this.show(this.place)
     if (!hidden) {
       if (!this.returning) this.returnFocus()
-      this.end()
-    }
-    // 監視は、次の描画から始める（内容が外れたことによる、画面からのフォーカスの移動を、利用者の操作として扱わない）
-    else if (this.place && !this.stopWatching && !this.frame) {
-      this.frame = requestAnimationFrame(() => {
-        this.frame = 0
-        this.stopWatching = watchUserInteraction(() => {
-          this.stopWatching = null
-          this.place = null
-        })
+      // 確認の後でない場合（最初の読み込みなど）は、続きの読み込みを待たない
+      if (settling && this.checked && this.place) this.watch()
+      else this.end()
+    } else this.watch()
+  }
+
+  /** 監視は、次の描画から始める（内容が外れたことによる、画面からのフォーカスの移動を、利用者の操作として扱わない） */
+  private watch() {
+    if (!this.place || this.stopWatching || this.frame) return
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0
+      this.stopWatching = watchUserInteraction(() => {
+        this.stopWatching = null
+        this.place = null
       })
-    }
+    })
   }
 
   componentWillUnmount() {
@@ -460,10 +471,17 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     const { origin } = this
     if (!origin || this.props.hidden) return
     const target = document.activeElement === this.heading() ? origin.find() : null
-    target?.focus({ preventScroll: true })
+    if (target) {
+      // 自分で移すフォーカスを、利用者の操作として扱わない（続きの読み込みを待つ間も、位置の記録を残す）
+      this.stopWatching?.()
+      this.stopWatching = null
+      target.focus({ preventScroll: true })
+      this.watch()
+    }
     if (origin.selection && target && target === document.activeElement) (target as HTMLInputElement).setSelectionRange(...origin.selection)
     if (!target && tries && document.activeElement === this.heading()) this.returning = requestAnimationFrame(() => this.returnFocus(tries - 1))
-    else this.origin = null
+    // 続きの読み込みを待つ間は、読み込みが終わってから、もう一度探す（操作が、続きの領域の中にある場合）
+    else if (target || !this.props.settling || document.activeElement !== this.heading()) this.origin = null
   }
 
   /**
