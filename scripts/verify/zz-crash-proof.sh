@@ -8,9 +8,10 @@ pw() { node node_modules/playwright/cli.js test -c preview/playwright.config.ts 
 # one pass with the log of the collector: collections per second and the kind of the scheduler
 probe() { # name, options
   local name=$1; shift
-  env "$@" JSC_logGC=1 DEBUG=pw:browser timeout 120 bash -c "$(declare -f pw); LIST=$LIST; pw --workers=2 --timeout=60000 --output=$OUT/r-$name" > "$OUT/probe-$name.log" 2>&1
+  head -5 "$LIST" > "$OUT/probe-list.txt"
+  env "$@" JSC_logGC=1 DEBUG=pw:browser timeout -k 10 150 bash -c "$(declare -f pw); LIST=$OUT/probe-list.txt; pw --workers=2 --timeout=60000 --output=$OUT/r-$name" > "$OUT/probe-$name.log" 2>&1
   echo "PROBE $name collections $(grep -c 'START' "$OUT/probe-$name.log") $(grep -E '^ +[0-9]+ (passed|failed)' "$OUT/probe-$name.log" | tr '\n' ' ')" | tee -a "$OUT/summary.txt"
-  grep -aE 'invalid option|START' "$OUT/probe-$name.log" | head -400 > "$OUT/probe-$name.short.log"; rm "$OUT/probe-$name.log"; rm -rf "$OUT/r-$name"
+  grep -aE 'invalid option|START' "$OUT/probe-$name.log" | head -400 > "$OUT/probe-$name.short.log"; rm "$OUT/probe-$name.log"; fuser -k 5489/tcp > /dev/null 2>&1; sleep 1; rm -rf "$OUT/r-$name"
 }
 if [ "${PROBE:-yes}" = yes ]; then probe normal A=1; [ "$#" -gt 0 ] && probe options "$@"; fi
 [ "$CORE" = no ] && { sudo sysctl -w kernel.core_pattern=core >/dev/null; ulimit -c 0; }
