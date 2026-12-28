@@ -348,7 +348,7 @@ test("the records hold the stacks of the first browser cores and the kernel line
   assert.deepEqual(records.cores[1], { at: "2026-12-28T02:03:48.000Z", pid: 3, signal: 6, process: "WPEWebProcess", stored: "present", stack: "3.txt" })
   assert.deepEqual(records.kernel, KERNEL_LINES)
   const read = calls.find(([command, first]) => command === "eu-stack" && first !== "--version")
-  assert.deepEqual([...read.slice(1, 5), ...read.slice(-2)], ["-m", "-b", "-n", "128", "-e", "/cache/bin/WPEWebProcess"])
+  assert.deepEqual([...read.slice(1, 5), ...read.slice(-2)], ["-m", "-b", "-n", "256", "-e", "/cache/bin/WPEWebProcess"])
   assert.deepEqual(files, ["3.txt", "4.txt", "5.txt", "records.json"])
   assert.deepEqual(left, ["webkit-records"])
   assert.equal(stacks["3.txt"], "TID 7:\n#0 frame\n")
@@ -366,7 +366,7 @@ test("the stacks of a web process are read twice when it has no parent at two lo
     assert.deepEqual([[...seen], calls, readdirSync(out)], [[5], [], []])
     now = [...now, web(9)]
     for (let i = 0; i < 2; i++) seen = look({ out, seen: i ? new Set([5]) : seen, done, host })
-    const stack = ["sudo", "-n", "eu-stack", "-m", "-b", "-n", "128", "-p", "5"]
+    const stack = ["sudo", "-n", "eu-stack", "-m", "-b", "-n", "256", "-p", "5"]
     assert.deepEqual(calls, [["eu-stack", "--version"], stack, stack])
     assert.equal(readFileSync(join(out, "webkit-records", "5.live.txt"), "utf8").match(/^SAMPLE [12] at \S+ cpuSeconds 40$/gm).length, 2)
 
