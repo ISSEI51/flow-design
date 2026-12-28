@@ -1441,6 +1441,8 @@ test.describe("press origin: a confirmation whose target changes while it is ope
   // ロールを選ぶと影響が現れて Dialog が高くなり、知らせが現れると選択肢が上へ動く。押そうとした位置に、別の選択肢が来る
   for (const moved of ["by the own choice", "by the notice, after a check of the permissions"] as const)
     test(`Member Management, role of one member: the choices are moved ${moved}; a press at the old place chooses no role that came there`, async ({ page, isMobile }) => {
+      // Dialog がウィンドウの高さに達しない高さ。達すると、選択肢が動く量が文字の幅（行数）で変わり、別の選択肢が来る位置がない場合がある（Linux）
+      await page.setViewportSize({ width: page.viewportSize()!.width, height: 1200 })
       await reference(page, "pages-member-management")
       const row = page.getByTestId("members-list").getByRole("row").filter({ hasText: "高橋 健" })
       await row.locator("button[aria-haspopup=menu]").click()
@@ -1472,7 +1474,7 @@ test.describe("press origin: a confirmation whose target changes while it is ope
       await still(options.first())
       const now = await places()
       // 前は 1 つの選択肢があり、いまは別の選択肢がある位置
-      const points = before.flatMap((b) => [0.5, 0.25, 0.75].map((part) => ({ x: b.x, y: b.top + (b.bottom - b.top) * part, was: b.id })))
+      const points = before.flatMap((b) => [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.1, 0.9].map((part) => ({ x: b.x, y: b.top + (b.bottom - b.top) * part, was: b.id })))
       const at = points.map((p) => ({ ...p, is: now.find((n) => n.top + 4 < p.y && p.y < n.bottom - 4)?.id })).find((p) => p.is && p.is !== p.was && p.is !== choose && !p.is.endsWith("owner"))
       expect(at, JSON.stringify({ before, now })).toBeTruthy()
       await tap(page, isMobile, at!)
