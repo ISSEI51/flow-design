@@ -486,9 +486,10 @@ test.describe("成功した権限の確認の後の、読んでいた場所", { 
     expect(Math.abs((await topOfReject(page)) - before)).toBeLessThanOrEqual(1)
   })
 
-  // 機能の状態だけが失敗し、対応の待ち行列を表示している。接続が戻ると、状態の取得し直しの間、待ち行列をもう一度隠す
-  for (const what of ["place", "focus"] as const)
-    test(`Operational Dashboard: the ${what} returns when only the service status failed and is requested again`, async ({ page }) => {
+  // 機能の状態だけが失敗し、対応の待ち行列を表示している。状態を取得し直す間、待ち行列をもう一度隠す。切断の検出でも取得し直すため、
+  // 接続が戻る前にもう一度失敗することがある（その間に製品が行の操作へ戻したフォーカスを、利用者の操作として扱わない）
+  for (const what of ["place", "focus"] as const) for (const again of [false, true])
+    test(`Operational Dashboard: the ${what} returns when only the service status failed and ${again ? "fails again before the connection returns" : "is requested again after the connection returns"}`, async ({ page }) => {
       await open(page, screens["Operational Dashboard"].route)
       const before = await readReject(page)
       await startCheck(page)
@@ -498,8 +499,22 @@ test.describe("成功した権限の確認の後の、読んでいた場所", { 
       await expect(failure.first()).toBeAttached()
       await expect(reject(page)).toBeVisible()
       await frames(page)
+      const sent = await page.evaluate(() => window.__fdReference!.control.requests("system.status").length)
+      if (!again) await page.evaluate(() => window.__fdReference!.control.hold("system.status"))
       await connection(page, false)
+      await expect.poll(() => page.evaluate(() => window.__fdReference!.control.requests("system.status").length)).toBeGreaterThan(sent)
+      if (again) {
+        await ready(page)
+        await expect(failure.first()).toBeAttached()
+        await expect(reject(page)).toBeVisible()
+        await frames(page)
+      }
       await connection(page, true)
+      await page.evaluate(async () => {
+        const c = window.__fdReference!.control
+        c.unhold("system.status")
+        while (c.held().length) await c.release()
+      })
       await expect(failure).toHaveCount(0)
       await expect(reject(page)).toBeVisible()
       await ready(page)

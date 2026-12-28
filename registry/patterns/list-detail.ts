@@ -426,16 +426,21 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     if (!hidden) {
       if (!this.returning) this.returnFocus()
       // 確認の後でない場合（最初の読み込みなど）は、続きの読み込みを待たない
-      if (settling && this.checked && this.place) this.watch()
-      else this.end()
+      if (settling && this.checked && this.place) {
+        // 内容を表示した描画の後に、製品が、外れていたフォーカスを元の操作へ戻すことがある（ダッシュボードの一覧など）。
+        // 利用者の操作として扱わないように、監視を止め、製品の effect が終わる、2 回後の描画から始め直す
+        if (prev.hidden) this.unwatch()
+        this.watch(2)
+      } else this.end()
     } else this.watch()
   }
 
   /** 監視は、次の描画から始める（内容が外れたことによる、画面からのフォーカスの移動を、利用者の操作として扱わない） */
-  private watch() {
+  private watch(frames = 1) {
     if (!this.place || this.stopWatching || this.frame) return
     this.frame = requestAnimationFrame(() => {
       this.frame = 0
+      if (frames > 1) return this.watch(frames - 1)
       this.stopWatching = watchUserInteraction(() => {
         this.stopWatching = null
         this.place = null
@@ -451,11 +456,15 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     document.removeEventListener("click", this.onClick, true)
   }
 
-  private end() {
+  private unwatch() {
     cancelAnimationFrame(this.frame)
     this.frame = 0
     this.stopWatching?.()
     this.stopWatching = null
+  }
+
+  private end() {
+    this.unwatch()
     this.place = null
     this.checked = false
   }
