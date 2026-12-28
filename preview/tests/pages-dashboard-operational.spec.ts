@@ -68,6 +68,189 @@ async function activate(page: Page, target: Locator, key = "Enter") {
 const metricValue = (page: Page, testId: string) => page.getByTestId(testId).locator("data").first()
 const noHorizontalScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)
 
+type Control = ReferenceBackend["control"]
+/** 模擬のバックエンドを、ページの中で操作する */
+const control = (page: Page, run: (c: Control) => unknown) => page.evaluate(`(${run})(window.__fdReference.control)`)
+const applicationStatus = (page: Page, id: string) => page.evaluate((id) => window.__fdReference!.control.data().applications.find((a) => a.id === id)!.status, id)
+const requests = (page: Page, kind: string) => page.evaluate((kind) => window.__fdReference!.control.requests(kind).length, kind)
+const settled = async (page: Page) => {
+  await expect(page.locator("main [data-status=loading], main [data-slot=skeleton]")).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => window.__fdReference!.control.requests().every((r) => r.settled))).toBe(true)
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+}
+
+/**
+ * 機能の状態の取得だけが最初に失敗した画面を開く。応答の時間は、seed から作る 0〜200ms の乱数にする（seed は、繰り返しの番号 + 1）。
+ * 失敗は、最初の要求の前に設定する（window.__fdReference に代入された時点）
+ */
+async function openWithoutStatus(page: Page) {
+  await page.addInitScript((seed) => {
+    let state = seed
+    const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2 ** 32
+    Object.defineProperty(window, "__fdReference", {
+      configurable: true,
+      set(backend: ReferenceBackend) {
+        Object.defineProperty(window, "__fdReference", { configurable: true, writable: true, value: backend })
+        Object.defineProperty(backend.control.latency, "default", { get: () => random() * 200 })
+        backend.control.failAlways("system.status", "unavailable")
+      },
+    })
+  }, test.info().repeatEachIndex + 1)
+  await open(page)
+  await expect(page.getByTestId("ops-issues").getByRole("alert")).toContainText("機能の状態を取得できませんでした")
+  await settled(page)
+}
+
+/**
+ * 機能の状態を取得し直して、成功させる。取得の間、下の領域の内容は外れる（focused も文書から外れ、フォーカスを失う）。
+ * meanwhile は、内容が外れている間の出来事
+ */
+async function statusAnswers(page: Page, focused: Locator, meanwhile?: () => Promise<void>) {
+  const before = (await focused.elementHandle())!
+  await focused.focus()
+  await expect(focused).toBeFocused()
+  if (meanwhile) await control(page, (c) => c.hold("system.status"))
+  await control(page, (c) => {
+    c.failAlways("system.status", null)
+    c.setServiceHealth("imports", "operational")
+  })
+  await expect.poll(() => before.evaluate((e) => e.isConnected)).toBe(false)
+  if (meanwhile) {
+    await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(true)
+    await meanwhile()
+    await control(page, async (c) => {
+      c.unhold("system.status")
+      await c.release({ kind: "system.status" })
+    })
+  }
+  await expect(page.getByTestId("ops-issues").getByRole("alert")).toHaveCount(0)
+  await settled(page)
+}
+
+/** 取り込みの処理 job_0001 を、開いている利用者が始めた、state の処理にする */
+async function ownImport(page: Page, state: "unknown" | "running") {
+  await page.evaluate((state) => {
+    const c = window.__fdReference!.control
+    c.data().jobs.find((j) => j.id === "job_0001")!.startedBy = "usr_sato"
+    c.setJobState("job_0001", state)
+  }, state)
+  await expect(page.locator('[data-job-id="job_0001"]')).toHaveAttribute("data-state", state)
+  await settled(page)
+}
+
+// 修正の前（v0.2.4 の候補 6a90a639 まで）は、内容が戻ると、フォーカスが同じ項目の最初の操作へ移った。申込の行では「却下」から「承認」へ移り、
+// 続けて Enter を押すと、確認なしで承認した
+test.describe("内容が戻った後のフォーカス", { tag: "@webkit" }, () => {
+  test("after the service status answers, the focus is on Reject again, and Enter opens the confirmation instead of approving", async ({ page }) => {
+    await openWithoutStatus(page)
+    const row = page.getByTestId("ops-queue-list").locator("li:not(:has(a))").first()
+    const id = (await row.getAttribute("data-application-id"))!
+    const reject = page.getByTestId(`ops-reject-${id}`)
+    const status = await applicationStatus(page, id)
+    await statusAnswers(page, reject)
+    await expect(reject).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect(page.getByRole("alertdialog")).toContainText("却下した申込は、元に戻せません。")
+    expect(await requests(page, "applications.decide")).toBe(0)
+    expect(await applicationStatus(page, id)).toBe(status)
+  })
+
+  // 申込の行の操作は、詳細へのリンク、承認、却下の順。処理の行の操作は、状態を確認、結果へのリンク、キャンセルの順。
+  // 「詳細へのリンク」だけは行の最初の操作のため、修正の前も同じ操作へ戻った。ほかは、最初の操作へ移った
+  const controls = [
+    { name: "the link of an application", job: null, control: (page: Page) => page.getByTestId("ops-queue-list").locator("li:has(a)").first().getByRole("link") },
+    { name: "Reject of an application with a link", job: null, control: (page: Page) => page.getByTestId("ops-queue-list").locator("li:has(a)").first().getByRole("button", { name: "却下" }) },
+    { name: "the link of a job with an unknown result", job: "unknown", control: (page: Page) => page.locator('[data-job-id="job_0001"]').getByRole("link") },
+    { name: "Cancel of a running job", job: "running", control: (page: Page) => page.locator('[data-job-id="job_0001"]').getByRole("button", { name: "キャンセル" }) },
+  ] as const
+  for (const { name, job, control: locate } of controls)
+    test(`after the service status answers, the focus is on ${name} again`, async ({ page }) => {
+      await openWithoutStatus(page)
+      if (job) await ownImport(page, job)
+      await statusAnswers(page, locate(page))
+      await expect(locate(page)).toBeFocused()
+    })
+
+  test("when the control is gone after the content returns, the focus is on the name of the item, and Enter changes nothing", async ({ page }) => {
+    await openWithoutStatus(page)
+    const row = page.getByTestId("ops-queue-list").locator("li:has(a)").first()
+    const id = (await row.getAttribute("data-application-id"))!
+    const application = page.getByTestId("ops-queue-list").locator(`li[data-application-id="${id}"]`)
+    const status = await applicationStatus(page, id)
+    // 顧客が削除された申込には、詳細へのリンクがない。残る操作は、承認と却下
+    await statusAnswers(page, application.getByRole("link"), async () => {
+      await page.evaluate((id) => {
+        const c = window.__fdReference!.control
+        c.deleteCustomer(c.data().applications.find((a) => a.id === id)!.customerId!)
+      }, id)
+    })
+    await expect(application.getByRole("link")).toHaveCount(0)
+    await expect(application.locator("[data-item-title]")).toBeFocused()
+    await page.keyboard.press("Enter")
+    await settled(page)
+    expect(await requests(page, "applications.decide")).toBe(0)
+    expect(await applicationStatus(page, id)).toBe(status)
+  })
+
+  test("when the state of a job changes while the content is away, the focus is on the name of the job, and Enter changes nothing", async ({ page }) => {
+    await openWithoutStatus(page)
+    const job = page.locator('[data-job-id="job_0001"]')
+    await ownImport(page, "unknown")
+    const check = job.getByRole("button", { name: "状態を確認" })
+    // 「状態を確認」の代わりに、結果へのリンクとキャンセルが残る
+    await statusAnswers(page, check, async () => {
+      await control(page, (c) => c.setJobState("job_0001", "running"))
+    })
+    await expect(job.getByRole("button", { name: "キャンセル" })).toBeVisible()
+    await expect(check).toHaveCount(0)
+    await expect(job.locator("[data-slot=job-name]")).toBeFocused()
+    const url = page.url()
+    await page.keyboard.press("Enter")
+    await settled(page)
+    expect(await requests(page, "jobs.cancel")).toBe(0)
+    expect(page.url()).toBe(url)
+  })
+
+  test("when another user processed the application while the content is away, the focus is on the result", async ({ page }) => {
+    await openWithoutStatus(page)
+    const id = (await page.getByTestId("ops-queue-list").locator("li:not(:has(a))").first().getAttribute("data-application-id"))!
+    await statusAnswers(page, page.getByTestId(`ops-reject-${id}`), async () => {
+      await page.evaluate((id) => {
+        const c = window.__fdReference!.control
+        c.data().applications.find((a) => a.id === id)!.status = "approved"
+        c.receiveApplications("ws_hq", ["株式会社けんぴん"])
+      }, id)
+    })
+    await expect(page.getByTestId(`ops-application-done-${id}`)).toBeFocused()
+  })
+
+  test("a control that the reader chooses while the content is away keeps the focus", async ({ page }) => {
+    await openWithoutStatus(page)
+    const reject = page.getByTestId("ops-queue-list").getByRole("button", { name: "却下" }).first()
+    await statusAnswers(page, reject, () => page.getByTestId("ops-auto").focus())
+    await expect(reject).toBeVisible()
+    await expect(page.getByTestId("ops-auto")).toBeFocused()
+  })
+
+  test("after a check of the permissions and a late service status, the focus is on Reject again", async ({ page }) => {
+    await openWithoutStatus(page)
+    const id = (await page.getByTestId("ops-queue-list").locator("li:not(:has(a))").first().getAttribute("data-application-id"))!
+    const reject = page.getByTestId(`ops-reject-${id}`)
+    const before = (await reject.elementHandle())!
+    await reject.focus()
+    await control(page, (c) => c.setRolePermissions("rol_hq_viewer", ["analytics.view"]))
+    await expect.poll(() => before.evaluate((e) => e.isConnected)).toBe(false)
+    await expect(page.getByTestId("ops-issues").getByRole("alert")).toBeVisible()
+    await settled(page)
+    // 確認の後は、RecheckReturn が戻す（修正の前も同じ）
+    await expect(reject).toBeFocused()
+    // その後に機能の状態が届くと、useFocusKeeper が戻す
+    await statusAnswers(page, reject)
+    await expect(reject).toBeFocused()
+    expect(await requests(page, "applications.decide")).toBe(0)
+  })
+})
+
 test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
   test("puts issues first: an unknown result before a partial failure; business results and job counts are separate", async ({ page }) => {
     await open(page)

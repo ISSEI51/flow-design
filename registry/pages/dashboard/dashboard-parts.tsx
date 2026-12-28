@@ -67,19 +67,40 @@ function regionErrorOf<T>(region: DashboardRegionData<T>, name: string, locale: 
 /** AnalysisRegion の再取得の表示と再試行の名前。英語の画面で、Pattern の既定の日本語（「更新中」「表示中：」「再試行」）を示さない */
 const regionLabelsOf = (locale: "ja" | "en" = "ja") => (locale === "en" ? { stalePrefix: "Showing: ", refreshLabel: "Refreshing", refreshFailedLabel: "Not updated", retryLabel: "Try again", retryWaitLabel: "You can retry after the sections above load" } : {})
 
+/** 操作の名前の属性。同じ項目の中で重ならない名前を付ける（"approve"、"reject"、"cancel" など） */
+const ITEM_ACTION = "data-item-action"
+
 /**
- * 一覧の項目の中で押したボタンが消えた（結果の文に置き換わった、項目が一覧から外れた）ときに、フォーカスを body に落とさない。
- * - 項目は attr の属性（data-application-id など）で区別する。最後にフォーカスがあった項目を覚える。
- * - 描画の後に、フォーカスが body にある場合だけ、同じ項目の中の [data-focus-target]（結果の文）、なければ操作できる要素、
- *   項目がなくなった場合は、一覧を含む領域の見出しへ移す。
+ * 項目の中の、操作の代わりのフォーカスの移動先：結果の文（[data-focus-target]）、なければ項目の名前（[data-item-title]、
+ * JobStatusItem の [data-slot=job-name]）。
+ * 項目の最初の操作へは移さない（利用者が選んでいない操作が、次の Enter で実行される）
+ */
+const itemTextOf = (item: Element | null | undefined) =>
+  item?.querySelector<HTMLElement>("[data-focus-target]") ?? item?.querySelector<HTMLElement>("[data-item-title], [data-slot=job-name]") ?? null
+
+/** 操作でない要素（文、見出し）にも、フォーカスを移せるようにする */
+function focusable(target: HTMLElement | null) {
+  if (target && !target.matches("button, a[href]") && !target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1")
+  return target
+}
+
+/**
+ * 一覧の項目の中でフォーカスのあった操作が消えた（結果の文に置き換わった、項目が一覧から外れた、領域が読み込み中に替わった）ときに、
+ * フォーカスを body に落とさない。
+ * - 項目は attr の属性（data-application-id など）、操作は data-item-action の名前で区別する。最後にフォーカスがあった項目と操作を覚える。
+ * - 描画の後に、フォーカスが body にある場合だけ、同じ項目の同じ名前の操作へ移す（領域の内容が戻った場合）。
+ *   その操作がなければ、同じ項目の結果の文、項目の名前の順に探し、項目がなくなった場合は、一覧を含む領域の見出しへ移す。
+ *   ほかの操作へは移さない（却下から承認へ移すと、次の Enter が、確認なしで承認を実行する）。
  * - 利用者が一覧の外へフォーカスを移した場合（クリック、Tab）は、覚えた項目を捨てる（フォーカスを取り戻さない）。
  */
 function useFocusKeeper<T extends HTMLElement>(attr: string) {
   const ref = React.useRef<T>(null)
-  const last = React.useRef<string | null>(null)
+  const last = React.useRef<{ id: string; action: string | null } | null>(null)
   const handlers = {
     onFocus: (event: React.FocusEvent) => {
-      last.current = (event.target as HTMLElement).closest(`[${attr}]`)?.getAttribute(attr) ?? null
+      const from = event.target as HTMLElement
+      const id = from.closest(`[${attr}]`)?.getAttribute(attr)
+      last.current = id ? { id, action: from.getAttribute(ITEM_ACTION) } : null
     },
     onBlur: (event: React.FocusEvent) => {
       const next = event.relatedTarget as Node | null
@@ -95,20 +116,18 @@ function useFocusKeeper<T extends HTMLElement>(attr: string) {
     },
   }
   React.useEffect(() => {
-    const id = last.current
     const container = ref.current
-    if (!id || !container) return
+    if (!last.current || !container) return
     const active = document.activeElement
     if (active && active !== document.body) return
+    const { id, action } = last.current
     const item = container.querySelector<HTMLElement>(`[${attr}="${CSS.escape(id)}"]`)
     const target =
-      item?.querySelector<HTMLElement>("[data-focus-target]") ??
-      item?.querySelector<HTMLElement>("button:not([disabled]), a[href]") ??
-      container.closest("section")?.querySelector<HTMLElement>("[data-slot=section-title], h2, h3") ??
+      (action && item?.querySelector<HTMLElement>(`[${ITEM_ACTION}="${CSS.escape(action)}"]:not([disabled])`)) ||
+      itemTextOf(item) ||
+      container.closest("section")?.querySelector<HTMLElement>("[data-slot=section-title], h2, h3") ||
       null
-    if (!target) return
-    if (!target.matches("button, a[href]") && !target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1")
-    target.focus({ preventScroll: true })
+    focusable(target)?.focus({ preventScroll: true })
   })
   return { ref, handlers }
 }
@@ -405,5 +424,5 @@ function DashboardBreakdownList({
   )
 }
 
-export { ChartDetails, DashboardBreakdownList, DashboardDailyBars, DashboardTrendChart, formatText, regionErrorOf, regionLabelsOf, useFocusKeeper }
+export { ChartDetails, DashboardBreakdownList, DashboardDailyBars, DashboardTrendChart, focusable, formatText, itemTextOf, regionErrorOf, regionLabelsOf, useFocusKeeper }
 export type { DashboardAction, DashboardBreakdownItem, DashboardDailyCount, DashboardLink, DashboardRegionData, DashboardTrendPoint }
