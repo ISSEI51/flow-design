@@ -1502,7 +1502,7 @@ test.describe("a value that a confirmation shows changes while it is open", { ta
     await expect(review).toHaveAttribute("aria-pressed", "false")
     await expect(action).toHaveAttribute("aria-disabled", "true")
   })
-  test("change of role: a choice of another role and equal values are not a change, and the own request shows no notice", async ({ page }) => {
+  test("change of role: a choice of another role and equal values are not a change", async ({ page }) => {
     const { popup, review, action } = await openRole(page)
     await popup.getByTestId("members-role-option-rol_hq_viewer").getByRole("radio").click()
     await expect(action).not.toHaveAttribute("aria-disabled", "true")
@@ -1511,14 +1511,62 @@ test.describe("a value that a confirmation shows changes while it is open", { ta
     await requestsEnd(page)
     await expect(action).not.toHaveAttribute("aria-disabled", "true")
     await expect(review).toHaveCount(0)
-    await page.evaluate(() => {
-      const seen = ((window as unknown as { __notices: number }).__notices = 0)
-      new MutationObserver(() => { if (document.querySelector("[data-slot=confirm-action-changed]")) (window as unknown as { __notices: number }).__notices = seen + 1 }).observe(document, { subtree: true, childList: true })
-    })
     await action.click()
     await expect(popup).toHaveCount(0)
+    expect(await changeRole(page)).toBe(1)
+  })
+  test("change of role: the own request waits for its answer, and the list already has the new role: no notice of a change", async ({ page }) => {
+    const { popup, review, action } = await openRole(page)
+    // 処理は終わり、応答だけが届いていない
+    await hold(page, "members.change-role")
+    await action.click()
+    await expect(page.getByTestId("members-list").locator("tr", { hasText: TAKAHASHI })).toContainText("営業リーダー")
+    await settledExcept(page, "members.change-role")
+    await expect(popup).toBeVisible()
+    await expect(review).toHaveCount(0)
+    await release(page, "members.change-role")
+    await expect(popup).toHaveCount(0)
+  })
+  test("change of role: the name of the member changes", async ({ page }) => {
+    const parts = await openRole(page)
+    await changeAnd(page, (d) => { d.users.find((u) => u.id === "usr_takahashi")!.name = "高橋 改名" }, "members.list")
+    await expectReviewed(page, parts, "高橋 改名のロールを変更")
+  })
+  test("change of role: a notice that is shown cannot be reviewed while a check of access hides the effect", async ({ page }) => {
+    const { review, action, impact } = await openRole(page, { choose: "rol_hq_viewer" })
+    await setMember(page, "usr_takahashi", "rol_hq_lead")
+    await expect(impact).toContainText("営業リーダーから閲覧者に変わると")
     await requestsEnd(page)
-    expect(await page.evaluate(() => (window as unknown as { __notices: number }).__notices)).toBe(0)
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await hold(page, "access.get")
+    await recheckAccess(page)
+    await expect(impact).toBeHidden()
+    await expect(review).toHaveAttribute("aria-disabled", "true")
+    await expect(review).toHaveAccessibleDescription("最新の権限を確認しています")
+    await review.focus()
+    await page.keyboard.press("Enter")
+    await frames(page)
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await release(page, "access.get")
+    await expect(impact).toBeVisible()
+    await expect(review).not.toHaveAttribute("aria-disabled", "true")
+    await review.focus()
+    await page.keyboard.press("Enter")
+    await expect(review).toHaveAttribute("aria-pressed", "true")
+    await expect(action).not.toHaveAttribute("aria-disabled", "true")
+  })
+  test("change of role: another person has already given the chosen role; the stopped button is described by the notice and then by the current role", async ({ page }) => {
+    const { review, action, impact } = await openRole(page)
+    await setMember(page, "usr_takahashi", "rol_hq_lead")
+    await expect(impact).toHaveCount(0)
+    await requestsEnd(page)
+    await expect(action).toHaveAttribute("aria-disabled", "true")
+    await expect(action).toHaveAccessibleDescription("表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。 営業リーダー（現在のロール）")
+    await acceptsPointer(review)
+    await review.click()
+    await expect(review).toHaveAttribute("aria-pressed", "true")
+    await expect(action).toHaveAttribute("aria-disabled", "true")
+    await expect(action).toHaveAccessibleDescription("営業リーダー（現在のロール）")
   })
 
   test("change of role: the result of the own request is unknown, and the list already has the new role: no notice of a change", async ({ page }) => {
@@ -1559,6 +1607,13 @@ test.describe("a value that a confirmation shows changes while it is open", { ta
     // 権限の確認では、この Dialog は閉じる
     await changeAnd(page, (d) => { for (const r of d.roles) r.permissions.reverse() }, "roles.list")
     await expectUnchanged(page, parts)
+    // 説明だけの変更：版は進むが、確認が示しているものは変わらない。いまの版を送るため、削除できる
+    await changeAnd(page, (d) => { const r = d.roles.find((r) => r.id === "rol_hq_lead")!; Object.assign(r, { description: "変更後の説明", version: r.version + 1 }) }, "roles.list")
+    await expectUnchanged(page, parts)
+    await acceptsPointer(parts.action)
+    await parts.action.click()
+    await expect(parts.popup).toHaveCount(0)
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.data().roles.some((r) => r.id === "rol_hq_lead"))).toBe(false)
   })
 
   const openImpact = async (page: Page) => {
@@ -1585,6 +1640,32 @@ test.describe("a value that a confirmation shows changes while it is open", { ta
     const parts = await openImpact(page)
     await changeAnd(page, (d) => { d.members.reverse(); d.users.reverse() }, "roles.impact", true)
     await expectUnchanged(page, parts)
+  })
+
+  test("change of a role: only its description changes: no notice, and the old version is refused", async ({ page }) => {
+    const parts = await openImpact(page)
+    await changeAnd(page, (d) => { const r = d.roles.find((r) => r.id === "rol_hq_lead")!; Object.assign(r, { description: "変更後の説明", version: r.version + 1 }) }, "roles.impact", true)
+    await expectUnchanged(page, parts)
+    await acceptsPointer(parts.action)
+    await parts.action.click()
+    // 要求は、編集を始めたときの版を送る。サーバーが拒否し、ほかの人の変更を上書きしない
+    await expect(parts.popup.locator("[data-slot=confirm-action-error]")).toBeVisible()
+    expect(await page.evaluate(() => window.__fdReference!.control.data().roles.find((r) => r.id === "rol_hq_lead")!.permissions.includes("audit.view"))).toBe(true)
+  })
+  test("change of a role: after a check found that an unknown request was not processed, the action is available again", async ({ page }) => {
+    const parts = await openImpact(page)
+    await page.evaluate(() => window.__fdReference!.control.failNext("roles.update", "network-before"))
+    await acceptsPointer(parts.action)
+    await parts.action.click()
+    await expect(parts.popup.locator("[data-slot=confirm-action-unknown]")).toBeVisible()
+    await parts.popup.getByRole("button", { name: "閉じる" }).click()
+    await expect(parts.popup).toHaveCount(0)
+    await page.getByTestId("roles-editor-check").click()
+    await expect(page.getByTestId("roles-editor-check-result")).toContainText("保存されていませんでした")
+    await page.getByTestId("roles-editor-save").click()
+    await openedOverlay(parts.popup)
+    await expect(parts.popup.locator("[data-slot=confirm-action-unknown]")).toHaveCount(0)
+    await expect(parts.popup.getByRole("button", { name: "保存する" })).toBeEnabled()
   })
 
   const openList = async (page: Page) => {
