@@ -1,13 +1,14 @@
 import assert from "node:assert/strict"
 import { spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { pathToFileURL } from "node:url"
 import { LANE_SCOPES, TRACE_PROFILES, TRACE_PROFILE_LANES, laneEvents, laneTrace } from "../quality/parallel-full-ci.mjs"
 import { LANES } from "../quality/parallel-selection.mjs"
+import { LIMITS as RECORD_LIMITS, collect } from "./webkit-records.mjs"
 import { classifyPreviewGroups, scopedLanes } from "../quality/plan.mjs"
 
 const repo = process.cwd()
@@ -28,6 +29,7 @@ printf '%s %s\\n' "$(basename "$0")" "$*" >> "$MOCK_LOG"
 if [ "$(basename "$0")" = node ]; then
   case "$1" in
     scripts/verify/lane-heartbeat.mjs) exit 0 ;;
+    scripts/verify/webkit-records.mjs) exit "\${MOCK_RECORDS_EXIT:-0}" ;;
     scripts/verify/apt-sources.mjs) exit "\${MOCK_APT_EXIT:-0}" ;;
     # the real script with short limits; npx, sudo and dpkg are stubs
     scripts/verify/install-browsers.mjs) shift; exec '${process.execPath}' '${join(repo, "scripts/verify/testdata/install-browsers-short.mjs")}' "$@" ;;
@@ -244,6 +246,85 @@ test("browser version measurement failure stops the lane before Playwright tests
     assert.match(commands, /measure-runtime-versions\.mjs/)
     assert.doesNotMatch(commands, /node_modules\/playwright\/cli\.js/)
   } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test("only a failed lane with WebKit reads the stored cores, after test-end, and the result of the lane stays", () => {
+  for (const [lane, exit, recordsExit, expected] of [["pages-webkit-1", "1", "0", true], ["components-webkit", "1", "9", true], ["ssr", "1", "0", true],
+    ["pages-webkit-1", "0", "0", false], ["components-chromium", "1", "0", false]]) {
+    const f = fixture()
+    try {
+      // timeout is not part of macOS
+      writeFileSync(join(f.bin, "timeout"), `#!/bin/sh\nshift 3\n"$@"\n`, { mode: 0o755 })
+      const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, lane], { cwd: repo, encoding: "utf8", env: { ...process.env,
+        PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_EXIT: exit, MOCK_RECORDS_EXIT: recordsExit } })
+      assert.equal(run.status, Number(exit), `${lane}: ${run.stderr}`)
+      const commands = readFileSync(f.log, "utf8")
+      assert.equal(/^node scripts\/verify\/webkit-records\.mjs \S+ [0-9]{10}$/m.test(commands), expected, `${lane} exit ${exit}`)
+      if (expected) assert.ok(commands.indexOf("node_modules/playwright/cli.js") < commands.indexOf("webkit-records.mjs"))
+      assert.equal(readFileSync(join(f.out, "events.jsonl"), "utf8").trim().split("\n").length, 4)
+    } finally { rmSync(f.root, { recursive: true, force: true }) }
+  }
+})
+
+// answers: command name → (args) => stdout; a command without an answer fails as a missing program does
+function recordsOf(answers, { free = 80e9 } = {}) {
+  const out = mkdtempSync(join(tmpdir(), "webkit-records-test-"))
+  const calls = []
+  const run = (command, args) => {
+    calls.push([command, ...args])
+    if (!answers[command]) throw new Error(`spawnSync ${command} ENOENT`)
+    return answers[command](args)
+  }
+  try {
+    const records = collect({ out, since: 1798423000, tmp: out, host: { run, sleep: () => {}, freeBytes: () => free } })
+    const dir = join(out, "webkit-records")
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, "records.json"), "utf8")), records)
+    const files = readdirSync(dir).sort()
+    const stacks = Object.fromEntries(files.filter((file) => file.endsWith(".txt")).map((file) => [file, readFileSync(join(dir, file), "utf8")]))
+    return { records, calls, files, left: readdirSync(out), stacks }
+  } finally { rmSync(out, { recursive: true, force: true }) }
+}
+const failure = (stderr, stdout) => Object.assign(new Error("Command failed"), { stderr, stdout })
+const storedCore = (pid, more = {}) => ({ time: 1798423428000000, pid, uid: 1001, gid: 1001, sig: 6, corefile: "present", exe: "/cache/bin/WPEWebProcess", size: 1, ...more })
+const recordsTools = (cores) => ({
+  pgrep: () => { throw failure("") },
+  coredumpctl: ([command, ...args]) => {
+    if (command === "list") return JSON.stringify(cores)
+    writeFileSync(args.find((arg) => arg.startsWith("--output=")).slice("--output=".length), "memory of the process")
+    return ""
+  },
+  journalctl: () => "eth1: joined to eth0\nWPEWebProcess[7]: segfault at 20 ip 0 error 4 in libWPEWebKit\n",
+  "eu-stack": () => "TID 7:\n#0 frame\n",
+})
+
+test("the records hold the stacks of the first browser cores and the kernel lines, and never a core", () => {
+  const cores = [storedCore(1, { exe: "/usr/bin/node" }), storedCore(2, { corefile: "missing" }), ...[3, 4, 5, 6].map((pid) => storedCore(pid))]
+  const { records, files, left, stacks } = recordsOf(recordsTools(cores))
+  assert.deepEqual(records.errors, [])
+  assert.deepEqual(records.cores.map(({ pid, stack }) => [pid, stack]), [[2, null], [3, "3.txt"], [4, "4.txt"], [5, "5.txt"], [6, null]])
+  assert.deepEqual(records.cores[1], { at: "2026-12-28T02:03:48.000Z", pid: 3, signal: 6, process: "WPEWebProcess", stored: "present", stack: "3.txt" })
+  assert.deepEqual(records.kernel, ["WPEWebProcess[7]: segfault at 20 ip 0 error 4 in libWPEWebKit"])
+  assert.deepEqual(files, ["3.txt", "4.txt", "5.txt", "records.json"])
+  assert.deepEqual(left, ["webkit-records"])
+  assert.equal(stacks["3.txt"], "TID 7:\n#0 frame\n")
+})
+
+test("a missing tool, no core, a full disk and an incomplete stack are recorded and do not stop the collection", () => {
+  assert.deepEqual(recordsOf({}).records.errors.map(({ item }) => item), ["coredumpctl list", "journalctl"])
+
+  const none = recordsOf({ ...recordsTools([]), coredumpctl: () => { throw failure("No coredumps found.\n") } })
+  assert.deepEqual([none.records.cores, none.records.errors, none.files], [[], [], ["records.json"]])
+  assert.ok(!none.calls.some(([command]) => command === "sudo" || command === "eu-stack"))
+
+  const full = recordsOf(recordsTools([storedCore(3)]), { free: RECORD_LIMITS.freeBytes - 1 })
+  assert.deepEqual([full.records.errors.map(({ item }) => item), full.files], [["core 3"], ["records.json"]])
+
+  const cut = recordsOf({ ...recordsTools([storedCore(3)]), "eu-stack": (args) => { if (args[0] === "--version") return ""; throw failure("cannot read memory\n", "x".repeat(RECORD_LIMITS.stackBytes + 1)) } })
+  assert.deepEqual(cut.records.errors, [{ item: "eu-stack 3", message: "cannot read memory" }])
+  assert.equal(cut.stacks["3.txt"].length, RECORD_LIMITS.stackBytes)
+
+  const install = recordsOf({ ...recordsTools([storedCore(3)]), "eu-stack": undefined, sudo: () => "" })
+  assert.ok(install.calls.some(([command, ...args]) => command === "sudo" && args.at(-1) === "elfutils"))
 })
 
 // lane → PREVIEW_TRACE_PROFILE set by parallel-lane.sh; every other lane passes the CLI --trace=retain-on-failure
