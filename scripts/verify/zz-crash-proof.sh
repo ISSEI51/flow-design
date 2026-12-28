@@ -21,7 +21,7 @@ if [ "${PROBE:-yes}" = yes ]; then probe normal A=1; [ "$#" -gt 0 ] && probe opt
     echo "$p env: $(tr '\0' '\n' < /proc/$p/environ 2>/dev/null | grep ^JSC_ | sort | tr '\n' ' ') threads: $(cat /proc/$p/task/*/comm 2>/dev/null | sort | uniq -c | tr -s ' ' | tr '\n' ',')"
   done; done > "$OUT/processes.txt" 2>/dev/null ) & SAMPLER=$!
 START=$(date +%s)
-env "$@" timeout -k 20 $((SECONDS_MAX + 60)) bash -c "$(declare -f pw); LIST=$LIST; pw --repeat-each=2000 --workers=${WORKERS:-2} --timeout=${LIMIT:-60000} --global-timeout=$((SECONDS_MAX * 1000)) ${TRACE:---trace=retain-on-failure} --output=$OUT/r" > "$OUT/raw.log" 2>&1
+env "$@" DEBUG=pw:browser timeout -k 20 $((SECONDS_MAX + 60)) bash -c "$(declare -f pw); LIST=$LIST; pw --repeat-each=2000 --workers=${WORKERS:-2} --timeout=${LIMIT:-60000} --global-timeout=$((SECONDS_MAX * 1000)) ${TRACE:---trace=retain-on-failure} --output=$OUT/r" > "$OUT/raw.log" 2>&1
 END=$(date +%s)
 kill $SAMPLER
 sudo journalctl -k -o short-iso-precise --no-pager --since=@$START > "$OUT/kernel.txt"
@@ -30,6 +30,7 @@ crash=$(grep -cE 'WPEWebProcess|HeapHelper|segfault|trap ' "$OUT/kernel.txt")
   echo "CRASH LINES $crash"; echo "BY PLACE:"
   grep -E 'segfault|trap |general protection' "$OUT/kernel.txt" | sed -E 's/.*kernel: (traps: )?([^[]+)\[[0-9]+\]:? (segfault at [0-9a-f]+|trap [a-z0-9 ]+|general protection[a-z ]*).* in ([^[]+)\[([0-9a-f]+),.*/\2 | \3 | \4+0x\5/' | sort | uniq -c | sort -rn | head -30
   echo "THREADS:"; sed -E 's/^[0-9]+ //' "$OUT/processes.txt" | sort | uniq -c | sort -rn | head -4 | cut -c1-900; } | tee -a "$OUT/summary.txt"
+grep -aE 'GC Verifier|invalid option|ASSERT' "$OUT/raw.log" | sed -E 's/0x[0-9a-f]+/ADDR/g; s/pid=[0-9]+/pid/' | sort | uniq -c | sort -rn | head -6 | tee -a "$OUT/summary.txt"
 grep -hoE 'Error: .*(crashed|closed|exceeded).*|Test timeout.*' "$OUT/raw.log" | sort | uniq -c | sort -rn | head -8 | tee -a "$OUT/summary.txt"
 if [ "$CORE" = yes ]; then
   sleep 25; timeout -k 5 280 node scripts/verify/webkit-records.mjs collect "$OUT" "$START"
