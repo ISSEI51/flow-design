@@ -312,6 +312,7 @@ function ConfirmActionDialog({
   changedNotice = "表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。",
   blockedReason,
   blockedReasonKind,
+  onAcknowledge,
   onConfirm,
   onUnknown,
   ...props
@@ -358,6 +359,8 @@ function ConfirmActionDialog({
    */
   operationKey?: string
   changedNotice?: React.ReactNode
+  /** 利用者が「変更後の内容を確かめました」を押した。確かめた時点の版を要求で送る場合に使う */
+  onAcknowledge?: () => void
   /**
    * いまは実行できない理由（権限の不足、接続の切断など）。指定している間は、実行のボタンを Focusable Disabled にし、
    * この文を示して aria-describedby で関連付ける。実行の時点の権限の検証（バックエンド）の代わりにはならない
@@ -376,7 +379,8 @@ function ConfirmActionDialog({
   onConfirm: (context: { targetKey: string | undefined }) => Promise<ConfirmResult> | ConfirmResult
   /**
    * 結果が不明になった。同じ操作と対象（operationKey）では、この部品を表示している間、開き直しても実行のボタンを示さない。
-   * 製品が状態を確かめて解く場合は、operationKey（省略した場合は targetKey）を変える（確かめた回数などを含める）か、この部品を作り直す
+   * 製品が状態を確かめて解く場合は、operationKey（省略した場合は targetKey）を変える（確かめた回数などを含める）か、この部品を作り直す。
+   * 製品が Dialog を閉じた後に結果が届いた場合は、呼ばない（この部品は、不明になったことを覚える）。要求の結果は、onConfirm の中でも記録する
    */
   onUnknown?: (targetKey: string | undefined) => void
 } & Omit<React.ComponentProps<typeof AlertDialogContent>, "children" | "title">) {
@@ -433,12 +437,13 @@ function ConfirmActionDialog({
     if (open && !pending) setTyped("")
     if (open && wasOpen) setChanges(changes + 1)
   }
-  // 開いている間に、別の操作と対象に変わった：その操作と対象の結果が不明かを示す。operationKey を渡していない場合は、値だけの変更と
-  // 区別できないため、示している「結果が不明」を消さない
+  // 開いている間に、別の操作と対象に変わった：前の操作の失敗を消し、その操作と対象の結果が不明かを示す。operationKey を渡していない場合は、値だけの変更と
+  // 区別できないため、示しているものを消さない
   const [lastOperation, setLastOperation] = React.useState(operationKey)
   if (operationKey !== lastOperation) {
     setLastOperation(operationKey)
     if (open && wasOpen) setUnknown(unknownByKey.current.get(operationKey) ?? (givenOperationKey === undefined ? unknown : null))
+    if (open && wasOpen && givenOperationKey !== undefined) setError(null)
   }
   const shownNow = React.useRef({ open, operationKey })
   React.useLayoutEffect(() => {
@@ -497,24 +502,25 @@ function ConfirmActionDialog({
     // 閉じた後、開き直した後の古い結果は使わない。ただし、同じ操作を開き直していて、まだ実行していなければ、不明になったことを示す
     if (gen !== generation.current) {
       if (unknownText !== null && !running.current && shownNow.current.open && shownNow.current.operationKey === operation) {
-        focusUnknown.current = document.activeElement === actionRef.current
+        // 取り除くボタンと、無効にする入力欄のフォーカスを、知らせに移す
+        focusUnknown.current = [actionRef.current, inputRef.current].some((e) => e !== null && e === document.activeElement)
         setUnknown(unknownText)
       }
       return
     }
     running.current = false
     setPending(false)
-    if (result && "error" in result) {
-      setError(formatResultMessage(result.error))
-      return
-    }
-    if (unknownText !== null) {
+    if (result && ("error" in result || "unknown" in result)) {
       // 実行している間に別の操作と対象に変わっていたら、その表示に、前の操作の結果を示さない
       if (givenOperationKey === undefined || shownNow.current.operationKey === operation) {
-        focusUnknown.current = true
-        setUnknown(unknownText)
+        // 失敗しても、同じ操作の前の実行が不明のままなら、もう一度実行させない
+        const known = unknownByKey.current.get(operation)
+        if (known !== undefined) {
+          focusUnknown.current = true
+          setUnknown(known)
+        } else if ("error" in result) setError(formatResultMessage(result.error))
       }
-      onUnknown?.(key)
+      if ("unknown" in result) onUnknown?.(key)
       return
     }
     onOpenChange(false)
@@ -541,7 +547,10 @@ function ConfirmActionDialog({
             notice={changedNotice}
             acknowledgeLabel={changedAcknowledgeLabel}
             acknowledgeRef={acknowledgeRef}
-            onAcknowledge={() => setAcknowledged(changes)}
+            onAcknowledge={() => {
+              setAcknowledged(changes)
+              onAcknowledge?.()
+            }}
             {...pressProps}
           />
         )}

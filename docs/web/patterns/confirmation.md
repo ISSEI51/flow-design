@@ -24,8 +24,8 @@
 | キャンセル | `cancelLabel`（既定「キャンセル」） | Secondary。初期フォーカス。結果が不明の後は「閉じる」 |
 | 実行の方式 | `progress`（`"inline"`、`"external"`） | 下の「実行の方式」 |
 | 追加の確認 | `confirmationText`、`confirmationLabel` | 対象の名前の入力。一致するまで実行できない |
-| 操作と対象 | `operationKey`（省略すると `targetKey`） | 結果が不明になったことを、操作と対象ごとに覚える。示している値が変わっても、閉じた後に結果が届いても残る。開いている間に別の操作と対象に変わったら、前の操作の知らせは示さない |
-| 対象の変化 | `targetKey`、`changedNotice` | 開いている間に対象が変わったら警告（Alert の warning）と「変更後の内容を確かめました」を示す。押すまで実行できない。押した後も、同じ大きさのまま、確かめた状態で残る |
+| 操作と対象 | `operationKey`（省略すると `targetKey`） | 結果が不明になったことを、操作と対象ごとに覚える。示している値が変わっても、閉じた後に結果が届いても残る。開いている間に別の操作と対象に変わったら、前の操作の失敗と結果が不明の知らせは示さない |
+| 対象の変化 | `targetKey`、`changedNotice`、`onAcknowledge` | 開いている間に対象が変わったら警告（Alert の warning）と「変更後の内容を確かめました」を示す。押すまで実行できない。押した後も、同じ大きさのまま、確かめた状態で残る。`onAcknowledge` は、押したことを製品に知らせる（確かめた時点の版を送る場合など） |
 | 実行できない理由 | `blockedReason` | 権限の不足、接続の切断などで、いまは実行できない。実行のボタンを Focusable Disabled にし、理由を示す（下の「実行できない理由」） |
 | 実行の結果 | `onConfirm` の戻り値 | 失敗は `{ error }`、結果が不明は `{ unknown }`。例外は `FormSaveError` の `outcome` で区別する |
 | 取り消し | `useUndoableAction({ windowMs, scopeKey })` の `run` | 実行の結果と「元に戻す」を Toast で示す |
@@ -75,7 +75,7 @@
 | --- | --- | --- |
 | 成功 | 何も返さない | Dialog を閉じる |
 | 失敗（実行されていないことが確か） | `{ error: 文 }` を返す。または `FormSaveError(message, "failed")` を投げる | Dialog を閉じず、原因を Alert（destructive、`role="alert"`）で示す。同じ Dialog から、もう一度実行できる（`retryLabel`） |
-| 結果が不明（実行されたかわからない） | `{ unknown: 文 }` を返す。または `FormSaveError(message, "unknown")` か、それ以外の例外を投げる | Dialog を閉じず、Alert（warning、`role="alert"`）で示す。もう一度実行のボタンを置かず、キャンセルを「閉じる」にする（名前の入力欄も無効にする）。状態を確かめる手段は製品が示す（「請求書の一覧で送信の状態を確認してください」）。結果が不明になった操作と対象（`operationKey`。省略すると `targetKey`）は、この部品を表示している間、閉じて開き直しても結果が不明のまま示し、実行のボタンを示さない。`onUnknown(targetKey)` で製品に知らせる。製品が状態を確かめて解く場合は、`operationKey`（省略した場合は `targetKey`）を変える（確かめた回数などを含める）か、部品を作り直す |
+| 結果が不明（実行されたかわからない） | `{ unknown: 文 }` を返す。または `FormSaveError(message, "unknown")` か、それ以外の例外を投げる | Dialog を閉じず、Alert（warning、`role="alert"`）で示す。もう一度実行のボタンを置かず、キャンセルを「閉じる」にする（名前の入力欄も無効にする）。状態を確かめる手段は製品が示す（「請求書の一覧で送信の状態を確認してください」）。結果が不明になった操作と対象（`operationKey`。省略すると `targetKey`）は、この部品を表示している間、閉じて開き直しても結果が不明のまま示し、実行のボタンを示さない。`onUnknown(targetKey)` で製品に知らせる。製品が Dialog を閉じた後に結果が届いた場合は、`onUnknown` を呼ばない（不明になったことは覚え、開き直すと示す）。その場合も状態の確認を始める製品は、`onConfirm` の中で結果を記録する。製品が状態を確かめて解く場合は、`operationKey`（省略した場合は `targetKey`）を変える（確かめた回数などを含める）か、部品を作り直す |
 
 - 結果が不明になると、実行のボタンを取り除く。実行のボタンにあったフォーカスを body に落とさないよう、結果が不明の知らせ（`data-slot="confirm-action-unknown"`、`tabIndex={-1}`）にフォーカスを移す。次の Tab で「閉じる」に移る。検品：「an unknown result moves the focus from the removed confirm button to the notice」。初期実装と v0.1 の途中では、フォーカスが body に移っていた。
 - `FormSaveError` ではない例外の文は「実行されたかを確かめられていません。最新の状態を確かめてから、必要な場合だけもう一度実行してください。」。初期実装では、例外を失敗として扱い、もう一度実行できるようにしていた。v0.1 では、実行されていないことが確かな場合（`FormSaveError` の `failed`）だけを失敗とする。
