@@ -604,6 +604,24 @@ test.describe("confirm dialog unknown result", { tag: "@webkit" }, () => {
     await expect(dialog).toBeVisible()
   })
 
+  test("confirm dialog: a reason without a kind stops the action, but not the review of the changed target", { tag: "@webkit" }, async ({ page }) => {
+    await page.getByTestId("c-open-x").click()
+    const dialog = page.getByTestId("c-dialog")
+    await expect(dialog).toContainText("Xを削除しますか？")
+    // 開いている間に、対象と、種類のない理由を、製品の処理として変える
+    for (const id of ["c-open-y", "c-block"]) await page.getByTestId(id).evaluate((e: HTMLElement) => e.click())
+    await expect(dialog).toContainText("Yを削除しますか？")
+    const review = dialog.getByRole("button", { name: "変更後の内容を確かめました" })
+    const action = dialog.locator("[data-slot=alert-dialog-action]")
+    await expect(action).toHaveAccessibleDescription(/^削除する権限がなくなりました/)
+    await acceptsPointer(review)
+    await review.click()
+    await expect(review).toHaveAttribute("aria-pressed", "true")
+    await expect(action).toBeDisabled()
+    await page.getByTestId("c-block").evaluate((e: HTMLElement) => e.click())
+    await expect(action).toBeEnabled()
+  })
+
   // D16：progress="external" は、閉じるまでの間の 2 回目の押下で二重に実行しない
   test("external progress: two presses before the dialog closes run once", async ({ page }) => {
     await page.getByTestId("e-open").click()

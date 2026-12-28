@@ -1393,13 +1393,15 @@ test.describe("press origin: a confirmation whose target changes while it is ope
       const runBox = await boxOf(run)
       await control(page, "hold", "access.get")
       await control(page, "setMemberRole", "ws_hq", "usr_tanaka", "rol_hq_owner")
-      // 知らせだけが現れる。前の内容の場所は、権限の確認が終わるまで残る
+      // 知らせだけが現れる。前の内容の場所は、権限の確認が終わり、ロールの一覧が届くまで残る
       await expect(notice).toBeVisible()
       await expectSamePlace(run, runBox)
       await settled(acknowledge)
       const box = await boxOf(acknowledge)
+      // 変更後の内容は、まだ隠れている。押しても、確かめたことにならない
       await tap(page, isMobile, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
-      await expect(acknowledge).toHaveAttribute("aria-pressed", "true")
+      await expect(page.locator("[data-slot=blocked-press-reason]")).toHaveText("最新の権限を確認しています")
+      await expect(acknowledge).toHaveAttribute("aria-pressed", "false")
       await expect(run).toBeDisabled()
       await expectSamePlace(run, runBox)
       const before = await boxOf(dialog)
@@ -1407,12 +1409,17 @@ test.describe("press origin: a confirmation whose target changes while it is ope
       await control(page, "unhold", "access.get")
       await control(page, "release", { kind: "access.get" })
       // 製品の内容だけが短くなる：Dialog は上下に半分ずつ縮み、実行のボタンが動く。動いたボタンは、すぐには押せない
-      await expect(run).toBeEnabled()
+      await expect(acknowledge).toBeEnabled()
       await expect(dialog).not.toContainText("田中 美咲")
       const [after, moved] = [await boxOf(dialog), await boxOf(run)]
       expect(before.height - after.height).toBeGreaterThan(20)
       expect(runBox.y - moved.y).toBeCloseTo((before.height - after.height) / 2, 1)
       await expect(run).toHaveCSS("pointer-events", "none")
+      // 内容が現れた直後の、続けての押下
+      await expect(acknowledge).toHaveCSS("pointer-events", "none")
+      await tap(page, isMobile, await pointOf(acknowledge))
+      await afterPress(page)
+      await expect(acknowledge).toHaveAttribute("aria-pressed", "false")
       // 動く前の位置と、動いた後の位置
       for (const place of [runBox, moved]) {
         const at = { x: place.x + place.width / 2, y: place.y + place.height / 2 }
@@ -1424,8 +1431,46 @@ test.describe("press origin: a confirmation whose target changes while it is ope
         expect(await bulkRequests(page)).toBe(0)
       }
       expect(await roleOfTakahashi(page)).not.toBe("rol_hq_viewer")
+      await expect(run).toBeDisabled()
       await letSettle(page)
+      await settled(acknowledge)
+      await tap(page, isMobile, await pointOf(acknowledge))
+      await expect(run).toBeEnabled()
       await settled(run)
+    })
+    test("Member Management: details that come back at the same height; the button of the review takes no press for 0.5 s, then it works", async ({ page, isMobile }) => {
+      const { dialog, notice, acknowledge, run } = await openBulkRole(page)
+      await control(page, "setMemberRole", "ws_hq", "usr_tanaka", "rol_hq_owner")
+      await expect(notice).toBeVisible()
+      await expect(dialog.getByTestId("members-bulk-targets")).toBeVisible()
+      await expect(acknowledge).toBeEnabled()
+      await settled(acknowledge)
+      const box = await boxOf(acknowledge)
+      // 内容を変えずに、最新の権限を確認し直す
+      await control(page, "hold", "access.get")
+      await page.evaluate(() => {
+        const c = (window as Any).__fdReference.control
+        c.setRolePermissions("rol_hq_viewer", [...c.data().roles.find((r: Any) => r.id === "rol_hq_viewer").permissions])
+      })
+      await expect(acknowledge).toBeDisabled()
+      await expect(dialog.getByTestId("members-bulk-targets")).toBeHidden()
+      await settled(acknowledge)
+      await holdSettling(page)
+      await control(page, "unhold", "access.get")
+      await control(page, "release", { kind: "access.get" })
+      await expect(dialog.getByTestId("members-bulk-targets")).toBeVisible()
+      await expect(acknowledge).toBeEnabled()
+      expect(await boxOf(acknowledge)).toEqual(box)
+      await expect(acknowledge).toHaveCSS("pointer-events", "none")
+      await tap(page, isMobile, await pointOf(acknowledge))
+      await afterPress(page)
+      await expect(acknowledge).toHaveAttribute("aria-pressed", "false")
+      await expect(run).toBeDisabled()
+      await letSettle(page, false)
+      await settled(acknowledge)
+      await tap(page, isMobile, await pointOf(acknowledge))
+      await expect(acknowledge).toHaveAttribute("aria-pressed", "true")
+      await expect(run).toBeEnabled()
     })
   })
 

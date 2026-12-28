@@ -314,7 +314,8 @@ test.describe("content below the panels (App Shell overlay)", { tag: "@webkit" }
     // フォーカスした要素は、パネルの横まで表示する
     await container.evaluate((el) => (el.scrollLeft = el.scrollWidth))
     await container.locator("tbody tr").first().locator("a").first().focus()
-    expect((await rect(container.locator("tbody tr").first().locator("a").first())).left).toBeGreaterThanOrEqual(panel.right)
+    await expect(container.locator("tbody tr").first().locator("a").first()).toBeFocused()
+    expect((await settledFocusRect(page)).left).toBeGreaterThanOrEqual(panel.right)
     // 折りたたむと、表の始めの位置も移る
     await page.getByTestId("fl-trigger").click()
     await animationsDone(page.locator("body"))

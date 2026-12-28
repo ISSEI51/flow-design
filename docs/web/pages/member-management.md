@@ -124,6 +124,6 @@ Page は、型付きのデータ、コールバック、状態だけを受け取
 
 ## 検品の例
 
-`preview/tests/pages-late-content.spec.ts`：開いた後に届く内容と、開いている間の確認と取得で、Dialog と Sheet の操作が動かないこと、変更の内容を読める間だけ実行できること、Data List の条件の Drawer（日本語と英語、390px、390px で文字 200%、1440px）。
+`preview/tests/pages-late-content.spec.ts`：開いた後に届く内容と、開いている間の確認と取得で、Dialog と Sheet の操作が動かないこと、変更の内容を読める間だけ、実行も、変更後の内容の確認（「変更後の内容を確かめました」）もできること、Data List の条件の Drawer（日本語と英語、390px、390px で文字 200%、1440px）。
 
 `preview/tests/pages-administration-members.spec.ts`：状態の区別、絞り込みと URL、招待の検証と重複、ロールの変更と影響、再認証、サーバーの拒否（自分、昇格、最後の所有者、ほかの組織）、除外と取り消しの区別、結果不明と照会、同じ要求の ID での送り直し、版の競合、一括の部分成功、A → B → A と古い Toast、閲覧だけ、権限の再確認、通知の対象から開く、オフライン、320px。

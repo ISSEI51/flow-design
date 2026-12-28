@@ -50,6 +50,11 @@ import { useScopeGuard } from "@/patterns/scope-guard"
 //   「変更後の内容を確かめました」を押すまで実行できない。押した後も知らせを同じ大きさで残し、確かめた状態にする
 //   （知らせが消えると、Dialog の高さが変わり、実行のボタンがポインターの下に来る）。もう一度変わったら、押す前の状態に戻す。
 //   件数が同じでも ID が違えば、targetKey が変わるように作る。
+// - 実行を止めている間（blockedReasonKind のある blockedReason）は、「変更後の内容を確かめました」も待つ。最新の権限の確認中などは、
+//   製品が変更後の内容を隠すため、その間の押下を、確かめたことにしない。ボタンは同じ位置と大きさで、フォーカスも残り、理由は、
+//   実行のボタンと同じ方法で示す（説明と、押したときの Popover）。隠す前に確かめたことは、targetKey が同じなら残る。
+//   blockedReasonKind のない理由（「移行先を選んでください」など、この Dialog の中で解く条件）では待たない。
+//   製品は、内容を隠す間、必ず blockedReason と blockedReasonKind を渡す。
 //   onConfirm には、そのとき表示していた targetKey を渡す。製品は、実行する対象と一致するかを、実行の時点でも確かめる。
 // - 知らせ、失敗、理由が現れたら、Dialog は上へ伸び、下のボタンの位置を変えない（KeepFooter）。製品の内容だけが変わった場合は、
 //   上下に半分ずつ伸びる。
@@ -274,7 +279,8 @@ function ConfirmActionDialog({
   blockedReason?: React.ReactNode
   /**
    * blockedReason の種類（decideAccess の reason.kind）。一時的な種類（isTemporaryRestriction。接続、機能の停止、処理中、権限の確認中）は、
-   * 開いている間に現れても操作を動かさないよう、見える行にせず、実行のボタンの説明と、押したときの Popover で示す。省略すると、見える文で示す
+   * 開いている間に現れても操作を動かさないよう、見える行にせず、実行のボタンの説明と、押したときの Popover で示す。省略すると、見える文で示す。
+   * 渡すと、「変更後の内容を確かめました」も、理由がなくなるまで待つ。内容を隠している間は、必ず渡す
    */
   blockedReasonKind?: RestrictionKind | null
   /**
@@ -309,6 +315,8 @@ function ConfirmActionDialog({
   const blockedId = React.useId()
   const blocked = blockedReason !== undefined && blockedReason !== null && blockedReason !== false
   const temporary = isTemporaryRestriction(blockedReasonKind)
+  /** 変更後の内容を、まだ確かめられない（隠している場合がある） */
+  const reviewWaits = blocked && !unknown && blockedReasonKind != null
   const { pressProps, pressReason } = useBlockedPress()
 
   // 開いたとき：その時点の対象を確認済みにし、入力と前回の結果を消す。開閉のたびに世代を進める
@@ -408,7 +416,7 @@ function ConfirmActionDialog({
         {children}
         {changes > 0 && (
           // 確かめた後は、アイコンを替え、ボタンを押せない状態にするだけで、文と大きさを変えない。ボタンのフォーカスも残る
-          <Alert variant={changed ? "warning" : "success"} data-slot="confirm-action-changed" data-acknowledged={!changed || undefined}>
+          <Alert variant={changed ? "warning" : "success"} data-slot="confirm-action-changed" data-acknowledged={!changed || undefined} {...pressProps}>
             {/* 変わるたびに文を置き直し、もう一度読み上げる。確かめたことは、フォーカスのあるボタンの状態（aria-pressed）が伝える */}
             <AlertDescription role="alert">
               <span key={changes}>{changedNotice}</span>
@@ -418,9 +426,11 @@ function ConfirmActionDialog({
                 size="sm"
                 variant="secondary"
                 aria-pressed={!changed}
-                disabled={!changed}
+                disabled={!changed || reviewWaits}
                 focusableWhenDisabled
-                data-confirm-control={`acknowledge ${changes}`}
+                aria-describedby={changed && reviewWaits ? blockedId : undefined}
+                // 待ち終わったボタンは別の操作として扱い、0.5 秒の間、ポインターを受け取らない。続けて押している間に現れた内容を、確かめたことにしない
+                data-confirm-control={`acknowledge ${changes}${reviewWaits ? " waiting" : ""}`}
                 onClick={() => setAcknowledged(changes)}
               >
                 {changedAcknowledgeLabel}

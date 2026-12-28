@@ -63,6 +63,7 @@ async function open(page: Page, locale: Locale, { user, before }: { user?: strin
 const TAKAHASHI = "ken.takahashi@example.com"
 const TANAKA = "misaki.tanaka@example.com"
 const SATO = "hanako.sato@example.com"
+const ITO = "daisuke.ito@example.com"
 const row = (page: Page, email: string) => page.getByTestId("members-list").getByRole("row").filter({ hasText: email })
 /** 行に示している名前 */
 const nameIn = async (page: Page, email: string) => (await row(page, email).innerText()).split(email)[0].trim().split("\n")[0].replace(/[（(].*$/, "").trim()
@@ -579,6 +580,208 @@ test.describe("an action is available only while its effect can be read", { tag:
 })
 
 // 確認の始めから終わりまでの、すべてのフレーム（応答を保留しない。通常の応答時間）
+// 「変更後の内容を確かめました」は、変更後の内容を読める間だけ押せる。隠している間の押下を、確かめたことにしない
+test.describe("the changed details of a confirmation can be reviewed only while they can be read", { tag: "@webkit" }, () => {
+  const KIND = "members.bulk-change-role"
+  /** 鈴木（管理者）で、高橋と田中のロールを営業リーダーに変える確認を開く。people は、ほかに選ぶ人 */
+  const openBulk = async (page: Page, locale: Locale, ...people: string[]) => {
+    await open(page, locale, { user: "usr_suzuki" })
+    for (const email of [TAKAHASHI, TANAKA, ...people]) await row(page, email).getByRole("checkbox").click()
+    await page.getByTestId("members-bulk-role").first().click()
+    await page.locator("[data-testid^=members-bulk-role-rol_hq_viewer]").click()
+    const popup = page.getByTestId("members-bulk-confirm")
+    await openedOverlay(popup)
+    return {
+      popup,
+      targets: popup.getByTestId("members-bulk-targets"),
+      review: popup.getByRole("button", { name: locale === "en" ? "I reviewed the updated details" : "変更後の内容を確かめました", exact: true }),
+      action: popup.locator("[data-slot=alert-dialog-action]"),
+    }
+  }
+  const setRole = (page: Page, userId: string, roleId: string) =>
+    page.evaluate(([user, role]) => window.__fdReference!.control.setMemberRole("ws_hq", user as "usr_tanaka", role as "rol_hq_owner"), [userId, roleId])
+  const checking = { ja: "最新の権限を確認しています", en: "Checking current permissions" }
+  const sent = (page: Page) => page.evaluate((k) => window.__fdReference!.control.requests(k).length, KIND)
+  const roleOf = (page: Page, userId: string) =>
+    page.evaluate((id) => window.__fdReference!.control.data().members.find((m) => m.userId === id && m.workspaceId === "ws_hq")!.roleId, userId)
+  /** 田中が所有者になり、選択から外れる。権限の確認を保留し、新しい一覧だけを届ける：知らせは現れ、変更後の内容はまだ隠れている */
+  const changeWhileHidden = async (page: Page, { review, targets }: Awaited<ReturnType<typeof openBulk>>) => {
+    await hold(page, "access.get")
+    await setRole(page, "usr_tanaka", "rol_hq_owner")
+    await expect(review).toBeVisible()
+    await settledExcept(page, "access.get")
+    await expect(targets).toBeHidden()
+    await acceptsPointer(review)
+  }
+  /** 位置と大きさ。WebKit の小数の丸めの違いを除く */
+  const boxOf = async (target: Locator) => {
+    const { x, y, width, height } = (await target.boundingBox())!
+    const [left, top, w, h] = [x, y, width, height].map((v) => Math.round(v * 100) / 100)
+    return { x: left, y: top, width: w, height: h }
+  }
+
+  for (const locale of LOCALES)
+    test(`${locale}: a press while they are hidden is not a review, and says why`, async ({ page }) => {
+      const parts = await openBulk(page, locale)
+      const { popup, targets, review, action } = parts
+      await changeWhileHidden(page, parts)
+      const reason = page.locator("[data-slot=blocked-press-reason]")
+      await expect(review).toHaveAttribute("aria-disabled", "true")
+      await expect(review).toHaveAccessibleDescription(checking[locale])
+      const [popupBox, reviewBox] = [await boxOf(popup), await boxOf(review)]
+      await review.click({ force: true })
+      await expect(reason).toHaveText(checking[locale])
+      await expect(review).toHaveAttribute("aria-pressed", "false")
+      expect([await boxOf(popup), await boxOf(review)]).toEqual([popupBox, reviewBox])
+      await release(page, "access.get")
+      // 内容が現れたら、確かめるまで実行できない
+      await expect(targets).toBeVisible()
+      await expect(reason).toHaveCount(0)
+      await expect(review).not.toHaveAttribute("aria-disabled", "true")
+      await expect(review).toHaveAttribute("aria-pressed", "false")
+      await expect(review).toHaveAccessibleDescription("")
+      await expect(action).toBeDisabled()
+      const after = await boxOf(review)
+      expect([after.width, after.height]).toEqual([reviewBox.width, reviewBox.height])
+      await acceptsPointer(review)
+      await review.click()
+      await expect(review).toHaveAttribute("aria-pressed", "true")
+      await expect(action).toBeEnabled()
+      await acceptsPointer(action)
+      await action.click()
+      await expect.poll(() => sent(page)).toBe(1)
+      await expect.poll(() => roleOf(page, "usr_takahashi")).toBe("rol_hq_viewer")
+      expect(await roleOf(page, "usr_tanaka")).toBe("rol_hq_owner")
+    })
+
+  test("a press that begins while they are hidden is not a review, also when it ends after they appear", async ({ page }) => {
+    const parts = await openBulk(page, "ja")
+    const { targets, review, action } = parts
+    await changeWhileHidden(page, parts)
+    await review.focus()
+    await page.keyboard.down("Space")
+    await release(page, "access.get")
+    await expect(targets).toBeVisible()
+    await page.keyboard.up("Space")
+    await frames(page)
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await expect(action).toBeDisabled()
+  })
+
+  test("the keyboard: the focus stays on the button while it waits, Enter says why, and Enter reviews them when they are shown", async ({ page }) => {
+    const parts = await openBulk(page, "ja")
+    const { popup, targets, review, action } = parts
+    // 内容が見えている間に知らせを出し、ボタンにフォーカスを置いてから、隠す
+    await setRole(page, "usr_tanaka", "rol_hq_owner")
+    await expect(review).toBeVisible()
+    await expect(targets).toBeVisible()
+    await expect(review).not.toHaveAttribute("aria-disabled", "true")
+    await review.focus()
+    const box = await boxOf(review)
+    await hold(page, "access.get")
+    await recheckAccess(page)
+    await expect(targets).toBeHidden()
+    await expect(review).toHaveAttribute("aria-disabled", "true")
+    await expect(review).toBeFocused()
+    expect(await boxOf(review)).toEqual(box)
+    await page.keyboard.press("Enter")
+    await expect(popup.getByRole("status").filter({ hasText: checking.ja })).toHaveCount(1)
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await expect(review).toBeFocused()
+    await release(page, "access.get")
+    await expect(targets).toBeVisible()
+    await expect(review).toBeFocused()
+    await expect(action).toBeDisabled()
+    await page.keyboard.press("Enter")
+    await expect(review).toHaveAttribute("aria-pressed", "true")
+    await expect(action).toBeEnabled()
+  })
+
+  test("a review made before they were hidden counts when the same details come back, and not when the targets differ", async ({ page }) => {
+    const parts = await openBulk(page, "ja", ITO)
+    const { targets, review, action } = parts
+    await setRole(page, "usr_tanaka", "rol_hq_owner")
+    await expect(review).toBeVisible()
+    await expect(targets).toBeVisible()
+    await acceptsPointer(review)
+    await review.click()
+    await expect(action).toBeEnabled()
+    // 同じ内容
+    await hold(page, "access.get")
+    await recheckAccess(page)
+    await expect(targets).toBeHidden()
+    await expect(action).toBeDisabled()
+    await expect(review).toHaveAttribute("aria-pressed", "true")
+    await release(page, "access.get")
+    await expect(targets).toBeVisible()
+    await expect(review).toHaveAttribute("aria-pressed", "true")
+    await expect(action).toBeEnabled()
+    // 対象が変わった（伊藤も所有者になった）
+    await hold(page, "access.get")
+    await setRole(page, "usr_ito", "rol_hq_owner")
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await expect(targets).toBeHidden()
+    await expect(review).toHaveAttribute("aria-disabled", "true")
+    await release(page, "access.get")
+    await expect(targets).toBeVisible()
+    await expect(targets).not.toContainText("伊藤 大輔")
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await expect(action).toBeDisabled()
+  })
+
+  test("the check fails: the button keeps waiting with the reason, and works after a check that succeeds", async ({ page }) => {
+    const parts = await openBulk(page, "ja")
+    const { targets, review, action } = parts
+    await changeWhileHidden(page, parts)
+    await failAlways(page, "access.get")
+    await release(page, "access.get")
+    // 保留していた確認は成功している。次の確認が失敗する
+    await expect(targets).toBeVisible()
+    await recheckAccess(page)
+    await expect(targets).toBeHidden()
+    await expect(review).toHaveAccessibleDescription(/^最新の権限を確認できませんでした/)
+    await acceptsPointer(review)
+    await review.click({ force: true })
+    await expect(page.locator("[data-slot=blocked-press-reason]")).toContainText("最新の権限を確認できませんでした")
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await page.evaluate(() => window.__fdReference!.control.clearFailures())
+    await recheckAccess(page)
+    await expect(targets).toBeVisible()
+    await expect(action).toBeDisabled()
+    await acceptsPointer(review)
+    await review.click()
+    await expect(review).toHaveAttribute("aria-pressed", "true")
+    await expect(action).toBeEnabled()
+  })
+
+  test("a permission that is lost: the button waits with the visible reason, and the review is asked for when the permission is back", async ({ page }) => {
+    const parts = await openBulk(page, "ja")
+    const { popup, targets, review, action } = parts
+    await setRole(page, "usr_tanaka", "rol_hq_owner")
+    await expect(review).toBeVisible()
+    await expect(targets).toBeVisible()
+    const permissions = await page.evaluate(() => window.__fdReference!.control.data().roles.find((r) => r.id === "rol_hq_admin")!.permissions)
+    await removePermission(page, "members.manage")
+    const reason = popup.locator("[data-slot=confirm-action-blocked]")
+    // 確認中の理由（見えない文）ではなく、確認の後の理由
+    await expect(reason).toContainText("権限が必要です")
+    await expect(reason).toBeVisible()
+    await expect(targets).toBeVisible()
+    await expect(review).toHaveAttribute("aria-disabled", "true")
+    await expect(review).toHaveAccessibleDescription((await reason.innerText()).trim())
+    await acceptsPointer(review)
+    await review.click({ force: true })
+    await frames(page)
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await page.evaluate((list) => window.__fdReference!.control.setRolePermissions("rol_hq_admin", list), permissions)
+    await expect(reason).toHaveCount(0)
+    await expect(targets).toBeVisible()
+    await expect(review).not.toHaveAttribute("aria-disabled", "true")
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await expect(action).toBeDisabled()
+  })
+})
+
 test.describe("every frame of a check of access", { tag: "@webkit" }, () => {
   const cases: [string, string, (page: Page) => Promise<unknown>, string][] = [
     ["invitation", "members-invite-dialog", (page) => page.getByTestId("members-invite").click(), "閲覧者"],
@@ -996,6 +1199,34 @@ test.describe("confirmation of the role editor", { tag: "@webkit" }, () => {
         await expect(dialog).toHaveCount(0)
       }
     })
+
+  test("the changed members cannot be reviewed while a check of access hides them", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" })
+    await page.goto("/#/pages-role-management?route=admin.roles&roleId=rol_hq_lead&mode=edit")
+    await page.getByTestId("roles-editor-perm-check-audit.view").click()
+    await page.getByTestId("roles-editor-save").click()
+    const dialog = page.getByTestId("roles-impact-dialog")
+    await openedOverlay(dialog)
+    const names = dialog.getByTestId("roles-impact-members")
+    const review = dialog.getByRole("button", { name: "変更後の内容を確かめました" })
+    await page.evaluate(() => window.__fdReference!.control.setMemberRole("ws_hq", "usr_takahashi", "rol_hq_lead"))
+    await expect(names).toContainText("高橋 健")
+    await expect(review).not.toHaveAttribute("aria-disabled", "true")
+    await hold(page, "access.get")
+    await recheckAccess(page)
+    await expect(names).toBeHidden()
+    await expect(review).toHaveAttribute("aria-disabled", "true")
+    await acceptsPointer(review)
+    await review.click({ force: true })
+    await expect(page.locator("[data-slot=blocked-press-reason]")).toContainText("最新の権限を確認しています")
+    await release(page, "access.get")
+    await expect(names).toBeVisible()
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await expect(dialog.locator("[data-slot=alert-dialog-action]")).toBeDisabled()
+    await acceptsPointer(review)
+    await review.click()
+    await expect(dialog.locator("[data-slot=alert-dialog-action]")).toBeEnabled()
+  })
 
   for (const locale of LOCALES)
     test(`${locale}: a check of access hides the members, says why and moves nothing`, async ({ page }) => {
