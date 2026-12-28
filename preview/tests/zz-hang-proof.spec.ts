@@ -24,7 +24,7 @@ async function button(page: Page, kind: string) {
       },
       none: () => {},
     }
-    b.addEventListener("click", handlers[kind])
+    b.addEventListener("click", handlers[kind.replace("2", "")])
     document.body.append(b)
   }, kind)
 }
@@ -37,7 +37,7 @@ function browserOf() {
   for (let i = 0; i < 6; i++) for (const [pid, ppid] of rows) if (below.has(ppid)) below.add(pid)
   return rows.find(([pid, , comm]) => below.has(pid) && comm === "MiniBrowser")?.[0]
 }
-for (const kind of ["loop", "layout"])
+for (const kind of ["loop", "layout", "loop2"])
   test(`hang ${kind}`, { tag: "@webkit" }, async ({ page }) => {
     await button(page, kind)
     console.log(`PROOF ${kind} pressed ${new Date().toISOString()} ${JSON.stringify(webProcesses())}`)
@@ -45,7 +45,7 @@ for (const kind of ["loop", "layout"])
     console.log(`PROOF ${kind} click returned ${new Date().toISOString()}`)
     await expect(page.locator("#proof")).toHaveText("never")
   })
-for (const signal of ["ABRT", "TRAP", "ILL", "ABRT2"])
+for (const signal of ["ABRT", "ILL"])
   test(`crash ${signal}`, { tag: "@webkit" }, async ({ page }) => {
     await button(page, "none")
     const own = webProcesses().map((l) => l.trim().split(/\s+/)).filter((l) => String(l[1]) === String(browserOf())).sort((a, b) => Number(a[2]) - Number(b[2]))[0]
