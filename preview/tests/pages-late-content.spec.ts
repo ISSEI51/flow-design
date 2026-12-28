@@ -1604,16 +1604,38 @@ test.describe("a value that a confirmation shows changes while it is open", { ta
     await expect(parts.popup).toContainText("高橋 改名の利用を停止しますか？")
     await expect(parts.review).toHaveAttribute("aria-pressed", "true")
   })
-  test("stop of a member: only the role changes, which the confirmation does not show: no notice, and the current version is sent", async ({ page }) => {
-    const parts = await openStop(page)
+  const memberOf = (page: Page) => page.evaluate(() => { const m = window.__fdReference!.control.data().members.find((m) => m.userId === "usr_takahashi" && m.workspaceId === "ws_hq"); return m && [m.status, m.roleId as string] })
+  /** 確認が示していないロールを変え、一覧が届くまで待つ */
+  const roleChanges = async (page: Page, roleId: string) => {
     const before = await requested(page, "members.list")
-    await setMember(page, "usr_takahashi", "rol_hq_lead")
+    await setMember(page, "usr_takahashi", roleId)
     await expect.poll(() => requested(page, "members.list")).toBeGreaterThan(before)
-    await expectUnchanged(page, parts)
+    await requestsEnd(page)
+  }
+  for (const [name, item] of [["stop", "members-menu-deactivate"], ["remove", "members-menu-remove"]] as const)
+    test(`${name} a member who has become an owner, which the confirmation does not show: no notice, the server refuses the old version, and the member is unchanged`, async ({ page }) => {
+      await open(page, "ja")
+      await fromMenu(page, TAKAHASHI, item)
+      const parts = partsOf(page.getByTestId("members-confirm"))
+      await openedOverlay(parts.popup)
+      await roleChanges(page, "rol_hq_owner")
+      await expectUnchanged(page, parts)
+      await acceptsPointer(parts.action)
+      await parts.action.click()
+      await expect(page.getByTestId("members-alert")).toContainText("ほかの場所で変更されていたため")
+      await expect(parts.popup).toHaveCount(0)
+      expect(await memberOf(page)).toEqual(["active", "rol_hq_owner"])
+    })
+  test("stop of a member: the name and then the role change; after the review, the version of that moment is sent, and the stop works", async ({ page }) => {
+    const parts = await openStop(page)
+    await changeAnd(page, (d) => { d.users.find((u) => u.id === "usr_takahashi")!.name = "高橋 改名" }, "members.list")
+    await expect(parts.review).toHaveAttribute("aria-pressed", "false")
+    await roleChanges(page, "rol_hq_lead")
+    await expectReviewed(page, parts, "高橋 改名の利用を停止しますか？")
     await acceptsPointer(parts.action)
     await parts.action.click()
     await expect(parts.popup).toHaveCount(0)
-    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.data().members.find((m) => m.userId === "usr_takahashi" && m.workspaceId === "ws_hq")!.status)).toBe("deactivated")
+    await expect.poll(() => memberOf(page)).toEqual(["deactivated", "rol_hq_lead"])
   })
 
   const openDelete = async (page: Page) => {

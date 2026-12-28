@@ -613,9 +613,11 @@ function MemberList<P extends string, F extends string, R extends string>({
   const [roleChange, setRoleChange] = React.useState<{ snapshot: ScopeSnapshot; item: Extract<MemberItem<R>, { kind: "member" }> } | null>(null)
   // 今のロールは、開いた時点の写しではなく、いまの一覧から読む（一覧にない間だけ写しを使う）。ほかの人が先に変えたら、影響を示し直し、確かめ直す
   const roleTarget = roleChange && operations.isCurrent(roleChange.snapshot) ? (rows.find((r): r is Extract<MemberItem<R>, { kind: "member" }> => r.id === roleChange.item.id && r.kind === "member") ?? roleChange.item) : null
-  const [confirmState, setConfirm] = React.useState<{ snapshot: ScopeSnapshot; confirm: Confirm } | null>(null)
+  const [confirmState, setConfirm] = React.useState<{ snapshot: ScopeSnapshot; confirm: Confirm; version: number } | null>(null)
   const confirm = confirmState && operations.isCurrent(confirmState.snapshot) ? confirmState.confirm : null
-  // 確認の対象も、いまの一覧から読む（名前が変わったら知らせ、いまの版を送る）。一覧からなくなったら、最後に読んだ写しを残す
+  // 確認の対象も、いまの一覧から読む（名前が変わったら知らせる）。一覧からなくなったら、最後に読んだ写しを残す。
+  // 要求で送る版（version）は、開いたときのもの。「変更後の内容を確かめました」を押したら、そのときのものにする。確認が示していない
+  // 変更（所有者になったなど）の後は、サーバーが古い版として拒否する
   const confirmItem = confirm && rows.find((r) => r.id === confirm.item.id && r.kind === confirm.item.kind)
   if (confirm && confirmItem && confirmItem !== confirm.item) setConfirm({ ...confirmState!, confirm: { ...confirm, item: confirmItem } })
   const [reauth, setReauth] = React.useState<{ snapshot: ScopeSnapshot; action: string; retry: () => void } | null>(null)
@@ -692,7 +694,7 @@ function MemberList<P extends string, F extends string, R extends string>({
     // 簡易の詳細では、最後の所有者の操作は止まり、理由が内容の最後に見える
     if (waitingState.source === "sheet" && currentImpact?.isLastOwner) return
     if (waitingState.kind === "role") setRoleChange({ snapshot: waitingState.snapshot, item })
-    else setConfirm({ snapshot: waitingState.snapshot, confirm: { kind: "remove", item } })
+    else setConfirm({ snapshot: waitingState.snapshot, confirm: { kind: "remove", item }, version: item.version })
   })
 
   const afterChange = () => {
@@ -833,7 +835,7 @@ function MemberList<P extends string, F extends string, R extends string>({
     remove: (item, source) => requestDialog("remove", item, source),
     confirm: (c) => {
       setWaiting(null)
-      setConfirm({ snapshot: operations.capture(), confirm: c })
+      setConfirm({ snapshot: operations.capture(), confirm: c, version: c.item.version })
     },
     resend,
   }
@@ -1286,6 +1288,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         formatResultMessage={t}
         changedNotice={t("表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。")}
         onOpenChange={(open) => !open && setConfirm(null)}
+        onAcknowledge={() => setConfirm((s) => s && { ...s, version: s.confirm.item.version })}
         variant={confirm?.kind === "remove" || confirm?.kind === "revoke" ? "destructive" : "default"}
         // 最新の権限を確認している間は、対象の名前と影響を示さない（確認の表示は閉じず、文の場所を残す。実行は blockedReason で止める）
         title={confirm ? <HeldText held={concealed} notice={concealNotice} alert={access.status === "stale"}>{t(confirmTitle(confirm))}</HeldText> : ""}
@@ -1300,7 +1303,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         onConfirm={async () => {
           if (!confirm) return
           if (!allowedNow()) return { error: t("最新の権限では、この操作はできません。") }
-          const c = confirm
+          const c = { ...confirm, item: { ...confirm.item, version: confirmState!.version } }
           const from = confirmState!.snapshot
           const result = await runConfirm(c, from)
           if (!result) return

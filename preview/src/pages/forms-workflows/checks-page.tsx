@@ -489,6 +489,7 @@ function ConfirmCase() {
 function OperationCase() {
   const [now, setNow] = useState<{ kind: "削除" | "停止"; id: string } | null>(null)
   const [renamed, setRenamed] = useState(false)
+  const [typing, setTyping] = useState(false)
   const name = now ? `${now.id}${renamed ? "（改名）" : ""}` : ""
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -503,6 +504,9 @@ function OperationCase() {
       <Button size="sm" variant="secondary" onClick={() => setNow(null)} data-testid="o-close">
         閉じる（製品の処理。操作ごと）
       </Button>
+      <Button size="sm" variant="secondary" onClick={() => setTyping((v) => !v)} data-testid="o-typing">
+        名前の入力を{typing ? "求めない" : "求める"}
+      </Button>
       <ConfirmActionDialog
         open={now !== null}
         onOpenChange={(o) => !o && setNow(null)}
@@ -510,8 +514,9 @@ function OperationCase() {
         confirmLabel={now ? `${name}を${now.kind}` : ""}
         targetKey={now ? JSON.stringify([now.kind, now.id, name]) : undefined}
         operationKey={now ? JSON.stringify([now.kind, now.id]) : undefined}
+        confirmationText={typing ? now?.id : undefined}
         data-testid="o-dialog"
-        onConfirm={() => hold<{ unknown: string } | undefined>("operation")}
+        onConfirm={() => hold<{ unknown: string } | { error: string } | undefined>("operation")}
       />
     </div>
   )
