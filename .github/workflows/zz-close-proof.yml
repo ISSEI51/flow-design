@@ -1,0 +1,65 @@
+name: Dialog close proof (not a verification)
+on:
+  push:
+    branches: [ISSEI51/access-recheck-close-proof]
+permissions:
+  contents: read
+jobs:
+  close:
+    name: ${{ matrix.case }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [file-ci-trace, file-random-replies, slow-new-test, slow-old-test, old-product, overload]
+    env:
+      PREVIEW_TEST_PORT: "5489"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version, cache: npm }
+      - run: npm ci
+      - run: node scripts/verify/apt-sources.mjs prune && npx playwright install --with-deps chromium webkit
+      - run: |
+          set +e
+          out="$RUNNER_TEMP/out"; mkdir -p "$out"
+          F=preview/tests/pages-access-recheck.spec.ts
+          T='a check that starts after the delete dialog has closed'
+          pw() { node node_modules/playwright/cli.js test -c preview/playwright.config.ts pages-access-recheck "$@"; }
+          slow() { python3 - <<'P'
+          p = "preview/tests/pages-access-recheck.spec.ts"
+          s = open(p).read()
+          i = s.index("a check that starts after the delete dialog has closed")
+          k = "    await openedOverlay(dialog)\n"
+          j = s.index(k, i) + len(k)
+          s = s[:j] + '    await page.addStyleTag({ content: "[data-slot=alert-dialog-content], [data-slot=alert-dialog-overlay] { transition-duration: 500ms !important }" })\n' + s[j:]
+          open(p, "w").write(s)
+          P
+          }
+          case ${{ matrix.case }} in
+            file-ci-trace)
+              PREVIEW_TRACE_PROFILE=webkit-desktop-noscreencast pw --project=webkit --project=webkit-mobile --workers=2 --output="$out/r1"
+              pw --project=desktop --project=mobile --workers=2 --trace=retain-on-failure --output="$out/r2";;
+            file-random-replies)
+              sed -i 's/void wait(state.latency\[meta.kind\] ?? state.latency.default)/void wait(state.latency[meta.kind] ?? Math.floor(Math.random() * 201))/' preview/src/reference/transport.ts
+              git diff --stat
+              PREVIEW_TRACE_PROFILE=webkit-desktop-noscreencast pw --project=webkit --project=webkit-mobile --workers=2 --output="$out/r1"
+              pw --project=desktop --project=mobile --workers=2 --trace=retain-on-failure --output="$out/r2";;
+            slow-new-test) slow; pw -g "$T" --repeat-each=15 --workers=2 --output="$out/r1";;
+            slow-old-test) git checkout -q origin/main -- $F; slow; pw -g "$T" --repeat-each=15 --workers=2 --output="$out/r1";;
+            old-product) git checkout -q 5c031f64^ -- registry/pages/data-management/record-detail.tsx; git diff --cached --stat
+              pw -g "$T" --repeat-each=15 --workers=2 --output="$out/r1";;
+            overload) pw -g "$T" --project=webkit --project=webkit-mobile --repeat-each=90 --workers=10 --output="$out/r1";;
+          esac > "$out/raw.log" 2>&1
+          for p in desktop mobile webkit webkit-mobile; do echo "$p passed $(grep -cE "^ +✓ .*\[$p\]" "$out/raw.log") failed $(grep -cE "^ +✘ .*\[$p\]" "$out/raw.log")"; done | tee "$out/summary.txt"
+          grep -E '^ +[0-9]+ (passed|failed|skipped|flaky|did not run)' "$out/raw.log"
+          grep -E 'Error:|Test timeout|changed,' "$out/raw.log" | sort | uniq -c | sort -rn | head -12
+          rm -rf "$out"/r1 "$out"/r2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: close-${{ matrix.case }}
+          path: ${{ runner.temp }}/out/
+          retention-days: 7
