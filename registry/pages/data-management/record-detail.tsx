@@ -471,6 +471,11 @@ function RecordDetailBody(props: RecordDetailProps) {
               timeZone={timeZone}
               onMore={() => setActivityPages((n) => n + 1)}
               onRetry={reloadActivity}
+              onRetryAfterFailure={() => {
+                // 押した「再試行」は、読み込みの表示に置き換わる。フォーカスを、履歴の見出しへ移す（body に残さない）
+                activityRef.current?.focus({ preventScroll: true })
+                reloadActivity()
+              }}
             />
           </Section>
         </SectionStack>
@@ -634,15 +639,18 @@ function Activity({
   timeZone,
   onMore,
   onRetry,
+  onRetryAfterFailure,
 }: {
   state: { data: ActivityPage | undefined; status: string; isCurrent: boolean; refreshFailed: boolean }
   timeZone?: string
   onMore: () => void
   onRetry: () => void
+  /** 内容のない失敗の「再試行」（押したボタンが、読み込みの表示に置き換わる） */
+  onRetryAfterFailure: () => void
 }) {
   const t = usePageText()
   // 業務の履歴だけの失敗は、この領域だけで示す（詳細のほかの情報は表示したまま）
-  if (state.status === "error" && !state.data) return <DataRegionError retryLabel={t("再試行")} title={t("業務の履歴を取得できませんでした")} onRetry={onRetry} data-testid="record-detail-activity-error" />
+  if (state.status === "error" && !state.data) return <DataRegionError retryLabel={t("再試行")} title={t("業務の履歴を取得できませんでした")} onRetry={onRetryAfterFailure} data-testid="record-detail-activity-error" />
   // 「さらに表示」の取得の失敗：取得できた分を残し、この領域に理由と再試行を示す
   const moreFailed = state.status === "error" && state.data !== undefined
   if (!state.data) return <FactsSkeleton count={2} />

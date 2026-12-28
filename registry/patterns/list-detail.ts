@@ -262,8 +262,10 @@ type RecheckReturnProps = {
   /** 内容を表示していない（checking と unverified の間と、取得の読み込み中）。false は、内容の表示が終わったことを示す */
   hidden: boolean
   /**
-   * 内容は表示したが、続けて取得する領域（表示した内容を使って取得する、画面の下の一覧など）が読み込み中。hidden が false の間だけ使う。
-   * 内容を表示した時点で位置とフォーカスを戻し、読み込みが終わったら、位置をもう一度合わせる（その間に利用者が操作した場合は、動かさない）
+   * 内容は表示したが、まだ届いていない領域がある。hidden が false の間だけ使う。次の領域の間、true にする。
+   * - 表示した内容を使って、続けて取得する領域（画面の下の一覧など）が読み込み中
+   * - 内容のないまま取得に失敗し、取得し直すことがある領域（取得し直す間は、hidden か settling を true にする）
+   * 内容を表示した時点で位置とフォーカスを戻し、残りが届いたら、もう一度合わせる（その間に利用者が操作した場合は、どちらも動かさない）
    */
   settling?: boolean
   /** 内容を決める条件（期間、絞り込み、並べ替え、ページなど）。隠す前と異なる場合は、位置を戻さない */
@@ -437,6 +439,8 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
       this.stopWatching = watchUserInteraction(() => {
         this.stopWatching = null
         this.place = null
+        // 内容を表示した後の操作：続きの領域が届いても、フォーカスを、見えている場所の外の操作へ動かさない
+        if (!this.props.hidden) this.origin = null
       })
     })
   }
@@ -480,8 +484,8 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     }
     if (origin.selection && target && target === document.activeElement) (target as HTMLInputElement).setSelectionRange(...origin.selection)
     if (!target && tries && document.activeElement === this.heading()) this.returning = requestAnimationFrame(() => this.returnFocus(tries - 1))
-    // 続きの読み込みを待つ間は、読み込みが終わってから、もう一度探す（操作が、続きの領域の中にある場合）
-    else if (target || !this.props.settling || document.activeElement !== this.heading()) this.origin = null
+    // 続きの読み込みを待つ間は、読み込みが終わってから、もう一度探す（操作が、続きの領域の中にある場合）。利用者が操作していた場合は、探さない
+    else if (target || !this.props.settling || !this.place || document.activeElement !== this.heading()) this.origin = null
   }
 
   /**

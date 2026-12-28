@@ -24,7 +24,7 @@ const h1 = (page: Page) => page.locator("main h1")
 const frames = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
 
 /** 画面を開き、すべての領域の読み込みが終わるまで待つ。desktop は 1440px、mobile は 390px */
-async function open(page: Page, route: string, user = "usr_sato") {
+async function open(page: Page, route: string, user = "usr_sato", wait: (page: Page) => Promise<unknown> = ready) {
   await page.clock.setFixedTime(new Date("2026-11-25T10:00:00+09:00"))
   await page.setViewportSize({ width: page.viewportSize()!.width < 768 ? 390 : 1440, height: 800 })
   await page.addInitScript(() => {
@@ -34,7 +34,7 @@ async function open(page: Page, route: string, user = "usr_sato") {
   await expect(h1(page)).toBeVisible()
   // ホームになり得る画面は、利用開始の準備の状態が決まるまで操作できない（inert）。フォーカスを置く前に、終わるまで待つ
   await expect(page.locator("[data-layout-pending]")).toHaveCount(0)
-  await ready(page)
+  await wait(page)
 }
 /** 権限の変更の知らせ（この利用者の権限は変わらない）を送り、確認の間の表示で止める */
 async function startCheck(page: Page, role = "rol_hq_viewer") {
@@ -332,6 +332,7 @@ test.describe("成功した権限の確認の後の、読んでいた場所", { 
       await answer(page, "system.status")
       await answer(page, "system.probe")
     },
+    // 修正の前の製品でも成功する（修正の前の不具合は、この順序では起きない）。もう一方の順序の結果を固定する
     "the connection check answers before the service status": async (page: Page) => {
       await answer(page, "system.probe")
       await answer(page, ...regions, "access.get")
@@ -414,6 +415,97 @@ test.describe("成功した権限の確認の後の、読んでいた場所", { 
       await ready(page)
       await expect(control).toBeFocused()
       expect(Math.abs((await y()) - before)).toBeLessThanOrEqual(1)
+    })
+
+  // 失敗した領域があるまま内容を表示し、後で取得し直す場合。接続の状態の検出と、失敗の順序は決まっていない
+  const reject = (page: Page) => page.locator(screens["Operational Dashboard"].control).last()
+  const topOfReject = (page: Page) => reject(page).evaluate((e) => Math.round(e.getBoundingClientRect().top - document.querySelector("main")!.getBoundingClientRect().top))
+  const readReject = async (page: Page) => {
+    await reject(page).focus()
+    await reject(page).evaluate((e) => e.scrollIntoView({ block: "center" }))
+    await ready(page)
+    return topOfReject(page)
+  }
+  const connection = async (page: Page, online: boolean) => {
+    await page.evaluate((online) => window.__fdReference!.control.setConnection(online), online)
+    await expect(page.getByTestId("operational-dashboard")).toHaveAttribute("data-connection", online ? "online" : "offline")
+  }
+
+  test("Operational Dashboard: the place and the focus return when the regions fail before the page knows that the connection has ended", async ({ page }) => {
+    await open(page, screens["Operational Dashboard"].route)
+    const before = await readReject(page)
+    await startCheck(page)
+    await page.evaluate((kinds) => kinds.forEach((kind) => window.__fdReference!.control.failAlways(kind, "network-before")), regions)
+    await finishCheck(page)
+    await expect(page.getByTestId("ops-queue").getByRole("alert")).toBeVisible()
+    await expect(page.getByTestId("operational-dashboard")).toHaveAttribute("data-connection", "online")
+    await frames(page)
+    await connection(page, false)
+    await page.evaluate((kinds) => kinds.forEach((kind) => window.__fdReference!.control.failAlways(kind, null)), regions)
+    await connection(page, true)
+    await expect(reject(page)).toBeVisible()
+    await ready(page)
+    await expect(reject(page)).toBeFocused()
+    expect(Math.abs((await topOfReject(page)) - before)).toBeLessThanOrEqual(1)
+  })
+
+  // 切断していないため、製品は、失敗した領域を取得し直さない。その後の確認では、確認を始めた時点の場所を記録する
+  test("Operational Dashboard: the place returns after a check when a region failed before the first connection check", async ({ page }) => {
+    await page.addInitScript(() => {
+      let value: typeof window.__fdReference
+      Object.defineProperty(window, "__fdReference", {
+        configurable: true,
+        get: () => value,
+        set: (next: typeof window.__fdReference) => {
+          if (!value && next) {
+            next.control.hold("system.probe")
+            next.control.failAlways("analytics.operations", "unavailable")
+          }
+          value = next
+        },
+      })
+    })
+    // 疎通の確認の応答は保留しているため、すべての応答は待たない
+    await open(page, screens["Operational Dashboard"].route, undefined, (page) => expect(page.getByTestId("ops-workload").getByRole("alert")).toBeAttached())
+    const dashboard = page.getByTestId("operational-dashboard")
+    await expect(dashboard).toHaveAttribute("data-connection", "unknown")
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("system.probe")
+      await c.release({ kind: "system.probe" })
+    })
+    await expect(dashboard).toHaveAttribute("data-connection", "online")
+    await ready(page)
+    await expect(page.getByTestId("ops-workload").getByRole("alert")).toBeAttached()
+    const before = await readReject(page)
+    await startCheck(page)
+    await finishCheck(page)
+    await expect(reject(page)).toBeVisible()
+    await ready(page)
+    await expect(reject(page)).toBeFocused()
+    expect(Math.abs((await topOfReject(page)) - before)).toBeLessThanOrEqual(1)
+  })
+
+  // 機能の状態だけが失敗し、対応の待ち行列を表示している。接続が戻ると、状態の取得し直しの間、待ち行列をもう一度隠す
+  for (const what of ["place", "focus"] as const)
+    test(`Operational Dashboard: the ${what} returns when only the service status failed and is requested again`, async ({ page }) => {
+      await open(page, screens["Operational Dashboard"].route)
+      const before = await readReject(page)
+      await startCheck(page)
+      await page.evaluate(() => window.__fdReference!.control.failNext("system.status", "network-before"))
+      await finishCheck(page)
+      const failure = page.getByTestId("ops-issues").getByRole("alert")
+      await expect(failure.first()).toBeAttached()
+      await expect(reject(page)).toBeVisible()
+      await frames(page)
+      await connection(page, false)
+      await connection(page, true)
+      await expect(failure).toHaveCount(0)
+      await expect(reject(page)).toBeVisible()
+      await ready(page)
+      if (what === "place") expect(Math.abs((await topOfReject(page)) - before)).toBeLessThanOrEqual(1)
+      // 「承認」ではなく、元の「却下」
+      else await expect(reject(page)).toBeFocused()
     })
 
   test("Operational Dashboard: near the top, where the title of the region has a count, the reader sees the same place as before", async ({ page }) => {
