@@ -13,10 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: verify4m, list: four, core: "yes", options: "JSC_gcMaxHeapSize=4194304 JSC_verifyGC=1" }
-          - { name: verify4m-analytics, list: analytics, core: "yes", options: "JSC_gcMaxHeapSize=4194304 JSC_verifyGC=1" }
-          - { name: zombie4m, list: four, core: "yes", options: "JSC_gcMaxHeapSize=4194304 JSC_useZombieMode=1" }
-          - { name: zombie4m-full-analytics, list: analytics, core: "yes", options: "JSC_gcMaxHeapSize=4194304 JSC_useZombieMode=1 JSC_useGenerationalGC=0" }
+          - { name: starts-continuous-full, list: starts, core: "yes", options: "JSC_collectContinuously=1 JSC_useGenerationalGC=0" }
+          - { name: starts-continuous-full-mutator, list: starts, core: "yes", options: "JSC_collectContinuously=1 JSC_useGenerationalGC=0 JSC_minimumMutatorUtilization=0.6 JSC_maximumMutatorUtilization=0.9" }
+          - { name: starts-continuous-full-zombie, list: starts, core: "yes", options: "JSC_collectContinuously=1 JSC_useGenerationalGC=0 JSC_useZombieMode=1" }
+          - { name: starts-full8m, list: starts, core: "yes", options: "JSC_gcMaxHeapSize=8388608 JSC_useGenerationalGC=0" }
     env:
       PREVIEW_TEST_PORT: "5489"
     steps:
@@ -41,9 +41,10 @@ jobs:
               list --project=webkit pages-analytics-overview -g 'Analysis Overview: after a retry of the failed refresh, focus moves from the removed retry button';;
             analytics) list --project=webkit pages-analytics-overview pages-app-flows;;
             stress) list --project=webkit zz-gc-stress;;
+            starts) list --project=webkit zz-app-starts;;
           esac > "$RUNNER_TEMP/list.txt"
           wc -l "$RUNNER_TEMP/list.txt"; head -5 "$RUNNER_TEMP/list.txt"
-          [ ${{ matrix.list }} = stress ] && export PROBE=no LIMIT=400000
+          [ ${{ matrix.list }} = starts ] && export LIMIT=400000 TRACE=--trace=off
           WORKERS=3 bash scripts/verify/zz-crash-proof.sh "$out" "$RUNNER_TEMP/list.txt" 1080 ${{ matrix.core }} ${{ matrix.options }}
           ls -la "$out"
           true

@@ -26,6 +26,7 @@ END=$(date +%s)
 kill $SAMPLER
 sudo journalctl -k -o short-iso-precise --no-pager --since=@$START > "$OUT/kernel.txt"
 crash=$(grep -cE 'WPEWebProcess|HeapHelper|segfault|trap ' "$OUT/kernel.txt")
+grep -aE '^APP \{' "$OUT/raw.log" | node -e 'const t={};require("fs").readFileSync(0,"utf8").trim().split("\n").filter(Boolean).forEach(l=>{for(const[k,v]of Object.entries(JSON.parse(l.slice(4))))t[k]=(t[k]||0)+v});console.log("APP TOTAL",JSON.stringify(t))' | tee -a "$OUT/summary.txt"
 { echo "SECONDS $((END - START))"; echo "TESTS passed $(grep -cE '^ +✓' "$OUT/raw.log") failed $(grep -cE '^ +✘' "$OUT/raw.log")"
   echo "CRASH LINES $crash"; echo "BY PLACE:"
   grep -E 'segfault|trap |general protection' "$OUT/kernel.txt" | sed -E 's/.*kernel: (traps: )?([^[]+)\[[0-9]+\]:? (segfault at [0-9a-f]+|trap [a-z0-9 ]+|general protection[a-z ]*).* in ([^[]+)\[([0-9a-f]+),.*/\2 | \3 | \4+0x\5/' | sort | uniq -c | sort -rn | head -30
