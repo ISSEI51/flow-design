@@ -124,6 +124,13 @@ if [ -n "$TRACE_PROFILE" ]; then
 else
   args+=(--trace=retain-on-failure)
 fi
+# Beside the tests of WebKit: reads the stacks of a web process that is still running after its browser has closed.
+# It touches no process of an open browser, and nothing here has an effect on the result (webkit-records.mjs).
+WATCH_PID=
+if [[ " ${BROWSERS[*]} " == *" webkit "* ]]; then
+  node scripts/verify/webkit-records.mjs watch "$OUT" &
+  WATCH_PID=$!
+fi
 event test-start
 TEST_START=$(date +%s)
 node node_modules/playwright/cli.js test -c preview/playwright.config.ts \
@@ -131,8 +138,12 @@ node node_modules/playwright/cli.js test -c preview/playwright.config.ts \
   "${args[@]}"
 code=$?
 event test-end
-# Only after a failure, and without an effect on the result: the stacks of the WebKit processes that ended with a core.
-if [ "$code" -ne 0 ] && [[ " ${BROWSERS[*]} " == *" webkit "* ]]; then
-  timeout -k 5 300 node scripts/verify/webkit-records.mjs "$OUT" "$TEST_START" || true
+if [ -n "$WATCH_PID" ]; then
+  kill "$WATCH_PID" 2>/dev/null || true
+  wait "$WATCH_PID" 2>/dev/null || true
+  # Only after a failure: the signals and stacks of the WebKit processes that ended with a core.
+  if [ "$code" -ne 0 ]; then
+    timeout -k 5 300 node scripts/verify/webkit-records.mjs collect "$OUT" "$TEST_START" || true
+  fi
 fi
 exit "$code"
