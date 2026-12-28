@@ -210,16 +210,49 @@ function NotificationCenter<T extends NotificationLike>({
   }, [showReadAll, feed.pending.length, isEmpty])
 
   // 「すべて既読にする」がなくなったら、押した場所に来るものがない。タッチとペンでは出たことを数えないため、描画してから 0.5 秒後に
-  // 下限をなくす。すぐになくすと、ダブルタップの 2 回目が、低くなった Popover の外（後ろのページの操作）に届く
+  // 下限をなくす。すぐになくすと、ダブルタップの 2 回目が、低くなった Popover の外（後ろのページの操作）に届く。
+  // 指、ペン、マウスのボタンで押している間は、なくさない（離したときの click が、後ろの操作に届く）。最後に離すか取り消されてから、
+  // 0.5 秒を数え直す
   React.useEffect(() => {
     if (!isHeld || showReadAll || pressedBy.current === "mouse") return
+    let frame = 0
     let timer: ReturnType<typeof setTimeout> | undefined
-    const frame = requestAnimationFrame(() => {
-      timer = setTimeout(() => setHeld(null), RELEASE_MS)
-    })
-    return () => {
+    const stop = () => {
       cancelAnimationFrame(frame)
       clearTimeout(timer)
+    }
+    const count = () => {
+      stop()
+      frame = requestAnimationFrame(() => {
+        timer = setTimeout(() => setHeld(null), RELEASE_MS)
+      })
+    }
+    // 押しているポインターの種類。同じ種類の最初の押下が新しく始まったら、前の押下は終わっている（離したことが届かなかった場合）
+    const down = new Map<number, string>()
+    const onDown = (event: PointerEvent) => {
+      if (event.isPrimary) for (const [id, type] of down) if (type === event.pointerType) down.delete(id)
+      down.set(event.pointerId, event.pointerType)
+      stop()
+    }
+    const onEnd = (event: PointerEvent) => {
+      if (down.delete(event.pointerId) && down.size === 0) count()
+    }
+    // ウィンドウの外やメニューの中で離すと、離したことが届かない場合がある
+    const onMove = (event: PointerEvent) => {
+      if (event.buttons === 0) onEnd(event)
+    }
+    const onBlur = () => {
+      down.clear()
+      count()
+    }
+    const listeners = [["pointerdown", onDown], ["pointerup", onEnd], ["pointercancel", onEnd], ["pointermove", onMove]] as const
+    for (const [type, listener] of listeners) window.addEventListener(type, listener, true)
+    window.addEventListener("blur", onBlur)
+    count()
+    return () => {
+      stop()
+      for (const [type, listener] of listeners) window.removeEventListener(type, listener, true)
+      window.removeEventListener("blur", onBlur)
     }
   }, [isHeld, showReadAll])
 

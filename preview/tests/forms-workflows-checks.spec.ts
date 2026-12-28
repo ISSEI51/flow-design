@@ -632,6 +632,30 @@ test.describe("confirm dialog unknown result", { tag: "@webkit" }, () => {
     await expect(action).toBeEnabled()
   })
 
+  // 修正の前は、アイコンの右の列の幅（390px の画面で 100px）しかなく、WebKit で 1 行に 1 文字になった（高さ 580px）
+  test("confirm dialog: with text of 200 % at 390 px, the review button uses the width of the notice; at the usual size it begins under the text", { tag: "@webkit" }, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByTestId("c-open-x").click()
+    const dialog = page.getByTestId("c-dialog")
+    await openedOverlay(dialog)
+    await page.getByTestId("c-open-y").evaluate((e: HTMLElement) => e.click())
+    const review = dialog.getByRole("button", { name: "変更後の内容を確かめました" })
+    await expect(review).toBeVisible()
+    const read = () =>
+      review.evaluate((button) => {
+        const notice = button.closest("[data-slot=confirm-action-changed]")!
+        const range = document.createRange()
+        range.selectNodeContents(button)
+        const [b, n, text, line] = [button.getBoundingClientRect(), notice.getBoundingClientRect(), range.getBoundingClientRect(), parseFloat(getComputedStyle(button).lineHeight)]
+        const description = notice.querySelector("[data-slot=alert-description]")!.getBoundingClientRect()
+        return { lines: Math.round(text.height / line), inNotice: b.left > n.left && b.right < n.right, textInButton: text.left >= b.left && text.right <= b.right, start: Math.round(b.left - description.left) }
+      })
+    expect(await read()).toEqual({ lines: 1, inNotice: true, textInButton: true, start: 0 })
+    await page.evaluate(() => (document.documentElement.style.fontSize = "200%"))
+    await expect.poll(async () => (await read()).lines).toBeLessThanOrEqual(3)
+    expect(await read()).toMatchObject({ inNotice: true, textInButton: true })
+  })
+
   // D16：progress="external" は、閉じるまでの間の 2 回目の押下で二重に実行しない
   test("external progress: two presses before the dialog closes run once", async ({ page }) => {
     await page.getByTestId("e-open").click()

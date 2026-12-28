@@ -1995,14 +1995,7 @@ function ChangeRoleDialog<P extends string, R extends string>({
   const unreviewed = changes !== acknowledged
   const footerRef = React.useRef<HTMLDivElement>(null)
   const impactRef = React.useRef<HTMLElement>(null)
-  // 知らせの分だけ低くなった本文の下に、変わった影響が隠れないようにする（KeepFooter が高さを決めた後に動く）
-  React.useLayoutEffect(() => {
-    const section = impactRef.current
-    const body = section?.closest<HTMLElement>("[data-slot=dialog-body]")
-    if (changes === 0 || !section || !body) return
-    const [at, view] = [section.getBoundingClientRect(), body.getBoundingClientRect()]
-    body.scrollTop += Math.max(0, Math.min(at.bottom - view.bottom, at.top - view.top))
-  }, [changes])
+  const choicesRef = React.useRef<HTMLDivElement>(null)
   const lastOwner = impact?.isLastOwner === true
   const { pressProps, pressReason } = useBlockedPress()
   const reasonId = `${idPrefix}-role-reason`
@@ -2032,12 +2025,13 @@ function ChangeRoleDialog<P extends string, R extends string>({
               <Field>
                 <FieldSet render={<RadioGroup value={selected} onValueChange={(v) => setSelected(v as R)} />}>
                   <FieldLegend variant="label">{t("ロール")}</FieldLegend>
-                  <div className="flex flex-col gap-1">
+                  {/* 隠れている間に位置が変わった選択肢も、現れてから 0.5 秒の間は押せない（PressOrigin の arriving） */}
+                  <div ref={changes > 0 && !concealed && !rolesMissing ? choicesRef : undefined} className="flex flex-col gap-1">
                     {t(roles.map((r) => {
                       const a = assignable(r)
                       const disabled = !a.allowed && r.id !== item.roleId
                       return (
-                        <FieldItem key={r.id} className="items-start" data-testid={`${idPrefix}-role-option-${r.id}`}>
+                        <FieldItem key={r.id} className="items-start" data-press-control="" data-confirm-control={`role ${r.id}`} data-testid={`${idPrefix}-role-option-${r.id}`}>
                           <RadioGroupItem value={r.id} disabled={disabled} className="mt-3" />
                           <FieldLabel className="flex-col items-start gap-0.5 py-2">
                             <span>
@@ -2107,13 +2101,27 @@ function ChangeRoleDialog<P extends string, R extends string>({
               data-testid={`${idPrefix}-role-submit`}
             >{t("ロールを変更")}</Button>)}
           </DialogFooter>
-          {/* 知らせが現れても、下のボタンの位置を変えない。知らせのボタンが、押そうとした選択肢の位置に来た場合は、0.5 秒の間、押せない */}
+          {/* 知らせが現れても、下のボタンの位置を変えない。押そうとした選択肢の位置に、別の選択肢か知らせのボタンが来た場合は、0.5 秒の間、
+              押せない。位置を動かす 2 つの後に置く */}
           <KeepFooter open changes={changes} parts={String(changes)} footer={footerRef} />
-          <PressOrigin records={["data-confirm-control"]} />
+          <ShowChangedImpact changes={changes} section={impactRef} />
+          <PressOrigin records={["data-confirm-control"]} arriving={[choicesRef]} />
         </form>
       </DialogContent>
     </Dialog>
   )
+}
+
+/** 知らせの分だけ低くなった本文の下に、変わった影響が隠れないようにする（KeepFooter が高さを決めた後に動く） */
+function ShowChangedImpact({ changes, section }: { changes: number; section: React.RefObject<HTMLElement | null> }) {
+  React.useLayoutEffect(() => {
+    const impact = section.current
+    const body = impact?.closest<HTMLElement>("[data-slot=dialog-body]")
+    if (changes === 0 || !impact || !body) return
+    const [at, view] = [impact.getBoundingClientRect(), body.getBoundingClientRect()]
+    body.scrollTop += Math.max(0, Math.min(at.bottom - view.bottom, at.top - view.top))
+  }, [changes, section])
+  return null
 }
 
 // ---------------------------------------------------------------- 招待

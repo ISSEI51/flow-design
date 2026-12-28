@@ -94,8 +94,10 @@ function AlertDescription({ className, ...props }: React.ComponentProps<"div">) 
 }
 
 // 次に行う操作。説明の下に置く。
+// 文字を大きくした狭い画面で、アイコンの右の列が 7rem より狭いときは、列の外（アイコンの下と、左右の余白のうち 0.75rem）まで広げる。
+// 広げないと、ボタンの文字が 1 行に 1 文字になる。列が 7rem 以上なら margin は 0 で、配置は変わらない（100% は列の幅）。
 function AlertAction({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="alert-action" className={cn("mt-2 flex flex-wrap gap-2 group-data-[icon=true]/alert:col-start-2 group-has-[>svg]/alert:col-start-2", className)} {...props} />
+  return <div data-slot="alert-action" className={cn("mt-2 flex flex-wrap gap-2 group-data-[icon=true]/alert:col-start-2 group-data-[icon=true]/alert:ms-[clamp(-2.75rem,(100%-7rem)*999,0px)] group-data-[icon=true]/alert:me-[clamp(-0.75rem,(100%-7rem)*999,0px)] group-has-[>svg]/alert:col-start-2 group-has-[>svg]/alert:ms-[clamp(-2.75rem,(100%-7rem)*999,0px)] group-has-[>svg]/alert:me-[clamp(-0.75rem,(100%-7rem)*999,0px)]", className)} {...props} />
 }
 
 export { Alert, AlertAction, AlertDescription, AlertTitle }

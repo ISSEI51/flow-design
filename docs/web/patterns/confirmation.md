@@ -91,7 +91,7 @@
   - 内容を隠している間と、取得し直している間は、最後に示した値を使い続ける。隠れた途中の値では、変わったことにしない。
   - 利用者が Dialog の中で選び直したこと（移行先のロール、新しい担当者）による違いは、変わったことにしない。選び直していないのに、選んだものの内容が変わった場合だけ数える。
   - 後の 2 つには `useShownContent(choice, shown, held)` を使う。`choice` は選んだもの、`shown` は示している値から作った文字列、`held` は隠しているか取得し直している間 `true`。返す `shown`（最後に示した値）か `changes`（選び直さずに変わった回数）を、`targetKey` に含める。
-- Dialog の中で選んで実行する操作（ロールの変更など、`ConfirmActionDialog` ではない Dialog）でも、示した影響が、選び直していないのに変わったら、同じ知らせとボタンを `ChangedNotice` で示し、押すまで実行のボタンを無効にする。`DialogFooter` のすぐ上（`DialogBody` の外）に置き、`KeepFooter` と `PressOrigin`（`records` は `data-confirm-control`）を合わせて使うと、下のボタンの位置は変わらない。
+- Dialog の中で選んで実行する操作（ロールの変更など、`ConfirmActionDialog` ではない Dialog）でも、示した影響が、選び直していないのに変わったら、同じ知らせとボタンを `ChangedNotice` で示し、押すまで実行のボタンを無効にする。`DialogFooter` のすぐ上（`DialogBody` の外）に置き、`KeepFooter` と `PressOrigin`（`records` は `data-confirm-control`）を合わせて使うと、下のボタンの位置は変わらない。上の選択肢は動くため、選択肢の行に `data-press-control` と `data-confirm-control` を付け、動いてから 0.5 秒の間、別の選択肢を選ばないようにする。隠していた選択肢が現れる場合は、選択肢を囲む要素を `PressOrigin` の `arriving` に渡す。
 - 開いている間に `targetKey` が変わったら：
   - 「表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。」（`changedNotice`）と「変更後の内容を確かめました」のボタンを示す。
   - 名前の入力をやり直させる（入力を消す）。

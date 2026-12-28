@@ -1046,6 +1046,59 @@ test.describe("press origin: the notification center in a Popover", { tag: "@web
       await expect.poll(() => popup.locator("[data-slot=notification-center]").getAttribute("style")).toBeFalsy()
     })
 
+    // 押している間に高さをなくすと、離したときの click が、後ろの操作に届く。触れたまま保持できるのは、CDP のタッチとペンだけ
+    async function holdSecondPress(page: Page, ends: "lifted" | "lifted outside" | "cancelled" | "turned into a scroll" | "lifted from a pen") {
+      const pen = ends === "lifted from a pen"
+      const { popup, rows, toggles } = await openUnread(page, "top")
+      await page.evaluate(() => {
+        const button = document.createElement("button")
+        button.style.cssText = "position:fixed;inset:0;opacity:0.05"
+        button.onclick = () => ((window as Any).__behind = true)
+        document.querySelector("main")!.append(button)
+      })
+      for (const left of [2, 1]) {
+        await settled(toggles.first())
+        await toggles.first().focus()
+        await page.keyboard.press("Enter")
+        await expect(rows).toHaveCount(left)
+      }
+      await settled(toggles.first())
+      await still(popup)
+      const [at, before] = [await pointOf(toggles.first()), await boxOf(popup)]
+      const cdp = await page.context().newCDPSession(page)
+      const touch = (type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", to?: At) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: to ? [to] : [] })
+      const stylus = (type: "mousePressed" | "mouseReleased") => cdp.send("Input.dispatchMouseEvent", { type, ...at, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1, pointerType: "pen" })
+      const down = () => (pen ? stylus("mousePressed") : touch("touchStart", at))
+      const up = () => (pen ? stylus("mouseReleased") : touch("touchEnd"))
+      await holdSettling(page)
+      await down()
+      await up()
+      await expect(rows).toHaveCount(0)
+      await afterPress(page)
+      await down()
+      await letSettle(page, false)
+      // 0.5 秒より長く押す
+      await page.waitForTimeout(800)
+      expect(await boxOf(popup)).toEqual(before)
+      if (ends === "lifted outside") await touch("touchMove", { x: 5, y: 5 })
+      if (ends === "turned into a scroll") for (const dy of [10, 20, 40, 60]) await touch("touchMove", { x: at.x, y: at.y + dy })
+      await (ends === "cancelled" ? touch("touchCancel") : up())
+      await afterPress(page)
+      expect(await page.evaluate(() => (window as Any).__behind)).toBeUndefined()
+      await expect.poll(() => popup.locator("[data-slot=notification-center]").getAttribute("style")).toBeFalsy()
+      await expect(popup).toBeVisible()
+    }
+    for (const ends of ["lifted", "lifted outside", "cancelled", "turned into a scroll"] as const) {
+      test(`the space stays while a second press is held, and goes after it was ${ends}`, async ({ page, isMobile, browserName }) => {
+        test.skip(!isMobile || browserName !== "chromium", "タッチを保持できるのは、CDP がある Chromium だけ")
+        await holdSecondPress(page, ends)
+      })
+    }
+    test("the space stays while a second press is held, and goes after it was lifted from a pen", async ({ page }, info) => {
+      test.skip(info.project.name !== "desktop", "ペンを送れるのは、CDP がある Chromium だけ")
+      await holdSecondPress(page, "lifted from a pen")
+    })
+
     test("with touch, the space goes with the filter", async ({ page, isMobile }) => {
       test.skip(!isMobile, "マウスでは、マウスが出たときになくなる")
       const { popup, rows, toggles, filter } = await openUnread(page, "top")
@@ -1317,6 +1370,56 @@ test.describe("press origin: a confirmation whose target changes while it is ope
     await page.keyboard.press("Tab")
     await expect(run).toBeFocused()
   })
+
+  // ロールを選ぶと影響が現れて Dialog が高くなり、知らせが現れると選択肢が上へ動く。押そうとした位置に、別の選択肢が来る
+  for (const moved of ["by the own choice", "by the notice, after a check of the permissions"] as const)
+    test(`Member Management, role of one member: the choices are moved ${moved}; a press at the old place chooses no role that came there`, async ({ page, isMobile }) => {
+      await reference(page, "pages-member-management")
+      const row = page.getByTestId("members-list").getByRole("row").filter({ hasText: "高橋 健" })
+      await row.locator("button[aria-haspopup=menu]").click()
+      await page.getByTestId("members-menu-role").click()
+      const dialog = page.getByTestId("members-role-dialog")
+      await openedOverlay(dialog)
+      const options = dialog.locator("[data-testid^=members-role-option-]")
+      const places = () => options.evaluateAll((all) => all.map((e) => { const { x, y, height } = e.getBoundingClientRect(); return { id: (e as HTMLElement).dataset.testid!, x: x + 60, top: y, bottom: y + height } }))
+      const chosen = () => options.evaluateAll((all) => all.find((e) => e.querySelector("[role=radio][aria-checked=true]"))!.getAttribute("data-testid"))
+      const choose = "members-role-option-rol_hq_lead"
+      const own = moved === "by the own choice"
+      if (!own) {
+        await dialog.getByTestId(choose).getByRole("radio").click()
+        await expect(dialog.getByTestId("members-role-impact")).toBeVisible()
+        await expect(options.first()).not.toHaveCSS("pointer-events", "none")
+        await still(options.first())
+      }
+      const before = await places()
+      await holdSettling(page)
+      if (own) {
+        await dialog.getByTestId(choose).getByRole("radio").click()
+        await expect(dialog.getByTestId("members-role-impact")).toBeVisible()
+      } else {
+        const permissions = await page.evaluate(() => (window as Any).__fdReference.control.data().roles.find((r: Any) => r.id === "rol_hq_lead").permissions as string[])
+        await control(page, "setRolePermissions", "rol_hq_lead", permissions.filter((p) => p !== "audit.view"))
+        await expect(dialog.getByRole("button", { name: "変更後の内容を確かめました" })).toBeVisible()
+        await expect(options.first()).toBeVisible()
+      }
+      await still(options.first())
+      const now = await places()
+      // 前は 1 つの選択肢があり、いまは別の選択肢がある位置
+      const points = before.flatMap((b) => [0.5, 0.25, 0.75].map((part) => ({ x: b.x, y: b.top + (b.bottom - b.top) * part, was: b.id })))
+      const at = points.map((p) => ({ ...p, is: now.find((n) => n.top + 4 < p.y && p.y < n.bottom - 4)?.id })).find((p) => p.is && p.is !== p.was && p.is !== choose && !p.is.endsWith("owner"))
+      expect(at, JSON.stringify({ before, now })).toBeTruthy()
+      await tap(page, isMobile, at!)
+      await afterPress(page)
+      // WebKit のタッチは、近くの押せる選択肢に届くことがある。押そうとした（前にその位置にあった）選択肢なら正しい
+      expect([choose, at!.was]).toContain(await chosen())
+      await letSettle(page)
+      // 前にその位置にあった選択肢を選んだ場合は、影響の行数が変わり、選択肢がもう一度動く
+      const target = dialog.getByTestId(at!.is!)
+      await expect(target).not.toHaveCSS("pointer-events", "none")
+      await still(target)
+      await tap(page, isMobile, await pointOf(target))
+      await expect.poll(chosen).toBe(at!.is)
+    })
 
   test("Role Management: the affected members change while a role change is confirmed; the action keeps its place and a repeated press does not save", async ({ page, isMobile }) => {
     await page.setViewportSize({ width: 390, height: 844 })
