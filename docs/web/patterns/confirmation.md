@@ -94,6 +94,7 @@
   - 後の 2 つには `useShownContent(choice, shown, held)` を使う。`choice` は選んだもの、`shown` は示している値から作った文字列、`held` は隠しているか取得し直している間 `true`。返す `shown`（最後に示した値）か `changes`（選び直さずに変わった回数）を、`targetKey` に含める。
 - Dialog の中で選んで実行する操作（ロールの変更など、`ConfirmActionDialog` ではない Dialog）でも、示した影響が、選び直していないのに変わったら、同じ知らせとボタンを `ChangedNotice` で示し、押すまで実行のボタンを無効にする。`DialogFooter` のすぐ上（`DialogBody` の外）に置き、`KeepFooter` と `PressOrigin`（`records` は `data-confirm-control`、`arriving` は `acknowledgeRef`）を合わせて使うと、下のボタンの位置は変わらず、現れた「変更後の内容を確かめました」は 0.5 秒の間、ポインターを受け取らない（例は「実装例」の最後）。上の選択肢は動くため、選択肢の行に `data-press-control` と `data-confirm-control` を付け、動いてから 0.5 秒の間、別の選択肢を選ばないようにする。隠していた選択肢が現れる場合は、選択肢を囲む要素を `PressOrigin` の `arriving` に渡す。
 - `targetKey` に示している値（名前、件数、影響）を含める場合は、`operationKey` も渡す。結果が不明になったことは `operationKey` ごとに覚えるため、渡さないと、値が変わった後に開き直したとき、処理された可能性のある操作を、もう一度実行できる。
+  - 覚えているのは、`ConfirmActionDialog` を画面の部品として残している間だけ。閉じるときに部品ごと取り除かず（`{target && <ConfirmActionDialog … />}` のようにせず）、`open` で開閉する。取り除くと、`operationKey` を渡していても、もう一度実行できる。
   - 操作の種類、範囲（ワークスペース）、対象の ID（全件の選択では条件と除いた ID）から作る。名前、件数、版、影響を含めない。
   - 別の対象と、同じ対象の別の操作（削除と停止）では、必ず異なる値にする。
   - 一括の操作（`progress="external"`）の結果は、この部品では扱わない（`onConfirm` の結果を使わない）。結果が不明の行は、`useBulkAction` が持つ。
