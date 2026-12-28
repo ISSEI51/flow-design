@@ -1290,6 +1290,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         confirmLabel={t(confirm ? confirmLabel[confirm.kind] : "")}
         // 結果が不明の後に照会で解いた場合は、同じ対象でも実行のボタンを示し直す（resolved を含める）
         targetKey={confirm ? JSON.stringify([scopeKey, confirm.kind, confirm.item.id, confirm.item.version, operations.resolved, confirmShown]) : undefined}
+        operationKey={confirm ? JSON.stringify([scopeKey, confirm.kind, confirm.item.id, operations.resolved]) : undefined}
         // 除外の影響を示せない間は、実行もできない
         blockedReason={manageReason ?? (removeHeld ? t("読み込み中") : undefined)}
         blockedReasonKind={manageKind ?? (removeHeld ? "pending" : null)}
@@ -1343,6 +1344,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         title={bulkPending ? locale === "en" ? `Change the roles of ${selection.count ?? 0} people to ${bulkPending.name}?` : `${selection.count ?? 0}人のロールを${bulkPending.name}に変更しますか？` : ""}
         confirmLabel={bulkPending ? t(`${selection.count ?? 0}人のロールを変更`) : ""}
         targetKey={bulkTargetKey}
+        operationKey={JSON.stringify([scopeKey, "bulk-role", bulkPending?.id ?? null, bulkIds])}
         // 一覧の取得し直しは、処理中と同じ、終わると解ける理由。内容を示せない理由は、内容の場所に見える文で示すため、行を加えない
         blockedReasonKind={manageKind ?? (bulkHeld !== null || locked ? "pending" : null)}
         blockedReason={
@@ -1983,12 +1985,12 @@ function ChangeRoleDialog<P extends string, R extends string>({
   const next = roles.find((r) => r.id === selected)
   const changed = next !== undefined && next.id !== item.roleId
   const { added, removed } = next && current ? diffPermissions(current.permissions, next.permissions) : { added: [], removed: [] }
-  // 選び直していないのに、示している影響が変わったら、確認の Dialog と同じ知らせを示し、確かめるまで変更できない。ほかの人の変更で、
+  // 選び直していないのに、示している名前か影響が変わったら、確認の Dialog と同じ知らせを示し、確かめるまで変更できない。ほかの人の変更で、
   // 選んだロールが今のロールと違うようになった場合（影響が現れる）と、同じになった場合（影響がなくなる）も含む。
   // この Dialog から送った変更の結果を待つ間は、数えない（一覧が、応答より先に新しいロールになることがある）
   const { changes } = useShownContent(
     selected,
-    next ? JSON.stringify(changed ? [current?.name ?? item.roleName, next.name, [...added].sort(), [...removed].sort()] : []) : null,
+    next ? JSON.stringify([item.name, ...(changed ? [current?.name ?? item.roleName, next.name, [...added].sort(), [...removed].sort()] : [])]) : null,
     conceal !== null || (rolesStatus !== "ready" && roles.length === 0) || busy || unknown || checking
   )
   const [acknowledged, setAcknowledged] = React.useState(0)
@@ -1996,9 +1998,13 @@ function ChangeRoleDialog<P extends string, R extends string>({
   const footerRef = React.useRef<HTMLDivElement>(null)
   const impactRef = React.useRef<HTMLElement>(null)
   const choicesRef = React.useRef<HTMLDivElement>(null)
+  const acknowledgeRef = React.useRef<HTMLButtonElement>(null)
   const lastOwner = impact?.isLastOwner === true
   const { pressProps, pressReason } = useBlockedPress()
   const reasonId = `${idPrefix}-role-reason`
+  const noticeId = `${idPrefix}-role-changed`
+  // 今のロールの行の文（「営業リーダー（現在のロール）」）。選んでいるロールが今のロールと同じ間、変更できない理由になる
+  const currentId = `${idPrefix}-role-current`
   const concealed = conceal !== null
   // ロールを示せない間は、変更もできない。理由は、ロールの場所に見える文で示す
   const rolesMissing = rolesStatus !== "ready" && roles.length === 0
@@ -2034,7 +2040,7 @@ function ChangeRoleDialog<P extends string, R extends string>({
                         <FieldItem key={r.id} className="items-start" data-press-control="" data-confirm-control={`role ${r.id}`} data-testid={`${idPrefix}-role-option-${r.id}`}>
                           <RadioGroupItem value={r.id} disabled={disabled} className="mt-3" />
                           <FieldLabel className="flex-col items-start gap-0.5 py-2">
-                            <span>
+                            <span id={r.id === item.roleId ? currentId : undefined}>
                               {r.name}
                               {t(r.id === item.roleId && <span className="font-normal text-muted-foreground">{t("（現在のロール）")}</span>)}
                             </span>
@@ -2080,7 +2086,9 @@ function ChangeRoleDialog<P extends string, R extends string>({
               changed={unreviewed}
               waitingId={stopReason && !unknown ? reasonId : undefined}
               notice={t("表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。")}
+              noticeId={noticeId}
               acknowledgeLabel={t("変更後の内容を確かめました")}
+              acknowledgeRef={acknowledgeRef}
               onAcknowledge={() => setAcknowledged(changes)}
               {...pressProps}
             />
@@ -2097,15 +2105,15 @@ function ChangeRoleDialog<P extends string, R extends string>({
               disabled={!changed || !!stopReason || lastOwner || unreviewed}
               focusableWhenDisabled
               data-confirm-control="run"
-              aria-describedby={[stopReason ? reasonId : null, lastOwner ? `${idPrefix}-role-last-owner` : null].filter(Boolean).join(" ") || undefined}
+              aria-describedby={[stopReason ? reasonId : null, lastOwner ? `${idPrefix}-role-last-owner` : null, unreviewed ? noticeId : null, !changed && current && !concealed && !rolesMissing ? currentId : null].filter(Boolean).join(" ") || undefined}
               data-testid={`${idPrefix}-role-submit`}
             >{t("ロールを変更")}</Button>)}
           </DialogFooter>
-          {/* 知らせが現れても、下のボタンの位置を変えない。押そうとした選択肢の位置に、別の選択肢か知らせのボタンが来た場合は、0.5 秒の間、
-              押せない。位置を動かす 2 つの後に置く */}
+          {/* 知らせが現れても、下のボタンの位置を変えない。別の選択肢があった位置に来た選択肢と、現れた「変更後の内容を確かめました」は、
+              0.5 秒の間、ポインターを受け取らない。位置を動かす 2 つの後に置く */}
           <KeepFooter open changes={changes} parts={String(changes)} footer={footerRef} />
           <ShowChangedImpact changes={changes} section={impactRef} />
-          <PressOrigin records={["data-confirm-control"]} arriving={[choicesRef]} />
+          <PressOrigin records={["data-confirm-control"]} arriving={[choicesRef, acknowledgeRef]} />
         </form>
       </DialogContent>
     </Dialog>

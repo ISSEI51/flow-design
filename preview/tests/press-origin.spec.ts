@@ -1421,6 +1421,39 @@ test.describe("press origin: a confirmation whose target changes while it is ope
       await expect.poll(chosen).toBe(at!.is)
     })
 
+  // 知らせが現れた瞬間の押下。前にその場所にあったのが、選択肢でも、文でも、読んでいない変更を確かめたことにしない
+  for (const width of [1280, 390]) {
+    test(`Member Management, role of one member at ${width} px: the review button that appears accepts the pointer after 0.5 s, and the keyboard at once`, async ({ page, isMobile }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await reference(page, "pages-member-management")
+      const row = page.getByTestId("members-list").getByRole("row").filter({ hasText: "高橋 健" })
+      await row.locator("button[aria-haspopup=menu]").click()
+      await page.getByTestId("members-menu-role").click()
+      const { dialog, acknowledge } = partsOf(page.getByTestId("members-role-dialog"))
+      await openedOverlay(dialog)
+      await holdSettling(page)
+      await control(page, "setMemberRole", "ws_hq", "usr_takahashi", "rol_hq_lead")
+      await expect(acknowledge).toBeVisible()
+      await expect(dialog.getByTestId("members-role-impact")).toBeVisible()
+      await still(acknowledge)
+      const at = await pointOf(acknowledge)
+      await tap(page, isMobile, at)
+      await afterPress(page)
+      await expect(acknowledge).toHaveAttribute("aria-pressed", "false")
+      await letSettle(page)
+      await expect(acknowledge).not.toHaveCSS("pointer-events", "none")
+      await still(acknowledge)
+      await tap(page, isMobile, await pointOf(acknowledge))
+      await expect(acknowledge).toHaveAttribute("aria-pressed", "true")
+      await control(page, "setMemberRole", "ws_hq", "usr_takahashi", "rol_hq_viewer")
+      await expect(acknowledge).toHaveAttribute("aria-pressed", "false")
+      await expect(acknowledge).not.toHaveAttribute("aria-disabled", "true")
+      await acknowledge.focus()
+      await page.keyboard.press("Enter")
+      await expect(acknowledge).toHaveAttribute("aria-pressed", "true")
+    })
+  }
+
   test("Role Management: the affected members change while a role change is confirmed; the action keeps its place and a repeated press does not save", async ({ page, isMobile }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await reference(page, "pages-role-management?route=admin.roles&roleId=rol_hq_lead&mode=edit")
