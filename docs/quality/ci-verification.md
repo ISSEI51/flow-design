@@ -366,10 +366,11 @@ staticの `full-reuse.test.mjs` は、このrepositoryのlaneの入力で参照�
 | 51057343085、`pages-webkit` | `pages-analytics-comparison.spec.ts:241` [webkit] | Selectの選択肢「今月」のclick（clickは戻り、次のevaluateに応答がない） | 約27秒 |
 | 52174630833、`pages-webkit-1` | `pages-app-flows.spec.ts:563` [webkit] | Sidebarのlink「業務の状況」のclick（要素の静止を待つ間） | 約25秒 |
 
-- 事実: 3件とも、clickの前後でpageの応答が止まり、testが期限（30秒）を超え、その1〜5秒後に "Target crashed" になった。WebKit 27.2（webkit-2388）、runner image 20261129.29.1、workers 2は同じである。画面、test、runnerのCPUの機種は同じではない。空きメモリは11 GB以上だった。もう一方のworkerのtestは、その間もすべて合格した。
-- 事実: 2026-12-12から2026-12-28T01:40Zまでに作られたQualityの412 runで、結果が出たWebKitのlane（`ssr` を除く）は1,102件、"Target crashed" はこの3件（約367件に1件）である。`ssr` の354件とChromiumのlaneでは0件だった。
-- 事実（CIで故意に起こした比較）: pageのJavaScriptを無限loopにすると、"Target crashed" にはならず、testと `afterEach` の両方が期限を超える（4回のrunの14件すべて。最後のrunは52209525723）。web processをsignal（SIGABRT、SIGILL、SIGTRAP）で終わらせると、`systemd-coredump` がcoreを保存する20〜30秒の間clickに応答がなく、その後に "Target crashed" になる（12件すべて）。
-- 推測: 3件は、clickの前後でweb processが異常終了したものである。画面のcodeの無限loopではない。3件のsignalとstackは残っていないため、異常終了の原因は分からない。registryとpreviewのcodeを読んだ範囲では、止まらない処理は見つからなかった（Base UI、React、TanStackのcodeは調べていない）。PlaywrightとWebKitの公開の課題にも、条件が一致するものは見つからなかった。
+- 事実: 3件とも、clickの前後でpageの応答が止まり、testが期限（30秒）を超え、その1〜5秒後に "Target crashed" になった。run 52174630833では、この文字列はtraceだけにあり、`raw.log` と `report.json` には "Target page, context or browser has been closed" とある。WebKit 27.2（webkit-2388）、runner image 20261129.29.1、workers 2は同じである。画面、test、runnerのCPUの機種は同じではない。もう一方のworkerのtestは、その間もすべて合格した。
+- 事実: 応答がない間に `heartbeat.jsonl`（60秒ごと）の標本があるのは、run 51057343085だけである（12:36:31Z）。空きメモリは12.0 GBで、diskの使用量は前の標本より6,862 MiB多く、次の標本では6,743 MiB減った。同じlaneの他の増加は、最初の1分（707 MiB）を除いて82 MiB以下である。下の比較で測ったcoreは6.8〜7.1 GB（6,446〜6,740 MiB）だった。
+- 事実: 2026-12-14から2026-12-28T01:40Zまでに作られたQualityの412 run（12件はjobの開始前に取り消し）で、結果が出たWebKitのlane（`ssr` を除く）は1,102件、"Target crashed" はこの3件（約367件に1件）である。`ssr` の354件とChromiumのlaneでは0件だった。APIの一覧では1,105件と355件になる。run 49198518588のattempt 2が、実行し直していないattempt 1の4件をもう一度示すためである。
+- 事実（CIで故意に起こした比較）: pageのJavaScriptを無限loopにすると、"Target crashed" にはならず、testと `afterEach` の両方が期限を超える（4回のrunの14件すべて。最後のrunは52209525723）。web processをsignal（SIGABRT、SIGILL、SIGTRAP）で終わらせると、`systemd-coredump` がcoreを保存する20〜30秒の間clickに応答がなく、その後に "Target crashed" になる（12件すべて）。`kill` で送ったSIGSEGVではweb processは終わらず、testは合格した。実際のメモリアクセス違反は、この収集では確かめていない。
+- 推測: run 51057343085では、応答がない間にcoreを書いていた可能性が非常に高い。他の2件は、応答がない間の標本がないため、diskの使用量からは判断できない。3件とも、clickの前後でweb processが異常終了したもので、画面のcodeの無限loopではないと考える。signalとstackは残っていないため、異常終了の原因は分からない。registryとpreviewのcodeを読んだ範囲では、止まらない処理は見つからなかった（Base UI、React、TanStackのcodeは調べていない）。PlaywrightとWebKitの公開の課題にも、条件が一致するものは見つからなかった。
 - 残る危険: 同じ割合で、どのWebKitのtestでも起こりうる。起きたlaneと全件のrunは失敗する。
 
 次に起きたときは、laneのartifactの `webkit-records/` を読む（`scripts/verify/webkit-records.mjs`。WebKitのlaneでtestが失敗した場合だけ `records.json` を作る。laneの結果は変えない）。
@@ -384,8 +385,8 @@ staticの `full-reuse.test.mjs` は、このrepositoryのlaneの入力で参照�
 | `cores`、`live`、`kernel` がすべて空 | どちらも起きていないか、SIGKILLで終わった（coreは残らない）。`errors` に収集の失敗がないことを確かめる |
 
 - `libWPEWebKit` には関数名がない。同じbuild IDであれば、module内の位置（`+0x…`）をrunの間で比べられる。同じ位置が2件続けば、その位置を添えてWebKitかPlaywrightに報告できる。
-- 上限: coreの読み取りは最初の3件、動いているprocessは最初の3件、stackは1回100 KB、全体で300秒。coreはメモリと環境変数を含むため、stackを読んだ後に消し、artifactに入れない。
-- rootは、`elfutils`（0.5 MB）の導入と、動いているprocessのstackの読み取り（`ptrace_scope` が1のため）だけに使う。読むのは、親のbrowserが終わった後も1秒以上残るprocessだけである。
+- 上限: coreの読み取りは最初の3件、動いているprocessは最初の3件、stackは1回100 KB、全体で300秒。`records.json` はcoreを読む前にも書くため、300秒で打ち切られてもsignalとkernelのlogは残る（この場合 `seconds` がない）。coreはメモリと環境変数を含むため、stackを読んだ後に消し、artifactに入れない。
+- rootは、`elfutils`（0.5 MB）の導入と、動いているprocessのstackの読み取り（`ptrace_scope` が1のため）だけに使う。読むのは、browserが終わって親がpid 1になり、1秒以上残るprocessだけである。runnerが別の親を割り当てた場合、`<pid>.live.txt` は作られない。
 - 費用（run 52209525723）: 合格したlaneでは、監視のprocessのCPU時間が128秒で0.38秒、収集は0秒、fileは増えない。失敗したlaneでは、coreが2件で45.6秒と62 KB、無限loopが3件で0.1秒と217 KBである。
 
 限定再現では、失敗した project と完全なIDを指定した一時的なPlaywright `--test-list` を使う。形式は `[project] › <spec>.spec.ts › <describe> › <title>` で、必要なタイトル階層をすべて書く。共有ロックと空きポートを確認し、出力先を新しく作ってから、次の形で実行する。

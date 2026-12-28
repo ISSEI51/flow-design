@@ -89,11 +89,14 @@ event() {
 
 node scripts/verify/lane-heartbeat.mjs "$OUT" 60 &
 HEARTBEAT_PID=$!
-stop_heartbeat() {
-  kill "$HEARTBEAT_PID" 2>/dev/null || true
-  wait "$HEARTBEAT_PID" 2>/dev/null || true
+WATCH_PID=
+stop() {
+  if [ -n "$1" ]; then
+    kill "$1" 2>/dev/null || true
+    wait "$1" 2>/dev/null || true
+  fi
 }
-trap stop_heartbeat EXIT
+trap 'stop "$HEARTBEAT_PID"; stop "$WATCH_PID"' EXIT
 
 event browser-install-start
 # Remove the apt sources that Playwright's system packages do not come from (packages.microsoft.com): a failing source
@@ -126,7 +129,6 @@ else
 fi
 # Beside the tests of WebKit: reads the stacks of a web process that is still running after its browser has closed.
 # It touches no process of an open browser, and nothing here has an effect on the result (webkit-records.mjs).
-WATCH_PID=
 if [[ " ${BROWSERS[*]} " == *" webkit "* ]]; then
   node scripts/verify/webkit-records.mjs watch "$OUT" &
   WATCH_PID=$!
@@ -139,8 +141,8 @@ node node_modules/playwright/cli.js test -c preview/playwright.config.ts \
 code=$?
 event test-end
 if [ -n "$WATCH_PID" ]; then
-  kill "$WATCH_PID" 2>/dev/null || true
-  wait "$WATCH_PID" 2>/dev/null || true
+  stop "$WATCH_PID"
+  WATCH_PID=
   # Only after a failure: the signals and stacks of the WebKit processes that ended with a core.
   if [ "$code" -ne 0 ]; then
     timeout -k 5 300 node scripts/verify/webkit-records.mjs collect "$OUT" "$TEST_START" || true

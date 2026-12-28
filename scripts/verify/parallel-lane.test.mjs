@@ -3,7 +3,7 @@ import { spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { pathToFileURL } from "node:url"
 import { LANE_SCOPES, TRACE_PROFILES, TRACE_PROFILE_LANES, laneEvents, laneTrace } from "../quality/parallel-full-ci.mjs"
@@ -29,7 +29,7 @@ printf '%s %s\\n' "$(basename "$0")" "$*" >> "$MOCK_LOG"
 if [ "$(basename "$0")" = node ]; then
   case "$1" in
     scripts/verify/lane-heartbeat.mjs) exit 0 ;;
-    scripts/verify/webkit-records.mjs) [ "$2" = watch ] && exec sleep 60; exit "\${MOCK_RECORDS_EXIT:-0}" ;;
+    scripts/verify/webkit-records.mjs) [ "$2" = watch ] && { echo $$ > "$MOCK_LOG.watch"; exec sleep 60; }; exit "\${MOCK_RECORDS_EXIT:-0}" ;;
     scripts/verify/apt-sources.mjs) exit "\${MOCK_APT_EXIT:-0}" ;;
     # the real script with short limits; npx, sudo and dpkg are stubs
     scripts/verify/install-browsers.mjs) shift; exec '${process.execPath}' '${join(repo, "scripts/verify/testdata/install-browsers-short.mjs")}' "$@" ;;
@@ -47,6 +47,9 @@ if [ "$(basename "$0")" = node ]; then
       printf '{}\\n' > "$PLAYWRIGHT_JSON_OUTPUT_FILE"
       # the watcher runs beside the tests: a test that looks for its command waits until it is logged
       if [ -n "\${MOCK_AWAIT_WATCH:-}" ]; then for _ in $(seq 100); do grep -q 'records.mjs watch' "$MOCK_LOG" && break; sleep 0.1; done; fi
+      if [ -n "\${MOCK_END_LANE:-}" ]; then kill -TERM "$PPID"; exit 0; fi
+      printf 'tests-start %s\\n' "$(date +%s)" >> "$MOCK_LOG"
+      sleep "\${MOCK_TEST_SECONDS:-0}"
       exit "$MOCK_EXIT" ;;
   esac
 fi
@@ -256,39 +259,74 @@ test("only a failed lane with WebKit reads the stored cores, after test-end, and
     const f = fixture()
     try {
       // timeout is not part of macOS
-      writeFileSync(join(f.bin, "timeout"), `#!/bin/sh\nshift 3\n"$@"\n`, { mode: 0o755 })
+      writeFileSync(join(f.bin, "timeout"), `#!/bin/sh\necho "timeout $*" >> "$MOCK_LOG"\nshift 3\n"$@"\n`, { mode: 0o755 })
       const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, lane], { cwd: repo, encoding: "utf8", env: { ...process.env,
-        PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_EXIT: exit, MOCK_RECORDS_EXIT: recordsExit, MOCK_AWAIT_WATCH: lane === "components-chromium" ? "" : "1" } })
+        PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_EXIT: exit, MOCK_RECORDS_EXIT: recordsExit, MOCK_TEST_SECONDS: expected ? "1.1" : "0", MOCK_AWAIT_WATCH: lane === "components-chromium" ? "" : "1" } })
       assert.equal(run.status, Number(exit), `${lane}: ${run.stderr}`)
       const commands = readFileSync(f.log, "utf8")
       assert.equal(/^node scripts\/verify\/webkit-records\.mjs collect \S+ [0-9]{10}$/m.test(commands), expected, `${lane} exit ${exit}`)
       assert.equal(/^node scripts\/verify\/webkit-records\.mjs watch \S+$/m.test(commands), lane !== "components-chromium", lane)
-      if (expected) assert.ok(commands.indexOf("node_modules/playwright/cli.js") < commands.indexOf("webkit-records.mjs collect"))
+      if (expected) {
+        const since = /^timeout -k 5 300 node scripts\/verify\/webkit-records\.mjs collect \S+ ([0-9]{10})$/m.exec(commands)?.[1]
+        assert.ok(Number(since) <= Number(/^tests-start ([0-9]+)$/m.exec(commands)[1]), `${lane}: collection without its limit, or since after the start of the tests: ${since}`)
+        assert.ok(commands.indexOf("node_modules/playwright/cli.js") < commands.indexOf("webkit-records.mjs collect"))
+      }
       assert.equal(readFileSync(join(f.out, "events.jsonl"), "utf8").trim().split("\n").length, 4)
     } finally { rmSync(f.root, { recursive: true, force: true }) }
   }
 })
 
+test("a lane that is ended during its tests ends the watcher too", () => {
+  const f = fixture()
+  try {
+    const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, "pages-webkit-1"], { cwd: repo, stdio: "ignore", env: { ...process.env,
+      PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_EXIT: "0", MOCK_AWAIT_WATCH: "1", MOCK_END_LANE: "1" } })
+    assert.equal(run.signal, "SIGTERM")
+    const pid = Number(readFileSync(f.log + ".watch", "utf8"))
+    let running = true
+    try { process.kill(pid, 0); process.kill(pid, "SIGKILL") } catch { running = false }
+    assert.equal(running, false)
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
 // answers: command name → (args) => stdout; a command without an answer fails as a missing program does
 function recordsOf(answers, { free = 80e9 } = {}) {
-  const out = mkdtempSync(join(tmpdir(), "webkit-records-test-"))
+  const root = mkdtempSync(join(tmpdir(), "webkit-records-test-"))
+  const out = join(root, "evidence"), tmp = join(root, "tmp")
+  for (const dir of [out, tmp]) mkdirSync(dir)
+  const { TMPDIR } = process.env
+  process.env.TMPDIR = tmp
   const calls = []
   const run = (command, args) => {
     calls.push([command, ...args])
+    // a core holds the environment of the job: also when the collection is ended here, it is outside the uploaded evidence
+    const core = args.find((arg) => arg.startsWith("--output="))?.slice("--output=".length)
+    if (core) {
+      assert.equal(dirname(core), tmp)
+      const early = JSON.parse(readFileSync(join(out, "webkit-records", "records.json"), "utf8"))
+      assert.ok(early.cores.length && early.kernel.length && early.cores[0].signal && !("seconds" in early), "records.json before the cores are read")
+    }
+    if (["coredumpctl", "journalctl"].includes(command)) assert.ok(args.includes("--since=@1798423000"), `${command} ${args}`)
     if (!answers[command]) throw new Error(`spawnSync ${command} ENOENT`)
     return answers[command](args)
   }
   try {
-    const records = collect({ out, since: 1798423000, tmp: out, host: { run, sleep: () => {}, freeBytes: () => free } })
+    const records = collect({ out, since: 1798423000, host: { run, sleep: () => {}, freeBytes: () => free } })
     const dir = join(out, "webkit-records")
     assert.deepEqual(JSON.parse(readFileSync(join(dir, "records.json"), "utf8")), records)
     const files = readdirSync(dir).sort()
     const stacks = Object.fromEntries(files.filter((file) => file.endsWith(".txt")).map((file) => [file, readFileSync(join(dir, file), "utf8")]))
-    return { records, calls, files, left: readdirSync(out), stacks }
-  } finally { rmSync(out, { recursive: true, force: true }) }
+    return { records, calls, files, left: [...readdirSync(out), ...readdirSync(tmp)], stacks }
+  } finally {
+    if (TMPDIR === undefined) delete process.env.TMPDIR
+    else process.env.TMPDIR = TMPDIR
+    rmSync(root, { recursive: true, force: true })
+  }
 }
 const failure = (stderr, stdout) => Object.assign(new Error("Command failed"), { stderr, stdout })
 const storedCore = (pid, more = {}) => ({ time: 1798423428000000, pid, uid: 1001, gid: 1001, sig: 6, corefile: "present", exe: "/cache/bin/WPEWebProcess", size: 1, ...more })
+const KERNEL_LINES = ["WPEWebProcess[7]: segfault at 20 ip 0 error 4 in libWPEWebKit", "traps: WatchDogQueue[8] trap int3 ip:0 error:0 in libglib",
+  "WPEWebProcess invoked oom-killer: gfp_mask=0x0", "Out of memory: Killed process 7 (WPEWebProcess)"]
 const recordsTools = (cores) => ({
   pgrep: () => { throw failure("") },
   coredumpctl: ([command, ...args]) => {
@@ -296,17 +334,19 @@ const recordsTools = (cores) => ({
     writeFileSync(args.find((arg) => arg.startsWith("--output=")).slice("--output=".length), "memory of the process")
     return ""
   },
-  journalctl: () => "eth1: joined to eth0\nWPEWebProcess[7]: segfault at 20 ip 0 error 4 in libWPEWebKit\n",
+  journalctl: () => ["eth1: joined to eth0", ...KERNEL_LINES, ""].join("\n"),
   "eu-stack": () => "TID 7:\n#0 frame\n",
 })
 
 test("the records hold the stacks of the first browser cores and the kernel lines, and never a core", () => {
-  const cores = [storedCore(1, { exe: "/usr/bin/node" }), storedCore(2, { corefile: "missing" }), ...[3, 4, 5, 6].map((pid) => storedCore(pid))]
-  const { records, files, left, stacks } = recordsOf(recordsTools(cores))
+  const cores = [storedCore(1, { exe: "/usr/bin/node" }), storedCore(2, { corefile: "missing" }), ...[3, 4, 5].map((pid) => storedCore(pid)), storedCore(6, { exe: "/cache/bin/WPENetworkProcess" })]
+  const { records, calls, files, left, stacks } = recordsOf(recordsTools(cores))
   assert.deepEqual(records.errors, [])
   assert.deepEqual(records.cores.map(({ pid, stack }) => [pid, stack]), [[2, null], [3, "3.txt"], [4, "4.txt"], [5, "5.txt"], [6, null]])
   assert.deepEqual(records.cores[1], { at: "2026-12-28T02:03:48.000Z", pid: 3, signal: 6, process: "WPEWebProcess", stored: "present", stack: "3.txt" })
-  assert.deepEqual(records.kernel, ["WPEWebProcess[7]: segfault at 20 ip 0 error 4 in libWPEWebKit"])
+  assert.deepEqual(records.kernel, KERNEL_LINES)
+  const read = calls.find(([command, first]) => command === "eu-stack" && first !== "--version")
+  assert.deepEqual([...read.slice(1, 5), ...read.slice(-2)], ["-m", "-b", "-n", "128", "-e", "/cache/bin/WPEWebProcess"])
   assert.deepEqual(files, ["3.txt", "4.txt", "5.txt", "records.json"])
   assert.deepEqual(left, ["webkit-records"])
   assert.equal(stacks["3.txt"], "TID 7:\n#0 frame\n")
@@ -324,7 +364,8 @@ test("the stacks of a web process are read twice when it has no parent at two lo
     assert.deepEqual([[...seen], calls, readdirSync(out)], [[5], [], []])
     now = [...now, web(9)]
     for (let i = 0; i < 2; i++) seen = look({ out, seen: i ? new Set([5]) : seen, done, host })
-    assert.deepEqual(calls.map((call) => call.at(-1)), ["--version", "5", "5"])
+    const stack = ["sudo", "-n", "eu-stack", "-m", "-b", "-n", "128", "-p", "5"]
+    assert.deepEqual(calls, [["eu-stack", "--version"], stack, stack])
     assert.equal(readFileSync(join(out, "webkit-records", "5.live.txt"), "utf8").match(/^SAMPLE [12] at \S+ cpuSeconds 40$/gm).length, 2)
 
     const failing = { ...host, run: () => { throw failure("sudo: a password is required\n") } }
@@ -332,7 +373,7 @@ test("the stacks of a web process are read twice when it has no parent at two lo
     assert.equal(readFileSync(join(out, "webkit-records", "9.live.txt"), "utf8"), "ERROR sudo: a password is required\n")
 
     const tools = recordsTools([storedCore(5, { sig: 5 }), storedCore(9)])
-    const records = collect({ out, since: 1798423000, tmp: out, host: { run: (command, args) => tools[command](args), sleep: () => {}, freeBytes: () => 80e9 } })
+    const records = collect({ out, since: 1798423000, host: { run: (command, args) => tools[command](args), sleep: () => {}, freeBytes: () => 80e9 } })
     assert.deepEqual(records.live, ["5.live.txt", "9.live.txt"])
     assert.deepEqual(records.cores.map(({ pid, stack }) => [pid, stack]), [[5, null], [9, "9.txt"]])
 
@@ -356,8 +397,11 @@ test("a missing tool, no core, a full disk and an incomplete stack are recorded 
   assert.deepEqual(cut.records.errors, [{ item: "eu-stack 3", message: "cannot read memory" }])
   assert.equal(cut.stacks["3.txt"].length, RECORD_LIMITS.stackBytes)
 
+  const unread = recordsOf({ ...recordsTools([storedCore(3)]), "eu-stack": (args) => { if (args[0] === "--version") return ""; throw failure("no thread\n") } })
+  assert.deepEqual([unread.records.errors.map(({ item }) => item), unread.files, unread.left], [["core 3"], ["records.json"], ["webkit-records"]])
+
   const install = recordsOf({ ...recordsTools([storedCore(3)]), "eu-stack": undefined, sudo: () => "" })
-  assert.ok(install.calls.some(([command, ...args]) => command === "sudo" && args.at(-1) === "elfutils"))
+  assert.deepEqual(install.calls.find(([command]) => command === "sudo").slice(-4), ["install", "-y", "--no-install-recommends", "elfutils"])
 })
 
 // lane → PREVIEW_TRACE_PROFILE set by parallel-lane.sh; every other lane passes the CLI --trace=retain-on-failure

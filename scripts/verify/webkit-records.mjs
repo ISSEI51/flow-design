@@ -82,8 +82,9 @@ export function look({ out, seen, done, host: { run, sleep, processes } = host }
 }
 
 /** Never throws: what cannot be read is listed in errors. */
-export function collect({ out, since, host: { run, sleep, freeBytes } = host, tmp = tmpdir() }) {
+export function collect({ out, since, host: { run, sleep, freeBytes } = host }) {
   const dir = join(out, "webkit-records")
+  const tmp = tmpdir()
   const started = Date.now()
   const records = { schemaVersion: 1, since: new Date(since * 1000).toISOString(), live: [], cores: [], kernel: [], errors: [] }
   const attempt = (item, action) => {
@@ -104,6 +105,10 @@ export function collect({ out, since, host: { run, sleep, freeBytes } = host, tm
   records.kernel = (attempt("journalctl", () => run("journalctl", ["-k", "-o", "short-iso-precise", "--no-pager", `--since=@${since}`])) ?? "")
     .split("\n").filter((line) => KERNEL.test(line)).slice(0, LIMITS.kernelLines).map((line) => line.slice(0, 300))
 
+  const write = () => writeFileSync(join(dir, "records.json"), JSON.stringify(records, null, 2) + "\n")
+  // Before the cores are read: a collection ended by its limit leaves the signals and kernel lines, without "seconds".
+  write()
+
   const isLive = ({ pid }) => { const file = join(dir, `${pid}.live.txt`); return existsSync(file) && /^#0 /m.test(readFileSync(file, "utf8")) }
   const readable = records.cores.filter((core) => core.stored === "present" && !isLive(core)).slice(0, LIMITS.cores)
   if (readable.length) attempt("elfutils", () => installReader(run))
@@ -121,7 +126,7 @@ export function collect({ out, since, host: { run, sleep, freeBytes } = host, tm
     } finally { rmSync(file, { force: true }) }
   })
   records.seconds = Math.round((Date.now() - started) / 100) / 10
-  writeFileSync(join(dir, "records.json"), JSON.stringify(records, null, 2) + "\n")
+  write()
   return records
 }
 
