@@ -50,6 +50,10 @@ import { useScopeGuard } from "@/patterns/scope-guard"
 //   「変更後の内容を確かめました」を押すまで実行できない。押した後も知らせを同じ大きさで残し、確かめた状態にする
 //   （知らせが消えると、Dialog の高さが変わり、実行のボタンがポインターの下に来る）。もう一度変わったら、押す前の状態に戻す。
 //   件数が同じでも ID が違えば、targetKey が変わるように作る。
+// - targetKey が等しいのは、この Dialog が操作について示すもの（対象、件数、変更前の値、影響）がすべて等しい場合だけにする。
+//   示すものを隠している間に値だけが変わると、知らせがなければ、利用者は変わったことに気付けない。逆に、等しい値が届き直した
+//   だけ（新しいオブジェクト、一覧の順の違い）では変えない。隠している間の値と、利用者が Dialog の中で選んだことによる違いは、
+//   useShownContent で除く。
 // - 実行を止めている間（blockedReasonKind のある blockedReason）は、「変更後の内容を確かめました」も待つ。最新の権限の確認中などは、
 //   製品が変更後の内容を隠すため、その間の押下を、確かめたことにしない。ボタンは同じ位置と大きさで、フォーカスも残り、理由は、
 //   実行のボタンと同じ方法で示す（説明と、押したときの Popover）。隠す前に確かめたことは、targetKey が同じなら残る。
@@ -102,7 +106,7 @@ class KeepFooter extends React.Component<KeepFooterProps> {
   }
 
   componentDidMount() {
-    const popup = (this.popup = this.props.footer.current?.closest<HTMLElement>("[role=alertdialog]") ?? null)
+    const popup = (this.popup = this.props.footer.current?.closest<HTMLElement>("[role=alertdialog], [role=dialog]") ?? null)
     const viewport = (this.viewport = popup?.parentElement ?? null)
     if (!popup || !viewport) return
     const sizeOf = () => `${viewport.clientWidth} ${viewport.clientHeight}`
@@ -208,6 +212,70 @@ class KeepFooter extends React.Component<KeepFooterProps> {
   }
 }
 
+/**
+ * 確認が示している内容（shown。値から作った文字列。一覧は並べ替える）と、利用者が選び直していないのに変わった回数（changes）。
+ * - choice：利用者が選んだもの（移行先のロールなど）。選び直した結果の違いは、数えない。開いていない間は、空の文字列などにする。
+ * - shown：示すものがない（未選択、一覧から一時的になくなった）間は null。前の内容を保ち、次に示したものと比べる。
+ * - held：内容を隠しているか、取得し直している。その間は、最後に示した内容を保つ（隠れた途中の値では変わったことにしない）。
+ * 返した shown か changes を、targetKey に含める。
+ */
+function useShownContent(choice: string, shown: string | null, held = false): { shown: string | null; changes: number } {
+  const [last, setLast] = React.useState({ choice, shown, changes: 0 })
+  if (choice !== last.choice) setLast({ choice, shown, changes: last.changes })
+  else if (!held && shown !== null && shown !== last.shown) setLast({ choice, shown, changes: last.changes + (last.shown === null ? 0 : 1) })
+  return last
+}
+
+/**
+ * 変わったことの知らせと「変更後の内容を確かめました」。ConfirmActionDialog と、確認を兼ねる Dialog（ロールの変更）が使う。
+ * 後者では、下のボタンのすぐ上（DialogBody の外）に置き、KeepFooter と PressOrigin（records は data-confirm-control）も置く。
+ * 確かめた後は、アイコンを替え、ボタンを押せない状態にするだけで、文と大きさを変えない。ボタンのフォーカスも残る
+ */
+function ChangedNotice({
+  changes,
+  changed,
+  waitingId,
+  notice,
+  acknowledgeLabel,
+  onAcknowledge,
+  ...props
+}: {
+  /** 開いてから変わった回数 */
+  changes: number
+  /** まだ確かめていない変更がある */
+  changed: boolean
+  /** 変更後の内容をまだ確かめられない場合の、理由の要素の id */
+  waitingId?: string
+  notice: React.ReactNode
+  acknowledgeLabel: string
+  onAcknowledge: () => void
+} & Omit<React.ComponentProps<typeof Alert>, "variant" | "children">) {
+  return (
+    <Alert variant={changed ? "warning" : "success"} data-slot="confirm-action-changed" data-acknowledged={!changed || undefined} {...props}>
+      {/* 変わるたびに文を置き直し、もう一度読み上げる。確かめたことは、フォーカスのあるボタンの状態（aria-pressed）が伝える */}
+      <AlertDescription role="alert">
+        <span key={changes}>{notice}</span>
+      </AlertDescription>
+      <AlertAction>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          aria-pressed={!changed}
+          disabled={!changed || waitingId !== undefined}
+          focusableWhenDisabled
+          aria-describedby={changed ? waitingId : undefined}
+          // 待ち終わったボタンは別の操作として扱い、0.5 秒の間、ポインターを受け取らない。続けて押している間に現れた内容を、確かめたことにしない
+          data-confirm-control={`acknowledge ${changes}${waitingId !== undefined ? " waiting" : ""}`}
+          onClick={onAcknowledge}
+        >
+          {acknowledgeLabel}
+        </Button>
+      </AlertAction>
+    </Alert>
+  )
+}
+
 type ConfirmResult = void | { error: string } | { unknown: string }
 
 function ConfirmActionDialog({
@@ -267,7 +335,7 @@ function ConfirmActionDialog({
   confirmationText?: string
   confirmationLabel?: React.ReactNode
   /**
-   * 対象と内容を表すキー（ID の一覧、操作の内容、条件から作る）。
+   * 対象と内容を表すキー（ID の一覧、操作の内容、条件から作る）。示しているものがすべて等しい場合だけ、等しくする（useShownContent）。
    * 省略すると、この部品のすべての表示を同じ対象として扱う（結果が不明になった後は、どの対象で開いても実行のボタンを示さない）
    */
   targetKey?: string
@@ -415,28 +483,15 @@ function ConfirmActionDialog({
         </AlertDialogHeader>
         {children}
         {changes > 0 && (
-          // 確かめた後は、アイコンを替え、ボタンを押せない状態にするだけで、文と大きさを変えない。ボタンのフォーカスも残る
-          <Alert variant={changed ? "warning" : "success"} data-slot="confirm-action-changed" data-acknowledged={!changed || undefined} {...pressProps}>
-            {/* 変わるたびに文を置き直し、もう一度読み上げる。確かめたことは、フォーカスのあるボタンの状態（aria-pressed）が伝える */}
-            <AlertDescription role="alert">
-              <span key={changes}>{changedNotice}</span>
-            </AlertDescription>
-            <AlertAction>
-              <Button
-                size="sm"
-                variant="secondary"
-                aria-pressed={!changed}
-                disabled={!changed || reviewWaits}
-                focusableWhenDisabled
-                aria-describedby={changed && reviewWaits ? blockedId : undefined}
-                // 待ち終わったボタンは別の操作として扱い、0.5 秒の間、ポインターを受け取らない。続けて押している間に現れた内容を、確かめたことにしない
-                data-confirm-control={`acknowledge ${changes}${reviewWaits ? " waiting" : ""}`}
-                onClick={() => setAcknowledged(changes)}
-              >
-                {changedAcknowledgeLabel}
-              </Button>
-            </AlertAction>
-          </Alert>
+          <ChangedNotice
+            changes={changes}
+            changed={changed}
+            waitingId={reviewWaits ? blockedId : undefined}
+            notice={changedNotice}
+            acknowledgeLabel={changedAcknowledgeLabel}
+            onAcknowledge={() => setAcknowledged(changes)}
+            {...pressProps}
+          />
         )}
         {confirmationText !== undefined && (
           <Field>
@@ -698,5 +753,5 @@ function useUndoableAction({ windowMs = 10_000, scopeKey }: { windowMs?: number;
   return { run }
 }
 
-export { ConfirmActionDialog, useUndoableAction }
+export { ChangedNotice, ConfirmActionDialog, KeepFooter, useShownContent, useUndoableAction }
 export type { UndoHandle }

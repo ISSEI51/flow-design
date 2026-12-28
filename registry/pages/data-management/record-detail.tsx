@@ -206,6 +206,8 @@ function RecordDetailBody(props: RecordDetailProps) {
     fetcher: (q, { signal }) => fetchDeletionImpact(q.id, { signal }),
   })
   const [deleteUnknown, setDeleteUnknown] = React.useState(false)
+  // 示している影響（結び付いた申込の件数）も含める。取得し直した影響が等しければ、変わらない
+  const deleteKey = record ? JSON.stringify([scopeKey, record.id, record.version, deleteDescription(impact.data, impact.status, locale)]) : undefined
   // 認可の確認中と、権限の喪失では、開いている削除の確認を閉じる（確認の文に、保護された内容を残さない）
   // 顧客の内容を捨てた（拒否、見つからない）：開いていた確認と「その他の操作」が外れるため、フォーカスが <body> に落ちたら
   // 見出しへ移す（1 秒の間）。権限を確認し直す間は、削除の確認が閉じる場合（利用者が閉じた後、閉じる動きが終わって確認が文書から外れ、フォーカスが戻るまでの間を含む）だけ行う。ほかのフォーカスは RecheckReturn が扱い、
@@ -522,7 +524,7 @@ function RecordDetailBody(props: RecordDetailProps) {
         title={t("この顧客を削除しますか？")}
         description={deleteDescription(impact.data, impact.status, locale)}
         confirmLabel={t("顧客を削除")}
-        targetKey={record ? `${scopeKey}:${record.id}:${record.version}` : undefined}
+        targetKey={deleteKey}
         blockedReasonKind={impact.status === "ready" ? restrictionKindOf(archiving) : null}
         blockedReason={
           impact.status === "loading" || impact.status === "idle"
@@ -533,7 +535,7 @@ function RecordDetailBody(props: RecordDetailProps) {
         }
         data-testid="record-detail-delete-confirm"
         onConfirm={async ({ targetKey }) => {
-          if (!record || targetKey !== `${scopeKey}:${record.id}:${record.version}`) return { error: t("対象が変わりました。確かめてから、もう一度実行してください。") }
+          if (!record || targetKey !== deleteKey) return { error: t("対象が変わりました。確かめてから、もう一度実行してください。") }
           const latest = localizePermit(permitLatest(props, "archive"), t)
           if (!latest.allowed) return { error: latest.reason ?? t("削除する権限がありません。") }
           try {

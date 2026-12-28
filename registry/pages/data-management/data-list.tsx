@@ -39,7 +39,7 @@ import { useBrowseData } from "@/patterns/browse-data"
 import { countActiveFilters, useBrowseQuery, useFilterDraft, type BrowseQuery } from "@/patterns/browse-query"
 import { BulkResultAlert, BulkRunStatus } from "@/patterns/bulk-actions"
 import { BulkRequestError, isBulkFullySucceeded, useBulkAction, useBulkSelection, type BulkItemResult, type BulkTarget } from "@/patterns/bulk-selection"
-import { ConfirmActionDialog, useUndoableAction } from "@/patterns/confirm-action"
+import { ConfirmActionDialog, useShownContent, useUndoableAction } from "@/patterns/confirm-action"
 import { DataRegionError } from "@/patterns/data-states"
 import { escapeCsvCell, exportFileName, exportScopeLabel, type ExportScope } from "@/patterns/export"
 import { decideAccess } from "@/patterns/access-decision"
@@ -298,7 +298,8 @@ function DataListBody(props: DataListProps) {
     if (names.current.scope !== dataScopeKey) names.current = { scope: dataScopeKey, map: new Map() }
     if (data.isCurrent) for (const r of rows) names.current.map.set(r.id, r.name)
   }, [rows, dataScopeKey, data.isCurrent])
-  const nameOf = (id: string) => (names.current.scope === dataScopeKey ? names.current.map.get(id) : undefined) ?? t("表示していない顧客")
+  // 表示中の行の名前は、行から読む（覚えた名前は描画の後に更新するため、変わった名前が次の描画まで現れない）
+  const nameOf = (id: string) => (data.isCurrent ? rows.find((r) => r.id === id)?.name : undefined) ?? (names.current.scope === dataScopeKey ? names.current.map.get(id) : undefined) ?? t("表示していない顧客")
 
   // ---------------------------------------------------------------- 表示の設定（列、行の高さ）
   // 既定で隠す列：連絡先と更新日時。モバイルでは地域も隠し、判断に必要な列（契約の状態、月額）を最初の表示に入れる
@@ -430,8 +431,9 @@ function DataListBody(props: DataListProps) {
   const [ownerChoice, setOwnerChoice] = React.useState<string | null | undefined>(undefined)
   const bulkTarget: BulkTarget<DataListQuery> | null = confirm ? selection.snapshot() : null
   const bulkCount = bulkTarget ? (bulkTarget.kind === "ids" ? bulkTarget.ids.length : bulkTarget.expectedCount) : null
+  // 示している名前（先頭の 3 件）も含める。件数と ID が同じでも、名前が変わったら確かめ直す
   const keyOfTarget = (t: BulkTarget<DataListQuery>, extra: unknown) =>
-    JSON.stringify(t.kind === "ids" ? ["ids", t.scope, [...t.ids].sort(), extra] : ["query", t.scope, t.queryKey, [...t.excludedIds].sort(), t.expectedCount, extra])
+    JSON.stringify(t.kind === "ids" ? ["ids", t.scope, [...t.ids].sort(), t.ids.slice(0, 3).sort().map(nameOf), extra] : ["query", t.scope, t.queryKey, [...t.excludedIds].sort(), t.expectedCount, extra])
   const bulkPermit = confirm === "assign-owner" ? edit : archiving
   // 権限を失った、閲覧を確かめられなくなった：開いている確認を閉じる（古い権限で実行させない）
   React.useEffect(() => {
@@ -520,6 +522,9 @@ function DataListBody(props: DataListProps) {
   const visibleExportColumns = exportColumnsAll.filter((c) => effectiveVisibility[c.id] !== false)
   const sensitiveColumns = visibleExportColumns.filter((c) => c.sensitive)
   const [exportRequest, setExportRequest] = React.useState<{ target: ExportTarget; scope: ExportScope; count: number | null; columns: ExportColumn[] } | null>(null)
+  // 検索結果のすべては、確定した時点の結果を書き出す。確認を開いている間に件数が変わったら、示す件数も変える（targetKey に含め、確かめ直す）
+  if (exportRequest?.target.kind === "query" && total !== null && total !== exportRequest.count && JSON.stringify([exportRequest.target.search, exportRequest.target.filters]) === JSON.stringify([q.search, q.filters]))
+    setExportRequest({ ...exportRequest, count: total })
   const [exportBusy, setExportBusy] = React.useState(false)
   const [exportStatus, setExportStatus] = React.useState("")
   // 取得中でも、権限か接続でエクスポートできない場合は、その理由を示す（取得し終えても使えないため、取得中の理由にしない）
@@ -681,6 +686,8 @@ function DataListBody(props: DataListProps) {
   // 取得中と、選んだ値が現在の候補にない場合（候補の取得し直し、取得の失敗）は、未選択として扱う（選択肢にない ID で実行しない。
   // 取得中は「未設定にする」も選べない状態として、理由を示す）
   const chosenOwner = ownerChoiceLoading ? undefined : ownerChoice === null || (ownerChoice !== undefined && (ownerOptions ?? []).some((o) => o.value === ownerChoice)) ? ownerChoice : undefined
+  // 選んだ担当者の名前は、確定のボタンに示す。選び直していないのに名前が変わったら、確かめ直す（targetKey）
+  const ownerShown = useShownContent(confirm === "assign-owner" ? String(ownerChoice) : "", confirm === "assign-owner" && typeof chosenOwner === "string" ? labelOf(ownerFilterOptions, chosenOwner) : null)
   // 取得中の理由は、確認の Alert（blockedReason）だけに示す（同じ文を 2 回並べない）
   const ownerChoiceNote = !ownerChoiceLoading && ownerOptionsFailed ? t("担当者の候補を取得できませんでした。選べるのは「未設定にする」だけです") : null
   // 常に表示する条件（Select の中に値が見える）は Chip に重ねない。モバイルでは、すべての条件を Drawer にまとめるため、すべてを Chip で示す
@@ -1272,7 +1279,7 @@ function DataListBody(props: DataListProps) {
         title={confirmTitle(confirm, bulkCount, locale)}
         description={confirmDescription(confirm, locale)}
         confirmLabel={confirmLabel(confirm, bulkCount, chosenOwner === undefined ? undefined : chosenOwner === null ? null : labelOf(ownerFilterOptions, chosenOwner), locale)}
-        targetKey={bulkTarget ? keyOfTarget(bulkTarget, confirm) : undefined}
+        targetKey={bulkTarget ? keyOfTarget(bulkTarget, [confirm, ownerShown.changes]) : undefined}
         blockedReasonKind={restrictionKindOf(bulkPermit)}
         blockedReason={bulkPermit.reason ?? (confirm === "assign-owner" && chosenOwner === undefined ? (ownerChoiceLoading ? t("担当者の候補を取得しています。取得が終わるまで選べません") : t("新しい担当者を選んでください")) : undefined)}
         data-testid="data-list-bulk-confirm"
@@ -1285,7 +1292,7 @@ function DataListBody(props: DataListProps) {
           const payload: CustomerBulkAction = kind === "assign-owner" ? { type: "assign-owner", ownerId: chosenOwner ?? null } : { type: kind }
           const latest = localizePermit(permitLatest(props, kind === "assign-owner" ? "edit" : "archive"), t)
           // 確かめた対象と、実行の時点の対象が一致し、操作を受け付けられる場合だけ実行する
-          if (keyOfTarget(target, kind) !== targetKey || locked || running || !selection.hasSelection || !latest.allowed) {
+          if (keyOfTarget(target, [kind, ownerShown.changes]) !== targetKey || locked || running || !selection.hasSelection || !latest.allowed) {
             toast({ title: t("実行していません"), description: latest.allowed ? t("一覧の状態が変わりました。選択と一覧を確かめてから、もう一度実行してください。") : (latest.reason ?? undefined) })
             return
           }
@@ -1337,7 +1344,7 @@ function DataListBody(props: DataListProps) {
         title={exportRequest ? locale === "en" ? `Download ${exportScopeText(exportRequest.scope, exportRequest.count, locale)} containing personal information?` : `個人情報を含む${exportScopeLabel(exportRequest.scope, exportRequest.count)}をダウンロードしますか？` : ""}
         description={exportRequest ? locale === "en" ? `Includes ${exportRequest.columns.filter((c) => c.sensitive).map((c) => c.label).join(", ")}. Handle the downloaded file according to your organization's policy.` : `「${exportRequest.columns.filter((c) => c.sensitive).map((c) => c.label).join("」「")}」を含みます。ダウンロードしたファイルは、社内の規程に従って管理してください。` : undefined}
         confirmLabel={t("ダウンロード")}
-        targetKey={exportRequest ? JSON.stringify([exportRequest.target, exportRequest.columns.map((c) => c.id)]) : undefined}
+        targetKey={exportRequest ? JSON.stringify([exportRequest.target, exportRequest.count, exportRequest.columns.map((c) => c.id)]) : undefined}
         blockedReasonKind={restrictionKindOf(exporting)}
         blockedReason={exporting.reason ?? undefined}
         data-testid="data-list-export-confirm"

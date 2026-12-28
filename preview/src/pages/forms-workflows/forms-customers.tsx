@@ -188,7 +188,7 @@ export function CustomersScreen({ nav, ws, restore }: { nav: Nav; ws: string; re
   // 対象のキー：スコープと、ID の一覧（件数が同じでも ID が違えば変わる）、全件の選択は条件、除外した ID、件数
   // （件数が変わった場合も、確認の表示と実行の対象が一致しないため、確かめ直させる）
   const keyOfTarget = (t: BulkTarget<typeof q>) =>
-    JSON.stringify(t.kind === "ids" ? ["ids", t.scope, [...t.ids].sort()] : ["query", t.scope, t.queryKey, [...t.excludedIds].sort(), t.expectedCount])
+    JSON.stringify(t.kind === "ids" ? ["ids", t.scope, [...t.ids].sort(), t.ids.slice(0, 3).sort().map(nameOf)] : ["query", t.scope, t.queryKey, [...t.excludedIds].sort(), t.expectedCount])
   const bulkKey = bulkTarget ? keyOfTarget(bulkTarget) : undefined
   // 検証用：確認の表示中に、ほかの利用者が対象の 1 件を削除する（選択から外れ、対象が変わる）
   useEffect(() => {
@@ -502,11 +502,12 @@ export function CustomersScreen({ nav, ws, restore }: { nav: Nav; ws: string; re
         title={confirm?.kind === "one" ? locale === "en" ? `Delete ${confirm.name}?` : `「${confirm.name}」を削除しますか？` : ""}
         description={tr("削除した顧客は元に戻せません。契約と請求の履歴も表示できなくなります。")}
         confirmLabel={tr("顧客を削除")}
-        targetKey={confirm?.kind === "one" ? confirm.id : undefined}
+        targetKey={confirm?.kind === "one" ? JSON.stringify([confirm.id, confirm.name]) : undefined}
         data-testid="customers-delete-one"
-        onConfirm={async ({ targetKey }) => {
+        onConfirm={async () => {
           // 確かめた対象（表示していた ID）とワークスペースで実行する
-          await deleteCustomer(targetKey!, ws)
+          if (confirm?.kind !== "one") return
+          await deleteCustomer(confirm.id, ws)
           data.reload()
           toast({ variant: "success", title: tr("顧客を削除しました") })
         }}

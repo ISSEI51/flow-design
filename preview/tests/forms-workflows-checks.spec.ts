@@ -1023,6 +1023,55 @@ test.describe("Data Browsing integration", { tag: "@webkit" }, () => {
     await expect(confirm.getByRole("button", { name: "ダウンロード" })).toBeDisabled()
   })
 
+  /** 顧客を 1 件、アーカイブか削除し（change）、画面を描き直す */
+  const redraw = async (page: Page, change: "archiveCustomer" | "deleteCustomer" | null, draw: () => Promise<void>) => {
+    await page.evaluate(async ([path, name]) => {
+      const data = (await import(path)) as typeof import("../src/data/forms-workflows/server")
+      if (name) await data[name](data.listCustomers()[0].id)
+    }, ["/src/data/forms-workflows/server.ts", change] as const)
+    await draw()
+  }
+  test("workspace deletion: the number of customers changes while confirming; an equal number is not a change", { tag: "@webkit" }, async ({ page }) => {
+    await openApp(page, "page=settings")
+    await page.getByTestId("workspace-delete").click()
+    const dialog = page.getByTestId("workspace-delete-dialog")
+    await openedOverlay(dialog)
+    const before = await dialog.innerText()
+    let n = 0
+    const draw = () => page.evaluate((i) => void (location.hash = `/forms-app?page=settings&draw=${i}`), ++n)
+    await redraw(page, null, draw)
+    await expect(dialog).toBeVisible()
+    await expect(dialog.locator("[data-slot=confirm-action-changed]")).toHaveCount(0)
+    await redraw(page, "archiveCustomer", draw)
+    await expect(dialog.locator("[data-slot=confirm-action-changed]")).toBeVisible()
+    const count = (text: string) => Number(text.match(/顧客 ([\d,]+)/)![1].replace(",", ""))
+    expect(count(await dialog.innerText())).toBe(count(before) - 1)
+  })
+
+  test("export of all rows with personal data: the number changes while confirming; an equal number is not a change", { tag: "@webkit" }, async ({ page }) => {
+    await openApp(page, "page=customers")
+    await page.getByTestId("customers-export").click()
+    await page.getByRole("menuitem", { name: "項目を選んでエクスポート…" }).click({ scroll: "none" })
+    await page.getByTestId("export-scope").click()
+    await page.getByRole("option", { name: /^すべて/ }).click({ scroll: "none" })
+    await page.getByTestId("export-columns").getByRole("checkbox", { name: "電話番号" }).click()
+    await page.getByTestId("export-run").click()
+    const confirm = page.getByTestId("export-sensitive-confirm")
+    await openedOverlay(confirm)
+    const count = async () => Number((await confirm.getByRole("heading").innerText()).match(/([\d,]+)件/)![1].replace(",", ""))
+    const before = await count()
+    // 選んだ行が変わると、一覧を描き直す（書き出す範囲は「すべて」のまま）
+    const id = (await listRows(page).nth(1).getAttribute("data-row-id"))!
+    let on = false
+    const draw = () => page.evaluate(([row, value]) => window.__fdFormsSetSelected!(row, value), [id, (on = !on)] as const)
+    await redraw(page, null, draw)
+    await expect(confirm.locator("[data-slot=confirm-action-changed]")).toHaveCount(0)
+    await redraw(page, "deleteCustomer", draw)
+    await expect(confirm.locator("[data-slot=confirm-action-changed]")).toBeVisible()
+    expect(await count()).toBe(before - 1)
+    await expect(confirm.getByRole("button", { name: "ダウンロード" })).toBeDisabled()
+  })
+
   // D14：raw の形式（ほかのシステムへの取り込み）は既定にせず、選んだときに表計算ソフトで開く場合の注意を示す
   test("export format: spreadsheet is the default; choosing raw shows the spreadsheet warning", async ({ page }) => {
     await openApp(page, "page=customers")

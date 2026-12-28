@@ -20,7 +20,7 @@ import { FormsCsvOutput, isManagedFormsPreview, useFormsCsvOutput } from "./csv-
 // - CSV は UTF-8。Excel で開く場合は BOM を付ける。
 // - 「選んだ行」を選んでいる間に選択がなくなった場合は、出力できないことを示す（検索結果のすべてに暗黙に広げない）。
 // - 個人情報の列（sensitive）を含む場合は、ダウンロードの前に ConfirmActionDialog で確かめる。
-//   確認の対象（targetKey）には、範囲、範囲の中身（選んだ行の ID、検索の条件。targetOf）、列を含める
+//   確認の対象（targetKey）には、範囲、示している件数、範囲の中身（選んだ行の ID、検索の条件。targetOf）、列を含める
 //   （件数が同じでも、確認の表示中に選んだ行が入れ替わったら、確かめ直させる）。
 // - 形式の既定は「Excel で開く」（spreadsheet）。「ほかのシステムへの取り込み」（raw）は式の無効化をしないため、選んだときに注意を示す。
 
@@ -227,7 +227,7 @@ export function ExportDialog({
           title={managed ? locale === "en" ? `Show ${scopeLabel(scope, counts[scope] ?? null, locale)} with personal information as CSV?` : `個人情報を含む${exportScopeLabel(scope, counts[scope] ?? null)}を CSV で表示しますか？` : locale === "en" ? `Download ${scopeLabel(scope, counts[scope] ?? null, locale)} with personal information?` : `個人情報を含む${exportScopeLabel(scope, counts[scope] ?? null)}をダウンロードしますか？`}
           description={locale === "en" ? `Includes ${sensitive.map((c) => tr(c.label)).join(", ")}. ${managed ? "Handle the copied data" : "Handle the downloaded file"} according to your organization's policies.` : `${sensitive.map((c) => `「${c.label}」`).join("")}を含みます。${managed ? "コピーしたデータ" : "ダウンロードしたファイル"}は、社内の規程に従って管理してください。`}
           confirmLabel={managed ? tr("CSV を表示") : tr("ダウンロード")}
-          targetKey={JSON.stringify([scope, targetOf?.(scope) ?? null, chosen.map((c) => c.id)])}
+          targetKey={JSON.stringify([scope, counts[scope] ?? null, targetOf?.(scope) ?? null, chosen.map((c) => c.id)])}
           data-testid="export-sensitive-confirm"
           onConfirm={() => run()}
         />

@@ -33,6 +33,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { PressOrigin } from "@/lib/press-origin"
 import { cn } from "@/lib/utils"
 import { decideAccess, diffPermissions, presentAction, resolveContentAccess, type AccessResult, type RestrictionKind } from "@/patterns/access"
 import { AccessState } from "@/patterns/access-state"
@@ -41,7 +42,7 @@ import { useBrowseData, useDelayedFlag } from "@/patterns/browse-data"
 import { useBrowseQuery } from "@/patterns/browse-query"
 import { BulkResultAlert, BulkRunStatus } from "@/patterns/bulk-actions"
 import { BulkRequestError, isBulkFullySucceeded, useBulkAction, useBulkSelection, type BulkItemResult } from "@/patterns/bulk-selection"
-import { ConfirmActionDialog } from "@/patterns/confirm-action"
+import { ChangedNotice, ConfirmActionDialog, KeepFooter, useShownContent } from "@/patterns/confirm-action"
 import { DataRefreshIndicator, DataRegionError, LoadingReveal } from "@/patterns/data-states"
 import { useScopeGuard, type ScopeSnapshot } from "@/patterns/scope-guard"
 import { FormSaveError, submitOnEnter, useFormState, type FormFields } from "@/patterns/form-state"
@@ -430,7 +431,11 @@ function MemberList<P extends string, F extends string, R extends string>({
   React.useLayoutEffect(() => {
     for (const r of rows) names.current.set(r.id, nameOf(r))
   }, [rows])
-  const labelOf = (id: string) => names.current.get(id) ?? id
+  // 表示中の行の名前は、行から読む（覚えた名前は描画の後に更新するため、変わった名前が次の描画まで現れない）
+  const labelOf = (id: string) => {
+    const shown = rows.find((r) => r.id === id)
+    return shown ? nameOf(shown) : (names.current.get(id) ?? id)
+  }
 
   // ---------------------------------------------------------------- 権限と、変更の操作の可否
   const requirement = { permissions: [permissions.manage], connectivity: availability?.connectivity, service: availability?.service }
@@ -576,7 +581,8 @@ function MemberList<P extends string, F extends string, R extends string>({
     members.reload()
   }
   const [bulkRole, setBulkRole] = React.useState<{ snapshot: ScopeSnapshot; role: MemberRoleOption<P, R> } | null>(null)
-  const bulkPending = bulkRole && operations.isCurrent(bulkRole.snapshot) ? bulkRole.role : null
+  // 変更後のロールは、開いた時点の写しではなく、いまの一覧から読む（一覧にない間だけ写しを使う）。名前と権限は、開いている間に変わることがある
+  const bulkPending = bulkRole && operations.isCurrent(bulkRole.snapshot) ? (roleOptions.find((r) => r.id === bulkRole.role.id) ?? bulkRole.role) : null
   // 選択がなくなった（全員が所有者になって選択から外れた、など）場合は、一括の確認を閉じる
   React.useEffect(() => {
     if (bulkPending && (selection.count ?? 0) === 0) setBulkRole(null)
@@ -591,12 +597,22 @@ function MemberList<P extends string, F extends string, R extends string>({
         ? t(members.status === "error" ? "最新の一覧を取得できませんでした" : "読み込み中")
         : null
   const bulkHeldError = access.status === "stale" || (!concealed && (roles.status === "error" || (roles.status !== "unavailable" && members.status === "error")))
-  const bulkTargetKey = JSON.stringify([scopeKey, [...selection.selectedIds].sort(), bulkPending?.id ?? null])
+  // 確認が示すもの（変更後のロールの名前、対象ごとの名前、今のロール、増減する操作）を、すべて targetKey に含める。
+  // 内容を隠している間は、最後に示した値と比べる。選択から外れた人は、隠している間も、すぐに反映する
+  const bulkIds = [...selection.selectedIds].sort()
+  const bulkShown = useShownContent(
+    bulkPending?.id ?? "",
+    bulkPending && JSON.stringify([bulkPending.name, bulkIds.map((id) => [id, labelOf(id), ...bulkChangeOf(rows.find((r) => r.id === id)?.roleId, roleOptions, bulkPending)])]),
+    bulkHeld !== null
+  ).shown
+  const [bulkShownName, bulkShownRows] = bulkShown ? (JSON.parse(bulkShown) as [string, [string, ...unknown[]][]]) : [null, []]
+  const bulkTargetKey = JSON.stringify([scopeKey, bulkIds, bulkPending?.id ?? null, bulkShownName, bulkShownRows.filter(([id]) => bulkIds.includes(id as R))])
 
   // ---------------------------------------------------------------- 簡易の詳細、確認、ロールの変更
   const openRow = rows.find((r) => r.id === openId) ?? null
   const [roleChange, setRoleChange] = React.useState<{ snapshot: ScopeSnapshot; item: Extract<MemberItem<R>, { kind: "member" }> } | null>(null)
-  const roleTarget = roleChange && operations.isCurrent(roleChange.snapshot) ? roleChange.item : null
+  // 今のロールは、開いた時点の写しではなく、いまの一覧から読む（一覧にない間だけ写しを使う）。ほかの人が先に変えたら、影響を示し直し、確かめ直す
+  const roleTarget = roleChange && operations.isCurrent(roleChange.snapshot) ? (rows.find((r): r is Extract<MemberItem<R>, { kind: "member" }> => r.id === roleChange.item.id && r.kind === "member") ?? roleChange.item) : null
   const [confirmState, setConfirm] = React.useState<{ snapshot: ScopeSnapshot; confirm: Confirm } | null>(null)
   const confirm = confirmState && operations.isCurrent(confirmState.snapshot) ? confirmState.confirm : null
   const [reauth, setReauth] = React.useState<{ snapshot: ScopeSnapshot; action: string; retry: () => void } | null>(null)
@@ -648,6 +664,9 @@ function MemberList<P extends string, F extends string, R extends string>({
   const confirmImpact = impactStale ? undefined : knownImpact
 
   const removeHeld = confirm?.kind === "remove" && impactHeld
+  const confirmText = confirm ? confirmDescription(confirm, removeHeld || concealed ? knownImpact : confirmImpact, impact.status === "error", roleNameOf(confirm.item), locale, t) : null
+  // 確認が示す文（担当の件数、再開するロールの名前を含む）。隠している間と、件数を取得し直している間は、最後に示した文と比べる
+  const confirmShown = useShownContent(confirm ? `${confirm.kind}:${confirm.item.id}` : "", confirmText, concealed || removeHeld).shown
 
   const requestDialog = (kind: WaitingDialog["kind"], item: MemberItem, source: WaitingDialog["source"]) => {
     // 待っている間に別の操作を押した場合は、後から押した操作だけを待つ（どの押下も、処理中か Dialog を示す）
@@ -1267,10 +1286,10 @@ function MemberList<P extends string, F extends string, R extends string>({
         variant={confirm?.kind === "remove" || confirm?.kind === "revoke" ? "destructive" : "default"}
         // 最新の権限を確認している間は、対象の名前と影響を示さない（確認の表示は閉じず、文の場所を残す。実行は blockedReason で止める）
         title={confirm ? <HeldText held={concealed} notice={concealNotice} alert={access.status === "stale"}>{t(confirmTitle(confirm))}</HeldText> : ""}
-        description={confirm ? <HeldText held={concealed || removeHeld} notice={concealed ? undefined : confirmDescription(confirm, undefined, false, roleNameOf(confirm.item), locale, t)}>{confirmDescription(confirm, removeHeld || concealed ? knownImpact : confirmImpact, impact.status === "error", roleNameOf(confirm.item), locale, t)}</HeldText> : undefined}
+        description={confirm ? <HeldText held={concealed || removeHeld} notice={concealed ? undefined : confirmDescription(confirm, undefined, false, roleNameOf(confirm.item), locale, t)}>{confirmText ?? ""}</HeldText> : undefined}
         confirmLabel={t(confirm ? confirmLabel[confirm.kind] : "")}
         // 結果が不明の後に照会で解いた場合は、同じ対象でも実行のボタンを示し直す（resolved を含める）
-        targetKey={confirm ? `${scopeKey}:${confirm.kind}:${confirm.item.id}:${confirm.item.version}:${operations.resolved}` : undefined}
+        targetKey={confirm ? JSON.stringify([scopeKey, confirm.kind, confirm.item.id, confirm.item.version, operations.resolved, confirmShown]) : undefined}
         // 除外の影響を示せない間は、実行もできない
         blockedReason={manageReason ?? (removeHeld ? t("読み込み中") : undefined)}
         blockedReasonKind={manageKind ?? (removeHeld ? "pending" : null)}
@@ -1435,6 +1454,14 @@ function confirmDescription(c: Confirm, impact: MemberImpact | undefined, impact
     case "revoke":
       return t("送った招待のリンクは使えなくなります。もう一度招待するには、新しく招待してください。")
   }
+}
+
+/** 今のロールから next に変わると、名前がどう変わり、どの操作が増減するか。一覧の順の違いで変わらないよう、並べ替える */
+function bulkChangeOf<P extends string, R extends string>(fromId: R | undefined, roles: readonly MemberRoleOption<P, R>[], next: MemberRoleOption<P, R>) {
+  const from = roles.find((r) => r.id === fromId)
+  if (!from) return [null]
+  const { added, removed } = diffPermissions(from.permissions, next.permissions)
+  return [from.id, from.name, [...added].sort(), [...removed].sort()]
 }
 
 /** 一括のロールの変更の影響：今のロールごとに、人と、変わると増える操作・減る操作 */
@@ -1956,6 +1983,26 @@ function ChangeRoleDialog<P extends string, R extends string>({
   const next = roles.find((r) => r.id === selected)
   const changed = next !== undefined && next.id !== item.roleId
   const { added, removed } = next && current ? diffPermissions(current.permissions, next.permissions) : { added: [], removed: [] }
+  // 選び直していないのに、示している影響が変わったら、確認の Dialog と同じ知らせを示し、確かめるまで変更できない。ほかの人の変更で、
+  // 選んだロールが今のロールと違うようになった場合（影響が現れる）と、同じになった場合（影響がなくなる）も含む。
+  // この Dialog から送った変更の結果を待つ間は、数えない（一覧が、応答より先に新しいロールになることがある）
+  const { changes } = useShownContent(
+    selected,
+    next ? JSON.stringify(changed ? [current?.name ?? item.roleName, next.name, [...added].sort(), [...removed].sort()] : []) : null,
+    conceal !== null || (rolesStatus !== "ready" && roles.length === 0) || busy || unknown || checking
+  )
+  const [acknowledged, setAcknowledged] = React.useState(0)
+  const unreviewed = changes !== acknowledged
+  const footerRef = React.useRef<HTMLDivElement>(null)
+  const impactRef = React.useRef<HTMLElement>(null)
+  // 知らせの分だけ低くなった本文の下に、変わった影響が隠れないようにする（KeepFooter が高さを決めた後に動く）
+  React.useLayoutEffect(() => {
+    const section = impactRef.current
+    const body = section?.closest<HTMLElement>("[data-slot=dialog-body]")
+    if (changes === 0 || !section || !body) return
+    const [at, view] = [section.getBoundingClientRect(), body.getBoundingClientRect()]
+    body.scrollTop += Math.max(0, Math.min(at.bottom - view.bottom, at.top - view.top))
+  }, [changes])
   const lastOwner = impact?.isLastOwner === true
   const { pressProps, pressReason } = useBlockedPress()
   const reasonId = `${idPrefix}-role-reason`
@@ -1965,7 +2012,7 @@ function ChangeRoleDialog<P extends string, R extends string>({
   const stopReason = blockedReason ?? (rolesMissing ? rolesNoticeText(rolesStatus, t) : null)
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (!changed || !next || busy || stopReason) return
+    if (!changed || !next || busy || stopReason || unreviewed) return
     setError(null)
     const message = await onSubmit(next)
     if (message === "unknown") setUnknown(true)
@@ -2006,7 +2053,7 @@ function ChangeRoleDialog<P extends string, R extends string>({
                 </FieldSet>
               </Field>
               {t(changed && next && (
-                <section aria-label={t("変更の影響")} className="flex flex-col gap-2" data-testid={`${idPrefix}-role-impact`}>
+                <section ref={impactRef} aria-label={t("変更の影響")} className="flex flex-col gap-2" data-testid={`${idPrefix}-role-impact`}>
                   <h3 className="text-ui font-medium">
                     {locale === "en" ? `Changing from ${current?.name ?? item.roleName} to ${next.name}` : `${current?.name ?? item.roleName}から${next.name}に変わると`}</h3>
                   <PermissionChanges catalog={catalog} added={added} removed={removed} data-testid={`${idPrefix}-role-changes`} />
@@ -2032,21 +2079,37 @@ function ChangeRoleDialog<P extends string, R extends string>({
               ))}
             </HeldContent>
           </DialogBody>
-          <DialogFooter {...pressProps}>
+          {changes > 0 && (
+            <ChangedNotice
+              className="shrink-0"
+              changes={changes}
+              changed={unreviewed}
+              waitingId={stopReason && !unknown ? reasonId : undefined}
+              notice={t("表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。")}
+              acknowledgeLabel={t("変更後の内容を確かめました")}
+              onAcknowledge={() => setAcknowledged(changes)}
+              {...pressProps}
+            />
+          )}
+          <DialogFooter ref={footerRef} {...pressProps}>
             {t(stopReason && !unknown && <BlockedReason id={reasonId} kind={blockedReason ? blockedKind : "pending"} className="basis-full!">{t(stopReason)}</BlockedReason>)}
             {pressReason}
-            <Button type="button" variant="secondary" onClick={onClose} disabled={busy || checking}>
+            <Button type="button" variant="secondary" onClick={onClose} disabled={busy || checking} data-confirm-control="cancel">
               {t(unknown ? "閉じる" : "キャンセル")}
             </Button>
             {t(!unknown && <Button
               type="submit"
               loading={busy}
-              disabled={!changed || !!stopReason || lastOwner}
+              disabled={!changed || !!stopReason || lastOwner || unreviewed}
               focusableWhenDisabled
+              data-confirm-control="run"
               aria-describedby={[stopReason ? reasonId : null, lastOwner ? `${idPrefix}-role-last-owner` : null].filter(Boolean).join(" ") || undefined}
               data-testid={`${idPrefix}-role-submit`}
             >{t("ロールを変更")}</Button>)}
           </DialogFooter>
+          {/* 知らせが現れても、下のボタンの位置を変えない。知らせのボタンが、押そうとした選択肢の位置に来た場合は、0.5 秒の間、押せない */}
+          <KeepFooter open changes={changes} parts={String(changes)} footer={footerRef} />
+          <PressOrigin records={["data-confirm-control"]} />
         </form>
       </DialogContent>
     </Dialog>

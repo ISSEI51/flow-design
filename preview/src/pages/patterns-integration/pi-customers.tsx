@@ -302,7 +302,7 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
   const bulkTarget: BulkTarget<Query> | null = confirmOpen ? selection.snapshot() : null
   const bulkCount = bulkTarget ? (bulkTarget.kind === "ids" ? bulkTarget.ids.length : bulkTarget.expectedCount) : null
   const keyOfTarget = (t: BulkTarget<Query>) =>
-    JSON.stringify(t.kind === "ids" ? ["ids", t.scope, [...t.ids].sort()] : ["query", t.scope, t.queryKey, [...t.excludedIds].sort(), t.expectedCount])
+    JSON.stringify(t.kind === "ids" ? ["ids", t.scope, [...t.ids].sort(), t.ids.slice(0, 3).sort().map(nameOf)] : ["query", t.scope, t.queryKey, [...t.excludedIds].sort(), t.expectedCount])
   // 結果が不明な行の照会。現在のスコープの認可で照会し、照会の結果を useBulkAction.resolveUnknown で反映する
   // （停止になっていた行は完了、変更されていなかった行は確定した失敗になり、「失敗した N件を再試行」の対象になる）。照会の前に再実行しない
   const summary = action.summary

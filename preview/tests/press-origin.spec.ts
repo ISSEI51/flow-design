@@ -785,8 +785,14 @@ test("press origin: a press on 元に戻す does not undo the record of a newer 
   await reference(page, "pages-data-list")
   await expect(page.getByTestId("data-list-count")).toHaveText(/\d/)
   const archive = async (index: number) => {
-    await page.locator("[data-slot=data-table] tbody tr[data-row-id]").nth(index).getByRole("button", { name: /操作/ }).click()
-    await page.getByRole("menuitem", { name: "アーカイブ" }).click()
+    // 行を ID で決める。アーカイブの後に一覧が届き直すと、同じ番号の行が別の行になる
+    const rows = page.locator("[data-slot=data-table] tbody tr[data-row-id]")
+    const id = await rows.nth(index).getAttribute("data-row-id")
+    const more = page.locator(`[data-slot=data-table] tbody tr[data-row-id="${id}"]`).getByRole("button", { name: /操作/ })
+    const name = (await more.getAttribute("aria-label"))!
+    await more.click()
+    // その行のメニューの項目だけを押す。閉じる途中の前の行のメニューが文書に残っている間は、同じ名前の項目が 2 つある
+    await page.getByRole("menu", { name, exact: true }).getByRole("menuitem", { name: "アーカイブ" }).click()
   }
   const toasts = page.locator("[data-slot=toast]")
   const undo = page.getByRole("button", { name: "元に戻す" })
