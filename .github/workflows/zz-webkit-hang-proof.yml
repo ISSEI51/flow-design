@@ -32,10 +32,12 @@ jobs:
           { case ${{ matrix.case }} in hang) list zz-hang-proof -g 'hang ';; crash) list zz-hang-proof -g 'crash ';; esac
             list pages-app-flows pages-analytics-comparison pages-app-shell; } > "$out/selection.txt"
           wc -l "$out/selection.txt"; head -4 "$out/selection.txt"
-          start=$(date +%s.%N)
+          # CPU time of the watcher in ticks of 10 ms and its age, every 10 s; the last line counts
+          ( while sleep 10; do for p in $(pgrep -f 'webkit-records.mjs watc[h]'); do echo "$(date -u +%T) $p $(awk '{print $14, $15}' /proc/$p/stat) $(ps -o etimes=,rss= -p $p)"; done; done > "$out/watcher-cpu.txt" 2>/dev/null ) &
           scripts/verify/parallel-lane.sh "$out" pages-webkit-1 2>&1 | tee "$out/raw.log" | grep -vE 'Get:|Unpack|Setting up'
           echo "lane exit ${PIPESTATUS[0]}" | tee "$out/exit.txt"; date -u +%T.%N; echo "lane end" 
           node scripts/verify/summarize-log.mjs "$out/raw.log" | tee "$out/log-summary.json"
+          tail -1 "$out/watcher-cpu.txt"; head -12 "$out"/webkit-records/*.live.txt
           ls -la "$out" "$out/webkit-records"; cat "$out/webkit-records/records.json"
           # what a passing lane left in the store, listed by the proof only
           time coredumpctl list --no-pager; df -h / | tail -1; ls /tmp | grep webkit-records
