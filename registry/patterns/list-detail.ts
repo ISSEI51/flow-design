@@ -329,6 +329,12 @@ function readOrigin(root: React.RefObject<HTMLElement | null>, element: Element 
   return { find, selection: text && text.selectionStart !== null ? [text.selectionStart, text.selectionEnd ?? text.selectionStart] : null }
 }
 
+/**
+ * 画面の大きさが変わった後、ブラウザが位置を合わせ終わったとみなす、移動のない描画の数。Playwright の WebKit では、最後の移動は、
+ * resize と同じ描画か、その次の描画だった（96 回。描画ごとに 60ms の処理を加えた場合を含む）。時間ではなく描画で数えるのは、負荷が高いと、移動も遅れるため
+ */
+const QUIET_FRAMES = 5
+
 /** 外れたか、見えなくなった要素か（hidden の中、読み込み中の Skeleton が場所だけを残した操作の visibility: hidden） */
 const isGone = (el: Element | null) =>
   el !== null && el !== document.body && (!el.isConnected || el.closest("[hidden]") !== null || getComputedStyle(el).visibility !== "visible")
@@ -412,9 +418,8 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     // 開いたままの Dialog と Sheet の中のフォーカスは、それらに任せる（後ろの h1 へ移さない）。この画面自体が Sheet の中にある場合は除く
     const lost = (isGone(focused?.element ?? null) || isGone(pressed)) && !focused?.dialog?.isConnected
     if (lost && (active === document.body || isGone(active) || (focused?.around && active === focused.element))) {
-      // 自分で移すフォーカスを、利用者の操作として扱わない（監視は、下で次の描画から始め直す）
-      this.stopWatching?.()
-      this.stopWatching = null
+      // 自分で移すフォーカスを、利用者の操作として扱わない（監視は、下で次の描画から始め直す）。始めるのを待っている監視も取り消す
+      this.unwatch()
       const heading = this.heading()
       if (heading && !heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1")
       heading?.focus({ preventScroll: true })
@@ -469,16 +474,39 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     if (!element || !sideways) return () => {}
     const read = () => [element.scrollTop, element.scrollHeight, element.clientHeight]
     let last = read()
+    // 画面の大きさが変わった（回転など）後、ブラウザ（WebKit）が位置を合わせる移動は、高さの変化で説明できないことがある。
+    // 移動のない描画が続くまで、スクロールは数えない（ほかの操作は数える）
+    let resizing = 0
+    const onResize = (_event?: unknown, quiet = QUIET_FRAMES) => {
+      cancelAnimationFrame(resizing)
+      resizing = requestAnimationFrame(() => {
+        if (quiet > 1) return onResize(null, quiet - 1)
+        resizing = 0
+        last = read()
+      })
+    }
     const onScroll = ({ target }: Event) => {
-      const next = read()
-      const [moved, content, area] = next.map((value, i) => Math.abs(value - last[i]))
-      last = next
-      const inside = target instanceof HTMLElement && target !== element && this.props.root.current?.contains(target) ? target : null
-      const left = inside && Math.min(sideways.find(({ find }) => find?.() === inside)?.left ?? 0, inside.scrollWidth - inside.clientWidth)
-      if (!this.props.hidden && (moved > content + area + 1 || (left !== null && Math.abs(inside!.scrollLeft - left) > 1))) this.forget()
+      if (resizing) return onResize()
+      let byReader = false
+      if (target === (element === document.scrollingElement ? document : element)) {
+        const next = read()
+        const [moved, content, area] = next.map((value, i) => Math.abs(value - last[i]))
+        last = next
+        byReader = moved > content + area + 1
+      } else if (target instanceof HTMLElement && this.props.root.current?.contains(target)) {
+        // last は変えない（高さの変化に合わせる移動は、ほかの領域のイベントより後の描画で届くことがある）
+        const left = Math.min(sideways.find(({ find }) => find?.() === target)?.left ?? 0, target.scrollWidth - target.clientWidth)
+        byReader = Math.abs(target.scrollLeft - left) > 1
+      }
+      if (byReader && !this.props.hidden) this.forget()
     }
     document.addEventListener("scroll", onScroll, { capture: true, passive: true })
-    return () => document.removeEventListener("scroll", onScroll, { capture: true })
+    window.addEventListener("resize", onResize)
+    return () => {
+      cancelAnimationFrame(resizing)
+      window.removeEventListener("resize", onResize)
+      document.removeEventListener("scroll", onScroll, { capture: true })
+    }
   }
 
   private forget = () => {
@@ -575,7 +603,7 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     // 読み込み中の表は、列の幅も範囲も狭い。読み込みが終わった後の呼び出しで、元の位置になる（範囲が狭くなった場合は、ブラウザが端までにする）
     for (const { find, left } of place.sideways) {
       const area = find?.()
-      if (area) area.scrollLeft = left
+      area?.scrollTo({ left, behavior: "instant" })
     }
     // 読み込み中の表示は短く、同じ要素を選び直せないことがあるため、位置を読んだ要素を使う
     const { element } = place
@@ -593,11 +621,12 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
 
   /**
    * 今と同じ位置を設定しても、WebKit は、続けて行うスクロールアンカーの調整を取りやめない（上の領域が高くなった分だけ動く）。
-   * 1px 違う位置を先に設定して、必ずスクロールの位置を変える。描画の前に元へ戻すため、見えない
+   * 1px 違う位置を先に設定して、必ずスクロールの位置を変える。描画の前に元へ戻すため、見えない。
+   * instant：製品が scroll-behavior: smooth を設定していても、すぐに動かす（動きの途中を、利用者のスクロールとして数えない）
    */
   private scrollTo(element: HTMLElement, top: number) {
-    element.scrollTop = top > 1 ? top - 1 : top + 1
-    element.scrollTop = top
+    element.scrollTo({ top: top > 1 ? top - 1 : top + 1, behavior: "instant" })
+    element.scrollTo({ top, behavior: "instant" })
   }
 
   render() {
