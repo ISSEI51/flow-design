@@ -24,7 +24,7 @@
 | キャンセル | `cancelLabel`（既定「キャンセル」） | Secondary。初期フォーカス。結果が不明の後は「閉じる」 |
 | 実行の方式 | `progress`（`"inline"`、`"external"`） | 下の「実行の方式」 |
 | 追加の確認 | `confirmationText`、`confirmationLabel` | 対象の名前の入力。一致するまで実行できない |
-| 操作と対象 | `operationKey`（省略すると `targetKey`） | 結果が不明になったことを、操作と対象ごとに覚える。示している値が変わっても残る |
+| 操作と対象 | `operationKey`（省略すると `targetKey`） | 結果が不明になったことを、操作と対象ごとに覚える。示している値が変わっても、閉じた後に結果が届いても残る。開いている間に別の操作と対象に変わったら、前の操作の知らせは示さない |
 | 対象の変化 | `targetKey`、`changedNotice` | 開いている間に対象が変わったら警告（Alert の warning）と「変更後の内容を確かめました」を示す。押すまで実行できない。押した後も、同じ大きさのまま、確かめた状態で残る |
 | 実行できない理由 | `blockedReason` | 権限の不足、接続の切断などで、いまは実行できない。実行のボタンを Focusable Disabled にし、理由を示す（下の「実行できない理由」） |
 | 実行の結果 | `onConfirm` の戻り値 | 失敗は `{ error }`、結果が不明は `{ unknown }`。例外は `FormSaveError` の `outcome` で区別する |
@@ -104,7 +104,8 @@
   - 利用者が「変更後の内容を確かめました」を押すまで、実行のボタンを無効にする。押した時点の `targetKey` を、確かめた対象とする。
   - 「変更後の内容を確かめました」は、現れてから 0.5 秒の間、ポインターを受け取らない（その場所に前にあったものが、ボタン、選択肢、文のどれでも同じ）。キーボードは、すぐに働く。
   - 押した後も、知らせは Dialog を閉じるまで残る。警告のアイコンがチェックに替わり、「変更後の内容を確かめました」は押せない状態になる。文と大きさは変わらないため、Dialog もボタンも動かない。もう一度押しても何も起きない。
-  - `blockedReasonKind` のある理由（最新の権限の確認中、権限の不足など）で実行を止めている間は、「変更後の内容を確かめました」も待つ。その間は、製品が変更後の内容を隠している場合があるため、押しても確かめたことにしない。一時的な理由（`isTemporaryRestriction`。最新の権限の確認中など）では、ボタンの位置と大きさは変わらず、理由は、押したときに Popover で示す。それ以外の理由（権限の不足、契約プラン、前提）は、下のボタンのすぐ上に見える文で示す。`prerequisite`（前提）は、影響を取得できなかった場合にも使う（影響を示せることが、確かめる前提になる）。この文は実行のボタンの説明になるが、現れたことは読み上げない。Dialog は上へ伸び、「変更後の内容を確かめました」は、その文の分だけ上へ動く（下のボタンは動かない）。理由がなくなってから 0.5 秒の間は、ポインターを受け取らない（続けて押している間に現れた内容を、確かめたことにしない）。隠す前に確かめたことは、`targetKey` が同じなら残り、変わっていれば確かめ直す。
+  - `blockedReasonKind` のある理由（最新の権限の確認中、権限の不足など）で実行を止めている間は、「変更後の内容を確かめました」も待つ。その間は、製品が変更後の内容を隠している場合があるため、押しても確かめたことにしない。理由がなくなってから 0.5 秒の間は、ポインターを受け取らない（続けて押している間に現れた内容を、確かめたことにしない）。隠す前に確かめたことは、`targetKey` が同じなら残り、変わっていれば確かめ直す。
+  - その理由の示し方は、種類で決まる。一時的な理由（`isTemporaryRestriction`。最新の権限の確認中など）は、押したときに Popover で示し、ボタンの位置と大きさは変わらない。それ以外の理由（権限の不足、契約プラン、前提）は、下のボタンのすぐ上に見える文で示す。この文は実行のボタンの説明になるが、現れたことは読み上げない。Dialog は上へ伸び、「変更後の内容を確かめました」は、その文の分だけ上へ動く（下のボタンは動かない）。`prerequisite`（前提）は、影響を取得できなかった場合にも使う（影響を示せることが、確かめる前提になる）。
   - `blockedReasonKind` のない理由（「移行先のロールを選んでください」など、Dialog の中で解く条件）では待たない。製品は、内容を隠す間、必ず `blockedReason` と `blockedReasonKind` を渡す。
   - もう一度変わったら、知らせは同じ大きさのまま、押す前の状態に戻る。元の対象に戻った場合も同じ（確かめ直す）。`targetKey` が 1 回の描画の間だけ `undefined` になって戻った場合も、変わったものとして数える。取得し直す間も、同じキーを渡し続ける。
 - `onConfirm({ targetKey })` には、実行のボタンを押した時点で表示していた `targetKey` を渡す。製品は、実行する対象がこのキーと一致するかを確かめる。古い確認の内容で別の対象を実行しない。
@@ -298,40 +299,53 @@ const targetKey = target ? JSON.stringify(target.kind === "ids" ? [...target.ids
 />
 
 // ConfirmActionDialog ではない Dialog（選んで実行する。ロールの変更など）
-const { changes } = useShownContent(selected, JSON.stringify([memberName, currentRole, [...added].sort(), [...removed].sort()]), hidden)
-const [reviewed, setReviewed] = React.useState(0)
-const footer = React.useRef<HTMLDivElement>(null)
-const acknowledge = React.useRef<HTMLButtonElement>(null)
+// 次の hook を持つ部品は、開いている間だけ表示する。表示したままにすると、前に開いたときの変化を数え続け、次に開いたときに、
+// 変わっていないのに知らせを示す
+{open && <ChangeRoleDialog close={() => setOpen(false)} /* 対象、今のロールなど */ />}
 
-<DialogBody>{/* 選択肢と影響 */}</DialogBody>
-{changes > 0 && (
-  <ChangedNotice
-    changes={changes}
-    changed={changes !== reviewed}
-    waitingId={hidden ? "role-reason" : undefined} // 内容を隠している理由の要素の id
-    notice="表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。"
-    noticeId="role-changed"
-    acknowledgeLabel="変更後の内容を確かめました"
-    acknowledgeRef={acknowledge}
-    onAcknowledge={() => setReviewed(changes)}
-  />
-)}
-<DialogFooter ref={footer}>
-  {hidden && <BlockedReason id="role-reason" kind="unresolved">最新の権限を確認しています</BlockedReason>}
-  <Button variant="secondary" onClick={close} data-confirm-control="cancel">キャンセル</Button>
-  <Button
-    onClick={submit}
-    disabled={hidden || changes !== reviewed}
-    focusableWhenDisabled
-    aria-describedby={hidden ? "role-reason" : changes !== reviewed ? "role-changed" : undefined}
-    data-confirm-control="run"
-  >
-    ロールを変更
-  </Button>
-</DialogFooter>
-{/* parts：この Dialog の中で現れて消えるもの（知らせ、失敗など）。値が変わった描画で、下のボタンの位置を保つ。PressOrigin より前に置く */}
-<KeepFooter open={open} changes={changes} parts={JSON.stringify([changes, error])} footer={footer} />
-<PressOrigin records={["data-confirm-control"]} arriving={[acknowledge]} />
+function ChangeRoleDialog({ close /* 対象、今のロールなど */ }: Props) {
+  const { changes } = useShownContent(selected, JSON.stringify([memberName, currentRole, [...added].sort(), [...removed].sort()]), hidden)
+  const [reviewed, setReviewed] = React.useState(0)
+  const footer = React.useRef<HTMLDivElement>(null)
+  const acknowledge = React.useRef<HTMLButtonElement>(null)
+
+  return (
+    <Dialog open onOpenChange={(next) => !next && close()}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>{memberName}のロールを変更</DialogTitle></DialogHeader>
+        <DialogBody>{/* 選択肢と影響 */}</DialogBody>
+        {changes > 0 && (
+          <ChangedNotice
+            changes={changes}
+            changed={changes !== reviewed}
+            waitingId={hidden ? "role-reason" : undefined} // 内容を隠している理由の要素の id
+            notice="表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。"
+            noticeId="role-changed"
+            acknowledgeLabel="変更後の内容を確かめました"
+            acknowledgeRef={acknowledge}
+            onAcknowledge={() => setReviewed(changes)}
+          />
+        )}
+        <DialogFooter ref={footer}>
+          {hidden && <BlockedReason id="role-reason" kind="unresolved">最新の権限を確認しています</BlockedReason>}
+          <Button variant="secondary" onClick={close} data-confirm-control="cancel">キャンセル</Button>
+          <Button
+            onClick={submit}
+            disabled={hidden || changes !== reviewed}
+            focusableWhenDisabled
+            aria-describedby={hidden ? "role-reason" : changes !== reviewed ? "role-changed" : undefined}
+            data-confirm-control="run"
+          >
+            ロールを変更
+          </Button>
+        </DialogFooter>
+        {/* parts：この Dialog の中で現れて消えるもの（知らせ、失敗など）。値が変わった描画で、下のボタンの位置を保つ。PressOrigin より前に置く */}
+        <KeepFooter open changes={changes} parts={JSON.stringify([changes, error])} footer={footer} />
+        <PressOrigin records={["data-confirm-control"]} arriving={[acknowledge]} />
+      </DialogContent>
+    </Dialog>
+  )
+}
 
 // 取り消せる操作
 const undo = useUndoableAction({ scopeKey: workspaceId })

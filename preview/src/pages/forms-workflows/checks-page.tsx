@@ -500,6 +500,9 @@ function OperationCase() {
       <Button size="sm" variant="secondary" onClick={() => setRenamed((r) => !r)} data-testid="o-rename">
         対象の名前を変える
       </Button>
+      <Button size="sm" variant="secondary" onClick={() => setNow(null)} data-testid="o-close">
+        閉じる（製品の処理。操作ごと）
+      </Button>
       <ConfirmActionDialog
         open={now !== null}
         onOpenChange={(o) => !o && setNow(null)}
