@@ -155,6 +155,13 @@ class NotSentError extends Error {
   }
 }
 
+/** 設定の項目の名前の要素。通知の表のセルでは、その行の種類の名前（チャネルの名前は、広い領域では見えない） */
+function settingNameOf(row: HTMLElement | null | undefined) {
+  const own = row?.querySelector("[data-slot=field-legend], [data-slot=setting-row-label], [data-slot=field-label]")
+  const group = own ? null : row?.closest("[role=group][aria-labelledby]")
+  return own ?? (group && document.getElementById(group.getAttribute("aria-labelledby")!))
+}
+
 export function OrganizationSettings(props: OrganizationSettingsProps) {
   const { navigation, context, organization, access, viewPermissions, editPermissions } = props
   const en = props.locale === "en"
@@ -226,12 +233,14 @@ export function OrganizationSettings(props: OrganizationSettingsProps) {
       const active = document.activeElement
       if (active && active !== document.body && active !== pendingRef.current) return
       const shown = (el: Element | null | undefined): el is HTMLElement => el instanceof HTMLElement && el.isConnected && el.getClientRects().length > 0
-      // 同じ要素が表示されていれば、その要素へ。なければ、同じ項目の最初の操作へ
-      const row = id ? contentRef.current?.querySelector(`[data-setting-id="${CSS.escape(id)}"]`) : null
-      const fallback = row?.matches("input, button, [role=switch], [role=combobox]") ? row : row?.querySelector<HTMLElement>("input:not([type=hidden]), button, [role=switch], [role=combobox]")
-      const target = shown(element) ? element : shown(fallback) ? fallback : null
-      if (target) target.focus({ preventScroll: true })
-      else lostRef.current?.focus({ preventScroll: true })
+      const row = id ? contentRef.current?.querySelector<HTMLElement>(`[data-setting-id="${CSS.escape(id)}"]`) : null
+      // 要素を記録していない場合（確認の Dialog を閉じた）は、その項目の値を変える操作が、利用者が選んだ操作。保存の状態のボタンは含めない
+      const chosen = element ?? row?.querySelector<HTMLElement>("[role=switch], [role=combobox], input:not([type=hidden])")
+      // 選んだ操作が表示されていれば、その操作へ。なければ、権限の知らせ、項目の名前、画面の見出しの順。項目のほかの操作へは移さない
+      // （続けて押したキーで、設定が変わる）
+      const target = [chosen, lostRef.current, settingNameOf(row), document.querySelector("[data-settings-heading]")].find(shown)
+      if (target && target !== chosen && !target.hasAttribute("tabindex")) target.tabIndex = -1
+      target?.focus({ preventScroll: true })
     })
     return () => window.cancelAnimationFrame(frame)
   }, [hiding])

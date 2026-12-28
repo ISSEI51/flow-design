@@ -196,7 +196,10 @@ function useFitsSlot(candidate: string | undefined) {
       setFits(false)
       return
     }
-    const check = () => setFits(measure.getBoundingClientRect().width <= slot.getBoundingClientRect().width + 0.5)
+    // 隠れている間（権限の確認の間など）は、幅がどちらも 0 になる。前の結果を保つ（全文を開くボタンを作り直して、フォーカスを失わせない）
+    const check = () => {
+      if (slot.getClientRects().length > 0) setFits(measure.getBoundingClientRect().width <= slot.getBoundingClientRect().width + 0.5)
+    }
     check()
     // 幅が変わった時は、同じフレームの描画の前に反映する。通常の更新は後のフレームで描画されるため、境界の幅を越えた 1 フレームだけ、
     // 収まらない文が省略されて見えた（Item 43 の独立レビュー N2）。文を切り替えても、状態の場所の幅は変わらない（ResizeObserver を繰り返さない）

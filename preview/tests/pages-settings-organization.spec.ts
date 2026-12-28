@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
+import type {} from "../src/ssr/focus-places-harness"
 import { clickAccepted, revealOption } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { control, HQ, openOrganization, openSettings } from "./pages-settings-helpers"
@@ -498,6 +499,82 @@ test.describe("organization: a change not sent while permissions were being chec
       await expect(page.getByTestId("standard-defaultLanguage")).toHaveCount(0)
       await expect(page.getByTestId("standard-defaultLanguage-value")).toBeVisible()
       expect(await control(page).requests("settings.policy.set")).toBe(0)
+    })
+  }
+})
+
+// 権限の確認の間に、フォーカスのあった操作がなくなる。参照の製品では作れないため、preview/src/ssr/focus-places-harness.tsx の props を変えて作る。
+// 修正の前（v0.2.4 の候補 767427ac まで）は、同じ項目の Switch へ移り、続けて押したキーで、設定を保存した
+test.describe("organization: the focused control is gone after the permission check", { tag: "@webkit" }, () => {
+  async function openHarness(page: Page) {
+    await page.route("**/ssr.html*", async (route) => {
+      const res = await route.fetch()
+      await route.fulfill({ response: res, body: (await res.text()).replace("/src/ssr/client.tsx", "/src/ssr/focus-places-harness.tsx") })
+    })
+    // 応答の時間は、seed（繰り返しの番号 + 1）から作る 0〜200ms の乱数
+    await page.addInitScript((seed) => void (window.__focusPlacesSeed = seed), test.info().repeatEachIndex + 1)
+    await page.goto("/ssr.html#organization")
+    await expect(page.getByTestId("policy-strict")).toBeVisible()
+  }
+  type Next = Parameters<NonNullable<(typeof window)["__focusPlaces"]["organization"]>>[0]
+  /** props を変え、描画と、その後の effect が終わるまで待つ */
+  const set = (page: Page, next: Next) =>
+    page.evaluate(async (next) => {
+      window.__focusPlaces.organization!(next)
+      for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r))
+    }, next)
+  const settings = [
+    ["a policy", "strict", "policy-strict", "2 段階認証を必須にする"],
+    ["a cell of the notification defaults", "business.email", "org-notification-matrix-switch-business.email", "業務"],
+  ] as const
+  /** 保存を断られた理由の全文を開くボタンに、フォーカスを置く。そのボタンは、取得した値の版が進むとなくなる */
+  async function focusReason(page: Page, id: string, control: string) {
+    await page.getByTestId(control).focus()
+    await page.keyboard.press("Space")
+    const reason = page.locator(`[data-setting-id="${id}"] [data-slot=setting-save-status-detail]`)
+    await expect(reason).toBeVisible()
+    await reason.focus()
+    await expect(reason).toBeFocused()
+    await set(page, { checking: true })
+    await expect(page.getByTestId("organization-pending")).toBeFocused()
+    return reason
+  }
+  const runs = (page: Page) => page.evaluate(() => window.__focusPlaces.runs.length)
+
+  for (const [name, id, control, label] of settings) {
+    test(`${name}: the focus goes to the name of the setting, and a key changes nothing`, async ({ page }) => {
+      await openHarness(page)
+      const reason = await focusReason(page, id, control)
+      await set(page, { version: 2 })
+      await set(page, { checking: false })
+      await expect(page.getByTestId(control)).toBeVisible()
+      await expect(reason).toHaveCount(0)
+      const target = page.getByText(label, { exact: true })
+      await expect(target).toBeFocused()
+      const before = await runs(page)
+      await page.keyboard.press("Space")
+      await page.keyboard.press("Enter")
+      await set(page, {})
+      expect(await runs(page)).toBe(before)
+      await expect(page.getByTestId(control)).toBeChecked()
+    })
+
+    test(`${name}: if the button still exists, the focus returns to it`, async ({ page }) => {
+      await openHarness(page)
+      const reason = await focusReason(page, id, control)
+      await set(page, { checking: false })
+      await expect(reason).toBeFocused()
+    })
+
+    test(`${name}: if the settings load again during the check, the focus goes to the heading of the page`, async ({ page }) => {
+      await openHarness(page)
+      await focusReason(page, id, control)
+      await set(page, { loading: true })
+      const heading = page.locator("[data-settings-heading]")
+      await expect(heading).toBeFocused()
+      await set(page, { loading: false, checking: false })
+      await expect(page.getByTestId(control)).toBeVisible()
+      await expect(heading).toBeFocused()
     })
   }
 })
