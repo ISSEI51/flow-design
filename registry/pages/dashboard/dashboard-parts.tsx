@@ -91,7 +91,9 @@ function focusable(target: HTMLElement | null) {
  * - 描画の後に、フォーカスが body にある場合だけ、同じ項目の同じ名前の操作へ移す（領域の内容が戻った場合）。
  *   その操作がなければ、同じ項目の結果の文、項目の名前の順に探し、項目がなくなった場合は、一覧を含む領域の見出しへ移す。
  *   ほかの操作へは移さない（却下から承認へ移すと、次の Enter が、確認なしで承認を実行する）。
- * - 利用者が一覧の外へフォーカスを移した場合（クリック、Tab）は、覚えた項目を捨てる（フォーカスを取り戻さない）。
+ * - 利用者が一覧の外へフォーカスを移すか、一覧の外を押したら（マウス、タッチ、ペン）、覚えた操作を捨てる（フォーカスを取り戻さない）。
+ *   領域の内容が外れている間は、一覧の要素に blur が届かないため、文書で受け取る。移った先の要素が次の描画の前に消えても捨てるように、
+ *   描画の後ではなく、フォーカスが移った時点で判断する。
  */
 function useFocusKeeper<T extends HTMLElement>(attr: string) {
   const ref = React.useRef<T>(null)
@@ -103,18 +105,25 @@ function useFocusKeeper<T extends HTMLElement>(attr: string) {
       last.current = id ? { id, action: from.getAttribute(ITEM_ACTION) } : null
     },
     onBlur: (event: React.FocusEvent) => {
-      const next = event.relatedTarget as Node | null
-      if (next) {
-        if (!ref.current?.contains(next)) last.current = null
-        return
-      }
-      // 移る先がない：要素がなくなった（覚えたままにする）か、利用者がページの何もない場所を押した（捨てる）
+      if (event.relatedTarget) return
+      // 移る先がない：要素がなくなった（覚えたままにする）か、利用者が一覧の中の何もない場所を押した（捨てる）
       const from = event.target as HTMLElement
       requestAnimationFrame(() => {
         if (from.isConnected && document.activeElement === document.body) last.current = null
       })
     },
   }
+  React.useEffect(() => {
+    const forgetOutside = (event: Event) => {
+      if (!ref.current?.contains(event.target as Node)) last.current = null
+    }
+    document.addEventListener("focusin", forgetOutside, true)
+    document.addEventListener("pointerdown", forgetOutside, true)
+    return () => {
+      document.removeEventListener("focusin", forgetOutside, true)
+      document.removeEventListener("pointerdown", forgetOutside, true)
+    }
+  }, [])
   React.useEffect(() => {
     const container = ref.current
     if (!last.current || !container) return
