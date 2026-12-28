@@ -25,11 +25,13 @@ function fixture(evidence = "evidence") {
   writeFileSync(join(out, "selection.txt"), "one test\n")
   writeFileSync(join(out, "selection.json"), "{}\n")
   const mock = `#!/bin/sh
+# before the log line: a test that sees the command in the log can read the process number
+[ "$2" = watch ] && echo $$ > "$MOCK_LOG.watch"
 printf '%s %s\\n' "$(basename "$0")" "$*" >> "$MOCK_LOG"
 if [ "$(basename "$0")" = node ]; then
   case "$1" in
     scripts/verify/lane-heartbeat.mjs) exit 0 ;;
-    scripts/verify/webkit-records.mjs) [ "$2" = watch ] && { echo $$ > "$MOCK_LOG.watch"; exec sleep 60; }; exit "\${MOCK_RECORDS_EXIT:-0}" ;;
+    scripts/verify/webkit-records.mjs) [ "$2" = watch ] && exec sleep 60; exit "\${MOCK_RECORDS_EXIT:-0}" ;;
     scripts/verify/apt-sources.mjs) exit "\${MOCK_APT_EXIT:-0}" ;;
     # the real script with short limits; npx, sudo and dpkg are stubs
     scripts/verify/install-browsers.mjs) shift; exec '${process.execPath}' '${join(repo, "scripts/verify/testdata/install-browsers-short.mjs")}' "$@" ;;
