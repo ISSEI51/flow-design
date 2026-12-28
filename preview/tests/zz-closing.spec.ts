@@ -343,6 +343,7 @@ test.describe("外れた操作の後のフォーカス", { tag: "@webkit" }, () 
     await page.getByTestId("record-detail-delete").click()
     const dialog = page.locator("[role=alertdialog], [role=dialog]")
     await openedOverlay(dialog)
+    if (Number(process.env.ZZ_SLOW)) await page.addStyleTag({ content: `[data-slot=alert-dialog-content], [data-slot=alert-dialog-overlay] { transition-duration: ${process.env.ZZ_SLOW}ms !important }` })
     // 閉じる操作から 450 ms の後（閉じる動きは終わっている）に、フォーカスを外し、スクロールし、確認を始める
     await page.evaluate(() => {
       const c = window.__fdReference!.control

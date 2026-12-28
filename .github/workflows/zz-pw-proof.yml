@@ -30,10 +30,11 @@ jobs:
       - run: |
           set +e
           mkdir -p "$RUNNER_TEMP/out"; lscpu | grep "Model name" | tee "$RUNNER_TEMP/out/cpu.txt"
-          for round in 1 2 3 4; do for v in old new; do
-            (cd $v && node node_modules/playwright/cli.js test -c preview/playwright.config.ts zz-closing --project=webkit --project=webkit-mobile -g "zz-closing: a check" --repeat-each=15 --workers=3 > "$RUNNER_TEMP/out/$v-$round.log" 2>&1)
-            echo "$v $round $(grep -c '^CLOSE' "$RUNNER_TEMP/out/$v-$round.log") bad $(grep '^CLOSE' "$RUNNER_TEMP/out/$v-$round.log" | grep -c '"ok":false') $(tail -3 "$RUNNER_TEMP/out/$v-$round.log" | tr '\n' ' ')"
-          done; done
+          run() { # <version> <name> <workers> <repeat> <slow ms>
+            (cd $1 && ZZ_SLOW=$5 node node_modules/playwright/cli.js test -c preview/playwright.config.ts zz-closing --project=webkit --project=webkit-mobile -g "zz-closing: a check" --repeat-each=$4 --workers=$3 > "$RUNNER_TEMP/out/$1-$2.log" 2>&1)
+            echo "$1 $2 $(grep -c '^CLOSE' "$RUNNER_TEMP/out/$1-$2.log") bad $(grep '^CLOSE' "$RUNNER_TEMP/out/$1-$2.log" | grep -c '"ok":false')"; }
+          for v in old new; do run $v slow 3 5 500; done
+          for round in 1 2 3; do for v in old new; do run $v load$round 10 30 0; done; done
           true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
