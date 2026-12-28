@@ -173,7 +173,8 @@ test.describe("multi-step registration", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("registration-unknown")).toBeVisible()
     await page.getByTestId("registration-check").click()
     await expect(page.getByTestId("registration-check-status")).toHaveText("登録されていませんでした。内容を確かめて、もう一度登録できます。")
-    await expect(page.getByTestId("registration-submit")).toBeFocused()
+    // 結果の文へ移す。「契約を登録する」へは移さない（利用者がまだ選んでいない。続けて押した Enter で、登録を送る）
+    await expect(page.getByTestId("registration-check-status")).toBeFocused()
     await page.getByTestId("registration-submit").click()
     await expect(page.getByTestId("reference-unconnected")).toBeVisible()
     const ids = await page.evaluate(() => window.__fdReference!.control.requests("contracts.create").map((r) => r.operationId))
@@ -181,6 +182,33 @@ test.describe("multi-step registration", { tag: "@webkit" }, () => {
     expect(ids[0]).toBe(ids[1])
     expect((await contractsOf(page)).length).toBe(before + 1)
   })
+
+  // 修正の前（v0.2.4 の候補 767427ac まで）は、フォーカスが「契約を登録する」へ移り、続けて押した Enter で、内容を確かめずに登録を送った
+  for (const [answer, failure, target] of [["it was not registered", "network-before", "registration-check-status"], ["the server had rejected it", "network-after", "registration-check-alert"]] as const)
+    test(`after the check answers that ${answer}, a second Enter does not send the registration; the focus is on the answer`, async ({ page }) => {
+      await open(page)
+      await toReview(page)
+      // 応答の時間は、seed（繰り返しの番号 + 1）から作る 0〜200ms の乱数
+      await page.evaluate((seed) => {
+        let state = seed
+        Object.defineProperty(window.__fdReference!.control.latency, "default", { get: () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2 ** 32) * 200 })
+      }, test.info().repeatEachIndex + 1)
+      // 顧客が変わったため、サーバーは登録を断る。その応答も届かない
+      if (failure === "network-after") await page.evaluate((id) => window.__fdReference!.control.updateCustomer(id, { name: "富士見印刷ホールディングス株式会社" }), CUSTOMER)
+      await page.evaluate((mode) => window.__fdReference!.control.failNext("contracts.create", mode), failure)
+      await page.getByTestId("registration-submit").focus()
+      await page.keyboard.press("Enter")
+      await expect(page.getByTestId("registration-check")).toBeVisible()
+      await page.getByTestId("registration-check").focus()
+      await page.keyboard.press("Enter")
+      await expect(page.getByTestId(target)).toBeFocused()
+      const sent = await page.evaluate(() => window.__fdReference!.control.requests("contracts.create").length)
+      await page.keyboard.press("Enter")
+      await page.keyboard.press("Space")
+      await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+      expect(await page.evaluate(() => window.__fdReference!.control.requests("contracts.create").length)).toBe(sent)
+      await expect(page.getByTestId(target)).toBeFocused()
+    })
 
   test("pressing register twice while saving sends one request", async ({ page }) => {
     await open(page)

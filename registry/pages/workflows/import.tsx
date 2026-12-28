@@ -1187,12 +1187,12 @@ function PendingNotice({ pending, message, onCheck, idPrefix }: { pending: Pendi
       )}
       <div className="text-ui empty:hidden">
         {message?.tone === "status" && (
-          <p role="status" data-shown-while-checking="" data-testid={`${idPrefix}-start-status`}>
+          <p id={`${idPrefix}-start-result`} tabIndex={-1} role="status" className="rounded-xs outline-none focus-visible:focus-ring" data-shown-while-checking="" data-testid={`${idPrefix}-start-status`}>
             {message.text}
           </p>
         )}
         {message?.tone === "alert" && (
-          <p role="alert" className="text-destructive" data-shown-while-checking="" data-testid={`${idPrefix}-start-alert`}>
+          <p id={`${idPrefix}-start-result`} tabIndex={-1} role="alert" className="rounded-xs text-destructive outline-none focus-visible:focus-ring" data-shown-while-checking="" data-testid={`${idPrefix}-start-alert`}>
             {message.text}
           </p>
         )}
@@ -1309,11 +1309,12 @@ function useJobRequests({
       if (r.state === "started") accept(target.kind, target.targets, r.jobId)
       else if (r.state === "not-started") {
         setMessage({ tone: "status", text: locale === "en" ? `${what(target.kind)} did not start. You can ${target.kind === "import" ? "import" : "retry"} again.` : `${what(target.kind)}は始まっていませんでした。もう一度${target.kind === "import" ? "取り込めます" : "再処理できます"}。` })
-        // 「確認」のボタンはなくなる。次の操作へフォーカスを移す
-        focusAfter(target.kind === "import" ? `${idPrefix}-run` : `${idPrefix}-heading`)
+        // 「確認」のボタンはなくなる。結果の文か、手順の見出しへフォーカスを移す。取り込むボタンへは移さない
+        // （応答を待つ間にもう一度押した Enter で、取り込みを始める）
+        focusAfter(target.kind === "import" ? `${idPrefix}-start-result` : `${idPrefix}-heading`)
       } else {
         setMessage({ tone: "alert", text: r.message || t(`${what(target.kind)}は始まっていませんでした。`) })
-        focusAfter(target.kind === "import" ? `${idPrefix}-run` : `${idPrefix}-heading`)
+        focusAfter(target.kind === "import" ? `${idPrefix}-start-result` : `${idPrefix}-heading`)
       }
     } catch {
       if (!mounted.current) return
