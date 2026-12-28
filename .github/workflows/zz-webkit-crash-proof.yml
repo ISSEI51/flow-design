@@ -1,0 +1,55 @@
+name: Crash proof (not a verification)
+on:
+  push:
+    branches: [ISSEI51/webkit-crash-proof]
+permissions:
+  contents: read
+jobs:
+  proof:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: four-continuous, list: four, core: "yes", options: "JSC_collectContinuously=1" }
+          - { name: four-continuous-8markers, list: four, core: "no", options: "JSC_collectContinuously=1 JSC_numberOfGCMarkers=8 JSC_minimumNumberOfScansBetweenRebalance=1" }
+          - { name: analytics-continuous, list: analytics, core: "no", options: "JSC_collectContinuously=1" }
+          - { name: stress-continuous, list: stress, core: "no", options: "JSC_collectContinuously=1" }
+    env:
+      PREVIEW_TEST_PORT: "5489"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: node scripts/verify/apt-sources.mjs prune && npx playwright install --with-deps webkit
+      - name: Tests with options of the collector
+        run: |
+          set +e
+          out="$RUNNER_TEMP/proof"; mkdir -p "$out"
+          list() { node node_modules/playwright/cli.js test -c preview/playwright.config.ts "$@" --list | sed -n 's/^  \(\[webkit[a-z-]*\] .*\)$/\1/p' | sed -E 's/\.spec\.ts:[0-9]+:[0-9]+ /.spec.ts /'; }
+          case ${{ matrix.list }} in
+            four) list --project=webkit-mobile data-display -g 'server sort and page; all-matching'
+              list --project=webkit pages-app-flows -g 'an approval with an unknown result stays blocked after leaving'
+              list --project=webkit pages-analytics-comparison -g 'a refetch from a result compared with a custom period of another length: the stale line gives the short reason and nothing below moves at 1440'
+              list --project=webkit pages-analytics-overview -g 'Analysis Overview: after a retry of the failed refresh, focus moves from the removed retry button';;
+            analytics) list --project=webkit pages-analytics-overview pages-app-flows;;
+            stress) list --project=webkit zz-gc-stress;;
+          esac > "$RUNNER_TEMP/list.txt"
+          wc -l "$RUNNER_TEMP/list.txt"; head -5 "$RUNNER_TEMP/list.txt"
+          [ ${{ matrix.list }} = stress ] && export PROBE=no LIMIT=400000
+          bash scripts/verify/zz-crash-proof.sh "$out" "$RUNNER_TEMP/list.txt" 1080 ${{ matrix.core }} ${{ matrix.options }}
+          ls -la "$out"
+          true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: crash-${{ matrix.name }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/proof/
+          retention-days: 7
