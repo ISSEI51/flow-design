@@ -615,6 +615,9 @@ function MemberList<P extends string, F extends string, R extends string>({
   const roleTarget = roleChange && operations.isCurrent(roleChange.snapshot) ? (rows.find((r): r is Extract<MemberItem<R>, { kind: "member" }> => r.id === roleChange.item.id && r.kind === "member") ?? roleChange.item) : null
   const [confirmState, setConfirm] = React.useState<{ snapshot: ScopeSnapshot; confirm: Confirm } | null>(null)
   const confirm = confirmState && operations.isCurrent(confirmState.snapshot) ? confirmState.confirm : null
+  // 確認の対象も、いまの一覧から読む（名前が変わったら知らせ、いまの版を送る）。一覧からなくなったら、最後に読んだ写しを残す
+  const confirmItem = confirm && rows.find((r) => r.id === confirm.item.id && r.kind === confirm.item.kind)
+  if (confirm && confirmItem && confirmItem !== confirm.item) setConfirm({ ...confirmState!, confirm: { ...confirm, item: confirmItem } })
   const [reauth, setReauth] = React.useState<{ snapshot: ScopeSnapshot; action: string; retry: () => void } | null>(null)
   const reauthNow = reauth && operations.isCurrent(reauth.snapshot) ? reauth : null
   const [reauthFocus, setReauthFocus] = React.useState<{ snapshot: ScopeSnapshot; start: Element | null } | null>(null)
@@ -665,8 +668,8 @@ function MemberList<P extends string, F extends string, R extends string>({
 
   const removeHeld = confirm?.kind === "remove" && impactHeld
   const confirmText = confirm ? confirmDescription(confirm, removeHeld || concealed ? knownImpact : confirmImpact, impact.status === "error", roleNameOf(confirm.item), locale, t) : null
-  // 確認が示す文（担当の件数、再開するロールの名前を含む）。隠している間と、件数を取得し直している間は、最後に示した文と比べる
-  const confirmShown = useShownContent(confirm ? `${confirm.kind}:${confirm.item.id}` : "", confirmText, concealed || removeHeld).shown
+  // 確認が示すもの（対象の名前、担当の件数、再開するロールの名前）。隠している間と、件数を取得し直している間は、最後に示したものと比べる
+  const confirmShown = useShownContent(confirm ? `${confirm.kind}:${confirm.item.id}` : "", confirm && JSON.stringify([confirmTitle(confirm), confirmText]), concealed || removeHeld).shown
 
   const requestDialog = (kind: WaitingDialog["kind"], item: MemberItem, source: WaitingDialog["source"]) => {
     // 待っている間に別の操作を押した場合は、後から押した操作だけを待つ（どの押下も、処理中か Dialog を示す）
@@ -1289,7 +1292,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         description={confirm ? <HeldText held={concealed || removeHeld} notice={concealed ? undefined : confirmDescription(confirm, undefined, false, roleNameOf(confirm.item), locale, t)}>{confirmText ?? ""}</HeldText> : undefined}
         confirmLabel={t(confirm ? confirmLabel[confirm.kind] : "")}
         // 結果が不明の後に照会で解いた場合は、同じ対象でも実行のボタンを示し直す（resolved を含める）
-        targetKey={confirm ? JSON.stringify([scopeKey, confirm.kind, confirm.item.id, confirm.item.version, operations.resolved, confirmShown]) : undefined}
+        targetKey={confirm ? JSON.stringify([scopeKey, confirm.kind, confirm.item.id, operations.resolved, confirmShown]) : undefined}
         operationKey={confirm ? JSON.stringify([scopeKey, confirm.kind, confirm.item.id, operations.resolved]) : undefined}
         // 除外の影響を示せない間は、実行もできない
         blockedReason={manageReason ?? (removeHeld ? t("読み込み中") : undefined)}

@@ -1580,6 +1580,42 @@ test.describe("a value that a confirmation shows changes while it is open", { ta
     await expect(review).toHaveCount(0)
   })
 
+  test("en: change of role: the current role is separated from its name by a space, in the row and in the description of the stopped button", async ({ page }) => {
+    const { popup, action } = await openRole(page, { locale: "en", choose: null })
+    await expect(popup.getByTestId("members-role-option-rol_hq_member")).toContainText("Member (current role)")
+    await expect(action).toHaveAccessibleDescription("Member (current role)")
+  })
+
+  const openStop = async (page: Page, locale: Locale = "ja") => {
+    await open(page, locale)
+    await fromMenu(page, TAKAHASHI, "members-menu-deactivate")
+    const parts = partsOf(page.getByTestId("members-confirm"), locale)
+    await openedOverlay(parts.popup)
+    await expect(parts.action).toBeEnabled()
+    return parts
+  }
+  test("stop of a member: the name changes; after the member has left the list, the name that was read last stays", async ({ page }) => {
+    const parts = await openStop(page)
+    await expect(parts.popup).toContainText("高橋 健の利用を停止しますか？")
+    await changeAnd(page, (d) => { d.users.find((u) => u.id === "usr_takahashi")!.name = "高橋 改名" }, "members.list")
+    await expectReviewed(page, parts, "高橋 改名の利用を停止しますか？")
+    await changeAnd(page, (d) => { d.members.splice(d.members.findIndex((m) => m.userId === "usr_takahashi" && m.workspaceId === "ws_hq"), 1) }, "members.list")
+    await expect(page.getByTestId("members-list").locator("tr", { hasText: TAKAHASHI })).toHaveCount(0)
+    await expect(parts.popup).toContainText("高橋 改名の利用を停止しますか？")
+    await expect(parts.review).toHaveAttribute("aria-pressed", "true")
+  })
+  test("stop of a member: only the role changes, which the confirmation does not show: no notice, and the current version is sent", async ({ page }) => {
+    const parts = await openStop(page)
+    const before = await requested(page, "members.list")
+    await setMember(page, "usr_takahashi", "rol_hq_lead")
+    await expect.poll(() => requested(page, "members.list")).toBeGreaterThan(before)
+    await expectUnchanged(page, parts)
+    await acceptsPointer(parts.action)
+    await parts.action.click()
+    await expect(parts.popup).toHaveCount(0)
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.data().members.find((m) => m.userId === "usr_takahashi" && m.workspaceId === "ws_hq")!.status)).toBe("deactivated")
+  })
+
   const openDelete = async (page: Page) => {
     await page.emulateMedia({ reducedMotion: "reduce" })
     await page.goto("/#/pages-role-management?route=admin.roles&roleId=rol_hq_lead")

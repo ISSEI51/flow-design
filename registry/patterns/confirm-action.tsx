@@ -308,7 +308,7 @@ function ConfirmActionDialog({
   confirmationText,
   confirmationLabel,
   targetKey,
-  operationKey = targetKey,
+  operationKey: givenOperationKey,
   changedNotice = "表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。",
   blockedReason,
   blockedReasonKind,
@@ -380,6 +380,7 @@ function ConfirmActionDialog({
    */
   onUnknown?: (targetKey: string | undefined) => void
 } & Omit<React.ComponentProps<typeof AlertDialogContent>, "children" | "title">) {
+  const operationKey = givenOperationKey ?? targetKey
   const [pending, setPending] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const [unknown, setUnknown] = React.useState<string | null>(null)
@@ -432,12 +433,17 @@ function ConfirmActionDialog({
     if (open && !pending) setTyped("")
     if (open && wasOpen) setChanges(changes + 1)
   }
-  // 開いている間に、結果が不明になっていた別の操作と対象に変わった
+  // 開いている間に、別の操作と対象に変わった：その操作と対象の結果が不明かを示す。operationKey を渡していない場合は、値だけの変更と
+  // 区別できないため、示している「結果が不明」を消さない
   const [lastOperation, setLastOperation] = React.useState(operationKey)
   if (operationKey !== lastOperation) {
     setLastOperation(operationKey)
-    if (open && wasOpen && unknownByKey.current.has(operationKey)) setUnknown(unknownByKey.current.get(operationKey)!)
+    if (open && wasOpen) setUnknown(unknownByKey.current.get(operationKey) ?? (givenOperationKey === undefined ? unknown : null))
   }
+  const shownNow = React.useRef({ open, operationKey })
+  React.useLayoutEffect(() => {
+    shownNow.current = { open, operationKey }
+  })
   const changed = changes !== acknowledged
 
   const matches = confirmationText === undefined || typed.trim().normalize("NFKC") === confirmationText.normalize("NFKC")
@@ -449,6 +455,14 @@ function ConfirmActionDialog({
     focusUnknown.current = false
     unknownRef.current?.focus()
   }, [unknown])
+  // 開いている間に「結果が不明」の知らせを取り除いた：知らせにあったフォーカスを、キャンセルに移す
+  const lastUnknown = React.useRef({ unknown, openings })
+  React.useLayoutEffect(() => {
+    const last = lastUnknown.current
+    lastUnknown.current = { unknown, openings }
+    if (!last.unknown || unknown || last.openings !== openings || document.activeElement !== document.body) return
+    footerRef.current?.querySelector<HTMLElement>("[data-confirm-control=cancel]")?.focus({ preventScroll: true })
+  }, [unknown, openings])
 
   const run = async () => {
     if (running.current || !matches || changed || unknown || blocked) return
@@ -477,18 +491,29 @@ function ConfirmActionDialog({
           ? { error: e.message }
           : { unknown: e instanceof FormSaveError ? e.message : unknownFallbackMessage }
     }
-    // 閉じた後、開き直した後の古い結果は使わない
-    if (gen !== generation.current) return
+    const unknownText = result && "unknown" in result ? formatResultMessage(result.unknown) : null
+    // 結果が不明になったことは、閉じた後に届いても覚える（開き直して、同じ操作をもう一度実行させない）
+    if (unknownText !== null) unknownByKey.current.set(operation, unknownText)
+    // 閉じた後、開き直した後の古い結果は使わない。ただし、同じ操作を開き直していて、まだ実行していなければ、不明になったことを示す
+    if (gen !== generation.current) {
+      if (unknownText !== null && !running.current && shownNow.current.open && shownNow.current.operationKey === operation) {
+        focusUnknown.current = document.activeElement === actionRef.current
+        setUnknown(unknownText)
+      }
+      return
+    }
     running.current = false
     setPending(false)
     if (result && "error" in result) {
       setError(formatResultMessage(result.error))
       return
     }
-    if (result && "unknown" in result) {
-      unknownByKey.current.set(operation, formatResultMessage(result.unknown))
-      focusUnknown.current = true
-      setUnknown(formatResultMessage(result.unknown))
+    if (unknownText !== null) {
+      // 実行している間に別の操作と対象に変わっていたら、その表示に、前の操作の結果を示さない
+      if (givenOperationKey === undefined || shownNow.current.operationKey === operation) {
+        focusUnknown.current = true
+        setUnknown(unknownText)
+      }
       onUnknown?.(key)
       return
     }

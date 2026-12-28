@@ -1103,6 +1103,69 @@ test.describe("press origin: the notification center in a Popover", { tag: "@web
       await holdSecondPress(page, "lifted from a pen")
     })
 
+    // 「すべて既読にする」の答えを待つ間に触れた指。答えが届いてボタンがなくなっても、離すまで高さを保つ
+    test("the space stays while a finger is down that touched before 「すべて既読にする」 was gone", async ({ page, isMobile, browserName }) => {
+      test.skip(!isMobile || browserName !== "chromium", "タッチを保持できるのは、CDP がある Chromium だけ")
+      const { popup, rows, toggles, all } = await openUnread(page, "top")
+      await tap(page, isMobile, await pointOf(toggles.first()))
+      await expect(rows).toHaveCount(2)
+      await settled(all)
+      await still(popup)
+      await page.evaluate(() => void ((window as Any).__fdSaNotificationsServer.hold = { readAll: true }))
+      const [at, before] = [await pointOf(all), await boxOf(popup)]
+      await tap(page, isMobile, at)
+      await expect.poll(() => page.evaluate(() => (window as Any).__fdSaNotificationsServer.heldRequests().length)).toBe(1)
+      const cdp = await page.context().newCDPSession(page)
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] })
+      await page.evaluate(() => {
+        const server = (window as Any).__fdSaNotificationsServer
+        server.hold = {}
+        for (const held of server.heldRequests()) server.release(held.kind, { which: "all" })
+      })
+      await expect(all).toHaveCount(0)
+      // 0.5 秒より長く押す
+      await page.waitForTimeout(800)
+      expect(await boxOf(popup)).toEqual(before)
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+      await expect.poll(() => popup.locator("[data-slot=notification-center]").getAttribute("style")).toBeFalsy()
+      await expect(popup).toBeVisible()
+    })
+
+    // 離したことが届かない押下。空いた高さを、いつまでも残さない
+    for (const ends of ["a move without a pressed button", "the window losing the focus", "the end of the next press of the same type"] as const) {
+      test(`the space goes after a press whose lift never arrives: ${ends}`, async ({ page, isMobile }) => {
+        test.skip(!isMobile, "マウスでは、マウスが出たときになくなる")
+        const { popup, rows, toggles } = await openUnread(page, "top")
+        for (const left of [2, 1]) {
+          await settled(toggles.first())
+          await toggles.first().focus()
+          await page.keyboard.press("Enter")
+          await expect(rows).toHaveCount(left)
+        }
+        await settled(toggles.first())
+        await still(popup)
+        const before = await boxOf(popup)
+        const send = (type: string, pointerId: number, buttons: number) =>
+          popup.evaluate((e, init) => void e.dispatchEvent(new PointerEvent(init.type, { ...init, pointerType: "pen", isPrimary: true, bubbles: true })), { type, pointerId, buttons })
+        await holdSettling(page)
+        await tap(page, isMobile, await pointOf(toggles.first()))
+        await expect(rows).toHaveCount(0)
+        await afterPress(page)
+        await send("pointerdown", 77, 1)
+        await letSettle(page, false)
+        await page.waitForTimeout(800)
+        expect(await boxOf(popup)).toEqual(before)
+        if (ends === "a move without a pressed button") await send("pointermove", 77, 0)
+        else if (ends === "the window losing the focus") await page.evaluate(() => void window.dispatchEvent(new Event("blur")))
+        else {
+          await send("pointerdown", 78, 1)
+          await send("pointerup", 78, 0)
+        }
+        await expect.poll(() => popup.locator("[data-slot=notification-center]").getAttribute("style")).toBeFalsy()
+        await expect(popup).toBeVisible()
+      })
+    }
+
     test("with touch, the space goes with the filter", async ({ page, isMobile }) => {
       test.skip(!isMobile, "マウスでは、マウスが出たときになくなる")
       const { popup, rows, toggles, filter } = await openUnread(page, "top")

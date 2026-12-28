@@ -212,7 +212,9 @@ function NotificationCenter<T extends NotificationLike>({
   // 「すべて既読にする」がなくなったら、押した場所に来るものがない。タッチとペンでは出たことを数えないため、描画してから 0.5 秒後に
   // 下限をなくす。すぐになくすと、ダブルタップの 2 回目が、低くなった Popover の外（後ろのページの操作）に届く。
   // 指、ペン、マウスのボタンで押している間は、なくさない（離したときの click が、後ろの操作に届く）。最後に離すか取り消されてから、
-  // 0.5 秒を数え直す
+  // 0.5 秒を数え直す。押しているポインターは、高さを保ち始めた時点から数える（ボタンがなくなる前に触れた指も含める）
+  const down = React.useRef(new Map<number, string>()).current
+  const settling = React.useRef<{ stop: () => void; count: () => void } | null>(null)
   React.useEffect(() => {
     if (!isHeld || showReadAll || pressedBy.current === "mouse") return
     let frame = 0
@@ -227,15 +229,23 @@ function NotificationCenter<T extends NotificationLike>({
         timer = setTimeout(() => setHeld(null), RELEASE_MS)
       })
     }
+    settling.current = { stop, count }
+    if (down.size === 0) count()
+    return () => {
+      stop()
+      settling.current = null
+    }
+  }, [isHeld, showReadAll, down])
+  React.useEffect(() => {
+    if (!isHeld) return
     // 押しているポインターの種類。同じ種類の最初の押下が新しく始まったら、前の押下は終わっている（離したことが届かなかった場合）
-    const down = new Map<number, string>()
     const onDown = (event: PointerEvent) => {
       if (event.isPrimary) for (const [id, type] of down) if (type === event.pointerType) down.delete(id)
       down.set(event.pointerId, event.pointerType)
-      stop()
+      settling.current?.stop()
     }
     const onEnd = (event: PointerEvent) => {
-      if (down.delete(event.pointerId) && down.size === 0) count()
+      if (down.delete(event.pointerId) && down.size === 0) settling.current?.count()
     }
     // ウィンドウの外やメニューの中で離すと、離したことが届かない場合がある
     const onMove = (event: PointerEvent) => {
@@ -243,18 +253,17 @@ function NotificationCenter<T extends NotificationLike>({
     }
     const onBlur = () => {
       down.clear()
-      count()
+      settling.current?.count()
     }
     const listeners = [["pointerdown", onDown], ["pointerup", onEnd], ["pointercancel", onEnd], ["pointermove", onMove]] as const
     for (const [type, listener] of listeners) window.addEventListener(type, listener, true)
     window.addEventListener("blur", onBlur)
-    count()
     return () => {
-      stop()
+      down.clear()
       for (const [type, listener] of listeners) window.removeEventListener(type, listener, true)
       window.removeEventListener("blur", onBlur)
     }
-  }, [isHeld, showReadAll])
+  }, [isHeld, down])
 
   const live = feed.pending.length > 0 ? (en ? `${feed.pending.length} new notifications` : `新着のお知らせが ${feed.pending.length} 件あります`) : feed.announcement
 
