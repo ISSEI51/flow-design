@@ -207,8 +207,10 @@ function RecordDetailBody(props: RecordDetailProps) {
   })
   const [deleteUnknown, setDeleteUnknown] = React.useState(false)
   // 示している影響（結び付いた申込の件数）も含める。取得している間の文は含めず、最後に示した影響と比べる
+  // 版は含めない：メモだけの変更でも版は進むが、確認が示すものは変わらない。名前は、確認の後ろの見出しが示す。
+  // 要求は、実行する時点で表示している顧客の版を送る。その版が古い場合は、サーバーが拒否する
   const deleteShown = useShownContent(deleteOpen ? `${customerId}:${deleteSeq}` : "", impact.data ? deleteDescription(impact.data, impact.status, locale) : null).shown
-  const deleteKey = record ? JSON.stringify([scopeKey, record.id, record.version, deleteShown]) : undefined
+  const deleteKey = record ? JSON.stringify([scopeKey, record.id, record.name, deleteShown]) : undefined
   // 認可の確認中と、権限の喪失では、開いている削除の確認を閉じる（確認の文に、保護された内容を残さない）
   // 顧客の内容を捨てた（拒否、見つからない）：開いていた確認と「その他の操作」が外れるため、フォーカスが <body> に落ちたら
   // 見出しへ移す（1 秒の間）。権限を確認し直す間は、削除の確認が閉じる場合（利用者が閉じた後、閉じる動きが終わって確認が文書から外れ、フォーカスが戻るまでの間を含む）だけ行う。ほかのフォーカスは RecheckReturn が扱い、

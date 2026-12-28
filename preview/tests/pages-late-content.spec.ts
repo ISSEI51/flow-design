@@ -1711,4 +1711,42 @@ test.describe("a value that a confirmation shows changes while it is open", { ta
     await changeCustomer(page, id, { status: "archived" })
     await expectReviewed(page, parts, `（${(total - 1).toLocaleString("ja-JP")}件）`)
   })
+  // 削除の影響は、確認を開いたときに 1 回だけ取得する。開いている間に影響が変わる経路はない
+  test("Record Detail, deletion: only the note changes: no notice, and the deletion works; a changed name is a change", async ({ page }) => {
+    await openList(page)
+    const id = await page.evaluate(() => {
+      const d = window.__fdReference!.control.data()
+      return d.customers.find((c) => c.workspaceId === "ws_hq" && !c.restricted && c.status === "active" && !d.contracts.some((k) => k.customerId === c.id))!.id
+    })
+    await page.goto("about:blank")
+    await page.goto(`/#/pages-record-detail?route=data.detail&customerId=${id}`)
+    const parts = partsOf(page.getByTestId("record-detail-delete-confirm"))
+    const openConfirm = async () => {
+      await page.getByTestId("record-detail-more").click()
+      await page.getByTestId("record-detail-delete").click({ scroll: "none" })
+      await openedOverlay(parts.popup)
+      await expect(parts.action).toBeEnabled()
+    }
+    const change = async (patch: { name?: string; note?: string }) => {
+      const before = await requested(page, "customers.get")
+      await page.evaluate(([customer, values]) => window.__fdReference!.control.updateCustomer(customer as "cus_0001", values as { name: string }), [id, patch] as const)
+      await expect.poll(() => requested(page, "customers.get")).toBeGreaterThan(before)
+      await requestsEnd(page)
+    }
+    await openConfirm()
+    await change({ name: "変更後の会社" })
+    await expect(page.getByTestId("record-detail-title")).toHaveText("変更後の会社")
+    await expectReviewed(page, parts, "元に戻せません")
+    await parts.popup.getByRole("button", { name: "キャンセル" }).click()
+    await expect(parts.popup).toHaveCount(0)
+
+    await openConfirm()
+    // メモだけの変更：版は進むが、確認が示しているものは変わらない。いまの版を送るため、削除できる
+    await change({ note: "変更後のメモ" })
+    await expectUnchanged(page, parts)
+    await acceptsPointer(parts.action)
+    await parts.action.click()
+    await expect(parts.popup).toHaveCount(0)
+    await expect.poll(() => page.evaluate((c) => window.__fdReference!.control.data().customers.some((r) => r.id === c), id)).toBe(false)
+  })
 })
