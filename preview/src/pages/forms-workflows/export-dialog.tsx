@@ -228,6 +228,7 @@ export function ExportDialog({
           description={locale === "en" ? `Includes ${sensitive.map((c) => tr(c.label)).join(", ")}. ${managed ? "Handle the copied data" : "Handle the downloaded file"} according to your organization's policies.` : `${sensitive.map((c) => `「${c.label}」`).join("")}を含みます。${managed ? "コピーしたデータ" : "ダウンロードしたファイル"}は、社内の規程に従って管理してください。`}
           confirmLabel={managed ? tr("CSV を表示") : tr("ダウンロード")}
           targetKey={JSON.stringify([scope, counts[scope] ?? null, targetOf?.(scope) ?? null, chosen.map((c) => c.id)])}
+          operationKey={JSON.stringify(["export", scope, targetOf?.(scope) ?? null, chosen.map((c) => c.id)])}
           data-testid="export-sensitive-confirm"
           onConfirm={() => run()}
         />

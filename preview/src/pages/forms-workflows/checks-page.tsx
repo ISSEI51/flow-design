@@ -300,6 +300,7 @@ function ScopeCase() {
       <AutosaveCase scope={scope} />
       {undoMounted && <UndoCase scope={scope} />}
       <ConfirmCase />
+      <OperationCase />
       <ExternalConfirmCase />
       <Out testId="scope-log" value={log} />
     </div>
@@ -480,6 +481,35 @@ function ConfirmCase() {
         }}
       />
       <Out testId="confirm-state" value={done} />
+    </div>
+  )
+}
+
+// 結果が不明になったことは、操作と対象（operationKey）ごとに覚える。示している名前（targetKey）が変わっても残る
+function OperationCase() {
+  const [now, setNow] = useState<{ kind: "削除" | "停止"; id: string } | null>(null)
+  const [renamed, setRenamed] = useState(false)
+  const name = now ? `${now.id}${renamed ? "（改名）" : ""}` : ""
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {(["削除", "停止"] as const).flatMap((kind) => ["P", "Q"].map((id) => (
+        <Button key={kind + id} size="sm" variant="secondary" onClick={() => setNow({ kind, id })} data-testid={`o-${id}-${kind}`}>
+          {id} を{kind}（操作ごと）
+        </Button>
+      )))}
+      <Button size="sm" variant="secondary" onClick={() => setRenamed((r) => !r)} data-testid="o-rename">
+        対象の名前を変える
+      </Button>
+      <ConfirmActionDialog
+        open={now !== null}
+        onOpenChange={(o) => !o && setNow(null)}
+        title={now ? `${name}を${now.kind}しますか？` : ""}
+        confirmLabel={now ? `${name}を${now.kind}` : ""}
+        targetKey={now ? JSON.stringify([now.kind, now.id, name]) : undefined}
+        operationKey={now ? JSON.stringify([now.kind, now.id]) : undefined}
+        data-testid="o-dialog"
+        onConfirm={() => hold<{ unknown: string } | undefined>("operation")}
+      />
     </div>
   )
 }

@@ -434,6 +434,8 @@ function DataListBody(props: DataListProps) {
   // 示している名前（先頭の 3 件）も含める。件数と ID が同じでも、名前が変わったら確かめ直す
   const keyOfTarget = (t: BulkTarget<DataListQuery>, extra: unknown) =>
     JSON.stringify(t.kind === "ids" ? ["ids", t.scope, [...t.ids].sort(), t.ids.slice(0, 3).sort().map(nameOf), extra] : ["query", t.scope, t.queryKey, [...t.excludedIds].sort(), t.expectedCount, extra])
+  /** 操作と対象だけのキー（名前と件数を含めない。ConfirmActionDialog の operationKey） */
+  const operationOf = (t: BulkTarget<DataListQuery>) => JSON.stringify([confirm, confirm === "assign-owner" && ownerChoice !== undefined ? [ownerChoice] : null, t.kind === "ids" ? ["ids", t.scope, [...t.ids].sort()] : ["query", t.scope, t.queryKey, [...t.excludedIds].sort()]])
   const bulkPermit = confirm === "assign-owner" ? edit : archiving
   // 権限を失った、閲覧を確かめられなくなった：開いている確認を閉じる（古い権限で実行させない）
   React.useEffect(() => {
@@ -1280,6 +1282,7 @@ function DataListBody(props: DataListProps) {
         description={confirmDescription(confirm, locale)}
         confirmLabel={confirmLabel(confirm, bulkCount, chosenOwner === undefined ? undefined : chosenOwner === null ? null : labelOf(ownerFilterOptions, chosenOwner), locale)}
         targetKey={bulkTarget ? keyOfTarget(bulkTarget, [confirm, ownerShown.changes]) : undefined}
+        operationKey={bulkTarget ? operationOf(bulkTarget) : undefined}
         blockedReasonKind={restrictionKindOf(bulkPermit)}
         blockedReason={bulkPermit.reason ?? (confirm === "assign-owner" && chosenOwner === undefined ? (ownerChoiceLoading ? t("担当者の候補を取得しています。取得が終わるまで選べません") : t("新しい担当者を選んでください")) : undefined)}
         data-testid="data-list-bulk-confirm"
@@ -1345,6 +1348,7 @@ function DataListBody(props: DataListProps) {
         description={exportRequest ? locale === "en" ? `Includes ${exportRequest.columns.filter((c) => c.sensitive).map((c) => c.label).join(", ")}. Handle the downloaded file according to your organization's policy.` : `「${exportRequest.columns.filter((c) => c.sensitive).map((c) => c.label).join("」「")}」を含みます。ダウンロードしたファイルは、社内の規程に従って管理してください。` : undefined}
         confirmLabel={t("ダウンロード")}
         targetKey={exportRequest ? JSON.stringify([exportRequest.target, exportRequest.count, exportRequest.columns.map((c) => c.id)]) : undefined}
+        operationKey={exportRequest ? JSON.stringify(["export", exportRequest.target, exportRequest.columns.map((c) => c.id)]) : undefined}
         blockedReasonKind={restrictionKindOf(exporting)}
         blockedReason={exporting.reason ?? undefined}
         data-testid="data-list-export-confirm"

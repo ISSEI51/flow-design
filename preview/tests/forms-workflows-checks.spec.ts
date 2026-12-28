@@ -569,6 +569,39 @@ test.describe("confirm dialog unknown result", { tag: "@webkit" }, () => {
     expect(await state(page, "confirm-state")).toEqual([])
   })
 
+  test("an unknown result is kept for its operation and target when a shown value changes; another target and another operation can run", async ({ page }) => {
+    const dialog = page.getByTestId("o-dialog")
+    const action = dialog.locator("[data-slot=alert-dialog-action]")
+    const press = (id: string) => page.getByTestId(id).evaluate((e: HTMLElement) => e.click())
+    await page.getByTestId("o-P-削除").click()
+    await action.click()
+    await waitCount(page, "operation", 1)
+    await resolve(page, "operation", { unknown: "削除されたかを確かめられていません" })
+    await expect(action).toHaveCount(0)
+    await dialog.getByRole("button", { name: "閉じる" }).click()
+    await expect(dialog).toBeHidden()
+    await press("o-rename")
+    await press("o-P-削除")
+    await expect(dialog).toContainText("P（改名）を削除しますか？")
+    await expect(dialog).toContainText("削除されたかを確かめられていません")
+    await expect(action).toHaveCount(0)
+    await dialog.getByRole("button", { name: "閉じる" }).click()
+    await expect(dialog).toBeHidden()
+    for (const other of ["o-Q-削除", "o-P-停止", "o-Q-停止"]) {
+      await press(other)
+      await expect(action, other).toBeEnabled()
+      await expect(dialog.locator("[data-slot=confirm-action-unknown]"), other).toHaveCount(0)
+      // 開いている間に、結果が不明の操作と対象に変わった場合も、実行のボタンを示さない
+      if (other === "o-Q-停止") {
+        await press("o-P-削除")
+        await expect(dialog).toContainText("削除されたかを確かめられていません")
+        await expect(action).toHaveCount(0)
+      }
+      await dialog.locator("[data-slot=alert-dialog-cancel]").click()
+      await expect(dialog).toBeHidden()
+    }
+  })
+
   // D4：結果が不明になると実行のボタンを取り除く。フォーカスを body に落とさず、知らせに移す
   test("an unknown result moves the focus from the removed confirm button to the notice", async ({ page }) => {
     const dialog = page.getByTestId("c-dialog")
@@ -630,6 +663,30 @@ test.describe("confirm dialog unknown result", { tag: "@webkit" }, () => {
     await expect(action).toBeDisabled()
     await page.getByTestId("c-block").evaluate((e: HTMLElement) => e.click())
     await expect(action).toBeEnabled()
+  })
+
+  // 前にその場所にあったのが、ボタンではない場合（製品の選択肢、文）も、押そうとした操作で、読んでいない変更を確かめたことにしない
+  test("confirm dialog: the review button that appears takes no pointer for 0.5 s; the keyboard works at once", { tag: "@webkit" }, async ({ page }) => {
+    await page.getByTestId("c-open-x").click()
+    const dialog = page.getByTestId("c-dialog")
+    await openedOverlay(dialog)
+    const review = dialog.getByRole("button", { name: "変更後の内容を確かめました" })
+    // 現れた次の描画で読む（0.5 秒の間に、必ず読む）
+    const reached = await page.getByTestId("c-open-y").evaluate(async (e: HTMLElement) => {
+      e.click()
+      const button = () => document.querySelector<HTMLElement>("[data-slot=confirm-action-changed] button")
+      while (!button()) await new Promise(requestAnimationFrame)
+      const box = button()!.getBoundingClientRect()
+      return button()!.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+    })
+    expect(reached).toBe(false)
+    await review.focus()
+    await page.keyboard.press("Enter")
+    await expect(review).toHaveAttribute("aria-pressed", "true")
+    await page.getByTestId("c-open-x").evaluate((e: HTMLElement) => e.click())
+    await acceptsPointer(review)
+    await review.click()
+    await expect(review).toHaveAttribute("aria-pressed", "true")
   })
 
   // 修正の前は、アイコンの右の列の幅（390px の画面で 100px）しかなく、WebKit で 1 行に 1 文字になった（高さ 580px）
@@ -1080,6 +1137,28 @@ test.describe("Data Browsing integration", { tag: "@webkit" }, () => {
     await expect(dialog.locator("[data-slot=confirm-action-changed]")).toBeVisible()
     const count = (text: string) => Number(text.match(/顧客 ([\d,]+)/)![1].replace(",", ""))
     expect(count(await dialog.innerText())).toBe(count(before) - 1)
+  })
+
+  test("workspace deletion: an unknown result is kept when the number of customers has changed before it is opened again", { tag: "@webkit" }, async ({ page }) => {
+    await openApp(page, "page=settings")
+    await server(page, (s) => (s.actionMode = "unknown"))
+    const dialog = page.getByTestId("workspace-delete-dialog")
+    const action = dialog.locator("[data-slot=alert-dialog-action]")
+    const unknown = dialog.locator("[data-slot=confirm-action-unknown]")
+    await page.getByTestId("workspace-delete").click()
+    await openedOverlay(dialog)
+    const before = Number((await dialog.innerText()).match(/顧客 ([\d,]+)/)![1].replace(",", ""))
+    await dialog.getByRole("textbox").fill((await dialog.getByRole("heading").innerText()).match(/「(.+)」/)![1])
+    await action.click()
+    await expect(unknown).toBeVisible()
+    await dialog.getByRole("button", { name: "閉じる" }).click()
+    await expect(dialog).toBeHidden()
+    await server(page, (s) => (s.actionMode = "success"))
+    await redraw(page, "archiveCustomer", () => page.evaluate(() => void (location.hash = "/forms-app?page=settings&draw=1")))
+    await page.getByTestId("workspace-delete").click()
+    await expect(dialog).toContainText(`顧客 ${before - 1}`)
+    await expect(unknown).toBeVisible()
+    await expect(action).toHaveCount(0)
   })
 
   test("export of all rows with personal data: the number changes while confirming; an equal number is not a change", { tag: "@webkit" }, async ({ page }) => {

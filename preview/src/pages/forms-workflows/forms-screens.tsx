@@ -797,6 +797,7 @@ export function SettingsScreen({ ws }: { ws: string }) {
         confirmLabel={tr("ワークスペースを削除")}
         // 示している名前と件数を含める
         targetKey={JSON.stringify([ws, workspaceName(ws), listCustomers(false, ws).length])}
+        operationKey={`delete-workspace:${ws}`}
         data-testid="workspace-delete-dialog"
         onConfirm={async () => {
           try {

@@ -736,6 +736,7 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
         description={i18nText("停止にした顧客は、月額の売上に含めません。実行の時点で、サーバーが対象と権限を確かめます。")}
         confirmLabel={bulkCount === null ? i18nText("すべて停止にする") : locale === "en" ? `Pause ${fmt(bulkCount)} ${bulkCount === 1 ? "customer" : "customers"}` : `${fmt(bulkCount)}件を停止にする`}
         targetKey={bulkTarget ? keyOfTarget(bulkTarget) : undefined}
+        operationKey={bulkTarget ? JSON.stringify(["pause", bulkTarget.kind === "ids" ? ["ids", bulkTarget.scope, [...bulkTarget.ids].sort()] : ["query", bulkTarget.scope, bulkTarget.queryKey, [...bulkTarget.excludedIds].sort()]]) : undefined}
         data-testid="pause-confirm"
         finalFocus={() => {
           if (submissionRef.current === "idle") return searchRef.current ?? pageTitleRef.current ?? true

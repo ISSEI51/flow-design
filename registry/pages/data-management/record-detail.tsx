@@ -14,7 +14,7 @@ import { useToast } from "@/components/ui/toast"
 import { AccessState } from "@/patterns/access-state"
 import { BlockedReason, MenuBlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 import { useBrowseData } from "@/patterns/browse-data"
-import { ConfirmActionDialog, useUndoableAction } from "@/patterns/confirm-action"
+import { ConfirmActionDialog, useShownContent, useUndoableAction } from "@/patterns/confirm-action"
 import { DataRegionError, LoadingReveal } from "@/patterns/data-states"
 import { FormSaveError } from "@/patterns/form-state"
 import { RecheckReturn } from "@/patterns/list-detail"
@@ -206,8 +206,9 @@ function RecordDetailBody(props: RecordDetailProps) {
     fetcher: (q, { signal }) => fetchDeletionImpact(q.id, { signal }),
   })
   const [deleteUnknown, setDeleteUnknown] = React.useState(false)
-  // 示している影響（結び付いた申込の件数）も含める。取得し直した影響が等しければ、変わらない
-  const deleteKey = record ? JSON.stringify([scopeKey, record.id, record.version, deleteDescription(impact.data, impact.status, locale)]) : undefined
+  // 示している影響（結び付いた申込の件数）も含める。取得している間の文は含めず、最後に示した影響と比べる
+  const deleteShown = useShownContent(deleteOpen ? `${customerId}:${deleteSeq}` : "", impact.data ? deleteDescription(impact.data, impact.status, locale) : null).shown
+  const deleteKey = record ? JSON.stringify([scopeKey, record.id, record.version, deleteShown]) : undefined
   // 認可の確認中と、権限の喪失では、開いている削除の確認を閉じる（確認の文に、保護された内容を残さない）
   // 顧客の内容を捨てた（拒否、見つからない）：開いていた確認と「その他の操作」が外れるため、フォーカスが <body> に落ちたら
   // 見出しへ移す（1 秒の間）。権限を確認し直す間は、削除の確認が閉じる場合（利用者が閉じた後、閉じる動きが終わって確認が文書から外れ、フォーカスが戻るまでの間を含む）だけ行う。ほかのフォーカスは RecheckReturn が扱い、
@@ -525,6 +526,7 @@ function RecordDetailBody(props: RecordDetailProps) {
         description={deleteDescription(impact.data, impact.status, locale)}
         confirmLabel={t("顧客を削除")}
         targetKey={deleteKey}
+        operationKey={record ? JSON.stringify([scopeKey, "delete", record.id]) : undefined}
         // 影響を示していない間は、変わった内容も確かめられない。prerequisite は、理由を見える文で示し、「変更後の内容を確かめました」を待たせる
         blockedReasonKind={impact.status === "ready" ? restrictionKindOf(archiving) : "prerequisite"}
         blockedReason={

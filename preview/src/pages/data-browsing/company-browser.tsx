@@ -796,6 +796,7 @@ export function CompanyBrowser({
           }
           confirmLabel={__previewLocale === "en" ? `Delete ${selectedLabel}` : `${selectedLabel}を削除する`}
           targetKey={deleteKey}
+          operationKey={JSON.stringify(["delete", workspace, selection.mode === "ids" ? ["ids", [...selection.selectedIds].sort()] : ["query", selectionKey(q), [...selection.excludedIds].sort()]])}
           data-testid={`${testId}-confirm-delete`}
           finalFocus={() => resultRef.current ?? searchRef.current ?? true}
           onConfirm={({ targetKey }) => {
