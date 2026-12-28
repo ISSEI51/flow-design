@@ -125,9 +125,14 @@ else
   args+=(--trace=retain-on-failure)
 fi
 event test-start
+TEST_START=$(date +%s)
 node node_modules/playwright/cli.js test -c preview/playwright.config.ts \
   "--test-list=$OUT/selection.txt" \
   "${args[@]}"
 code=$?
 event test-end
+# Only after a failure, and without an effect on the result: the stacks of the WebKit processes that ended with a core.
+if [ "$code" -ne 0 ] && [[ " ${BROWSERS[*]} " == *" webkit "* ]]; then
+  timeout -k 5 300 node scripts/verify/webkit-records.mjs "$OUT" "$TEST_START" || true
+fi
 exit "$code"
