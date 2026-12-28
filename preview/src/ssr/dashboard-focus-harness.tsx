@@ -11,7 +11,7 @@ import { OperationalDashboard, type OperationalDashboardProps } from "@/pages/da
 
 type Queue = NonNullable<OperationalDashboardProps["queue"]["data"]>["rows"][number]
 type Job = NonNullable<OperationalDashboardProps["jobs"]["data"]>["items"][number]
-type State = { away: boolean; rows: Pick<Queue, "id" | "operation" | "processedLabel">[]; jobs: Pick<Job, "id" | "state">[]; held: Pick<Job, "id" | "state">[] }
+type State = { away: boolean; covered: boolean; rows: Pick<Queue, "id" | "operation" | "processedLabel">[]; jobs: Pick<Job, "id" | "state">[]; held: Pick<Job, "id" | "state">[] }
 
 declare global {
   interface Window {
@@ -26,6 +26,7 @@ const open = (name: string) => ({ href: "#", onClick: (event: { preventDefault: 
 function Harness() {
   const [state, setState] = useState<State>({
     away: false,
+    covered: false,
     rows: [{ id: "a1" }, { id: "a2", operation: { state: "unknown", message: "結果を確認できません。" } }],
     jobs: [
       { id: "j1", state: "unknown" },
@@ -47,12 +48,13 @@ function Harness() {
     <OperationalDashboard
       connection={{ status: "online", checking: false, onCheck: noop }}
       updates={{ auto: true, onAutoChange: noop, onRefresh: noop }}
-      services={{ status: "ready", data: { items: [] } }}
+      // covered：機能の状態の最初の取得の間。下の領域の取得済みの内容は、見えない状態で文書に残る（inert）
+      services={state.covered ? { status: "loading" as const, data: undefined } : { status: "ready", data: { items: [] } }}
       workload={{ status: "ready", data: { received: 1, processed: 1, pending: 1, inReview: 0, dailyTarget: null, businessHours: { elapsed: 0.1 }, days: [], jobs: { running: 0, queued: 0, needsReview: 2 } } }}
       queue={region({ total: state.rows.length, rows: state.rows.map((r) => ({ ...r, title: `申込 ${r.id}`, detail: "プラン", statusLabel: "受付", receivedLabel: "09:00 申込", link: { label: "詳細", ...open(`open ${r.id}`) } })) })}
       queueActions={{ presentation: { mode: "enabled", reason: null }, onApprove: (id) => runs.push(`approve ${id}`), onReject: async (id) => void runs.push(`reject ${id}`), onCheck: (id) => runs.push(`check ${id}`) }}
       jobs={region({ items: state.jobs.map(job), held: state.held.map(job) })}
-      held={{ jobs: { count: state.held.length, onShow: () => runs.push("add") } }}
+      held={{ jobs: { count: state.held.length, onShow: () => (runs.push("add"), setState((s) => ({ ...s, jobs: [...s.held, ...s.jobs], held: [] }))) } }}
     />
   )
 }

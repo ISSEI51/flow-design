@@ -93,7 +93,10 @@ function focusable(target: HTMLElement | null) {
  *   ほかの操作へは移さない（却下から承認へ移すと、次の Enter が、確認なしで承認を実行する）。
  * - 利用者が一覧の外へフォーカスを移すか、一覧の外を押したら（マウス、タッチ、ペン）、覚えた操作を捨てる（フォーカスを取り戻さない）。
  *   領域の内容が外れている間は、一覧の要素に blur が届かないため、文書で受け取る。移った先の要素が次の描画の前に消えても捨てるように、
- *   描画の後ではなく、フォーカスが移った時点で判断する。
+ *   描画の後ではなく、フォーカスが移った時点で判断する。iframe の中へ移った場合は、文書に focusin も pointerdown も届かないため、
+ *   ウィンドウの blur で受け取る。
+ * - 一覧の操作にフォーカスがある間の、一覧の外の押下では捨てない（指でのスクロールは、フォーカスを動かさない）。フォーカスを外す押下は、
+ *   onBlur が扱う。
  */
 function useFocusKeeper<T extends HTMLElement>(attr: string) {
   const ref = React.useRef<T>(null)
@@ -117,11 +120,19 @@ function useFocusKeeper<T extends HTMLElement>(attr: string) {
     const forgetOutside = (event: Event) => {
       if (!ref.current?.contains(event.target as Node)) last.current = null
     }
+    const forgetPressed = (event: Event) => {
+      if (!ref.current?.contains(document.activeElement)) forgetOutside(event)
+    }
+    const forgetInFrame = () => {
+      if (document.activeElement instanceof HTMLIFrameElement) last.current = null
+    }
     document.addEventListener("focusin", forgetOutside, true)
-    document.addEventListener("pointerdown", forgetOutside, true)
+    document.addEventListener("pointerdown", forgetPressed, true)
+    window.addEventListener("blur", forgetInFrame)
     return () => {
       document.removeEventListener("focusin", forgetOutside, true)
-      document.removeEventListener("pointerdown", forgetOutside, true)
+      document.removeEventListener("pointerdown", forgetPressed, true)
+      window.removeEventListener("blur", forgetInFrame)
     }
   }, [])
   React.useEffect(() => {

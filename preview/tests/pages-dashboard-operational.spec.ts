@@ -1314,4 +1314,98 @@ test.describe("一覧と却下の確認のフォーカス", { tag: "@webkit" }, 
       await expect(locate(page)).toBeFocused()
       expect(await runs(page)).toEqual([])
     })
+
+  // iframe（チャットの画面など）へ移っても、文書には focusin も pointerdown も届かない。修正の前（767427ac まで）は、iframe がなくなった後の
+  // 描画で「承認」へ移り、続くキーで、確認なしで承認した
+  for (const away of [true, false])
+    test(`a reader who went into a frame ${away ? "while the content was away" : "from the list"} is not taken to Approve after the frame is removed`, async ({ page }) => {
+      await openHarness(page)
+      const approve = application(page, "a1").getByRole("button", { name: "承認" })
+      await page.evaluate(async () => {
+        const frame = document.createElement("iframe")
+        frame.srcdoc = "<input aria-label=chat>"
+        frame.style.cssText = "position:fixed;top:0;left:0;width:200px;height:60px;z-index:100"
+        const loaded = new Promise((r) => frame.addEventListener("load", r))
+        document.body.append(frame)
+        await loaded
+      })
+      await approve.focus()
+      await expect(approve).toBeFocused()
+      if (away) await set(page, { away: true })
+      await page.frameLocator("iframe").getByLabel("chat").click()
+      await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe("IFRAME")
+      // 利用者は、次の描画より長く iframe の中にいる（すぐに取り除くと、一覧の onBlur が、フォーカスの行き先を body と見て、操作を捨てる）
+      await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+      await page.evaluate(() => document.querySelector("iframe")!.remove())
+      await set(page, { away: false })
+      await expect(approve).toBeVisible()
+      // もう一度描画しても移らない
+      await set(page, {})
+      expect(await onBody(page)).toBe(true)
+      await page.keyboard.press("Enter")
+      await page.keyboard.press("Space")
+      expect(await runs(page)).toEqual([])
+    })
+
+  // 応答を待つ間に、指で画面をスクロールした。フォーカスは動かない。修正の前（767427ac だけ）は、一覧が操作を捨て、フォーカスが body に落ちた
+  const waiting: [string, (page: Page) => Locator, HarnessState, string][] = [
+    ["Approve", (page) => application(page, "a1").getByRole("button", { name: "承認" }), { rows: [{ id: "a1", processedLabel: "承認しました" }] }, "ops-application-done-a1"],
+    ["the check", (page) => application(page, "a2").getByRole("button", { name: "状態を確認" }), { rows: [{ id: "a2", operation: { state: "notice", message: "処理されていませんでした。" } }] }, "ops-application-notice-a2"],
+  ]
+  for (const [name, locate, answered, result] of waiting)
+    test(`after ${name}, a finger that scrolls outside the list does not lose the focus: it goes to the result`, async ({ page }) => {
+      await openHarness(page)
+      const control = locate(page)
+      await control.focus()
+      await page.keyboard.press("Enter")
+      // スクロールになった指の押下：pointerdown の後に pointercancel が届き、mousedown は届かない（フォーカスは動かない）
+      await page.getByTestId("ops-queue").locator("[data-slot=section-title]").evaluate((element) => {
+        for (const type of ["pointerdown", "pointercancel"]) element.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 7, pointerType: "touch" }))
+      })
+      await expect(control).toBeFocused()
+      await set(page, answered)
+      await expect(page.getByTestId(result)).toBeFocused()
+    })
+
+  // 却下の確認を開いている間に、上の領域がもう一度読み込みになった。一覧は見えない状態で文書に残り、フォーカスを受け取れない
+  for (const how of ["cancelled", "confirmed"] as const)
+    test(`Reject is ${how} while the list is covered by the loading of a region above: the focus goes to the heading of the region`, async ({ page }) => {
+      await openHarness(page)
+      await application(page, "a1").getByRole("button", { name: "却下" }).focus()
+      await page.keyboard.press("Enter")
+      const dialog = page.getByRole("alertdialog")
+      await expect(dialog.getByRole("button", { name: "キャンセル" })).toBeFocused()
+      await set(page, { covered: true })
+      await expect(application(page, "a1").locator("xpath=ancestor::*[@inert]")).not.toHaveCount(0)
+      if (how === "cancelled") await page.keyboard.press("Escape")
+      else {
+        await page.keyboard.press("Tab")
+        await page.keyboard.press("Enter")
+      }
+      await expect(dialog).toHaveCount(0)
+      await expect(page.getByTestId("ops-queue").locator("[data-slot=section-title]")).toBeFocused()
+      expect(await runs(page)).toEqual(how === "cancelled" ? [] : ["reject a1"])
+    })
+
+  test("when the last application leaves the list, the focus goes to the heading of the region", async ({ page }) => {
+    await openHarness(page)
+    await set(page, { rows: [{ id: "a1" }] })
+    await application(page, "a1").getByRole("button", { name: "承認" }).focus()
+    await set(page, { rows: [] })
+    await expect(page.getByTestId("ops-queue-empty")).toBeVisible()
+    await expect(page.getByTestId("ops-queue").locator("[data-slot=section-title]")).toBeFocused()
+    await page.keyboard.press("Enter")
+    expect(await runs(page)).toEqual([])
+  })
+
+  test("adding a job to the list from the issues moves the focus to the text of the issue; a second Enter does not check the job", async ({ page }) => {
+    await openHarness(page)
+    await issue(page, "job:j3").getByRole("button", { name: "一覧に加えて確かめる" }).focus()
+    await page.keyboard.press("Enter")
+    await expect(issue(page, "job:j3").getByRole("button", { name: "処理 j3の状態を確認" })).toBeVisible()
+    await expect(issue(page, "job:j3").locator("[data-focus-target]")).toBeFocused()
+    await page.keyboard.press("Enter")
+    await set(page, {})
+    expect(await runs(page)).toEqual(["add"])
+  })
 })

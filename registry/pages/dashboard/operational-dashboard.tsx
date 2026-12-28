@@ -309,7 +309,8 @@ function collectIssues(
     const isHeld = heldIds.has(j.id)
     // 一覧に加えていない処理は、一覧へ加える操作を示す（その処理の操作は、一覧に加えた後に行う）
     const showHeld = isHeld && held?.jobs ? (
-      <Button variant="outline" size="sm" onClick={held.jobs.onShow} data-item-action="add">
+      // 加えた後に同じ位置に来る「状態を確認」と、別の要素にする（同じ要素のままだと、フォーカスが「状態を確認」に残る）
+      <Button key="add" variant="outline" size="sm" onClick={held.jobs.onShow} data-item-action="add">
         {en ? "Add to list and check" : "一覧に加えて確かめる"}
       </Button>
     ) : undefined
@@ -673,7 +674,7 @@ function OperationalDashboard({
   const rejectedId = React.useRef<string | null>(null)
   const root = React.useRef<HTMLDivElement>(null)
   const issuesKeeper = useFocusKeeper<HTMLDivElement>("data-issue-id")
-  const queueKeeper = useFocusKeeper<HTMLUListElement>("data-application-id")
+  const queueKeeper = useFocusKeeper<HTMLDivElement>("data-application-id")
   const jobsKeeper = useFocusKeeper<HTMLDivElement>("data-job-id")
 
   // 結果の読み上げ：1 つの常に置いた領域で、変化だけを伝える（行の中に読み上げの領域を作らない）
@@ -737,10 +738,12 @@ function OperationalDashboard({
         }
       : null
   // 却下の確認を閉じた後のフォーカス。確認をやめた場合は、押した却下のボタンへ戻す。却下のボタンがなくなった場合は、同じ行の結果、
-  // 行の名前、領域の見出しの順に探す（行のほかの操作へは移さない）
+  // 行の名前、領域の見出しの順に探す（行のほかの操作へは移さない）。上の領域の読み込みの間は、一覧が見えない状態で文書に残る
+  // （AnalysisRegion の inert）。その行はフォーカスを受け取れないため、使わない
   const afterReject = () => {
     const id = rejectedId.current
-    const row = id ? root.current?.querySelector<HTMLElement>(`[data-application-id="${CSS.escape(id)}"]`) : null
+    const found = id ? root.current?.querySelector<HTMLElement>(`[data-application-id="${CSS.escape(id)}"]`) : null
+    const row = found?.closest("[inert]") ? null : found
     return focusable(
       row?.querySelector<HTMLElement>("[data-item-action=reject]") ??
         itemTextOf(row) ??
@@ -943,7 +946,9 @@ function OperationalDashboard({
             {queueHold.waiting ? (
               <UnavailableNotice region={queue} waiting={queueHold.waiting} what={labels.queue} locale={locale} onShow={queueHold.show} />
             ) : queue.data ? (
-              queue.data.rows.length === 0 ? (
+              // フォーカスの保持の範囲は、最後の申込がなくなっても残る要素にする（見出しへフォーカスを移す）
+              <div ref={queueKeeper.ref} {...queueKeeper.handlers} className="min-w-0">
+              {queue.data.rows.length === 0 ? (
                 <p className="text-ui text-muted-foreground" data-testid="ops-queue-empty">
                   {en ? `No ${labels.item}s are awaiting action.` : `${labels.queue}はありません。`}
                 </p>
@@ -951,7 +956,7 @@ function OperationalDashboard({
                 (() => {
                   // 処理の操作を示さない利用者（hidden）にも、一覧は示す（操作だけを除く）
                   const list = (control: { disabled: boolean; "aria-describedby"?: string } | null) => (
-                    <ul ref={queueKeeper.ref} {...queueKeeper.handlers} className="flex max-w-4xl flex-col divide-y divide-border" aria-label={labels.queue} data-testid="ops-queue-list">
+                    <ul className="flex max-w-4xl flex-col divide-y divide-border" aria-label={labels.queue} data-testid="ops-queue-list">
                       {queue.data!.rows.map((r) => (
                         <QueueItem
                           key={r.id}
@@ -981,7 +986,8 @@ function OperationalDashboard({
                     </RestrictedAction>
                   )
                 })()
-              )
+              )}
+              </div>
             ) : (
               <div className="h-48" />
             )}
