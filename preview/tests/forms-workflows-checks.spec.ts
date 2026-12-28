@@ -665,30 +665,6 @@ test.describe("confirm dialog unknown result", { tag: "@webkit" }, () => {
     await expect(action).toBeEnabled()
   })
 
-  // 前にその場所にあったのが、ボタンではない場合（製品の選択肢、文）も、押そうとした操作で、読んでいない変更を確かめたことにしない
-  test("confirm dialog: the review button that appears takes no pointer for 0.5 s; the keyboard works at once", { tag: "@webkit" }, async ({ page }) => {
-    await page.getByTestId("c-open-x").click()
-    const dialog = page.getByTestId("c-dialog")
-    await openedOverlay(dialog)
-    const review = dialog.getByRole("button", { name: "変更後の内容を確かめました" })
-    // 現れた次の描画で読む（0.5 秒の間に、必ず読む）
-    const reached = await page.getByTestId("c-open-y").evaluate(async (e: HTMLElement) => {
-      e.click()
-      const button = () => document.querySelector<HTMLElement>("[data-slot=confirm-action-changed] button")
-      while (!button()) await new Promise(requestAnimationFrame)
-      const box = button()!.getBoundingClientRect()
-      return button()!.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
-    })
-    expect(reached).toBe(false)
-    await review.focus()
-    await page.keyboard.press("Enter")
-    await expect(review).toHaveAttribute("aria-pressed", "true")
-    await page.getByTestId("c-open-x").evaluate((e: HTMLElement) => e.click())
-    await acceptsPointer(review)
-    await review.click()
-    await expect(review).toHaveAttribute("aria-pressed", "true")
-  })
-
   // 修正の前は、アイコンの右の列の幅（390px の画面で 100px）しかなく、WebKit で 1 行に 1 文字になった（高さ 580px）
   test("confirm dialog: with text of 200 % at 390 px, the review button uses the width of the notice; at the usual size it begins under the text", { tag: "@webkit" }, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
@@ -1159,6 +1135,35 @@ test.describe("Data Browsing integration", { tag: "@webkit" }, () => {
     await expect(dialog).toContainText(`顧客 ${before - 1}`)
     await expect(unknown).toBeVisible()
     await expect(action).toHaveCount(0)
+  })
+
+  // 名前の入力欄が下のボタンとの間にあるため、知らせのボタンは、前にボタンがなかった場所に現れる
+  test("workspace deletion: the review button that appears takes no pointer for 0.5 s; the keyboard works at once", { tag: "@webkit" }, async ({ page }) => {
+    await openApp(page, "page=settings")
+    await page.getByTestId("workspace-delete").click()
+    const dialog = page.getByTestId("workspace-delete-dialog")
+    await openedOverlay(dialog)
+    // 現れた次の描画で読む（0.5 秒の間に、必ず読む）
+    await page.evaluate(() => {
+      const w = window as unknown as { __reached: Promise<boolean> }
+      w.__reached = (async () => {
+        let button: Element | null = null
+        while (!(button = document.querySelector("[data-slot=confirm-action-changed] button"))) await new Promise(requestAnimationFrame)
+        const box = button.getBoundingClientRect()
+        return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+      })()
+    })
+    await redraw(page, "archiveCustomer", () => page.evaluate(() => void (location.hash = "/forms-app?page=settings&draw=1")))
+    expect(await page.evaluate(() => (window as unknown as { __reached: Promise<boolean> }).__reached)).toBe(false)
+    const review = dialog.getByRole("button", { name: "変更後の内容を確かめました" })
+    await review.focus()
+    await page.keyboard.press("Enter")
+    await expect(review).toHaveAttribute("aria-pressed", "true")
+    await redraw(page, "archiveCustomer", () => page.evaluate(() => void (location.hash = "/forms-app?page=settings&draw=2")))
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await acceptsPointer(review)
+    await review.click()
+    await expect(review).toHaveAttribute("aria-pressed", "true")
   })
 
   test("export of all rows with personal data: the number changes while confirming; an equal number is not a change", { tag: "@webkit" }, async ({ page }) => {
