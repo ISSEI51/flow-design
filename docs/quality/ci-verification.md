@@ -358,33 +358,34 @@ staticの `full-reuse.test.mjs` は、このrepositoryのlaneの入力で参照�
 
 失敗したIDと原ログを先に固定する。失敗位置、期待値、実際値、到達済みと未到達の操作を記録し、製品コード・試験コード・環境のどこに原因があるかを調べる。環境由来と判断するときも条件と影響範囲を実測する。原因不明のまま全件を再実行して成功を待たない。製品または試験を修正した場合は新しいSHAの候補として検品する。
 
-原因が分からないまま受け入れている失敗は、Linux WebKitの "Target crashed" である（2026-12-19に記録、2026-12-28に更新）。
+原因が分からないまま受け入れている失敗は、Linux WebKitのweb processの異常終了である（2026-12-28に更新）。
 
 | run、lane | test | 最後の操作 | 応答がない時間 |
 | --- | --- | --- | --- |
-| 50229050497、`components-webkit` | `data-display.spec.ts:951` [webkit-mobile] | 見出しのcheckboxのclick（clickの実行中） | 約28秒 |
-| 51057343085、`pages-webkit` | `pages-analytics-comparison.spec.ts:241` [webkit] | Selectの選択肢「今月」のclick（clickは戻り、次のevaluateに応答がない） | 約27秒 |
-| 52174630833、`pages-webkit-1` | `pages-app-flows.spec.ts:563` [webkit] | Sidebarのlink「業務の状況」のclick（要素の静止を待つ間） | 約25秒 |
+| 50229050497、`components-webkit` | `data-display.spec.ts:951` [webkit-mobile] | 見出しのcheckboxのclick | 約28秒 |
+| 51057343085、`pages-webkit` | `pages-analytics-comparison.spec.ts:241` [webkit] | Selectの選択肢「今月」のclick | 約27秒 |
+| 52174630833、`pages-webkit-1` | `pages-app-flows.spec.ts:563` [webkit] | Sidebarのlink「業務の状況」のclick | 約25秒 |
+| 52213742626、`pages-webkit-3` | `pages-analytics-overview.spec.ts:993` [webkit] | 業務データの変更の後、失敗の表示を待つ間 | 約35秒 |
 
-- 事実: 3件とも、clickの前後でpageの応答が止まり、testが期限（30秒）を超え、その1〜5秒後に "Target crashed" になった。run 52174630833では、この文字列はtraceだけにあり、`raw.log` と `report.json` には "Target page, context or browser has been closed" とある。WebKit 27.2（webkit-2388）、runner image 20261129.29.1、workers 2は同じである。画面、test、runnerのCPUの機種は同じではない。もう一方のworkerのtestは、その間もすべて合格した。
-- 事実: 応答がない間に `heartbeat.jsonl`（60秒ごと）の標本があるのは、run 51057343085だけである（12:36:31Z）。空きメモリは12.0 GBで、diskの使用量は前の標本より6,862 MiB多く、次の標本では6,743 MiB減った。同じlaneの他の増加は、最初の1分（707 MiB）を除いて82 MiB以下である。下の比較で測ったcoreは6.8〜7.1 GB（6,446〜6,740 MiB）だった。
-- 事実: 2026-12-14から2026-12-28T01:40Zまでに作られたQualityの412 run（12件はjobの開始前に取り消し）で、結果が出たWebKitのlane（`ssr` を除く）は1,102件、"Target crashed" はこの3件（約367件に1件）である。`ssr` の354件とChromiumのlaneでは0件だった。APIの一覧では1,105件と355件になる。run 49198518588のattempt 2が、実行し直していないattempt 1の4件をもう一度示すためである。
-- 事実（CIで故意に起こした比較）: pageのJavaScriptを無限loopにすると、"Target crashed" にはならず、testと `afterEach` の両方が期限を超える（4回のrunの14件すべて。最後のrunは52209525723）。web processをsignal（SIGABRT、SIGILL、SIGTRAP）で終わらせると、`systemd-coredump` がcoreを保存する20〜30秒の間clickに応答がなく、その後に "Target crashed" になる（12件すべて）。`kill` で送ったSIGSEGVではweb processは終わらず、testは合格した。実際のメモリアクセス違反は、この収集では確かめていない。
-- 推測: run 51057343085では、応答がない間にcoreを書いていた可能性が非常に高い。他の2件は、応答がない間の標本がないため、diskの使用量からは判断できない。3件とも、clickの前後でweb processが異常終了したもので、画面のcodeの無限loopではないと考える。signalとstackは残っていないため、異常終了の原因は分からない。registryとpreviewのcodeを読んだ範囲では、止まらない処理は見つからなかった（Base UI、React、TanStackのcodeは調べていない）。PlaywrightとWebKitの公開の課題にも、条件が一致するものは見つからなかった。
+- 事実: 4件とも、testの開始から約5〜7秒後に応答が止まり、testが期限（30秒）を超えた。"Target crashed" の文字列は、`raw.log` にない場合と、traceにもない場合（run 52213742626）がある。同じlaneの他のtestはすべて合格した。
+- 事実（4件目の記録）: ゴミ集めの補助thread（`HeapHelper`）がアドレス `0xd0` を読み、signal 11で終わった。位置は `libWPEWebKit` の `+0x121c487` である。main threadはJavaScriptの実行中だった。応答がない時間は、`systemd-coredump` がcoreを保存する時間を含む。
+- 事実: 2026-12-14から2026-12-28T01:40Zまでに結果が出たWebKitのlane（`ssr` を除く）は1,102件で、異常終了は3件（約367件に1件）だった。4件目はその後のrunである。
+- 推測: 機械語から、ゴミ集めが、すでに解放したか、初期化していないobjectをたどったと考える。WebKitの不具合で、画面のcodeの無限loopではないと考える。故意に起こした無限loopは "Target crashed" にならず（14件中0件）、signalで終わらせたweb processはなった（12件すべて。run 52209525723）。1〜3件目にはsignalとstackがなく、同じ原因かは分からない。
+- 事実（再現の試み）: 同じ版のWebKitで、ゴミ集めの回数、対象、解放の時期を変える設定（`JSC_*`）をweb processに渡し、失敗したtestとそのfile、画面を開き直し続けるpage、objectを作り続けるpageを、CIの5回のrun（約18分のjobが19件）で繰り返したが、異常終了は1件も起きなかった。手元のLinux containerでは、画面を開き直すpageだけを約8分実行し、同じ結果だった。19件のうち4件は、pageが遅くなりすぎてtestの大半が失敗した。通常の割合も低いため、これらの設定で起きないとは言えない。再現できないため、新しいWebKit（Playwright 1.66.1）や、ゴミ集めの設定の変更で防げるかは比べていない。
 - 残る危険: 同じ割合で、どのWebKitのtestでも起こりうる。起きたlaneと全件のrunは失敗する。
 
-次に起きたときは、laneのartifactの `webkit-records/` を読む（`scripts/verify/webkit-records.mjs`。WebKitのlaneでtestが失敗した場合だけ `records.json` を作る。laneの結果は変えない）。
+次に起きたときは、"Target crashed" の文字列だけで探さず、laneのartifactの `webkit-records/records.json` の `cores` を見る（`scripts/verify/webkit-records.mjs`。WebKitのlaneでtestが失敗した場合だけ作る。laneの結果は変えない）。
 
 | 記録 | 意味 |
 | --- | --- |
-| `records.json` の `cores` にweb processがあり、同じ時刻の `kernel` に `WatchDogQueue` の行がない | web processが異常終了した。`signal` がその種類である。`<pid>.txt` の最初のTIDが、signalを受けたthreadである。TIDがpidと同じならmain threadである |
+| `cores` にweb processがあり、同じ時刻の `kernel` に `WatchDogQueue` の行がない | web processが異常終了した。`signal` がその種類である。`<pid>.txt` の最初のTIDが、signalを受けたthreadである。signal 11、`kernel` の `HeapHelper`（thread名）、`+0x121c487` がそろえば、4件目と同じ位置である（原因は違う場合がある） |
 | `<pid>.live.txt` がある | browserを閉じた後もweb processが動き続けていた。`cpuSeconds` が2回の `SAMPLE` の間に経過時間と同じだけ増えていれば処理が終わらない状態、増えていなければ待ったままの状態である |
-| 上の `<pid>.live.txt` のmain thread（最初のTID）に `libWPEWebKit` の `+0x33d88c3` のframeがある | JavaScriptの実行中である。traceの最後の操作から、その処理を探す。このframeがなければWebKitの内部の処理である。この値は `webkit-2388`（build ID `88638421…`）だけのもので、版が変わると変わる |
+| main thread（TIDがpidと同じ）のstackに、moduleのないframeがあり、他のthreadにはmoduleがある | `#0` にmoduleがなければ、JavaScriptのcode自体の実行中である。`#1` 以降だけなら、JavaScriptがWebKitを呼び出した（WebKitの中で待っている場合もある）。どのthreadにもmoduleがなければcoreが不完全で、この行は使えない。異常終了したのは最初のTIDのthreadで、それがmain threadでなければ、main threadのstackは同じ時に動いていた処理だけを示す |
 | `signal` が5で、同じ時刻の `kernel` に `WatchDogQueue … trap int3` がある | 異常終了ではない。browserを閉じて10秒後も動いているweb processを、WebKitが自分で終わらせた。`<pid>.live.txt` を読む |
 | `kernel` に `oom-kill` か `killed process` がある | メモリの不足でkernelが終わらせた |
 | `cores`、`live`、`kernel` がすべて空 | どちらも起きていないか、SIGKILLで終わった（coreは残らない）。`errors` に収集の失敗がないことを確かめる |
 
-- `libWPEWebKit` には関数名がない。同じbuild IDであれば、module内の位置（`+0x…`）をrunの間で比べられる。同じ位置が2件続けば、その位置を添えてWebKitかPlaywrightに報告できる。
+- `libWPEWebKit` には関数名がない。位置（`+0x…`）は、build IDが同じrunの間だけで比べられる（上の値は `webkit-2388`、build ID `88638421…`）。4件目と同じ位置がもう一度記録されたら、その位置と記録をリポジトリの所有者に渡す。リポジトリの所有者が、WebKitかPlaywrightへの報告を判断する。
 - 上限: coreの読み取りは最初の3件、動いているprocessは最初の3件、stackは1回100 KB、全体で300秒。`records.json` はcoreを読む前にも書くため、300秒で打ち切られてもsignalとkernelのlogは残る（この場合 `seconds` がない）。coreはメモリと環境変数を含むため、stackを読んだ後に消し、artifactに入れない。
 - rootは、`elfutils`（0.5 MB）の導入と、動いているprocessのstackの読み取り（`ptrace_scope` が1のため）だけに使う。読むのは、browserが終わって親がpid 1になり、1秒以上残るprocessだけである。runnerが別の親を割り当てた場合、`<pid>.live.txt` は作られない。
 - 費用（run 52209525723）: 合格したlaneでは、監視のprocessのCPU時間が128秒で0.38秒、収集は0秒、fileは増えない。失敗したlaneでは、coreが2件で45.6秒と62 KB、無限loopが3件で0.1秒と217 KBである。

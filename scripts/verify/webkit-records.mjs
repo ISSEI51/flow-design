@@ -53,7 +53,7 @@ const installReader = (run) => {
   catch { run("sudo", ["-n", "env", "NEEDRESTART_SUSPEND=1", "DEBIAN_FRONTEND=noninteractive", "apt-get", "-o", "DPkg::Lock::Timeout=30", "install", "-y", "--no-install-recommends", "elfutils"]) }
 }
 // -m, -b: module, build ID and offset of each frame. The library has no symbols; the offsets are the same in every run.
-const STACK = ["-m", "-b", "-n", "128"]
+const STACK = ["-m", "-b", "-n", "256"]
 
 /** One look at the processes. seen: the web processes without a parent at the last look. A closing page is there for less than one second. */
 export function look({ out, seen, done, host: { run, sleep, processes } = host }) {
