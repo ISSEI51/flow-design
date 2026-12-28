@@ -80,7 +80,11 @@ const holdSettling = (page: Page) =>
   })
 /** 止めた時間を進める（実際の 0.5 秒）。別の操作の位置に来た操作がある場合（moved）は、止めた操作があったことも確かめる */
 const letSettle = async (page: Page, moved = true) => {
-  const stopped = await page.evaluate(() => (window as Any).__letSettle() as number)
+  // 0.5 秒は、描画の次のフレームから数え始める。その前に進めると、まだ始まっていない時間を数えない
+  const stopped = await page.evaluate(async () => {
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame)
+    return (window as Any).__letSettle() as number
+  })
   if (moved) expect(stopped).toBeGreaterThan(0)
 }
 const harness = (page: Page, file: string) =>
