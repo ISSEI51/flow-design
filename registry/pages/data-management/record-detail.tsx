@@ -525,7 +525,8 @@ function RecordDetailBody(props: RecordDetailProps) {
         description={deleteDescription(impact.data, impact.status, locale)}
         confirmLabel={t("顧客を削除")}
         targetKey={deleteKey}
-        blockedReasonKind={impact.status === "ready" ? restrictionKindOf(archiving) : null}
+        // 影響を示していない間は、変わった内容も確かめられない。prerequisite は、理由を見える文で示し、「変更後の内容を確かめました」を待たせる
+        blockedReasonKind={impact.status === "ready" ? restrictionKindOf(archiving) : "prerequisite"}
         blockedReason={
           impact.status === "loading" || impact.status === "idle"
             ? t("削除の影響を確かめています")

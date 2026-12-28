@@ -583,6 +583,16 @@ test.describe("confirm dialog unknown result", { tag: "@webkit" }, () => {
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false)
     await page.keyboard.press("Tab")
     await expect(dialog.getByRole("button", { name: "閉じる" })).toBeFocused()
+    // 結果が不明の間は、実行できない理由を示さない。対象が変わっても、「変更後の内容を確かめました」は、示していない理由を待たない
+    for (const id of ["c-kind", "c-block", "c-open-y"]) await page.getByTestId(id).evaluate((e: HTMLElement) => e.click())
+    await expect(dialog).toContainText("Yを削除しますか？")
+    await expect(dialog).not.toContainText("削除する権限がなくなりました")
+    const review = dialog.getByRole("button", { name: "変更後の内容を確かめました" })
+    await expect(review).not.toHaveAttribute("aria-disabled", "true")
+    await expect(review).not.toHaveAttribute("aria-describedby")
+    await acceptsPointer(review)
+    await review.click()
+    await expect(review).toHaveAttribute("aria-pressed", "true")
   })
 
   // PERM-2：権限の不足などで実行できない間は、理由を示し、実行のボタンを Focusable Disabled にする

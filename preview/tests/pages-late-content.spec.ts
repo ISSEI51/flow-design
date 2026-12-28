@@ -579,7 +579,6 @@ test.describe("an action is available only while its effect can be read", { tag:
   }
 })
 
-// 確認の始めから終わりまでの、すべてのフレーム（応答を保留しない。通常の応答時間）
 // 「変更後の内容を確かめました」は、変更後の内容を読める間だけ押せる。隠している間の押下を、確かめたことにしない
 test.describe("the changed details of a confirmation can be reviewed only while they can be read", { tag: "@webkit" }, () => {
   const KIND = "members.bulk-change-role"
@@ -782,6 +781,7 @@ test.describe("the changed details of a confirmation can be reviewed only while 
   })
 })
 
+// 確認の始めから終わりまでの、すべてのフレーム（応答を保留しない。通常の応答時間）
 test.describe("every frame of a check of access", { tag: "@webkit" }, () => {
   const cases: [string, string, (page: Page) => Promise<unknown>, string][] = [
     ["invitation", "members-invite-dialog", (page) => page.getByTestId("members-invite").click(), "閲覧者"],

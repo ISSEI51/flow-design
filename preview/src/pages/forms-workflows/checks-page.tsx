@@ -444,6 +444,7 @@ function ConfirmCase() {
   const [target, setTarget] = useState<string | null>(null)
   const [done, setDone] = useState<string[]>([])
   const [blocked, setBlocked] = useState(false)
+  const [kind, setKind] = useState<"authorization" | null>(null)
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button size="sm" variant="secondary" onClick={() => setBlocked((b) => !b)} data-testid="c-block">
@@ -458,6 +459,9 @@ function ConfirmCase() {
       <Button size="sm" variant="secondary" onClick={() => setTarget(null)} data-testid="c-close">
         閉じる（製品の処理）
       </Button>
+      <Button size="sm" variant="secondary" onClick={() => setKind((k) => (k ? null : "authorization"))} data-testid="c-kind">
+        理由の種類を{kind ? "外す" : "付ける"}（blockedReasonKind）
+      </Button>
       <ConfirmActionDialog
         open={target !== null}
         onOpenChange={(o) => !o && setTarget(null)}
@@ -466,6 +470,7 @@ function ConfirmCase() {
         targetKey={target ?? undefined}
         variant="destructive"
         blockedReason={blocked ? "削除する権限がなくなりました。管理者に権限を確認してください。" : undefined}
+        blockedReasonKind={kind}
         data-testid="c-dialog"
         onConfirm={async ({ targetKey }) => {
           // 検品から { unknown: "..." } や { error: "..." } を渡すと、その結果を返す
