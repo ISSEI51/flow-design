@@ -113,16 +113,16 @@ const INTERACTION_EVENTS = ["pointerdown", "keydown", "wheel", "touchmove", "foc
  * 位置やフォーカスを後から復元する処理が、復元の前に利用者が操作を始めたかを知るために使う。
  * 復元の処理が自分でフォーカスを移す前に、監視を解除する（自分のフォーカスの移動を操作として扱わない）。
  */
-function watchUserInteraction(onInteract: () => void) {
+function watchUserInteraction(onInteract: () => void, types: readonly string[] = INTERACTION_EVENTS) {
   const options = { capture: true, passive: true } as const
   const stop = () => {
-    for (const type of INTERACTION_EVENTS) document.removeEventListener(type, handler, options)
+    for (const type of types) document.removeEventListener(type, handler, options)
   }
   const handler = () => {
     stop()
     onInteract()
   }
-  for (const type of INTERACTION_EVENTS) document.addEventListener(type, handler, options)
+  for (const type of types) document.addEventListener(type, handler, options)
   return stop
 }
 
@@ -427,27 +427,65 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
       if (!this.returning) this.returnFocus()
       // 確認の後でない場合（最初の読み込みなど）は、続きの読み込みを待たない
       if (settling && this.checked && this.place) {
-        // 内容を表示した描画の後に、製品が、外れていたフォーカスを元の操作へ戻すことがある（ダッシュボードの一覧など）。
-        // 利用者の操作として扱わないように、監視を止め、製品の effect が終わる、2 回後の描画から始め直す
-        if (prev.hidden) this.unwatch()
-        this.watch(2)
+        // 内容を表示した描画の後に、製品が、外れていたフォーカスを元の操作へ戻すことがある（ダッシュボードの一覧など）
+        if (prev.hidden || !this.stopWatching) this.watchShown()
       } else this.end()
     } else this.watch()
   }
 
   /** 監視は、次の描画から始める（内容が外れたことによる、画面からのフォーカスの移動を、利用者の操作として扱わない） */
-  private watch(frames = 1) {
+  private watch() {
     if (!this.place || this.stopWatching || this.frame) return
     this.frame = requestAnimationFrame(() => {
       this.frame = 0
-      if (frames > 1) return this.watch(frames - 1)
-      this.stopWatching = watchUserInteraction(() => {
-        this.stopWatching = null
-        this.place = null
-        // 内容を表示した後の操作：続きの領域が届いても、フォーカスを、見えている場所の外の操作へ動かさない
-        if (!this.props.hidden) this.origin = null
+      this.stopWatching = watchUserInteraction(this.forget)
+    })
+  }
+
+  /**
+   * 内容を表示し、残りの領域を待つ間（settling）の監視。フォーカスの移動だけは、製品の effect と、自分の returnFocus が終わる、
+   * 2 回後の描画まで数えない。ほかの操作は、すぐに数える。上のイベントを伴わないスクロール（支援技術、ページ内の検索など）も、
+   * 2 回後の描画から数える（自分と製品が合わせた位置を、始まりの位置とする）
+   */
+  private watchShown() {
+    this.unwatch()
+    const stops = [watchUserInteraction(this.forget, INTERACTION_EVENTS.filter((type) => type !== "focusin"))]
+    this.stopWatching = () => stops.forEach((stop) => stop())
+    this.frame = requestAnimationFrame(() => {
+      this.frame = requestAnimationFrame(() => {
+        this.frame = 0
+        stops.push(watchUserInteraction(this.forget, ["focusin"]), this.watchScroll())
       })
     })
+  }
+
+  /**
+   * 高さの変化で説明できないスクロールを、利用者の操作とする。内容の高さが変わると、ブラウザ（スクロールアンカー、範囲の端）か製品が、
+   * その変化の分まで位置を合わせるため、変化の分以内の移動は数えない。画面の中の、横にスクロールする領域（表など）は、記録した横の位置（範囲が狭い場合は、その端）から
+   * 動いたときに、利用者の操作とする
+   */
+  private watchScroll() {
+    const { element, sideways } = this.place ?? {}
+    if (!element || !sideways) return () => {}
+    const read = () => [element.scrollTop, element.scrollHeight, element.clientHeight]
+    let last = read()
+    const onScroll = ({ target }: Event) => {
+      const next = read()
+      const [moved, content, area] = next.map((value, i) => Math.abs(value - last[i]))
+      last = next
+      const inside = target instanceof HTMLElement && target !== element && this.props.root.current?.contains(target) ? target : null
+      const left = inside && Math.min(sideways.find(({ find }) => find?.() === inside)?.left ?? 0, inside.scrollWidth - inside.clientWidth)
+      if (!this.props.hidden && (moved > content + area + 1 || (left !== null && Math.abs(inside!.scrollLeft - left) > 1))) this.forget()
+    }
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true })
+    return () => document.removeEventListener("scroll", onScroll, { capture: true })
+  }
+
+  private forget = () => {
+    this.unwatch()
+    this.place = null
+    // 内容を表示した後の操作：続きの領域が届いても、フォーカスを、見えている場所の外の操作へ動かさない
+    if (!this.props.hidden) this.origin = null
   }
 
   componentWillUnmount() {
@@ -486,10 +524,9 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     const target = document.activeElement === this.heading() ? origin.find() : null
     if (target) {
       // 自分で移すフォーカスを、利用者の操作として扱わない（続きの読み込みを待つ間も、位置の記録を残す）
-      this.stopWatching?.()
-      this.stopWatching = null
+      this.unwatch()
       target.focus({ preventScroll: true })
-      this.watch()
+      if (this.place) this.watchShown()
     }
     if (origin.selection && target && target === document.activeElement) (target as HTMLInputElement).setSelectionRange(...origin.selection)
     if (!target && tries && document.activeElement === this.heading()) this.returning = requestAnimationFrame(() => this.returnFocus(tries - 1))

@@ -486,6 +486,30 @@ test.describe("成功した権限の確認の後の、読んでいた場所", { 
     expect(Math.abs((await topOfReject(page)) - before)).toBeLessThanOrEqual(1)
   })
 
+  // 切断ではない失敗。利用者がイベントを伴わずにスクロールした（支援技術、ページ内の検索など）後に、製品が、業務の変更で取得し直す
+  test("Operational Dashboard: after a scroll without other events, the page does not move when a failed region is requested again and answers", async ({ page }) => {
+    await open(page, screens["Operational Dashboard"].route)
+    await readReject(page)
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await startCheck(page)
+    await page.evaluate(() => window.__fdReference!.control.failAlways("analytics.operations", "unavailable"))
+    await finishCheck(page)
+    const failure = page.getByTestId("ops-workload").getByRole("alert")
+    await expect(failure).toBeAttached()
+    for (let i = 0; i < 3; i++) await frames(page)
+    await h1(page).evaluate((e) => e.scrollIntoView({ behavior: "instant" }))
+    await frames(page)
+    const at = await mainTop(page)
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.failAlways("analytics.operations", null)
+      c.updateCustomer(c.data().customers.find((x) => x.workspaceId === "ws_hq")!.id, { note: "changed" })
+    })
+    await expect(failure).toHaveCount(0)
+    await ready(page)
+    expect(Math.abs((await mainTop(page)) - at)).toBeLessThanOrEqual(1)
+  })
+
   // 機能の状態だけが失敗し、対応の待ち行列を表示している。状態を取得し直す間、待ち行列をもう一度隠す。切断の検出でも取得し直すため、
   // 接続が戻る前にもう一度失敗することがある（その間に製品が行の操作へ戻したフォーカスを、利用者の操作として扱わない）
   for (const what of ["place", "focus"] as const) for (const again of [false, true])

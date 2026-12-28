@@ -586,15 +586,117 @@ test.describe("確認の間のフォーカス", { tag: "@webkit" }, () => {
       await checkWithoutHistory(page)
       await expect(h1(page)).toBeFocused()
       await twoFrames(page)
+      // 読み込みの表示が履歴に替わるとき、WebKit は、応答の時刻によって、自分のスクロールアンカーで動くことがある（v0.2.4 でも同じ）。
+      // 画面が動かしたかどうかだけを確かめるため、止める
+      const at = await main.evaluate((e) => {
+        e.style.setProperty("overflow-anchor", "none")
+        return e.scrollTop
+      })
+      // スクロールしない（スクロールは、イベントがなくても操作として扱うため、ここではイベントの監視だけを確かめる）
       await act(page)
-      await main.evaluate((e) => (e.scrollTop = 20))
       await historyAnswers(page)
       await page.evaluate(() => window.__fdReference!.control.settle())
       await expect(more).toBeAttached()
-      // WebKit は、取り消さない wheel の既定の動作でも少し動くことがある
-      expect(await main.evaluate((e) => e.scrollTop)).toBeLessThan(70)
+      // 前の場所は、100px 以上離れている。WebKit は、取り消さない wheel の既定の動作でも少し動くことがある
+      expect(Math.abs((await main.evaluate((e) => e.scrollTop)) - at)).toBeLessThan(50)
       await expect(h1(page)).toBeFocused()
     })
+
+  // 内容を表示した直後の操作。この間は、フォーカスの移動だけを数えない（製品と画面が、フォーカスを戻すため）
+  for (const type of ["wheel", "keydown", "pointerdown"] as const)
+    test(`Record Detail: after a ${type} in the first frame that shows the details, neither the page nor the focus moves when the history answers`, async ({ page }) => {
+      await openHistory(page, "data.detail&customerId=cus_0077")
+      const main = page.getByTestId("app-main")
+      const more = page.getByTestId("record-detail-activity-more")
+      await more.focus()
+      await main.evaluate((e) => (e.scrollTop = e.scrollHeight))
+      await page.evaluate((type) => {
+        let hidden = false
+        const seen = new MutationObserver(() => {
+          const shown = document.querySelector("[data-testid=record-detail-edit]") !== null
+          hidden ||= !shown
+          if (!hidden || !shown) return
+          seen.disconnect()
+          const area = document.querySelector("[data-testid=app-main]")!
+          const init = { bubbles: true }
+          area.dispatchEvent(type === "wheel" ? new WheelEvent(type, init) : type === "keydown" ? new KeyboardEvent(type, { ...init, key: "PageUp" }) : new PointerEvent(type, init))
+          area.scrollTop = 20
+          area.setAttribute("data-test-acted", "")
+        })
+        seen.observe(document.body, { childList: true, subtree: true })
+      }, type)
+      await checkWithoutHistory(page)
+      await expect(main).toHaveAttribute("data-test-acted", "")
+      await historyAnswers(page)
+      await page.evaluate(() => window.__fdReference!.control.settle())
+      await expect(more).toBeAttached()
+      expect(await main.evaluate((e) => e.scrollTop)).toBeLessThan(70)
+      await expect(more).not.toBeFocused()
+    })
+
+  // イベントを伴わないスクロール（支援技術、ページ内の検索など）。高さが同じ描画で変わっても、変化の分より大きい移動は、利用者の操作とする
+  for (const height of [0, 100])
+    test(`Record Detail: after a scroll without other events${height ? " in the frame in which the height changes" : ""} while the history loads, neither the page nor the focus moves`, async ({ page }) => {
+      await openHistory(page, "data.detail&customerId=cus_0077")
+      const main = page.getByTestId("app-main")
+      const more = page.getByTestId("record-detail-activity-more")
+      await more.focus()
+      await main.evaluate((e) => (e.scrollTop = e.scrollHeight))
+      await checkWithoutHistory(page)
+      for (let i = 0; i < 5; i++) await twoFrames(page)
+      await h1(page).evaluate((e, height) => {
+        if (height) document.querySelector("[data-testid=record-detail]")!.appendChild(document.createElement("div")).style.cssText = `flex:none;height:${height}px`
+        e.scrollIntoView({ behavior: "instant" })
+      }, height)
+      await twoFrames(page)
+      const at = await main.evaluate((e) => e.scrollTop)
+      await historyAnswers(page)
+      await page.evaluate(() => window.__fdReference!.control.settle())
+      await expect(more).toBeAttached()
+      expect(Math.abs((await main.evaluate((e) => e.scrollTop)) - at)).toBeLessThanOrEqual(1)
+      await expect(h1(page)).toBeFocused()
+    })
+
+  test("Record Detail: after a table scrolls sideways without other events while the history loads, it stays there", async ({ page }) => {
+    await openHistory(page)
+    // 契約の表が横にスクロールする幅にする
+    await page.setViewportSize({ width: 390, height: 600 })
+    const table = page.getByTestId("record-detail").locator("[data-slot=table-container]").first()
+    const left = () => table.evaluate((e) => Math.round(e.scrollLeft))
+    await table.evaluate((e) => (e.scrollLeft = 100))
+    expect(await left()).toBe(100)
+    await checkWithoutHistory(page)
+    await expect.poll(left).toBe(100)
+    for (let i = 0; i < 5; i++) await twoFrames(page)
+    await table.evaluate((e) => (e.scrollLeft = 30))
+    await twoFrames(page)
+    await historyAnswers(page)
+    await page.evaluate(() => window.__fdReference!.control.settle())
+    expect(await left()).toBe(30)
+  })
+
+  test("Record Detail: a change of the height and a scroll of another area while the history loads do not count as an action of the reader", async ({ page }) => {
+    await openHistory(page, "data.detail&customerId=cus_0077")
+    const main = page.getByTestId("app-main")
+    const more = page.getByTestId("record-detail-activity-more")
+    await more.focus()
+    await main.evaluate((e) => (e.scrollTop = e.scrollHeight))
+    const before = await topOf(page, "record-detail-activity")
+    await checkWithoutHistory(page)
+    for (let i = 0; i < 5; i++) await twoFrames(page)
+    // 読んでいる場所より上が高くなる（位置を合わせるのは、ブラウザ）。同時に、画面の中の別の領域がスクロールする
+    await page.getByTestId("record-detail").evaluate((root) => {
+      const area = document.createElement("div")
+      area.style.cssText = "flex:none;height:100px;overflow:auto"
+      area.innerHTML = '<div style="height:1000px"></div>'
+      root.prepend(area)
+      area.scrollTop = 500
+    })
+    for (let i = 0; i < 3; i++) await twoFrames(page)
+    await historyAnswers(page)
+    await expect.poll(async () => Math.abs((await topOf(page, "record-detail-activity")) - before)).toBeLessThanOrEqual(1)
+    await expect(more).toBeFocused()
+  })
 
   test("Record Detail: after a wheel during the check, the focus does not move to the history when it answers later", async ({ page }) => {
     await openHistory(page, "data.detail&customerId=cus_0077")
