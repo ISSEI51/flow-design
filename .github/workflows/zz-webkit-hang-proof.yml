@@ -5,9 +5,14 @@ on:
 permissions:
   contents: read
 jobs:
-  discover:
+  crash:
+    name: core limit ${{ matrix.core }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        core: [default, unlimited]
     env:
       PREVIEW_TEST_PORT: "5489"
     steps:
@@ -20,36 +25,38 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node scripts/verify/apt-sources.mjs prune && node scripts/verify/install-browsers.mjs webkit
-      - name: Facts of the runner
-        run: |
-          set +e
-          mkdir -p "$RUNNER_TEMP/proof"
-          exec > >(tee "$RUNNER_TEMP/proof/facts.txt") 2>&1
-          cat /proc/sys/kernel/core_pattern /proc/sys/kernel/core_pipe_limit /proc/sys/kernel/yama/ptrace_scope /proc/sys/kernel/dmesg_restrict; ulimit -c; ulimit -Hc
-          coredumpctl --version | head -1; cat /etc/systemd/coredump.conf | grep -v '^#'; systemctl is-active systemd-coredump.socket; sudo systemctl status systemd-coredump.socket | head -5
-          which gdb eu-stack strace perf; uname -r; id; df -h / /mnt
-          time sudo apt-get install -y --no-install-recommends elfutils
-          time sudo apt-get install -y --no-install-recommends gdb
-          d=$(ls -d ~/.cache/ms-playwright/webkit-*); ls "$d" "$d/minibrowser-wpe" "$d/minibrowser-wpe/lib" | head -80; cat "$d/minibrowser-wpe/MiniBrowser" | head -40
-          for f in $(find "$d/minibrowser-wpe" -name 'libWPEWebKit*' -type f) $(find "$d/minibrowser-wpe" -name '*WebProcess*' -type f); do ls -la "$f"; file -b "$f" | cut -c1-200; readelf -SW "$f" | grep -E 'symtab|debug|eh_frame|build-id'; done
       - name: Tests
         run: |
           set +e
-          ulimit -c unlimited; ulimit -c
-          bash proof/sample.sh "$RUNNER_TEMP/proof/samples" & s=$!
-          DEBUG=pw:browser node node_modules/playwright/cli.js test -c preview/playwright.config.ts zz-hang-proof --project=webkit --workers=2 --reporter=list,json --trace=retain-on-failure --output="$RUNNER_TEMP/proof/test-results" 2>&1 | tee "$RUNNER_TEMP/proof/raw.log" | grep -v '\[err\]' | cut -c1-300
-          kill $s
-          sudo dmesg --time-format iso | tail -60 | grep -iE 'segf|trap|WPE|WebKit|oom|killed|core' > "$RUNNER_TEMP/proof/dmesg.txt"
-          coredumpctl list --no-pager > "$RUNNER_TEMP/proof/corelist.txt" 2>&1; sudo coredumpctl list --no-pager >> "$RUNNER_TEMP/proof/corelist.txt" 2>&1
-          time sudo coredumpctl info --no-pager > "$RUNNER_TEMP/proof/coreinfo.txt" 2>&1
+          out="$RUNNER_TEMP/proof"; mkdir -p "$out"
+          cat /usr/lib/systemd/system/systemd-coredump@.service > "$out/service.txt"
+          [ "${{ matrix.core }}" = unlimited ] && ulimit -c unlimited
+          ulimit -c
+          bash proof/ps.sh "$out/ps.log" & s=$!
+          # the second worker runs ordinary tests, as in a lane
+          node node_modules/playwright/cli.js test -c preview/playwright.config.ts zz-hang-proof pages-app-flows pages-analytics-comparison --project=webkit --workers=2 --reporter=list,json --trace=retain-on-failure --output="$out/test-results" 2>&1 | tee "$out/raw.log" | grep -E 'PROOF|crash|hang|passed|failed'
+          sleep 25; kill $s
+          sudo dmesg --time-format iso | tail -60 | grep -iE 'segf|trap|WPE|WebKit|oom|killed|core' > "$out/dmesg.txt"
+          journalctl --no-pager -o short-iso-precise -t systemd-coredump > "$out/journal.txt" 2>&1
+          coredumpctl list --no-pager | tee "$out/corelist.txt"
           sudo ls -la /var/lib/systemd/coredump
-          cat "$RUNNER_TEMP/proof/corelist.txt" "$RUNNER_TEMP/proof/dmesg.txt"
-          true
+          sudo apt-get install -y --no-install-recommends elfutils > /dev/null
+          for pid in $(coredumpctl list --no-legend --no-pager | awk '/present/{print $5}'); do
+            coredumpctl info "$pid" --no-pager > "$out/$pid.info.txt" 2>&1
+            ( TIMEFORMAT="%R s dump $pid"; time coredumpctl dump "$pid" -o "$RUNNER_TEMP/core.$pid" > /dev/null 2>&1 ) 2>> "$out/times.log"
+            ls -ls "$RUNNER_TEMP/core.$pid" >> "$out/times.log"
+            exe=$(ls ~/.cache/ms-playwright/webkit-*/minibrowser-wpe/bin/WPEWebProcess)
+            ( TIMEFORMAT="%R s eu-stack $pid"; time eu-stack -m -n 0 --core "$RUNNER_TEMP/core.$pid" -e "$exe" > "$out/$pid.stack.txt" 2>&1 ) 2>> "$out/times.log"
+            readelf -lW "$RUNNER_TEMP/core.$pid" 2>/dev/null | awk '/LOAD/{f+=strtonum($5);m+=strtonum($6);n++}END{print n,"segments file",f,"mem",m}' >> "$out/times.log"
+            readelf -lW "$RUNNER_TEMP/core.$pid" 2>/dev/null | awk '/LOAD/' | sort -k5 -r | head -8 >> "$out/times.log"
+            rm -f "$RUNNER_TEMP/core.$pid"
+          done
+          cat "$out/times.log"; true
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/proof/report.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: proof-${{ github.run_id }}
+          name: proof-${{ matrix.core }}-${{ github.run_id }}
           path: ${{ runner.temp }}/proof/
           retention-days: 7

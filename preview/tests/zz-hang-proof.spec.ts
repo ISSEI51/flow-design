@@ -30,7 +30,14 @@ async function button(page: Page, kind: string) {
 }
 const webProcesses = () => execFileSync("ps", ["-eo", "pid=,ppid=,etimes=,comm="], { encoding: "utf8" }).split("\n").filter((l) => /WebProc|WebKitWeb/.test(l))
 
-for (const kind of ["loop", "alloc", "layout", "mutation"])
+/** The MiniBrowser of this worker: this process → pw_run.sh → MiniBrowser */
+function browserOf() {
+  const rows = execFileSync("ps", ["-eo", "pid=,ppid=,comm="], { encoding: "utf8" }).trim().split("\n").map((l) => l.trim().split(/\s+/))
+  const below = new Set([String(process.pid)])
+  for (let i = 0; i < 6; i++) for (const [pid, ppid] of rows) if (below.has(ppid)) below.add(pid)
+  return rows.find(([pid, , comm]) => below.has(pid) && comm === "MiniBrowser")?.[0]
+}
+for (const kind of ["loop", "layout"])
   test(`hang ${kind}`, { tag: "@webkit" }, async ({ page }) => {
     await button(page, kind)
     console.log(`PROOF ${kind} pressed ${new Date().toISOString()} ${JSON.stringify(webProcesses())}`)
@@ -38,13 +45,16 @@ for (const kind of ["loop", "alloc", "layout", "mutation"])
     console.log(`PROOF ${kind} click returned ${new Date().toISOString()}`)
     await expect(page.locator("#proof")).toHaveText("never")
   })
-for (const signal of ["SEGV", "ABRT", "KILL"])
+for (const signal of ["ABRT", "TRAP", "ILL", "ABRT2"])
   test(`crash ${signal}`, { tag: "@webkit" }, async ({ page }) => {
     await button(page, "none")
-    const own = webProcesses().map((l) => l.trim().split(/\s+/)).sort((a, b) => Number(a[2]) - Number(b[2]))[0]
+    const own = webProcesses().map((l) => l.trim().split(/\s+/)).filter((l) => String(l[1]) === String(browserOf())).sort((a, b) => Number(a[2]) - Number(b[2]))[0]
+    const start = Date.now()
     console.log(`PROOF ${signal} to ${own} ${new Date().toISOString()}`)
-    execFileSync("kill", [`-${signal}`, own[0]])
-    await page.locator("#proof").click()
+    execFileSync("kill", [`-${signal.replace("2", "")}`, own[0]])
+    const error = await page.locator("#proof").click().catch((e: Error) => e)
+    console.log(`PROOF ${signal} answered after ${Date.now() - start} ms: ${String(error).split("\n")[0]}`)
+    throw error
   })
 test("control passes", { tag: "@webkit" }, async ({ page }) => {
   await button(page, "none")
