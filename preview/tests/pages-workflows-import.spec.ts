@@ -515,6 +515,48 @@ test("an applied retry whose status withholds its job enters lost and focuses th
   expect(await control(page).requests("imports.retry")).toBe(1)
 })
 
+// 修正の前（v0.2.4 の候補まで）は、フォーカスが「別のファイルを取り込む」へ移り、続けて押した Enter で、答えを読む前に新しい取り込みの画面へ移った
+test("確認 of an import start answers that it started, but its job cannot be shown: the focus is on the answer, and a second Enter does not leave it", { tag: "@webkit" }, async ({ page }) => {
+  await open(page)
+  await toConfirm(page)
+  await page.evaluate(() => window.__fdReference!.control.failNext("imports.start", "network-after"))
+  await clickAccepted(page.getByTestId("import-run"))
+  await expect(page.getByTestId("import-check-start")).toBeEnabled()
+  // 権限が変わったため、サーバーは、始まった処理の ID を返さない
+  const before = await control(page).requests("access.get")
+  await page.evaluate(() => {
+    const c = window.__fdReference!.control
+    const role = c.data().roles.find((r) => r.id === "rol_hq_owner")!
+    c.setRolePermissions(role.id, role.permissions.filter((p) => p !== "audit.view"))
+  })
+  await expect
+    .poll(() =>
+      page.evaluate((n) => {
+        const access = window.__fdReference!.control.requests("access.get")
+        return access.length > n && access.every((r) => r.settled)
+      }, before)
+    )
+    .toBe(true)
+  // 応答の時間は、seed（繰り返しの番号 + 1）から作る 0〜200ms の乱数
+  await page.evaluate((seed) => {
+    let state = seed
+    Object.defineProperty(window.__fdReference!.control.latency, "default", { get: () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2 ** 32) * 200 })
+  }, test.info().repeatEachIndex + 1)
+  await expect(page.getByTestId("import-check-start")).toBeEnabled()
+  await page.getByTestId("import-check-start").focus()
+  await page.keyboard.press("Enter")
+  const answer = page.getByTestId("import-start-alert")
+  await expect(answer).toHaveText("取り込みは始まっていました。現在の権限では、処理の状態を表示できません。")
+  await expect(answer).toBeFocused()
+  await page.keyboard.press("Enter")
+  await page.keyboard.press("Space")
+  expect(await focusedAfterFrames(page)).toBe("import-start-alert")
+  // 答えと「内容の確認」の手順が残る。別のファイルの取り込みは、利用者が選んだときだけ始める
+  await expect(page.getByTestId("import-heading")).toHaveText("内容の確認")
+  await expect(page.getByTestId("import-start-over")).toBeVisible()
+  expect(await control(page).requests("imports.start")).toBe(1)
+})
+
 async function open(page: Page, query = "") {
   await page.clock.setFixedTime(new Date("2026-11-25T10:00:00+09:00"))
   await page.goto(`/#/pages-import?route=workflow.import${query}`)

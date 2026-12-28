@@ -1272,8 +1272,9 @@ function useJobRequests({
     if (jobId === null) {
       setLost(true)
       setMessage({ tone: "alert", text: t(`${what(kind)}は始まっていました。現在の権限では、処理の状態を表示できません。`) })
-      // 「確認」のボタンはなくなる。次の操作へフォーカスを移す
-      focusAfter(kind === "import" ? `${idPrefix}-start-over` : `${idPrefix}-heading`)
+      // 「確認」のボタンはなくなる。照会の結果の文か、手順の見出しへフォーカスを移す。「別のファイルを取り込む」へは移さない
+      // （応答を待つ間にもう一度押した Enter で、答えを読む前に、新しい取り込みの画面へ移る）
+      focusAfter(kind === "import" ? `${idPrefix}-start-result` : `${idPrefix}-heading`)
       return
     }
     setAccepted((a) => ({ kind, targets, jobId, seq: (a?.seq ?? 0) + 1 }))
