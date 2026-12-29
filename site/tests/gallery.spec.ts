@@ -154,6 +154,108 @@ test("the Reference Application has the background behind its glass Sidebar and 
   await expect(frame.getByTestId("sign-in-submit")).toHaveAttribute("data-surface", "glass")
 })
 
+// The three settings screens have their own App Shell (preview/src/reference/pages/settings/settings-connect.tsx).
+for (const [path, name] of [["profile-settings", "氏名"], ["organization-settings", "組織の名前"], ["notification-settings", null]] as const) {
+  test(`${path}: a floating glass Sidebar from the first picture, and the present Sidebar with the standard surface`, { tag: "@webkit" }, async ({ page }) => {
+    // The Sidebar in every state that React writes into the frame, before the browser can paint that state.
+    await page.addInitScript(() => {
+      if (location.pathname !== "/flow-design/preview-frame/") return
+      const states: string[] = []
+      Object.assign(window, { __sidebars: states })
+      new MutationObserver(() => {
+        const sidebar = document.querySelector<HTMLElement>("[data-slot=sidebar]")
+        if (!sidebar) return
+        const state = `${sidebar.dataset.variant} ${sidebar.querySelector("[data-surface=glass]") || sidebar.dataset.surface === "glass" ? "glass" : "opaque"}`
+        if (states.at(-1) !== state) states.push(state)
+      }).observe(document, { childList: true, subtree: true, attributes: true })
+    })
+    await page.goto(`/flow-design/ja/gallery/${path}/`)
+    await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+    const frame = page.frameLocator(".managed-preview iframe")
+    const surface = page.locator(".gallery-toolbar-selects").getByLabel("面")
+    const sidebar = frame.locator("[data-slot=sidebar]")
+    const background = frame.locator("[data-slot=glass-background]")
+    const main = frame.getByTestId("settings-shell-main")
+    const glass = async () => {
+      await expect(sidebar).toHaveAttribute("data-variant", "floating")
+      await expect(background).toHaveCount(1)
+      await expect(frame.locator("[data-slot=app-shell-header] [data-surface=glass], [data-slot=app-shell-header][data-surface=glass]").first()).toBeVisible()
+      // The name of the product stands once, and the page lies on an opaque surface with round corners.
+      await expect(frame.getByText("Reference Application").filter({ visible: true })).toHaveCount(1)
+      const page = await main.locator("[data-slot=page-layout]").evaluate((element) => { const style = getComputedStyle(element); return [style.backgroundColor === getComputedStyle(document.body).backgroundColor, parseFloat(style.borderTopLeftRadius) > 0] })
+      expect(page).toEqual([true, true])
+    }
+    await expect(main.getByRole("heading", { name: "設定", exact: true, level: 1 })).toBeVisible()
+    expect(await frame.locator("html").evaluate(() => (window as unknown as { __sidebars: string[] }).__sidebars)).toEqual(["floating glass"])
+    await glass()
+
+    // A changed input keeps its value while the surface changes.
+    const field = name ? main.getByRole("textbox", { name, exact: true }) : main.getByRole("switch").and(main.locator(":not([data-disabled])")).first()
+    await expect(field).toBeVisible()
+    const read = () => name ? field.inputValue() : field.getAttribute("aria-checked")
+    const initial = await read()
+    if (name) await field.fill("変更した値"); else await field.click()
+    await expect.poll(read).not.toBe(initial)
+    const changed = await read()
+    await chooseOption(surface, "標準")
+    await expect(frame.locator("[data-surface], [data-slot=glass-background], [data-slot=sidebar][data-variant=floating]")).toHaveCount(0)
+    await expect(sidebar).toBeVisible()
+    expect(await read()).toBe(changed)
+    await chooseOption(surface, "ガラス")
+    await glass()
+    expect(await read()).toBe(changed)
+
+    await page.getByRole("button", { name: "初期化" }).click()
+    await expect.poll(read).toBe(initial)
+    await expect(surface).toHaveText("ガラス")
+    await glass()
+  })
+}
+
+test("a settings screen with a folded glass Sidebar shows the open Sidebar with the standard surface", async ({ page }) => {
+  await page.goto("/flow-design/ja/gallery/profile-settings/")
+  await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  const frame = page.frameLocator(".managed-preview iframe")
+  const surface = page.locator(".gallery-toolbar-selects").getByLabel("面")
+  const sidebar = frame.locator("[data-slot=sidebar]")
+  const menu = frame.getByRole("button", { name: "メニュー", exact: true })
+  await menu.click()
+  await expect(sidebar).toHaveAttribute("data-collapsible", "icon")
+  // The standard surface has no button that opens the Sidebar at this width.
+  await chooseOption(surface, "標準")
+  await expect(menu).toBeHidden()
+  await expect(sidebar.getByRole("link", { name: "顧客" })).toBeInViewport({ ratio: 1 })
+  await chooseOption(surface, "ガラス")
+  await expect(sidebar).toHaveAttribute("data-collapsible", "icon")
+})
+
+test("the screens behind the settings and after the sign-in stand on the same glass shell", { tag: "@webkit" }, async ({ page }) => {
+  const frame = page.frameLocator(".managed-preview iframe")
+  const surface = page.locator(".gallery-toolbar-selects").getByLabel("面")
+  const notice = frame.getByTestId("reference-unconnected")
+  // The text of the notice lies on an opaque surface, not on the background.
+  const opaque = () => notice.evaluate((element) => getComputedStyle(element.parentElement!).backgroundColor === getComputedStyle(document.body).backgroundColor)
+  await page.goto("/flow-design/ja/gallery/profile-settings/")
+  await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  await frame.locator("[data-slot=sidebar]").getByRole("link", { name: "顧客" }).click()
+  await expect(notice).toBeVisible()
+  await expect(frame.locator("[data-slot=sidebar]")).toHaveAttribute("data-variant", "floating")
+  expect(await opaque()).toBe(true)
+
+  await page.goto("/flow-design/ja/gallery/sign-in/")
+  await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  await frame.getByTestId("sign-in-email").fill("hanako.sato@example.com")
+  await frame.getByTestId("sign-in-password").fill("flow-demo-2026")
+  await frame.getByTestId("sign-in-submit").click()
+  await expect(notice).toBeVisible()
+  await expect(frame.locator("[data-slot=app-shell-header]")).toHaveAttribute("data-surface", "glass")
+  await expect(frame.locator("[data-slot=glass-background]")).toHaveCount(1)
+  expect(await opaque()).toBe(true)
+  await chooseOption(surface, "標準")
+  await expect(frame.locator("[data-surface], [data-slot=glass-background]")).toHaveCount(0)
+  await expect(notice).toBeVisible()
+})
+
 for (const [name, feature] of [["more contrast", ["prefers-contrast", "more"]], ["reduced transparency", ["prefers-reduced-transparency", "reduce"]]] as const) {
   test(`${name}: the surface selector shows the standard surface from the first HTML and cannot be changed`, async ({ page }) => {
     const session = await page.context().newCDPSession(page)
