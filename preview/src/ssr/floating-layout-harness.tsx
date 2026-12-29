@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { ToastProvider } from "@/components/ui/toast"
-import { TooltipProvider } from "@/components/ui/tooltip"
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { GlassProvider } from "@/glass/glass"
 import { AppShell, AppShellBody, AppShellHeader, AppShellMain, useAppShell } from "@/patterns/app-shell"
 import { BottomNav, BottomNavItem } from "@/patterns/bottom-nav"
@@ -30,7 +30,7 @@ import { setDark } from "./dark-palette"
 // （preview/tests/floating-sidebar.spec.ts、app-shell-overlay.spec.ts）。preview/ssr.html の client のスクリプトを、このファイルに置き換えて開く。
 // ?variant=sidebar|floating、?overlay=1、?header=auto|bar|buttons|none、?bottom=1（Bottom Navigation）、?sticky=1（固定する Page Header）、
 // ?table=wide|pinned、?form=1（固定する操作ボタン）、?nav=1（ヘッダーの nav と、無効なボタン）、?wrap=1（Sidebar をほかの要素で囲む）、
-// ?collapsible=offcanvas|none、?restore=1（一覧と分析の位置の復元、権限の再確認の後の復帰。window.__flRestore と __flRecheck で動かす）、?open=0（折りたたみ）、?dir=rtl、?theme=dark（製品が暗い色を設定した場合）、
+// ?collapsible=offcanvas|none、?restore=1（一覧と分析の位置の復元、権限の再確認の後の復帰。window.__flRestore と __flRecheck で動かす）、?open=0（折りたたみ）、?dir=rtl、?tip=1（render のない TooltipTrigger）、?theme=dark（製品が暗い色を設定した場合）、
 // ?surface=glass（GlassProvider。preview-surface.ts）
 
 const q = new URLSearchParams(window.location.search)
@@ -211,6 +211,12 @@ function Harness() {
                 <Button>顧客を登録</Button>
               </PageHeaderActions>
             </PageHeader>
+            {q.has("tip") && (
+              <Tooltip>
+                <TooltipTrigger data-testid="fl-tip">継続率</TooltipTrigger>
+                <TooltipContent>期間の始めの契約のうち、終わりまで続いた割合</TooltipContent>
+              </Tooltip>
+            )}
             {q.get("table") === "pinned" ? <PinnedTable /> : q.get("table") === "wide" ? <WideTable /> : null}
             {q.has("restore") && <RestoreArea />}
             <ul>
