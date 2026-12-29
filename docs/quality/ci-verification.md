@@ -44,14 +44,16 @@ mainへのpushの基点は `scripts/quality/plan-base.mjs` が決める。`githu
 | 変更範囲 | Preview の区分 | Preview以外の検品 |
 | --- | --- | --- |
 | 登録済みの個別spec | そのspecの所有区分 | static |
-| 個別のComponent表示 | Components、SSR | static |
-| Patternの表示・データ、`registry/patterns/` | Patterns、Pages、SSR | static、Registry変更は配布・site |
-| `preview/src/reference/pages/`、`registry/pages/` | Pages、SSR | static、Registry変更は配布・site |
-| `preview/src/ssr/` | SSR | static |
+| `registry/patterns/`、`registry/pages/` | 全区分 | static、配布・site |
+| `preview/src/` の `pages/`、`data/`、`reference/pages/`、`ssr/` | 全区分 | static |
 | `docs/web/components/`、`patterns/`、`pages/` の通常文書 | 対応する区分 | site |
 | 既知のsite表示、content、画像、siteテスト | なし | site、static |
 | 既知の `skills/flow-design/` 本文と `docs/agent-skills/` | なし | Skillsパッケージ検査、fixtureを含む場合は専用検証。`site/content/agent-skills.json` はsiteも対象 |
 | Preview・Registryの共通基盤、siteのPreview/Registry配布契約、主lockfile、CI/検品コード、未知path | 全区分、`full=true` | 既存の関連検品を省略しない |
+
+製品のPatternとPage、Previewの画面・データ・検品用の画面を変えると、4つの区分をすべて選ぶ。台帳の区分はspecの主題で決まり、specが開くファイルとは一致しないためである（例：Componentsの `closing-layer.spec.ts` はOperational Dashboardを開く。2026-12-30より前の表は、Pageの変更でこのspecを選ばなかった）。この変更だけでは `full=false` のままで、`preview-scoped` が全laneを実行する。上の表の「全区分、`full=true`」の範囲は変わらない。
+
+`plan.test.mjs` は、各specが開く画面とimportするファイルを `scripts/quality/preview-spec-sources.mjs` で読み、そのファイルの変更がspecの区分を選ばない場合に失敗する。画面が見つからないspecも失敗にする。画面を開かないspecは、理由を付けて `SPECS_WITHOUT_PAGE` に登録する。計画の対象にしないファイルは、理由を付けて `SPEC_EXCEPTIONS` に登録する。文字列から読むため、specが複数の計算した部分から作るIDやファイル名は検出しない。
 
 siteの表示実装を変えただけならPreviewのブラウザ試験を選ばない。ただし `site/src/preview-contract.ts`、`site/scripts/postbuild.mjs` などPreviewやRegistry配布の契約に触れる変更は全区分を選ぶ。CI/workflowや検品判定を変えたPRは、そのPRにsite専用変更も含まれていても `full=true` である。未登録specは台帳監査で失敗し、所属を明示するまで通さない。計画の失敗や分類不能を対象外として扱わない。
 

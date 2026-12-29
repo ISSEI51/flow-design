@@ -74,6 +74,12 @@ export function classify(files) {
 
 const allPreviewGroups = ["Components", "Patterns", "Pages", "SSR"]
 
+// Product and Preview sources that specs of every group open: a Components spec tests a layer on a complete Page, a Patterns
+// spec presses buttons on real Pages, and specs of all groups open the harnesses in preview/src/ssr/. The group of a spec in
+// preview/test-ledger.json follows its subject, not the files it opens, so a change to these sources selects every group.
+// plan.test.mjs reads what each spec opens (preview-spec-sources.mjs) and fails if a change to it would not select the spec.
+const sharedPreviewSources = /^(?:registry\/(?:patterns|pages)\/|preview\/src\/(?:reference\/pages|ssr|pages|data)\/)/
+
 // Each known spec has one owner. Unknown specs and shared paths use all groups.
 export function classifyPreviewGroups(files, specOwners = undefined) {
   if (!specOwners) specOwners = readSpecOwners()
@@ -83,14 +89,8 @@ export function classifyPreviewGroups(files, specOwners = undefined) {
     if (/^(?:preview\/tests\/[^/]+\.spec\.ts)$/.test(file)) {
       const owner = specOwners.get(file.slice("preview/tests/".length))
       groups = owner ? [owner] : allPreviewGroups
-    } else if (/^preview\/src\/reference\/pages\//.test(file) || /^registry\/pages\//.test(file)) {
-      groups = ["Pages", "SSR"]
-    } else if (/^preview\/src\/ssr\//.test(file)) {
-      groups = ["SSR"]
-    } else if (/^registry\/patterns\//.test(file) || /^preview\/src\/(?:pages\/(?:app-structure|data-analysis|data-browsing|forms-workflows|patterns-integration|system-account)|data\/(?:app-structure|data-analysis|data-browsing|forms-workflows|patterns-integration|system-account))\//.test(file)) {
-      groups = ["Patterns", "Pages", "SSR"]
-    } else if (/^preview\/src\/(?:pages\/(?:advanced|data-display|feedback|forms|navigation|overlays)\/|pages\/button-page\.tsx$|data\/data-display\/)/.test(file)) {
-      groups = ["Components", "SSR"]
+    } else if (sharedPreviewSources.test(file)) {
+      groups = allPreviewGroups
     } else if (/^docs\/web\/components\//.test(file)) {
       groups = ["Components"]
     } else if (/^docs\/web\/patterns\//.test(file)) {
