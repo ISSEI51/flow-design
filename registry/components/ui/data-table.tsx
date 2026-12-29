@@ -662,6 +662,8 @@ function DataTableColumnHeader<TData extends RowData, TValue extends CellData>({
   return (
     <button
       type="button"
+      // Safari の既定の設定の Tab は、tabindex のないボタンを飛ばす
+      tabIndex={0}
       data-slot="data-table-column-header"
       data-sorted={sorted || undefined}
       onClick={column.getToggleSortingHandler()}
@@ -832,6 +834,8 @@ function DataTableRowTrigger<TData extends RowData>({
   return (
     <button
       type="button"
+      // Safari の既定の設定の Tab は、tabindex のないボタンを飛ばす
+      tabIndex={0}
       data-slot="data-table-row-trigger"
       aria-haspopup="dialog"
       aria-expanded={activeRowId === row.id}
@@ -1085,6 +1089,8 @@ function DataTableAppliedFilters({
         <button
           key={filter.id}
           type="button"
+          // Safari の既定の設定の Tab は、tabindex のないボタンを飛ばす
+          tabIndex={0}
           aria-label={labels?.remove?.(filter.label, filter.value) ?? `${filter.label}：${filter.value}の条件を解除`}
           onClick={() => {
             pendingFocus.current = index

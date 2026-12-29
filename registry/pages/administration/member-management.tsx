@@ -1846,6 +1846,8 @@ function MemberDetailSheet({
                   {t(onOpenRole && rolesReady && (
                     <button
                       type="button"
+                      // Safari の既定の設定の Tab は、tabindex のないボタンを飛ばす
+                      tabIndex={0}
                       className="rounded-xs text-ui underline underline-offset-4 outline-none focus-visible:focus-ring"
                       onClick={() => onOpenRole(item.roleId)}
                       data-testid={`${idPrefix}-sheet-open-role`}

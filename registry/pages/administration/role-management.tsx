@@ -459,6 +459,8 @@ function RoleList<P extends string, R extends string>({
               <li key={r.id}>
                 <button
                   type="button"
+                  // Safari の既定の設定の Tab は、tabindex のないボタンを飛ばす
+                  tabIndex={0}
                   onClick={() => onSelect(r.id)}
                   aria-current={current ? "true" : undefined}
                   className={cn(

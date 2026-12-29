@@ -75,7 +75,15 @@ function Tooltip({ actionsRef, onOpenChange, ...props }: TooltipPrimitive.Root.P
 
 function TooltipTrigger({ delay, ...props }: TooltipPrimitive.Trigger.Props) {
   const providerDelay = useContext(DelayContext)
-  return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" delay={delay ?? providerDelay ?? TOOLTIP_DELAY} {...props} />
+  return (
+    <TooltipPrimitive.Trigger
+      data-slot="tooltip-trigger"
+      delay={delay ?? providerDelay ?? TOOLTIP_DELAY}
+      // render がない場合は、Base UI が tabindex のないボタンを描画する。Safari の既定の設定の Tab は、そのボタンを飛ばす
+      {...(props.render ? undefined : { tabIndex: 0 })}
+      {...props}
+    />
+  )
 }
 
 // 重なり順：z-50（浮かぶ要素の層）。後から開いたモーダル（Dialog、Alert Dialog など）の外側に残った場合は、

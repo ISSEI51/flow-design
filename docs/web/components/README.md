@@ -82,6 +82,8 @@ Data Display（Table、Data Table、Pagination、Chart）に共通する判断�
 - コンポーネント固有のトークンは、製品や画面ごとに値を変える必要がある場合だけ追加する（[tokens.md](../tokens.md#トークンの-3-層)）。
 - 依存パッケージは、shadcn/ui の同じコンポーネントが使うものに限る。
 - 開閉の動きは、Base UI の `data-starting-style` と `data-ending-style` による CSS の transition で作る。アニメーション用のパッケージ（tw-animate-css など）は使わない。
+- `<button>` を直接書く場合は、`tabIndex={0}` を付ける。Safari の既定の設定の Tab は、`tabindex` のないボタンを飛ばす（Option+Tab では移る）。Tab の対象にしないボタン（矢印キーで移る項目、支援技術に示さない補助）は `tabIndex={-1}` と書く。Base UI の部品のボタンは Base UI が付けるが、`render` のない Tooltip のトリガーには付けないため、`TooltipTrigger` が付ける。`scripts/registry/tests/artifact-integrity.test.mjs` が、`registry/` のボタンの指定を確かめる（react-day-picker など、依存パッケージが描画するボタンは対象に含まない）。Playwright の WebKit も `tabindex` のないボタンを飛ばすため、`@webkit` のテストで Tab を押して確かめられる。
+- リンクには `tabindex` を付けない。Safari の既定の設定の Tab は、リンクを飛ばす。すべてのサイトに共通のブラウザーの設定であり、Option+Tab か、Safari の設定「Tabキーを押したときにWebページ上の各項目を強調表示」で移る。
 
 ## 検品の基準
 

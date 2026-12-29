@@ -467,6 +467,8 @@ function SystemBanner({
                 {rest.length > 0 && (
                   <button
                     type="button"
+                    // Safari の既定の設定の Tab は、tabindex のないボタンを飛ばす
+                    tabIndex={0}
                     aria-expanded={expanded}
                     aria-controls={listId}
                     data-slot="system-banner-more"

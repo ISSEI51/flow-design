@@ -115,11 +115,18 @@ function Calendar({
           return <Icon aria-hidden="true" className={cn("size-5", className)} {...rest} />
         },
         DayButton: CalendarDayButton,
+        PreviousMonthButton: CalendarMonthButton,
+        NextMonthButton: CalendarMonthButton,
         ...components,
       }}
       {...props}
     />
   )
+}
+
+// 前の月と次の月のボタン。Safari の既定の設定の Tab は、tabindex のないボタンを飛ばす。移動できる月がないときは、DayPicker が -1 を渡す
+function CalendarMonthButton({ tabIndex = 0, ...props }: React.ComponentProps<"button">) {
+  return <button type="button" tabIndex={tabIndex} {...props} />
 }
 
 function CalendarDayButton({ className, day, modifiers, ...props }: DayButtonProps) {

@@ -421,6 +421,8 @@ function DashboardBreakdownList({
             {onSelect ? (
               <button
                 type="button"
+                // Safari の既定の設定の Tab は、tabindex のないボタンを飛ばす
+                tabIndex={0}
                 aria-pressed={isSelected}
                 aria-describedby={hintId}
                 onClick={() => onSelect(item)}
