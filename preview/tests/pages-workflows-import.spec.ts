@@ -192,9 +192,10 @@ test.describe("import: focus across the authorization check", { tag: "@webkit" }
     })
   }
 
-  // 取り込みの開始の照会（上は再処理）。移動先は、granted の間に押した場合と同じ：始まっていた場合は、結果の手順の見出し。始まっていなかった場合は、実行のボタン
+  // 取り込みの開始の照会（上は再処理）。始まっていた場合は、結果の手順の見出しへ、granted で手順を示した時に移す。
+  // 始まっていなかった場合は、確認中も示す結果の文へ、すぐに移し、granted の後もそこに残す（実行のボタンへは移さない）
   for (const before of ["確認", "an element outside the page"] as const)
-    for (const [answer, target] of [["started", "import-heading"], ["not-started", "import-run"]] as const)
+    for (const [answer, target] of [["started", "import-heading"], ["not-started", "import-start-status"]] as const)
       test(`確認 of an import start is pressed while access is checking (focus was on ${before} when the check started, the answer is ${answer}): focus moves to ${target} when access is granted`, async ({ page }) => {
         await page.addInitScript(() => void (window.__importRecheckInitial = "wizard"))
         await page.reload()
@@ -215,11 +216,43 @@ test.describe("import: focus across the authorization check", { tag: "@webkit" }
         await expect(page.getByTestId("import-check-start")).toBeFocused()
         await page.keyboard.press("Enter")
         await expect(page.getByTestId("import-check-start")).toHaveCount(0)
-        expect(await focusedAfterFrames(page)).toBe("body")
+        expect(await focusedAfterFrames(page)).toBe(answer === "started" ? "body" : target)
         await set(page, "granted")
         await expect(page.getByTestId("import-heading")).toHaveText(answer === "started" ? "処理の結果" : "内容の確認")
         await expect(page.getByTestId(target)).toBeFocused()
       })
+
+  // 修正の前（v0.2.4 の候補 767427ac まで）は、フォーカスが実行のボタンへ移り、続けて押した Enter で、取り込みをもう一度始めた
+  for (const [answer, target] of [["not-started", "import-start-status"], ["rejected", "import-start-alert"]] as const)
+    test(`確認 of an import start answers ${answer}: the focus is on the answer, and a second Enter does not start the import`, async ({ page }) => {
+      await page.addInitScript(() => void (window.__importRecheckInitial = "wizard"))
+      await page.reload()
+      await page.waitForFunction(() => window.__importRecheck !== undefined)
+      await page.getByTestId("import-sample").click()
+      for (const heading of ["項目の対応付け", "データの検証", "内容の確認"]) {
+        await page.getByTestId("import-next").click()
+        await expect(page.getByTestId("import-heading")).toHaveText(heading)
+      }
+      // 応答の時間は、seed（繰り返しの番号 + 1）から作る 0〜200ms の乱数
+      await page.evaluate(
+        ([start, seed]) => {
+          let state = seed
+          Object.assign(window.__importRecheck!.answers, { start, delay: () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2 ** 32) * 200 })
+        },
+        [answer, test.info().repeatEachIndex + 1] as const
+      )
+      await clickAccepted(page.getByTestId("import-run"))
+      await expect(page.getByTestId("import-check-start")).toBeEnabled()
+      await page.getByTestId("import-check-start").focus()
+      await page.keyboard.press("Enter")
+      await expect(page.getByTestId(target)).toBeFocused()
+      await page.keyboard.press("Enter")
+      await page.keyboard.press("Space")
+      expect(await focusedAfterFrames(page)).toBe(target)
+      // もう一度始めると、応答が届かず、結果が不明の Alert が現れる
+      await expect(page.getByTestId("import-start-unknown")).toHaveCount(0)
+      expect(await page.evaluate(() => window.__importRecheck!.checks)).toBe(1)
+    })
 
   test("確認 is pressed while access is checking: focus the user moved after the answer is not taken when access is granted", async ({ page }) => {
     await set(page, "checking")
@@ -480,6 +513,48 @@ test("an applied retry whose status withholds its job enters lost and focuses th
   await expect(result.getByRole("button", { name: /再処理/ })).toHaveCount(0)
   await expect(page.getByTestId("import-failed").getByRole("columnheader", { name: "再処理" })).toHaveCount(0)
   expect(await control(page).requests("imports.retry")).toBe(1)
+})
+
+// 修正の前（v0.2.4 の候補まで）は、フォーカスが「別のファイルを取り込む」へ移り、続けて押した Enter で、答えを読む前に新しい取り込みの画面へ移った
+test("確認 of an import start answers that it started, but its job cannot be shown: the focus is on the answer, and a second Enter does not leave it", { tag: "@webkit" }, async ({ page }) => {
+  await open(page)
+  await toConfirm(page)
+  await page.evaluate(() => window.__fdReference!.control.failNext("imports.start", "network-after"))
+  await clickAccepted(page.getByTestId("import-run"))
+  await expect(page.getByTestId("import-check-start")).toBeEnabled()
+  // 権限が変わったため、サーバーは、始まった処理の ID を返さない
+  const before = await control(page).requests("access.get")
+  await page.evaluate(() => {
+    const c = window.__fdReference!.control
+    const role = c.data().roles.find((r) => r.id === "rol_hq_owner")!
+    c.setRolePermissions(role.id, role.permissions.filter((p) => p !== "audit.view"))
+  })
+  await expect
+    .poll(() =>
+      page.evaluate((n) => {
+        const access = window.__fdReference!.control.requests("access.get")
+        return access.length > n && access.every((r) => r.settled)
+      }, before)
+    )
+    .toBe(true)
+  // 応答の時間は、seed（繰り返しの番号 + 1）から作る 0〜200ms の乱数
+  await page.evaluate((seed) => {
+    let state = seed
+    Object.defineProperty(window.__fdReference!.control.latency, "default", { get: () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2 ** 32) * 200 })
+  }, test.info().repeatEachIndex + 1)
+  await expect(page.getByTestId("import-check-start")).toBeEnabled()
+  await page.getByTestId("import-check-start").focus()
+  await page.keyboard.press("Enter")
+  const answer = page.getByTestId("import-start-alert")
+  await expect(answer).toHaveText("取り込みは始まっていました。現在の権限では、処理の状態を表示できません。")
+  await expect(answer).toBeFocused()
+  await page.keyboard.press("Enter")
+  await page.keyboard.press("Space")
+  expect(await focusedAfterFrames(page)).toBe("import-start-alert")
+  // 答えと「内容の確認」の手順が残る。別のファイルの取り込みは、利用者が選んだときだけ始める
+  await expect(page.getByTestId("import-heading")).toHaveText("内容の確認")
+  await expect(page.getByTestId("import-start-over")).toBeVisible()
+  expect(await control(page).requests("imports.start")).toBe(1)
 })
 
 async function open(page: Page, query = "") {

@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils"
 
 import { DataRefreshIndicator, DataRegionError, LoadingReveal } from "@/patterns/data-states"
 import type { NotificationFeed } from "@/patterns/notification-feed"
-import { NotificationList, type NotificationListProps } from "@/patterns/notification-list"
+import { NotificationList, notificationTextOf, type NotificationListProps } from "@/patterns/notification-list"
 import { groupNotifications, type NotificationLike } from "@/patterns/notification-state"
 
 // Flow Design Notification Center（Patterns / System & Account / Notifications）
@@ -195,8 +195,8 @@ function NotificationCenter<T extends NotificationLike>({
       focusNew.current = null
       transient.current = null
       const row = Array.from(root?.querySelectorAll<HTMLElement>("[data-notification-id]") ?? []).find((el) => ids.has(el.dataset.notificationId!))
-      const target = row?.querySelector<HTMLElement>("[data-row-focus]") ?? row?.querySelector<HTMLElement>("button:not([disabled])")
-      ;(target ?? headingRef.current)?.focus()
+      // 通知の内容（文）へ移す。開く、既読にする、削除などの操作へは移さない（続けて押した Enter で実行される）
+      ;(notificationTextOf(row) ?? headingRef.current)?.focus()
       return
     }
     if (lost && ((transient.current === "read-all" && !showReadAll) || (transient.current === "pending" && feed.pending.length === 0))) {

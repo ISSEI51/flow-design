@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { mandatoryNotifications, seedNotifications } from "../src/data/system-account/model"
+import type {} from "../src/ssr/focus-places-harness"
 import { clickAccepted, openedOverlay, settledBox, settledScrollTop } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
@@ -48,6 +49,8 @@ const inbox = (page: Page) => page.getByTestId("ntf-inbox")
 const panel = (page: Page) => page.getByTestId("ntf-center")
 const item = (root: Locator, id: string) => root.locator(`[data-notification-id="${id}"]`)
 const openButton = (root: Locator, id: string) => item(root, id).locator("[data-row-focus]")
+/** 通知の内容（文）。画面が自分でフォーカスを移す先。開くボタンを囲む */
+const content = (root: Locator, id: string) => item(root, id).locator("[data-focus-target]")
 const toggle = (root: Locator, id: string) => item(root, id).locator("[data-slot=notification-read-toggle]")
 
 async function openPage(page: Page, { fast = true } = {}) {
@@ -259,8 +262,8 @@ test.describe("Notification center", () => {
     await expect(trigger).toHaveAttribute("aria-label", "お知らせ、未読 1 件")
     await center.getByRole("button", { name: "新着 1 件を表示" }).click()
     await expect(item(center, newId)).not.toHaveAttribute("data-read")
-    // 押した操作の結果として、加えた新着へフォーカスを移す（対象のない通知は既読の操作）
-    await expect(toggle(center, newId)).toBeFocused()
+    // 押した操作の結果として、加えた新着の内容へフォーカスを移す（既読にする操作へは移さない。続けて押した Enter で既読になる）
+    await expect(content(center, newId)).toBeFocused()
     expect((await stored(page, "hq")).find((n) => n.id === newId)!.read).toBe(false)
     const [req] = await requests(page, "readAll")
     expect(req.ids).not.toContain(newId)
@@ -275,11 +278,14 @@ test.describe("Notification center", () => {
     await expect(center.locator("[data-notification-id]")).toHaveCount(ids.length)
     await toggle(center, ids[0]).click()
     await expect(item(center, ids[0])).toHaveCount(0)
+    // 次の通知の内容へ移す（開くと、画面を移り、既読になる。利用者はまだ選んでいない）。続く Tab で、開く、既読にするの順に進む
+    await expect(content(center, ids[1])).toBeFocused()
+    await page.keyboard.press("Tab")
     await expect(openButton(center, ids[1])).toBeFocused()
     await page.keyboard.press("Tab")
     await page.keyboard.press("Enter")
     await expect(item(center, ids[1])).toHaveCount(0)
-    await expect(openButton(center, ids[2])).toBeFocused()
+    await expect(content(center, ids[2])).toBeFocused()
     await clickAccepted(toggle(center, ids[2]))
     await expect(center.getByText("未読のお知らせはありません")).toBeVisible()
     await expect(center.getByRole("heading", { name: "お知らせ" })).toBeFocused()
@@ -549,7 +555,7 @@ test.describe("Notification inbox", () => {
     // 通知を削除しても、業務のデータは変わらない
     await item(list, "n-101").getByRole("button", { name: `「${title("n-101")}」のお知らせを削除` }).click()
     await expect(item(list, "n-101")).toHaveCount(0)
-    await expect(openButton(list, "n-102")).toBeFocused()
+    await expect(content(list, "n-102")).toBeFocused()
     await expect(tasks).toContainText(`：${openTasks} 件`)
     // 対象の画面で対応を完了しても、既読・未読は変わらない（n-105 は既読、n-104 は既読のまま）
     await clickAccepted(list.locator("[data-group]").getByRole("button", { name: /^契約の更新日まで 7 日の顧客が/ }))
@@ -1525,4 +1531,117 @@ test.describe("Navigation from a notification: changes between selection and mov
     await expect(openButton(reopened, "n-101")).toContainText(title("n-101"))
     expect((await requests(page, "list")).length).toBe(lists)
   })
+})
+
+// 画面が自分で移すフォーカスは、利用者が選んでいない操作へ移さない。修正の前（v0.2.4 の候補 767427ac まで）は、次の通知の「開く」、開けない通知では
+// 最初のボタン（製品が足した「削除」、「既読にする」）へ移り、続けて Enter を押すと、確認なしで実行した
+test.describe("一覧から通知が消えた後のフォーカス", { tag: "@webkit" }, () => {
+  async function openHarness(page: Page, query = "") {
+    await page.route("**/ssr.html*", async (route) => {
+      const res = await route.fetch()
+      await route.fulfill({ response: res, body: (await res.text()).replace("/src/ssr/client.tsx", "/src/ssr/focus-places-harness.tsx") })
+    })
+    // 応答の時間は、seed（繰り返しの番号 + 1）から作る 0〜200ms の乱数
+    await page.addInitScript((seed) => void (window.__focusPlacesSeed = seed), test.info().repeatEachIndex + 1)
+    await page.goto(`/ssr.html${query}#notifications`)
+    await expect(item(page.locator("main"), "a")).toBeVisible()
+  }
+  const runs = (page: Page) => page.evaluate(() => window.__focusPlaces.runs)
+  const rows = { "the next one cannot be opened": "", "the next one cannot be opened and the product adds no action": "?actions=none", "the next one can be opened": "?openable=all" }
+
+  for (const [name, query] of Object.entries(rows))
+    for (const how of ["it leaves without a press", "it is marked as read", "it is deleted"] as const) {
+      if (how === "it is deleted" && query === "?actions=none") continue
+      test(`${how}, ${name}: the focus goes to the text of the next notification, and a second Enter runs nothing`, async ({ page }) => {
+        await openHarness(page, query)
+        const main = page.locator("main")
+        const pressed = { "it leaves without a press": openButton(main, "a"), "it is marked as read": toggle(main, "a"), "it is deleted": item(main, "a").getByRole("button", { name: "削除" }) }[how]
+        await pressed.focus()
+        await expect(pressed).toBeFocused()
+        if (how === "it leaves without a press") await page.evaluate(() => window.__focusPlaces.leave!("a"))
+        else await page.keyboard.press("Enter")
+        await expect(item(main, "a")).toHaveCount(0)
+        await expect(content(main, "b")).toBeFocused()
+        const before = await runs(page)
+        await page.keyboard.press("Enter")
+        await page.keyboard.press("Space")
+        await settle(page)
+        expect(await runs(page)).toEqual(before)
+        await expect(content(main, "b")).toBeFocused()
+        // 次の Tab で、その通知の最初の操作へ進む（WebKit の Tab は、tabindex のないボタンを飛ばす。開くボタンには tabindex を付けている）
+        await page.keyboard.press("Tab")
+        await expect(item(main, "b").getByRole("button").first()).toBeFocused()
+      })
+    }
+
+  test("the last notification leaves: the focus goes to the text of the previous one, then to the heading", async ({ page }) => {
+    await openHarness(page)
+    const main = page.locator("main")
+    await toggle(main, "c").focus()
+    await page.keyboard.press("Enter")
+    await expect(content(main, "b")).toBeFocused()
+    await page.evaluate(() => window.__focusPlaces.leave!("b"))
+    await expect(content(main, "a")).toBeFocused()
+    await page.evaluate(() => window.__focusPlaces.leave!("a"))
+    await expect(page.getByRole("heading", { level: 1 })).toBeFocused()
+    expect(await runs(page)).toEqual(["read c"])
+  })
+
+  test("showing the new notifications moves the focus to the text of the newest one; a second Enter does not delete it", async ({ page }) => {
+    await openPage(page)
+    const list = inbox(page)
+    await expect(item(list, "n-101")).toBeVisible()
+    const id = await server(page, (s) => s.push("hq"))
+    const show = list.getByRole("button", { name: "新着 1 件を表示" })
+    await show.focus()
+    await page.keyboard.press("Enter")
+    await expect(content(list, id)).toBeFocused()
+    await page.keyboard.press("Enter")
+    await settle(page)
+    expect(await requests(page, "remove")).toHaveLength(0)
+    expect(await requests(page, "read")).toHaveLength(0)
+    await expect(content(list, id)).toBeFocused()
+  })
+
+  // 開いた通知が、対象の画面を見ている間になくなった。同じ位置の別の通知の「開く」へは移さない（開くと既読になる）
+  test("returning to a notification that is gone moves the focus to the text of the one in its place", async ({ page }) => {
+    await openPage(page)
+    const list = inbox(page)
+    await openButton(list, "n-102").click()
+    await expect(page.getByTestId("ntf-inbox").getByTestId("ntf-target-title")).toBeVisible()
+    await server(page, (s) => s.deleteNotification("hq", "n-102"))
+    await page.getByTestId("ntf-inbox").getByTestId("ntf-back").click()
+    await expect(item(list, "n-101")).toBeVisible()
+    await expect(item(list, "n-102")).toHaveCount(0)
+    await expect(content(list, "n-103")).toBeFocused()
+  })
+})
+
+// useListPositionRestore（List & Detail）。最初の操作がデータを変えるカードの一覧
+test.describe("一覧へ戻ったときのフォーカス", { tag: "@webkit" }, () => {
+  const card = (page: Page, id: string) => page.locator(`[data-row-id="${id}"]`)
+  const cases: [string, { id: string; open?: "marked" | "link" }[], (page: Page) => Locator, string[]][] = [
+    ["the row without a control that opens it: the row itself", [{ id: "1" }, { id: "2" }], (page) => card(page, "2"), []],
+    ["the row in the place of a row that is gone, without a control that opens it: the row itself", [{ id: "1" }], (page) => card(page, "1"), []],
+    ["the control with data-row-focus", [{ id: "1" }, { id: "2", open: "marked" }], (page) => card(page, "2").getByRole("button", { name: "詳細" }), ["open 2"]],
+    ["the first link", [{ id: "1" }, { id: "2", open: "link" }], (page) => card(page, "2").getByRole("link"), ["open 2"]],
+    ["the control with data-row-focus of the row in the place of a row that is gone", [{ id: "1", open: "marked" }], (page) => card(page, "1").getByRole("button", { name: "詳細" }), ["open 1"]],
+    ["the fallback, if no row is left", [], (page) => page.getByRole("textbox", { name: "検索" }), []],
+  ]
+  for (const [name, rows, target, runs] of cases)
+    test(`the focus goes to ${name}, and Enter never runs the first action of a card`, async ({ page }) => {
+      await page.route("**/ssr.html*", async (route) => {
+        const res = await route.fetch()
+        await route.fulfill({ response: res, body: (await res.text()).replace("/src/ssr/client.tsx", "/src/ssr/focus-places-harness.tsx") })
+      })
+      // 応答の時間は、seed（繰り返しの番号 + 1）から作る 0〜200ms の乱数
+      await page.addInitScript((seed) => void (window.__focusPlacesSeed = seed), test.info().repeatEachIndex + 1)
+      await page.goto("/ssr.html#cards")
+      await page.waitForFunction(() => window.__focusPlaces?.restore !== undefined)
+      await page.evaluate((rows) => window.__focusPlaces.restore!(rows, { scrollTop: 0, scrollLeft: 0, rowId: "2", rowIndex: 1 }), rows)
+      await expect(target(page)).toBeFocused()
+      await page.keyboard.press("Enter")
+      await settle(page)
+      expect(await page.evaluate(() => window.__focusPlaces.runs)).toEqual(runs)
+    })
 })
