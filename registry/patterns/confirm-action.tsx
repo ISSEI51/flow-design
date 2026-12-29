@@ -46,10 +46,22 @@ import { useScopeGuard } from "@/patterns/scope-guard"
 //   （aria-describedby）。クリック、Enter、Space で実行しない。理由の種類がわかる場合は、blockedReasonKind を付ける（開いている間に現れて消える理由を、見える行にしない）。
 // - targetKey を省略すると、この部品のすべての表示を同じ対象として扱う（結果が不明の状態を共有する）。
 //   1 つの部品で複数の対象を確かめる場合は、必ず targetKey を渡す。
+// - 結果が不明になったことは、操作と対象ごと（operationKey。省略すると targetKey）に覚える。targetKey に示している値（名前、件数）を
+//   含める場合は、値が変わっても変わらない operationKey を渡す。渡さないと、値が変わった後に開き直したとき、実行のボタンを示す。
 // - 開いている間に対象（targetKey）が変わったら、変わったことを示し、入力をやり直させ、
 //   「変更後の内容を確かめました」を押すまで実行できない。押した後も知らせを同じ大きさで残し、確かめた状態にする
 //   （知らせが消えると、Dialog の高さが変わり、実行のボタンがポインターの下に来る）。もう一度変わったら、押す前の状態に戻す。
 //   件数が同じでも ID が違えば、targetKey が変わるように作る。
+// - targetKey が等しいのは、この Dialog が操作について示すもの（対象、件数、変更前の値、影響）がすべて等しい場合だけにする。
+//   示すものを隠している間に値だけが変わると、知らせがなければ、利用者は変わったことに気付けない。逆に、等しい値が届き直した
+//   だけ（新しいオブジェクト、一覧の順の違い）では変えない。隠している間の値と、利用者が Dialog の中で選んだことによる違いは、
+//   useShownContent で除く。
+// - 実行を止めている間（blockedReasonKind のある blockedReason）は、「変更後の内容を確かめました」も待つ。最新の権限の確認中などは、
+//   製品が変更後の内容を隠すため、その間の押下を、確かめたことにしない。フォーカスは残り、理由は、実行のボタンと同じ方法で示す。
+//   一時的な理由（isTemporaryRestriction）では、ボタンは同じ位置と大きさのまま（説明と、押したときの Popover）。それ以外の理由は
+//   見える文が下に現れるため、このボタンは、その文の分だけ上へ動く。隠す前に確かめたことは、targetKey が同じなら残る。
+//   blockedReasonKind のない理由（「移行先を選んでください」など、この Dialog の中で解く条件）では待たない。
+//   製品は、内容を隠す間、必ず blockedReason と blockedReasonKind を渡す。
 //   onConfirm には、そのとき表示していた targetKey を渡す。製品は、実行する対象と一致するかを、実行の時点でも確かめる。
 // - 知らせ、失敗、理由が現れたら、Dialog は上へ伸び、下のボタンの位置を変えない（KeepFooter）。製品の内容だけが変わった場合は、
 //   上下に半分ずつ伸びる。
@@ -97,7 +109,7 @@ class KeepFooter extends React.Component<KeepFooterProps> {
   }
 
   componentDidMount() {
-    const popup = (this.popup = this.props.footer.current?.closest<HTMLElement>("[role=alertdialog]") ?? null)
+    const popup = (this.popup = this.props.footer.current?.closest<HTMLElement>("[role=alertdialog], [role=dialog]") ?? null)
     const viewport = (this.viewport = popup?.parentElement ?? null)
     if (!popup || !viewport) return
     const sizeOf = () => `${viewport.clientWidth} ${viewport.clientHeight}`
@@ -203,6 +215,78 @@ class KeepFooter extends React.Component<KeepFooterProps> {
   }
 }
 
+/**
+ * 確認が示している内容（shown。値から作った文字列。一覧は並べ替える）と、利用者が選び直していないのに変わった回数（changes）。
+ * - choice：利用者が選んだもの（移行先のロールなど）。選び直した結果の違いは、数えない。開いていない間は、空の文字列などにする。
+ * - shown：示すものがない（未選択、一覧から一時的になくなった）間は null。前の内容を保ち、次に示したものと比べる。
+ * - held：内容を隠しているか、取得し直している。その間は、最後に示した内容を保つ（隠れた途中の値では変わったことにしない）。
+ * 返した shown か changes を、targetKey に含める。
+ */
+function useShownContent(choice: string, shown: string | null, held = false): { shown: string | null; changes: number } {
+  const [last, setLast] = React.useState({ choice, shown, changes: 0 })
+  if (choice !== last.choice) setLast({ choice, shown, changes: last.changes })
+  else if (!held && shown !== null && shown !== last.shown) setLast({ choice, shown, changes: last.changes + (last.shown === null ? 0 : 1) })
+  return last
+}
+
+/**
+ * 変わったことの知らせと「変更後の内容を確かめました」。ConfirmActionDialog と、確認を兼ねる Dialog（ロールの変更）が使う。
+ * 後者では、下のボタンのすぐ上（DialogBody の外）に置き、KeepFooter と PressOrigin（records は data-confirm-control、arriving は
+ * acknowledgeRef）も置く。例は docs/web/patterns/confirmation.md の「実装例」。
+ * 確かめた後は、アイコンを替え、ボタンを押せない状態にするだけで、文と大きさを変えない。ボタンのフォーカスも残る
+ */
+function ChangedNotice({
+  changes,
+  changed,
+  waitingId,
+  notice,
+  noticeId,
+  acknowledgeLabel,
+  acknowledgeRef,
+  onAcknowledge,
+  ...props
+}: {
+  /** 開いてから変わった回数 */
+  changes: number
+  /** まだ確かめていない変更がある */
+  changed: boolean
+  /** 変更後の内容をまだ確かめられない場合の、理由の要素の id */
+  waitingId?: string
+  notice: React.ReactNode
+  /** 知らせの文の id。まだ確かめていない間、実行のボタンの説明（aria-describedby）に使う */
+  noticeId?: string
+  acknowledgeLabel: string
+  /** 「変更後の内容を確かめました」のボタン。PressOrigin の arriving に渡し、現れてから 0.5 秒の間、ポインターを受け取らないようにする */
+  acknowledgeRef?: React.Ref<HTMLButtonElement>
+  onAcknowledge: () => void
+} & Omit<React.ComponentProps<typeof Alert>, "variant" | "children">) {
+  return (
+    <Alert variant={changed ? "warning" : "success"} data-slot="confirm-action-changed" data-acknowledged={!changed || undefined} {...props}>
+      {/* 変わるたびに文を置き直し、もう一度読み上げる。確かめたことは、フォーカスのあるボタンの状態（aria-pressed）が伝える */}
+      <AlertDescription role="alert">
+        <span key={changes} id={noticeId}>{notice}</span>
+      </AlertDescription>
+      <AlertAction>
+        <Button
+          ref={acknowledgeRef}
+          type="button"
+          size="sm"
+          variant="secondary"
+          aria-pressed={!changed}
+          disabled={!changed || waitingId !== undefined}
+          focusableWhenDisabled
+          aria-describedby={changed ? waitingId : undefined}
+          // 待ち終わったボタンは別の操作として扱い、0.5 秒の間、ポインターを受け取らない。続けて押している間に現れた内容を、確かめたことにしない
+          data-confirm-control={`acknowledge ${changes}${waitingId !== undefined ? " waiting" : ""}`}
+          onClick={onAcknowledge}
+        >
+          {acknowledgeLabel}
+        </Button>
+      </AlertAction>
+    </Alert>
+  )
+}
+
 type ConfirmResult = void | { error: string } | { unknown: string }
 
 function ConfirmActionDialog({
@@ -224,9 +308,11 @@ function ConfirmActionDialog({
   confirmationText,
   confirmationLabel,
   targetKey,
+  operationKey: givenOperationKey,
   changedNotice = "表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。",
   blockedReason,
   blockedReasonKind,
+  onAcknowledge,
   onConfirm,
   onUnknown,
   ...props
@@ -262,11 +348,19 @@ function ConfirmActionDialog({
   confirmationText?: string
   confirmationLabel?: React.ReactNode
   /**
-   * 対象と内容を表すキー（ID の一覧、操作の内容、条件から作る）。
+   * 対象と内容を表すキー（ID の一覧、操作の内容、条件から作る）。示しているものがすべて等しい場合だけ、等しくする（useShownContent）。
    * 省略すると、この部品のすべての表示を同じ対象として扱う（結果が不明になった後は、どの対象で開いても実行のボタンを示さない）
    */
   targetKey?: string
+  /**
+   * 操作と対象だけを表すキー（操作の種類、対象の ID、範囲から作る）。結果が不明になったことを、このキーで覚える。省略すると targetKey。
+   * targetKey に示している値（名前、件数、影響）を含める場合は、必ず渡す。値、版、件数を含めない。別の対象と、同じ対象の別の操作では、
+   * 必ず異なる値にする。製品が状態を確かめて解いたら、変える（確かめた回数を含める）
+   */
+  operationKey?: string
   changedNotice?: React.ReactNode
+  /** 利用者が「変更後の内容を確かめました」を押した。確かめた時点の版を要求で送る場合に使う */
+  onAcknowledge?: () => void
   /**
    * いまは実行できない理由（権限の不足、接続の切断など）。指定している間は、実行のボタンを Focusable Disabled にし、
    * この文を示して aria-describedby で関連付ける。実行の時点の権限の検証（バックエンド）の代わりにはならない
@@ -274,7 +368,8 @@ function ConfirmActionDialog({
   blockedReason?: React.ReactNode
   /**
    * blockedReason の種類（decideAccess の reason.kind）。一時的な種類（isTemporaryRestriction。接続、機能の停止、処理中、権限の確認中）は、
-   * 開いている間に現れても操作を動かさないよう、見える行にせず、実行のボタンの説明と、押したときの Popover で示す。省略すると、見える文で示す
+   * 開いている間に現れても操作を動かさないよう、見える行にせず、実行のボタンの説明と、押したときの Popover で示す。省略すると、見える文で示す。
+   * 渡すと、「変更後の内容を確かめました」も、理由がなくなるまで待つ。内容を隠している間は、必ず渡す
    */
   blockedReasonKind?: RestrictionKind | null
   /**
@@ -283,11 +378,13 @@ function ConfirmActionDialog({
    */
   onConfirm: (context: { targetKey: string | undefined }) => Promise<ConfirmResult> | ConfirmResult
   /**
-   * 結果が不明になった。同じ対象（targetKey）では、この部品を表示している間、開き直しても実行のボタンを示さない。
-   * 製品が状態を確かめて解く場合は、targetKey を変える（版や確認の時刻を含める）か、この部品を作り直す
+   * 結果が不明になった。同じ操作と対象（operationKey）では、この部品を表示している間、開き直しても実行のボタンを示さない。
+   * 製品が状態を確かめて解く場合は、operationKey（省略した場合は targetKey）を変える（確かめた回数などを含める）か、この部品を作り直す。
+   * 製品が Dialog を閉じた後に結果が届いた場合は、呼ばない（この部品は、不明になったことを覚える）。要求の結果は、onConfirm の中でも記録する
    */
   onUnknown?: (targetKey: string | undefined) => void
 } & Omit<React.ComponentProps<typeof AlertDialogContent>, "children" | "title">) {
+  const operationKey = givenOperationKey ?? targetKey
   const [pending, setPending] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const [unknown, setUnknown] = React.useState<string | null>(null)
@@ -298,17 +395,20 @@ function ConfirmActionDialog({
   const [openings, setOpenings] = React.useState(0)
   const running = React.useRef(false)
   const generation = React.useRef(0)
-  // 結果が不明になった対象。閉じて同じ対象で開き直しても、もう一度実行できる状態に戻さない
+  // 結果が不明になった操作と対象（operationKey）。閉じて開き直しても、もう一度実行できる状態に戻さない
   const unknownByKey = React.useRef(new Map<string | undefined, string>())
   const inputRef = React.useRef<HTMLInputElement>(null)
   const unknownRef = React.useRef<HTMLDivElement>(null)
   const footerRef = React.useRef<HTMLDivElement>(null)
   const actionRef = React.useRef<HTMLButtonElement>(null)
+  const acknowledgeRef = React.useRef<HTMLButtonElement>(null)
   // 実行の結果が不明になった：実行のボタンを取り除くため、知らせにフォーカスを移す
   const focusUnknown = React.useRef(false)
   const blockedId = React.useId()
   const blocked = blockedReason !== undefined && blockedReason !== null && blockedReason !== false
   const temporary = isTemporaryRestriction(blockedReasonKind)
+  /** 変更後の内容を、まだ確かめられない（隠している場合がある） */
+  const reviewWaits = blocked && !unknown && blockedReasonKind != null
   const { pressProps, pressReason } = useBlockedPress()
 
   // 開いたとき：その時点の対象を確認済みにし、入力と前回の結果を消す。開閉のたびに世代を進める
@@ -321,7 +421,7 @@ function ConfirmActionDialog({
       setAcknowledged(0)
       setTyped("")
       setError(null)
-      setUnknown(unknownByKey.current.get(targetKey) ?? null)
+      setUnknown(unknownByKey.current.get(operationKey) ?? null)
       setPending(false)
     }
   }
@@ -337,6 +437,18 @@ function ConfirmActionDialog({
     if (open && !pending) setTyped("")
     if (open && wasOpen) setChanges(changes + 1)
   }
+  // 開いている間に、別の操作と対象に変わった：前の操作の失敗を消し、その操作と対象の結果が不明かを示す。operationKey を渡していない場合は、値だけの変更と
+  // 区別できないため、示しているものを消さない
+  const [lastOperation, setLastOperation] = React.useState(operationKey)
+  if (operationKey !== lastOperation) {
+    setLastOperation(operationKey)
+    if (open && wasOpen) setUnknown(unknownByKey.current.get(operationKey) ?? (givenOperationKey === undefined ? unknown : null))
+    if (open && wasOpen && givenOperationKey !== undefined) setError(null)
+  }
+  const shownNow = React.useRef({ open, operationKey })
+  React.useLayoutEffect(() => {
+    shownNow.current = { open, operationKey }
+  })
   const changed = changes !== acknowledged
 
   const matches = confirmationText === undefined || typed.trim().normalize("NFKC") === confirmationText.normalize("NFKC")
@@ -348,10 +460,19 @@ function ConfirmActionDialog({
     focusUnknown.current = false
     unknownRef.current?.focus()
   }, [unknown])
+  // 開いている間に「結果が不明」の知らせを取り除いた：知らせにあったフォーカスを、キャンセルに移す
+  const lastUnknown = React.useRef({ unknown, openings })
+  React.useLayoutEffect(() => {
+    const last = lastUnknown.current
+    lastUnknown.current = { unknown, openings }
+    if (!last.unknown || unknown || last.openings !== openings || document.activeElement !== document.body) return
+    footerRef.current?.querySelector<HTMLElement>("[data-confirm-control=cancel]")?.focus({ preventScroll: true })
+  }, [unknown, openings])
 
   const run = async () => {
     if (running.current || !matches || changed || unknown || blocked) return
     const key = targetKey
+    const operation = operationKey
     if (progress === "external") {
       // 一括の操作：閉じてから実行する。進捗と結果は製品が一覧の上に示す。
       // 閉じるまでの間の 2 回目の押下（ダブルクリック）で、二重に実行しない（開閉の commit で解く）
@@ -375,19 +496,31 @@ function ConfirmActionDialog({
           ? { error: e.message }
           : { unknown: e instanceof FormSaveError ? e.message : unknownFallbackMessage }
     }
-    // 閉じた後、開き直した後の古い結果は使わない
-    if (gen !== generation.current) return
-    running.current = false
-    setPending(false)
-    if (result && "error" in result) {
-      setError(formatResultMessage(result.error))
+    const unknownText = result && "unknown" in result ? formatResultMessage(result.unknown) : null
+    // 結果が不明になったことは、閉じた後に届いても覚える（開き直して、同じ操作をもう一度実行させない）
+    if (unknownText !== null) unknownByKey.current.set(operation, unknownText)
+    // 閉じた後、開き直した後の古い結果は使わない。ただし、同じ操作を開き直していて、まだ実行していなければ、不明になったことを示す
+    if (gen !== generation.current) {
+      if (unknownText !== null && !running.current && shownNow.current.open && shownNow.current.operationKey === operation) {
+        // 取り除くボタンと、無効にする入力欄のフォーカスを、知らせに移す
+        focusUnknown.current = [actionRef.current, inputRef.current].some((e) => e !== null && e === document.activeElement)
+        setUnknown(unknownText)
+      }
       return
     }
-    if (result && "unknown" in result) {
-      unknownByKey.current.set(key, formatResultMessage(result.unknown))
-      focusUnknown.current = true
-      setUnknown(formatResultMessage(result.unknown))
-      onUnknown?.(key)
+    running.current = false
+    setPending(false)
+    if (result && ("error" in result || "unknown" in result)) {
+      // 実行している間に別の操作と対象に変わっていたら、その表示に、前の操作の結果を示さない
+      if (givenOperationKey === undefined || shownNow.current.operationKey === operation) {
+        // 失敗しても、同じ操作の前の実行が不明のままなら、もう一度実行させない
+        const known = unknownByKey.current.get(operation)
+        if (known !== undefined) {
+          focusUnknown.current = true
+          setUnknown(known)
+        } else if ("error" in result) setError(formatResultMessage(result.error))
+      }
+      if ("unknown" in result) onUnknown?.(key)
       return
     }
     onOpenChange(false)
@@ -407,26 +540,19 @@ function ConfirmActionDialog({
         </AlertDialogHeader>
         {children}
         {changes > 0 && (
-          // 確かめた後は、アイコンを替え、ボタンを押せない状態にするだけで、文と大きさを変えない。ボタンのフォーカスも残る
-          <Alert variant={changed ? "warning" : "success"} data-slot="confirm-action-changed" data-acknowledged={!changed || undefined}>
-            {/* 変わるたびに文を置き直し、もう一度読み上げる。確かめたことは、フォーカスのあるボタンの状態（aria-pressed）が伝える */}
-            <AlertDescription role="alert">
-              <span key={changes}>{changedNotice}</span>
-            </AlertDescription>
-            <AlertAction>
-              <Button
-                size="sm"
-                variant="secondary"
-                aria-pressed={!changed}
-                disabled={!changed}
-                focusableWhenDisabled
-                data-confirm-control={`acknowledge ${changes}`}
-                onClick={() => setAcknowledged(changes)}
-              >
-                {changedAcknowledgeLabel}
-              </Button>
-            </AlertAction>
-          </Alert>
+          <ChangedNotice
+            changes={changes}
+            changed={changed}
+            waitingId={reviewWaits ? blockedId : undefined}
+            notice={changedNotice}
+            acknowledgeLabel={changedAcknowledgeLabel}
+            acknowledgeRef={acknowledgeRef}
+            onAcknowledge={() => {
+              setAcknowledged(changes)
+              onAcknowledge?.()
+            }}
+            {...pressProps}
+          />
         )}
         {confirmationText !== undefined && (
           <Field>
@@ -490,10 +616,10 @@ function ConfirmActionDialog({
           footer={footerRef}
         />
         {/*
-          開いた直後の実行のボタンと、押そうとした位置に来たボタン（失敗と結果不明ではボタンの意味と幅が変わり、製品の内容が変わると
+          開いた直後の実行のボタン、現れた「変更後の内容を確かめました」、押そうとした位置に来たボタン（失敗と結果不明ではボタンの意味と幅が変わり、製品の内容が変わると
           位置が変わる）を、0.5 秒の間、押せないようにする。key：閉じる動きの間に開き直した場合も、数え直す
         */}
-        <PressOrigin key={openings} records={["data-confirm-control"]} arriving={[actionRef]} />
+        <PressOrigin key={openings} records={["data-confirm-control"]} arriving={[actionRef, acknowledgeRef]} />
         {pressReason}
       </AlertDialogContent>
     </AlertDialog>
@@ -688,5 +814,5 @@ function useUndoableAction({ windowMs = 10_000, scopeKey }: { windowMs?: number;
   return { run }
 }
 
-export { ConfirmActionDialog, useUndoableAction }
+export { ChangedNotice, ConfirmActionDialog, KeepFooter, useShownContent, useUndoableAction }
 export type { UndoHandle }

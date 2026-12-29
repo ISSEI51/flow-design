@@ -24,7 +24,8 @@
 | キャンセル | `cancelLabel`（既定「キャンセル」） | Secondary。初期フォーカス。結果が不明の後は「閉じる」 |
 | 実行の方式 | `progress`（`"inline"`、`"external"`） | 下の「実行の方式」 |
 | 追加の確認 | `confirmationText`、`confirmationLabel` | 対象の名前の入力。一致するまで実行できない |
-| 対象の変化 | `targetKey`、`changedNotice` | 開いている間に対象が変わったら警告（Alert の warning）と「変更後の内容を確かめました」を示す。押すまで実行できない。押した後も、同じ大きさのまま、確かめた状態で残る |
+| 操作と対象 | `operationKey`（省略すると `targetKey`） | 結果が不明になったことを、操作と対象ごとに覚える。示している値が変わっても、閉じた後に結果が届いても残る。開いている間に別の操作と対象に変わったら、前の操作の失敗と結果が不明の知らせは示さない |
+| 対象の変化 | `targetKey`、`changedNotice`、`onAcknowledge` | 開いている間に対象が変わったら警告（Alert の warning）と「変更後の内容を確かめました」を示す。押すまで実行できない。押した後も、同じ大きさのまま、確かめた状態で残る。`onAcknowledge` は、押したことを製品に知らせる（確かめた時点の版を送る場合など） |
 | 実行できない理由 | `blockedReason` | 権限の不足、接続の切断などで、いまは実行できない。実行のボタンを Focusable Disabled にし、理由を示す（下の「実行できない理由」） |
 | 実行の結果 | `onConfirm` の戻り値 | 失敗は `{ error }`、結果が不明は `{ unknown }`。例外は `FormSaveError` の `outcome` で区別する |
 | 取り消し | `useUndoableAction({ windowMs, scopeKey })` の `run` | 実行の結果と「元に戻す」を Toast で示す |
@@ -74,7 +75,7 @@
 | --- | --- | --- |
 | 成功 | 何も返さない | Dialog を閉じる |
 | 失敗（実行されていないことが確か） | `{ error: 文 }` を返す。または `FormSaveError(message, "failed")` を投げる | Dialog を閉じず、原因を Alert（destructive、`role="alert"`）で示す。同じ Dialog から、もう一度実行できる（`retryLabel`） |
-| 結果が不明（実行されたかわからない） | `{ unknown: 文 }` を返す。または `FormSaveError(message, "unknown")` か、それ以外の例外を投げる | Dialog を閉じず、Alert（warning、`role="alert"`）で示す。もう一度実行のボタンを置かず、キャンセルを「閉じる」にする（名前の入力欄も無効にする）。状態を確かめる手段は製品が示す（「請求書の一覧で送信の状態を確認してください」）。結果が不明になった対象（`targetKey`）は、この部品を表示している間、閉じて同じ対象で開き直しても結果が不明のまま示し、実行のボタンを示さない。`onUnknown(targetKey)` で製品に知らせる。製品が状態を確かめて解く場合は、`targetKey` を変える（版や確認の時刻を含める）か、部品を作り直す |
+| 結果が不明（実行されたかわからない） | `{ unknown: 文 }` を返す。または `FormSaveError(message, "unknown")` か、それ以外の例外を投げる | Dialog を閉じず、Alert（warning、`role="alert"`）で示す。もう一度実行のボタンを置かず、キャンセルを「閉じる」にする（名前の入力欄も無効にする）。状態を確かめる手段は製品が示す（「請求書の一覧で送信の状態を確認してください」）。結果が不明になった操作と対象（`operationKey`。省略すると `targetKey`）は、この部品を表示している間、閉じて開き直しても結果が不明のまま示し、実行のボタンを示さない。`onUnknown(targetKey)` で製品に知らせる。製品が Dialog を閉じた後に結果が届いた場合は、`onUnknown` を呼ばない（不明になったことは覚え、開き直すと示す）。その場合も状態の確認を始める製品は、`onConfirm` の中で結果を記録する。製品が状態を確かめて解く場合は、`operationKey`（省略した場合は `targetKey`）を変える（確かめた回数などを含める）か、部品を作り直す |
 
 - 結果が不明になると、実行のボタンを取り除く。実行のボタンにあったフォーカスを body に落とさないよう、結果が不明の知らせ（`data-slot="confirm-action-unknown"`、`tabIndex={-1}`）にフォーカスを移す。次の Tab で「閉じる」に移る。検品：「an unknown result moves the focus from the removed confirm button to the notice」。初期実装と v0.1 の途中では、フォーカスが body に移っていた。
 - `FormSaveError` ではない例外の文は「実行されたかを確かめられていません。最新の状態を確かめてから、必要な場合だけもう一度実行してください。」。初期実装では、例外を失敗として扱い、もう一度実行できるようにしていた。v0.1 では、実行されていないことが確かな場合（`FormSaveError` の `failed`）だけを失敗とする。
@@ -84,11 +85,29 @@
 
 - 対象の考え方は、Data Browsing の [Bulk Actions](bulk-actions.md) と同じにする。確認の時点の対象と、実際の処理の対象を一致させる。
 - `targetKey` に、対象と内容を表すキーを渡す（ID の一覧、操作の内容、全件の選択では条件と除いた ID）。件数が同じでも ID が違えば `targetKey` が変わるように、製品が作る（件数だけから作らない）。
+- `targetKey` が等しいのは、確認が操作について示すもの（対象、件数、変更前の値、影響）がすべて等しい場合だけにする。
+  - 示している値を、そのままキーに含める（名前、今のロール、増減する操作、担当の件数など）。ID と版だけのキーでは、別のデータから計算した影響が変わっても、キーは変わらない。内容を隠している間に変わった場合、利用者は変わったことに気付けないまま実行できる。
+  - 示す値は、開いた時点の写しではなく、いまのデータから読む。写しを示す場合は、実行の時点でサーバーが版を確かめて拒否する。
+  - 等しい値が届き直しただけでは、キーを変えない。新しいオブジェクト、一覧の順の違い、取得の回数を、キーに含めない（一覧は並べ替えてから文字列にする）。
+  - 内容を隠している間と、取得し直している間は、最後に示した値を使い続ける。隠れた途中の値では、変わったことにしない。
+  - 利用者が Dialog の中で選び直したこと（移行先のロール、新しい担当者）による違いは、変わったことにしない。選び直していないのに、選んだものの内容が変わった場合だけ数える。
+  - 後の 2 つには `useShownContent(choice, shown, held)` を使う。`choice` は選んだもの、`shown` は示している値から作った文字列、`held` は隠しているか取得し直している間 `true`。返す `shown`（最後に示した値）か `changes`（選び直さずに変わった回数）を、`targetKey` に含める。
+- Dialog の中で選んで実行する操作（ロールの変更など、`ConfirmActionDialog` ではない Dialog）でも、示した影響が、選び直していないのに変わったら、同じ知らせとボタンを `ChangedNotice` で示し、押すまで実行のボタンを無効にする。`DialogFooter` のすぐ上（`DialogBody` の外）に置き、`KeepFooter` と `PressOrigin`（`records` は `data-confirm-control`、`arriving` は `acknowledgeRef`）を合わせて使うと、下のボタンの位置は変わらず、現れた「変更後の内容を確かめました」は 0.5 秒の間、ポインターを受け取らない（例は「実装例」の最後）。上の選択肢は動くため、選択肢の行に `data-press-control` と `data-confirm-control` を付け、動いてから 0.5 秒の間、別の選択肢を選ばないようにする。隠していた選択肢が現れる場合は、選択肢を囲む要素を `PressOrigin` の `arriving` に渡す。
+- `targetKey` に示している値（名前、件数、影響）を含める場合は、`operationKey` も渡す。結果が不明になったことは `operationKey` ごとに覚えるため、渡さないと、値が変わった後に開き直したとき、処理された可能性のある操作を、もう一度実行できる。
+  - 覚えているのは、`ConfirmActionDialog` を画面の部品として残している間だけ。閉じるときに部品ごと取り除かず（`{target && <ConfirmActionDialog … />}` のようにせず）、`open` で開閉する。取り除くと、`operationKey` を渡していても、もう一度実行できる。
+  - 操作の種類、範囲（ワークスペース）、対象の ID（全件の選択では条件と除いた ID）から作る。名前、件数、版、影響を含めない。
+  - 別の対象と、同じ対象の別の操作（削除と停止）では、必ず異なる値にする。
+  - 一括の操作（`progress="external"`）の結果は、この部品では扱わない（`onConfirm` の結果を使わない）。結果が不明の行は、`useBulkAction` が持つ。
+- 示しているものが変わらない変更（ロールの説明だけの変更など）では、知らせを示さない。版は `targetKey` に含めず、実行の要求で送り、サーバーが確かめる。送る版は、開いたときの版か、確かめた後は、確かめた時点の版（`onAcknowledge`）とする。
 - 開いている間に `targetKey` が変わったら：
   - 「表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。」（`changedNotice`）と「変更後の内容を確かめました」のボタンを示す。
   - 名前の入力をやり直させる（入力を消す）。
   - 利用者が「変更後の内容を確かめました」を押すまで、実行のボタンを無効にする。押した時点の `targetKey` を、確かめた対象とする。
+  - 「変更後の内容を確かめました」は、現れてから 0.5 秒の間、ポインターを受け取らない（その場所に前にあったものが、ボタン、選択肢、文のどれでも同じ）。キーボードは、すぐに働く。
   - 押した後も、知らせは Dialog を閉じるまで残る。警告のアイコンがチェックに替わり、「変更後の内容を確かめました」は押せない状態になる。文と大きさは変わらないため、Dialog もボタンも動かない。もう一度押しても何も起きない。
+  - `blockedReasonKind` のある理由（最新の権限の確認中、権限の不足など）で実行を止めている間は、「変更後の内容を確かめました」も待つ。その間は、製品が変更後の内容を隠している場合があるため、押しても確かめたことにしない。理由がなくなってから 0.5 秒の間は、ポインターを受け取らない（続けて押している間に現れた内容を、確かめたことにしない）。隠す前に確かめたことは、`targetKey` が同じなら残り、変わっていれば確かめ直す。
+  - その理由の示し方は、種類で決まる。一時的な理由（`isTemporaryRestriction`。最新の権限の確認中など）は、押したときに Popover で示し、ボタンの位置と大きさは変わらない。それ以外の理由（権限の不足、契約プラン、前提）は、下のボタンのすぐ上に見える文で示す。この文は実行のボタンの説明になるが、現れたことは読み上げない。Dialog は上へ伸び、「変更後の内容を確かめました」は、その文の分だけ上へ動く（下のボタンは動かない）。`prerequisite`（前提）は、影響を取得できなかった場合にも使う（影響を示せることが、確かめる前提になる）。
+  - `blockedReasonKind` のない理由（「移行先のロールを選んでください」など、Dialog の中で解く条件）では待たない。製品は、内容を隠す間、必ず `blockedReason` と `blockedReasonKind` を渡す。
   - もう一度変わったら、知らせは同じ大きさのまま、押す前の状態に戻る。元の対象に戻った場合も同じ（確かめ直す）。`targetKey` が 1 回の描画の間だけ `undefined` になって戻った場合も、変わったものとして数える。取得し直す間も、同じキーを渡し続ける。
 - `onConfirm({ targetKey })` には、実行のボタンを押した時点で表示していた `targetKey` を渡す。製品は、実行する対象がこのキーと一致するかを確かめる。古い確認の内容で別の対象を実行しない。
 - `targetKey` を省略すると、この部品のすべての表示を同じ対象として扱う。結果が不明になった後は、どの対象で開き直しても実行のボタンを示さない（再実行しない側に倒す）。1 つの部品で複数の対象を確かめる場合（行のメニューから開く削除の確認など）は、必ず `targetKey` を渡す。
@@ -165,6 +184,8 @@
 | 一括の操作の進捗と結果を、確認の Dialog の中に示す | 確認、進捗、結果が 1 つの Dialog に重なり、閉じると結果が消える | `progress="external"` と一覧の上の表示 |
 | 確認の後に対象が変わっても、そのまま実行する | 確かめていない対象に操作が及ぶ | 変化を示し、確かめ直させ、表示していた対象で実行する |
 | 件数だけから `targetKey` を作る | 件数が同じで対象が違う場合に、変化を検出できない | ID の一覧と操作の内容から作る |
+| `targetKey` に名前や件数を含め、`operationKey` を渡さない | 結果が不明になった後に値が変わると、開き直したときに、もう一度実行できる | 操作の種類と対象の ID だけの `operationKey` を渡す |
+| ID と版だけから `targetKey` を作り、示している名前、件数、影響を含めない | 対象が同じまま示している値が変わった場合に、変化を検出できない | 示している値をすべて含める |
 | 確認の表示を、実行の時点の対象の保証として扱う | 確認の後の変更や権限の変更を見逃す | 実行の時点でバックエンドが検証する |
 | 名前の入力を本人確認の代わりにする | 権限のない利用者も実行できる | 再認証、承認 |
 | 取り消せない操作に「元に戻す」を示す | 戻せると誤解させる | 取り消せる場合だけ Undo |
@@ -184,7 +205,7 @@
 | 失敗、結果が不明 | `ConfirmActionDialog` | 原因の文。開き直すと消える |
 | 名前の入力 | `ConfirmActionDialog` | 開き直すと消える。対象が変わったら消える |
 | 確かめた対象 | `ConfirmActionDialog` | 開いてから `targetKey` が変わった回数と、そのうち「変更後の内容を確かめました」を押して確かめた回数。開き直すと消える |
-| 結果が不明になった対象 | `ConfirmActionDialog` | `targetKey` ごとの結果が不明の文。部品を表示している間は残り、同じ対象で開き直しても実行のボタンを示さない |
+| 結果が不明になった操作と対象 | `ConfirmActionDialog` | `operationKey`（省略すると `targetKey`）ごとの結果が不明の文。部品を表示している間は残り、開き直しても実行のボタンを示さない |
 | 世代 | `ConfirmActionDialog` | 開閉のたびに進める。古い世代の実行の結果は使わない |
 | 取り消し | `useUndoableAction` | hook のインスタンスの番号と実行ごとの番号から作る通知の id、実行したときのスコープ、期限（`expiresAt`）、状態（`open`、`undoing`、`done`）、タイマー。アンマウントでタイマーを止め、表示中の通知を閉じる |
 
@@ -196,7 +217,7 @@
 - 初期フォーカスはキャンセル（名前の入力を求める場合は入力欄）。
 - 名前の入力欄は Field のラベル（「確認のため「本社営業部」と入力してください」など）で名前を持つ。
 - 失敗の原因と結果が不明の知らせは `role="alert"`。結果が不明になったら、知らせにフォーカスを移す（実行のボタンを取り除くため）。対象の変化の知らせの文は `role="alert"` で、変わるたびに 1 回読み上げる。
-- 「変更後の内容を確かめました」は `aria-pressed` を持つ。押した後もフォーカスが残り、押された状態（`aria-pressed="true"`）と押せない状態（`aria-disabled="true"`）を読み上げる。知らせの文は、もう一度読み上げない。次の Tab でキャンセル、その次で実行のボタンに移る。
+- 「変更後の内容を確かめました」は `aria-pressed` を持つ。押した後もフォーカスが残り、押された状態（`aria-pressed="true"`）と押せない状態（`aria-disabled="true"`）を読み上げる。知らせの文は、もう一度読み上げない。次の Tab でキャンセル、その次で実行のボタンに移る。待っている間もフォーカスは残り、理由を `aria-describedby` で読み上げる。Enter と Space で押すと、一時的な理由を `role="status"` で読み上げる。
 - 実行のボタンにフォーカスがある間に対象が変わったら、ボタンが無効になるため、フォーカスを Dialog に移す（`<body>` に落とさない）。
 - 実行できない理由（`blockedReason`）は、Focusable Disabled の実行のボタンの `aria-describedby` で読み上げる。
 - 取り消しの結果、失敗、期限の後の知らせは Toast（Components の Toast の読み上げ）。
@@ -205,7 +226,7 @@
 ## 製品側の責務
 
 - 実行、取り消しの API と冪等性。実行されていないことが確かな場合だけ失敗（`{ error }`、`FormSaveError` の `failed`）にすること。
-- `targetKey` の作り方（ID の一覧、操作の内容）と、`onConfirm` に渡された対象と実行する対象の一致の確認。
+- `targetKey`（ID の一覧、操作の内容、示している値のすべて）と `operationKey`（操作の種類と対象の ID）の作り方と、`onConfirm` に渡された対象と実行する対象の一致の確認。
 - 権限、対象の範囲、整合性の最後の検証（実行の時点のバックエンド）。
 - 結果が不明な場合の状態の確認の手段。
 - 一括の操作の進捗と結果の表示（`progress="external"` の場合。Data Browsing の `useBulkAction`、`BulkRunStatus`、`BulkResultAlert`）。
@@ -264,6 +285,68 @@ const targetKey = target ? JSON.stringify(target.kind === "ids" ? [...target.ids
   targetKey={workspaceId}
   onConfirm={() => api.deleteWorkspace(workspaceId)}
 />
+
+// 示している値（名前と件数）を targetKey に含める場合：結果が不明になったことは、値を含めない operationKey で覚える
+<ConfirmActionDialog
+  open={deletingWorkspace}
+  onOpenChange={setDeletingWorkspace}
+  variant="destructive"
+  title={`ワークスペース「${name}」を削除しますか？`}
+  description={`顧客 ${customers}件を含む、すべてのデータを削除します。削除したデータは元に戻せません。`}
+  confirmLabel="ワークスペースを削除"
+  targetKey={JSON.stringify([workspaceId, name, customers])}
+  operationKey={JSON.stringify(["delete-workspace", workspaceId])}
+  onConfirm={() => api.deleteWorkspace(workspaceId)}
+/>
+
+// ConfirmActionDialog ではない Dialog（選んで実行する。ロールの変更など）
+// 次の hook を持つ部品は、開いている間だけ表示する。表示したままにすると、前に開いたときの変化を数え続け、次に開いたときに、
+// 変わっていないのに知らせを示す
+{open && <ChangeRoleDialog close={() => setOpen(false)} /* 対象、今のロールなど */ />}
+
+function ChangeRoleDialog({ close /* 対象、今のロールなど */ }: Props) {
+  const { changes } = useShownContent(selected, JSON.stringify([memberName, currentRole, [...added].sort(), [...removed].sort()]), hidden)
+  const [reviewed, setReviewed] = React.useState(0)
+  const footer = React.useRef<HTMLDivElement>(null)
+  const acknowledge = React.useRef<HTMLButtonElement>(null)
+
+  return (
+    <Dialog open onOpenChange={(next) => !next && close()}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>{memberName}のロールを変更</DialogTitle></DialogHeader>
+        <DialogBody>{/* 選択肢と影響 */}</DialogBody>
+        {changes > 0 && (
+          <ChangedNotice
+            changes={changes}
+            changed={changes !== reviewed}
+            waitingId={hidden ? "role-reason" : undefined} // 内容を隠している理由の要素の id
+            notice="表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。"
+            noticeId="role-changed"
+            acknowledgeLabel="変更後の内容を確かめました"
+            acknowledgeRef={acknowledge}
+            onAcknowledge={() => setReviewed(changes)}
+          />
+        )}
+        <DialogFooter ref={footer}>
+          {hidden && <BlockedReason id="role-reason" kind="unresolved">最新の権限を確認しています</BlockedReason>}
+          <Button variant="secondary" onClick={close} data-confirm-control="cancel">キャンセル</Button>
+          <Button
+            onClick={submit}
+            disabled={hidden || changes !== reviewed}
+            focusableWhenDisabled
+            aria-describedby={hidden ? "role-reason" : changes !== reviewed ? "role-changed" : undefined}
+            data-confirm-control="run"
+          >
+            ロールを変更
+          </Button>
+        </DialogFooter>
+        {/* parts：この Dialog の中で現れて消えるもの（知らせ、失敗など）。値が変わった描画で、下のボタンの位置を保つ。PressOrigin より前に置く */}
+        <KeepFooter open changes={changes} parts={JSON.stringify([changes, error])} footer={footer} />
+        <PressOrigin records={["data-confirm-control"]} arriving={[acknowledge]} />
+      </DialogContent>
+    </Dialog>
+  )
+}
 
 // 取り消せる操作
 const undo = useUndoableAction({ scopeKey: workspaceId })

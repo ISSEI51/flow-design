@@ -300,6 +300,7 @@ function ScopeCase() {
       <AutosaveCase scope={scope} />
       {undoMounted && <UndoCase scope={scope} />}
       <ConfirmCase />
+      <OperationCase />
       <ExternalConfirmCase />
       <Out testId="scope-log" value={log} />
     </div>
@@ -444,6 +445,7 @@ function ConfirmCase() {
   const [target, setTarget] = useState<string | null>(null)
   const [done, setDone] = useState<string[]>([])
   const [blocked, setBlocked] = useState(false)
+  const [kind, setKind] = useState<"authorization" | null>(null)
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button size="sm" variant="secondary" onClick={() => setBlocked((b) => !b)} data-testid="c-block">
@@ -458,6 +460,9 @@ function ConfirmCase() {
       <Button size="sm" variant="secondary" onClick={() => setTarget(null)} data-testid="c-close">
         閉じる（製品の処理）
       </Button>
+      <Button size="sm" variant="secondary" onClick={() => setKind((k) => (k ? null : "authorization"))} data-testid="c-kind">
+        理由の種類を{kind ? "外す" : "付ける"}（blockedReasonKind）
+      </Button>
       <ConfirmActionDialog
         open={target !== null}
         onOpenChange={(o) => !o && setTarget(null)}
@@ -466,6 +471,7 @@ function ConfirmCase() {
         targetKey={target ?? undefined}
         variant="destructive"
         blockedReason={blocked ? "削除する権限がなくなりました。管理者に権限を確認してください。" : undefined}
+        blockedReasonKind={kind}
         data-testid="c-dialog"
         onConfirm={async ({ targetKey }) => {
           // 検品から { unknown: "..." } や { error: "..." } を渡すと、その結果を返す
@@ -475,6 +481,43 @@ function ConfirmCase() {
         }}
       />
       <Out testId="confirm-state" value={done} />
+    </div>
+  )
+}
+
+// 結果が不明になったことは、操作と対象（operationKey）ごとに覚える。示している名前（targetKey）が変わっても残る
+function OperationCase() {
+  const [now, setNow] = useState<{ kind: "削除" | "停止"; id: string } | null>(null)
+  const [renamed, setRenamed] = useState(false)
+  const [typing, setTyping] = useState(false)
+  const name = now ? `${now.id}${renamed ? "（改名）" : ""}` : ""
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {(["削除", "停止"] as const).flatMap((kind) => ["P", "Q"].map((id) => (
+        <Button key={kind + id} size="sm" variant="secondary" onClick={() => setNow({ kind, id })} data-testid={`o-${id}-${kind}`}>
+          {id} を{kind}（操作ごと）
+        </Button>
+      )))}
+      <Button size="sm" variant="secondary" onClick={() => setRenamed((r) => !r)} data-testid="o-rename">
+        対象の名前を変える
+      </Button>
+      <Button size="sm" variant="secondary" onClick={() => setNow(null)} data-testid="o-close">
+        閉じる（製品の処理。操作ごと）
+      </Button>
+      <Button size="sm" variant="secondary" onClick={() => setTyping((v) => !v)} data-testid="o-typing">
+        名前の入力を{typing ? "求めない" : "求める"}
+      </Button>
+      <ConfirmActionDialog
+        open={now !== null}
+        onOpenChange={(o) => !o && setNow(null)}
+        title={now ? `${name}を${now.kind}しますか？` : ""}
+        confirmLabel={now ? `${name}を${now.kind}` : ""}
+        targetKey={now ? JSON.stringify([now.kind, now.id, name]) : undefined}
+        operationKey={now ? JSON.stringify([now.kind, now.id]) : undefined}
+        confirmationText={typing ? now?.id : undefined}
+        data-testid="o-dialog"
+        onConfirm={() => hold<{ unknown: string } | { error: string } | undefined>("operation")}
+      />
     </div>
   )
 }

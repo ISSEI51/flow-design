@@ -58,22 +58,33 @@ const count = (page: Page, call: string) => page.evaluate((c) => ((window as Any
 const reachable = (page: Page, at: At) =>
   expect.poll(() => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.hasAttribute("data-behind"), at)).toBe(true)
 
-/** 押下を止める 0.5 秒（closed-layer.ts の SETTLE_MS）だけを、letSettle まで進めない。CI では 1 回の操作に 0.4 秒かかることがあるため */
+/**
+ * 押下を止める 0.5 秒（closed-layer.ts の SETTLE_MS）だけを、letSettle まで進めない。CI では 1 回の操作に 0.4 秒かかることがあるため。
+ * 時間が終わったかは、押し始めた時刻（event.timeStamp）でも比べるため、この時計も 100 分の 1 の速さにし、letSettle で 0.5 秒進める
+ */
 const holdSettling = (page: Page) =>
   page.evaluate(() => {
+    const w = window as Any
+    if (!w.__clock) {
+      const real = Object.getOwnPropertyDescriptor(Event.prototype, "timeStamp")!.get!
+      const from = real.call(new Event("time")) as number
+      w.__clock = { passed: 0 }
+      Object.defineProperty(Event.prototype, "timeStamp", { configurable: true, get() { return from + (real.call(this) - from) / 100 + w.__clock.passed } })
+    }
     const set = window.setTimeout.bind(window) as Any
     const held: (() => void)[] = []
     window.setTimeout = ((run: () => void, ms?: number, ...args: unknown[]) => (ms === 500 && new Error().stack!.includes("closed-layer") ? -held.push(run) : set(run, ms, ...args))) as Any
-    ;(window as Any).__held = held
-    ;(window as Any).__letSettle = () => {
+    w.__held = held
+    w.__letSettle = () => {
       if (!held.length) return false
       window.setTimeout = set
+      w.__clock.passed += 500
       for (const run of held) run()
       return true
     }
   })
 
-async function open(page: Page, kind: string, { waits = false, slow = false, next = false } = {}): Promise<At> {
+async function open(page: Page, kind: string, { waits = false, slow = false, next = false, hold = true } = {}): Promise<At> {
   await page.route("**/ssr.html*", async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, body: (await response.text()).replace("/src/ssr/client.tsx", "/src/ssr/closing-layer-harness.tsx") })
@@ -81,7 +92,7 @@ async function open(page: Page, kind: string, { waits = false, slow = false, nex
   await page.goto(`/ssr.html?kind=${kind}${waits ? "&waits" : ""}${next ? "&next" : ""}`)
   await page.waitForFunction(() => (window as Any).__layer)
   if (slow) await page.addStyleTag({ content: "[data-ending-style] { transition-duration: 60s !important }" })
-  await holdSettling(page)
+  if (hold) await holdSettling(page)
   return reopen(page, kind)
 }
 async function reopen(page: Page, kind: string): Promise<At> {
@@ -469,6 +480,57 @@ test.describe("止めない操作", { tag: "@webkit" }, () => {
       await expect(innerOf(page, kind)).toBeVisible()
     })
   }
+})
+
+// 時刻を決めた押下（CDP）。Playwright の WebKit は、応答しない間の押下に、応答した後の時刻を付けるため、ここでは確かめられない
+// （macOS の Safari 26.3 の WebKit は、押した時刻を付ける）
+test.describe("画面が応答しない間に始まった押下", () => {
+  // 描画した後の時刻（ms）。画面は 1500ms 応答しない
+  for (const [name, down, up, reaches] of [
+    ["250ms に押して離した押下は、時間の後に届いても、後ろの操作を動かさない", 250, 300, 0],
+    ["400ms に押し、時間が終わった 700ms に離した押下も動かさない", 400, 700, 0],
+    ["時間が終わった 900ms に押した押下は動かす", 900, 950, 1],
+  ] as const)
+    test(name, async ({ page }, info) => {
+      const at = await open(page, "dialog", { hold: false })
+      await page.evaluate(() => {
+        const w = window as Any
+        const now = () => new Event("time").timeStamp
+        w.__times = { downs: [] }
+        window.addEventListener("pointerdown", (e) => w.__times.downs.push(e.timeStamp), true)
+        const inner = document.querySelector("[data-inner]")!
+        new MutationObserver((_, me) => {
+          if (inner.isConnected) return
+          me.disconnect()
+          requestAnimationFrame(() => setTimeout(() => {
+            w.__times.from = now()
+            console.log(`blocked ${performance.timeOrigin + performance.now()}`)
+            const end = Date.now() + 1500
+            while (Date.now() < end);
+            w.__times.to = now()
+          }))
+        }).observe(document.body, { childList: true, subtree: true })
+      })
+      const cdp = await page.context().newCDPSession(page)
+      const blocked = page.waitForEvent("console", (message) => message.text().startsWith("blocked"))
+      await press(page, info, at)
+      const from = Number((await blocked).text().split(" ")[1])
+      const send = (type: "down" | "up", ms: number) => {
+        const timestamp = (from + ms) / 1000
+        return info.project.name === "mobile"
+          ? cdp.send("Input.dispatchTouchEvent", { type: type === "down" ? "touchStart" : "touchEnd", touchPoints: type === "down" ? [at] : [], timestamp })
+          : cdp.send("Input.dispatchMouseEvent", { type: type === "down" ? "mousePressed" : "mouseReleased", ...at, button: "left", clickCount: 1, timestamp })
+      }
+      await Promise.all([send("down", down), send("up", up)])
+      await afterPress(page)
+      const times = await page.evaluate(() => (window as Any).__times as { downs: number[]; from: number; to: number })
+      expect(times.downs).toHaveLength(2)
+      expect(Math.abs(times.downs[1] - times.from - down), `the press must carry the time ${down} ms: ${JSON.stringify(times)}`).toBeLessThan(40)
+      expect(await count(page, "behind")).toBe(reaches)
+      // その次の押下は動く
+      await press(page, info, at)
+      await expect.poll(() => count(page, "behind")).toBe(reaches + 1)
+    })
 })
 
 test.describe("ダッシュボードの確認", { tag: "@webkit" }, () => {

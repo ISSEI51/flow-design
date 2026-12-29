@@ -795,7 +795,9 @@ export function SettingsScreen({ ws }: { ws: string }) {
         confirmationText={workspaceName(ws)}
         confirmationLabel={locale === "en" ? `Enter the workspace name ${workspaceName(ws)} to confirm` : `確認のため、ワークスペースの名前「${workspaceName(ws)}」を入力してください`}
         confirmLabel={tr("ワークスペースを削除")}
-        targetKey={ws}
+        // 示している名前と件数を含める
+        targetKey={JSON.stringify([ws, workspaceName(ws), listCustomers(false, ws).length])}
+        operationKey={`delete-workspace:${ws}`}
         data-testid="workspace-delete-dialog"
         onConfirm={async () => {
           try {

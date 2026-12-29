@@ -11,6 +11,8 @@ import * as React from "react"
 // - 閉じた後に新しく開いた面の中は、止めない（後ろではなく、前にある。確認を続けて処理する操作を妨げない）。
 // - 何かを開くだけの操作と文字の入力欄は、止めない。Select の選択肢は次の欄に重なることがあり、続けて入力する操作を妨げないため。
 //   欄の中のボタンで値が変わる入力欄（数値、日付、検索など）は、文字の入力欄に含めない。
+// - 画面が応答しない間に始まった押下は、時間が終わった後に届く。押し始めた時刻（event.timeStamp）で比べて、同じように止める。
+//   応答しない間の時刻を記録しないブラウザでは、時間の後に押した押下と区別できないため、止めない（正しい押下を妨げない）。
 // - 面が閉じた後に文字を入力したら、次の押下は繰り返しではないため、止めない。
 // - キーボードの操作、スクリプトからの click()、マウスの右と中央のボタンには関わらない。
 // 定義は docs/web/patterns/permission-states.md の「押下の規則」を参照。
@@ -21,6 +23,10 @@ const SETTLE_MS = 500
 const SAME_PLACE = 24
 // 離した後の click が届くまで待つ時間（press-origin.ts の TOUCH_CLICK_DELAY_MS と同じ値）
 const CLICK_DELAY_MS = 700
+// タイマーがこれより遅れて動いたら、画面が応答していなかった。その間のイベントは、タイマーの後に届くことがある
+const LATE_MS = 20
+// 待っていたイベントが届くまで待つ時間
+const QUEUED_MS = 100
 // 押してもデータを変えない操作（Menu、Select、Dialog などを開くボタン、文字の入力欄）
 const HARMLESS =
   "[aria-haspopup]:not([aria-haspopup=false]), :read-write:not([type=number], [type=search], [type=date], [type=time], [type=datetime-local], [type=month], [type=week])"
@@ -35,6 +41,11 @@ type Press = {
   gone: boolean
   /** 数えている時間。面がもう一度開くと null にし、次に閉じたときに数え直す */
   timing: object | null
+  /**
+   * 時間が終わる時刻（event.timeStamp と同じ時計。描画した後に決まる）。画面が応答しない間に始まった押下と、時間を数えるタイマーは、
+   * どちらが先に届くか決まっていないため、時刻で比べる
+   */
+  until?: number
 }
 
 /** 面の中の最後の押下。面の外を押すと null */
@@ -62,14 +73,28 @@ function detach() {
   if (mounted === 0 && !last && !current) for (const type of TYPES) window.removeEventListener(type, onEvent, true)
 }
 
+/** event.timeStamp と同じ時計の、いまの時刻（press-origin.ts と同じ） */
+const eventTime = () => new Event("time").timeStamp
+
+/** due に動くはずだったタイマーから呼ぶ。遅れていたら、待っていたイベントが届いてから実行する */
+function afterQueued(due: number, run: () => void) {
+  if (eventTime() - due <= LATE_MS) return run()
+  const next = eventTime() + QUEUED_MS
+  setTimeout(() => afterQueued(next, run), QUEUED_MS)
+}
+
 /** 面がなくなってから、同じ場所の押下を止める時間を数える。面のない画面を描画してから数え始める */
 function settle(press: Press | null) {
   const timing = {}
-  if (press) press.timing = timing
+  if (press) Object.assign(press, { timing, until: undefined })
   requestAnimationFrame(() => {
+    const due = eventTime() + SETTLE_MS
+    if (press && press.timing === timing) press.until = due
     setTimeout(() => {
-      if (press && last === press && press.timing === timing) last = null
-      detach()
+      afterQueued(due, () => {
+        if (press && last === press && press.timing === timing) last = null
+        detach()
+      })
     }, SETTLE_MS)
   })
 }
@@ -80,19 +105,25 @@ function remember(press: Press) {
   const observer = new MutationObserver(() => {
     if (last !== press) observer.disconnect()
     else if (press.layer.hasAttribute("hidden")) settle(press)
-    else press.timing = null
+    else Object.assign(press, { timing: null, until: undefined })
   })
   observer.observe(press.layer, { attributeFilter: ["hidden"] })
 }
 
 /** 押下の終わり。次の押下が始まっていれば、何もしない */
 function endAfter(press: typeof current, ms: number) {
+  const due = eventTime() + ms
   setTimeout(() => {
-    if (current !== press) return
-    current = null
-    detach()
+    afterQueued(due, () => {
+      if (current !== press) return
+      current = null
+      detach()
+    })
   }, ms)
 }
+
+/** 時間が終わった後に始まった押下か */
+const isOver = ({ until }: Press, event: Event) => until !== undefined && event.timeStamp >= until
 
 const isClosed = ({ layer, gone }: Press) => gone || (layer.isConnected && layer.matches("[data-closed], [data-ending-style]"))
 
@@ -118,7 +149,7 @@ function onEvent(event: Event) {
     if (!isPrimary) return
     const portal = path.find((el) => el.matches(PORTAL))
     const inNewLayer = portal && !last?.portals.has(portal)
-    const refused = last !== null && isClosed(last) && Math.hypot(x - last.x, y - last.y) < SAME_PLACE && !inNewLayer && !path.some((el) => el.matches(HARMLESS))
+    const refused = last !== null && isClosed(last) && !isOver(last, event) && Math.hypot(x - last.x, y - last.y) < SAME_PLACE && !inNewLayer && !path.some((el) => el.matches(HARMLESS))
     if (!refused) {
       const layer = layerOf(path)
       last = null

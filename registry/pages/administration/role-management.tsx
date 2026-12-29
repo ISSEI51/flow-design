@@ -18,7 +18,7 @@ import { decideAccess, presentAction, resolveContentAccess, type AccessResult, t
 import { BlockedReason, useBlockedPress } from "@/patterns/blocked-press"
 import { AccessState } from "@/patterns/access-state"
 import { useBrowseData } from "@/patterns/browse-data"
-import { ConfirmActionDialog } from "@/patterns/confirm-action"
+import { ConfirmActionDialog, useShownContent } from "@/patterns/confirm-action"
 import { DataRefreshIndicator, DataRegionError } from "@/patterns/data-states"
 import { FormActions, SaveBlockerNotice, focusFormControl } from "@/patterns/form-layout"
 import { FormSaveError, submitOnEnter, useFormState, type FormFields } from "@/patterns/form-state"
@@ -113,7 +113,10 @@ function displaySources<P extends string, R extends string>(
   })) as RoleItem<P, R>["sources"]
 }
 
-/** 権限を変えた場合の影響。impactKey は、影響を受けるメンバーの集合を表す（人数が同じでも、対象が変われば変わる） */
+/**
+ * 権限を変えた場合の影響。impactKey は、影響を受けるメンバーの集合を表す（人数が同じでも、対象が変われば変わる）。値が変わると、確認の
+ * Dialog は確かめ直しを求める。ロールの版は含めない（説明だけの変更で、見える違いのない知らせが出る。版は expectedVersion で送る）
+ */
 export type RoleImpactPreview<P extends string = string> = { memberCount: number; memberNames: readonly string[]; impactKey: string; added: readonly P[]; removed: readonly P[] }
 
 export type RoleFormValues<P extends string = string> = { name: string; description: string; permissions: P[] }
@@ -683,6 +686,8 @@ function DeleteRoleDialog<P extends string, R extends string>({
   const blocked = blockedReason ?? (needsTarget && !next ? t("移行先のロールを選んでください") : nextCheck && !nextCheck.allowed ? nextCheck.reason : null)
   const added = next ? next.permissions.filter((p) => !role.permissions.includes(p)) : []
   const removed = next ? role.permissions.filter((p) => !next.permissions.includes(p)) : []
+  // 移行先の選択は、対象の変更ではない（実行のボタンの名前に示す）。選んだ移行先の名前か、増減する操作が変わった場合だけ数える
+  const nextShown = useShownContent(target ?? "", next ? JSON.stringify([roleName(next, locale), [...added].sort(), [...removed].sort()]) : null)
   return (
     <ConfirmActionDialog
       open
@@ -702,8 +707,10 @@ function DeleteRoleDialog<P extends string, R extends string>({
           : "このロールを使っているメンバーと招待はありません。削除は取り消せません。")
       }
       confirmLabel={needsTarget && next ? locale === "en" ? `Migrate to ${roleName(next, locale)} and remove role` : `${next.name}に移行してロールを削除` : t("ロールを削除")}
-      // 移行先の選択は、対象の変更ではない（実行のボタンの名前に示す）。対象のロール、版、使用している人数が変われば確かめ直す
-      targetKey={JSON.stringify([role.id, role.version, role.memberCount, role.pendingInvitations])}
+      // 対象のロール、名前、使用している人数、選んだ移行先の内容が変われば確かめ直す。版は含めない（説明だけの変更では、示しているものが
+      // 変わらない。削除の要求は、いまの版を送り、サーバーが確かめる）
+      operationKey={JSON.stringify(["delete", role.id])}
+      targetKey={JSON.stringify([role.id, roleName(role, locale), role.memberCount, role.pendingInvitations, nextShown.changes])}
       blockedReasonKind={blockedReason !== null ? blockedKind : null}
       blockedReason={t(blocked ?? undefined)}
       onConfirm={() => onConfirm(needsTarget ? target : null)}
@@ -856,6 +863,8 @@ function RoleEditor<P extends string, F extends string, R extends string>({
   const pendingCheck = React.useRef<(() => Promise<AdminCheckResult<unknown>>) | null>(null)
   const [checking, setChecking] = React.useState(false)
   const [checkText, setCheckText] = React.useState("")
+  // 照会で解いた回数。解いた後の保存では、確認の Dialog に実行のボタンを示し直す（operationKey）
+  const [resolved, setResolved] = React.useState(0)
 
   const allowedNow = () => decideAccess(access.latest(), { permissions: [required.manage], feature: required.feature, connectivity: availability?.connectivity, service: availability?.service }).allowed && operations.blockedReason === null
 
@@ -924,6 +933,7 @@ function RoleEditor<P extends string, F extends string, R extends string>({
       const r = await c()
       if (!guard.isLatest(ticket)) return
       pendingCheck.current = null
+      setResolved((n) => n + 1)
       if (r.state === "applied") {
         form.resolveUnknown({ saved: true })
         const value = r.value as { id: R } | null
@@ -1144,7 +1154,9 @@ function RoleEditor<P extends string, F extends string, R extends string>({
             )
           }
           confirmLabel={t("保存する")}
-          targetKey={impactShown ? JSON.stringify([impactShown.impactKey, granted]) : undefined}
+          operationKey={JSON.stringify(["change-permissions", role.id, resolved])}
+          // impactKey は、影響を受けるメンバーの集合を表す。名前と、増減する操作（元の権限が変わった場合）は、示しているものを含める
+          targetKey={impactShown ? JSON.stringify([impactShown.impactKey, granted, roleName(role, locale), impactShown.memberCount, [...impactShown.memberNames].sort(), [...impactShown.added].sort(), [...impactShown.removed].sort()]) : undefined}
           // 影響を取得し直している間は、前の影響を残し、理由の行を加えない（操作の位置を変えない）。取得の失敗は、見える文で示す。
           // 権限を確認している間は、影響の取得より先に、文の場所に示したものと同じ理由を示す
           blockedReasonKind={showsAccessReason || impactReady ? blockedKind : impactFailed ? null : "pending"}

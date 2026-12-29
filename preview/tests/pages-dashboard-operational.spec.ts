@@ -68,6 +68,303 @@ async function activate(page: Page, target: Locator, key = "Enter") {
 const metricValue = (page: Page, testId: string) => page.getByTestId(testId).locator("data").first()
 const noHorizontalScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)
 
+type Control = ReferenceBackend["control"]
+/** 模擬のバックエンドを、ページの中で操作する */
+const control = (page: Page, run: (c: Control) => unknown) => page.evaluate(`(${run})(window.__fdReference.control)`)
+const applicationStatus = (page: Page, id: string) => page.evaluate((id) => window.__fdReference!.control.data().applications.find((a) => a.id === id)!.status, id)
+const requests = (page: Page, kind: string) => page.evaluate((kind) => window.__fdReference!.control.requests(kind).length, kind)
+const settled = async (page: Page) => {
+  await expect(page.locator("main [data-status=loading], main [data-slot=skeleton]")).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => window.__fdReference!.control.requests().every((r) => r.settled))).toBe(true)
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+}
+
+/**
+ * 機能の状態の取得だけが最初に失敗した画面を開く。応答の時間は、seed から作る 0〜200ms の乱数にする（seed は、繰り返しの番号 + 1）。
+ * 失敗は、最初の要求の前に設定する（window.__fdReference に代入された時点）
+ */
+async function openWithoutStatus(page: Page) {
+  await page.addInitScript((seed) => {
+    let state = seed
+    const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2 ** 32
+    Object.defineProperty(window, "__fdReference", {
+      configurable: true,
+      set(backend: ReferenceBackend) {
+        Object.defineProperty(window, "__fdReference", { configurable: true, writable: true, value: backend })
+        Object.defineProperty(backend.control.latency, "default", { get: () => random() * 200 })
+        backend.control.failAlways("system.status", "unavailable")
+      },
+    })
+  }, test.info().repeatEachIndex + 1)
+  await open(page)
+  await expect(page.getByTestId("ops-issues").getByRole("alert")).toContainText("機能の状態を取得できませんでした")
+  await settled(page)
+}
+
+/**
+ * 機能の状態を取得し直して、成功させる。取得の間、下の領域の内容は外れる（focused も文書から外れ、フォーカスを失う）。
+ * meanwhile は、内容が外れている間の出来事。取得に成功した後の再取得では、内容は外れない。続けてもう一度外す場合は、fails で失敗のままにする
+ */
+async function statusAnswers(page: Page, focused: Locator, meanwhile?: () => Promise<void>, fails = false) {
+  const before = (await focused.elementHandle())!
+  await focused.focus()
+  await expect(focused).toBeFocused()
+  if (meanwhile) await control(page, (c) => c.hold("system.status"))
+  if (!fails) await control(page, (c) => c.failAlways("system.status", null))
+  await control(page, (c) => c.setServiceHealth("imports", "operational"))
+  await expect.poll(() => before.evaluate((e) => e.isConnected)).toBe(false)
+  if (meanwhile) {
+    await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(true)
+    await meanwhile()
+    await control(page, async (c) => {
+      c.unhold("system.status")
+      await c.release({ kind: "system.status" })
+    })
+  }
+  await expect(page.getByTestId("ops-issues").getByRole("alert")).toHaveCount(fails ? 1 : 0)
+  await settled(page)
+}
+
+const onBody = (page: Page) => page.evaluate(() => document.activeElement === document.body)
+
+/** 詳細へのリンクがない、最初の申込。「承認」が行の最初の操作になる */
+async function firstApproval(page: Page) {
+  const id = (await page.getByTestId("ops-queue-list").locator("li:not(:has(a))").first().getAttribute("data-application-id"))!
+  return { id, status: await applicationStatus(page, id), approve: page.getByTestId(`ops-approve-${id}`) }
+}
+
+async function expectNotDecided(page: Page, id: string, status: string) {
+  expect(await requests(page, "applications.decide")).toBe(0)
+  expect(await applicationStatus(page, id)).toBe(status)
+}
+
+/** 見出しの行の右の、何もない場所を押す（タッチの project では指、ほかはマウス）。フォーカスは body へ移る */
+async function pressEmptyPlace(page: Page) {
+  const heading = page.locator("main h1")
+  await heading.scrollIntoViewIfNeeded()
+  const box = (await heading.boundingBox())!
+  const [x, y] = [box.x + box.width - 2, box.y + box.height / 2]
+  if (test.info().project.use.hasTouch) await page.touchscreen.tap(x, y)
+  else await page.mouse.click(x, y)
+  await expect.poll(() => onBody(page)).toBe(true)
+}
+
+/** 取り込みの処理 job_0001 を、開いている利用者が始めた、state の処理にする */
+async function ownImport(page: Page, state: "unknown" | "running") {
+  await page.evaluate((state) => {
+    const c = window.__fdReference!.control
+    c.data().jobs.find((j) => j.id === "job_0001")!.startedBy = "usr_sato"
+    c.setJobState("job_0001", state)
+  }, state)
+  await expect(page.locator('[data-job-id="job_0001"]')).toHaveAttribute("data-state", state)
+  await settled(page)
+}
+
+// 修正の前（v0.2.4 の候補 6a90a639 まで）は、内容が戻ると、フォーカスが同じ項目の最初の操作へ移った。申込の行では「却下」から「承認」へ移り、
+// 続けて Enter を押すと、確認なしで承認した
+test.describe("内容が戻った後のフォーカス", { tag: "@webkit" }, () => {
+  test("after the service status answers, the focus is on Reject again, and Enter opens the confirmation instead of approving", async ({ page }) => {
+    await openWithoutStatus(page)
+    const row = page.getByTestId("ops-queue-list").locator("li:not(:has(a))").first()
+    const id = (await row.getAttribute("data-application-id"))!
+    const reject = page.getByTestId(`ops-reject-${id}`)
+    const status = await applicationStatus(page, id)
+    await statusAnswers(page, reject)
+    await expect(reject).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect(page.getByRole("alertdialog")).toContainText("却下した申込は、元に戻せません。")
+    expect(await requests(page, "applications.decide")).toBe(0)
+    expect(await applicationStatus(page, id)).toBe(status)
+  })
+
+  // 申込の行の操作は、詳細へのリンク、承認、却下の順。処理の行の操作は、状態を確認、結果へのリンク、キャンセルの順。
+  // 「詳細へのリンク」だけは行の最初の操作のため、修正の前も同じ操作へ戻った。ほかは、最初の操作へ移った
+  const controls = [
+    { name: "Approve of an application with a link", job: null, control: (page: Page) => page.getByTestId("ops-queue-list").locator("li:has(a)").first().getByRole("button", { name: "承認" }) },
+    { name: "the check of a job with an unknown result", job: "unknown", control: (page: Page) => page.locator('[data-job-id="job_0001"]').getByRole("button", { name: "状態を確認" }) },
+    { name: "the link of an application", job: null, control: (page: Page) => page.getByTestId("ops-queue-list").locator("li:has(a)").first().getByRole("link") },
+    { name: "Reject of an application with a link", job: null, control: (page: Page) => page.getByTestId("ops-queue-list").locator("li:has(a)").first().getByRole("button", { name: "却下" }) },
+    { name: "the link of a job with an unknown result", job: "unknown", control: (page: Page) => page.locator('[data-job-id="job_0001"]').getByRole("link") },
+    { name: "Cancel of a running job", job: "running", control: (page: Page) => page.locator('[data-job-id="job_0001"]').getByRole("button", { name: "キャンセル" }) },
+  ] as const
+  for (const { name, job, control: locate } of controls)
+    test(`after the service status answers, the focus is on ${name} again`, async ({ page }) => {
+      await openWithoutStatus(page)
+      if (job) await ownImport(page, job)
+      await statusAnswers(page, locate(page))
+      await expect(locate(page)).toBeFocused()
+    })
+
+  test("when the control is gone after the content returns, the focus is on the name of the item, and Enter changes nothing", async ({ page }) => {
+    await openWithoutStatus(page)
+    const row = page.getByTestId("ops-queue-list").locator("li:has(a)").first()
+    const id = (await row.getAttribute("data-application-id"))!
+    const application = page.getByTestId("ops-queue-list").locator(`li[data-application-id="${id}"]`)
+    const status = await applicationStatus(page, id)
+    // 顧客が削除された申込には、詳細へのリンクがない。残る操作は、承認と却下
+    await statusAnswers(page, application.getByRole("link"), async () => {
+      await page.evaluate((id) => {
+        const c = window.__fdReference!.control
+        c.deleteCustomer(c.data().applications.find((a) => a.id === id)!.customerId!)
+      }, id)
+    })
+    await expect(application.getByRole("link")).toHaveCount(0)
+    await expect(application.locator("[data-item-title]")).toBeFocused()
+    await page.keyboard.press("Enter")
+    await settled(page)
+    expect(await requests(page, "applications.decide")).toBe(0)
+    expect(await applicationStatus(page, id)).toBe(status)
+  })
+
+  test("when the state of a job changes while the content is away, the focus is on the name of the job, and Enter changes nothing", async ({ page }) => {
+    await openWithoutStatus(page)
+    const job = page.locator('[data-job-id="job_0001"]')
+    await ownImport(page, "unknown")
+    const check = job.getByRole("button", { name: "状態を確認" })
+    // 「状態を確認」の代わりに、結果へのリンクとキャンセルが残る
+    await statusAnswers(page, check, async () => {
+      await control(page, (c) => c.setJobState("job_0001", "running"))
+    })
+    await expect(job.getByRole("button", { name: "キャンセル" })).toBeVisible()
+    await expect(check).toHaveCount(0)
+    await expect(job.locator("[data-slot=job-name]")).toBeFocused()
+    const url = page.url()
+    await page.keyboard.press("Enter")
+    await settled(page)
+    expect(await requests(page, "jobs.cancel")).toBe(0)
+    expect(page.url()).toBe(url)
+  })
+
+  test("when another user processed the application while the content is away, the focus is on the result", async ({ page }) => {
+    await openWithoutStatus(page)
+    const id = (await page.getByTestId("ops-queue-list").locator("li:not(:has(a))").first().getAttribute("data-application-id"))!
+    await statusAnswers(page, page.getByTestId(`ops-reject-${id}`), async () => {
+      await page.evaluate((id) => {
+        const c = window.__fdReference!.control
+        c.data().applications.find((a) => a.id === id)!.status = "approved"
+        c.receiveApplications("ws_hq", ["株式会社けんぴん"])
+      }, id)
+    })
+    await expect(page.getByTestId(`ops-application-done-${id}`)).toBeFocused()
+  })
+
+  test("a control that the reader chooses while the content is away keeps the focus", async ({ page }) => {
+    await openWithoutStatus(page)
+    const reject = page.getByTestId("ops-queue-list").getByRole("button", { name: "却下" }).first()
+    await statusAnswers(page, reject, () => page.getByTestId("ops-auto").focus())
+    await expect(reject).toBeVisible()
+    await expect(page.getByTestId("ops-auto")).toBeFocused()
+  })
+
+  test("after the service status answers, the focus is on the check of an application with an unknown result again", async ({ page }) => {
+    await openWithoutStatus(page)
+    const row = page.getByTestId("ops-queue-list").locator("li:has(a)").first()
+    const id = (await row.getAttribute("data-application-id"))!
+    await control(page, (c) => c.failNext("applications.decide", "network-before", 1))
+    await activate(page, page.getByTestId(`ops-approve-${id}`))
+    const check = page.getByTestId(`ops-application-check-${id}`)
+    await expect(check).toBeVisible()
+    await settled(page)
+    await statusAnswers(page, check)
+    await expect(check).toBeFocused()
+  })
+
+  // 一覧の外へ移ったか、一覧の外を押した利用者は、「承認」を選んでいない。修正の前（3ec85f71 まで）は、一覧が外れている間に離れても、
+  // 一覧が「承認」を覚えたままで、フォーカスが body にある次の描画で「承認」へ移り、続くキーで、確認なしで承認した
+  test("a reader who left while the content was away and then chose the link of a job is not taken to Approve when the status loads again", async ({ page }) => {
+    await openWithoutStatus(page)
+    const { id, status, approve } = await firstApproval(page)
+    await statusAnswers(page, approve, () => page.getByTestId("ops-auto").focus(), true)
+    await expect(page.getByTestId("ops-auto")).toBeFocused()
+    const link = page.locator("[data-job-id]").getByRole("link").first()
+    await statusAnswers(page, link)
+    await expect(link).toBeFocused()
+    await page.keyboard.press("Enter")
+    await settled(page)
+    await expectNotDecided(page, id, status)
+  })
+
+  test("a reader who left while the content was away and then pressed an empty place is not taken to Approve by new data", async ({ page }) => {
+    await openWithoutStatus(page)
+    const { id, status, approve } = await firstApproval(page)
+    await statusAnswers(page, approve, () => page.getByTestId("ops-auto").focus())
+    await pressEmptyPlace(page)
+    await control(page, (c) => c.receiveApplications("ws_hq", ["株式会社けんぴん"]))
+    await expect(page.getByTestId("ops-show-new-applications")).toBeVisible()
+    await settled(page)
+    await expect.poll(() => onBody(page)).toBe(true)
+    await page.keyboard.press("Space")
+    await settled(page)
+    await expectNotDecided(page, id, status)
+  })
+
+  test("a reader who pressed an empty place while the content was away is not taken to Approve when it returns", async ({ page }) => {
+    await openWithoutStatus(page)
+    const { id, status, approve } = await firstApproval(page)
+    await statusAnswers(page, approve, () => pressEmptyPlace(page))
+    await expect(approve).toBeVisible()
+    expect(await onBody(page)).toBe(true)
+    await page.keyboard.press("Space")
+    await settled(page)
+    await expectNotDecided(page, id, status)
+  })
+
+  // 移った先の要素も消えると、一覧が戻るときのフォーカスは body にある。描画の後にフォーカスの場所を見るだけでは、離れたことが分からない
+  test("a reader who left for a control that also disappeared is not taken to Approve when the content returns", async ({ page }) => {
+    await openWithoutStatus(page)
+    const { id, status, approve } = await firstApproval(page)
+    await statusAnswers(page, approve, () =>
+      // 製品がこの画面の外に置く、消える操作（通知の「閉じる」など）の代わり
+      page.evaluate(() => {
+        const button = document.createElement("button")
+        document.body.append(button)
+        button.focus()
+        if (document.activeElement !== button) throw new Error("the button did not get the focus")
+        button.remove()
+      })
+    )
+    await expect(approve).toBeVisible()
+    expect(await onBody(page)).toBe(true)
+    await page.keyboard.press("Enter")
+    await settled(page)
+    await expectNotDecided(page, id, status)
+  })
+
+  // 一覧が戻る前に押し始めたキーは、押し続けても、戻った操作を実行しない（PressOrigin）。離した後に押し直すと、利用者が選んだ操作を実行する
+  for (const key of ["Enter", "Space"])
+    test(`${key} held since before the content returned does not approve; a new press does`, async ({ page }) => {
+      await openWithoutStatus(page)
+      const { id, status, approve } = await firstApproval(page)
+      await statusAnswers(page, approve, () => page.keyboard.down(key))
+      await expect(approve).toBeFocused()
+      for (let i = 0; i < 5; i++) await page.keyboard.down(key)
+      await page.keyboard.up(key)
+      await settled(page)
+      await expectNotDecided(page, id, status)
+      await expect(approve).toBeFocused()
+      await page.keyboard.press(key)
+      await expect.poll(() => applicationStatus(page, id)).toBe("approved")
+    })
+
+  test("after a check of the permissions and a late service status, the focus is on Reject again", async ({ page }) => {
+    await openWithoutStatus(page)
+    const id = (await page.getByTestId("ops-queue-list").locator("li:not(:has(a))").first().getAttribute("data-application-id"))!
+    const reject = page.getByTestId(`ops-reject-${id}`)
+    const before = (await reject.elementHandle())!
+    await reject.focus()
+    await control(page, (c) => c.setRolePermissions("rol_hq_viewer", ["analytics.view"]))
+    await expect.poll(() => before.evaluate((e) => e.isConnected)).toBe(false)
+    await expect(page.getByTestId("ops-issues").getByRole("alert")).toBeVisible()
+    await settled(page)
+    // 確認の後は、RecheckReturn が戻す（修正の前も同じ）
+    await expect(reject).toBeFocused()
+    // その後に機能の状態が届くと、useFocusKeeper が戻す
+    await statusAnswers(page, reject)
+    await expect(reject).toBeFocused()
+    expect(await requests(page, "applications.decide")).toBe(0)
+  })
+})
+
 test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
   test("puts issues first: an unknown result before a partial failure; business results and job counts are separate", async ({ page }) => {
     await open(page)
@@ -899,4 +1196,122 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
       await shot("operational-offline", false)
     }
   })
+})
+
+// 参照の製品では、行だけが消える状態と、却下の確認の間に行が消える状態を作れない。preview/src/ssr/dashboard-focus-harness.tsx を
+// StrictMode で描画し、props を直接変える
+test.describe("一覧と却下の確認のフォーカス", { tag: "@webkit" }, () => {
+  type HarnessState = Parameters<(typeof window)["__dashboardFocus"]["set"]>[0]
+
+  async function openHarness(page: Page) {
+    await page.route("**/ssr.html*", async (route) => {
+      const res = await route.fetch()
+      await route.fulfill({ response: res, body: (await res.text()).replace("/src/ssr/client.tsx", "/src/ssr/dashboard-focus-harness.tsx") })
+    })
+    await page.goto("/ssr.html")
+    await expect(page.getByTestId("ops-queue-list")).toBeVisible()
+  }
+
+  /** props を変え、描画と、その後の effect が終わるまで待つ */
+  const set = (page: Page, state: HarnessState) =>
+    page.evaluate(async (state) => {
+      window.__dashboardFocus.set(state)
+      await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
+    }, state)
+  const runs = (page: Page) => page.evaluate(() => window.__dashboardFocus.runs)
+
+  /** フォーカスを置いた操作を外し、フォーカスが body に落ちたことを確かめてから、内容を戻す */
+  async function goesAndReturns(page: Page, target: Locator, state: HarnessState = {}) {
+    await target.focus()
+    await expect(target).toBeFocused()
+    await set(page, { away: true })
+    await expect(target).toHaveCount(0)
+    await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(true)
+    await set(page, { ...state, away: false })
+  }
+
+  const issue = (page: Page, id: string) => page.locator(`[data-issue-id="${id}"]`)
+  const application = (page: Page, id: string) => page.locator(`[data-application-id="${id}"]`)
+  const controls: [string, (page: Page) => Locator, string][] = [
+    ["the check of an application", (page) => application(page, "a2").getByRole("button"), "check a2"],
+    ["the check of a job", (page) => page.locator('[data-job-id="j1"]').getByRole("button"), "check j1"],
+    ["Approve", (page) => application(page, "a1").getByRole("button", { name: "承認" }), "approve a1"],
+  ]
+  for (const [name, locate, run] of controls)
+    test(`${name} has the focus again after the content returns, and Enter runs only this control`, async ({ page }) => {
+      await openHarness(page)
+      await goesAndReturns(page, locate(page))
+      await expect(locate(page)).toBeFocused()
+      await page.keyboard.press("Enter")
+      await expect.poll(() => runs(page)).toEqual([run])
+    })
+
+  // 対応が必要な事項の一覧は、読み込みの間も残る。行だけが消えるため、フォーカスはその時点で見出しへ移り、行が戻っても見出しに残る
+  const issues: [string, (page: Page) => Locator][] = [
+    ["the check of an application", (page) => issue(page, "item:a2").getByRole("button")],
+    ["the check of a job", (page) => issue(page, "job:j1").getByRole("button")],
+    ["the link of a job", (page) => issue(page, "job:j2").getByRole("link")],
+    ["the control that adds a job to the list", (page) => issue(page, "job:j3").getByRole("button")],
+  ]
+  for (const [name, locate] of issues)
+    test(`when ${name} in the issues goes and returns, the focus stays on the heading of the region, and Enter runs nothing`, async ({ page }) => {
+      await openHarness(page)
+      const heading = page.getByTestId("ops-issues").locator("[data-slot=section-title]")
+      await locate(page).focus()
+      await set(page, { away: true })
+      await expect(heading).toBeFocused()
+      await set(page, { away: false })
+      await expect(locate(page)).toBeVisible()
+      await expect(heading).toBeFocused()
+      await page.keyboard.press("Enter")
+      expect(await runs(page)).toEqual([])
+    })
+
+  test("when the application is gone after the content returns, the focus is on the heading of the region, and Enter runs nothing", async ({ page }) => {
+    await openHarness(page)
+    await goesAndReturns(page, application(page, "a1").getByRole("button", { name: "承認" }), { rows: [{ id: "a3" }] })
+    await expect(page.getByTestId("ops-queue").locator("[data-slot=section-title]")).toBeFocused()
+    await page.keyboard.press("Enter")
+    expect(await runs(page)).toEqual([])
+  })
+
+  // 申込が一覧から外れて、フォーカスが見出しへ移った後、利用者がほかの一覧の操作を選ぶ。修正の前（3ec85f71 まで）は、申込の一覧が「承認」を
+  // 覚えたままで、申込が戻った後に内容がもう一度外れると、「承認」へ移った
+  test("after the application left and came back, a reader who chose the link of a job is not taken to Approve", async ({ page }) => {
+    await openHarness(page)
+    const approve = application(page, "a1").getByRole("button", { name: "承認" })
+    await approve.focus()
+    await set(page, { rows: [{ id: "a3" }] })
+    await expect(page.getByTestId("ops-queue").locator("[data-slot=section-title]")).toBeFocused()
+    const link = page.locator('[data-job-id="j2"]').getByRole("link")
+    await link.focus()
+    await set(page, { rows: [{ id: "a1" }] })
+    await expect(approve).toBeVisible()
+    await goesAndReturns(page, link)
+    await expect(link).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect.poll(() => runs(page)).toEqual(["open j2"])
+  })
+
+  // 却下の確認をやめる前に、行が変わる。フォーカスは、却下のボタン、行の結果、行の名前、領域の見出しの順に移り、行のほかの操作（詳細へのリンク、承認、
+  // 状態を確認）へは移らない
+  const closed: [string, HarnessState, (page: Page) => Locator][] = [
+    ["Reject, if the row did not change", {}, (page) => application(page, "a1").getByRole("button", { name: "却下" })],
+    ["the result, if the application was processed", { rows: [{ id: "a1", processedLabel: "承認しました" }] }, (page) => page.getByTestId("ops-application-done-a1")],
+    ["the message, if the result is unknown", { rows: [{ id: "a1", operation: { state: "unknown", message: "結果を確認できません。" } }] }, (page) => page.getByTestId("ops-application-unknown-a1")],
+    ["the heading of the region, if the application is gone", { rows: [{ id: "a3" }] }, (page) => page.getByTestId("ops-queue").locator("[data-slot=section-title]")],
+  ]
+  for (const [name, state, locate] of closed)
+    test(`closing the confirmation of Reject moves the focus to ${name}`, async ({ page }) => {
+      await openHarness(page)
+      await application(page, "a1").getByRole("button", { name: "却下" }).focus()
+      await page.keyboard.press("Enter")
+      const dialog = page.getByRole("alertdialog")
+      await expect(dialog.getByRole("button", { name: "キャンセル" })).toBeFocused()
+      await set(page, state)
+      await page.keyboard.press("Escape")
+      await expect(dialog).toHaveCount(0)
+      await expect(locate(page)).toBeFocused()
+      expect(await runs(page)).toEqual([])
+    })
 })
