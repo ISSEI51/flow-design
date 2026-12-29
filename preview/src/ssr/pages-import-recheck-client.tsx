@@ -22,7 +22,7 @@ declare global {
       locale: (locale: "ja" | "en") => void
       restriction: (text: string) => void
       checks: number
-      answers: { start: "not-started" | "started"; status: "done" | "unknown-row" | "fails"; cancel: "requested" | "rejected" }
+      answers: { start: "not-started" | "started" | "rejected"; delay?: () => number; status: "done" | "unknown-row" | "fails"; cancel: "requested" | "rejected" }
     }
     __importRecheckInitial?: "wizard" | JobStatus
   }
@@ -84,7 +84,9 @@ function Fixture() {
       onRetryFailed={async () => { throw new TypeError("network") }}
       onCheckStart={async () => {
         window.__importRecheck!.checks++
-        return window.__importRecheck!.answers.start === "started" ? { state: "started", jobId: "recheck-job" } : { state: "not-started" }
+        const { start, delay } = window.__importRecheck!.answers
+        if (delay) await new Promise((resolve) => setTimeout(resolve, delay()))
+        return start === "started" ? { state: "started", jobId: "recheck-job" } : start === "rejected" ? { state: "rejected", message: "ファイルが大きすぎるため、始まりませんでした。" } : { state: "not-started" }
       }}
       onStarted={(id) => {
         setJobId(id)

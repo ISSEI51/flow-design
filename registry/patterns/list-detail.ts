@@ -62,8 +62,8 @@ type ListPosition = {
 
 // 行は data-row-id で探す。DataTable は行（tr）に付ける。List、Card などの表示形式では、製品が付ける。
 const ROW = "[data-row-id]"
-// 行の中でフォーカスを戻す要素。優先する順に探す。
-const ROW_FOCUS = ["[data-row-focus]", "[data-slot=data-table-row-trigger]", "a[href]", "button:not([disabled])"]
+// 行の中でフォーカスを戻す要素（詳細を開く操作）。優先する順に探す。印のないボタンは、データを変える操作のことがあるため、含めない。
+const ROW_FOCUS = ["[data-row-focus]", "[data-slot=data-table-row-trigger]", "a[href]"]
 
 /** App Shell の overlay で、スクロールする要素の上下に重なるパネルの高さ。その下は、見える範囲に含めない。overlay がない場合は 0 */
 function coverOf(scroller: HTMLElement, side: "top" | "bottom") {
@@ -95,12 +95,16 @@ function captureListPosition({
   }
 }
 
-function focusTargetInRow(row: HTMLElement) {
-  for (const selector of ROW_FOCUS) {
-    const el = row.querySelector<HTMLElement>(selector)
-    if (el) return el
-  }
-  return row.tabIndex >= 0 ? row : null
+/**
+ * same：記録した行。なくなって、同じ位置の別の行へ移す場合は false。別の行に内容の印（data-focus-target）があれば、その内容へ移す
+ * （お知らせなど、開くとデータが変わる行）。開く操作も内容の印もない行は、行そのものへ移す
+ */
+function focusTargetInRow(row: HTMLElement, same: boolean) {
+  const own = same ? null : row.querySelector<HTMLElement>("[data-focus-target], [data-row-focus]")
+  const control = own ?? ROW_FOCUS.map((selector) => row.querySelector<HTMLElement>(selector)).find((el) => el !== null)
+  const target = control ?? row.querySelector<HTMLElement>("[data-focus-target]") ?? row
+  if ((target === row || target.hasAttribute("data-focus-target")) && !target.hasAttribute("tabindex")) target.tabIndex = -1
+  return target
 }
 
 // 利用者の操作とみなすイベント。復元の前に利用者が操作を始めたら、復元を取りやめる（入力中の欄からフォーカスやスクロールを奪わない）。
@@ -233,7 +237,7 @@ function useListPositionRestore({
         const row =
           rows.find((r) => r.dataset.rowId === position.rowId) ??
           (position.rowIndex !== null && rows.length > 0 ? rows[Math.min(position.rowIndex, rows.length - 1)] : undefined)
-        if (row) target = focusTargetInRow(row)
+        if (row) target = focusTargetInRow(row, row.dataset.rowId === position.rowId)
       }
       target ??= fallbackRef.current?.() ?? null
       if (target) {

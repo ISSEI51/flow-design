@@ -367,8 +367,9 @@ function RegistrationForm({
   // 照会の状態。照会の結果は、結果が不明の状態を解く（resolveUnknown）
   const [checking, setChecking] = React.useState(false)
   const [checkMessage, setCheckMessage] = React.useState<{ tone: "status" | "alert"; text: string } | null>(null)
-  // 照会が終わると「登録されたかを確認」のボタンはなくなる。フォーカスを、確定のボタンへ移す
-  const submitButton = React.useRef<HTMLButtonElement>(null)
+  // 照会が終わると「登録されたかを確認」のボタンはなくなる。フォーカスを、照会の結果の文へ移す。「契約を登録する」へは移さない
+  // （応答を待つ間にもう一度押した Enter で、登録を送る）
+  const checkResult = React.useRef<HTMLParagraphElement>(null)
   const refocus = React.useRef(false)
   // 登録された内容の表示に変わったら、その見出しへフォーカスを移す（押した「登録されたかを確認」はなくなる）
   const registeredHeading = React.useRef<HTMLHeadingElement>(null)
@@ -380,11 +381,10 @@ function RegistrationForm({
   React.useEffect(() => {
     if (unknown || !refocus.current) return
     refocus.current = false
-    // 確認の手順では「契約を登録する」、ほかの手順では手順の見出しへ（押したボタンはなくなる）
     // 押した「登録されたかを確認」がなくなり、フォーカスが本文（body）に落ちた場合だけ移す（利用者が移したフォーカスを奪わない）
     const active = document.activeElement
     if (active && active !== document.body) return
-    ;(submitButton.current ?? document.getElementById(`${idPrefix}-heading`))?.focus()
+    ;(checkResult.current ?? document.getElementById(`${idPrefix}-heading`))?.focus()
   }, [unknown, idPrefix])
 
   // 送信の結果で、最新の顧客を受け取った場合（版の照合で変更を検出した）。結果を反映した後に、確認の表示を置き換える
@@ -695,12 +695,12 @@ function RegistrationForm({
         )}
         <div className="flex flex-col gap-1 text-ui empty:hidden">
           {checkMessage?.tone === "status" && (
-            <p role="status" data-testid={`${idPrefix}-check-status`}>
+            <p ref={checkResult} tabIndex={-1} role="status" className="rounded-xs outline-none focus-visible:focus-ring" data-testid={`${idPrefix}-check-status`}>
               {checkMessage.text}
             </p>
           )}
           {checkMessage?.tone === "alert" && (
-            <p role="alert" className="text-destructive" data-testid={`${idPrefix}-check-alert`}>
+            <p ref={checkResult} tabIndex={-1} role="alert" className="rounded-xs text-destructive outline-none focus-visible:focus-ring" data-testid={`${idPrefix}-check-alert`}>
               {checkMessage.text}
             </p>
           )}
@@ -757,7 +757,6 @@ function RegistrationForm({
           )}
           {current === "review" ? (
             <Button
-              ref={submitButton}
               type="submit"
               loading={form.submitting}
               disabled={!form.canSubmit || !!restriction || checking || registered !== null}
