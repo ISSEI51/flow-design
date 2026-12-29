@@ -374,7 +374,7 @@ staticの `full-reuse.test.mjs` は、このrepositoryのlaneの入力で参照�
 - 事実: 2026-12-14から2026-12-28T01:40Zまでに結果が出たWebKitのlane（`ssr` を除く）は1,102件で、異常終了は3件（約367件に1件）だった。4件目と5件目はその後のrunである。
 - 推測: 機械語から、4件目では、ゴミ集めが、すでに解放したか、初期化していないobjectをたどったと考える。5件目も同じ誤りで説明できるが、同じ原因かは証明していない。WebKitの不具合で、画面のcodeの無限loopではないと考える。故意に起こした無限loopは "Target crashed" にならず（14件中0件）、signalで終わらせたweb processはなった（12件すべて。4回のrunの合計で、最後は52209525723）。1〜3件目にはsignalとstackがなく、同じ原因かは分からない。
 - 事実（再現の試み）: `webkit-2388` で、ゴミ集めの回数、対象、解放の時期を変える設定（`JSC_*`）を渡し、失敗したtestとそのfile、画面を開き直し続けるpage、objectを作り続けるpageを、CIの5回のrun（約18分のjobが19件。うち4件は遅くなりすぎてtestの大半が失敗）で繰り返したが、異常終了は1件も起きなかった。手元のLinux containerでは、画面を開き直すpageだけを約8分実行し、同じ結果だった。通常の割合も低いため、これらの設定で起きないとは言えず、設定の変更で防げるかは比べていない。
-- 1.66.1（`webkit-2413`）で減るかは分からない。公開されたsourceでは、ゴミ集めの処理は変わったが、objectに印を付けるときに今もblockのlockを取る。release notesと、`JavaScriptCore/heap` のcommitの題名に、この停止を直したという記載は見つからない。
+- 1.66.1（`webkit-2413`）で減るかは分からない。公開されたsourceでは、objectに印を付けるときに今もblockのlockを取る。`webkit-2388` には、event listenerの一覧をlockなしで消す不具合（`EventListenerMap::clearEntriesForTearDown`）があり、`webkit-2413` では直っている（WebKitのcommit a86bff3c00）。5件目の補助threadはlistenerを調べる処理の中で止まっていたが、この不具合が原因だという証拠はない。2026-12-29に、listenerを持つobjectを作って捨て続けるpageを両方の版で約17分ずつ実行したが（Linux container、arm64）、異常終了も停止も起きなかった。CIと同じx86-64では調べていない。
 - 残る危険: どのWebKitのtestでも起こりうる。起きたlaneと全件のrunは失敗する。
 
 次に起きたときは、"Target crashed" の文字列だけで探さず、laneのartifactの `webkit-records/records.json` の `cores` を見る（`scripts/verify/webkit-records.mjs`。WebKitのlaneでtestが失敗した場合だけ作り、laneの結果は変えない）。
