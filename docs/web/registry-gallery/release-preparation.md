@@ -228,7 +228,17 @@ v0.2.4 is published with the same Quality condition as v0.2.3, and the site is d
 
 The complete Linux run, the `main` freeze, the disclosure of failures, and the two pull requests are handled as for v0.1.4, with these files: `registry/releases/v0.2.4/`, `registry/releases/v0.2.4-release-notes.md`, and `scripts/registry/tests/release-v024.test.mjs`. While v0.2.4 is a candidate, `latest` stays v0.2.3. `release-v023.test.mjs` now keeps the record and archived bytes of v0.2.3 fixed.
 
-After v0.2.4 is published, the next version needs the v0.2.4 Release ID and commit in `publication-gate.mjs` and `site-update-gate.mjs`, and its own version in the lists of these two files, `site-update-artifact.mjs`, and `pages-manual.yml`.
+## v0.2.5 publication condition
+
+v0.2.5 is published with the same Quality condition as v0.2.4, and the site is deployed in the same step. When the manual workflow runs with `release_version=v0.2.5`, `scripts/quality/publication-gate.mjs` requires all of the following:
+
+- The same dispatch, repository, `main` ref, approved SHA, manifest, shadcn CLI, Release, and tag checks as v0.2.4, with v0.2.5 as the `latest` and `released` version.
+- Preservation of the eleven earlier versions, with the checks listed for v0.1.2 above for each version. The Release IDs and commits of v0.1.0 to v0.1.3 are in the table for v0.1.4. The Release ID and commit of v0.1.4 are in the section for v0.1.5. The Release ID and commit of v0.1.5 are in the section for v0.2.0. The Release ID and commit of v0.2.0 are in the section for v0.2.1. The Release ID and commit of v0.2.1 are in the section for v0.2.2. The Release ID and commit of v0.2.2 are in the section for v0.2.3. The Release ID and commit of v0.2.3 are in the section for v0.2.4. The Release ID of v0.2.4 is 502255233, and its commit is `d2713604f67127946b650a4b70f4839995e3806e`.
+- The same four jobs of the same Quality run and attempt as for v0.1.2.
+
+The complete Linux run, the `main` freeze, the disclosure of failures, and the two pull requests are handled as for v0.1.4, with these files: `registry/releases/v0.2.5/`, `registry/releases/v0.2.5-release-notes.md`, and `scripts/registry/tests/release-v025.test.mjs`. While v0.2.5 is a candidate, `latest` stays v0.2.4. `release-v024.test.mjs` now keeps the record and archived bytes of v0.2.4 fixed.
+
+After v0.2.5 is published, the next version needs the v0.2.5 Release ID and commit in `publication-gate.mjs` and `site-update-gate.mjs`, and its own version in the lists of these two files, `site-update-artifact.mjs`, and `pages-manual.yml`.
 
 ## After deployment and stopping publication
 
