@@ -7,7 +7,7 @@
 | `docs/diagrams/*.drawio` 134 件と対応する `*-light.svg` / `*-dark.svg` 268 件 | `scripts/diagrams/build.sh` が列挙する `gen*.py` 18 本を隔離ディレクトリで実行し、当時の134 件の `.drawio` が当時のファイルとバイト一致した。初期の `journey.drawio` は `edd2f03` で収録され、後続の図も各実装・資料のコミットと同時に収録されている。当時の SVG 268 件を XML として解析した結果、外部画像、埋込画像、スクリプト、Web フォントの参照は 0 件。表示要素はテキストと SVG の基本図形。 | 当時の図の直接の制作元はリポジトリ内の生成器と確認できた。公開名を含む現行 `pages-integration-app` の `.drawio` と SVG は名称更新時に同じ生成経路で更新した。第三者の画像・フォント素材による差し替え対象は検出されなかった。図の内容や生成器の権利について追加の制作資料はなく、Git とコード検査を超える権利保証はしない。 |
 | `site/public/diagrams/journey-{light,dark}.svg` | 2 件とも `docs/diagrams/` の同名 SVG とバイト一致。公開コピーの導入は `45cd64f`。 | 上段の図と同一。Home の `<img>` の代替テキストと日英表示は維持。 |
 | `docs/web/registry-gallery/information-architecture.drawio` と `information-architecture-{light,dark}.svg` | `.drawio` は `da3e20c` で描画スクリプトと同時収録され、当時の `.drawio` は当該コミットと SHA-256 が一致した。隔離ディレクトリで `scripts/diagrams/render-registry-gallery.mjs` を実行し、当時の両 SVG が `.drawio` のレンダリングとバイト一致した。`.drawio` は外部画像・埋込画像を含まない。各 SVG の 6 個の埋込 PNG は draw.io が `.drawio` のテキストを表示するために生成したフォールバック画像で、外部から取り込んだ画像ではない。SVG の draw.io ヘルプへのリンクは素材の取得先ではない。 | `.drawio` と SVG の制作経路を確認。現行の `.drawio` と両 SVG は公開名更新時に同じレンダリング経路で更新した。これらは Pages の配布画像ではない。別作者の素材を示す参照は検出されなかった。 |
-| `site/public/gallery-images/*.jpg` 41 件 | 日本語21件・英語20件。41件とも1440×900。現行の41件は、固定 `fef438f7` の日英の全件撮影（2026-12-27、[ガラスの面での全件の再撮影](#ガラスの面での全件の再撮影2026-12-27)）。置換前の41件のうち9件（Contract Registration、Record Create、Record Edit、Strategic Dashboard の日英と `reference-app.jpg`）は、main の取り込みの後の固定 `1bf37f2` の日英の撮影（2026-12-22）から、hash を確かめて限定採用（日本語の全件撮影は Initial Setup で失敗したため、日本語の Initial Setup、Member Management、Role Management は単独の run の画像で比べた）。Import の日英2件は固定 `9016a05` の撮影（2026-12-18）。12件はこの PR の固定 `eb804f7` の撮影（2026-12-17）。他の18件は固定 `d20602f` の撮影とバイト一致する（`3895461` と `eb804f7` の撮影でも同じバイトだった）。英語20件のうち18件は、`1bf37f2` の英語の run が同じバイトを作った。その前は固定 `f47e3cf`、`3895461`、`549da6a`、`d20602f`、`0356598`、`26b8a1d`、`b2151ed`、`9052a9d` の撮影、さらに前は固定 `5bd955f`・`039f34e`・`71dee1f` に由来する41件だった。取得範囲と SHA は後節。 | 常時表示の文の削減と Gallery 枠の変更を41件に反映し、下端で切れていた内容を隠し、カードの空きの多い枠を高くし、検証用の操作の枠を除き、カードで右側が切れないように41件を16:10にした。main の取り込みの後、この PR の文言の変更と main の画面の変更（絞り込みの並び、電話番号の欄の幅、開始日の欄の印の位置）の両方を9件に反映した。新撮影は画面・通信の技術的来歴であり、旧取得や権利の未確認を遡って解消しない。 |
+| `site/public/gallery-images/*.jpg` 41 件 | 日本語21件・英語20件。41件とも1440×900。現行の41件のうち、設定の3画面の日英6件は、固定 `5a36ce3a` の撮影（2026-12-29、[設定の3画面の再撮影](#設定の3画面の再撮影2026-12-29)）。`reference-app.jpg` は、固定 `b8f1296c` の撮影（2026-12-29、[Reference Application の再撮影](#reference-application-の再撮影2026-12-29)）。他の34件は、固定 `fef438f7` の日英の全件撮影（2026-12-27、[ガラスの面での全件の再撮影](#ガラスの面での全件の再撮影2026-12-27)）。置換前の41件のうち9件（Contract Registration、Record Create、Record Edit、Strategic Dashboard の日英と `reference-app.jpg`）は、main の取り込みの後の固定 `1bf37f2` の日英の撮影（2026-12-22）から、hash を確かめて限定採用（日本語の全件撮影は Initial Setup で失敗したため、日本語の Initial Setup、Member Management、Role Management は単独の run の画像で比べた）。Import の日英2件は固定 `9016a05` の撮影（2026-12-18）。12件はこの PR の固定 `eb804f7` の撮影（2026-12-17）。他の18件は固定 `d20602f` の撮影とバイト一致する（`3895461` と `eb804f7` の撮影でも同じバイトだった）。英語20件のうち18件は、`1bf37f2` の英語の run が同じバイトを作った。その前は固定 `f47e3cf`、`3895461`、`549da6a`、`d20602f`、`0356598`、`26b8a1d`、`b2151ed`、`9052a9d` の撮影、さらに前は固定 `5bd955f`・`039f34e`・`71dee1f` に由来する41件だった。取得範囲と SHA は後節。 | 常時表示の文の削減と Gallery 枠の変更を41件に反映し、下端で切れていた内容を隠し、カードの空きの多い枠を高くし、検証用の操作の枠を除き、カードで右側が切れないように41件を16:10にした。main の取り込みの後、この PR の文言の変更と main の画面の変更（絞り込みの並び、電話番号の欄の幅、開始日の欄の印の位置）の両方を9件に反映した。新撮影は画面・通信の技術的来歴であり、旧取得や権利の未確認を遡って解消しない。 |
 | `site/public/images/reference-application-dashboard{,-mobile,-dark,-dark-mobile}.png` 日本語4件 | 現行は固定 `d050cdd5` の撮影（2026-12-27、[ガラスの面での全件の再撮影](#ガラスの面での全件の再撮影2026-12-27)）。置換前は main の取り込みの後の固定 `1bf37f2` の Gallery の managed preview から `site/scripts/capture-home.mjs` で8件を撮影（2026-12-22）。ライト・ダークとも、デスクトップ 1440×900、モバイル 390×1200。取り込みの直前の4件は main の固定 `3895461` の撮影（2026-12-15。この PR の側では固定 `eb804f7` と `549da6a` の撮影）。その前は固定 `d6082ec` の撮影（4件ともヘッダーの「利用開始の準備」ボタンを無効の表示で写していた）。さらに前のライト2件は固定 `232ed2f` の standalone Preview の撮影。ダーク2件は `b06473c`（2026-12-09）で初収録され、その撮影の run、manifest、通信ログはない。取得範囲と SHA は後節。 | Pages から削除済みの文を写していた8件を `d6082ec` で置換し、`3895461` でボタンを有効の表示にし、`1bf37f2` で比較の理由の1行の文、目標の下の状態の文の削除、絞り込みの並び（PR #88）を写した。ダークはサイトの Dark パレット（`site/src/preview-theme.css`）で描画した画面。 |
 | `site/public/images/reference-application-dashboard-en{,-mobile,-dark,-dark-mobile}.png` 英語4件 | 現行は固定 `d050cdd5` の撮影（2026-12-27、[ガラスの面での全件の再撮影](#ガラスの面での全件の再撮影2026-12-27)）。置換前は固定 `1bf37f2` の撮影（4件とも画素が変わった）。4件とも、デスクトップ 1440×900、モバイル 390×1200。取り込みの直前は、ダークのデスクトップ1件がこの PR の固定 `eb804f7` の撮影、他の3件が main の固定 `3895461` の撮影。その前は固定 `549da6a`、`d6082ec` の撮影（`d6082ec` の置換前のライトは 1440×901、390×1201）、ライト2件のさらに前は固定 `232ed2f` の撮影。ダーク2件は `b06473c` で初収録され、撮影の記録はない。旧英語2件は `8c5833d` で初収録され、当時の制作記録は [Website 制作記録](website-verification.md#source-images-and-visual-review)にあるが、初回の通信ログと manifest はない。 | 削除済みの文を写していた4件を `d6082ec` の撮影で置換し、`3895461` でボタンを有効の表示にし、`1bf37f2` で比較の理由の英語の語（"No change shown"）、目標の下の状態の文と目標の名前の末尾の " compared with" の削除、絞り込みの並び（PR #88）を写した。英語 Gallery の Reference Application の掲載画像（`site/content/pages.json` の `imageEn`）も16:10になった。旧版の取得・権利の未確認を維持。 |
 | `preview/public/avatars/{landscape,portrait}.png` | 現行2件は、外部画像・フォントを読まない `preview/scripts/generate-demo-avatars.mjs` で作った幾何学的 fixture。詳細は `preview/AVATAR_ASSETS.md`。旧 `c58b4af` の2件は背景色と楕円2個の描画でバイト単位まで再現した。 | 再現は旧 PNG の画素構成を説明するが、当時の実際の制作・取得操作や権利者の許諾を証明しない。公開 `main` と現行候補は独自生成の2 PNGを保持し、公開 Git 祖先の旧バイトは残る。Home と Gallery の再撮影では旧 Avatar を要求していない。確認済み資料には第三者著作物の無断転載または具体的な権利者申立てを示す証拠はない。 |
@@ -820,6 +820,50 @@ Gallery が最初からガラスの面で表示するようになったため、
 
 現行 41 件のパス昇順 `パス<TAB>SHA-256<LF>` の集計 SHA-256 は `c0afaed46abbc7d49fdd4509cec61c0918c5e4cd548c6b705ce3ac2ff3289b81`。3 run の証拠一式は、リポジトリ外の管理証拠に保管した。画面の制作経路の確認は、旧版の許諾や全画素の権利保証を意味しない。
 
+
+## 設定の3画面の再撮影（2026-12-29）
+
+Profile、Organization、Notification Settings の画面は、自分の App Shell を持ち、ガラスの面でも Sidebar とヘッダーだけが標準の面のままだった。Reference Application と同じ、浮かぶ Sidebar、ガラスのヘッダー、背景に変えたため、日英の6件だけを撮影し直した。道具は前節と同じ `capture-gallery.mjs`。固定 HEAD は `5a36ce3a8e7d65a96410e2ebbf4456a3799072b1`、build digest は `d2e5b0a113b0d4ea328ac6c7c22149331f70a0f77663157e6ca0ca42e23a2ddd`（2350ファイル）で、6 run とも同じ。
+
+| run | 対象 | manifest SHA-256 | network SHA-256 | 要求 |
+| --- | --- | --- | --- | --- |
+| `2026-12-29T08-45-11-643Z-en-43af3327` | `pages-profile-settings`（英語） | `5099d8725cb51c4dccf94f577baec54a9e32a57cd913f949be31ead4cac8e0a5` | `197f61f13c30cfa50f185269adf5d8460cc40714c07f37bba504578a8417e70f` | 15 GET / 15 HTTP 200 |
+| `2026-12-29T08-45-38-427Z-en-3d4ef9b9` | `pages-organization-settings`（英語） | `e0a0d8424e474eb0cec82a4b10e30524129f2ff3cbbc54362dc1c6bbda89ad03` | `317ccda9e28fe3caa32e6aaaa72be805bd8936ca23daac8417e2fc015a527018` | 15 GET / 15 HTTP 200 |
+| `2026-12-29T08-46-04-093Z-en-1135a9f2` | `pages-notification-settings`（英語） | `5d765b6e131e3ab2a1022cfe63391a5678f2d4dd0a9dcdf3d8f0af085e457979` | `866b9a401b94e1ee8c9be9510cbdd8dd02f7952de63d9d1bc1e19a7d9a3997db` | 15 GET / 15 HTTP 200 |
+| `2026-12-29T08-46-45-014Z-ja-056c10b7` | `pages-profile-settings`（日本語） | `b07fa041f311cdbc70e2b09bd8f284b74912fb17557dbc23aff89baf3fe2f9e2` | `73271318b8b0dacac0d1bf94320d3bded2c3436d3b9be7c42b389751a46e28df` | 15 GET / 15 HTTP 200 |
+| `2026-12-29T08-47-14-698Z-ja-25804b5e` | `pages-organization-settings`（日本語） | `e31196a687178c43b73489d77408065113d9a677e8e1bca312aac8f0c16ee587` | `0a0da065ba479e5bceb054358c6fa72c5893c8f712418426a3089bb7be003093` | 15 GET / 15 HTTP 200 |
+| `2026-12-29T08-47-40-559Z-ja-5ed1c7e1` | `pages-notification-settings`（日本語） | `56b289c4961f60ce18fa3a8864a6adf1f81633846ae27ca2d12b69f033906972` | `1e99f6dcdbaa93a9d323c61d743c91ee99a66e62df85af54b2bada564d9c6fca` | 15 GET / 15 HTTP 200 |
+
+遮断した要求、通信の失敗、ページのエラーは、どの run も 0 件。6件とも目視した。撮影の後には、画像の採用と文書のほかに、次の3つのコミットがある。`ee1751a6` は、サイトのテスト（`preview-theme.spec.ts`）だけを変えた。`b8f1296c` と `f1e3a80f` は、`glass-shell.ts` と `gallery.spec.ts` を変えた。`glass-shell.ts` の変更は、「利用開始の準備」の枠と、別の利用者がログインしたときなどの知らせを、不透明の面に置く。どちらもこの6画面の画像には写らないため、6件は現在の画面と同じ内容を示す。証拠一式は、リポジトリ外の管理証拠に保管した。
+
+| Gallery JPEG | 寸法 | 現行 SHA-256 | 置換前 SHA-256 |
+| --- | --- | --- | --- |
+| `site/public/gallery-images/pages-notification-settings-en.jpg` | 1440×900 | `690038f6026d12b40019351a2a1088afe5684bfcc21fa22e24322e3e88d52b8e` | `3955fb42fc815b9e67912e8881dc33d0ab7884157d2d4b4b41b540cc3bbc4704` |
+| `site/public/gallery-images/pages-notification-settings.jpg` | 1440×900 | `93688f2ff65a0c3592138c17e80f76022fe3a039294a7aa26233a96d2b60dde8` | `ad4878d6a5f030220aa5e796e9e0bc3612b135f629f04f070a59510787097aaf` |
+| `site/public/gallery-images/pages-organization-settings-en.jpg` | 1440×900 | `f4ecec87d00948d15ecc3b9bd499162518af7555d359cc44739adc71e982679d` | `57dad028504f21b5a1386b08cfb0eba5d2d53fd53662a64e152102e834758c19` |
+| `site/public/gallery-images/pages-organization-settings.jpg` | 1440×900 | `1695b42405f763bbcb25980f762abc9c379ba1e386993d36aea841abe4d33775` | `9b5661c64e0a51a2bdd1c6afdcc41a6fd7d31c889c189b3b32f58ae3d04fda81` |
+| `site/public/gallery-images/pages-profile-settings-en.jpg` | 1440×900 | `a93d3c39286ccfb5a4c969bf7004755cc0698be6100202069b92965ef3f017a0` | `51364d751906b957fa2d08a239ccdc33b23dca1c97174e9716ff6108ebc4510a` |
+| `site/public/gallery-images/pages-profile-settings.jpg` | 1440×900 | `5755bc9b39024119f768ee9afef812fece5d12032299f2456f35105de95a26db` | `65e378d1284b6ac41bcd8049a37fe720b648155b4ba674a27671573f4d793b64` |
+
+## Reference Application の再撮影（2026-12-29）
+
+ガラスの面では、「利用開始の準備」の枠が背景（`GlassBackground`）の上に透けていた。枠を不透明の面に変えた（固定 `b8f1296c`）ため、Reference Application の9件（JPEG 1件、Home の PNG 8件）を、前節までと同じ `capture-gallery.mjs` と `capture-home.mjs` で撮影し、現行の画像と比べた。固定 HEAD は `b8f1296ce37e9151b1f947e43eb5b6e6ebad2f5a`、build digest は `4b4dd6a0fb0567e634ee8ea02dc7ca8e48181b40155cb83f50bc84f2315f5976`（2350ファイル）で、2 run とも同じ。
+
+| run | 対象 | manifest SHA-256 | network SHA-256 | 要求 |
+| --- | --- | --- | --- | --- |
+| `2026-12-29T09-52-26-899Z-ja-91f958dc` | `reference-app`（日本語） | `a7b6345d80436f7da782c555419b8cdfdb6fde7950c53e89b5c426b1adf789d7` | `8ee03d20ed810e311f87904ffad0023ce21b3102b93874e877d1838c291f68cd` | 15 GET / 15 HTTP 200 |
+| `2026-12-29T09-52-26-919Z-home-47586c19` | Home の8 PNG | `6dbc690851c7fb1a9de6e9e506873a1edfde2f9269ec61729446c271e77acb33` | `8aeeb92f086b3f30b153967258d5c5737720565a0f5002ffa8725fd7fb0041e8` | 120 GET / 120 HTTP 200 |
+
+- `reference-app.jpg` を置き換えた。8/255 を超えて異なる画素は「利用開始の準備が完了しました」の枠の中（x 253〜865、y 85〜155）だけにある。ファイルの大きさは 72,772 バイトから 72,716 バイト。
+- Home の8 PNG は置き換えていない。撮影の手順がこの知らせを閉じるため、枠は写らない。8件とも、新しい撮影が現行の画像とバイト一致した。
+
+遮断した要求、通信の失敗、ページのエラーは、どちらの run も 0 件。証拠一式は、リポジトリ外の管理証拠に保管した。
+
+| Gallery JPEG | 寸法 | 現行 SHA-256 | 置換前 SHA-256 |
+| --- | --- | --- | --- |
+| `site/public/gallery-images/reference-app.jpg` | 1440×900 | `c859144d1debc006a102c727f97424647621d52c9ec4339e62fd413889ac4709` | `85e41103aaa7308323e13cc9273e5858d03aa9a1d5237252cea411f1f7ba672d` |
+
+現行 41 件のパス昇順 `パス<TAB>SHA-256<LF>` の集計 SHA-256 は `0e39809cec07aaafd54c8a9bf3b893daeede5086726a4860bb9af265ec255f94`。
 
 ## 画面に表示する第三者素材
 

@@ -13,7 +13,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
+import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarRail, SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
+import { GlassBackground } from "@/glass/glass-background"
 import { useAccess } from "@/patterns/access"
 import { AppShell, AppShellBody, AppShellHeader, AppShellMain } from "@/patterns/app-shell"
 import { useBrowseData } from "@/patterns/browse-data"
@@ -35,6 +36,8 @@ import {
   type RequestScope,
 } from "../.."
 import { useAccessSignal, useDataSignal, type ReferenceLayoutContext, type ReferencePageContext } from "../../adapter"
+import { useGlassShell } from "../app/glass-shell"
+import { ProductLogo } from "../authentication/auth-shared"
 
 // Settings の個別のプレビューの接続（プレビュー専用。Registry には含めない）。
 // Registry の Page（registry/pages/settings/）に、模擬のバックエンド、ルーター、権限、カテゴリの一覧を渡す。
@@ -244,17 +247,35 @@ const mainItems: { id: string; label: string; icon: typeof House; route: Referen
   { id: "customers", label: "顧客", icon: Users, route: "data.list" },
 ]
 
-/** 個別のプレビューの layout：組織への所属が必要な画面を、Registry の App Shell で囲む */
+/**
+ * 個別のプレビューの layout：組織への所属が必要な画面を、Registry の App Shell で囲む。
+ * ガラスの面では、Reference Application の App Shell（app-shell.tsx）と同じ構成にする：浮かぶ Sidebar をアイコンだけの幅に
+ * 折りたたむボタンを、すべての幅でヘッダーに置く。製品の名前は Sidebar だけに置き、狭い画面のヘッダーには組織の名前を示す
+ */
 export function SettingsShellLayout(context: ReferenceLayoutContext & { locale?: "ja" | "en" }) {
-  const { children, destination: shown, pageKey } = context
+  const { children, destination: shown, pageKey, session, scope } = context
+  const { glass, background, shellClassName, bodyClassName } = useGlassShell()
+  // 折りたたみの状態は、ガラスの面だけで持つ。標準の面には、広い画面で Sidebar を開くボタンがないため、折りたたんだまま標準の面に変えても開いて示す
+  const [glassSidebarOpen, setGlassSidebarOpen] = useState(true)
   if (shown && referenceRoutes[shown.route].shell === "minimal") return <>{children}</>
   return (
-    <AppShell skipLinkLabel={context.locale === "en" ? "Skip to main content" : undefined}>
-      {context.session && context.scope ? <SettingsSidebar {...context} locale={context.locale} /> : null}
-      <AppShellBody>
+    <AppShell
+      overlay={glass}
+      className={shellClassName}
+      sidebarOpen={glass ? glassSidebarOpen : undefined}
+      onSidebarOpenChange={glass ? setGlassSidebarOpen : undefined}
+      skipLinkLabel={context.locale === "en" ? "Skip to main content" : undefined}
+    >
+      {background && <GlassBackground side="start" />}
+      {session && scope ? <SettingsSidebar {...context} glass={glass} locale={context.locale} /> : null}
+      <AppShellBody className={bodyClassName}>
         <AppShellHeader>
-          <SidebarTrigger className="-ml-2 md:hidden" aria-label={context.locale === "en" ? "Menu" : "メニュー"} />
-          <span className="truncate text-ui font-semibold">Reference Application</span>
+          <SidebarTrigger className={glass ? "-ml-2" : "-ml-2 md:hidden"} aria-label={context.locale === "en" ? "Menu" : "メニュー"} />
+          {glass ? (
+            <span className="truncate text-ui text-muted-foreground md:hidden">{session?.memberships.find((m) => m.workspaceId === scope?.workspaceId)?.workspaceName}</span>
+          ) : (
+            <span className="truncate text-ui font-semibold">Reference Application</span>
+          )}
         </AppShellHeader>
         <AppShellMain pageKey={pageKey} data-testid="settings-shell-main">
           {children}
@@ -264,7 +285,7 @@ export function SettingsShellLayout(context: ReferenceLayoutContext & { locale?:
   )
 }
 
-function SettingsSidebar({ router, session, scope, setWorkspace, backend, destination: shown, locale = "ja" }: ReferenceLayoutContext & { locale?: "ja" | "en" }) {
+function SettingsSidebar({ router, session, scope, setWorkspace, backend, destination: shown, glass, locale = "ja" }: ReferenceLayoutContext & { glass: boolean; locale?: "ja" | "en" }) {
   const en = locale === "en"
   const { isMobile, setOpenMobile } = useSidebar()
   const [menuWorkspace, setMenuWorkspace] = useState(scope?.workspaceId ?? "")
@@ -284,13 +305,21 @@ function SettingsSidebar({ router, session, scope, setWorkspace, backend, destin
   const memberships = session.memberships.filter((m) => m.status === "active")
   return (
     <Sidebar
-      collapsible="offcanvas"
+      collapsible={glass ? "icon" : "offcanvas"}
+      variant={glass ? "floating" : undefined}
       mobileTitle={en ? "Menu" : undefined}
       mobileDescription={en ? "Navigate to key features" : undefined}
       mobileCloseLabel={en ? "Close menu" : undefined}
     >
       <SidebarHeader>
-        <span className="flex min-h-11 items-center px-2 text-ui font-semibold">Reference Application</span>
+        {glass ? (
+          // 文字を拡大した狭い画面では、メニューを閉じるボタンと名前が重ならないよう、記号を示さない
+          <span className="@container/logo flex min-h-11 items-center px-2 group-data-[collapsible=icon]/sidebar:hidden @max-[10rem]/logo:[&_[aria-hidden]]:hidden">
+            <ProductLogo />
+          </span>
+        ) : (
+          <span className="flex min-h-11 items-center px-2 text-ui font-semibold">Reference Application</span>
+        )}
       </SidebarHeader>
       <SidebarContent>
         <SidebarNav
@@ -327,7 +356,8 @@ function SettingsSidebar({ router, session, scope, setWorkspace, backend, destin
                   <span className="truncate font-medium text-sidebar-foreground">{session.name}</span>
                   <span className="truncate text-caption">{workspaceName}</span>
                 </span>
-                <ChevronsUpDown aria-hidden="true" className="ml-auto size-4!" />
+                {/* アイコンだけの幅（ガラスの面だけ）では、Avatar を中央に置くため、記号を示さない */}
+                <ChevronsUpDown aria-hidden="true" className={glass ? "ml-auto size-4! group-data-[collapsible=icon]/sidebar:hidden" : "ml-auto size-4!"} />
               </SidebarMenuButton>
               <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" sideOffset={12} className="min-w-[min(15rem,var(--available-width))]">
                 <DropdownMenuGroup>
@@ -379,6 +409,7 @@ function SettingsSidebar({ router, session, scope, setWorkspace, backend, destin
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
+      {glass && <SidebarRail />}
     </Sidebar>
   )
 }
