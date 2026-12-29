@@ -254,6 +254,18 @@ test("the screens behind the settings and after the sign-in stand on the same gl
   await chooseOption(surface, "標準")
   await expect(frame.locator("[data-surface], [data-slot=glass-background]")).toHaveCount(0)
   await expect(notice).toBeVisible()
+
+  // The checklist after the initial setup stands above the page: it has the opaque surface too.
+  await page.goto("/flow-design/ja/gallery/initial-setup/")
+  await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  await frame.getByTestId("initial-setup-name").fill("中村デザイン事務所")
+  await frame.getByTestId("initial-setup-next").click()
+  await frame.getByTestId("initial-setup-create").click()
+  const checklist = frame.getByTestId("getting-started-checklist")
+  await expect(checklist).toBeVisible()
+  const [checklistColour, pageColour] = await checklist.evaluate((element) => [getComputedStyle(element).backgroundColor, getComputedStyle(document.body).backgroundColor])
+  await expect(frame.locator("[data-slot=glass-background]")).toHaveCount(1)
+  expect(checklistColour).toBe(pageColour)
 })
 
 for (const [name, feature] of [["more contrast", ["prefers-contrast", "more"]], ["reduced transparency", ["prefers-reduced-transparency", "reduce"]]] as const) {

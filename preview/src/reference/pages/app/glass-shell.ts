@@ -11,6 +11,8 @@ import { previewBackground } from "../../../preview-surface"
  * glass：浮かぶ Sidebar（variant="floating"）と、パネルの下まで広げる main（AppShell の overlay）にする。
  * background：背後に GlassBackground を置く。枠の面を透明にし、ページを角丸の不透明の面に置く。
  *   個別のプレビューの枠が、画面の代わりに示す知らせ（接続していない移動先など。reference-preview.tsx の Notice）も、同じ面に置く。
+ *   利用開始の準備（GettingStartedPanel）の Checklist、保存の知らせ、読み込みの失敗も、背後が透けない面にする
+ *   （背景の図形の上では、補助の文字のコントラストが 4.5:1 に届かない）。
  * 標準の面では、どちらも false、className はどちらも undefined（標準の面の HTML を変えない）
  */
 export function useGlassShell() {
@@ -23,7 +25,8 @@ export function useGlassShell() {
       cn(
         glass && "isolate",
         background && "[&_[data-slot=page-layout]]:rounded-3xl [&_[data-slot=page-layout]]:bg-background",
-        background && "[&_div:has(>[data-testid=reference-frame-status]+section)]:rounded-3xl [&_div:has(>[data-testid=reference-frame-status]+section)]:bg-background"
+        background && "[&_div:has(>[data-testid=reference-frame-status]+section)]:rounded-3xl [&_div:has(>[data-testid=reference-frame-status]+section)]:bg-background",
+        background && "[&_[data-testid=getting-started]>*]:bg-background [&_[data-testid=getting-started-error]>*]:bg-background"
       ) || undefined,
     bodyClassName: background ? "bg-transparent" : undefined,
   }
