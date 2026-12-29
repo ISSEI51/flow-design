@@ -7,6 +7,14 @@ import { revealOption } from "./reveal-option"
 
 const screenshotDir = fileURLToPath(new URL("../screenshots/", import.meta.url))
 
+/** The part of the demo control in the preview (window.__fdReference) that these tests use. */
+type DemoControl = {
+  signInAs(userId: string): void
+  failAlways(kind: string, mode: string | null): void
+  setRolePermissions(roleId: string, permissions: string[]): void
+  data(): { roles: { id: string; isOwner: boolean; permissions: string[] }[] }
+}
+
 test("Gallery filters 20 existing Pages and keeps the feature visible", async ({ page }) => {
   await page.goto("/flow-design/en/gallery/")
   await expect(page.getByRole("heading", { name: "Explore working screens." })).toBeVisible()
@@ -254,8 +262,11 @@ test("the screens behind the settings and after the sign-in stand on the same gl
   await chooseOption(surface, "標準")
   await expect(frame.locator("[data-surface], [data-slot=glass-background]")).toHaveCount(0)
   await expect(notice).toBeVisible()
+})
 
-  // The checklist after the initial setup stands above the page: it has the opaque surface too.
+// Both stand above the page, on the background.
+test("the checklist after the initial setup, and its error, lie on an opaque surface with glass", { tag: "@webkit" }, async ({ page }) => {
+  const frame = page.frameLocator(".managed-preview iframe")
   await page.goto("/flow-design/ja/gallery/initial-setup/")
   await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
   await frame.getByTestId("initial-setup-name").fill("中村デザイン事務所")
@@ -266,6 +277,34 @@ test("the screens behind the settings and after the sign-in stand on the same gl
   const [checklistColour, pageColour] = await checklist.evaluate((element) => [getComputedStyle(element).backgroundColor, getComputedStyle(document.body).backgroundColor])
   await expect(frame.locator("[data-slot=glass-background]")).toHaveCount(1)
   expect(checklistColour).toBe(pageColour)
+
+  // The error that replaces the checklist: the permissions change, and the request for the new ones fails.
+  await checklist.evaluate(() => {
+    const { control } = (window as unknown as { __fdReference: { control: DemoControl } }).__fdReference
+    control.failAlways("access.get", "network-before")
+    for (const role of control.data().roles) if (role.isOwner) control.setRolePermissions(role.id, [...role.permissions])
+  })
+  const error = frame.getByTestId("getting-started-error")
+  await expect(error).toBeVisible()
+  await expect(frame.locator("[data-slot=glass-background]")).toHaveCount(1)
+  expect(await error.evaluate((element) => getComputedStyle(element.firstElementChild!).backgroundColor)).toBe(pageColour)
+})
+
+test("the notice that a different user signed in lies on an opaque surface with glass", { tag: "@webkit" }, async ({ page }) => {
+  const frame = page.frameLocator(".managed-preview iframe")
+  const notice = frame.getByTestId("reference-frame-status")
+  const opaque = () => notice.evaluate((element) => getComputedStyle(element).backgroundColor === getComputedStyle(document.body).backgroundColor)
+  await page.goto("/flow-design/ja/gallery/profile-settings/")
+  await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  await expect(frame.getByRole("heading", { level: 1 })).toBeVisible()
+  await notice.evaluate(() => (window as unknown as { __fdReference: { control: DemoControl } }).__fdReference.control.signInAs("usr_tanaka"))
+  await expect(notice).toContainText("別の利用者がログインしたため")
+  await expect(frame.locator("[data-slot=glass-background]")).toHaveCount(1)
+  expect(await opaque()).toBe(true)
+  await chooseOption(page.locator(".gallery-toolbar-selects").getByLabel("面"), "標準")
+  await expect(frame.locator("[data-surface], [data-slot=glass-background]")).toHaveCount(0)
+  await expect(notice).toContainText("別の利用者がログインしたため")
+  expect(await opaque()).toBe(false)
 })
 
 for (const [name, feature] of [["more contrast", ["prefers-contrast", "more"]], ["reduced transparency", ["prefers-reduced-transparency", "reduce"]]] as const) {
