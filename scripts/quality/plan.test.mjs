@@ -223,6 +223,12 @@ test("preview group plan includes narrow owners and their dependent verification
   assert.deepEqual(groups(["docs/web/components/button.md"]), ["Components"])
   assert.deepEqual(groups(["docs/web/patterns/app-structure.md"]), ["Patterns"])
   assert.deepEqual(groups(["docs/web/pages/dashboard.md"]), ["Pages"])
+  // A document outside these directories that a spec reads selects the group of the spec, in addition to the site.
+  assert.deepEqual(groups(["docs/web/glass.md"]), ["Components"])
+  assert.deepEqual(classify(["docs/web/glass.md"]), { full: false, preview: true, site: true, registry: false })
+  assert.deepEqual(scopedLanes({ ...classify(["docs/web/glass.md"]), previewGroups: groups(["docs/web/glass.md"]) }), ["components-chromium", "components-webkit"])
+  assert.deepEqual(classify(["docs/web/tokens.md"]), { full: false, preview: false, site: true, registry: false })
+  assert.deepEqual(groups(["docs/web/tokens.md"]), [])
   assert.deepEqual(groups(["site/src/style.css"]), [])
   assert.deepEqual(groups(["docs/diagrams/journey-light.svg"]), [])
   assert.deepEqual(groups(["docs/web/components/button.md", "docs/web/pages/dashboard.md", "preview/tests/button.spec.ts"]), ["Components", "Pages"])
@@ -295,7 +301,8 @@ test("scoped lanes are the full-matrix lanes of whole planned groups", () => {
 // The plan and the spec files: a change to a file that a spec opens must select the group of the spec.
 const repository = fileURLToPath(new URL("../..", import.meta.url))
 const specGroups = JSON.parse(readFileSync(join(repository, "preview/test-ledger.json"), "utf8")).groups
-const groupsFor = (path) => classifyPreviewGroups([path])
+// The groups whose lanes run: without `preview`, the plan starts no Preview job, whatever the groups are.
+const groupsFor = (path) => classify([path]).preview ? classifyPreviewGroups([path]) : []
 let repositoryReader = null
 const readRepository = () => (repositoryReader ??= createSpecReader(repository))
 
@@ -321,7 +328,6 @@ const SPECS_WITHOUT_PAGE = {
 }
 // Files and addresses that stay outside the plan on purpose.
 const SPEC_EXCEPTIONS = {
-  "glass.spec.ts docs/web/glass.md": "a document keeps its own selection (site); the spec compares the values in the document with the theme",
   "ssr-forms-workflows.spec.ts src/ssr/no-hydration.tsx": "a script without a file; the spec supplies an empty one with page.route, so that React does not start",
 }
 

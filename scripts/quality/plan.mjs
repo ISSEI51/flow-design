@@ -41,6 +41,10 @@ export function classifySkills(files) {
   return { skills: selects("skills-package"), skillsFixtures: selects("skills-fixtures") }
 }
 
+// Documents that a spec reads as a file, with the group of the spec: glass.spec.ts compares its list of parts with the table in
+// glass.md. A change selects this group in addition to the checks of a document. plan.test.mjs fails for a document missing here.
+const documentsReadBySpecs = new Map([["docs/web/glass.md", "Components"]])
+
 export function classify(files) {
   const matches = (pattern) => files.some((file) => pattern.test(file))
   const specOwners = readSpecOwners()
@@ -63,7 +67,7 @@ export function classify(files) {
     || (file.startsWith("docs/agent-skills/") && !knownAgentDocsPath(file))
     || (file.startsWith("skills/flow-design/") && !knownSkillsPath(file))
     || !/^(?:preview\/|site\/|registry\/|scripts\/|vendor\/|docs\/web\/|docs\/diagrams\/|docs\/agent-skills\/|skills\/flow-design\/|\.github\/|(?:\.agents|\.claude|\.codex)\/|README\.md$|SOURCE_IMAGE_NOTICES\.md$)/.test(file))
-  const preview = full || matches(/^(preview\/|registry\/(?:pages|patterns)\/|docs\/web\/(components|patterns|pages)\/)/)
+  const preview = full || matches(/^(preview\/|registry\/(?:pages|patterns)\/|docs\/web\/(components|patterns|pages)\/)/) || files.some((file) => documentsReadBySpecs.has(file))
   const site = full || matches(/^(site\/|docs\/web\/|docs\/diagrams\/|README\.md$|SOURCE_IMAGE_NOTICES\.md$)/)
   // registry-install runs the install steps of the built Get Started page (site/content/pages.json, rendered to static HTML by
   // site/src/docs.tsx), so a change to those steps runs it. It also compares step 4's Next.js theme.css path with
@@ -91,6 +95,8 @@ export function classifyPreviewGroups(files, specOwners = undefined) {
       groups = owner ? [owner] : allPreviewGroups
     } else if (sharedPreviewSources.test(file)) {
       groups = allPreviewGroups
+    } else if (documentsReadBySpecs.has(file)) {
+      groups = [documentsReadBySpecs.get(file)]
     } else if (/^docs\/web\/components\//.test(file)) {
       groups = ["Components"]
     } else if (/^docs\/web\/patterns\//.test(file)) {

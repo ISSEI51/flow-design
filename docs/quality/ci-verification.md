@@ -47,6 +47,7 @@ mainへのpushの基点は `scripts/quality/plan-base.mjs` が決める。`githu
 | `registry/patterns/`、`registry/pages/` | 全区分 | static、配布・site |
 | `preview/src/` の `pages/`、`data/`、`reference/pages/`、`ssr/` | 全区分 | static |
 | `docs/web/components/`、`patterns/`、`pages/` の通常文書 | 対応する区分 | site |
+| specがファイルとして読む文書（`docs/web/glass.md`。`glass.spec.ts` が部品の表を読む） | そのspecの区分（Components） | site |
 | 既知のsite表示、content、画像、siteテスト | なし | site、static |
 | 既知の `skills/flow-design/` 本文と `docs/agent-skills/` | なし | Skillsパッケージ検査、fixtureを含む場合は専用検証。`site/content/agent-skills.json` はsiteも対象 |
 | Preview・Registryの共通基盤、siteのPreview/Registry配布契約、主lockfile、CI/検品コード、未知path | 全区分、`full=true` | 既存の関連検品を省略しない |
