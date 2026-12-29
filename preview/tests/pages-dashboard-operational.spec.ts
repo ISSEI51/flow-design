@@ -1315,36 +1315,123 @@ test.describe("一覧と却下の確認のフォーカス", { tag: "@webkit" }, 
       expect(await runs(page)).toEqual([])
     })
 
-  // iframe（チャットの画面など）へ移っても、文書には focusin も pointerdown も届かない。修正の前（767427ac まで）は、iframe がなくなった後の
-  // 描画で「承認」へ移り、続くキーで、確認なしで承認した
-  for (const away of [true, false])
-    test(`a reader who went into a frame ${away ? "while the content was away" : "from the list"} is not taken to Approve after the frame is removed`, async ({ page }) => {
+  // iframe（チャットの画面など）へ移っても、文書には focusin も pointerdown も届かない。修正の前（iframe は 767427ac まで、shadow root の中の
+  // iframe は 8560c7c0 まで）は、iframe がなくなった後の描画で「承認」へ移り、続くキーで、確認なしで承認した
+  for (const [name, inShadowRoot] of [["a frame", false], ["a frame inside a shadow root", true]] as const)
+    for (const away of [true, false])
+      test(`a reader who went into ${name} ${away ? "while the content was away" : "from the list"} is not taken to Approve after the frame is removed`, async ({ page }) => {
+        await openHarness(page)
+        const approve = application(page, "a1").getByRole("button", { name: "承認" })
+        await page.evaluate(async (inShadowRoot) => {
+          const chat = document.createElement("div")
+          chat.id = "chat"
+          chat.style.cssText = "position:fixed;top:0;left:0;z-index:100"
+          document.body.append(chat)
+          const frame = document.createElement("iframe")
+          frame.srcdoc = "<input aria-label=chat>"
+          frame.style.cssText = "width:200px;height:60px"
+          const loaded = new Promise((r) => frame.addEventListener("load", r))
+          ;(inShadowRoot ? chat.attachShadow({ mode: "open" }) : chat).append(frame)
+          await loaded
+        }, inShadowRoot)
+        await approve.focus()
+        await expect(approve).toBeFocused()
+        if (away) await set(page, { away: true })
+        await page.frameLocator("iframe").getByLabel("chat").click()
+        await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe(inShadowRoot ? "DIV" : "IFRAME")
+        // 利用者は、次の描画より長く iframe の中にいる
+        await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+        await page.evaluate(() => document.querySelector("#chat")!.remove())
+        await set(page, { away: false })
+        await expect(approve).toBeVisible()
+        // もう一度描画しても移らない
+        await set(page, {})
+        expect(await onBody(page)).toBe(true)
+        await page.keyboard.press("Enter")
+        await page.keyboard.press("Space")
+        expect(await runs(page)).toEqual([])
+      })
+
+  /** 画面の右下に、何もない場所を置く。keepsFocus：押してもフォーカスを動かさない（スクロールバー、既定の動作を止める操作と同じ） */
+  const addPlace = (page: Page, keepsFocus = false) =>
+    page.evaluate((keepsFocus) => {
+      const place = document.createElement("div")
+      place.id = "place"
+      place.style.cssText = "position:fixed;right:0;bottom:0;width:60px;height:40px;z-index:100"
+      if (keepsFocus) place.addEventListener("mousedown", (event) => event.preventDefault())
+      document.body.append(place)
+    }, keepsFocus)
+  const pressPlace = async (page: Page) => {
+    const box = (await page.locator("#place").boundingBox())!
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  }
+
+  // 何もない場所を押した利用者を、一覧が戻った後に「承認」へ連れ戻さない。修正の前（8560c7c0 まで）は、押したことを次の描画で判断したため、
+  // その前に一覧が読み込みに替わると、「承認」へ移った
+  test("a reader who pressed an empty place is not taken back to Approve, even if the list loads before the next frame", async ({ page }) => {
+    await openHarness(page)
+    await addPlace(page)
+    const approve = application(page, "a1").getByRole("button", { name: "承認" })
+    await approve.focus()
+    await expect(approve).toBeFocused()
+    // focusout の間の更新は、React がその処理の直後（次の描画の前）に反映する
+    await page.evaluate(() => window.addEventListener("focusout", () => window.__dashboardFocus.set({ away: true }), { once: true }))
+    await pressPlace(page)
+    await expect(approve).toHaveCount(0)
+    await set(page, { away: false })
+    await expect(approve).toBeVisible()
+    expect(await onBody(page)).toBe(true)
+    await page.keyboard.press("Enter")
+    expect(await runs(page)).toEqual([])
+  })
+
+  // 指を置いた時は「承認」にフォーカスがあり、指を離す前に一覧が読み込みに替わる。mousedown は、指を離した後に届く
+  test("a reader whose finger was on an empty place when the list went away is not taken back to Approve", async ({ page }) => {
+    await openHarness(page)
+    await addPlace(page)
+    const approve = application(page, "a1").getByRole("button", { name: "承認" })
+    await approve.focus()
+    await expect(approve).toBeFocused()
+    const send = (types: string[]) =>
+      page.locator("#place").evaluate((element, types) => {
+        for (const type of types) element.dispatchEvent(type.startsWith("pointer") ? new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 7, pointerType: "touch" }) : new MouseEvent(type, { bubbles: true }))
+      }, types)
+    await send(["pointerdown"])
+    await set(page, { away: true })
+    await expect(approve).toHaveCount(0)
+    await send(["pointerup", "mousedown", "mouseup", "click"])
+    await set(page, { away: false })
+    await expect(approve).toBeVisible()
+    expect(await onBody(page)).toBe(true)
+    await page.keyboard.press("Enter")
+    expect(await runs(page)).toEqual([])
+  })
+
+  // ほかのアプリケーションやタブへ切り替えると、操作に focusout（移る先はない）、ウィンドウに blur が届くが、文書のフォーカスは操作に残る。
+  // Playwright の画面は、常にフォーカスがあるものとして動くため、イベントを送る
+  for (const during of [true, false])
+    test(`a reader who used another program and came back has the focus on Approve again after the list loaded ${during ? "in the meantime" : "later"}`, async ({ page }) => {
       await openHarness(page)
       const approve = application(page, "a1").getByRole("button", { name: "承認" })
-      await page.evaluate(async () => {
-        const frame = document.createElement("iframe")
-        frame.srcdoc = "<input aria-label=chat>"
-        frame.style.cssText = "position:fixed;top:0;left:0;width:200px;height:60px;z-index:100"
-        const loaded = new Promise((r) => frame.addEventListener("load", r))
-        document.body.append(frame)
-        await loaded
-      })
+      const load = async () => {
+        await set(page, { away: true })
+        await expect(approve).toHaveCount(0)
+        await set(page, { away: false })
+      }
       await approve.focus()
       await expect(approve).toBeFocused()
-      if (away) await set(page, { away: true })
-      await page.frameLocator("iframe").getByLabel("chat").click()
-      await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe("IFRAME")
-      // 利用者は、次の描画より長く iframe の中にいる（すぐに取り除くと、一覧の onBlur が、フォーカスの行き先を body と見て、操作を捨てる）
-      await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
-      await page.evaluate(() => document.querySelector("iframe")!.remove())
-      await set(page, { away: false })
-      await expect(approve).toBeVisible()
-      // もう一度描画しても移らない
+      await approve.evaluate((element) => {
+        element.dispatchEvent(new FocusEvent("focusout", { bubbles: true }))
+        window.dispatchEvent(new Event("blur"))
+      })
       await set(page, {})
-      expect(await onBody(page)).toBe(true)
-      await page.keyboard.press("Enter")
-      await page.keyboard.press("Space")
-      expect(await runs(page)).toEqual([])
+      if (during) await load()
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event("focus"))
+        document.activeElement!.dispatchEvent(new FocusEvent("focusin", { bubbles: true }))
+      })
+      if (!during) await load()
+      await expect(approve).toBeFocused()
     })
 
   // 応答を待つ間に、指で画面をスクロールした。フォーカスは動かない。修正の前（767427ac だけ）は、一覧が操作を捨て、フォーカスが body に落ちた
@@ -1366,6 +1453,18 @@ test.describe("一覧と却下の確認のフォーカス", { tag: "@webkit" }, 
       await set(page, answered)
       await expect(page.getByTestId(result)).toBeFocused()
     })
+
+  test("after Approve, a press outside the list that does not move the focus does not lose it: it goes to the result", async ({ page }) => {
+    await openHarness(page)
+    await addPlace(page, true)
+    const approve = application(page, "a1").getByRole("button", { name: "承認" })
+    await approve.focus()
+    await page.keyboard.press("Enter")
+    await pressPlace(page)
+    await expect(approve).toBeFocused()
+    await set(page, { rows: [{ id: "a1", processedLabel: "承認しました" }] })
+    await expect(page.getByTestId("ops-application-done-a1")).toBeFocused()
+  })
 
   // 却下の確認を開いている間に、上の領域がもう一度読み込みになった。一覧は見えない状態で文書に残り、フォーカスを受け取れない
   for (const how of ["cancelled", "confirmed"] as const)

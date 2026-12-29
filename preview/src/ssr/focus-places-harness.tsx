@@ -135,7 +135,7 @@ function Organization() {
     basics: { name: "検品の組織", timeZone: "Asia/Tokyo", weekStartsOn: 1, fiscalYearStartMonth: 4, businessHours: { start: "09:00", end: "18:00" } },
     version: 1,
     standards: { values: { language: "ja" }, versions: { language: 1 } },
-    policies: { values: { strict: true }, versions: { strict: s.version } },
+    policies: { values: { strict: true, session: false }, versions: { strict: s.version, session: s.version } },
     notificationDefaults: { values: { "business.in-app": true, "business.email": true }, versions: { "business.in-app": s.version, "business.email": s.version } },
     productNotificationDefaults: { "business.in-app": true, "business.email": true },
   }
@@ -149,7 +149,10 @@ function Organization() {
       organization={s.loading ? { status: "loading" } : { status: "ready", value }}
       timeZoneOptions={[{ value: "Asia/Tokyo", label: "日本（東京）" }]}
       standardItems={[{ key: "language", label: "標準の表示言語", options: [{ value: "ja", label: "日本語" }] }]}
-      policyItems={[{ key: "strict", label: "2 段階認証を必須にする" }]}
+      policyItems={[
+        { key: "strict", label: "2 段階認証を必須にする" },
+        { key: "session", label: "操作がない場合にログアウトする", enableConfirm: { title: "オンにしますか？", description: "全員に適用されます。", confirmLabel: "オンにする" } },
+      ]}
       notificationTypes={types}
       notificationChannels={channels}
       mandatoryNotifications={{}}

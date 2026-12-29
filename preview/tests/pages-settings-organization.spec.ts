@@ -577,4 +577,19 @@ test.describe("organization: the focused control is gone after the permission ch
       await expect(heading).toBeFocused()
     })
   }
+
+  test("a confirmation that the check closed: the focus returns to the switch that opened it, and nothing is saved", async ({ page }) => {
+    await openHarness(page)
+    const control = page.getByTestId("policy-session")
+    await control.focus()
+    await page.keyboard.press("Space")
+    await expect(page.getByTestId("policy-confirm").getByRole("button", { name: "キャンセル" })).toBeFocused()
+    await set(page, { checking: true })
+    await expect(page.getByTestId("policy-confirm")).toHaveCount(0)
+    await expect(page.getByTestId("organization-pending")).toBeFocused()
+    await set(page, { checking: false })
+    await expect(control).toBeFocused()
+    await expect(control).not.toBeChecked()
+    expect(await runs(page)).toBe(0)
+  })
 })
