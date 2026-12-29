@@ -358,7 +358,7 @@ staticの `full-reuse.test.mjs` は、このrepositoryのlaneの入力で参照�
 
 失敗したIDと原ログを先に固定する。失敗位置、期待値、実際値、到達済みと未到達の操作を記録し、製品コード・試験コード・環境のどこに原因があるかを調べる。環境由来と判断するときも条件と影響範囲を実測する。原因不明のまま全件を再実行して成功を待たない。製品または試験を修正した場合は新しいSHAの候補として検品する。
 
-原因が分からないまま受け入れている失敗は、Linux WebKitのweb processの異常終了である（2026-12-28に更新）。
+原因が分からないまま受け入れている失敗は、Linux WebKitのweb processの異常終了（1〜4件目）と停止（5件目）である（2026-12-29に更新）。すべてPlaywright 1.65.1の `webkit-2388` で起きた。
 
 | run、lane | test | 最後の操作 | 応答がない時間 |
 | --- | --- | --- | --- |
@@ -366,29 +366,32 @@ staticの `full-reuse.test.mjs` は、このrepositoryのlaneの入力で参照�
 | 51057343085、`pages-webkit` | `pages-analytics-comparison.spec.ts:241` [webkit] | Selectの選択肢「今月」のclick | 約27秒 |
 | 52174630833、`pages-webkit-1` | `pages-app-flows.spec.ts:563` [webkit] | Sidebarのlink「業務の状況」のclick | 約25秒 |
 | 52213742626、`pages-webkit-3` | `pages-analytics-overview.spec.ts:993` [webkit] | 業務データの変更の後、失敗の表示を待つ間 | 約35秒 |
+| 52482557781、`patterns-webkit` | `press-origin.spec.ts:781` [webkit-mobile] | 止めていた応答を返すevaluate | 約24秒 |
 
-- 事実: 4件とも、testの開始から約5〜7秒後に応答が止まり、testが期限（30秒）を超えた。"Target crashed" の文字列は、`raw.log` にない場合と、traceにもない場合（run 52213742626）がある。同じlaneの他のtestはすべて合格した。
+- 事実: 5件とも、testの開始から約5〜7秒後に応答が止まり、testが期限（30秒）を超えた。"Target crashed" の文字列は、`raw.log` にない場合と、traceにもない場合（run 52213742626）がある。同じlaneの他のtestはすべて合格した。
 - 事実（4件目の記録）: ゴミ集めの補助thread（`HeapHelper`）がアドレス `0xd0` を読み、signal 11で終わった。位置は `libWPEWebKit` の `+0x121c487` である。main threadはJavaScriptの実行中だった。応答がない時間は、`systemd-coredump` がcoreを保存する時間を含む。
-- 事実: 2026-12-14から2026-12-28T01:40Zまでに結果が出たWebKitのlane（`ssr` を除く）は1,102件で、異常終了は3件（約367件に1件）だった。4件目はその後のrunである。
-- 推測: 機械語から、ゴミ集めが、すでに解放したか、初期化していないobjectをたどったと考える。WebKitの不具合で、画面のcodeの無限loopではないと考える。故意に起こした無限loopは "Target crashed" にならず（14件中0件）、signalで終わらせたweb processはなった（12件すべて。4回のrunの合計で、最後は52209525723）。1〜3件目にはsignalとstackがなく、同じ原因かは分からない。
-- 事実（再現の試み）: 同じ版のWebKitで、ゴミ集めの回数、対象、解放の時期を変える設定（`JSC_*`）をweb processに渡し、失敗したtestとそのfile、画面を開き直し続けるpage、objectを作り続けるpageを、CIの5回のrun（約18分のjobが19件）で繰り返したが、異常終了は1件も起きなかった。手元のLinux containerでは、画面を開き直すpageだけを約8分実行し、同じ結果だった。19件のうち4件は、pageが遅くなりすぎてtestの大半が失敗した。通常の割合も低いため、これらの設定で起きないとは言えない。再現できないため、新しいWebKit（Playwright 1.66.1）や、ゴミ集めの設定の変更で防げるかは比べていない。
-- 残る危険: 同じ割合で、どのWebKitのtestでも起こりうる。起きたlaneと全件のrunは失敗する。
+- 事実（5件目の記録）: 異常終了ではない。0.7秒離れた2回のstackとCPU時間（8.9秒）が同じで、すべてのthreadが待っていた。main threadはゴミ集めの終わりを待ち、JavaScriptのframeはない。補助threadの1つは、4件目が終わった命令 `+0x121c487` の呼び出しから入り（stackでは戻り先の `+0x121c48c`）、メモリのblockのlockを待っていた（`+0x120ee41`）。lockを解放できるthreadは見つからず、解放されない理由は分からない。
+- 事実: 2026-12-14から2026-12-28T01:40Zまでに結果が出たWebKitのlane（`ssr` を除く）は1,102件で、異常終了は3件（約367件に1件）だった。4件目と5件目はその後のrunである。
+- 推測: 機械語から、4件目では、ゴミ集めが、すでに解放したか、初期化していないobjectをたどったと考える。5件目も同じ誤りで説明できるが、同じ原因かは証明していない。WebKitの不具合で、画面のcodeの無限loopではないと考える。故意に起こした無限loopは "Target crashed" にならず（14件中0件）、signalで終わらせたweb processはなった（12件すべて。4回のrunの合計で、最後は52209525723）。1〜3件目にはsignalとstackがなく、同じ原因かは分からない。
+- 事実（再現の試み）: `webkit-2388` で、ゴミ集めの回数、対象、解放の時期を変える設定（`JSC_*`）を渡し、失敗したtestとそのfile、画面を開き直し続けるpage、objectを作り続けるpageを、CIの5回のrun（約18分のjobが19件。うち4件は遅くなりすぎてtestの大半が失敗）で繰り返したが、異常終了は1件も起きなかった。手元のLinux containerでは、画面を開き直すpageだけを約8分実行し、同じ結果だった。通常の割合も低いため、これらの設定で起きないとは言えず、設定の変更で防げるかは比べていない。
+- 1.66.1（`webkit-2413`）で減るかは分からない。公開されたsourceでは、ゴミ集めの処理は変わったが、objectに印を付けるときに今もblockのlockを取る。release notesと、`JavaScriptCore/heap` のcommitの題名に、この停止を直したという記載は見つからない。
+- 残る危険: どのWebKitのtestでも起こりうる。起きたlaneと全件のrunは失敗する。
 
-次に起きたときは、"Target crashed" の文字列だけで探さず、laneのartifactの `webkit-records/records.json` の `cores` を見る（`scripts/verify/webkit-records.mjs`。WebKitのlaneでtestが失敗した場合だけ作る。laneの結果は変えない）。
+次に起きたときは、"Target crashed" の文字列だけで探さず、laneのartifactの `webkit-records/records.json` の `cores` を見る（`scripts/verify/webkit-records.mjs`。WebKitのlaneでtestが失敗した場合だけ作り、laneの結果は変えない）。
 
 | 記録 | 意味 |
 | --- | --- |
 | `cores` にweb processがあり、同じ時刻の `kernel` に `WatchDogQueue` の行がない | web processが異常終了した。`signal` がその種類である。`<pid>.txt` の最初のTIDが、signalを受けたthreadである。signal 11、`kernel` の `HeapHelper`（thread名）、`+0x121c487` がそろえば、4件目と同じ位置である（原因は違う場合がある） |
-| `<pid>.live.txt` がある | browserを閉じた後もweb processが動き続けていた。`cpuSeconds` が2回の `SAMPLE` の間に経過時間と同じだけ増えていれば処理が終わらない状態、増えていなければ待ったままの状態である |
+| `<pid>.live.txt` がある | browserを閉じた後もweb processが動き続けていた。`cpuSeconds` が2回の `SAMPLE` の間に経過時間と同じだけ増えていれば処理が終わらない状態、増えていなければ待ったままの状態である。`+0x121c48c` と `+0x120ee41` が同じthreadにあれば、5件目と同じ位置である |
 | main thread（TIDがpidと同じ）のstackに、moduleのないframeか `+0x33d88c3` のframeがあり、他のthreadにはmoduleがある | `#0` にmoduleがなければ、JavaScriptのcode自体の実行中である。`#1` 以降だけなら、JavaScriptがWebKitを呼び出した（WebKitの中で待っている場合もある）。`libWPEWebKit` の `+0x33d88c3`（`webkit-2388`）のframeもJavaScriptの印である。`#0` にlibraryではないfileの名前が付くと、印はこれだけになる。stackが256 frameで切れると残らない。どのthreadにもmoduleがなければcoreが不完全で、この行は使えない。`<pid>.txt` では、異常終了したのは最初のTIDのthreadで、それがmain threadでなければ、main threadのstackは同じ時に動いていた処理だけを示す |
 | `signal` が5で、同じ時刻の `kernel` に `WatchDogQueue … trap int3` がある | 異常終了ではない。browserを閉じて10秒後も動いているweb processを、WebKitが自分で終わらせた。`<pid>.live.txt` を読む |
 | `kernel` に `oom-kill` か `killed process` がある | メモリの不足でkernelが終わらせた |
 | `cores`、`live`、`kernel` がすべて空 | どちらも起きていないか、SIGKILLで終わった（coreは残らない）。`errors` に収集の失敗がないことを確かめる |
 
-- `libWPEWebKit` には関数名がない。位置（`+0x…`）は、build IDが同じrunの間だけで比べられる（上の値は `webkit-2388`、build ID `88638421…`）。4件目と同じ位置がもう一度記録されたら、その位置と記録をリポジトリの所有者に渡す。リポジトリの所有者が、WebKitかPlaywrightへの報告を判断する。
+- `libWPEWebKit` には関数名がない。位置（`+0x…`）は、build IDが同じrunの間だけで比べられる。上の値は `webkit-2388`（build ID `88638421…`）のもので、`webkit-2413` では使えない。もう一度起きたら、位置と記録をリポジトリの所有者に渡す。リポジトリの所有者が、WebKitかPlaywrightへの報告を判断する。
 - 上限: coreの読み取りは最初の3件、動いているprocessは最初の3件、stackは1回100 KB、全体で300秒。`records.json` はcoreを読む前にも書くため、300秒で打ち切られてもsignalとkernelのlogは残る（この場合 `seconds` がない）。coreはメモリと環境変数を含むため、stackを読んだ後に消し、artifactに入れない。
 - rootは、`elfutils`（0.5 MB）の導入と、動いているprocessのstackの読み取り（`ptrace_scope` が1のため）だけに使う。読むのは、browserが終わって親がpid 1になり、1秒以上残るprocessだけである。runnerが別の親を割り当てた場合、`<pid>.live.txt` は作られない。
-- 費用（run 52209525723）: 合格したlaneでは、監視のprocessのCPU時間が128秒で0.38秒、収集は0秒、fileは増えない。失敗したlaneでは、coreが2件で45.6秒と62 KB、無限loopが3件で0.1秒と217 KBである。
+- 費用（run 52209525723）: 合格したlaneでは、監視のCPU時間が128秒で0.38秒、収集は0秒、fileは増えない。失敗したlaneでは、coreが2件で45.6秒と62 KB、無限loopが3件で0.1秒と217 KBである。
 
 限定再現では、失敗した project と完全なIDを指定した一時的なPlaywright `--test-list` を使う。形式は `[project] › <spec>.spec.ts › <describe> › <title>` で、必要なタイトル階層をすべて書く。共有ロックと空きポートを確認し、出力先を新しく作ってから、次の形で実行する。
 
