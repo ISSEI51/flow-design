@@ -62,8 +62,8 @@ type ListPosition = {
 
 // 行は data-row-id で探す。DataTable は行（tr）に付ける。List、Card などの表示形式では、製品が付ける。
 const ROW = "[data-row-id]"
-// 行の中でフォーカスを戻す要素。優先する順に探す。
-const ROW_FOCUS = ["[data-row-focus]", "[data-slot=data-table-row-trigger]", "a[href]", "button:not([disabled])"]
+// 行の中でフォーカスを戻す要素（詳細を開く操作）。優先する順に探す。印のないボタンは、データを変える操作のことがあるため、含めない。
+const ROW_FOCUS = ["[data-row-focus]", "[data-slot=data-table-row-trigger]", "a[href]"]
 
 /** App Shell の overlay で、スクロールする要素の上下に重なるパネルの高さ。その下は、見える範囲に含めない。overlay がない場合は 0 */
 function coverOf(scroller: HTMLElement, side: "top" | "bottom") {
@@ -95,12 +95,16 @@ function captureListPosition({
   }
 }
 
-function focusTargetInRow(row: HTMLElement) {
-  for (const selector of ROW_FOCUS) {
-    const el = row.querySelector<HTMLElement>(selector)
-    if (el) return el
-  }
-  return row.tabIndex >= 0 ? row : null
+/**
+ * same：記録した行。なくなって、同じ位置の別の行へ移す場合は false。別の行に内容の印（data-focus-target）があれば、その内容へ移す
+ * （お知らせなど、開くとデータが変わる行）。開く操作も内容の印もない行は、行そのものへ移す
+ */
+function focusTargetInRow(row: HTMLElement, same: boolean) {
+  const own = same ? null : row.querySelector<HTMLElement>("[data-focus-target], [data-row-focus]")
+  const control = own ?? ROW_FOCUS.map((selector) => row.querySelector<HTMLElement>(selector)).find((el) => el !== null)
+  const target = control ?? row.querySelector<HTMLElement>("[data-focus-target]") ?? row
+  if ((target === row || target.hasAttribute("data-focus-target")) && !target.hasAttribute("tabindex")) target.tabIndex = -1
+  return target
 }
 
 // 利用者の操作とみなすイベント。復元の前に利用者が操作を始めたら、復元を取りやめる（入力中の欄からフォーカスやスクロールを奪わない）。
@@ -113,16 +117,16 @@ const INTERACTION_EVENTS = ["pointerdown", "keydown", "wheel", "touchmove", "foc
  * 位置やフォーカスを後から復元する処理が、復元の前に利用者が操作を始めたかを知るために使う。
  * 復元の処理が自分でフォーカスを移す前に、監視を解除する（自分のフォーカスの移動を操作として扱わない）。
  */
-function watchUserInteraction(onInteract: () => void) {
+function watchUserInteraction(onInteract: () => void, types: readonly string[] = INTERACTION_EVENTS) {
   const options = { capture: true, passive: true } as const
   const stop = () => {
-    for (const type of INTERACTION_EVENTS) document.removeEventListener(type, handler, options)
+    for (const type of types) document.removeEventListener(type, handler, options)
   }
   const handler = () => {
     stop()
     onInteract()
   }
-  for (const type of INTERACTION_EVENTS) document.addEventListener(type, handler, options)
+  for (const type of types) document.addEventListener(type, handler, options)
   return stop
 }
 
@@ -233,7 +237,7 @@ function useListPositionRestore({
         const row =
           rows.find((r) => r.dataset.rowId === position.rowId) ??
           (position.rowIndex !== null && rows.length > 0 ? rows[Math.min(position.rowIndex, rows.length - 1)] : undefined)
-        if (row) target = focusTargetInRow(row)
+        if (row) target = focusTargetInRow(row, row.dataset.rowId === position.rowId)
       }
       target ??= fallbackRef.current?.() ?? null
       if (target) {
@@ -261,6 +265,13 @@ type RecheckReturnProps = {
   checking?: boolean
   /** 内容を表示していない（checking と unverified の間と、取得の読み込み中）。false は、内容の表示が終わったことを示す */
   hidden: boolean
+  /**
+   * 内容は表示したが、まだ届いていない領域がある。hidden が false の間だけ使う。次の領域の間、true にする。
+   * - 表示した内容を使って、続けて取得する領域（画面の下の一覧など）が読み込み中
+   * - 内容のないまま取得に失敗し、取得し直すことがある領域（取得し直す間は、hidden か settling を true にする）
+   * 内容を表示した時点で位置とフォーカスを戻し、残りが届いたら、もう一度合わせる（その間に利用者が操作した場合は、どちらも動かさない）
+   */
+  settling?: boolean
   /** 内容を決める条件（期間、絞り込み、並べ替え、ページなど）。隠す前と異なる場合は、位置を戻さない */
   conditions: string
   /** 画面の範囲。h1 と、領域（section と、その見出し）を含む。Sheet の中（SheetBody の内側）に置いて h1 がない場合は、h1 の代わりに、その Sheet の SheetTitle を使う */
@@ -322,6 +333,12 @@ function readOrigin(root: React.RefObject<HTMLElement | null>, element: Element 
   return { find, selection: text && text.selectionStart !== null ? [text.selectionStart, text.selectionEnd ?? text.selectionStart] : null }
 }
 
+/**
+ * 画面の大きさが変わった後、ブラウザが位置を合わせ終わったとみなす、移動のない描画の数。Playwright の WebKit では、最後の移動は、
+ * resize と同じ描画か、その次の描画だった（96 回。描画ごとに 60ms の処理を加えた場合を含む）。時間ではなく描画で数えるのは、負荷が高いと、移動も遅れるため
+ */
+const QUIET_FRAMES = 5
+
 /** 外れたか、見えなくなった要素か（hidden の中、読み込み中の Skeleton が場所だけを残した操作の visibility: hidden） */
 const isGone = (el: Element | null) =>
   el !== null && el !== document.body && (!el.isConnected || el.closest("[hidden]") !== null || getComputedStyle(el).visibility !== "visible")
@@ -367,7 +384,7 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
   /** 内容を表示していない間の押下。ポインターやキーのイベントを送らない実行（支援技術など）でも、利用者の操作として扱う */
   private onClick = (event: MouseEvent) => {
     this.origin = null
-    if (!this.props.hidden) return
+    if (!this.props.hidden && !this.props.settling) return
     this.place = null
     // 知らせを示している間は、押した要素（再確認の操作など）を記録する。知らせの文の押下は、操作の実行ではないため、含めない
     if (!this.props.unverified) return
@@ -382,7 +399,9 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
   getSnapshotBeforeUpdate(prev: RecheckReturnProps): Focused | null {
     const { hidden, unverified, checking, root } = this.props
     const replaced = unverified && !prev.unverified
-    if (hidden && (!prev.hidden || (replaced && !this.place))) this.place = this.read()
+    // 続きの読み込みを待つ間（settling）に次の確認が始まった場合は、最初の記録を保つ（今の位置は、短い表示に合わせた位置のことがある）
+    const kept = Boolean(prev.settling) && this.place !== null
+    if (hidden && ((!prev.hidden && !kept) || (replaced && !this.place))) this.place = this.read()
     // 知らせの後の再確認では、元の要素へ戻さない。内容が戻る前に次の確認が始まり、フォーカスを h1 に置いたままの場合は、最初の記録を保つ
     if (checking && !prev.checking && !prev.unverified && !(this.origin && document.activeElement === this.heading())) this.origin = readOrigin(root, document.activeElement)
     if (unverified === prev.unverified && checking === prev.checking) return null
@@ -394,7 +413,7 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
   }
 
   componentDidUpdate(prev: RecheckReturnProps, _state: unknown, focused: Focused | null) {
-    const { hidden, unverified, checking, conditions } = this.props
+    const { hidden, settling, unverified, checking, conditions } = this.props
     if (unverified || checking) this.checked = true
     if (unverified) this.origin = null
     const pressed = unverified === prev.unverified ? null : this.pressed
@@ -403,31 +422,102 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     // 開いたままの Dialog と Sheet の中のフォーカスは、それらに任せる（後ろの h1 へ移さない）。この画面自体が Sheet の中にある場合は除く
     const lost = (isGone(focused?.element ?? null) || isGone(pressed)) && !focused?.dialog?.isConnected
     if (lost && (active === document.body || isGone(active) || (focused?.around && active === focused.element))) {
-      // 自分で移すフォーカスを、利用者の操作として扱わない（監視は、下で次の描画から始め直す）
-      this.stopWatching?.()
-      this.stopWatching = null
+      // 自分で移すフォーカスを、利用者の操作として扱わない（監視は、下で次の描画から始め直す）。始めるのを待っている監視も取り消す
+      this.unwatch()
       const heading = this.heading()
       if (heading && !heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1")
       heading?.focus({ preventScroll: true })
     } else if (checking && !prev.checking && active !== this.heading()) this.origin = null
     // 内容の場所が戻った時点（読み込み中の表示）で一度戻し、読み込みが終わって高さが決まったら、もう一度合わせる
     const covered = prev.unverified || prev.checking
-    const back = (covered && !unverified && !checking) || (prev.hidden && !hidden)
+    const back = (covered && !unverified && !checking) || (prev.hidden && !hidden) || (Boolean(prev.settling) && !settling && !hidden)
     if (back && this.checked && this.place?.conditions === conditions) this.show(this.place)
     if (!hidden) {
       if (!this.returning) this.returnFocus()
-      this.end()
-    }
-    // 監視は、次の描画から始める（内容が外れたことによる、画面からのフォーカスの移動を、利用者の操作として扱わない）
-    else if (this.place && !this.stopWatching && !this.frame) {
+      // 確認の後でない場合（最初の読み込みなど）は、続きの読み込みを待たない
+      if (settling && this.checked && this.place) {
+        // 内容を表示した描画の後に、製品が、外れていたフォーカスを元の操作へ戻すことがある（ダッシュボードの一覧など）
+        if (prev.hidden || !this.stopWatching) this.watchShown()
+      } else this.end()
+    } else this.watch()
+  }
+
+  /** 監視は、次の描画から始める（内容が外れたことによる、画面からのフォーカスの移動を、利用者の操作として扱わない） */
+  private watch() {
+    if (!this.place || this.stopWatching || this.frame) return
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0
+      this.stopWatching = watchUserInteraction(this.forget)
+    })
+  }
+
+  /**
+   * 内容を表示し、残りの領域を待つ間（settling）の監視。フォーカスの移動だけは、製品の effect と、自分の returnFocus が終わる、
+   * 2 回後の描画まで数えない。ほかの操作は、すぐに数える。上のイベントを伴わないスクロール（支援技術、ページ内の検索など）も、
+   * 2 回後の描画から数える（自分と製品が合わせた位置を、始まりの位置とする）
+   */
+  private watchShown() {
+    this.unwatch()
+    const stops = [watchUserInteraction(this.forget, INTERACTION_EVENTS.filter((type) => type !== "focusin"))]
+    this.stopWatching = () => stops.forEach((stop) => stop())
+    this.frame = requestAnimationFrame(() => {
       this.frame = requestAnimationFrame(() => {
         this.frame = 0
-        this.stopWatching = watchUserInteraction(() => {
-          this.stopWatching = null
-          this.place = null
-        })
+        stops.push(watchUserInteraction(this.forget, ["focusin"]), this.watchScroll())
+      })
+    })
+  }
+
+  /**
+   * 高さの変化で説明できないスクロールを、利用者の操作とする。内容の高さが変わると、ブラウザ（スクロールアンカー、範囲の端）か製品が、
+   * その変化の分まで位置を合わせるため、変化の分以内の移動は数えない。画面の中の、横にスクロールする領域（表など）は、記録した横の位置（範囲が狭い場合は、その端）から
+   * 動いたときに、利用者の操作とする
+   */
+  private watchScroll() {
+    const { element, sideways } = this.place ?? {}
+    if (!element || !sideways) return () => {}
+    const read = () => [element.scrollTop, element.scrollHeight, element.clientHeight]
+    let last = read()
+    // 画面の大きさが変わった（回転など）後、ブラウザ（WebKit）が位置を合わせる移動は、高さの変化で説明できないことがある。
+    // 移動のない描画が続くまで、スクロールは数えない（ほかの操作は数える）
+    let resizing = 0
+    const onResize = (_event?: unknown, quiet = QUIET_FRAMES) => {
+      cancelAnimationFrame(resizing)
+      resizing = requestAnimationFrame(() => {
+        if (quiet > 1) return onResize(null, quiet - 1)
+        resizing = 0
+        last = read()
       })
     }
+    const onScroll = ({ target }: Event) => {
+      if (resizing) return onResize()
+      let byReader = false
+      if (target === (element === document.scrollingElement ? document : element)) {
+        const next = read()
+        const [moved, content, area] = next.map((value, i) => Math.abs(value - last[i]))
+        last = next
+        byReader = moved > content + area + 1
+      } else if (target instanceof HTMLElement && this.props.root.current?.contains(target)) {
+        // last は変えない（高さの変化に合わせる移動は、ほかの領域のイベントより後の描画で届くことがある）
+        const left = Math.min(sideways.find(({ find }) => find?.() === target)?.left ?? 0, target.scrollWidth - target.clientWidth)
+        byReader = Math.abs(target.scrollLeft - left) > 1
+      }
+      if (byReader && !this.props.hidden) this.forget()
+    }
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true })
+    window.addEventListener("resize", onResize)
+    return () => {
+      cancelAnimationFrame(resizing)
+      window.removeEventListener("resize", onResize)
+      document.removeEventListener("scroll", onScroll, { capture: true })
+    }
+  }
+
+  private forget = () => {
+    this.unwatch()
+    this.place = null
+    // 内容を表示した後の操作：続きの領域が届いても、フォーカスを、見えている場所の外の操作へ動かさない
+    if (!this.props.hidden) this.origin = null
   }
 
   componentWillUnmount() {
@@ -436,11 +526,15 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     document.removeEventListener("click", this.onClick, true)
   }
 
-  private end() {
+  private unwatch() {
     cancelAnimationFrame(this.frame)
     this.frame = 0
     this.stopWatching?.()
     this.stopWatching = null
+  }
+
+  private end() {
+    this.unwatch()
     this.place = null
     this.checked = false
   }
@@ -460,10 +554,16 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     const { origin } = this
     if (!origin || this.props.hidden) return
     const target = document.activeElement === this.heading() ? origin.find() : null
-    target?.focus({ preventScroll: true })
+    if (target) {
+      // 自分で移すフォーカスを、利用者の操作として扱わない（続きの読み込みを待つ間も、位置の記録を残す）
+      this.unwatch()
+      target.focus({ preventScroll: true })
+      if (this.place) this.watchShown()
+    }
     if (origin.selection && target && target === document.activeElement) (target as HTMLInputElement).setSelectionRange(...origin.selection)
     if (!target && tries && document.activeElement === this.heading()) this.returning = requestAnimationFrame(() => this.returnFocus(tries - 1))
-    else this.origin = null
+    // 続きの読み込みを待つ間は、読み込みが終わってから、もう一度探す（操作が、続きの領域の中にある場合）。利用者が操作していた場合は、探さない
+    else if (target || !this.props.settling || !this.place || document.activeElement !== this.heading()) this.origin = null
   }
 
   /**
@@ -507,7 +607,7 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
     // 読み込み中の表は、列の幅も範囲も狭い。読み込みが終わった後の呼び出しで、元の位置になる（範囲が狭くなった場合は、ブラウザが端までにする）
     for (const { find, left } of place.sideways) {
       const area = find?.()
-      if (area) area.scrollLeft = left
+      area?.scrollTo({ left, behavior: "instant" })
     }
     // 読み込み中の表示は短く、同じ要素を選び直せないことがあるため、位置を読んだ要素を使う
     const { element } = place
@@ -525,11 +625,12 @@ class RecheckReturn extends React.Component<RecheckReturnProps> {
 
   /**
    * 今と同じ位置を設定しても、WebKit は、続けて行うスクロールアンカーの調整を取りやめない（上の領域が高くなった分だけ動く）。
-   * 1px 違う位置を先に設定して、必ずスクロールの位置を変える。描画の前に元へ戻すため、見えない
+   * 1px 違う位置を先に設定して、必ずスクロールの位置を変える。描画の前に元へ戻すため、見えない。
+   * instant：製品が scroll-behavior: smooth を設定していても、すぐに動かす（動きの途中を、利用者のスクロールとして数えない）
    */
   private scrollTo(element: HTMLElement, top: number) {
-    element.scrollTop = top > 1 ? top - 1 : top + 1
-    element.scrollTop = top
+    element.scrollTo({ top: top > 1 ? top - 1 : top + 1, behavior: "instant" })
+    element.scrollTo({ top, behavior: "instant" })
   }
 
   render() {

@@ -41,6 +41,18 @@ export function classifySkills(files) {
   return { skills: selects("skills-package"), skillsFixtures: selects("skills-fixtures") }
 }
 
+// Product and Preview sources that specs of every group open: a Components spec tests a layer on a complete Page, a Patterns
+// spec presses buttons on real Pages, and specs of all groups open the harnesses in preview/src/ssr/. The group of a spec in
+// preview/test-ledger.json follows its subject, not the files it opens, so a change to these sources selects every group.
+// plan.test.mjs reads what each spec opens (preview-spec-sources.mjs) and fails if a change to it would not select the spec.
+// The site shows the same sources (its Gallery and documents load the Preview screens, and its frame builds its CSS from all of
+// preview/src/ and registry/), so a change also selects the browser tests of the site. The other files there are `full`.
+const sharedPreviewSources = /^(?:registry\/(?:patterns|pages)\/|preview\/src\/(?:reference\/pages|ssr|pages|data)\/)/
+
+// Documents that a spec reads as a file, with the group of the spec: glass.spec.ts compares its list of parts with the table in
+// glass.md. A change selects this group in addition to the checks of a document. plan.test.mjs fails for a document missing here.
+const documentsReadBySpecs = new Map([["docs/web/glass.md", "Components"]])
+
 export function classify(files) {
   const matches = (pattern) => files.some((file) => pattern.test(file))
   const specOwners = readSpecOwners()
@@ -63,8 +75,8 @@ export function classify(files) {
     || (file.startsWith("docs/agent-skills/") && !knownAgentDocsPath(file))
     || (file.startsWith("skills/flow-design/") && !knownSkillsPath(file))
     || !/^(?:preview\/|site\/|registry\/|scripts\/|vendor\/|docs\/web\/|docs\/diagrams\/|docs\/agent-skills\/|skills\/flow-design\/|\.github\/|(?:\.agents|\.claude|\.codex)\/|README\.md$|SOURCE_IMAGE_NOTICES\.md$)/.test(file))
-  const preview = full || matches(/^(preview\/|registry\/(?:pages|patterns)\/|docs\/web\/(components|patterns|pages)\/)/)
-  const site = full || matches(/^(site\/|docs\/web\/|docs\/diagrams\/|README\.md$|SOURCE_IMAGE_NOTICES\.md$)/)
+  const preview = full || matches(/^(preview\/|registry\/(?:pages|patterns)\/|docs\/web\/(components|patterns|pages)\/)/) || files.some((file) => documentsReadBySpecs.has(file))
+  const site = full || matches(/^(site\/|docs\/web\/|docs\/diagrams\/|README\.md$|SOURCE_IMAGE_NOTICES\.md$)/) || matches(sharedPreviewSources)
   // registry-install runs the install steps of the built Get Started page (site/content/pages.json, rendered to static HTML by
   // site/src/docs.tsx), so a change to those steps runs it. It also compares step 4's Next.js theme.css path with
   // the source document docs/web/registry-gallery/get-started.md.
@@ -83,14 +95,10 @@ export function classifyPreviewGroups(files, specOwners = undefined) {
     if (/^(?:preview\/tests\/[^/]+\.spec\.ts)$/.test(file)) {
       const owner = specOwners.get(file.slice("preview/tests/".length))
       groups = owner ? [owner] : allPreviewGroups
-    } else if (/^preview\/src\/reference\/pages\//.test(file) || /^registry\/pages\//.test(file)) {
-      groups = ["Pages", "SSR"]
-    } else if (/^preview\/src\/ssr\//.test(file)) {
-      groups = ["SSR"]
-    } else if (/^registry\/patterns\//.test(file) || /^preview\/src\/(?:pages\/(?:app-structure|data-analysis|data-browsing|forms-workflows|patterns-integration|system-account)|data\/(?:app-structure|data-analysis|data-browsing|forms-workflows|patterns-integration|system-account))\//.test(file)) {
-      groups = ["Patterns", "Pages", "SSR"]
-    } else if (/^preview\/src\/(?:pages\/(?:advanced|data-display|feedback|forms|navigation|overlays)\/|pages\/button-page\.tsx$|data\/data-display\/)/.test(file)) {
-      groups = ["Components", "SSR"]
+    } else if (sharedPreviewSources.test(file)) {
+      groups = allPreviewGroups
+    } else if (documentsReadBySpecs.has(file)) {
+      groups = [documentsReadBySpecs.get(file)]
     } else if (/^docs\/web\/components\//.test(file)) {
       groups = ["Components"]
     } else if (/^docs\/web\/patterns\//.test(file)) {

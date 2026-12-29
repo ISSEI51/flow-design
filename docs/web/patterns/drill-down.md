@@ -192,7 +192,7 @@ List & Detail の設計方針（[list-and-detail.md](list-and-detail.md)）を�
 
 ```tsx
 // 内訳の行：選択（Cross-filtering）と移動（Drill-down）を別の要素にする
-<button aria-pressed={cross.isSelected("by-plan", "plan", "standard")} onClick={() => cross.toggle({ source: "by-plan", field: "plan", value: "standard", label: "スタンダード" })}>スタンダード 20.4%</button>
+<button type="button" tabIndex={0} aria-pressed={cross.isSelected("by-plan", "plan", "standard")} onClick={() => cross.toggle({ source: "by-plan", field: "plan", value: "standard", label: "スタンダード" })}>スタンダード 20.4%</button>
 <DrillDownLink origin="by-plan:standard" href={drillHref({ dplan: "standard" })}>スタンダードの内訳を見る</DrillDownLink>
 
 // 離れるときに記録し、戻ったときに復元する（製品の責務：記録の保存と、履歴との接続）

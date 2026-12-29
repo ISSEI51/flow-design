@@ -1180,13 +1180,14 @@ test.describe("press origin: the notification center in a Popover", { tag: "@web
     })
   })
 
-  test("with the keyboard, the Popover fits its content at once and the focus goes to the next notification", async ({ page }) => {
+  test("with the keyboard, the Popover fits its content at once and the focus goes to the text of the next notification", async ({ page }) => {
     const { popup, rows, toggles } = await openUnread(page, "top")
     const before = await boxOf(popup)
     await toggles.first().focus()
     await page.keyboard.press("Enter")
     await expect(rows).toHaveCount(2)
-    await expect(rows.first().locator("[data-row-focus]")).toBeFocused()
+    // 通知の内容へ移す。開くボタンへは移さない（開くと既読になる。利用者はまだ選んでいない）
+    await expect(rows.first().locator("[data-focus-target]")).toBeFocused()
     await expect.poll(async () => (await boxOf(popup)).top).toBeGreaterThan(before.top + 50)
   })
 

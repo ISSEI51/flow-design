@@ -123,7 +123,7 @@ type NavChildItem = { id: string; label: string; href: string }   // 3 階層目
 | 製品のルーターのリンク要素 | `renderLink` でリンクの要素を返す。クリックの処理はその要素に任せる |
 | クリックを製品が処理する | `onNavigate` で `event.preventDefault()` を呼び、製品の方法で移動する |
 
-修飾キー付きのクリックと中ボタンでは `onNavigate` を呼ばず、モバイルの Sheet も閉じない（新しいタブで開く）。キーボードでは、リンクは Enter、開閉のボタンは Enter と Space で操作する。
+修飾キー付きのクリックと中ボタンでは `onNavigate` を呼ばず、モバイルの Sheet も閉じない（新しいタブで開く）。キーボードでは、リンクは Enter、開閉のボタンは Enter と Space で操作する。Safari の既定の設定の Tab は、開閉のボタンには移り、リンクを飛ばす（Option+Tab では、どちらにも移る）。
 
 ```tsx
 // React Router の例

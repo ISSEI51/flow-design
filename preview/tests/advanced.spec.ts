@@ -1378,6 +1378,24 @@ test.describe("Calendar", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("calendar-single-value")).toHaveText("選択中：2028/03/01")
   })
 
+  // Safari の既定の設定の Tab は、tabindex のないボタンを飛ばす（Playwright の WebKit も同じ）。DayPicker は、月を移動するボタンに tabindex を付けない。
+  // registry/ に直接書いたボタンの tabindex は、scripts/registry/tests/artifact-integrity.test.mjs が確かめる
+  test("Tab reaches the next month after the previous month, and Enter keeps the focus on the button", async ({ page }) => {
+    await page.goto("/#/calendar")
+    const single = page.getByTestId("calendar-single")
+    const next = single.getByRole("button", { name: "次の月へ" })
+    await single.getByRole("button", { name: "前の月へ" }).focus()
+    await page.keyboard.press("Tab")
+    await expect(next).toBeFocused()
+    const month = single.getByRole("grid")
+    const before = (await month.getAttribute("aria-label"))!
+    await page.keyboard.press("Enter")
+    await expect(month).not.toHaveAttribute("aria-label", before)
+    await expect(next).toBeFocused()
+    await page.keyboard.press("Shift+Tab")
+    await expect(single.getByRole("button", { name: "前の月へ" })).toBeFocused()
+  })
+
   test.describe("time zone", () => {
     test.use({ timezoneId: "America/Los_Angeles" })
     test("today follows the given time zone", async ({ page }) => {

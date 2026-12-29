@@ -91,6 +91,8 @@ function StepEntry<Id extends string>({
     return (
       <button
         type="button"
+        // Safari の既定の設定の Tab は、tabindex のないボタンを飛ばす
+        tabIndex={0}
         data-slot="stepper-step"
         data-status={item.status}
         onClick={() => onSelect(item.id)}
@@ -216,6 +218,8 @@ function CompactSteps<Id extends string>({
         </p>
         <button
           type="button"
+          // Safari の既定の設定の Tab は、tabindex のないボタンを飛ばす
+          tabIndex={0}
           aria-expanded={open}
           aria-controls={listId}
           onClick={() => setOpen((o) => !o)}

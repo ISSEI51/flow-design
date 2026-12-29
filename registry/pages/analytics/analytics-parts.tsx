@@ -744,6 +744,8 @@ function BreakdownBars({
             {onSelect && item.selectable !== false ? (
               <button
                 type="button"
+                // Safari の既定の設定の Tab は、tabindex のないボタンを飛ばす
+                tabIndex={0}
                 aria-pressed={isSelected}
                 aria-label={selectLabel?.(item)}
                 aria-describedby={item.detail ? detailId : undefined}

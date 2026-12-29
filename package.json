@@ -45,7 +45,7 @@
   },
   "devDependencies": {
     "@babel/parser": "7.29.17",
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.66.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.10",
     "@types/react": "^19.3.1",

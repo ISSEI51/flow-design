@@ -22,6 +22,16 @@ const isPhone = (page: Page) => page.viewportSize()!.width < 768
 const panelOf = (page: Page) => page.locator("[data-slot=sidebar-container]")
 const near = (actual: number, expected: number, tolerance = 1) => expect(Math.abs(actual - expected), `${actual} ≈ ${expected}`).toBeLessThanOrEqual(tolerance)
 
+// 前の要素から Tab で target に移る。Safari の既定の設定の Tab は、tabindex のないボタンを飛ばす（Playwright の WebKit も同じ）。
+async function expectTabReaches(page: Page, target: Locator) {
+  await target.focus()
+  await page.keyboard.press("Shift+Tab")
+  await expect(target).not.toBeFocused()
+  await expect(page.locator(":focus")).toHaveCount(1)
+  await page.keyboard.press("Tab")
+  await expect(target).toBeFocused()
+}
+
 test.describe("floating Sidebar", { tag: "@webkit" }, () => {
   test("desktop: the panel stands 8px from the edges, inside the width of the standard Sidebar, and the content keeps its place", async ({ page, isMobile }) => {
     test.skip(isMobile, "デスクトップの表示")
@@ -72,8 +82,9 @@ test.describe("floating Sidebar", { tag: "@webkit" }, () => {
     expect((await rect(menu)).left).toBeGreaterThanOrEqual((await rect(panelOf(page))).right - 1)
   })
 
-  test("the button outside the panel opens and closes it", async ({ page }) => {
-    await open(page, "variant=floating&header=bar")
+  test("the button outside the panel opens and closes it, and Tab reaches a group of the Sidebar and a TooltipTrigger", async ({ page }) => {
+    await open(page, "variant=floating&header=bar&tip=1")
+    await expectTabReaches(page, page.getByTestId("fl-tip"))
     const trigger = page.getByTestId("fl-trigger")
     expect(await page.locator("[data-slot=sidebar] [data-slot=sidebar-trigger]").count()).toBe(0)
     if (isPhone(page)) {
@@ -88,12 +99,14 @@ test.describe("floating Sidebar", { tag: "@webkit" }, () => {
       expect(await css(sheet, "border-top-right-radius")).toBe("28px")
       const current = sheet.locator("[aria-current=page]")
       expect(parseFloat(await css(current, "border-top-left-radius"))).toBeGreaterThanOrEqual((await rect(current)).height / 2)
+      await expectTabReaches(page, sheet.getByRole("button", { name: "レポート", exact: true }))
       await page.keyboard.press("Escape")
       await expect(sheet).toBeHidden()
       await expect(trigger).toBeFocused()
       return
     }
     await expect(trigger).toHaveAttribute("aria-expanded", "true")
+    await expectTabReaches(page, panelOf(page).getByRole("button", { name: "レポート", exact: true }))
     const before = await rect(panelOf(page))
     await trigger.click()
     await expect(trigger).toHaveAttribute("aria-expanded", "false")

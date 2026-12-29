@@ -3,7 +3,7 @@ import { join } from "node:path"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { animationsDone, contrast, css, parseColor, type Rgb } from "./helpers"
+import { animationsDone, contrast, css, openedOverlay, parseColor, type Rgb } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // 捕捉されなかった例外と、製品のコードから出たコンソールのエラーを失敗にする（page-errors.ts）。
@@ -141,7 +141,10 @@ test.describe("groups", () => {
     await expect(input).toHaveValue("変更した名前")
     // 選んでいるグループは変わらない
     await page.getByRole("combobox", { name: "地域" }).click()
-    await expect(page.locator("[data-slot=select-content]")).toHaveAttribute("data-surface", "glass")
+    const content = page.locator("[data-slot=select-content]")
+    await expect(content).toHaveAttribute("data-surface", "glass")
+    // Select は、開く前の閉じた一覧も DOM に置き、次のフレームで開く。属性だけを待つと、開く前に Escape を押すことがある（run 52569785181）
+    await openedOverlay(content)
     await page.keyboard.press("Escape")
     await controls.click()
     await expect(input).toHaveAttribute("data-surface", "glass")

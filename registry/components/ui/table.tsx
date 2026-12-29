@@ -281,6 +281,8 @@ function TableTruncate({
       <span className="min-w-0 flex-1">{span}</span>
       {(truncated || expanded) && <button
         type="button"
+        // Safari の既定の設定の Tab は、tabindex のないボタンを飛ばす
+        tabIndex={0}
         data-slot="table-truncate-toggle"
         aria-expanded={expanded}
         onClick={() => setExpanded((v) => !v)}

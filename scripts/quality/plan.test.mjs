@@ -6,10 +6,13 @@ import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import test from "node:test"
+import { fileURLToPath } from "node:url"
 import { LANES_BY_PREVIEW_GROUP, SKILLS_AREAS, classify, classifyPreviewGroups, classifySkills, dateOnlyPlan, planFromRange, resolveRange, scopedLanes } from "./plan.mjs"
 import { LANES, PLAN_GROUPS, lanesForPlanGroups } from "./parallel-selection.mjs"
 import { REQUEST_TIMEOUT_MS } from "./github-artifact.mjs"
 import { previousRunBase, previousRunBaseFromEnv } from "./plan-base.mjs"
+import { RELEASE_REFERENCE_PATTERN } from "./full-reuse.mjs"
+import { createSpecReader, siteSelectionProblems, specSelectionProblems } from "./preview-spec-sources.mjs"
 
 // plan.mjs and the modules it imports; a checkout runs them without node_modules.
 const PLAN_MODULES = ["plan.mjs", "plan-base.mjs", "github-artifact.mjs"]
@@ -124,11 +127,11 @@ test("shared reference root and directories require full verification", () => {
     "preview/playwright.config.ts",
   ]) assert.equal(actual(path).full, true, path)
   assert.equal(actual("preview/src/ssr/pages-foundation-fixture.tsx").full, false)
-  assert.deepEqual(classifyPreviewGroups(["preview/src/ssr/pages-foundation-fixture.tsx"]), ["SSR"])
+  assert.deepEqual(classifyPreviewGroups(["preview/src/ssr/pages-foundation-fixture.tsx"]), ["Components", "Patterns", "Pages", "SSR"])
 })
 
 test("bounded page and site edits keep their narrower browser scope", () => {
-  assert.deepEqual(actual("preview/src/reference/pages/dashboard/strategic-preview.tsx"), { full: false, preview: true, site: false, registry: false })
+  assert.deepEqual(actual("preview/src/reference/pages/dashboard/strategic-preview.tsx"), { full: false, preview: true, site: true, registry: false })
   assert.deepEqual(actual("preview/tests/pages-dashboard-strategic.spec.ts"), { full: false, preview: true, site: false, registry: false })
   assert.deepEqual(actual("site/src/style.css"), { full: false, preview: false, site: true, registry: false })
 })
@@ -205,18 +208,33 @@ test("preview group plan includes narrow owners and their dependent verification
   const groups = files => classifyPreviewGroups(files, owners)
   assert.deepEqual(groups(["preview/tests/button.spec.ts"]), ["Components"])
   assert.deepEqual(groups(["preview/tests/pages-dashboard.spec.ts"]), ["Pages"])
-  assert.deepEqual(groups(["preview/src/reference/pages/dashboard/strategic-preview.tsx"]), ["Pages", "SSR"])
-  assert.deepEqual(groups(["preview/src/pages/data-analysis/operations-dashboard.tsx"]), ["Patterns", "Pages", "SSR"])
-  assert.deepEqual(groups(["preview/src/pages/advanced/demo.tsx"]), ["Components", "SSR"])
-  assert.deepEqual(groups(["registry/pages/dashboard/strategic-dashboard.tsx"]), ["Pages", "SSR"])
-  assert.deepEqual(groups(["registry/patterns/page-layout.tsx"]), ["Patterns", "Pages", "SSR"])
+  // Sources that specs of every group open; the change still runs as a scoped plan, not as a full one.
+  for (const path of [
+    "preview/src/reference/pages/dashboard/strategic-preview.tsx",
+    "preview/src/pages/data-analysis/operations-dashboard.tsx",
+    "preview/src/pages/advanced/demo.tsx",
+    "preview/src/data/data-display/customers.ts",
+    "preview/src/ssr/closing-layer-harness.tsx",
+    "registry/pages/dashboard/strategic-dashboard.tsx",
+    "registry/patterns/page-layout.tsx",
+  ]) {
+    assert.deepEqual(groups([path]), ["Components", "Patterns", "Pages", "SSR"], path)
+    // The site shows these sources too. Only registry/ also selects registry-install, and none selects a skills job.
+    assert.deepEqual(classify([path]), { full: false, preview: true, site: true, registry: path.startsWith("registry/") }, path)
+    assert.deepEqual(classifySkills([path]), { skills: false, skillsFixtures: false }, path)
+  }
   assert.deepEqual(groups(["docs/web/components/button.md"]), ["Components"])
   assert.deepEqual(groups(["docs/web/patterns/app-structure.md"]), ["Patterns"])
   assert.deepEqual(groups(["docs/web/pages/dashboard.md"]), ["Pages"])
+  // A document outside these directories that a spec reads selects the group of the spec, in addition to the site.
+  assert.deepEqual(groups(["docs/web/glass.md"]), ["Components"])
+  assert.deepEqual(classify(["docs/web/glass.md"]), { full: false, preview: true, site: true, registry: false })
+  assert.deepEqual(scopedLanes({ ...classify(["docs/web/glass.md"]), previewGroups: groups(["docs/web/glass.md"]) }), ["components-chromium", "components-webkit"])
+  assert.deepEqual(classify(["docs/web/tokens.md"]), { full: false, preview: false, site: true, registry: false })
+  assert.deepEqual(groups(["docs/web/tokens.md"]), [])
   assert.deepEqual(groups(["site/src/style.css"]), [])
   assert.deepEqual(groups(["docs/diagrams/journey-light.svg"]), [])
-  assert.deepEqual(groups(["docs/web/components/button.md", "registry/pages/dashboard/strategic-dashboard.tsx"]),
-    ["Components", "Pages", "SSR"])
+  assert.deepEqual(groups(["docs/web/components/button.md", "docs/web/pages/dashboard.md", "preview/tests/button.spec.ts"]), ["Components", "Pages"])
 })
 
 test("unknown tests, shared dependencies, locks, workflows, and skills select every preview group", () => {
@@ -281,6 +299,139 @@ test("scoped lanes are the full-matrix lanes of whole planned groups", () => {
   assert.deepEqual(scopedLanes({ full: true, preview: true, previewGroups: labels }), [])
   assert.deepEqual(scopedLanes({ full: false, preview: false, previewGroups: [] }), [])
   assert.deepEqual(scopedLanes({ full: false, preview: true, previewGroups: [] }), [])
+})
+
+// The plan and the spec files: a change to a file that a spec opens must select the group of the spec.
+const repository = fileURLToPath(new URL("../..", import.meta.url))
+const specGroups = JSON.parse(readFileSync(join(repository, "preview/test-ledger.json"), "utf8")).groups
+// The groups whose lanes run: without `preview`, the plan starts no Preview job, whatever the groups are.
+const groupsFor = (path) => classify([path]).preview ? classifyPreviewGroups([path]) : []
+let repositoryReader = null
+const readRepository = () => (repositoryReader ??= createSpecReader(repository))
+
+// Specs that open no page of the Preview. What they import is still compared with the plan.
+const SPECS_WITHOUT_PAGE = {
+  "cn.spec.ts": "calls cn() and withFlowDesign() in Node.js and reads theme.css",
+  "date.spec.ts": "calls registry/lib/date.ts in Node.js",
+  "pointer-guard.spec.ts": "opens /__pointer-guard, whose HTML the spec itself supplies with page.route",
+  "data-analysis-granularity.spec.ts": "calls the period functions in Node.js; renders with renderToString",
+  "data-analysis-logic.spec.ts": "calls the analysis functions and the mock data in Node.js; renders with renderToString",
+  "data-browsing-results.spec.ts": "calls reconcileBulkResults in Node.js",
+  "system-account-auth-logic.spec.ts": "calls the functions of auth-flow.ts in Node.js",
+  "system-account-getting-started-disabled.spec.ts": "renders the checklist with renderToString in Node.js",
+  "system-account-notifications-logic.spec.ts": "calls the functions of notification-state.ts in Node.js",
+  "system-account-onboarding-logic.spec.ts": "calls the functions of onboarding.ts and the mock server in Node.js",
+  "system-account-permission-logic.spec.ts": "calls the functions of access-decision.ts and the mock server in Node.js",
+  "system-account-settings-logic.spec.ts": "calls the setting functions in Node.js",
+  "system-account-system-logic.spec.ts": "calls the functions of system-status.ts in Node.js",
+  "pages-analytics-logic.spec.ts": "calls the query functions of the Analytics pages and the mock backend in Node.js",
+  "pages-foundation-fixture.spec.ts": "calls the mock backend of preview/src/reference in Node.js",
+  "pages-foundation-registry.spec.ts": "reads the sources of registry/ in Node.js",
+  "pages-foundation-service.spec.ts": "calls the mock services of preview/src/reference in Node.js",
+}
+// Files and addresses that stay outside the plan on purpose.
+const SPEC_EXCEPTIONS = {
+  "ssr-forms-workflows.spec.ts src/ssr/no-hydration.tsx": "a script without a file; the spec supplies an empty one with page.route, so that React does not start",
+}
+
+test("a change to any file that a Preview spec opens selects the group of the spec", () => {
+  const problems = specSelectionProblems({ reader: readRepository(), groups: specGroups, groupsFor, withoutPage: SPECS_WITHOUT_PAGE, allowed: SPEC_EXCEPTIONS })
+  assert.deepEqual(problems, [], "each line names the place to correct; a deliberate exception belongs in SPECS_WITHOUT_PAGE or SPEC_EXCEPTIONS, with a reason")
+})
+
+test("the table of before 2026-12-30 fails the comparison of the specs with the plan, in each of its directories", () => {
+  const before = [
+    [/^(?:preview\/src\/reference\/pages|registry\/pages)\//, ["Pages", "SSR"], ["closing-layer.spec.ts (Components)", "press-origin.spec.ts (Patterns)"]],
+    [/^preview\/src\/ssr\//, ["SSR"], ["closing-layer.spec.ts (Components)", "bulk-result-press.spec.ts (Patterns)", "pages-dashboard-operational.spec.ts (Pages)"]],
+    [/^registry\/patterns\//, ["Patterns", "Pages", "SSR"], ["closing-layer.spec.ts (Components)", "floating-sidebar.spec.ts (Components)", "glass.spec.ts (Components)",
+      "overlay-opening-order.spec.ts (Components)", "select-closing-anchor.spec.ts (Components)", "data-display.spec.ts (Components)"]],
+    [/^preview\/src\/(?:pages|data)\/(?:app-structure|data-analysis|data-browsing|forms-workflows|patterns-integration|system-account)\//, ["Patterns", "Pages", "SSR"], ["navigation.spec.ts (Components)"]],
+    [/^preview\/src\/pages\/(?:(?:advanced|data-display|feedback|forms|navigation|overlays)\/|button-page\.tsx$)/, ["Components", "SSR"], ["data-browsing.spec.ts (Patterns)", "pages-foundation-preview.spec.ts (Pages)"]],
+    [/^preview\/src\/data\/data-display\//, ["Components", "SSR"], ["app-structure.spec.ts (Patterns)", "pages-label-row-wrap.spec.ts (Pages)"]],
+  ]
+  for (const [paths, groups, expected] of before) {
+    const problems = specSelectionProblems({ reader: readRepository(), groups: specGroups, groupsFor: (path) => paths.test(path) ? groups : groupsFor(path),
+      withoutPage: SPECS_WITHOUT_PAGE, allowed: SPEC_EXCEPTIONS })
+    for (const spec of expected) assert.ok(problems.some((problem) => problem.startsWith(`${spec} opens `)), `${paths}: ${spec}`)
+  }
+})
+
+test("a new spec, page or harness outside the plan fails the comparison", () => {
+  const root = mkdtempSync(join(tmpdir(), "flow-plan-specs-"))
+  const write = (path, text) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text) }
+  const check = (spec, options = {}) => {
+    write("preview/tests/new.spec.ts", spec)
+    return specSelectionProblems({ reader: createSpecReader(root), groups: { Components: ["new.spec.ts"] }, groupsFor, ...options })
+  }
+  try {
+    const catalog = 'import { ButtonPage } from "./pages/button-page"\nexport const catalog = [{ id: "button", name: "Button", page: ButtonPage }]\n'
+    write("preview/src/catalog.ts", catalog)
+    write("preview/src/pages/button-page.tsx", 'import { Button } from "@/components/ui/button"\nexport const ButtonPage = () => <Button />\n')
+    write("registry/components/ui/button.tsx", "export const Button = () => null\n")
+    write("site/src/search.tsx", "export type Hit = string\nexport const search = () => []\n")
+    write("preview/src/ssr/site-harness.tsx", 'import { search } from "../../../site/src/search"\nsearch()\n')
+    write("preview/src/ssr/type-harness.tsx", 'import type { Hit } from "../../../site/src/search"\nexport const hit: Hit = ""\n')
+    const opens = (name) => `body.replace("/src/ssr/client.tsx", "/src/ssr/${name}.tsx")\n`
+    write("preview/src/ssr/client.tsx", "export {}\n")
+
+    assert.deepEqual(check('await page.goto("/#/button")\n'), [])
+    // A harness that loads a file of the site, whose change selects no Preview group. A type is not loaded.
+    assert.deepEqual(check(opens("site-harness")), ["new.spec.ts (Components) opens src/ssr/site-harness.tsx, but a change to site/src/search.tsx does not select Components; add the file to documentsReadBySpecs in plan.mjs"])
+    assert.deepEqual(check(opens("type-harness")), [])
+    // A page or harness that the reader cannot find
+    assert.deepEqual(check("await page.goto(`/#/${id}`)\n"), ["new.spec.ts: cannot find the page of #/${…}"])
+    assert.deepEqual(check(opens("missing")), ["new.spec.ts: cannot find the page of src/ssr/missing.tsx"])
+    assert.deepEqual(check("await page.goto(address)\n"), ["new.spec.ts: opens no page that this check finds; add the spec to the list with a reason"])
+    // A computed id with its value in the spec
+    assert.deepEqual(check('const open = (id) => page.goto(`/#/${id}`)\nawait open("button")\n'), [])
+    // A document that the spec reads, in each form with the path in one string
+    write("docs/web/x.md", "text\n")
+    const document = 'await page.goto("/#/button")\n'
+    for (const [form, name] of [
+      ['readFileSync(join(import.meta.dirname, "../../docs/web/x.md"))', "../../docs/web/x.md"],
+      ['readFileSync(join(import.meta.dirname, "./../../docs/web/x.md"))', "./../../docs/web/x.md"],
+      ['readFileSync(join(import.meta.dirname, "..", "..", "docs/web/x.md"))', "docs/web/x.md"],
+      ['const root = fileURLToPath(new URL("../../", import.meta.url))\nreadFileSync(join(root, "docs/web/x.md"))', "docs/web/x.md"],
+      ['readFileSync("docs/web/x.md")', "docs/web/x.md"],
+    ]) assert.deepEqual(check(`${document}${form}\n`), [`new.spec.ts (Components) opens ${name}, but a change to docs/web/x.md does not select Components; add the file to documentsReadBySpecs in plan.mjs`], form)
+    write("preview/src/ssr/text-harness.tsx", 'import text from "../../../docs/web/x.md?raw"\ntext.trim()\n')
+    assert.match(check(opens("text-harness")).join(), /a change to docs\/web\/x\.md does not select Components; add the file to documentsReadBySpecs/)
+    // What the reader cannot follow is a line of the report, beside the other problems
+    write("preview/src/ssr/broken-harness.tsx", 'import "./gone"\nimport { search } from "../../../site/src/search"\nsearch()\n')
+    const broken = check(opens("broken-harness"))
+    assert.equal(broken[0], "preview/src/ssr/broken-harness.tsx imports ./gone, which is not a file")
+    assert.match(broken[1], /^new\.spec\.ts \(Components\) opens src\/ssr\/broken-harness\.tsx, but a change to site\/src\/search\.tsx/)
+    assert.deepEqual(check(document, { groups: { Components: ["new.spec.ts", "renamed.spec.ts"] } }),
+      ["renamed.spec.ts: is in preview/test-ledger.json, but preview/tests/ has no such file; correct the ledger"])
+    write("preview/src/catalog.ts", 'import { ButtonPage } from "./pages/button-page"\nexport const catalog = [{ id: "button", page: ButtonPage }, { id: "inline", page: () => null }]\n')
+    assert.deepEqual(check('await page.goto("/#/inline")\n'),
+      ["preview/src/catalog.ts: the component of the page inline is not an imported name, so its file is unknown; import it by name from its own file"])
+    write("preview/src/catalog.ts", catalog)
+    // The lists hold only what is needed
+    assert.deepEqual(check("run()\n", { withoutPage: { "new.spec.ts": "no page" } }), [])
+    assert.match(check('await page.goto("/#/button")\n', { withoutPage: { "new.spec.ts": "no page" } }).join(), /is in the list of specs without a page, but opens #\/button/)
+    assert.match(check('await page.goto("/#/button")\n', { withoutPage: { "old.spec.ts": "no page" }, allowed: { "old.spec.ts a.ts": "none" } }).join(), /not in the ledger,.*the exception is not needed/)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test("a change to any file that the site loads from preview/ or registry/ selects the site", () => {
+  const reader = readRepository()
+  const problems = (selectsSite) => siteSelectionProblems({ reader, selectsSite })
+  assert.deepEqual(problems((path) => classify([path]).site), [])
+  // The Gallery demo imports a Preview screen directly; the frames load the pages of the catalogs with their Patterns and Pages.
+  const imported = reader.readSite().get("site/src/initial-setup-demo.tsx")
+  for (const path of ["preview/src/reference/pages/authentication/authentication-preview.tsx", "registry/pages/authentication/initial-setup.tsx"]) assert.ok(imported.has(path), path)
+  // Without the site for one of the directories, the comparison reports it.
+  for (const directory of ["registry/patterns/", "registry/pages/", "preview/src/pages/", "preview/src/data/", "preview/src/reference/pages/", "preview/src/ssr/"]) {
+    const found = problems((path) => !path.startsWith(directory))
+    assert.ok(found.some((problem) => problem.includes(`(site) loads ${directory}`)), directory)
+    // Except the harnesses, which the site reads only for class names, a page of the catalogs loads each of them.
+    assert.equal(found.some((problem) => problem.startsWith("the page ")), directory !== "preview/src/ssr/", directory)
+  }
+})
+
+test("the reader of the specs names no file of a published version, which would stop the reuse of results", () => {
+  assert.doesNotMatch(readFileSync(new URL("./preview-spec-sources.mjs", import.meta.url), "utf8"), new RegExp(RELEASE_REFERENCE_PATTERN))
 })
 
 test("the three PR #55 specs plan the Components and Patterns lanes only", () => {

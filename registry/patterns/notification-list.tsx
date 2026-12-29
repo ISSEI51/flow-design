@@ -17,8 +17,9 @@ import { focusAfterRemoval, formatNotificationTime, type NotificationEntry, type
 // - 未読を色だけで示さない（Dot ＋ 太字 ＋ 読み上げの「未読、」）。
 // - 相対時刻は <time dateTime> と title で正確な日時を確かめられるようにする。基準の時刻（now）は製品が渡す。
 // - 集約した通知は、含まれる通知を展開して個別に開ける。
-// - 既読にした通知が一覧から消えた（未読の絞り込み）ときは、次の通知（なければ前の通知、なければ fallbackFocus）へ
-//   フォーカスを移す。利用者が一覧の外へフォーカスを移した後は、フォーカスを動かさない。
+// - 通知が一覧から消えた（未読の絞り込みで既読にした、削除した、ほかの場所で変わった）ときは、次の通知（なければ前の通知、
+//   なければ fallbackFocus）の内容（文）へフォーカスを移す。その通知の操作（開く、既読にする、renderActions の操作）へは移さない。
+//   利用者が選んでいない操作が、次の Enter で実行されるため。利用者が一覧の外へフォーカスを移した後は、フォーカスを動かさない。
 // - 新着が一覧に加わっても、フォーカスを動かさない。
 // - 本文の表示の可否（canViewContent）が false の通知は、タイトル、対象、補足を表示せず（読み上げの名前にも含めない）、開けない。
 //   取得し直すまでの間に閲覧の権限が変わった場合に、前の権限で取得した本文を表示しないため。
@@ -133,7 +134,7 @@ function NotificationList<T extends NotificationLike>({
     lastFocused.current = null
     if (!lost) return
     const next = focusAfterRemoval(before, after, last)
-    const target = next ? focusableIn(list, next) : (fallbackRef.current?.() ?? null)
+    const target = next ? notificationTextOf(Array.from(list.querySelectorAll<HTMLElement>(`[${ROOT}]`)).find((el) => el.getAttribute(ROOT) === next)) : (fallbackRef.current?.() ?? null)
     if (target) {
       if (next) lastFocused.current = next
       target.focus({ preventScroll: false })
@@ -206,6 +207,8 @@ function NotificationList<T extends NotificationLike>({
               <UnreadMark unread={entry.unread > 0} />
               <button
                 type="button"
+                // Safari の既定の設定の Tab は、tabindex のないボタンを飛ばす
+                tabIndex={0}
                 data-row-focus=""
                 aria-expanded={open}
                 aria-controls={open ? subId : undefined}
@@ -253,9 +256,14 @@ function NotificationList<T extends NotificationLike>({
   )
 }
 
-function focusableIn(list: HTMLElement, key: string) {
-  const root = Array.from(list.querySelectorAll<HTMLElement>(`[${ROOT}]`)).find((el) => el.getAttribute(ROOT) === key)
-  return root?.querySelector<HTMLElement>("[data-row-focus]") ?? root?.querySelector<HTMLElement>("button:not([disabled])") ?? null
+/**
+ * 画面が自分でフォーカスを移す先：通知の内容（文）。集約した通知では、展開するボタン（データを変えない）。
+ * どちらも、その行の最初の対象になる（集約の行は、展開した通知の行を中に含む）
+ */
+function notificationTextOf(row: HTMLElement | undefined) {
+  const target = row?.querySelector<HTMLElement>("[data-focus-target], [data-row-focus]") ?? null
+  if (target?.hasAttribute("data-focus-target")) target.tabIndex = -1
+  return target
 }
 
 function UnreadMark({ unread }: { unread: boolean }) {
@@ -327,18 +335,23 @@ function NotificationRow<T extends NotificationLike>({
       className={cn("flex items-start gap-3 py-3", !nested && "border-b border-border last:border-b-0")}
     >
       <UnreadMark unread={!item.read} />
-      {openable ? (
-        <button
-          type="button"
-          data-row-focus=""
-          onClick={() => onOpen?.(item)}
-          className="block min-h-10 min-w-0 flex-1 rounded-xs text-left outline-none focus-visible:focus-ring"
-        >
-          {content}
-        </button>
-      ) : (
-        <div className="min-w-0 flex-1">{content}</div>
-      )}
+      {/* data-focus-target：画面が自分でフォーカスを移す先（notificationTextOf）。開くボタンの中ではなく外に置き、Enter で開かないようにする */}
+      <div data-focus-target="" className="min-w-0 flex-1 rounded-xs outline-none focus-visible:focus-ring">
+        {openable ? (
+          <button
+            type="button"
+            // Safari の既定の設定の Tab は、tabindex のないボタンを飛ばす。通知の内容からの Tab で、「既読にする」などへ先に進ませない
+            tabIndex={0}
+            data-row-focus=""
+            onClick={() => onOpen?.(item)}
+            className="block min-h-10 w-full rounded-xs text-left outline-none focus-visible:focus-ring"
+          >
+            {content}
+          </button>
+        ) : (
+          content
+        )}
+      </div>
       <div className="flex shrink-0 items-center gap-1">
         {actions}
         {onReadChange && (
@@ -362,5 +375,5 @@ function NotificationRow<T extends NotificationLike>({
   )
 }
 
-export { NotificationList }
+export { NotificationList, notificationTextOf }
 export type { NotificationGroupEntry, NotificationListProps }

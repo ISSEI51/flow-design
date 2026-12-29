@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { revealOption } from "./helpers"
+import { openedOverlay, revealOption } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / System & Account / Settings の検品（指示書 13 章 Settings と、横断的な統合検品のうち設定に関係するもの）。
@@ -36,6 +36,8 @@ async function openCategory(page: Page, id: string, label: string) {
 
 async function choose(page: Page, trigger: Locator, option: string) {
   await trigger.click()
+  // 同じ Select を続けて使うと、閉じる途中の前の一覧が残っている。新しい一覧が開き終わるのを待つ
+  await openedOverlay(page.locator("[data-slot=select-content][data-open]"))
   // 時刻などの一覧は枠の中で scroll する。押す候補を、文書を動かさずに枠の中に表示する（helpers.ts の revealOption）
   const choice = page.getByRole("option", { name: option, exact: true })
   await revealOption(choice)

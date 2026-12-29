@@ -884,6 +884,8 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
         await expect(page.getByTestId("ce-zip-rule-icon")).toBeVisible()
         await expect(zip).toHaveAccessibleDescription(new RegExp(FULL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
         await expect(page.getByTestId("ce-zip-error")).toHaveClass(/sr-only/)
+        // 一覧が開き終わってから閉じる。開く前に Escape を押すと、その後に開いて残る
+        await openedOverlay(page.locator("[data-slot=select-content][data-open]"))
         await page.keyboard.press("Escape")
         await expect(page.locator("[data-slot=select-content][data-open]")).toHaveCount(0)
       }

@@ -246,6 +246,8 @@ function MultiSelect({
                     removeRefs.current[i] = el
                   }}
                   type="button"
+                  // Safari の既定の設定の Tab は、tabindex のないボタンを飛ばす
+                  tabIndex={0}
                   data-slot="multi-select-chip-remove"
                   aria-label={labels.remove(label)}
                   onClick={() => remove(v, i)}

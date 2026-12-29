@@ -14,7 +14,7 @@ const here = dirname(fileURLToPath(import.meta.url))
 const STEPS = ["typecheck", "preview:build", "test:tokens", "test:ssr", "test:patterns", "test:pages", "test:components"]
 const SHA = "a".repeat(40)
 const FILES = Object.fromEntries(FINGERPRINT_FILES.map((file, k) => [file, String(k % 10).repeat(64)]))
-const CHECKOUT = { head: SHA, dirty: 0, files: FILES, nodeVersion: "26.14.0", packages: { vite: "8.3.8", "@playwright/test": "1.65.1" }, browserVersions: { chromium: "159.0.8154.6", webkit: "27.2" }, steps: STEPS }
+const CHECKOUT = { head: SHA, dirty: 0, files: FILES, nodeVersion: "26.14.0", packages: { vite: "8.3.8", "@playwright/test": "1.66.1" }, browserVersions: { chromium: "161.0.8219.4", webkit: "27.2" }, steps: STEPS }
 CHECKOUT.tree = "b".repeat(40)
 const NEEDS = { plan: { result: "success", outputs: { full: "true" } }, static: { result: "success", outputs: {} }, "preview-full-run1": { result: "success", outputs: {} } }
 const ENV = { GITHUB_RUN_ID: "4747", GITHUB_RUN_ATTEMPT: "1", GITHUB_SHA: SHA, GITHUB_WORKFLOW_REF: "o/r/.github/workflows/quality.yml@refs/pull/37/merge", GITHUB_EVENT_NAME: "pull_request", GITHUB_REF: "refs/pull/37/merge", GITHUB_REPOSITORY: "o/r", NEEDS_JSON: JSON.stringify(NEEDS) }
@@ -69,7 +69,7 @@ const runData = (run) => ({
   "ci-end.json": record(run, "end"),
   "out/summary.jsonl": STEPS.map((step, k) => row(run, step, k)),
   "out/runs.jsonl": [{ run, sameHead: true, dirty: 0 }],
-  "out/env.json": { os: "Linux 6.8.0-1017-azure", arch: "x64", cpus: 4, node: "v26.14.0", nodeLts: "Lithium", nodePath: "/opt/node/bin/node", npm: "11.21.3", vite: "8.3.8", playwright: "1.65.1", browsers: { chromium: "159.0.8154.6", webkit: "27.2" }, workers: 3, port: 5489 },
+  "out/env.json": { os: "Linux 6.8.0-1017-azure", arch: "x64", cpus: 4, node: "v26.14.0", nodeLts: "Lithium", nodePath: "/opt/node/bin/node", npm: "11.21.3", vite: "8.3.8", playwright: "1.66.1", browsers: { chromium: "161.0.8219.4", webkit: "27.2" }, workers: 3, port: 5489 },
   "out/verdict.json": { verdict: "pass", reasons: [] },
   "out/events.log": `2026-12-06 0${run}:00:00 lock acquired x pid=1 waited=0s\n`,
   ...Object.fromEntries(STEPS.map((step) => [`out/run${run}-${step.replace(/:/g, "_")}.log`, "log\n"])),
@@ -674,13 +674,13 @@ test("reviewed failures reject wrong attempt, checkout, missing or duplicate IDs
 
 test("installed Playwright metadata yields the locked headless Chromium and Ubuntu WebKit versions", () => {
   assert.deepEqual(checkoutOf(join(here, "../..")).browserVersions, CHECKOUT.browserVersions)
-  const version = "1.65.1"
+  const version = "1.66.1"
   const lock = { packages: Object.fromEntries(["@playwright/test", "playwright", "playwright-core"].map((name) => [`node_modules/${name}`, { version }])) }
   const packages = Object.fromEntries(["@playwright/test", "playwright", "playwright-core"].map((name) => [name, { version }]))
   const metadata = { browsers: [
-    { name: "chromium", revision: "1255", installByDefault: true, browserVersion: "159.0.8154.6" },
-    { name: "chromium-headless-shell", revision: "1255", installByDefault: true, browserVersion: "159.0.8154.6" },
-    { name: "webkit", revision: "2388", installByDefault: true, browserVersion: "27.2", revisionOverrides: { "mac14-arm64": "2251" } },
+    { name: "chromium", revision: "1260", installByDefault: true, browserVersion: "161.0.8219.4" },
+    { name: "chromium-headless-shell", revision: "1260", installByDefault: true, browserVersion: "161.0.8219.4" },
+    { name: "webkit", revision: "2413", installByDefault: true, browserVersion: "27.2", revisionOverrides: { "mac14-arm64": "2251" } },
   ] }
   assert.deepEqual(browserVersionsFromMetadata(lock, packages, metadata), CHECKOUT.browserVersions)
   const fails = (change, message) => {
@@ -793,7 +793,7 @@ test("fixed environment and fingerprint must match the judged checkout", () => {
   assertFails("vite", (s) => { s.run1["out/env.json"].vite = "8.9.9" }, "env.json vite 8.9.9")
   assertFails("playwright", (s) => { s.run1["out/env.json"].playwright = "1.0.0" }, "env.json playwright 1.0.0")
   assertFails("browser missing", (s) => { s.run1["out/env.json"].browsers.webkit = "error: missing" }, "browsers.webkit is not recorded")
-  assertFails("different valid Chromium version", (s) => { s.run1["out/env.json"].browsers.chromium = "160.0.0.0" }, "browsers.chromium 160.0.0.0 (expected 159.0.8154.6)")
+  assertFails("different valid Chromium version", (s) => { s.run1["out/env.json"].browsers.chromium = "160.0.0.0" }, "browsers.chromium 160.0.0.0 (expected 161.0.8219.4)")
   assertFails("different valid WebKit version", (s) => { s.run1["out/env.json"].browsers.webkit = "99.0" }, "browsers.webkit 99.0 (expected 27.2)")
   assertFails("expected metadata missing", () => {}, "expected a verified Playwright browserVersion", { checkout: { ...CHECKOUT, browserVersions: null } })
   assertFails("workers", (s) => { s.run1["out/env.json"].workers = 2 }, "env.json workers 2")
