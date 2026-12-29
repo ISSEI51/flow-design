@@ -758,8 +758,9 @@ function OperationalDashboard({
   const workloadView = regionViewOf(workload, workloadHold.waiting !== null, labels.workload, locale)
   const queueView = regionViewOf(queue, queueHold.waiting !== null, labels.queue, locale)
   const jobsView = regionViewOf(jobs, jobsHold.waiting !== null, labels.jobs, locale)
-  // 権限の確認の間に接続が切れると、領域は取得に失敗する。接続が戻ると取得し直すため、それまでは内容の表示が終わったとしない（RecheckReturn）
-  const failedOffline = connection.status !== "online" && [workload, queue, jobs].some((region) => region.status === "error" && !region.data)
+  // 内容のないまま取得に失敗した領域。切断による失敗なら、接続が戻った後に、製品が取得し直す。失敗が、接続が切れたことの検出より先に
+  // 届くこともあるため、接続の状態は見ない。位置の記録は、取得し直すか、利用者が操作するまで残す（RecheckReturn の settling）
+  const failed = [services, workload, queue, jobs].some((region) => region.status === "error" && !region.data && !("unavailable" in region && region.unavailable))
   const [, workloadDeferred, queueDeferred, jobsDeferred] = revealOrder([issuesStatus, workloadView.status, queueView.status, jobsView.status])
   const serviceProblems = (services.data?.items ?? []).some((s) => s.health !== "operational")
   return (
@@ -769,7 +770,8 @@ function OperationalDashboard({
       <RecheckReturn
         unverified={false}
         checking={accessChecking}
-        hidden={accessChecking || failedOffline || [issuesStatus, workloadView.status, queueView.status, jobsView.status].includes("loading")}
+        hidden={accessChecking || [issuesStatus, workloadView.status, queueView.status, jobsView.status].includes("loading")}
+        settling={failed}
         conditions=""
         root={root}
       />
