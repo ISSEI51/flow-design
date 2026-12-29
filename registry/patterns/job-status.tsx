@@ -112,14 +112,14 @@ function JobStatusItem({
     <li data-slot="job-status-item" data-state={state} data-progress={real ? "real" : invalid ? "invalid" : "none"} className={cn("flex flex-col gap-3 py-4", className)} {...props}>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-col gap-1">
-          <p className="text-ui font-medium [word-break:auto-phrase]">{name}</p>
+          <p data-slot="job-name" className="text-ui font-medium [word-break:auto-phrase]">{name}</p>
           <JobStateLabel state={state} stateLabel={stateLabel} locale={locale} className="text-muted-foreground" />
         </div>
         {(cancellable || actions) && (
           <div className="flex flex-wrap items-center gap-2">
             {actions}
             {cancellable && (
-              <Button variant="ghost" size="sm" onClick={onCancel} disabled={cancelBlockedBy !== undefined} focusableWhenDisabled aria-describedby={cancelBlockedBy}>
+              <Button variant="ghost" size="sm" onClick={onCancel} disabled={cancelBlockedBy !== undefined} focusableWhenDisabled aria-describedby={cancelBlockedBy} data-item-action="cancel">
                 {cancelLabel ?? (locale === "en" ? "Cancel" : "キャンセル")}
               </Button>
             )}

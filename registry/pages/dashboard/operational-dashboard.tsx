@@ -24,7 +24,7 @@ import { conditionLabels, type ConnectivityStatus, type JobProgress, type JobSta
 import { PressOrigin } from "@/lib/press-origin"
 import { cn } from "@/lib/utils"
 
-import { ChartDetails, DashboardDailyBars, regionErrorOf, regionLabelsOf, useFocusKeeper, type DashboardDailyCount, type DashboardLink, type DashboardRegionData } from "./dashboard-parts"
+import { ChartDetails, DashboardDailyBars, focusable, itemTextOf, regionErrorOf, regionLabelsOf, useFocusKeeper, type DashboardDailyCount, type DashboardLink, type DashboardRegionData } from "./dashboard-parts"
 
 // Flow Design Pages / Operational Dashboard（業務の処理の状況を確かめ、対応するダッシュボード）
 // 資料：docs/web/pages/operational-dashboard.md
@@ -45,7 +45,8 @@ import { ChartDetails, DashboardDailyBars, regionErrorOf, regionLabelsOf, useFoc
 // - 機能ごとの障害は、その機能の領域だけに示す。関係のない領域は、そのまま使える。前に取得した結果がある領域は、結果を残し、
 //   見出しの右の確保した場所に「更新停止」を示す（押すと、何の機能が止まり、いつの結果かを示す）。現在の値として示さない。
 //   1 度も取得できていない領域は、障害の表示と「表示」のボタンを置き、回復しても、利用者が押すまで内容に替えない（下の操作を動かさない）。
-// - 押したボタンが消えたときは、同じ項目の中の結果か操作へフォーカスを移す（useFocusKeeper、却下の確認の後は finalFocus）。
+// - フォーカスのあった操作が消えたときは、同じ項目の同じ操作（領域の内容が戻った場合）、結果、項目の名前、領域の見出しの順に探して
+//   フォーカスを移す（useFocusKeeper、却下の確認の後は finalFocus）。ほかの操作へは移さない。操作には data-item-action で名前を付ける。
 // - 読み上げ：処理の結果と新着の件数はページの 1 つの領域（ops-live）、ジョブの状態の変化は JobStatusList の領域、
 //   結果が不明と失敗は行の中の role="alert"（却下の確認の Dialog が同じ内容を示している間は、行では読み上げない）。
 //
@@ -293,6 +294,7 @@ function collectIssues(
           focusableWhenDisabled
           aria-label={en ? `Check ${r.title} status` : `${r.title}の${labels.item}の状態を確認`}
           aria-describedby={permissionBlocked ? reasonId : blocks.queue?.id}
+          data-item-action="check"
           data-testid={`ops-issue-check-${r.id}`}
         >
           {en ? "Check status" : "状態を確認"}
@@ -307,7 +309,7 @@ function collectIssues(
     const isHeld = heldIds.has(j.id)
     // 一覧に加えていない処理は、一覧へ加える操作を示す（その処理の操作は、一覧に加えた後に行う）
     const showHeld = isHeld && held?.jobs ? (
-      <Button variant="outline" size="sm" onClick={held.jobs.onShow}>
+      <Button variant="outline" size="sm" onClick={held.jobs.onShow} data-item-action="add">
         {en ? "Add to list and check" : "一覧に加えて確かめる"}
       </Button>
     ) : undefined
@@ -331,6 +333,7 @@ function collectIssues(
               focusableWhenDisabled
               aria-label={en ? `Check ${j.name} status` : `${j.name}の状態を確認`}
               aria-describedby={blocks.jobs?.id}
+              data-item-action="check"
               data-testid={`ops-issue-check-${j.id}`}
             >
               {en ? "Check status" : "状態を確認"}
@@ -346,7 +349,7 @@ function collectIssues(
         action:
           showHeld ??
           (j.link ? (
-            <DrillDownLink origin={`issue-job-${j.id}`} href={j.link.href} onClick={j.link.onClick} aria-label={j.link.accessibleLabel}>
+            <DrillDownLink data-item-action="open" origin={`issue-job-${j.id}`} href={j.link.href} onClick={j.link.onClick} aria-label={j.link.accessibleLabel}>
               {j.link.label}
             </DrillDownLink>
           ) : undefined),
@@ -733,19 +736,17 @@ function OperationalDashboard({
           placement: services.status === "error" || jobs.status === "error" ? ("content" as const) : ("header" as const),
         }
       : null
-  // 却下の確認を閉じた後のフォーカス：押した却下のボタンは、結果の文に置き換わっている場合がある。同じ行の結果、操作、領域の見出しの順に探す
+  // 却下の確認を閉じた後のフォーカス。確認をやめた場合は、押した却下のボタンへ戻す。却下のボタンがなくなった場合は、同じ行の結果、
+  // 行の名前、領域の見出しの順に探す（行のほかの操作へは移さない）
   const afterReject = () => {
     const id = rejectedId.current
     const row = id ? root.current?.querySelector<HTMLElement>(`[data-application-id="${CSS.escape(id)}"]`) : null
-    // 確認をやめた場合は、押した却下のボタンへ戻す。確定して却下のボタンがなくなった場合は、結果の文へ移す
-    const target =
-      row?.querySelector<HTMLElement>("[data-reject]") ??
-      row?.querySelector<HTMLElement>("[data-focus-target]") ??
-      row?.querySelector<HTMLElement>("button:not([disabled]), a[href]") ??
-      root.current?.querySelector<HTMLElement>('[data-testid="ops-queue"] [data-slot=section-title]') ??
-      null
-    if (target && !target.matches("button, a[href]") && !target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1")
-    return target
+    return focusable(
+      row?.querySelector<HTMLElement>("[data-item-action=reject]") ??
+        itemTextOf(row) ??
+        root.current?.querySelector<HTMLElement>('[data-testid="ops-queue"] [data-slot=section-title]') ??
+        null
+    )
   }
 
   const w = workload.data
@@ -1050,13 +1051,14 @@ function OperationalDashboard({
                               focusableWhenDisabled
                               aria-label={en ? `Check ${j.name} status` : `${j.name}の状態を確認`}
                               aria-describedby={blocks.jobs?.id}
+                              data-item-action="check"
                               data-testid={`ops-job-check-${j.id}`}
                             >
                               {tr("状態を確認", "Check status")}
                             </Button>
                           )}
                           {j.link && (
-                            <DrillDownLink origin={`job-${j.id}`} href={j.link.href} onClick={j.link.onClick} aria-label={j.link.accessibleLabel}>
+                            <DrillDownLink data-item-action="open" origin={`job-${j.id}`} href={j.link.href} onClick={j.link.onClick} aria-label={j.link.accessibleLabel}>
                               {j.link.label}
                             </DrillDownLink>
                           )}
@@ -1146,7 +1148,7 @@ function QueueItem({
           <QueueCaption parts={[r.statusLabel, r.receivedLabel, ...(typeof r.detail === "string" ? [r.detail] : r.detail)]} en={en} />
         </p>
         {r.link && (
-          <DrillDownLink origin={`application-${r.id}`} href={r.link.href} onClick={r.link.onClick} className="self-start text-caption">
+          <DrillDownLink data-item-action="open" origin={`application-${r.id}`} href={r.link.href} onClick={r.link.onClick} className="self-start text-caption">
             {r.link.label}
           </DrillDownLink>
         )}
@@ -1173,6 +1175,7 @@ function QueueItem({
               focusableWhenDisabled
               aria-describedby={describedBy}
               aria-label={en ? `Check ${r.title} status` : `${r.title}の${item}の状態を確認`}
+              data-item-action="check"
               data-testid={`ops-application-check-${r.id}`}
             >
               {en ? "Check status" : "状態を確認"}
@@ -1190,11 +1193,12 @@ function QueueItem({
                 aria-describedby={describedBy}
                 aria-label={en ? `Approve ${r.title}` : `${r.title}の${item}を承認`}
                 onClick={() => onApprove(r.id)}
+                data-item-action="approve"
                 data-testid={`ops-approve-${r.id}`}
               >
                 {en ? "Approve" : "承認"}
               </Button>
-              <Button size="sm" variant="ghost" disabled={disabled || saving} focusableWhenDisabled aria-describedby={describedBy} aria-label={en ? `Reject ${r.title}` : `${r.title}の${item}を却下`} onClick={onReject} data-reject="" data-testid={`ops-reject-${r.id}`}>
+              <Button size="sm" variant="ghost" disabled={disabled || saving} focusableWhenDisabled aria-describedby={describedBy} aria-label={en ? `Reject ${r.title}` : `${r.title}の${item}を却下`} onClick={onReject} data-item-action="reject" data-testid={`ops-reject-${r.id}`}>
                 {en ? "Reject" : "却下"}
               </Button>
             </div>

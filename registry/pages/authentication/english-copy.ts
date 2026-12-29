@@ -437,7 +437,7 @@ export const englishCopy: Record<string, string> = {
   "__0__に参加": "Join __0__",
   "__0__の操作": "Actions for __0__",
   "__0__を選択": "Select __0__",
-  "（現在のロール）": "(current role)",
+  "（現在のロール）": " (current role)",
   "アカウントを作成": "Create an account",
   "あてです。現在は": "It's the address. Currently",
   "あての招待を開く": "open the invitation",

@@ -302,7 +302,7 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
   const bulkTarget: BulkTarget<Query> | null = confirmOpen ? selection.snapshot() : null
   const bulkCount = bulkTarget ? (bulkTarget.kind === "ids" ? bulkTarget.ids.length : bulkTarget.expectedCount) : null
   const keyOfTarget = (t: BulkTarget<Query>) =>
-    JSON.stringify(t.kind === "ids" ? ["ids", t.scope, [...t.ids].sort()] : ["query", t.scope, t.queryKey, [...t.excludedIds].sort(), t.expectedCount])
+    JSON.stringify(t.kind === "ids" ? ["ids", t.scope, [...t.ids].sort(), t.ids.slice(0, 3).sort().map(nameOf)] : ["query", t.scope, t.queryKey, [...t.excludedIds].sort(), t.expectedCount])
   // 結果が不明な行の照会。現在のスコープの認可で照会し、照会の結果を useBulkAction.resolveUnknown で反映する
   // （停止になっていた行は完了、変更されていなかった行は確定した失敗になり、「失敗した N件を再試行」の対象になる）。照会の前に再実行しない
   const summary = action.summary
@@ -736,6 +736,7 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
         description={i18nText("停止にした顧客は、月額の売上に含めません。実行の時点で、サーバーが対象と権限を確かめます。")}
         confirmLabel={bulkCount === null ? i18nText("すべて停止にする") : locale === "en" ? `Pause ${fmt(bulkCount)} ${bulkCount === 1 ? "customer" : "customers"}` : `${fmt(bulkCount)}件を停止にする`}
         targetKey={bulkTarget ? keyOfTarget(bulkTarget) : undefined}
+        operationKey={bulkTarget ? JSON.stringify(["pause", bulkTarget.kind === "ids" ? ["ids", bulkTarget.scope, [...bulkTarget.ids].sort()] : ["query", bulkTarget.scope, bulkTarget.queryKey, [...bulkTarget.excludedIds].sort()]]) : undefined}
         data-testid="pause-confirm"
         finalFocus={() => {
           if (submissionRef.current === "idle") return searchRef.current ?? pageTitleRef.current ?? true

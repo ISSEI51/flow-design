@@ -333,7 +333,12 @@ test.describe("member management", () => {
       const m = b.control.data().members.find((x) => x.userId === "usr_tanaka" && x.workspaceId === "ws_hq")!
       await b.api.members.remove({ userId: "usr_sato", workspaceId: "ws_hq" }, { memberId: m.id, expectedVersion: m.version }, { operationId: "t-remove-tanaka" })
     })
-    await confirm.getByRole("button", { name: "2人のロールを変更" }).click()
+    // 一覧が届くと、確認が示す内容（田中 美咲の今のロール）が変わる。確かめてから実行する
+    await expect(confirm.getByTestId("members-bulk-targets")).toContainText("現在のロールを確認できない人から閲覧者（田中 美咲）")
+    const run = confirm.getByRole("button", { name: "2人のロールを変更" })
+    await expect(run).toBeDisabled()
+    await confirm.getByRole("button", { name: "変更後の内容を確かめました" }).click()
+    await run.click()
     const result = page.getByTestId("members-bulk-result")
     await expect(result).toContainText("田中 美咲")
     await expect(result).toContainText("メンバーが見つかりません")

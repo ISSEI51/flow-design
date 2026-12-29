@@ -652,6 +652,38 @@ test.describe("Bulk Actions", () => {
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false)
   })
 
+  // 件数と ID が同じでも、示している名前が変わったら、確かめ直す
+  test("delete: the name of a customer changes while confirming; an equal name that arrives again is not a change", { tag: "@webkit" }, async ({ page }) => {
+    await openApp(page)
+    await rowCheckbox(page, 0).click()
+    await rowCheckbox(page, 1).click()
+    await page.getByTestId("app-list-bulk-more").click()
+    await page.getByRole("menuitem", { name: "削除" }).click({ scroll: "none" })
+    const dialog = page.getByTestId("app-list-confirm-delete")
+    const run = dialog.getByRole("button", { name: "2件を削除する" })
+    await expect(run).toBeEnabled()
+    // Dialog の後ろにある検品用の操作で、同じ条件で取得し直す
+    const refetch = async () => {
+      const before = (await requests(page, "list")).length
+      await page.getByTestId("browsing-refetch").evaluate((e: HTMLElement) => e.click())
+      await expect.poll(async () => (await requests(page, "list")).length).toBe(before + 1)
+      await expect(list(page).locator("[data-slot=data-table] [aria-busy=true]")).toHaveCount(0)
+    }
+    await refetch()
+    await expect(run).toBeEnabled()
+    await expect(dialog.locator("[data-slot=confirm-action-changed]")).toHaveCount(0)
+    await page.evaluate(async (path) => {
+      const { companiesOf } = (await import(path)) as typeof import("../src/data/data-browsing/company-server")
+      const [first] = companiesOf("hq")
+      companiesOf("hq")[0] = { ...first, company: "変更後の会社" }
+    }, "/src/data/data-browsing/company-server.ts")
+    await refetch()
+    await expect(dialog).toContainText("変更後の会社")
+    await expect(run).toBeDisabled()
+    await dialog.getByRole("button", { name: "変更後の内容を確かめました" }).click()
+    await expect(run).toBeEnabled()
+  })
+
   test("mobile: the bulk bar sits at the bottom with the safe area and hides neither rows nor pagination", async ({ page, isMobile }) => {
     test.skip(!isMobile, "モバイルの表示")
     await openApp(page)

@@ -144,7 +144,7 @@ export function createAdminService(core: Core) {
       roleId: role.id,
       memberCount: affected.length,
       memberNames: affected.map((m) => core.userOf(m.userId)?.name ?? ""),
-      impactKey: `${role.id}:${role.version}:${affected.map((m) => m.id).join(",")}`,
+      impactKey: `${role.id}:${affected.map((m) => m.id).join(",")}`,
       added: permissions.filter((p) => !role.permissions.includes(p)),
       removed: role.permissions.filter((p) => !permissions.includes(p)),
       missingRequirements: missingPermissionRequirements(permissions),

@@ -343,18 +343,29 @@ test.describe("外れた操作の後のフォーカス", { tag: "@webkit" }, () 
     await page.getByTestId("record-detail-delete").click()
     const dialog = page.locator("[role=alertdialog], [role=dialog]")
     await openedOverlay(dialog)
-    // 閉じる操作から 450 ms の後（閉じる動きは終わっている）に、フォーカスを外し、スクロールし、確認を始める
+    // 確認が文書から外れ、フォーカスが元の部品へ戻った後に、フォーカスを外し、スクロールし、権限の確認を始める。
+    // 閉じる動きにかかる時間は端末の速さで変わるため、固定の時間を待たない
     await page.evaluate(() => {
       const c = window.__fdReference!.control
       c.hold("access.get")
       const w = window as unknown as { __placeN2?: number }
-      document.addEventListener("keyup", () => setTimeout(() => {
-        ;(document.activeElement as HTMLElement | null)?.blur()
-        const main = document.querySelector("[data-testid=app-main]")!
-        main.scrollTop = 150
-        w.__placeN2 = main.scrollTop
-        c.setRolePermissions("rol_hq_viewer", ["analytics.view"])
-      }, 450), { once: true })
+      // 製品（record-detail.tsx の deleteClosing）は、確認が外れた描画から数えて 3 回目の描画まで、フォーカスが戻る途中とみなす。
+      // それが終わったことは画面に現れないため、条件がそろった後に 3 回の描画を待つ
+      let left = 3
+      const start = () => {
+        const active = document.activeElement
+        if (document.querySelector("[data-slot=alert-dialog-content]") || !active || active === document.body) left = 3
+        else if (left-- === 0) {
+          ;(active as HTMLElement).blur()
+          const main = document.querySelector("[data-testid=app-main]")!
+          main.scrollTop = 150
+          w.__placeN2 = main.scrollTop
+          c.setRolePermissions("rol_hq_viewer", ["analytics.view"])
+          return
+        }
+        requestAnimationFrame(start)
+      }
+      document.addEventListener("keyup", () => requestAnimationFrame(start), { once: true })
     })
     await page.keyboard.press("Escape")
     await expect.poll(() => page.evaluate(() => (window as unknown as { __placeN2?: number }).__placeN2)).toBe(150)

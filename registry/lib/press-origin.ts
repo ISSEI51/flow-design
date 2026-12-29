@@ -147,7 +147,8 @@ function usePressOrigin({
   }
 }
 
-const CONTROLS = "button, a[href], [role=switch]"
+// data-press-control：行の全体が押せる選択肢（Radio とラベルの行）。行を 1 つの操作とみなし、行の全体で受け取るのを止める
+const CONTROLS = "button, a[href], [role=switch], [data-press-control]"
 /** shadow root の中では、文書に届く event.target は host になるため、composedPath で本当の対象を読む */
 const targetOf = (event: Event) => {
   const [target] = event.composedPath()

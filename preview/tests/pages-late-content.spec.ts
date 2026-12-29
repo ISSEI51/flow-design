@@ -63,6 +63,7 @@ async function open(page: Page, locale: Locale, { user, before }: { user?: strin
 const TAKAHASHI = "ken.takahashi@example.com"
 const TANAKA = "misaki.tanaka@example.com"
 const SATO = "hanako.sato@example.com"
+const ITO = "daisuke.ito@example.com"
 const row = (page: Page, email: string) => page.getByTestId("members-list").getByRole("row").filter({ hasText: email })
 /** 行に示している名前 */
 const nameIn = async (page: Page, email: string) => (await row(page, email).innerText()).split(email)[0].trim().split("\n")[0].replace(/[（(].*$/, "").trim()
@@ -578,6 +579,208 @@ test.describe("an action is available only while its effect can be read", { tag:
   }
 })
 
+// 「変更後の内容を確かめました」は、変更後の内容を読める間だけ押せる。隠している間の押下を、確かめたことにしない
+test.describe("the changed details of a confirmation can be reviewed only while they can be read", { tag: "@webkit" }, () => {
+  const KIND = "members.bulk-change-role"
+  /** 鈴木（管理者）で、高橋と田中のロールを営業リーダーに変える確認を開く。people は、ほかに選ぶ人 */
+  const openBulk = async (page: Page, locale: Locale, ...people: string[]) => {
+    await open(page, locale, { user: "usr_suzuki" })
+    for (const email of [TAKAHASHI, TANAKA, ...people]) await row(page, email).getByRole("checkbox").click()
+    await page.getByTestId("members-bulk-role").first().click()
+    await page.locator("[data-testid^=members-bulk-role-rol_hq_viewer]").click()
+    const popup = page.getByTestId("members-bulk-confirm")
+    await openedOverlay(popup)
+    return {
+      popup,
+      targets: popup.getByTestId("members-bulk-targets"),
+      review: popup.getByRole("button", { name: locale === "en" ? "I reviewed the updated details" : "変更後の内容を確かめました", exact: true }),
+      action: popup.locator("[data-slot=alert-dialog-action]"),
+    }
+  }
+  const setRole = (page: Page, userId: string, roleId: string) =>
+    page.evaluate(([user, role]) => window.__fdReference!.control.setMemberRole("ws_hq", user as "usr_tanaka", role as "rol_hq_owner"), [userId, roleId])
+  const checking = { ja: "最新の権限を確認しています", en: "Checking current permissions" }
+  const sent = (page: Page) => page.evaluate((k) => window.__fdReference!.control.requests(k).length, KIND)
+  const roleOf = (page: Page, userId: string) =>
+    page.evaluate((id) => window.__fdReference!.control.data().members.find((m) => m.userId === id && m.workspaceId === "ws_hq")!.roleId, userId)
+  /** 田中が所有者になり、選択から外れる。権限の確認を保留し、新しい一覧だけを届ける：知らせは現れ、変更後の内容はまだ隠れている */
+  const changeWhileHidden = async (page: Page, { review, targets }: Awaited<ReturnType<typeof openBulk>>) => {
+    await hold(page, "access.get")
+    await setRole(page, "usr_tanaka", "rol_hq_owner")
+    await expect(review).toBeVisible()
+    await settledExcept(page, "access.get")
+    await expect(targets).toBeHidden()
+    await acceptsPointer(review)
+  }
+  /** 位置と大きさ。WebKit の小数の丸めの違いを除く */
+  const boxOf = async (target: Locator) => {
+    const { x, y, width, height } = (await target.boundingBox())!
+    const [left, top, w, h] = [x, y, width, height].map((v) => Math.round(v * 100) / 100)
+    return { x: left, y: top, width: w, height: h }
+  }
+
+  for (const locale of LOCALES)
+    test(`${locale}: a press while they are hidden is not a review, and says why`, async ({ page }) => {
+      const parts = await openBulk(page, locale)
+      const { popup, targets, review, action } = parts
+      await changeWhileHidden(page, parts)
+      const reason = page.locator("[data-slot=blocked-press-reason]")
+      await expect(review).toHaveAttribute("aria-disabled", "true")
+      await expect(review).toHaveAccessibleDescription(checking[locale])
+      const [popupBox, reviewBox] = [await boxOf(popup), await boxOf(review)]
+      await review.click({ force: true })
+      await expect(reason).toHaveText(checking[locale])
+      await expect(review).toHaveAttribute("aria-pressed", "false")
+      expect([await boxOf(popup), await boxOf(review)]).toEqual([popupBox, reviewBox])
+      await release(page, "access.get")
+      // 内容が現れたら、確かめるまで実行できない
+      await expect(targets).toBeVisible()
+      await expect(reason).toHaveCount(0)
+      await expect(review).not.toHaveAttribute("aria-disabled", "true")
+      await expect(review).toHaveAttribute("aria-pressed", "false")
+      await expect(review).toHaveAccessibleDescription("")
+      await expect(action).toBeDisabled()
+      const after = await boxOf(review)
+      expect([after.width, after.height]).toEqual([reviewBox.width, reviewBox.height])
+      await acceptsPointer(review)
+      await review.click()
+      await expect(review).toHaveAttribute("aria-pressed", "true")
+      await expect(action).toBeEnabled()
+      await acceptsPointer(action)
+      await action.click()
+      await expect.poll(() => sent(page)).toBe(1)
+      await expect.poll(() => roleOf(page, "usr_takahashi")).toBe("rol_hq_viewer")
+      expect(await roleOf(page, "usr_tanaka")).toBe("rol_hq_owner")
+    })
+
+  test("a press that begins while they are hidden is not a review, also when it ends after they appear", async ({ page }) => {
+    const parts = await openBulk(page, "ja")
+    const { targets, review, action } = parts
+    await changeWhileHidden(page, parts)
+    await review.focus()
+    await page.keyboard.down("Space")
+    await release(page, "access.get")
+    await expect(targets).toBeVisible()
+    await page.keyboard.up("Space")
+    await frames(page)
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await expect(action).toBeDisabled()
+  })
+
+  test("the keyboard: the focus stays on the button while it waits, Enter says why, and Enter reviews them when they are shown", async ({ page }) => {
+    const parts = await openBulk(page, "ja")
+    const { popup, targets, review, action } = parts
+    // 内容が見えている間に知らせを出し、ボタンにフォーカスを置いてから、隠す
+    await setRole(page, "usr_tanaka", "rol_hq_owner")
+    await expect(review).toBeVisible()
+    await expect(targets).toBeVisible()
+    await expect(review).not.toHaveAttribute("aria-disabled", "true")
+    await review.focus()
+    const box = await boxOf(review)
+    await hold(page, "access.get")
+    await recheckAccess(page)
+    await expect(targets).toBeHidden()
+    await expect(review).toHaveAttribute("aria-disabled", "true")
+    await expect(review).toBeFocused()
+    expect(await boxOf(review)).toEqual(box)
+    await page.keyboard.press("Enter")
+    await expect(popup.getByRole("status").filter({ hasText: checking.ja })).toHaveCount(1)
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await expect(review).toBeFocused()
+    await release(page, "access.get")
+    await expect(targets).toBeVisible()
+    await expect(review).toBeFocused()
+    await expect(action).toBeDisabled()
+    await page.keyboard.press("Enter")
+    await expect(review).toHaveAttribute("aria-pressed", "true")
+    await expect(action).toBeEnabled()
+  })
+
+  test("a review made before they were hidden counts when the same details come back, and not when the targets differ", async ({ page }) => {
+    const parts = await openBulk(page, "ja", ITO)
+    const { targets, review, action } = parts
+    await setRole(page, "usr_tanaka", "rol_hq_owner")
+    await expect(review).toBeVisible()
+    await expect(targets).toBeVisible()
+    await acceptsPointer(review)
+    await review.click()
+    await expect(action).toBeEnabled()
+    // 同じ内容
+    await hold(page, "access.get")
+    await recheckAccess(page)
+    await expect(targets).toBeHidden()
+    await expect(action).toBeDisabled()
+    await expect(review).toHaveAttribute("aria-pressed", "true")
+    await release(page, "access.get")
+    await expect(targets).toBeVisible()
+    await expect(review).toHaveAttribute("aria-pressed", "true")
+    await expect(action).toBeEnabled()
+    // 対象が変わった（伊藤も所有者になった）
+    await hold(page, "access.get")
+    await setRole(page, "usr_ito", "rol_hq_owner")
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await expect(targets).toBeHidden()
+    await expect(review).toHaveAttribute("aria-disabled", "true")
+    await release(page, "access.get")
+    await expect(targets).toBeVisible()
+    await expect(targets).not.toContainText("伊藤 大輔")
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await expect(action).toBeDisabled()
+  })
+
+  test("the check fails: the button keeps waiting with the reason, and works after a check that succeeds", async ({ page }) => {
+    const parts = await openBulk(page, "ja")
+    const { targets, review, action } = parts
+    await changeWhileHidden(page, parts)
+    await failAlways(page, "access.get")
+    await release(page, "access.get")
+    // 保留していた確認は成功している。次の確認が失敗する
+    await expect(targets).toBeVisible()
+    await recheckAccess(page)
+    await expect(targets).toBeHidden()
+    await expect(review).toHaveAccessibleDescription(/^最新の権限を確認できませんでした/)
+    await acceptsPointer(review)
+    await review.click({ force: true })
+    await expect(page.locator("[data-slot=blocked-press-reason]")).toContainText("最新の権限を確認できませんでした")
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await page.evaluate(() => window.__fdReference!.control.clearFailures())
+    await recheckAccess(page)
+    await expect(targets).toBeVisible()
+    await expect(action).toBeDisabled()
+    await acceptsPointer(review)
+    await review.click()
+    await expect(review).toHaveAttribute("aria-pressed", "true")
+    await expect(action).toBeEnabled()
+  })
+
+  test("a permission that is lost: the button waits with the visible reason, and the review is asked for when the permission is back", async ({ page }) => {
+    const parts = await openBulk(page, "ja")
+    const { popup, targets, review, action } = parts
+    await setRole(page, "usr_tanaka", "rol_hq_owner")
+    await expect(review).toBeVisible()
+    await expect(targets).toBeVisible()
+    const permissions = await page.evaluate(() => window.__fdReference!.control.data().roles.find((r) => r.id === "rol_hq_admin")!.permissions)
+    await removePermission(page, "members.manage")
+    const reason = popup.locator("[data-slot=confirm-action-blocked]")
+    // 確認中の理由（見えない文）ではなく、確認の後の理由
+    await expect(reason).toContainText("権限が必要です")
+    await expect(reason).toBeVisible()
+    await expect(targets).toBeVisible()
+    await expect(review).toHaveAttribute("aria-disabled", "true")
+    await expect(review).toHaveAccessibleDescription((await reason.innerText()).trim())
+    await acceptsPointer(review)
+    await review.click({ force: true })
+    await frames(page)
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await page.evaluate((list) => window.__fdReference!.control.setRolePermissions("rol_hq_admin", list), permissions)
+    await expect(reason).toHaveCount(0)
+    await expect(targets).toBeVisible()
+    await expect(review).not.toHaveAttribute("aria-disabled", "true")
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await expect(action).toBeDisabled()
+  })
+})
+
 // 確認の始めから終わりまでの、すべてのフレーム（応答を保留しない。通常の応答時間）
 test.describe("every frame of a check of access", { tag: "@webkit" }, () => {
   const cases: [string, string, (page: Page) => Promise<unknown>, string][] = [
@@ -997,6 +1200,34 @@ test.describe("confirmation of the role editor", { tag: "@webkit" }, () => {
       }
     })
 
+  test("the changed members cannot be reviewed while a check of access hides them", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" })
+    await page.goto("/#/pages-role-management?route=admin.roles&roleId=rol_hq_lead&mode=edit")
+    await page.getByTestId("roles-editor-perm-check-audit.view").click()
+    await page.getByTestId("roles-editor-save").click()
+    const dialog = page.getByTestId("roles-impact-dialog")
+    await openedOverlay(dialog)
+    const names = dialog.getByTestId("roles-impact-members")
+    const review = dialog.getByRole("button", { name: "変更後の内容を確かめました" })
+    await page.evaluate(() => window.__fdReference!.control.setMemberRole("ws_hq", "usr_takahashi", "rol_hq_lead"))
+    await expect(names).toContainText("高橋 健")
+    await expect(review).not.toHaveAttribute("aria-disabled", "true")
+    await hold(page, "access.get")
+    await recheckAccess(page)
+    await expect(names).toBeHidden()
+    await expect(review).toHaveAttribute("aria-disabled", "true")
+    await acceptsPointer(review)
+    await review.click({ force: true })
+    await expect(page.locator("[data-slot=blocked-press-reason]")).toContainText("最新の権限を確認しています")
+    await release(page, "access.get")
+    await expect(names).toBeVisible()
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await expect(dialog.locator("[data-slot=alert-dialog-action]")).toBeDisabled()
+    await acceptsPointer(review)
+    await review.click()
+    await expect(dialog.locator("[data-slot=alert-dialog-action]")).toBeEnabled()
+  })
+
   for (const locale of LOCALES)
     test(`${locale}: a check of access hides the members, says why and moves nothing`, async ({ page }) => {
       const text = (ja: string, en: string) => (locale === "en" ? en : ja)
@@ -1042,4 +1273,538 @@ test.describe("confirmation of the role editor", { tag: "@webkit" }, () => {
       await expectSamePlaces(page, before, "the check fails")
       await expectStopped(page, action, "roles.update", "the check fails")
     })
+})
+
+// 確認が示している値が、対象を変えずに変わった場合。targetKey が等しいのは、示しているものがすべて等しい場合だけ。
+// 修正の前（b4ad53cb）は、対象の ID と版だけを比べていたため、知らせがなく、内容が変わったまま実行できた。
+test.describe("a value that a confirmation shows changes while it is open", { tag: "@webkit" }, () => {
+  type Parts = { popup: Locator; review: Locator; action: Locator }
+  const partsOf = (popup: Locator, locale: Locale = "ja"): Parts => ({
+    popup,
+    review: popup.getByRole("button", { name: locale === "en" ? "I reviewed the updated details" : "変更後の内容を確かめました", exact: true }),
+    action: popup.locator("[data-slot$=dialog-footer] button").last(),
+  })
+  const requestsEnd = async (page: Page) => {
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.requests().filter((r) => !r.settled && !r.aborted).length)).toBe(0)
+    await frames(page)
+  }
+  /** 変更後の内容 text を示し、確かめるまで実行できず、確かめると実行できる */
+  const expectReviewed = async (page: Page, { popup, review, action }: Parts, text: string | RegExp) => {
+    await expect(popup).toContainText(text)
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await expect(action).toBeDisabled()
+    await requestsEnd(page)
+    await expect(review).not.toHaveAttribute("aria-disabled", "true")
+    await acceptsPointer(review)
+    await review.click()
+    await expect(review).toHaveAttribute("aria-pressed", "true")
+    await expect(action).toBeEnabled()
+  }
+  /** 取得し直しても、知らせを示さず、実行できる */
+  const expectUnchanged = async (page: Page, { review, action }: Parts) => {
+    await requestsEnd(page)
+    await expect(action).toBeEnabled()
+    await expect(review).toHaveCount(0)
+  }
+  /** 模擬のデータを直接変え、業務のデータの変更として知らせる（権限の確認は始まらない）。access では、権限の変更として知らせる */
+  const changeAnd = async (page: Page, change: (data: ReturnType<ReferenceBackend["control"]["data"]>) => void, kind: string, access = false) => {
+    const before = await requested(page, kind)
+    await page.evaluate(`(${change})(window.__fdReference.control.data())`)
+    await (access ? recheckAccess(page) : changeData(page))
+    await expect.poll(() => requested(page, kind)).toBeGreaterThan(before)
+    await requestsEnd(page)
+  }
+  /** 等しい値が届き直す：すべてのロールの権限を逆の順にし、一覧とロールと影響を取得し直す（権限の確認も行う） */
+  const sameValues = async (page: Page) => {
+    const before = await requested(page, "roles.list")
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      for (const r of c.data().roles) r.permissions.reverse()
+      c.setRolePermissions("rol_hq_viewer", c.data().roles.find((r) => r.id === "rol_hq_viewer")!.permissions)
+    })
+    await expect.poll(() => requested(page, "roles.list")).toBeGreaterThan(before)
+  }
+  const setMember = (page: Page, userId: string, roleId: string) =>
+    page.evaluate(([user, role]) => window.__fdReference!.control.setMemberRole("ws_hq", user as "usr_tanaka", role as "rol_hq_owner"), [userId, roleId])
+  const addPermission = (page: Page, roleId: string, permission: string) =>
+    page.evaluate(([id, p]) => {
+      const c = window.__fdReference!.control
+      c.setRolePermissions(id as "rol_hq_viewer", [...c.data().roles.find((r) => r.id === id)!.permissions, p as "audit.view"])
+    }, [roleId, permission])
+
+  const openBulk = async (page: Page, locale: Locale = "ja") => {
+    await open(page, locale, { user: "usr_suzuki" })
+    for (const email of [TAKAHASHI, TANAKA]) await row(page, email).getByRole("checkbox").click()
+    await page.getByTestId("members-bulk-role").first().click()
+    await page.locator("[data-testid^=members-bulk-role-rol_hq_viewer]").click()
+    const popup = page.getByTestId("members-bulk-confirm")
+    await openedOverlay(popup)
+    return partsOf(popup, locale)
+  }
+  for (const locale of LOCALES)
+    test(`${locale}: bulk change of roles: the current role of a target changes while the content is hidden`, async ({ page }) => {
+      const parts = await openBulk(page, locale)
+      await hold(page, "access.get")
+      await setMember(page, "usr_takahashi", "rol_hq_lead")
+      await expect(parts.popup.getByTestId("members-bulk-targets")).toBeHidden()
+      await release(page, "access.get")
+      await expect(parts.popup.getByTestId("members-bulk-targets")).toBeVisible()
+      await expectReviewed(page, parts, "営業リーダー")
+    })
+  test("bulk change of roles: the confirmation shows the current permissions of the new role", async ({ page }) => {
+    const parts = await openBulk(page)
+    await expect(parts.popup).not.toContainText("監査ログを閲覧")
+    await addPermission(page, "rol_hq_viewer", "audit.view")
+    await expectReviewed(page, parts, "監査ログを閲覧")
+  })
+  test("bulk change of roles: equal values in another order are not a change", async ({ page }) => {
+    const parts = await openBulk(page)
+    await sameValues(page)
+    await expectUnchanged(page, parts)
+  })
+
+  const openRemove = async (page: Page) => {
+    await open(page, "ja")
+    await fromMenu(page, TAKAHASHI, "members-menu-remove")
+    const popup = page.getByTestId("members-confirm")
+    await openedOverlay(popup)
+    await expect(popup).toContainText("149")
+    return partsOf(popup)
+  }
+  test("removal: the number of customers changes while the content is hidden", async ({ page }) => {
+    const parts = await openRemove(page)
+    await hold(page, "access.get")
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.data().customers.find((x) => x.workspaceId === "ws_hq" && x.ownerId === "usr_takahashi" && x.status === "active")!.ownerId = "usr_ito"
+    })
+    await recheckAccess(page)
+    await expect(parts.popup.getByText(/149/)).toBeHidden()
+    await release(page, "access.get")
+    await expectReviewed(page, parts, "148")
+  })
+  test("removal: the same number that arrives again is not a change", async ({ page }) => {
+    const parts = await openRemove(page)
+    await sameValues(page)
+    await expectUnchanged(page, parts)
+    await changeAnd(page, () => {}, "members.impact")
+    await expectUnchanged(page, parts)
+  })
+  test("reactivation: the name of the role changes", async ({ page }) => {
+    await open(page, "ja")
+    await page.evaluate(() => window.__fdReference!.control.setMemberStatus("ws_hq", "usr_takahashi", "deactivated"))
+    await requestsEnd(page)
+    await row(page, TAKAHASHI).locator("button[aria-haspopup=menu]").click()
+    await page.getByRole("menuitem", { name: /再開/ }).click()
+    const parts = partsOf(page.getByTestId("members-confirm"))
+    await openedOverlay(parts.popup)
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      const role = c.data().roles.find((r) => r.id === "rol_hq_member")!
+      Object.assign(role, { name: "改名したロール", kind: "custom" })
+      c.setRolePermissions(role.id, [...role.permissions])
+    })
+    await expectReviewed(page, parts, "改名したロール")
+  })
+
+  // ロールの変更は、確認の Dialog と同じ知らせとボタンを使う
+  const openRole = async (page: Page, { locale = "ja", choose = "rol_hq_lead" }: { locale?: Locale; choose?: string | null } = {}) => {
+    await open(page, locale)
+    await fromMenu(page, TAKAHASHI, "members-menu-role")
+    const popup = page.getByTestId("members-role-dialog")
+    await openedOverlay(popup)
+    if (choose) await popup.getByTestId(`members-role-option-${choose}`).getByRole("radio").click()
+    return { ...partsOf(popup, locale), action: popup.getByTestId("members-role-submit"), cancel: popup.locator("[data-confirm-control=cancel]"), impact: popup.getByTestId("members-role-impact") }
+  }
+  const changeRole = (page: Page) => requested(page, "members.change-role")
+  const boxOf = (target: Locator) => target.evaluate((e) => { const b = e.getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(Math.round) })
+
+  for (const locale of LOCALES)
+    test(`${locale}: change of role: the permissions of the new role change; the action waits for the review, and the buttons keep their places`, async ({ page }) => {
+      const parts = await openRole(page, { locale })
+      const { popup, review, action, cancel, impact } = parts
+      const audit = locale === "en" ? "View audit log" : "監査ログを閲覧"
+      for (const size of SIZES) {
+        await setSize(page, size)
+        await expect(impact).toContainText(audit)
+        // 画面より高い Dialog では、下のボタンが見える位置までスクロールしておく（知らせが現れると、この位置へ移る）
+        await popup.evaluate((e) => (e.scrollTop = e.scrollHeight))
+        const before = [await boxOf(action), await boxOf(cancel)]
+        await page.evaluate(() => { const c = window.__fdReference!.control; c.setRolePermissions("rol_hq_lead", c.data().roles.find((r) => r.id === "rol_hq_lead")!.permissions.filter((p) => p !== "audit.view")) })
+        await expect(impact).not.toContainText(audit)
+        await requestsEnd(page)
+        await expect(review).toHaveAttribute("aria-pressed", "false")
+        expect([await boxOf(action), await boxOf(cancel)], label(size, "the notice appears")).toEqual(before)
+        // 変わった影響は、スクロールせずに読める
+        if (size.text === "100%") await expect(impact).toBeInViewport({ ratio: 0.95 })
+        // 知らせと 2 つのボタンは、画面の中にある（文字が 200% の場合、知らせは画面より高くなることがある）
+        const view = page.viewportSize()!
+        if (size.text === "100%") expect([await boxOf(review), ...before].filter((b) => b[0] < 0 || b[1] < 0 || b[0] + b[2] > view.width || b[1] + b[3] > view.height), label(size, "outside the window")).toEqual([])
+        await expect(action).toHaveAttribute("aria-disabled", "true")
+        await action.click({ force: true })
+        await frames(page)
+        expect(await changeRole(page)).toBe(0)
+        await acceptsPointer(review)
+        const noticeBox = await boxOf(review)
+        await review.click()
+        await expect(review).toHaveAttribute("aria-pressed", "true")
+        await expect(action).not.toHaveAttribute("aria-disabled", "true")
+        // 画面より高い知らせのボタンを押すと、Playwright がスクロールする
+        await popup.evaluate((e) => (e.scrollTop = e.scrollHeight))
+        expect([await boxOf(action), await boxOf(cancel), await boxOf(review)], label(size, "reviewed")).toEqual([...before, noticeBox])
+        // 次の大きさは、開き直して調べる
+        await page.keyboard.press("Escape")
+        await expect(popup).toHaveCount(0)
+        await addPermission(page, "rol_hq_lead", "audit.view")
+        await requestsEnd(page)
+        await fromMenu(page, TAKAHASHI, "members-menu-role")
+        await openedOverlay(popup)
+        await expect(review).toHaveCount(0)
+        await popup.getByTestId("members-role-option-rol_hq_lead").getByRole("radio").click()
+      }
+      await acceptsPointer(action)
+      await action.click()
+      await expect.poll(() => changeRole(page)).toBe(1)
+    })
+  test("change of role: the current role of the member changes while the content is hidden", async ({ page }) => {
+    const parts = await openRole(page, { choose: "rol_hq_viewer" })
+    const { popup, review, action, impact } = parts
+    await expect(impact).toContainText("メンバーから閲覧者に変わると")
+    await hold(page, "access.get")
+    await setMember(page, "usr_takahashi", "rol_hq_lead")
+    await expect(impact).toBeHidden()
+    await settledExcept(page, "access.get")
+    // 隠している間に現れた知らせは、内容が見えるまで確かめられない
+    if (await review.count()) await expect(review).toHaveAttribute("aria-disabled", "true")
+    await expect(action).toHaveAttribute("aria-disabled", "true")
+    await release(page, "access.get")
+    await expect(impact).toContainText("営業リーダーから閲覧者に変わると")
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await expect(action).toHaveAttribute("aria-disabled", "true")
+    // キーボードでも、確かめてから変更する
+    await popup.getByTestId("members-role-option-rol_hq_viewer").getByRole("radio").focus()
+    await page.keyboard.press("Enter")
+    await frames(page)
+    expect(await changeRole(page)).toBe(0)
+    await review.focus()
+    await page.keyboard.press("Enter")
+    await expect(review).toHaveAttribute("aria-pressed", "true")
+    await expect(review).toBeFocused()
+    await action.focus()
+    await page.keyboard.press("Enter")
+    await expect.poll(() => changeRole(page)).toBe(1)
+  })
+  test("change of role: before a role is chosen, another person changes the role; the effect that appears is reviewed first", async ({ page }) => {
+    const { review, action, impact } = await openRole(page, { choose: null })
+    await expect(impact).toHaveCount(0)
+    await setMember(page, "usr_takahashi", "rol_hq_lead")
+    await expect(impact).toContainText("営業リーダーからメンバーに変わると")
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await expect(action).toHaveAttribute("aria-disabled", "true")
+  })
+  test("change of role: a choice of another role and equal values are not a change", async ({ page }) => {
+    const { popup, review, action } = await openRole(page)
+    await popup.getByTestId("members-role-option-rol_hq_viewer").getByRole("radio").click()
+    await expect(action).not.toHaveAttribute("aria-disabled", "true")
+    await expect(review).toHaveCount(0)
+    await sameValues(page)
+    await requestsEnd(page)
+    await expect(action).not.toHaveAttribute("aria-disabled", "true")
+    await expect(review).toHaveCount(0)
+    await action.click()
+    await expect(popup).toHaveCount(0)
+    expect(await changeRole(page)).toBe(1)
+  })
+  test("change of role: the own request waits for its answer, and the list already has the new role: no notice of a change", async ({ page }) => {
+    const { popup, review, action } = await openRole(page)
+    // 処理は終わり、応答だけが届いていない
+    await hold(page, "members.change-role")
+    await action.click()
+    await expect(page.getByTestId("members-list").locator("tr", { hasText: TAKAHASHI })).toContainText("営業リーダー")
+    await settledExcept(page, "members.change-role")
+    await expect(popup).toBeVisible()
+    await expect(review).toHaveCount(0)
+    await release(page, "members.change-role")
+    await expect(popup).toHaveCount(0)
+  })
+  test("change of role: the name of the member changes", async ({ page }) => {
+    const parts = await openRole(page)
+    await changeAnd(page, (d) => { d.users.find((u) => u.id === "usr_takahashi")!.name = "高橋 改名" }, "members.list")
+    await expectReviewed(page, parts, "高橋 改名のロールを変更")
+  })
+  test("change of role: a notice that is shown cannot be reviewed while a check of access hides the effect", async ({ page }) => {
+    const { review, action, impact } = await openRole(page, { choose: "rol_hq_viewer" })
+    await setMember(page, "usr_takahashi", "rol_hq_lead")
+    await expect(impact).toContainText("営業リーダーから閲覧者に変わると")
+    await requestsEnd(page)
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await hold(page, "access.get")
+    await recheckAccess(page)
+    await expect(impact).toBeHidden()
+    await expect(review).toHaveAttribute("aria-disabled", "true")
+    await expect(review).toHaveAccessibleDescription("最新の権限を確認しています")
+    await review.focus()
+    await page.keyboard.press("Enter")
+    await frames(page)
+    await expect(review).toHaveAttribute("aria-pressed", "false")
+    await release(page, "access.get")
+    await expect(impact).toBeVisible()
+    await expect(review).not.toHaveAttribute("aria-disabled", "true")
+    await review.focus()
+    await page.keyboard.press("Enter")
+    await expect(review).toHaveAttribute("aria-pressed", "true")
+    await expect(action).not.toHaveAttribute("aria-disabled", "true")
+  })
+  test("change of role: another person has already given the chosen role; the stopped button is described by the notice and then by the current role", async ({ page }) => {
+    const { review, action, impact } = await openRole(page)
+    await setMember(page, "usr_takahashi", "rol_hq_lead")
+    await expect(impact).toHaveCount(0)
+    await requestsEnd(page)
+    await expect(action).toHaveAttribute("aria-disabled", "true")
+    await expect(action).toHaveAccessibleDescription("表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。 営業リーダー（現在のロール）")
+    await acceptsPointer(review)
+    await review.click()
+    await expect(review).toHaveAttribute("aria-pressed", "true")
+    await expect(action).toHaveAttribute("aria-disabled", "true")
+    await expect(action).toHaveAccessibleDescription("営業リーダー（現在のロール）")
+  })
+
+  test("change of role: the result of the own request is unknown, and the list already has the new role: no notice of a change", async ({ page }) => {
+    const { popup, review, action } = await openRole(page)
+    await page.evaluate(() => window.__fdReference!.control.failNext("members.change-role", "network-after"))
+    await action.click()
+    await expect(popup.getByTestId("members-role-unknown")).toBeVisible()
+    await requestsEnd(page)
+    // Dialog の後ろの一覧は、支援技術の木にない（getByRole で選べない）
+    await expect(page.getByTestId("members-list").locator("tr", { hasText: TAKAHASHI })).toContainText("営業リーダー")
+    await expect(review).toHaveCount(0)
+  })
+
+  test("en: change of role: the current role is separated from its name by a space, in the row and in the description of the stopped button", async ({ page }) => {
+    const { popup, action } = await openRole(page, { locale: "en", choose: null })
+    await expect(popup.getByTestId("members-role-option-rol_hq_member")).toContainText("Member (current role)")
+    await expect(action).toHaveAccessibleDescription("Member (current role)")
+  })
+
+  const openStop = async (page: Page, locale: Locale = "ja") => {
+    await open(page, locale)
+    await fromMenu(page, TAKAHASHI, "members-menu-deactivate")
+    const parts = partsOf(page.getByTestId("members-confirm"), locale)
+    await openedOverlay(parts.popup)
+    await expect(parts.action).toBeEnabled()
+    return parts
+  }
+  test("stop of a member: the name changes; after the member has left the list, the name that was read last stays", async ({ page }) => {
+    const parts = await openStop(page)
+    await expect(parts.popup).toContainText("高橋 健の利用を停止しますか？")
+    await changeAnd(page, (d) => { d.users.find((u) => u.id === "usr_takahashi")!.name = "高橋 改名" }, "members.list")
+    await expectReviewed(page, parts, "高橋 改名の利用を停止しますか？")
+    await changeAnd(page, (d) => { d.members.splice(d.members.findIndex((m) => m.userId === "usr_takahashi" && m.workspaceId === "ws_hq"), 1) }, "members.list")
+    await expect(page.getByTestId("members-list").locator("tr", { hasText: TAKAHASHI })).toHaveCount(0)
+    await expect(parts.popup).toContainText("高橋 改名の利用を停止しますか？")
+    await expect(parts.review).toHaveAttribute("aria-pressed", "true")
+  })
+  const memberOf = (page: Page) => page.evaluate(() => { const m = window.__fdReference!.control.data().members.find((m) => m.userId === "usr_takahashi" && m.workspaceId === "ws_hq"); return m && [m.status, m.roleId as string] })
+  /** 確認が示していないロールを変え、一覧が届くまで待つ */
+  const roleChanges = async (page: Page, roleId: string) => {
+    const before = await requested(page, "members.list")
+    await setMember(page, "usr_takahashi", roleId)
+    await expect.poll(() => requested(page, "members.list")).toBeGreaterThan(before)
+    await requestsEnd(page)
+  }
+  for (const [name, item] of [["stop", "members-menu-deactivate"], ["remove", "members-menu-remove"]] as const)
+    test(`${name} a member who has become an owner, which the confirmation does not show: no notice, the server refuses the old version, and the member is unchanged`, async ({ page }) => {
+      await open(page, "ja")
+      await fromMenu(page, TAKAHASHI, item)
+      const parts = partsOf(page.getByTestId("members-confirm"))
+      await openedOverlay(parts.popup)
+      await roleChanges(page, "rol_hq_owner")
+      await expectUnchanged(page, parts)
+      await acceptsPointer(parts.action)
+      await parts.action.click()
+      await expect(page.getByTestId("members-alert")).toContainText("ほかの場所で変更されていたため")
+      await expect(parts.popup).toHaveCount(0)
+      expect(await memberOf(page)).toEqual(["active", "rol_hq_owner"])
+    })
+  test("stop of a member: the name and then the role change; after the review, the version of that moment is sent, and the stop works", async ({ page }) => {
+    const parts = await openStop(page)
+    await changeAnd(page, (d) => { d.users.find((u) => u.id === "usr_takahashi")!.name = "高橋 改名" }, "members.list")
+    await expect(parts.review).toHaveAttribute("aria-pressed", "false")
+    await roleChanges(page, "rol_hq_lead")
+    await expectReviewed(page, parts, "高橋 改名の利用を停止しますか？")
+    await acceptsPointer(parts.action)
+    await parts.action.click()
+    await expect(parts.popup).toHaveCount(0)
+    await expect.poll(() => memberOf(page)).toEqual(["deactivated", "rol_hq_lead"])
+  })
+
+  const openDelete = async (page: Page) => {
+    await page.emulateMedia({ reducedMotion: "reduce" })
+    await page.goto("/#/pages-role-management?route=admin.roles&roleId=rol_hq_lead")
+    await page.getByTestId("roles-delete").click()
+    const parts = partsOf(page.getByTestId("roles-delete-dialog"))
+    await openedOverlay(parts.popup)
+    const choose = async (name: string) => {
+      await parts.popup.getByTestId("roles-reassign").click()
+      await page.getByRole("option", { name, exact: true }).click({ scroll: "none" })
+    }
+    await choose("メンバー")
+    await expect(parts.action).toBeEnabled()
+    return { ...parts, choose }
+  }
+  test("deletion of a role: the permissions of the replacing role change", async ({ page }) => {
+    const parts = await openDelete(page)
+    await expect(parts.popup).not.toContainText("顧客を編集")
+    await changeAnd(page, (d) => { d.roles.find((r) => r.id === "rol_hq_member")!.permissions = ["customers.view"] }, "roles.list")
+    await expectReviewed(page, parts, "顧客を編集")
+  })
+  test("deletion of a role: a choice of another role and equal values are not a change", async ({ page }) => {
+    const parts = await openDelete(page)
+    await parts.choose("閲覧者")
+    await expectUnchanged(page, parts)
+    // 権限の確認では、この Dialog は閉じる
+    await changeAnd(page, (d) => { for (const r of d.roles) r.permissions.reverse() }, "roles.list")
+    await expectUnchanged(page, parts)
+    // 説明だけの変更：版は進むが、確認が示しているものは変わらない。いまの版を送るため、削除できる
+    await changeAnd(page, (d) => { const r = d.roles.find((r) => r.id === "rol_hq_lead")!; Object.assign(r, { description: "変更後の説明", version: r.version + 1 }) }, "roles.list")
+    await expectUnchanged(page, parts)
+    await acceptsPointer(parts.action)
+    await parts.action.click()
+    await expect(parts.popup).toHaveCount(0)
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.data().roles.some((r) => r.id === "rol_hq_lead"))).toBe(false)
+  })
+
+  const openImpact = async (page: Page) => {
+    await page.emulateMedia({ reducedMotion: "reduce" })
+    await page.goto("/#/pages-role-management?route=admin.roles&roleId=rol_hq_lead&mode=edit")
+    await expect(page.getByTestId("roles-editor-save")).toBeVisible()
+    // 順の違いを作れるように、2 人にする
+    await setMember(page, "usr_takahashi", "rol_hq_lead")
+    await requestsEnd(page)
+    await page.getByTestId("roles-editor-perm-check-audit.view").click()
+    await page.getByTestId("roles-editor-save").click()
+    const parts = partsOf(page.getByTestId("roles-impact-dialog"))
+    await openedOverlay(parts.popup)
+    await expect(parts.action).toBeEnabled()
+    await expect(parts.popup.getByTestId("roles-impact-members")).toContainText("高橋 健")
+    return parts
+  }
+  test("change of a role: the name of a member changes", async ({ page }) => {
+    const parts = await openImpact(page)
+    await changeAnd(page, (d) => { d.users.find((u) => u.id === "usr_ito")!.name = "伊藤 改名" }, "roles.impact", true)
+    await expectReviewed(page, parts, "伊藤 改名")
+  })
+  test("change of a role: the same members in another order are not a change", async ({ page }) => {
+    const parts = await openImpact(page)
+    await changeAnd(page, (d) => { d.members.reverse(); d.users.reverse() }, "roles.impact", true)
+    await expectUnchanged(page, parts)
+  })
+
+  test("change of a role: only its description changes: no notice, and the old version is refused", async ({ page }) => {
+    const parts = await openImpact(page)
+    await changeAnd(page, (d) => { const r = d.roles.find((r) => r.id === "rol_hq_lead")!; Object.assign(r, { description: "変更後の説明", version: r.version + 1 }) }, "roles.impact", true)
+    await expectUnchanged(page, parts)
+    await acceptsPointer(parts.action)
+    await parts.action.click()
+    // 要求は、編集を始めたときの版を送る。サーバーが拒否し、ほかの人の変更を上書きしない
+    await expect(parts.popup.locator("[data-slot=confirm-action-error]")).toBeVisible()
+    expect(await page.evaluate(() => window.__fdReference!.control.data().roles.find((r) => r.id === "rol_hq_lead")!.permissions.includes("audit.view"))).toBe(true)
+  })
+  test("change of a role: after a check found that an unknown request was not processed, the action is available again", async ({ page }) => {
+    const parts = await openImpact(page)
+    await page.evaluate(() => window.__fdReference!.control.failNext("roles.update", "network-before"))
+    await acceptsPointer(parts.action)
+    await parts.action.click()
+    await expect(parts.popup.locator("[data-slot=confirm-action-unknown]")).toBeVisible()
+    await parts.popup.getByRole("button", { name: "閉じる" }).click()
+    await expect(parts.popup).toHaveCount(0)
+    await page.getByTestId("roles-editor-check").click()
+    await expect(page.getByTestId("roles-editor-check-result")).toContainText("保存されていませんでした")
+    await page.getByTestId("roles-editor-save").click()
+    await openedOverlay(parts.popup)
+    await expect(parts.popup.locator("[data-slot=confirm-action-unknown]")).toHaveCount(0)
+    await expect(parts.popup.getByRole("button", { name: "保存する" })).toBeEnabled()
+  })
+
+  const openList = async (page: Page) => {
+    await page.emulateMedia({ reducedMotion: "reduce" })
+    await page.goto("/#/pages-data-list")
+    const rows = page.locator("[data-slot=data-table] tbody tr[data-row-id]")
+    await expect(rows.first()).toBeVisible()
+    await requestsEnd(page)
+    return rows
+  }
+  const changeCustomer = async (page: Page, id: string, patch: { name?: string; status?: "archived"; note?: string }) => {
+    const before = await requested(page, "customers.list")
+    await page.evaluate(([customer, values]) => window.__fdReference!.control.updateCustomer(customer as "cus_0001", values as { name: string }), [id, patch] as const)
+    await expect.poll(() => requested(page, "customers.list")).toBeGreaterThan(before)
+    await requestsEnd(page)
+  }
+  test("Data List, bulk archive: the name of a customer changes; an equal name that arrives again is not a change", async ({ page }) => {
+    const rows = await openList(page)
+    const id = (await rows.first().getAttribute("data-row-id"))!
+    for (const i of [0, 1]) await rows.nth(i).getByRole("checkbox").click()
+    await page.getByTestId("data-list-bulk-archive").click()
+    const parts = partsOf(page.getByTestId("data-list-bulk-confirm"))
+    await openedOverlay(parts.popup)
+    await changeCustomer(page, id, { note: "名前は同じ" })
+    await expectUnchanged(page, parts)
+    await changeCustomer(page, id, { name: "変更後の会社" })
+    await expectReviewed(page, parts, "変更後の会社")
+  })
+  test("Data List, export of the results: the number changes; an equal number that arrives again is not a change", async ({ page }) => {
+    const rows = await openList(page)
+    const id = (await rows.first().getAttribute("data-row-id"))!
+    await page.getByTestId("data-list-view-options").click()
+    await openedOverlay(page.locator("[data-slot=popover-content]"))
+    await page.getByRole("checkbox", { name: "メールアドレス" }).click()
+    await page.keyboard.press("Escape")
+    await page.getByTestId("data-list-export").click()
+    await page.getByTestId("data-list-export-results").click({ scroll: "none" })
+    const parts = partsOf(page.getByTestId("data-list-export-confirm"))
+    await openedOverlay(parts.popup)
+    const total = Number((await parts.popup.getByRole("heading").innerText()).match(/([\d,]+)件/)![1].replace(",", ""))
+    await changeCustomer(page, id, { note: "件数は同じ" })
+    await expectUnchanged(page, parts)
+    await changeCustomer(page, id, { status: "archived" })
+    await expectReviewed(page, parts, `（${(total - 1).toLocaleString("ja-JP")}件）`)
+  })
+  // 削除の影響は、確認を開いたときに 1 回だけ取得する。開いている間に影響が変わる経路はない
+  test("Record Detail, deletion: only the note changes: no notice, and the deletion works; a changed name is a change", async ({ page }) => {
+    await openList(page)
+    const id = await page.evaluate(() => {
+      const d = window.__fdReference!.control.data()
+      return d.customers.find((c) => c.workspaceId === "ws_hq" && !c.restricted && c.status === "active" && !d.contracts.some((k) => k.customerId === c.id))!.id
+    })
+    await page.goto("about:blank")
+    await page.goto(`/#/pages-record-detail?route=data.detail&customerId=${id}`)
+    const parts = partsOf(page.getByTestId("record-detail-delete-confirm"))
+    const openConfirm = async () => {
+      await page.getByTestId("record-detail-more").click()
+      await page.getByTestId("record-detail-delete").click({ scroll: "none" })
+      await openedOverlay(parts.popup)
+      await expect(parts.action).toBeEnabled()
+    }
+    const change = async (patch: { name?: string; note?: string }) => {
+      const before = await requested(page, "customers.get")
+      await page.evaluate(([customer, values]) => window.__fdReference!.control.updateCustomer(customer as "cus_0001", values as { name: string }), [id, patch] as const)
+      await expect.poll(() => requested(page, "customers.get")).toBeGreaterThan(before)
+      await requestsEnd(page)
+    }
+    await openConfirm()
+    await change({ name: "変更後の会社" })
+    await expect(page.getByTestId("record-detail-title")).toHaveText("変更後の会社")
+    await expectReviewed(page, parts, "元に戻せません")
+    await parts.popup.getByRole("button", { name: "キャンセル" }).click()
+    await expect(parts.popup).toHaveCount(0)
+
+    await openConfirm()
+    // メモだけの変更：版は進むが、確認が示しているものは変わらない。いまの版を送るため、削除できる
+    await change({ note: "変更後のメモ" })
+    await expectUnchanged(page, parts)
+    await acceptsPointer(parts.action)
+    await parts.action.click()
+    await expect(parts.popup).toHaveCount(0)
+    await expect.poll(() => page.evaluate((c) => window.__fdReference!.control.data().customers.some((r) => r.id === c), id)).toBe(false)
+  })
 })

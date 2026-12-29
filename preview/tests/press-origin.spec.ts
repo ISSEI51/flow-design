@@ -80,7 +80,11 @@ const holdSettling = (page: Page) =>
   })
 /** 止めた時間を進める（実際の 0.5 秒）。別の操作の位置に来た操作がある場合（moved）は、止めた操作があったことも確かめる */
 const letSettle = async (page: Page, moved = true) => {
-  const stopped = await page.evaluate(() => (window as Any).__letSettle() as number)
+  // 0.5 秒は、描画の次のフレームから数え始める。その前に進めると、まだ始まっていない時間を数えない
+  const stopped = await page.evaluate(async () => {
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame)
+    return (window as Any).__letSettle() as number
+  })
   if (moved) expect(stopped).toBeGreaterThan(0)
 }
 const harness = (page: Page, file: string) =>
@@ -785,8 +789,14 @@ test("press origin: a press on 元に戻す does not undo the record of a newer 
   await reference(page, "pages-data-list")
   await expect(page.getByTestId("data-list-count")).toHaveText(/\d/)
   const archive = async (index: number) => {
-    await page.locator("[data-slot=data-table] tbody tr[data-row-id]").nth(index).getByRole("button", { name: /操作/ }).click()
-    await page.getByRole("menuitem", { name: "アーカイブ" }).click()
+    // 行を ID で決める。アーカイブの後に一覧が届き直すと、同じ番号の行が別の行になる
+    const rows = page.locator("[data-slot=data-table] tbody tr[data-row-id]")
+    const id = await rows.nth(index).getAttribute("data-row-id")
+    const more = page.locator(`[data-slot=data-table] tbody tr[data-row-id="${id}"]`).getByRole("button", { name: /操作/ })
+    const name = (await more.getAttribute("aria-label"))!
+    await more.click()
+    // その行のメニューの項目だけを押す。閉じる途中の前の行のメニューが文書に残っている間は、同じ名前の項目が 2 つある
+    await page.getByRole("menu", { name, exact: true }).getByRole("menuitem", { name: "アーカイブ" }).click()
   }
   const toasts = page.locator("[data-slot=toast]")
   const undo = page.getByRole("button", { name: "元に戻す" })
@@ -1039,6 +1049,122 @@ test.describe("press origin: the notification center in a Popover", { tag: "@web
       }
       await expect.poll(() => popup.locator("[data-slot=notification-center]").getAttribute("style")).toBeFalsy()
     })
+
+    // 押している間に高さをなくすと、離したときの click が、後ろの操作に届く。触れたまま保持できるのは、CDP のタッチとペンだけ
+    async function holdSecondPress(page: Page, ends: "lifted" | "lifted outside" | "cancelled" | "turned into a scroll" | "lifted from a pen") {
+      const pen = ends === "lifted from a pen"
+      const { popup, rows, toggles } = await openUnread(page, "top")
+      await page.evaluate(() => {
+        const button = document.createElement("button")
+        button.style.cssText = "position:fixed;inset:0;opacity:0.05"
+        button.onclick = () => ((window as Any).__behind = true)
+        document.querySelector("main")!.append(button)
+      })
+      for (const left of [2, 1]) {
+        await settled(toggles.first())
+        await toggles.first().focus()
+        await page.keyboard.press("Enter")
+        await expect(rows).toHaveCount(left)
+      }
+      await settled(toggles.first())
+      await still(popup)
+      const [at, before] = [await pointOf(toggles.first()), await boxOf(popup)]
+      const cdp = await page.context().newCDPSession(page)
+      const touch = (type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", to?: At) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: to ? [to] : [] })
+      const stylus = (type: "mousePressed" | "mouseReleased") => cdp.send("Input.dispatchMouseEvent", { type, ...at, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1, pointerType: "pen" })
+      const down = () => (pen ? stylus("mousePressed") : touch("touchStart", at))
+      const up = () => (pen ? stylus("mouseReleased") : touch("touchEnd"))
+      await holdSettling(page)
+      await down()
+      await up()
+      await expect(rows).toHaveCount(0)
+      await afterPress(page)
+      await down()
+      await letSettle(page, false)
+      // 0.5 秒より長く押す
+      await page.waitForTimeout(800)
+      expect(await boxOf(popup)).toEqual(before)
+      if (ends === "lifted outside") await touch("touchMove", { x: 5, y: 5 })
+      if (ends === "turned into a scroll") for (const dy of [10, 20, 40, 60]) await touch("touchMove", { x: at.x, y: at.y + dy })
+      await (ends === "cancelled" ? touch("touchCancel") : up())
+      await afterPress(page)
+      expect(await page.evaluate(() => (window as Any).__behind)).toBeUndefined()
+      await expect.poll(() => popup.locator("[data-slot=notification-center]").getAttribute("style")).toBeFalsy()
+      await expect(popup).toBeVisible()
+    }
+    for (const ends of ["lifted", "lifted outside", "cancelled", "turned into a scroll"] as const) {
+      test(`the space stays while a second press is held, and goes after it was ${ends}`, async ({ page, isMobile, browserName }) => {
+        test.skip(!isMobile || browserName !== "chromium", "タッチを保持できるのは、CDP がある Chromium だけ")
+        await holdSecondPress(page, ends)
+      })
+    }
+    test("the space stays while a second press is held, and goes after it was lifted from a pen", async ({ page }, info) => {
+      test.skip(info.project.name !== "desktop", "ペンを送れるのは、CDP がある Chromium だけ")
+      await holdSecondPress(page, "lifted from a pen")
+    })
+
+    // 「すべて既読にする」の答えを待つ間に触れた指。答えが届いてボタンがなくなっても、離すまで高さを保つ
+    test("the space stays while a finger is down that touched before 「すべて既読にする」 was gone", async ({ page, isMobile, browserName }) => {
+      test.skip(!isMobile || browserName !== "chromium", "タッチを保持できるのは、CDP がある Chromium だけ")
+      const { popup, rows, toggles, all } = await openUnread(page, "top")
+      await tap(page, isMobile, await pointOf(toggles.first()))
+      await expect(rows).toHaveCount(2)
+      await settled(all)
+      await still(popup)
+      await page.evaluate(() => void ((window as Any).__fdSaNotificationsServer.hold = { readAll: true }))
+      const [at, before] = [await pointOf(all), await boxOf(popup)]
+      await tap(page, isMobile, at)
+      await expect.poll(() => page.evaluate(() => (window as Any).__fdSaNotificationsServer.heldRequests().length)).toBe(1)
+      const cdp = await page.context().newCDPSession(page)
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] })
+      await page.evaluate(() => {
+        const server = (window as Any).__fdSaNotificationsServer
+        server.hold = {}
+        for (const held of server.heldRequests()) server.release(held.kind, { which: "all" })
+      })
+      await expect(all).toHaveCount(0)
+      // 0.5 秒より長く押す
+      await page.waitForTimeout(800)
+      expect(await boxOf(popup)).toEqual(before)
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+      await expect.poll(() => popup.locator("[data-slot=notification-center]").getAttribute("style")).toBeFalsy()
+      await expect(popup).toBeVisible()
+    })
+
+    // 離したことが届かない押下。空いた高さを、いつまでも残さない
+    for (const ends of ["a move without a pressed button", "the window losing the focus", "the end of the next press of the same type"] as const) {
+      test(`the space goes after a press whose lift never arrives: ${ends}`, async ({ page, isMobile }) => {
+        test.skip(!isMobile, "マウスでは、マウスが出たときになくなる")
+        const { popup, rows, toggles } = await openUnread(page, "top")
+        for (const left of [2, 1]) {
+          await settled(toggles.first())
+          await toggles.first().focus()
+          await page.keyboard.press("Enter")
+          await expect(rows).toHaveCount(left)
+        }
+        await settled(toggles.first())
+        await still(popup)
+        const before = await boxOf(popup)
+        const send = (type: string, pointerId: number, buttons: number) =>
+          popup.evaluate((e, init) => void e.dispatchEvent(new PointerEvent(init.type, { ...init, pointerType: "pen", isPrimary: true, bubbles: true })), { type, pointerId, buttons })
+        await holdSettling(page)
+        await tap(page, isMobile, await pointOf(toggles.first()))
+        await expect(rows).toHaveCount(0)
+        await afterPress(page)
+        await send("pointerdown", 77, 1)
+        await letSettle(page, false)
+        await page.waitForTimeout(800)
+        expect(await boxOf(popup)).toEqual(before)
+        if (ends === "a move without a pressed button") await send("pointermove", 77, 0)
+        else if (ends === "the window losing the focus") await page.evaluate(() => void window.dispatchEvent(new Event("blur")))
+        else {
+          await send("pointerdown", 78, 1)
+          await send("pointerup", 78, 0)
+        }
+        await expect.poll(() => popup.locator("[data-slot=notification-center]").getAttribute("style")).toBeFalsy()
+        await expect(popup).toBeVisible()
+      })
+    }
 
     test("with touch, the space goes with the filter", async ({ page, isMobile }) => {
       test.skip(!isMobile, "マウスでは、マウスが出たときになくなる")
@@ -1312,6 +1438,91 @@ test.describe("press origin: a confirmation whose target changes while it is ope
     await expect(run).toBeFocused()
   })
 
+  // ロールを選ぶと影響が現れて Dialog が高くなり、知らせが現れると選択肢が上へ動く。押そうとした位置に、別の選択肢が来る
+  for (const moved of ["by the own choice", "by the notice, after a check of the permissions"] as const)
+    test(`Member Management, role of one member: the choices are moved ${moved}; a press at the old place chooses no role that came there`, async ({ page, isMobile }) => {
+      // Dialog がウィンドウの高さに達しない高さ。達すると、選択肢が動く量が文字の幅（行数）で変わり、別の選択肢が来る位置がない場合がある（Linux）
+      await page.setViewportSize({ width: page.viewportSize()!.width, height: 1200 })
+      await reference(page, "pages-member-management")
+      const row = page.getByTestId("members-list").getByRole("row").filter({ hasText: "高橋 健" })
+      await row.locator("button[aria-haspopup=menu]").click()
+      await page.getByTestId("members-menu-role").click()
+      const dialog = page.getByTestId("members-role-dialog")
+      await openedOverlay(dialog)
+      const options = dialog.locator("[data-testid^=members-role-option-]")
+      const places = () => options.evaluateAll((all) => all.map((e) => { const { x, y, height } = e.getBoundingClientRect(); return { id: (e as HTMLElement).dataset.testid!, x: x + 60, top: y, bottom: y + height } }))
+      const chosen = () => options.evaluateAll((all) => all.find((e) => e.querySelector("[role=radio][aria-checked=true]"))!.getAttribute("data-testid"))
+      const choose = "members-role-option-rol_hq_lead"
+      const own = moved === "by the own choice"
+      if (!own) {
+        await dialog.getByTestId(choose).getByRole("radio").click()
+        await expect(dialog.getByTestId("members-role-impact")).toBeVisible()
+        await expect(options.first()).not.toHaveCSS("pointer-events", "none")
+        await still(options.first())
+      }
+      const before = await places()
+      await holdSettling(page)
+      if (own) {
+        await dialog.getByTestId(choose).getByRole("radio").click()
+        await expect(dialog.getByTestId("members-role-impact")).toBeVisible()
+      } else {
+        const permissions = await page.evaluate(() => (window as Any).__fdReference.control.data().roles.find((r: Any) => r.id === "rol_hq_lead").permissions as string[])
+        await control(page, "setRolePermissions", "rol_hq_lead", permissions.filter((p) => p !== "audit.view"))
+        await expect(dialog.getByRole("button", { name: "変更後の内容を確かめました" })).toBeVisible()
+        await expect(options.first()).toBeVisible()
+      }
+      await still(options.first())
+      const now = await places()
+      // 前は 1 つの選択肢があり、いまは別の選択肢がある位置
+      const points = before.flatMap((b) => [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.1, 0.9].map((part) => ({ x: b.x, y: b.top + (b.bottom - b.top) * part, was: b.id })))
+      const at = points.map((p) => ({ ...p, is: now.find((n) => n.top + 4 < p.y && p.y < n.bottom - 4)?.id })).find((p) => p.is && p.is !== p.was && p.is !== choose && !p.is.endsWith("owner"))
+      expect(at, JSON.stringify({ before, now })).toBeTruthy()
+      await tap(page, isMobile, at!)
+      await afterPress(page)
+      // WebKit のタッチは、近くの押せる選択肢に届くことがある。押そうとした（前にその位置にあった）選択肢なら正しい
+      expect([choose, at!.was]).toContain(await chosen())
+      await letSettle(page)
+      // 前にその位置にあった選択肢を選んだ場合は、影響の行数が変わり、選択肢がもう一度動く
+      const target = dialog.getByTestId(at!.is!)
+      await expect(target).not.toHaveCSS("pointer-events", "none")
+      await still(target)
+      await tap(page, isMobile, await pointOf(target))
+      await expect.poll(chosen).toBe(at!.is)
+    })
+
+  // 知らせが現れた瞬間の押下。前にその場所にあったのが、選択肢でも、文でも、読んでいない変更を確かめたことにしない
+  for (const width of [1280, 390]) {
+    test(`Member Management, role of one member at ${width} px: the review button that appears accepts the pointer after 0.5 s, and the keyboard at once`, async ({ page, isMobile }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await reference(page, "pages-member-management")
+      const row = page.getByTestId("members-list").getByRole("row").filter({ hasText: "高橋 健" })
+      await row.locator("button[aria-haspopup=menu]").click()
+      await page.getByTestId("members-menu-role").click()
+      const { dialog, acknowledge } = partsOf(page.getByTestId("members-role-dialog"))
+      await openedOverlay(dialog)
+      await holdSettling(page)
+      await control(page, "setMemberRole", "ws_hq", "usr_takahashi", "rol_hq_lead")
+      await expect(acknowledge).toBeVisible()
+      await expect(dialog.getByTestId("members-role-impact")).toBeVisible()
+      await still(acknowledge)
+      const at = await pointOf(acknowledge)
+      await tap(page, isMobile, at)
+      await afterPress(page)
+      await expect(acknowledge).toHaveAttribute("aria-pressed", "false")
+      await letSettle(page)
+      await expect(acknowledge).not.toHaveCSS("pointer-events", "none")
+      await still(acknowledge)
+      await tap(page, isMobile, await pointOf(acknowledge))
+      await expect(acknowledge).toHaveAttribute("aria-pressed", "true")
+      await control(page, "setMemberRole", "ws_hq", "usr_takahashi", "rol_hq_viewer")
+      await expect(acknowledge).toHaveAttribute("aria-pressed", "false")
+      await expect(acknowledge).not.toHaveAttribute("aria-disabled", "true")
+      await acknowledge.focus()
+      await page.keyboard.press("Enter")
+      await expect(acknowledge).toHaveAttribute("aria-pressed", "true")
+    })
+  }
+
   test("Role Management: the affected members change while a role change is confirmed; the action keeps its place and a repeated press does not save", async ({ page, isMobile }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await reference(page, "pages-role-management?route=admin.roles&roleId=rol_hq_lead&mode=edit")
@@ -1393,13 +1604,15 @@ test.describe("press origin: a confirmation whose target changes while it is ope
       const runBox = await boxOf(run)
       await control(page, "hold", "access.get")
       await control(page, "setMemberRole", "ws_hq", "usr_tanaka", "rol_hq_owner")
-      // 知らせだけが現れる。前の内容の場所は、権限の確認が終わるまで残る
+      // 知らせだけが現れる。前の内容の場所は、権限の確認が終わり、ロールの一覧が届くまで残る
       await expect(notice).toBeVisible()
       await expectSamePlace(run, runBox)
       await settled(acknowledge)
       const box = await boxOf(acknowledge)
+      // 変更後の内容は、まだ隠れている。押しても、確かめたことにならない
       await tap(page, isMobile, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
-      await expect(acknowledge).toHaveAttribute("aria-pressed", "true")
+      await expect(page.locator("[data-slot=blocked-press-reason]")).toHaveText("最新の権限を確認しています")
+      await expect(acknowledge).toHaveAttribute("aria-pressed", "false")
       await expect(run).toBeDisabled()
       await expectSamePlace(run, runBox)
       const before = await boxOf(dialog)
@@ -1407,12 +1620,17 @@ test.describe("press origin: a confirmation whose target changes while it is ope
       await control(page, "unhold", "access.get")
       await control(page, "release", { kind: "access.get" })
       // 製品の内容だけが短くなる：Dialog は上下に半分ずつ縮み、実行のボタンが動く。動いたボタンは、すぐには押せない
-      await expect(run).toBeEnabled()
+      await expect(acknowledge).toBeEnabled()
       await expect(dialog).not.toContainText("田中 美咲")
       const [after, moved] = [await boxOf(dialog), await boxOf(run)]
       expect(before.height - after.height).toBeGreaterThan(20)
       expect(runBox.y - moved.y).toBeCloseTo((before.height - after.height) / 2, 1)
       await expect(run).toHaveCSS("pointer-events", "none")
+      // 内容が現れた直後の、続けての押下
+      await expect(acknowledge).toHaveCSS("pointer-events", "none")
+      await tap(page, isMobile, await pointOf(acknowledge))
+      await afterPress(page)
+      await expect(acknowledge).toHaveAttribute("aria-pressed", "false")
       // 動く前の位置と、動いた後の位置
       for (const place of [runBox, moved]) {
         const at = { x: place.x + place.width / 2, y: place.y + place.height / 2 }
@@ -1424,8 +1642,46 @@ test.describe("press origin: a confirmation whose target changes while it is ope
         expect(await bulkRequests(page)).toBe(0)
       }
       expect(await roleOfTakahashi(page)).not.toBe("rol_hq_viewer")
+      await expect(run).toBeDisabled()
       await letSettle(page)
+      await settled(acknowledge)
+      await tap(page, isMobile, await pointOf(acknowledge))
+      await expect(run).toBeEnabled()
       await settled(run)
+    })
+    test("Member Management: details that come back at the same height; the button of the review takes no press for 0.5 s, then it works", async ({ page, isMobile }) => {
+      const { dialog, notice, acknowledge, run } = await openBulkRole(page)
+      await control(page, "setMemberRole", "ws_hq", "usr_tanaka", "rol_hq_owner")
+      await expect(notice).toBeVisible()
+      await expect(dialog.getByTestId("members-bulk-targets")).toBeVisible()
+      await expect(acknowledge).toBeEnabled()
+      await settled(acknowledge)
+      const box = await boxOf(acknowledge)
+      // 内容を変えずに、最新の権限を確認し直す
+      await control(page, "hold", "access.get")
+      await page.evaluate(() => {
+        const c = (window as Any).__fdReference.control
+        c.setRolePermissions("rol_hq_viewer", [...c.data().roles.find((r: Any) => r.id === "rol_hq_viewer").permissions])
+      })
+      await expect(acknowledge).toBeDisabled()
+      await expect(dialog.getByTestId("members-bulk-targets")).toBeHidden()
+      await settled(acknowledge)
+      await holdSettling(page)
+      await control(page, "unhold", "access.get")
+      await control(page, "release", { kind: "access.get" })
+      await expect(dialog.getByTestId("members-bulk-targets")).toBeVisible()
+      await expect(acknowledge).toBeEnabled()
+      expect(await boxOf(acknowledge)).toEqual(box)
+      await expect(acknowledge).toHaveCSS("pointer-events", "none")
+      await tap(page, isMobile, await pointOf(acknowledge))
+      await afterPress(page)
+      await expect(acknowledge).toHaveAttribute("aria-pressed", "false")
+      await expect(run).toBeDisabled()
+      await letSettle(page, false)
+      await settled(acknowledge)
+      await tap(page, isMobile, await pointOf(acknowledge))
+      await expect(acknowledge).toHaveAttribute("aria-pressed", "true")
+      await expect(run).toBeEnabled()
     })
   })
 

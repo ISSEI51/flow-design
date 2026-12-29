@@ -317,7 +317,7 @@ export function CompanyBrowser({
   // 確認の表示中に対象か件数が変わったら、ConfirmActionDialog が確かめ直させる。
   const deleteKey = JSON.stringify(
     selection.mode === "ids"
-      ? ["ids", workspace, [...selection.selectedIds].sort()]
+      ? ["ids", workspace, [...selection.selectedIds].sort(), selection.selectedIds.slice(0, 3).sort().map(nameOf)]
       : ["query", workspace, selectionKey(q), [...selection.excludedIds].sort(), selection.count]
   )
   const startAction = (label: string, payload: Payload) => {
@@ -796,6 +796,7 @@ export function CompanyBrowser({
           }
           confirmLabel={__previewLocale === "en" ? `Delete ${selectedLabel}` : `${selectedLabel}を削除する`}
           targetKey={deleteKey}
+          operationKey={JSON.stringify(["delete", workspace, selection.mode === "ids" ? ["ids", [...selection.selectedIds].sort()] : ["query", selectionKey(q), [...selection.excludedIds].sort()]])}
           data-testid={`${testId}-confirm-delete`}
           finalFocus={() => resultRef.current ?? searchRef.current ?? true}
           onConfirm={({ targetKey }) => {
