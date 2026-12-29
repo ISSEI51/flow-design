@@ -65,7 +65,7 @@
 - 区切りは `aria-hidden="true"`。順序は `<ol>` で伝わる。
 - 長いラベルは省略せずに折り返す（`flex-wrap`）。横幅を超えない。
 - モバイルでは、`max-sm:hidden` などで間の階層を隠し、`BreadcrumbEllipsis` を表示する。
-- `BreadcrumbEllipsis` を `render={<button type="button" />}` にすると、省略した階層を表示する操作になる。フォームの中で送信しないよう、`type="button"` を付ける。表示した後は、ボタンがなくなるため、表示した最初の階層へフォーカスを移す（[プレビュー](../../../preview/src/pages/navigation/breadcrumb-page.tsx)）。
+- `BreadcrumbEllipsis` を `render={<button type="button" tabIndex={0} />}` にすると、省略した階層を表示する操作になる。フォームの中で送信しないよう、`type="button"` を付ける。Safari の既定の設定の Tab で飛ばされないよう、`tabIndex={0}` を付ける。表示した後は、ボタンがなくなるため、表示した最初の階層へフォーカスを移す（[プレビュー](../../../preview/src/pages/navigation/breadcrumb-page.tsx)）。
 - ルーティングのライブラリに依存しない。
 - 省略した部分のボタンは、Tab で移り、Enter と Space で押せる。項目の高さは 32px 以上で、WCAG 2.5.8 の最小値（24px）を満たす。
 - `BreadcrumbLink` と `BreadcrumbEllipsis` は `useRender`（フック）を使うため、`breadcrumb.tsx` に `"use client"` を付けている。

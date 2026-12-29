@@ -207,6 +207,8 @@ function NotificationList<T extends NotificationLike>({
               <UnreadMark unread={entry.unread > 0} />
               <button
                 type="button"
+                // Safari の既定の設定の Tab は、tabindex のないボタンを飛ばす
+                tabIndex={0}
                 data-row-focus=""
                 aria-expanded={open}
                 aria-controls={open ? subId : undefined}

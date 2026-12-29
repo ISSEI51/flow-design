@@ -738,6 +738,8 @@ function SaveBlockerNotice<V extends FormValues>({
       {shown.first && shown.items[0] && (
         <button
           type="button"
+          // Safari の既定の設定の Tab は、tabindex のないボタンを飛ばす
+          tabIndex={0}
           data-blocker={shown.items[0].name}
           onClick={goFirst}
           aria-disabled={holdWhilePressed && !ordered[0] ? true : undefined}
@@ -767,6 +769,8 @@ function SaveBlockerNotice<V extends FormValues>({
               <li key={b.name}>
                 <button
                   type="button"
+                  // Safari の既定の設定の Tab は、tabindex のないボタンを飛ばす
+                  tabIndex={0}
                   data-blocker={b.name}
                   onClick={() => go(b.name)}
                   aria-disabled={holdWhilePressed && !current ? true : undefined}

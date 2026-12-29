@@ -555,6 +555,7 @@ function SidebarGroupAction({ className, render, ...props }: useRender.Component
           className
         ),
         type: buttonType(render),
+        ...buttonTabStop(render),
         onClickCapture: isAriaDisabled(props, render) ? preventDisabled : undefined,
       },
       props
@@ -607,6 +608,9 @@ function preventDisabled(event: React.MouseEvent) {
 
 // 既定で <button> を描画する部品は type="button" にし、フォームの中で送信しないようにする。
 const buttonType = (render: unknown) => (render ? undefined : ("button" as const))
+
+// Safari の既定の設定の Tab は、tabindex のないボタンを飛ばす。render で渡された要素（リンク、メニューのトリガーなど）の tabindex は変えない。
+const buttonTabStop = (render: unknown) => (render ? undefined : { tabIndex: 0 })
 
 // 項目の状態。ホバーは sidebar-accent を sidebar に半分混ぜた面、押下と現在位置は sidebar-accent の面。
 // 現在位置は、さらに文字とアイコンを foreground にし、太さを 600 にする。
@@ -672,6 +676,7 @@ function SidebarMenuButton({
         className: cn(sidebarMenuButtonVariants({ variant, size }), className),
         "aria-current": isActive ? "page" : undefined,
         type: buttonType(render),
+        ...buttonTabStop(render),
         onClickCapture: isAriaDisabled(props, render) ? preventDisabled : undefined,
       },
       props
@@ -715,6 +720,7 @@ function SidebarMenuAction({
           className
         ),
         type: buttonType(render),
+        ...buttonTabStop(render),
         onClickCapture: isAriaDisabled(props, render) ? preventDisabled : undefined,
       },
       props

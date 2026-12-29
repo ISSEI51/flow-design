@@ -69,7 +69,7 @@ function DeepBreadcrumb() {
               <BreadcrumbEllipsis
                 data-testid="breadcrumb-expand"
                 label={locale === "en" ? `Show ${hidden.length} hidden levels` : `省略した ${hidden.length} つの階層を表示`}
-                render={<button type="button" onClick={() => setExpanded(true)} />}
+                render={<button type="button" tabIndex={0} onClick={() => setExpanded(true)} />}
               />
             </BreadcrumbItem>
             <BreadcrumbSeparator />
