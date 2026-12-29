@@ -834,7 +834,7 @@ Profile、Organization、Notification Settings の画面は、自分の App Shel
 | `2026-12-29T08-47-14-698Z-ja-25804b5e` | `pages-organization-settings`（日本語） | `e31196a687178c43b73489d77408065113d9a677e8e1bca312aac8f0c16ee587` | `0a0da065ba479e5bceb054358c6fa72c5893c8f712418426a3089bb7be003093` | 15 GET / 15 HTTP 200 |
 | `2026-12-29T08-47-40-559Z-ja-5ed1c7e1` | `pages-notification-settings`（日本語） | `56b289c4961f60ce18fa3a8864a6adf1f81633846ae27ca2d12b69f033906972` | `1e99f6dcdbaa93a9d323c61d743c91ee99a66e62df85af54b2bada564d9c6fca` | 15 GET / 15 HTTP 200 |
 
-遮断した要求、通信の失敗、ページのエラーは、どの run も 0 件。6件とも目視した。撮影の後のコミットは、画像の採用と文書だけを変えた。証拠一式は、リポジトリ外の管理証拠に保管した。
+遮断した要求、通信の失敗、ページのエラーは、どの run も 0 件。6件とも目視した。撮影の後には、画像の採用と文書のほかに、次の3つのコミットがある。`ee1751a6` は、サイトのテスト（`preview-theme.spec.ts`）だけを変えた。`b8f1296c` と `f1e3a80f` は、`glass-shell.ts` と `gallery.spec.ts` を変えた。`glass-shell.ts` の変更は、「利用開始の準備」の枠と、別の利用者がログインしたときなどの知らせを、不透明の面に置く。どちらもこの6画面の画像には写らないため、6件は現在の画面と同じ内容を示す。証拠一式は、リポジトリ外の管理証拠に保管した。
 
 | Gallery JPEG | 寸法 | 現行 SHA-256 | 置換前 SHA-256 |
 | --- | --- | --- | --- |
