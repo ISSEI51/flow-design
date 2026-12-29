@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 
+import { GlassBackground } from "@/glass/glass-background"
 import { AppShell, AppShellBody, AppShellHeader, AppShellMain } from "@/patterns/app-shell"
 
 import { destination, referenceRoutes, type ReferenceDestination, type RequestScope } from "../.."
 import { ReferencePreview, useReferenceBackend, type ReferenceRouter, type ReferenceRouteRenderers } from "../../adapter"
+import { useGlassShell } from "../app/glass-shell"
 import { AccountRecoveryScreen } from "./account-recovery-preview"
 import { createHandoff, ProductLogo } from "./auth-shared"
 import { GettingStartedPanel, GettingStartedReopen, useGettingStarted } from "./getting-started-panel"
@@ -76,10 +78,13 @@ function ProductShell({ pageKey, scope, router, children, locale }: { pageKey: s
     if (presentation === "hidden") reopenRef.current?.focus()
     else if (before === "hidden") checklistRef.current?.focus()
   }, [presentation])
+  const { glass, background, shellClassName, bodyClassName } = useGlassShell()
   return (
-    <AppShell keyboardShortcut={false}>
-      <AppShellBody>
-        <AppShellHeader>
+    <AppShell overlay={glass} className={shellClassName} keyboardShortcut={false}>
+      {background && <GlassBackground />}
+      <AppShellBody className={bodyClassName}>
+        {/* ロゴ（文字）を置くため、ガラスの面では、どの幅でも 1 つのパネルにする */}
+        <AppShellHeader variant="bar">
           <ProductLogo />
           <div className="ms-auto">
             <GettingStartedReopen gettingStarted={gettingStarted} buttonRef={reopenRef} locale={locale} />

@@ -28,7 +28,6 @@ import {
 import { Button } from "@/components/ui/button"
 import { useToast } from "@/components/ui/toast"
 import { GlassBackground } from "@/glass/glass-background"
-import { useSurface } from "@/lib/surface"
 import { cn } from "@/lib/utils"
 import { useAccess } from "@/patterns/access"
 import { AppShell, AppShellBody, AppShellHeader, AppShellMain, useAppShell } from "@/patterns/app-shell"
@@ -52,10 +51,10 @@ import {
   type ServiceComponent,
 } from "../.."
 import { ReferenceConnectivityProvider, useAccessSignal, useReferenceConnectivity, useReferenceEvents, type ReferenceLayoutContext } from "../../adapter"
-import { previewBackground } from "../../../preview-surface"
 import { ProductLogo } from "../authentication/auth-shared"
 import { GettingStartedPanel, GettingStartedReopen, useGettingStarted } from "../authentication/getting-started-panel"
 import { AppNotifications, appNotificationContent, useAppNotificationFeed } from "./app-notifications"
+import { useGlassShell } from "./glass-shell"
 
 // Reference Applicationの App Shell（プレビュー専用。Registry には含めない）。
 // ReferencePreview の layout に接続する。画面の内容だけが履歴の項目ごとに作り直され、この Shell は移動しても保たれる。
@@ -203,15 +202,13 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
   }, [presentation])
 
   // ガラスの面で表示する場合だけ、浮かぶ Sidebar と、パネルの下まで広げる構成にする（docs/web/glass.md）
-  const glass = useSurface("sidebar") === "glass"
-  // 背景を置く場合は、枠の面を透明にし、ページを角丸の不透明の面に置く
-  const background = glass && previewBackground()
+  const { glass, background, shellClassName, bodyClassName } = useGlassShell()
 
   return (
-    <AppShell overlay={glass} className={cn(glass && "isolate", background && "[&_[data-slot=page-layout]]:rounded-3xl [&_[data-slot=page-layout]]:bg-background") || undefined} sidebarOpen={sidebarOpen} onSidebarOpenChange={setSidebarOpen} keyboardShortcut={false} skipLinkLabel={locale === "en" ? "Skip to main content" : undefined} data-testid="app-shell" data-user={scope.userId} data-workspace={scope.workspaceId} data-access={verified ? "verified" : grants ? "checking" : "pending"}>
+    <AppShell overlay={glass} className={shellClassName} sidebarOpen={sidebarOpen} onSidebarOpenChange={setSidebarOpen} keyboardShortcut={false} skipLinkLabel={locale === "en" ? "Skip to main content" : undefined} data-testid="app-shell" data-user={scope.userId} data-workspace={scope.workspaceId} data-access={verified ? "verified" : grants ? "checking" : "pending"}>
       {background && <GlassBackground side="start" />}
       <AppSidebar floating={glass} router={router} session={session} scope={scope} setWorkspace={setWorkspace} backend={backend} shown={shown} grants={grants} home={home} workspaceName={workspaceName} locale={locale} />
-      <AppShellBody className={background ? "bg-transparent" : undefined}>
+      <AppShellBody className={bodyClassName}>
         <AppShellHeader className="@container/app-header">
           {/* メニューとお知らせのボタンは、最初の描画から、組織の名前、Banner、未読の件数、準備の再表示の入口が変わっても動かさない。
               文字を拡大して 1 行に収まらない場合は、組織の名前と再表示の入口を、常に次の行に置く */}
