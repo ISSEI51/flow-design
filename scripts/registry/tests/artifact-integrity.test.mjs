@@ -273,8 +273,8 @@ function openingTag(source, start) {
   throw new Error(`the tag has no end: ${source.slice(start, start + 80)}`)
 }
 
-/** 行のコメントと、複数行のコメントの中の <button> は数えない */
-const inComment = (source, at) => /(^|[\s{])(\/\/|\/?\*)/.test(source.slice(source.lastIndexOf("\n", at) + 1, at))
+/** 行のコメントと、複数行のコメントの中の <button> は数えない。同じ行の前で閉じたコメントと、行の途中の「*」（乗算）の後は数える */
+const inComment = (source, at) => /(^|[\s{])\/\/|^\s*\*|\/\*(?!.*\*\/)/.test(source.slice(source.lastIndexOf("\n", at) + 1, at))
 
 function buttonsWithoutTabIndex(source) {
   const found = []
@@ -307,6 +307,10 @@ test("the check of tabIndex reads the opening tag of a button", () => {
   assert.equal(count("<button data-x=\"tabIndex=\" onClick={() => ({ tabIndex: 0 })} />"), 1)
   assert.equal(count("<button><i tabIndex={0} /></button>"), 1)
   assert.equal(count("// 既定で <button> を描画する\n * <button>\n<Button>x</Button>"), 0)
+  assert.equal(count('{/* 説明 */}<button type="button">x</button>'), 1)
+  assert.equal(count("{/* 説明 */}<button tabIndex={0}>x</button>"), 0)
+  assert.equal(count("const a = b * c; return <button>x</button>"), 1)
+  assert.equal(count("{/* <button> */}\n{/* 説明 */ /* <button> */}\n/** <button> */\nreturn x // <button>\n{/* 1 行目 <button>\n    * <button> */}"), 0)
   assert.equal(count("useRender({\n    defaultTagName: \"button\",\n    props: {},\n    render,\n  })\n  tabIndex"), 1)
   assert.equal(count("useRender({\n    defaultTagName: \"button\",\n    props: { ...buttonTabStop(render) },\n    render,\n  })"), 0)
   assert.equal(count("<TooltipPrimitive.Trigger {...props} />"), 1)
